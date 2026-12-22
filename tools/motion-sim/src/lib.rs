@@ -1,0 +1,188 @@
+//! A printer that is not there.
+//!
+//! [`Printer`] knows nothing of the planner: it watches the step and direction
+//! pins, one word a microsecond, as the motor drivers would, and says where
+//! that puts the head. [`run`] prints a list of moves on it.
+
+pub mod gcode;
+pub mod physics;
+
+use hs_motion::{
+    Engine, EngineConfig, Faults, Kinematics, Limits, MachineConfig, Move, SLOTS_PER_SAMPLE,
+    Shaper, StepperConfig,
+};
+
+/// Queue length used everywhere here.
+pub const QUEUE: usize = 128;
+
+/// A quick bed-slinger: 80 steps/mm belts, 400 steps/mm screw, geared extruder.
+pub fn printer_config() -> EngineConfig {
+    let stepper = |steps_per_mm, axis: u8| StepperConfig {
+        steps_per_mm,
+        step_bit: 2 * axis,
+        dir_bit: 2 * axis + 1,
+        reversed: axis % 2 == 1,
+    };
+    EngineConfig {
+        machine: MachineConfig {
+            kinematics: Kinematics::Cartesian,
+            steppers: [
+                stepper(80.0, 0),
+                stepper(80.0, 1),
+                stepper(400.0, 2),
+                stepper(415.3, 3),
+            ],
+            shapers: [Shaper::NONE; 2],
+            pressure_advance: 0.0,
+            pressure_smooth: 0.0,
+        },
+        limits: Limits {
+            speed: 500.0,
+            accel: 10_000.0,
+            axis_speed: [500.0, 500.0, 20.0, 100.0],
+            axis_accel: [10_000.0, 10_000.0, 400.0, 5_000.0],
+            corner_speed: 5.0,
+            cruise_ratio: 0.5,
+            extruder_jump: 1.0,
+            min: [0.0; 3],
+            max: [250.0; 3],
+        },
+        start: 0.25,
+        patience: 0.1,
+    }
+}
+
+/// Reads the pins and moves accordingly.
+#[derive(Clone, Debug)]
+pub struct Printer {
+    machine: MachineConfig,
+    before: u16,
+    /// Slots since each motor's direction pin last changed.
+    since_dir: [u32; 4],
+    since_step: [u32; 4],
+    steps: [i64; 4],
+    /// Pulses a real driver might misread.
+    pub bad_pulses: u32,
+    /// The shortest time between two steps of one motor, in slots.
+    pub closest: u32,
+}
+
+impl Printer {
+    /// A printer wired as `machine` says.
+    pub fn new(machine: MachineConfig) -> Self {
+        Self {
+            machine,
+            before: 0,
+            since_dir: [u32::MAX; 4],
+            since_step: [u32::MAX; 4],
+            steps: [0; 4],
+            bad_pulses: 0,
+            closest: u32::MAX,
+        }
+    }
+
+    /// Lets the pins do what `words` say.
+    pub fn feed(&mut self, words: &[u16]) {
+        for &word in words {
+            let changed = word ^ self.before;
+            for i in 0..4 {
+                let pins = self.machine.steppers[i];
+                let (step, dir) = (1 << pins.step_bit, 1 << pins.dir_bit);
+                self.since_dir[i] = self.since_dir[i].saturating_add(1);
+                self.since_step[i] = self.since_step[i].saturating_add(1);
+                if changed & dir != 0 {
+                    // A driver wants the direction held around the step's edge.
+                    self.bad_pulses += u32::from(self.since_step[i] < 2);
+                    self.since_dir[i] = 0;
+                }
+                if changed & step != 0 && word & step != 0 {
+                    self.bad_pulses += u32::from(self.since_dir[i] < 2);
+                    self.closest = self.closest.min(self.since_step[i]);
+                    self.since_step[i] = 0;
+                    let forwards = (word & dir != 0) != pins.reversed;
+                    self.steps[i] += if forwards { 1 } else { -1 };
+                }
+            }
+            self.before = word;
+        }
+    }
+
+    /// Steps each motor has taken.
+    pub fn steps(&self) -> [i64; 4] {
+        self.steps
+    }
+
+    /// Where the head and the filament are, in millimetres from the start.
+    pub fn position(&self) -> [f64; 4] {
+        let motor =
+            |i: usize| self.steps[i] as f64 / f64::from(self.machine.steppers[i].steps_per_mm);
+        let [a, b, z, e] = [0, 1, 2, 3].map(motor);
+        match self.machine.kinematics {
+            Kinematics::Cartesian => [a, b, z, e],
+            Kinematics::CoreXy => [(a + b) / 2.0, (a - b) / 2.0, z, e],
+        }
+    }
+}
+
+/// What came of a print.
+#[derive(Clone, Debug)]
+pub struct Outcome {
+    /// Where the head and filament were, every 100 µs, from the start position.
+    pub path: Vec<[f64; 4]>,
+    /// The printer at the end.
+    pub printer: Printer,
+    /// What the engine says went wrong.
+    pub faults: Faults,
+    /// Steps the engine says it took.
+    pub counted: [i64; 4],
+}
+
+impl Outcome {
+    /// Seconds the print took, to the last step.
+    pub fn seconds(&self) -> f64 {
+        let end = self.path.last().copied().unwrap_or_default();
+        let moving = self.path.iter().rposition(|p| *p != end).unwrap_or(0);
+        let first = self.path[0];
+        let still = self.path.iter().position(|p| *p != first).unwrap_or(0);
+        (moving - still.min(moving)) as f64 / 10_000.0
+    }
+}
+
+/// Prints `moves` starting from `from`.
+///
+/// # Panics
+///
+/// If the settings make no sense or a move is refused.
+pub fn run(config: &EngineConfig, from: [f32; 3], moves: &[Move]) -> Outcome {
+    let mut engine = Engine::<QUEUE>::new(config, from).expect("settings make sense");
+    let mut printer = Printer::new(config.machine);
+    let mut path = Vec::new();
+    let mut words = [0; 10 * SLOTS_PER_SAMPLE];
+    let mut moves = moves.iter().peekable();
+    loop {
+        while !engine.is_full()
+            && let Some(m) = moves.next()
+        {
+            engine
+                .push(*m)
+                .unwrap_or_else(|e| panic!("{m:?} refused: {e:?}"));
+        }
+        if moves.peek().is_none() {
+            engine.go();
+        }
+        engine.render(&mut words);
+        for sample in words.chunks(SLOTS_PER_SAMPLE) {
+            printer.feed(sample);
+            path.push(printer.position());
+        }
+        if engine.is_done() && moves.peek().is_none() {
+            break;
+        }
+    }
+    Outcome {
+        path,
+        faults: engine.faults(),
+        counted: engine.steps(),
+        printer,
+    }
+}

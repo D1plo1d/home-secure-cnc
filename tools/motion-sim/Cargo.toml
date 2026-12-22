@@ -1,0 +1,15 @@
+[package]
+name = "motion-sim"
+description = "A printer that is not there: reads step pulses off the pins, moves, rings and oozes, to test hs-motion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hs-motion.workspace = true
+
+[lints]
+workspace = true

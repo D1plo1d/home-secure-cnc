@@ -1,0 +1,25 @@
+[package]
+name = "hs-motion-bench"
+description = "Counts the instructions hs-motion takes on a 32-bit RISC-V core, under QEMU."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+
+# Standalone: not a member of the repository workspace.
+[workspace]
+
+[dependencies]
+hs-motion = { path = "../../crates/hs-motion" }
+
+[target.'cfg(target_os = "none")'.dependencies]
+riscv-rt = { version = "0.18", features = ["single-hart"] }
+riscv = { version = "0.16", features = ["critical-section-single-hart"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
