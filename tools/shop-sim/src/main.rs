@@ -219,7 +219,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
             max: limits.max,
             finest: 80,
             nozzle: 400,
-            heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max)),
+            heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: profile.spindle,
         },
         way: 120.0,

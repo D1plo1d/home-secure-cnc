@@ -9,21 +9,23 @@
 //! eight lines are the step and direction pins, one byte a microsecond.
 
 use esp_hal::Blocking;
-use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE};
+use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
 use esp_hal::dma_tx_stream_buffer;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080};
-use esp_hal::peripherals::{ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, LCD_CAM, TIMG1};
+use esp_hal::peripherals::{
+    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, TIMG1,
+};
 use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_rtos::CurrentThreadHandle;
-use hs_cnc::{Controller, HEAT_STEP, Inputs, Outputs};
+use hs_cnc::{Controller, Inputs, Outputs, Scale, TICK_MS, Thermistor};
 use hs_motion::SLOT_HZ;
 use static_cell::StaticCell;
 
-use crate::board::{THERMISTORS, profile};
+use crate::board::{profile, thermistors};
 use crate::link::{Link, PIECE};
 
 /// Pulse words rendered at a time: a millisecond.
@@ -41,8 +43,11 @@ const PRIORITY: usize = 31;
 const WATCHDOG: Duration = Duration::from_millis(500);
 
 /// The chip restarts too if the core with the network has not looked in for this
-/// long: nobody could stop the machine from the app any more.
-const ALONE: Duration = Duration::from_secs(10);
+/// long: nobody could stop the machine from the app any more. Klipper turns its
+/// heaters off after as long without its host.
+const ALONE: Duration = Duration::from_secs(5);
+/// Readings that make one, a millisecond apart, as Klipper takes them.
+const SAMPLES: u16 = 8;
 
 /// What the motion uses of the chip.
 pub struct MotionParts {
@@ -53,9 +58,12 @@ pub struct MotionParts {
     pub switches: [AnyPin<'static>; 4],
     pub heaters: [AnyPin<'static>; 2],
     pub fan: AnyPin<'static>,
+    pub nozzle_fan: AnyPin<'static>,
     pub adc: ADC2<'static>,
     pub nozzle_sensor: GPIO50<'static>,
     pub bed_sensor: GPIO51<'static>,
+    pub ground: GPIO52<'static>,
+    pub half: GPIO53<'static>,
     pub watchdog: TIMG1<'static>,
 }
 
@@ -67,20 +75,59 @@ pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
 }
 
 /// Reads the two thermistors.
+///
+/// The chip's converter has no calibration that software can read, and gives
+/// about half its scale for ground. So two more pins are read that are known:
+/// ground, and half the thermistors' supply, from two equal resistors. If they
+/// are not about where they should be, there is no reading, and no heat.
 struct Sensors {
     adc: Adc<'static, ADC2<'static>, Blocking>,
     nozzle: AdcPin<GPIO50<'static>, ADC2<'static>>,
     bed: AdcPin<GPIO51<'static>, ADC2<'static>>,
+    ground: AdcPin<GPIO52<'static>, ADC2<'static>>,
+    half: AdcPin<GPIO53<'static>, ADC2<'static>>,
+    thermistors: [Thermistor; 2],
+    /// Of the nozzle, the bed, ground and half. `None` once one has failed.
+    sums: [Option<f32>; 4],
+    taken: u16,
+    last: Instant,
 }
 
 impl Sensors {
-    fn read(&mut self) -> [Option<f32>; 2] {
-        // A reading that fails is as good as no sensor.
+    /// Takes a sample if it is time. To be called every millisecond or so.
+    fn tend(&mut self) {
+        if self.taken == SAMPLES || self.last.elapsed() < Duration::from_millis(1) {
+            return;
+        }
+        self.last = Instant::now();
+        self.taken += 1;
         let raw = [
             self.adc.read_blocking(&mut self.nozzle).ok(),
             self.adc.read_blocking(&mut self.bed).ok(),
+            self.adc.read_blocking(&mut self.ground).ok(),
+            self.adc.read_blocking(&mut self.half).ok(),
         ];
-        [0, 1].map(|i| THERMISTORS[i].read(f32::from(raw[i]?) / f32::from(FULL_SCALE)))
+        for (sum, raw) in self.sums.iter_mut().zip(raw) {
+            *sum = sum.zip(raw).map(|(sum, raw)| sum + f32::from(raw));
+        }
+    }
+
+    /// What the samples since the last call come to, °C. `None` is as good as no
+    /// sensor.
+    fn read(&mut self) -> [Option<f32>; 2] {
+        let taken = core::mem::take(&mut self.taken);
+        let sums = core::mem::replace(&mut self.sums, [Some(0.0); 4]);
+        let [nozzle, bed, ground, half] =
+            sums.map(|sum| sum.filter(|_| taken > 0).map(|sum| sum / f32::from(taken)));
+        let scale = ground.zip(half).and_then(|(ground, half)| {
+            Scale::new(
+                ground,
+                half,
+                f32::from(ZERO_DIFF_CODE),
+                f32::from(FULL_SCALE),
+            )
+        });
+        [(nozzle, 0), (bed, 1)].map(|(raw, i)| Some(self.thermistors[i].read(scale?.share(raw?))))
     }
 }
 
@@ -88,6 +135,7 @@ impl Sensors {
 struct Powers {
     heaters: [Output<'static>; 2],
     fan: Output<'static>,
+    nozzle_fan: Output<'static>,
     wanted: Outputs,
     since: Instant,
 }
@@ -100,10 +148,12 @@ impl Powers {
             self.since = Instant::now();
         }
         let share = gone.as_micros() as f32 / PWM.as_micros() as f32;
-        let on = |wanted: f32| Level::from(cfg!(feature = "heaters") && share < wanted);
+        let on = |wanted: f32| Level::from(share < wanted);
         self.heaters[0].set_level(on(self.wanted.heat[0]));
         self.heaters[1].set_level(on(self.wanted.heat[1]));
-        self.fan.set_level(Level::from(share < self.wanted.fan));
+        self.fan.set_level(on(self.wanted.fan));
+        self.nozzle_fan
+            .set_level(Level::from(self.wanted.nozzle_fan));
     }
 }
 
@@ -116,6 +166,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut powers = Powers {
         heaters: parts.heaters.map(off),
         fan: off(parts.fan),
+        nozzle_fan: off(parts.nozzle_fan),
         wanted: Outputs::default(),
         since: Instant::now(),
     };
@@ -128,6 +179,12 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut sensors = Sensors {
         nozzle: adc.enable_pin(parts.nozzle_sensor, Attenuation::_11dB),
         bed: adc.enable_pin(parts.bed_sensor, Attenuation::_11dB),
+        ground: adc.enable_pin(parts.ground, Attenuation::_11dB),
+        half: adc.enable_pin(parts.half, Attenuation::_11dB),
+        thermistors: thermistors(),
+        sums: [Some(0.0); 4],
+        taken: 0,
+        last: Instant::now(),
         adc: Adc::new(parts.adc, adc).expect("a valid converter"),
     };
 
@@ -161,8 +218,9 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut controller =
         Controller::<128>::new(&profile(), delay).expect("the profile makes sense");
     let started = Instant::now();
-    let step = Duration::from_micros((HEAT_STEP * 1e6) as u64);
-    let mut next_look = started;
+    let step = Duration::from_millis(u64::from(TICK_MS));
+    // Once there is a first reading.
+    let mut next_look = started + step;
     let mut filled = started;
     let mut met = started;
     let mut words = [0u16; CHUNK];
@@ -222,6 +280,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 break;
             }
         }
+        sensors.tend();
         if next_look <= Instant::now() {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;

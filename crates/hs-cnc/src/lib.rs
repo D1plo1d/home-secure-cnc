@@ -18,12 +18,13 @@ mod profile;
 mod sense;
 
 pub use controller::{
-    Command, Controller, Ended, Fault, Inputs, Outputs, Reason, Refusal, State, Status, Trouble,
+    Command, Controller, Ended, Fault, Inputs, Outputs, Reason, Refusal, State, Status, TICK_MS,
+    Trouble,
 };
 pub use gcode::{Line, Unreadable};
-pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig};
+pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, Verify};
 pub use profile::{HomeConfig, Kind, Profile};
-pub use sense::Thermistor;
+pub use sense::{Scale, Thermistor};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

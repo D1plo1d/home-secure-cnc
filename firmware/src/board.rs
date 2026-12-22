@@ -6,7 +6,7 @@
 //! everything in [`profile`], to match the machine.
 
 use esp_hal::peripherals::CPU_CTRL;
-use hs_cnc::{HeaterConfig, HomeConfig, Kind, Profile, Thermistor};
+use hs_cnc::{HeaterConfig, HomeConfig, Kind, Profile, Thermistor, Verify};
 use hs_device::Onboarding;
 use hs_firmware::Parts;
 use hs_motion::{EngineConfig, Kinematics, Limits, MachineConfig, Shaper, StepperConfig};
@@ -14,8 +14,10 @@ use hs_shop::{Can, StationConfig};
 
 use crate::motion::MotionParts;
 
-/// The sensors of the nozzle and the bed.
-pub const THERMISTORS: [Thermistor; 2] = [Thermistor::USUAL; 2];
+/// The sensors of the nozzle and the bed: Klipper's `sensor_type`.
+pub fn thermistors() -> [Thermistor; 2] {
+    [Thermistor::epcos(); 2]
+}
 
 /// Room for G-code files, in bytes. They are in external RAM until they can be
 /// on an SD card, and gone after a restart.
@@ -69,9 +71,15 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         // or restarts.
         heaters: [p.GPIO40.into(), p.GPIO43.into()],
         fan: p.GPIO42.into(),
+        // The nozzle's own fan: Klipper's `[heater_fan]`.
+        nozzle_fan: p.GPIO44.into(),
         adc: p.ADC2,
         nozzle_sensor: p.GPIO50,
         bed_sensor: p.GPIO51,
+        // What the thermistors are measured against: ground, and the middle of
+        // two equal resistors (1 kΩ, 1%) between their supply and ground.
+        ground: p.GPIO52,
+        half: p.GPIO53,
         watchdog: p.TIMG1,
     };
     (home, motion, p.CPU_CTRL)
@@ -91,15 +99,6 @@ pub fn profile() -> Profile {
         fast,
         slow,
         back_off: 4.0,
-    };
-    let heater = |max, p, i, d, patience| {
-        cfg!(feature = "heaters").then_some(HeaterConfig {
-            max,
-            p,
-            i,
-            d,
-            patience,
-        })
     };
     Profile {
         kind: Kind::Printer,
@@ -135,9 +134,27 @@ pub fn profile() -> Profile {
         home_order: [0, 1, 2],
         home: [home(40.0, 5.0), home(40.0, 5.0), home(5.0, 1.0)],
         home_z_over: None,
+        // As in Klipper's config for the Ender 3 V2. Copy these from the
+        // machine's own `printer.cfg`.
         heaters: [
-            heater(260.0, 0.04, 0.002, 0.1, 20.0),
-            heater(100.0, 0.15, 0.003, 0.5, 60.0),
+            Some(HeaterConfig {
+                min_temp: 0.0,
+                max_temp: 250.0,
+                max_power: 1.0,
+                pid_kp: 21.527,
+                pid_ki: 1.063,
+                pid_kd: 108.982,
+                verify: Verify::NOZZLE,
+            }),
+            Some(HeaterConfig {
+                min_temp: 0.0,
+                max_temp: 130.0,
+                max_power: 1.0,
+                pid_kp: 54.027,
+                pid_ki: 0.770,
+                pid_kd: 948.182,
+                verify: Verify::BED,
+            }),
         ],
         coldest: 170.0,
         lift: 10.0,
@@ -159,7 +176,7 @@ pub fn station() -> StationConfig {
             max: limits.max,
             finest: 100,
             nozzle: 400,
-            heat: profile().heaters.map(|h| h.map_or(0.0, |h| h.max)),
+            heat: profile().heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: 0.0,
         },
         way: 100.0,

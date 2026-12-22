@@ -12,11 +12,17 @@ const LINE: usize = 160;
 const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
 const ARC_ERROR: f32 = 0.005;
-/// A paused nozzle is let go cold after this long, so as not to cook what is
-/// in it. In milliseconds.
-const PAUSE_HOT: u32 = 10 * 60_000;
-/// Heaters nobody uses are turned off after this long, in milliseconds.
-const IDLE_HOT: u32 = 30 * 60_000;
+/// Heaters nobody uses are turned off after this long, in milliseconds, also in
+/// a pause: Klipper's `[idle_timeout]`.
+const IDLE_HOT: u32 = 10 * 60_000;
+/// Milliseconds between two calls of [`Controller::tick`].
+pub const TICK_MS: u32 = 100;
+/// Those between two looks at the heaters.
+const LOOK_EVERY: u32 = 3;
+const _: () = assert!(HEAT_STEP == 0.3 && LOOK_EVERY * TICK_MS == 300);
+/// The nozzle's own fan runs while the nozzle is on or hotter than this, °C:
+/// Klipper's `[heater_fan]`.
+const FAN_ABOVE: f32 = 50.0;
 /// How long a spindle takes to come up to speed, in milliseconds.
 const SPIN_UP: u32 = 3_000;
 
@@ -170,6 +176,8 @@ pub struct Outputs {
     pub heat: [f32; 2],
     /// The part's fan, from 0 to 1.
     pub fan: f32,
+    /// The nozzle's own fan, which keeps the heat out of the filament above it.
+    pub nozzle_fan: bool,
     /// The spindle, in turns a minute, backwards if negative.
     pub spindle: f32,
     /// The coolant.
@@ -224,6 +232,7 @@ enum Then {
     Home([bool; 3]),
     Dwell(u32),
     Heat(usize),
+    HeatWithin(usize, f32, f32),
     Wait(Reason),
     Spin(f32),
     Probe(usize, f32, f32),
@@ -243,6 +252,7 @@ enum Hold {
     Moves(Then),
     Until(u32),
     Heat(usize),
+    HeatWithin(usize, f32, f32),
     Probe,
 }
 
@@ -327,6 +337,10 @@ pub struct Controller<const N: usize> {
     profile: Profile,
     engine: Engine<N>,
     heaters: [Option<Heater>; 2],
+    /// What they get until the next look at them.
+    power: [f32; 2],
+    /// Calls of [`Self::tick`] until then.
+    look_in: u32,
     state: State,
     /// How far behind the renderer the pins are, in seconds.
     delay: f32,
@@ -370,8 +384,8 @@ pub struct Controller<const N: usize> {
     /// Whether the head stepped aside for this pause and has to come back.
     aside: Option<[f32; 3]>,
     parked: bool,
-    /// What to heat the nozzle to again after a long pause.
-    reheat: f32,
+    /// What to heat the nozzle and bed to again after a long pause.
+    reheat: [f32; 2],
     spindle_before: f32,
 }
 
@@ -391,6 +405,8 @@ impl<const N: usize> Controller<N> {
             profile: *profile,
             engine: Engine::new(&profile.engine, start)?,
             heaters: profile.heaters.map(|h| h.map(Heater::new)),
+            power: [0.0; 2],
+            look_in: 0,
             state: State::Idle,
             delay,
             now: 0,
@@ -426,7 +442,7 @@ impl<const N: usize> Controller<N> {
             reason: Reason::Asked,
             aside: None,
             parked: false,
-            reheat: 0.0,
+            reheat: [0.0; 2],
             spindle_before: 0.0,
         })
     }
@@ -449,7 +465,7 @@ impl<const N: usize> Controller<N> {
             minutes_left: self.minutes_left,
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
-            heating: matches!(self.hold, Some(Hold::Heat(_)))
+            heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
             spindle: self.spindle,
@@ -508,9 +524,11 @@ impl<const N: usize> Controller<N> {
             },
             Command::Resume => match self.state {
                 State::Waiting(_) => {
-                    if self.reheat > 0.0 {
-                        let _ = self.heat(NOZZLE, self.reheat);
-                        self.reheat = 0.0;
+                    for which in [NOZZLE, BED] {
+                        let to = core::mem::take(&mut self.reheat[which]);
+                        if to > 0.0 {
+                            let _ = self.heat(which, to);
+                        }
                     }
                     if self.spindle_before != 0.0 {
                         self.spindle = self.spindle_before;
@@ -590,8 +608,8 @@ impl<const N: usize> Controller<N> {
             }
             Command::Heat(which, to) => {
                 self.since = self.now;
-                if which == NOZZLE {
-                    self.reheat = 0.0;
+                if let Some(reheat) = self.reheat.get_mut(which) {
+                    *reheat = 0.0;
                 }
                 match self.heat(which, to) {
                     Ok(()) => Ok(()),
@@ -694,7 +712,7 @@ impl<const N: usize> Controller<N> {
         for heater in self.heaters.iter_mut().flatten() {
             heater.set(0.0);
         }
-        self.reheat = 0.0;
+        self.reheat = [0.0; 2];
         self.fan = 0.0;
         self.changes_waiting = 0;
         self.spindle = 0.0;
@@ -945,6 +963,12 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
             }
+            Some(Hold::HeatWithin(which, low, high)) => {
+                if self.heaters[which].is_some_and(|h| !(low..=high).contains(&h.now())) {
+                    return false;
+                }
+                self.hold = None;
+            }
             Some(Hold::Probe) => return self.probed(),
             None => {}
         }
@@ -988,6 +1012,10 @@ impl<const N: usize> Controller<N> {
                 self.make_changes();
                 self.hold = Some(Hold::Heat(which));
             }
+            Then::HeatWithin(which, low, high) => {
+                self.make_changes();
+                self.hold = Some(Hold::HeatWithin(which, low, high));
+            }
             Then::Wait(reason) => match self.profile.kind {
                 Kind::Printer => self.pause(reason),
                 // The tool is out of the work, or the job would not stop here.
@@ -1021,20 +1049,83 @@ impl<const N: usize> Controller<N> {
         let done = match Line::read(text) {
             Ok(line) if line.words().is_empty() => Ok(()),
             Ok(line) => self.obey(&line),
-            // Other firmwares' own commands, such as Klipper's, are words.
+            // Klipper's own commands are words. Those for heaters matter; the
+            // rest are left out.
             Err(_)
                 if text.first().is_some_and(|b| b.is_ascii_uppercase())
                     && text
                         .get(1)
                         .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_') =>
             {
-                Ok(())
+                self.obey_words(text)
             }
             Err(_) => Err(Trouble::Unreadable),
         };
         if let Err(trouble) = done {
             self.fail(trouble);
         }
+    }
+
+    /// Obeys Klipper's commands for heaters.
+    fn obey_words(&mut self, text: &[u8]) -> Result<(), Trouble> {
+        let mut words = text
+            .split(|b| b.is_ascii_whitespace())
+            .take_while(|word| !word.starts_with(b";"))
+            .filter(|word| !word.is_empty());
+        let command = words.next().unwrap_or_default();
+        let value = |name: &[u8]| {
+            words.clone().find_map(|word| {
+                let (key, value) = word.split_at(word.iter().position(|b| *b == b'=')?);
+                let value = value[1..].trim_ascii();
+                let bare = value.strip_prefix(b"\"").unwrap_or(value);
+                let bare = bare.strip_suffix(b"\"").unwrap_or(bare);
+                key.eq_ignore_ascii_case(name).then_some(bare)
+            })
+        };
+        let number = |name: &[u8]| match value(name) {
+            None => Ok(None),
+            Some(value) => core::str::from_utf8(value)
+                .ok()
+                .and_then(|text| text.parse::<f32>().ok())
+                .filter(|number| number.is_finite())
+                .map(Some)
+                .ok_or(Trouble::Unreadable),
+        };
+        let which = |name: &[u8]| match value(name) {
+            Some(b"extruder") => Ok(NOZZLE),
+            Some(b"heater_bed") => Ok(BED),
+            _ => Err(Trouble::CannotDo),
+        };
+        if command.eq_ignore_ascii_case(b"TURN_OFF_HEATERS") {
+            self.change(Change::Heat(NOZZLE, 0.0));
+            self.change(Change::Heat(BED, 0.0));
+        } else if command.eq_ignore_ascii_case(b"SET_HEATER_TEMPERATURE") {
+            let to = number(b"TARGET")?.unwrap_or(0.0);
+            self.heat_later(which(b"HEATER")?, to)?;
+        } else if command.eq_ignore_ascii_case(b"TEMPERATURE_WAIT") {
+            let which = which(b"SENSOR")?;
+            let (low, high) = (number(b"MINIMUM")?, number(b"MAXIMUM")?);
+            if self.heaters[which].is_none() {
+                return Err(Trouble::CannotDo);
+            }
+            if low.is_none() && high.is_none() {
+                return Err(Trouble::Unreadable);
+            }
+            let (low, high) = (low.unwrap_or(f32::MIN), high.unwrap_or(f32::MAX));
+            self.after(Then::HeatWithin(which, low, high));
+        }
+        Ok(())
+    }
+
+    /// Heats a heater once the head is where the job is now.
+    fn heat_later(&mut self, which: usize, to: f32) -> Result<(), Trouble> {
+        match &self.heaters[which] {
+            Some(heater) if heater.can_be(to) => self.change(Change::Heat(which, to)),
+            Some(_) => return Err(Trouble::TooHot),
+            None if to == 0.0 => {}
+            None => return Err(Trouble::CannotDo),
+        }
+        Ok(())
     }
 
     fn obey(&mut self, line: &Line) -> Result<(), Trouble> {
@@ -1150,13 +1241,7 @@ impl<const N: usize> Controller<N> {
                 (b'M', 1040 | 1090 | 1400 | 1900) => {
                     let which = if code < 1400 { NOZZLE } else { BED };
                     let to = line.number(b'S').or(line.number(b'R')).unwrap_or(0.0) as f32;
-                    match &self.heaters[which] {
-                        Some(heater) if heater.can_be(to) => {}
-                        Some(_) => return Err(Trouble::TooHot),
-                        None if to == 0.0 => return Ok(()),
-                        None => return Err(Trouble::CannotDo),
-                    }
-                    self.change(Change::Heat(which, to));
+                    self.heat_later(which, to)?;
                     if matches!(code, 1090 | 1900) && to > 0.0 {
                         self.after(Then::Heat(which));
                     }
@@ -1648,50 +1733,67 @@ impl<const N: usize> Controller<N> {
         self.seek.is_some()
     }
 
-    /// To be called ten times a second ([`HEAT_STEP`]) with the time in
+    /// To be called ten times a second ([`TICK_MS`]) with the time in
     /// milliseconds, which may wrap round, and what the nozzle's and the bed's
     /// sensors read, °C. Says what to do with everything that is not a motor.
     pub fn tick(&mut self, now: u32, readings: [Option<f32>; 2]) -> Outputs {
         self.now = now;
-        let mut heat = [0.0; 2];
+        if self.look_in == 0 {
+            self.look_in = LOOK_EVERY;
+            self.look(readings);
+        }
+        self.look_in -= 1;
+        if matches!(self.state, State::Stopped(_)) {
+            self.power = [0.0; 2];
+        }
+        for (power, heater) in self.power.iter_mut().zip(&self.heaters) {
+            // Off is at once, not at the next look.
+            if heater.is_none_or(|h| h.target() == 0.0) {
+                *power = 0.0;
+            }
+        }
+        if now.wrapping_sub(self.since) >= IDLE_HOT {
+            match self.state {
+                State::Idle => self.all_off(),
+                State::Waiting(_) => {
+                    for (heater, reheat) in self.heaters.iter_mut().zip(&mut self.reheat) {
+                        if let Some(heater) = heater
+                            && heater.target() > 0.0
+                        {
+                            *reheat = heater.target();
+                            heater.set(0.0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.make_changes();
+        Outputs {
+            heat: self.power,
+            fan: self.fan,
+            nozzle_fan: self.heaters[NOZZLE]
+                .is_some_and(|h| h.target() > 0.0 || h.now() > FAN_ABOVE),
+            spindle: self.spindle,
+            coolant: self.coolant,
+        }
+    }
+
+    /// Looks at the heaters, every [`HEAT_STEP`].
+    fn look(&mut self, readings: [Option<f32>; 2]) {
         for i in 0..2 {
             let Some(heater) = &mut self.heaters[i] else {
                 continue;
             };
             match heater.step(readings[i]) {
-                Ok(power) => heat[i] = power,
+                Ok(power) => self.power[i] = power,
                 Err(fault) => {
+                    self.power[i] = 0.0;
                     if !matches!(self.state, State::Stopped(_)) {
                         self.stop(Fault::Heat(i, fault));
                     }
                 }
             }
         }
-        if matches!(self.state, State::Stopped(_)) {
-            heat = [0.0; 2];
-        }
-        let quiet = now.wrapping_sub(self.since);
-        match self.state {
-            State::Idle if quiet >= IDLE_HOT => self.all_off(),
-            State::Waiting(_) if quiet >= PAUSE_HOT && self.reheat == 0.0 => {
-                if let Some(nozzle) = &mut self.heaters[NOZZLE]
-                    && nozzle.target() > 0.0
-                {
-                    self.reheat = nozzle.target();
-                    nozzle.set(0.0);
-                }
-            }
-            _ => {}
-        }
-        self.make_changes();
-        Outputs {
-            heat,
-            fan: self.fan,
-            spindle: self.spindle,
-            coolant: self.coolant,
-        }
     }
 }
-
-/// Seconds between two calls of [`Controller::tick`].
-const _: () = assert!(HEAT_STEP == 0.1);
