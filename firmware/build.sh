@@ -20,4 +20,7 @@ else
   # shellcheck disable=SC2086
   cargo build --release ${HS_FEATURES:-} --target "$target"
   ls -l "target/$target/release/hs-printer"
+  # What is left of internal memory is the stack of the first core.
+  size="$(find "$(rustc --print sysroot)" -name llvm-size | head -1)"
+  [ -z "$size" ] || "$size" -A "target/$target/release/hs-printer" | grep -E '^\.[a-z0-9_.]+ +[0-9]{4,}'
 fi

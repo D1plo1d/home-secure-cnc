@@ -107,7 +107,7 @@ jobs:
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal \
-            --target riscv32imafc-unknown-none-elf
+            --component llvm-tools --target riscv32imafc-unknown-none-elf
           rustup default stable
       # Built and linked, which checks that it fits the chip's memory. It is not
       # run: there is no chip here.
