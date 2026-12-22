@@ -364,7 +364,7 @@ function open(drawing) {
     put("sheet", html);
   };
   const fresh = !sheet;
-  sheet = render; last.sheet = null;
+  sheet = render; following = false; last.sheet = null;
   document.activeElement?.blur?.();
   render();
   if (!sheet) return;
@@ -374,7 +374,7 @@ function open(drawing) {
 }
 function close() {
   if (!sheet) return;
-  sheet = null; $("layer").classList.remove("open");
+  sheet = null; following = false; $("layer").classList.remove("open");
   setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
 }
 const heading = (title, leave = "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
@@ -402,9 +402,15 @@ function stationSheet(i) {
 // Changing the filament: one step on the screen at a time. The machine takes
 // some by itself; for the others the person says when.
 let choice = { kind: "PLA", colour: "" };
+let following = false; // The open sheet has shown a change that was going on.
 function materialSheet(i) {
   const station = shop.stations[i], { guide, live } = station;
   if (live.state === "stopped") return null;
+  if (!guide && following) {
+    toast(station.loaded ? `${materialName(station.loaded)} is loaded` : "It is out");
+    return null;
+  }
+  following = !!guide;
   if (!guide) {
     return `${heading("What are you loading?", "Cancel")}<div class="kinds">${KINDS.map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
       <p class="small muted">Colour</p><div class="kinds">${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
@@ -550,7 +556,7 @@ const ACTS = {
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
   load: (d) => ask(9, d.i, 0).material(choice).ask(), loaded: (d) => { close(); return ask(9, d.i, 4).material(choice).ask(); }, unload: (d) => ask(9, d.i, 0).material(null).ask(),
   "load-wanted": (d) => { const w = shop.stations[d.i].wants; choice = { ...w.material }; if (!w.material.colour) return open(() => materialSheet(+d.i)); return ask(9, d.i, 0).material(choice).ask().then(() => open(() => materialSheet(+d.i))); },
-  "guide-next": async (d) => { await ask(9, d.i, 1).ask(); await look(); if (!shop.stations[d.i].guide) { close(); const now = shop.stations[d.i].loaded; toast(now ? `${materialName(now)} is loaded` : "It is out"); } },
+  "guide-next": async (d) => { await ask(9, d.i, 1).ask(); await look(); },
   "guide-more": (d) => ask(9, d.i, 2).ask(), "guide-stop": (d) => { close(); return ask(9, d.i, 3).ask(); },
   package: (d) => open(() => packageSheet(+d.id)),
   copies: (d) => { const p = shop.packages.find((x) => x.id === +d.id); return ask(5).u32(p.id).u8(3).u16(Math.max(1, p.copies + +d.by)).ask(); },

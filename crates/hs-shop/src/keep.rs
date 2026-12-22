@@ -77,11 +77,24 @@ impl<F: Files> Shop<F> {
     /// Everything worth keeping across a restart: the queue, and what is loaded
     /// where. The files themselves are [`Files`]' to keep.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.bytes_with(&self.queue)
+    }
+
+    /// The same without the queue, for a machine whose files do not last: a few
+    /// hundred bytes at most.
+    pub fn to_bytes_without_files(&self) -> Vec<u8> {
+        self.bytes_with(&Queue {
+            next_id: self.queue.next_id,
+            ..Queue::default()
+        })
+    }
+
+    fn bytes_with(&self, queue: &Queue) -> Vec<u8> {
         let mut out = Out(Vec::new());
         out.u8(VERSION);
-        out.u32(self.queue.next_id);
-        out.u16(self.queue.files.len() as u16);
-        for file in &self.queue.files {
+        out.u32(queue.next_id);
+        out.u16(queue.files.len() as u16);
+        for file in &queue.files {
             let needs = &file.needs;
             out.u32(file.id);
             out.text(&file.name);
@@ -99,8 +112,8 @@ impl<F: Files> Shop<F> {
             out.f32(needs.spindle);
             out.u8(needs.tools);
         }
-        out.u16(self.queue.packages.len() as u16);
-        for package in &self.queue.packages {
+        out.u16(queue.packages.len() as u16);
+        for package in &queue.packages {
             out.u32(package.id);
             out.text(&package.name);
             out.u16(package.copies);
