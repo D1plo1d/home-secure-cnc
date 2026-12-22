@@ -18,6 +18,7 @@ use esp_hal::peripherals::{ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, LCD_CAM,
 use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
+use esp_rtos::CurrentThreadHandle;
 use hs_cnc::{Controller, HEAT_STEP, Inputs, Outputs};
 use hs_motion::SLOT_HZ;
 use static_cell::StaticCell;
@@ -29,11 +30,19 @@ use crate::link::{Link, PIECE};
 const CHUNK: usize = 1000;
 /// Milliseconds of pulses ahead: as long as anything on this core may take.
 const AHEAD: usize = 12;
+/// A buffer that has not made room for this long is not being played.
+const STUCK: Duration = Duration::from_millis(2 * AHEAD as u64);
 /// The heaters and the fan are switched on for a share of this long.
 const PWM: Duration = Duration::from_millis(100);
+/// The highest there is.
+const PRIORITY: usize = 31;
 /// The chip restarts if this core stops for this long. Restarting turns every
 /// pin off.
 const WATCHDOG: Duration = Duration::from_millis(500);
+
+/// The chip restarts too if the core with the network has not looked in for this
+/// long: nobody could stop the machine from the app any more.
+const ALONE: Duration = Duration::from_secs(10);
 
 /// What the motion uses of the chip.
 pub struct MotionParts {
@@ -52,7 +61,8 @@ pub struct MotionParts {
 
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
-    static STACK: StaticCell<Stack<{ 48 * 1024 }>> = StaticCell::new();
+    // The controller is 40 kB, and putting it together takes twice that again.
+    static STACK: StaticCell<Stack<{ 128 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
@@ -98,6 +108,10 @@ impl Powers {
 }
 
 fn run(parts: MotionParts, link: &'static Link) {
+    // The scheduler puts the radio's tasks on whichever core is doing less. It is
+    // never this one.
+    CurrentThreadHandle::get().set_priority(PRIORITY);
+
     let off = |pin| Output::new(pin, Level::Low, OutputConfig::default());
     let mut powers = Powers {
         heaters: parts.heaters.map(off),
@@ -149,12 +163,26 @@ fn run(parts: MotionParts, link: &'static Link) {
     let started = Instant::now();
     let step = Duration::from_micros((HEAT_STEP * 1e6) as u64);
     let mut next_look = started;
+    let mut filled = started;
+    let mut met = started;
     let mut words = [0u16; CHUNK];
     let mut piece = [0u8; PIECE];
 
     loop {
-        // Pulses come first.
+        // Pulses come first. An empty buffer, or one that nothing leaves any more,
+        // has run dry: this core was held up for longer than it lasts, and where
+        // the motors are is anybody's guess. Everything stops, and the watchdog
+        // restarts the chip.
+        if pulses.available_bytes() >= CHUNK * AHEAD || filled.elapsed() > STUCK {
+            powers.wanted = Outputs::default();
+            powers.tend();
+            enable.set_high();
+            loop {
+                core::hint::spin_loop();
+            }
+        }
         while pulses.available_bytes() >= CHUNK {
+            filled = Instant::now();
             let pressed = [0, 1, 2, 3].map(|i| switches[i].is_low());
             controller.render(
                 &mut words,
@@ -181,18 +209,6 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
             powers.tend();
         }
-        if pulses.is_done() {
-            // The buffer ran dry: this core was held up for longer than it
-            // lasts. Where the motors are is anybody's guess. Stop everything by
-            // letting the watchdog restart the chip.
-            powers.wanted = Outputs::default();
-            powers.tend();
-            enable.set_high();
-            loop {
-                core::hint::spin_loop();
-            }
-        }
-
         if let Some(command) = link.command() {
             let answer = controller.command(command);
             link.answer(answer, controller.status());
@@ -214,7 +230,12 @@ fn run(parts: MotionParts, link: &'static Link) {
             let status = controller.status();
             let holding = status.moving || status.homed.contains(&true) || status.job;
             enable.set_level(Level::from(!holding));
-            watchdog.feed();
+            if link.is_other_alive() {
+                met = Instant::now();
+            }
+            if met.elapsed() < ALONE {
+                watchdog.feed();
+            }
         }
         powers.tend();
         link.say(controller.status(), controller.wants());

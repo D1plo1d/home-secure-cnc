@@ -29,6 +29,8 @@ struct Post {
     piece: [u8; PIECE],
     /// Where in the job the piece is, and how long.
     ready: Option<(u32, usize)>,
+    /// Whether the core with the network has been here since last asked.
+    alive: bool,
 }
 
 /// The place where the cores leave things for each other.
@@ -43,6 +45,7 @@ impl Link {
             wants: None,
             piece: [0; PIECE],
             ready: None,
+            alive: false,
         })))
     }
 
@@ -75,6 +78,11 @@ impl Link {
         })
     }
 
+    /// Whether the core with the network has looked in since this was last asked.
+    pub fn is_other_alive(&self) -> bool {
+        self.with(|post| core::mem::take(&mut post.alive))
+    }
+
     /// Says how things stand, and which bytes of the job are wanted.
     pub fn say(&self, status: Status, wants: Option<(u32, usize)>) {
         self.with(|post| {
@@ -98,9 +106,13 @@ impl Remote {
         Some(Self { link, status })
     }
 
-    /// Looks how it stands now.
+    /// Looks how it stands now, and shows that this core is alive.
     pub fn look(&mut self) {
-        if let Some(status) = self.link.with(|post| post.status) {
+        let status = self.link.with(|post| {
+            post.alive = true;
+            post.status
+        });
+        if let Some(status) = status {
             self.status = status;
         }
     }

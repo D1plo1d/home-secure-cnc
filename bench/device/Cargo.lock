@@ -15,6 +15,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 
 [[package]]
+name = "hs-cnc"
+version = "0.0.0"
+dependencies = [
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-motion"
 version = "0.0.0"
 dependencies = [
@@ -25,6 +33,7 @@ dependencies = [
 name = "hs-motion-bench"
 version = "0.0.0"
 dependencies = [
+ "hs-cnc",
  "hs-motion",
  "riscv",
  "riscv-rt",

@@ -5,9 +5,10 @@
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
+use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State};
 use hs_motion::{
-    Kinematics, Limits, MachineConfig, Move, Planner, Renderer, SLOTS_PER_SAMPLE, Segment, Shaper,
-    StepperConfig,
+    EngineConfig, Kinematics, Limits, MachineConfig, Move, Planner, Renderer, SLOTS_PER_SAMPLE,
+    Segment, Shaper, StepperConfig,
 };
 
 const AT: [f32; 3] = [125.0, 125.0, 0.0];
@@ -146,6 +147,133 @@ fn run(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     report("idle", "render 100 us", &idle);
 }
 
+/// A whole machine printing a circle in fine pieces, as fast as it can: what the
+/// core with the motors does between two pulse buffers.
+fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
+    let heater = Some(HeaterConfig {
+        max: 290.0,
+        p: 0.05,
+        i: 0.003,
+        d: 0.12,
+        patience: 20.0,
+    });
+    let home = HomeConfig {
+        at_max: false,
+        at: 0.0,
+        fast: 100.0,
+        slow: 20.0,
+        back_off: 2.0,
+    };
+    let profile = Profile {
+        kind: Kind::Printer,
+        engine: EngineConfig {
+            machine: machine(),
+            limits: LIMITS,
+            start: 0.25,
+            patience: 0.1,
+        },
+        home_order: [0, 1, 2],
+        home: [home; 3],
+        home_z_over: None,
+        heaters: [heater; 2],
+        coldest: 170.0,
+        lift: 10.0,
+        retract: 2.0,
+        spindle: 0.0,
+    };
+    let mut controller = Controller::<128>::new(&profile, 0.008).unwrap();
+    let mut out = [0u16; 10 * SLOTS_PER_SAMPLE];
+    let mut ms = 0;
+    let _ = controller.command(Command::Home([true; 3]));
+    // The switches close when the machine believes it has gone 5 mm down.
+    let mut start = [0.0f32; 3];
+    while controller.status().state != State::Idle {
+        let at = controller.status().position;
+        if !controller.is_seeking() {
+            start = at;
+        }
+        let pressed = [0, 1, 2].map(|i| controller.is_seeking() && start[i] - at[i] > 3.0);
+        while controller.work() {}
+        controller.render(
+            &mut out,
+            Inputs {
+                home: pressed,
+                ..Inputs::default()
+            },
+        );
+        ms += 1;
+    }
+
+    let mut text = Text {
+        bytes: [0; TEXT],
+        len: 0,
+    };
+    use core::fmt::Write;
+    let _ = text.write_str("M83\nM109 S205\nG1 X125 Y125 F9000\n");
+    for i in 0..1200u32 {
+        let m = fine(i);
+        let _ = write!(
+            text,
+            "G1 X{:.3} Y{:.3} E{:.5} F18000\n",
+            m.to[0], m.to[1], 0.00123
+        );
+    }
+    controller.command(Command::Start(text.len as u32)).unwrap();
+    let (mut work, mut turn, mut tick, mut feed) = Default::default();
+    let tallies: [&mut Tally; 4] = [&mut work, &mut turn, &mut tick, &mut feed];
+    while controller.status().job {
+        // Everything done for a millisecond of pulses, together.
+        let began = now();
+        if let Some((at, room)) = controller.wants() {
+            let from = at as usize;
+            let start = now();
+            controller.feed(at, &text.bytes[from..from + room.min(2048)]);
+            tallies[3].add(now() - start);
+        }
+        for _ in 0..4 {
+            let start = now();
+            let more = controller.work();
+            tallies[0].add(now() - start);
+            if !more {
+                break;
+            }
+        }
+        if ms % 100 == 0 {
+            let start = now();
+            controller.tick(ms, [Some(205.0); 2]);
+            tallies[2].add(now() - start);
+        }
+        controller.render(&mut out, Inputs::default());
+        ms += 1;
+        tallies[1].add(now() - began);
+    }
+    let status = controller.status();
+    assert!(status.ended == Some(hs_cnc::Ended::Done), "{status:?}");
+    report("job", "read a line", &work);
+    report("job", "take 2 kB", &feed);
+    report("job", "look at the heat", &tick);
+    report("job", "all of 1 ms", &turn);
+}
+
+const TEXT: usize = 48 * 1024;
+
+struct Text {
+    bytes: [u8; TEXT],
+    len: usize,
+}
+
+impl core::fmt::Write for Text {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len + s.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(core::fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "none")]
 mod bare_metal {
     use core::fmt::Write;
@@ -191,20 +319,23 @@ mod bare_metal {
     fn main() -> ! {
         // SAFETY: turns the FPU on before anything uses it; harmless without.
         unsafe { riscv::register::mstatus::set_fs(riscv::register::mstatus::FS::Initial) };
-        super::run(instructions, |name, what, tally| {
+        let report = |name: &str, what: &str, tally: &super::Tally| {
             let mean = tally.sum / tally.times;
             let _ = writeln!(
                 Console,
                 "BENCH,{name},{what},times {},mean {mean},worst {}",
                 tally.times, tally.worst
             );
-        });
+        };
+        super::run(instructions, report);
+        super::job(instructions, report);
         let _ = writeln!(
             Console,
-            "SIZE,renderer {},planner {},segment {}",
+            "SIZE,renderer {},planner {},segment {},controller {}",
             size_of::<super::Renderer>(),
             size_of::<super::Planner<128>>(),
-            size_of::<super::Segment>()
+            size_of::<super::Segment>(),
+            size_of::<super::Controller<128>>()
         );
         exit(false)
     }
@@ -219,8 +350,10 @@ mod bare_metal {
 #[cfg(not(target_os = "none"))]
 fn main() {
     let start = std::time::Instant::now();
-    run(
-        || start.elapsed().as_nanos() as u64,
-        |name, what, tally| println!("{name}, {what}: {} ns on average", tally.sum / tally.times),
-    );
+    let now = || start.elapsed().as_nanos() as u64;
+    let report = |name: &str, what: &str, tally: &Tally| {
+        println!("{name}, {what}: {} ns on average", tally.sum / tally.times);
+    };
+    run(now, report);
+    job(now, report);
 }

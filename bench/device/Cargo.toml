@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 hs-motion = { path = "../../crates/hs-motion" }
+hs-cnc = { path = "../../crates/hs-cnc" }
 
 [target.'cfg(target_os = "none")'.dependencies]
 riscv-rt = { version = "0.18", features = ["single-hart"] }

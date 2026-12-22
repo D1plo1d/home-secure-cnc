@@ -41,10 +41,16 @@ mod tests {
     #[test]
     fn reads_the_usual_thermistor() {
         let share = |ohms: f32| ohms / (ohms + 4_700.0);
-        // From the resistance tables of a 100 kΩ, beta 3950 bead.
-        for (ohms, wanted) in [(100_000.0, 25.0), (6_951.0, 100.0), (584.0, 210.0)] {
+        // Worked out from the beta equation, the other way round. A real bead is a
+        // few degrees off it when hot.
+        for (ohms, wanted) in [
+            (336206.0, 0.0),
+            (100_000.0, 25.0),
+            (6975.0, 100.0),
+            (626.0, 210.0),
+        ] {
             let read = Thermistor::USUAL.read(share(ohms)).unwrap();
-            assert!((read - wanted).abs() < 4.0, "{read}, not {wanted}");
+            assert!((read - wanted).abs() < 0.2, "{read}, not {wanted}");
         }
         for broken in [0.0, 0.001, 0.999, 1.0, f32::NAN] {
             assert_eq!(Thermistor::USUAL.read(broken), None);

@@ -22,7 +22,7 @@ hs-motion = { path = "../crates/hs-motion" }
 hs-shop = { path = "../crates/hs-shop" }
 hs-shop-app = { path = "../crates/hs-shop-app" }
 hs-device = { path = "../home-safe/crates/hs-device" }
-hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31"] }
+hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31", "psram"] }
 
 esp-hal = { version = "1.3.0", features = ["esp32s31", "unstable"] }
 esp-rtos = { version = "0.5.0", features = ["esp32s31", "embassy", "esp-radio", "esp-alloc"] }

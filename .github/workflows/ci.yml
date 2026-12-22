@@ -77,11 +77,49 @@ jobs:
           qemu-system-riscv32 --version
       - run: bench/device/run.sh riscv32imafc-unknown-none-elf | tee s31.txt
       - run: bench/device/run.sh riscv32imac-unknown-none-elf
-      # The ESP32-S31 has 32,000 cycles in 100 µs; rendering may take a third.
+      # The ESP32-S31 has 320,000 cycles in a millisecond, and everything on the
+      # motors' core may take half. Rendering may take a third.
       - name: Rendering fits the chip
         run: |
           test "$(grep -c ',render 100 us,' s31.txt)" = 3
           awk -F'worst ' '/,render 100 us,/ && $2 > 10500 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
+          test "$(grep -c ',all of 1 ms,' s31.txt)" = 1
+          awk -F'worst ' '/,all of 1 ms,/ && $2 > 160000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
+
+  firmware:
+    name: Printer firmware (ESP32-S31)
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --target riscv32imafc-unknown-none-elf
+          rustup default stable
+      # Built and linked, which checks that it fits the chip's memory. It is not
+      # run: there is no chip here.
+      - name: Build without heaters
+        run: firmware/build.sh
+      - name: Build with heaters
+        run: HS_FEATURES="--features heaters" firmware/build.sh
+      - name: The image fits an app slot
+        run: >
+          home-safe/firmware/check-size.py
+          firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
+          home-safe/firmware/partitions/8mb.csv
 
   workshop:
     name: A workshop in Chrome
