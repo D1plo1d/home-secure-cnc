@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::{AXES, E, TICK_HZ, UNITS_PER_MM};
+
+/// A piece of the plan: constant acceleration along a straight line.
+#[derive(Clone, Copy, Debug)]
+pub struct Segment {
+    /// How long it lasts.
+    pub(crate) ticks: u32,
+    /// Where it starts, in units.
+    pub(crate) start: [i64; AXES],
+    /// How far each axis goes for each millimetre along the line.
+    pub(crate) direction: [f32; AXES],
+    /// Speed at the start, mm/s.
+    pub(crate) speed: f32,
+    /// Half the acceleration, mm/s².
+    pub(crate) half_accel: f32,
+    /// Whether filament is being laid down, so that pressure matters.
+    pub(crate) laying: bool,
+    /// Whether the machine is meant to be moving when it ends.
+    pub(crate) ends_moving: bool,
+}
+
+const SECONDS_PER_TICK: f32 = 1.0 / TICK_HZ as f32;
+
+impl Segment {
+    /// How long the segment lasts, in seconds.
+    pub fn seconds(&self) -> f32 {
+        self.ticks as f32 * SECONDS_PER_TICK
+    }
+
+    /// Where the axes are, in units, and how fast the extruder turns, mm/s.
+    pub(crate) fn at(&self, ticks: u32) -> ([i64; AXES], f32) {
+        let t = ticks as f32 * SECONDS_PER_TICK;
+        let along = (self.speed + self.half_accel * t) * t * UNITS_PER_MM;
+        let mut position = self.start;
+        for (position, direction) in position.iter_mut().zip(self.direction) {
+            // A segment covers well under 2^31 units (see `plan::PIECE`).
+            *position += i64::from((along * direction) as i32);
+        }
+        let speed = self.speed + 2.0 * self.half_accel * t;
+        (position, speed * self.direction[E])
+    }
+}

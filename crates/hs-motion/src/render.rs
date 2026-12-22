@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::filter::{Shaped, Smoothed};
+use crate::stepper::Stepper;
+use crate::{
+    AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
+    UNITS_PER_MM, units,
+};
+
+/// How the motors move the head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kinematics {
+    /// A motor for each axis.
+    Cartesian,
+    /// The first two motors turn a belt each: X is half their sum, Y half
+    /// their difference.
+    CoreXy,
+}
+
+/// The machine, as the renderer needs to know it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MachineConfig {
+    /// How the motors move the head.
+    pub kinematics: Kinematics,
+    /// The motors: for X, Y (or A, B), Z and the extruder.
+    pub steppers: [StepperConfig; AXES],
+    /// Input shaping for X and Y.
+    pub shapers: [Shaper; 2],
+    /// Pressure advance: how much filament to be ahead by, in millimetres for
+    /// each mm/s the filament moves. Zero for none.
+    pub pressure_advance: f32,
+    /// The window to smooth the extruder over, in seconds, up to 0.05.
+    pub pressure_smooth: f32,
+}
+
+/// What went wrong while rendering. Both are bugs or absurd settings, and a
+/// reason to stop the print.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// Times the plan ran out while the machine was moving.
+    pub starved: u32,
+    /// Samples in which a motor was asked for more steps than fit.
+    pub overrun: u32,
+}
+
+/// The most segments to step over in one sample. The planner makes no move
+/// shorter than a quarter of a sample, of three pieces at most.
+const PER_SAMPLE: usize = 16;
+
+/// Turns the plan into step pulses, with much the same work for every sample
+/// whatever the plan is (`docs/motion.md` has the counts).
+#[derive(Clone, Debug)]
+pub struct Renderer {
+    kinematics: Kinematics,
+    segment: Option<Segment>,
+    ticks: u32,
+    position: [i64; AXES],
+    axes: [Shaped; 3],
+    extruder: Smoothed,
+    pressure_advance: f32,
+    steppers: [Stepper; AXES],
+    /// Samples by which the pulses run behind the plan, at the latest.
+    tail: u32,
+    /// Samples since the plan ended.
+    idle: u32,
+    faults: Faults,
+}
+
+impl Renderer {
+    /// A renderer for a machine at rest at `position`, in millimetres. `None`
+    /// if the settings make no sense, or two pins are the same.
+    pub fn new(config: &MachineConfig, position: [f32; 3]) -> Option<Self> {
+        let [x, y, z] = position.map(units);
+        let position = [x, y, z, 0];
+        let sensible = (0.0..=2.0).contains(&config.pressure_advance)
+            && (0.0..=0.05).contains(&config.pressure_smooth);
+        if !sensible {
+            return None;
+        }
+        // The axes wait for the slowest of them, so that all stay in step.
+        let lag = config
+            .shapers
+            .iter()
+            .map(|s| libm::ceilf(s.lag()) as usize)
+            .chain([Smoothed::lag(config.pressure_smooth)])
+            .max()?;
+        let longest = config
+            .shapers
+            .iter()
+            .flat_map(|s| s.impulses)
+            .map(|(delay, _)| libm::ceilf(delay * SAMPLE_HZ as f32) as u32)
+            .max()?;
+        let steppers = [
+            Stepper::new(&config.steppers[0])?,
+            Stepper::new(&config.steppers[1])?,
+            Stepper::new(&config.steppers[2])?,
+            Stepper::new(&config.steppers[3])?,
+        ];
+        let mut used = 0u16;
+        for pin in steppers.iter().flat_map(Stepper::pins) {
+            if used & pin != 0 {
+                return None;
+            }
+            used |= pin;
+        }
+        let mut renderer = Self {
+            kinematics: config.kinematics,
+            segment: None,
+            ticks: 0,
+            position,
+            axes: [
+                Shaped::new(&config.shapers[0], lag)?,
+                Shaped::new(&config.shapers[1], lag)?,
+                Shaped::new(&Shaper::NONE, lag)?,
+            ],
+            extruder: Smoothed::new(config.pressure_smooth, lag)?,
+            pressure_advance: config.pressure_advance * UNITS_PER_MM,
+            steppers,
+            tail: 2 * lag as u32 + longest + 2,
+            idle: u32::MAX,
+            faults: Faults::default(),
+        };
+        renderer.reset(position);
+        Some(renderer)
+    }
+
+    fn reset(&mut self, position: [i64; AXES]) {
+        self.position = position;
+        for (axis, position) in self.axes.iter_mut().zip(position) {
+            axis.reset(position);
+        }
+        self.extruder.reset(position[E]);
+        for (stepper, position) in self
+            .steppers
+            .iter_mut()
+            .zip(motors(self.kinematics, position))
+        {
+            stepper.reset(position);
+        }
+    }
+
+    /// Whether every pulse of the plan so far is out.
+    pub fn is_settled(&self) -> bool {
+        self.segment.is_none()
+            && self.idle >= self.tail
+            && self.steppers.iter().all(Stepper::is_there)
+    }
+
+    /// What has gone wrong so far.
+    pub fn faults(&self) -> Faults {
+        self.faults
+    }
+
+    /// Steps each motor has taken, forwards less backwards.
+    pub fn steps(&self) -> [i64; AXES] {
+        [0, 1, 2, 3].map(|i| self.steppers[i].count())
+    }
+
+    /// Fills `out` with pulses, one word for each microsecond, taking segments
+    /// from `next` as it goes. With nothing to do the machine is held still.
+    ///
+    /// Only whole samples are rendered: `out` should be a multiple of
+    /// [`SLOTS_PER_SAMPLE`] long, and what is over is held still too.
+    pub fn render(&mut self, out: &mut [u16], mut next: impl FnMut() -> Option<Segment>) {
+        let (samples, rest) = out.as_chunks_mut::<SLOTS_PER_SAMPLE>();
+        for out in samples {
+            self.sample(out, &mut next);
+        }
+        rest.fill(self.steppers.iter().fold(0, |word, s| word | s.level()));
+    }
+
+    fn sample(
+        &mut self,
+        out: &mut [u16; SLOTS_PER_SAMPLE],
+        next: &mut impl FnMut() -> Option<Segment>,
+    ) {
+        let feed = self.advance(next);
+
+        let mut position = self.position;
+        for (axis, position) in self.axes.iter_mut().zip(&mut position) {
+            *position = axis.next(*position);
+        }
+        let ahead = (feed * self.pressure_advance) as i32;
+        position[E] = self
+            .extruder
+            .next(self.position[E].wrapping_add(i64::from(ahead)));
+
+        out.fill(0);
+        let mut overrun = false;
+        for (stepper, position) in self
+            .steppers
+            .iter_mut()
+            .zip(motors(self.kinematics, position))
+        {
+            overrun |= stepper.follow(position, out);
+        }
+        self.faults.overrun += u32::from(overrun);
+    }
+
+    /// Goes on by one sample of the plan. Returns how fast filament is being
+    /// laid down, mm/s.
+    fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> f32 {
+        self.ticks = if self.segment.is_some() {
+            self.ticks + TICKS_PER_SAMPLE
+        } else {
+            0
+        };
+        for _ in 0..PER_SAMPLE {
+            match self.segment {
+                Some(done) if self.ticks >= done.ticks => {
+                    self.ticks -= done.ticks;
+                    self.segment = next();
+                    if self.segment.is_none() {
+                        self.position = done.at(done.ticks).0;
+                        self.idle = 0;
+                        self.faults.starved += u32::from(done.ends_moving);
+                    }
+                }
+                Some(_) => break,
+                None => {
+                    self.ticks = 0;
+                    self.segment = next();
+                    if self.segment.is_none() {
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(segment) = &self.segment else {
+            self.idle = self.idle.saturating_add(1);
+            return 0.0;
+        };
+        let (position, feed) = segment.at(self.ticks.min(segment.ticks));
+        self.position = position;
+        if segment.laying { feed } else { 0.0 }
+    }
+}
+
+/// Where the motors have to be for the axes to be at `position`.
+fn motors(kinematics: Kinematics, position: [i64; AXES]) -> [i64; AXES] {
+    let [x, y, z, e] = position;
+    match kinematics {
+        Kinematics::Cartesian => position,
+        Kinematics::CoreXy => [x + y, x - y, z, e],
+    }
+}

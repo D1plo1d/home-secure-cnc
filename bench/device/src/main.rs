@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Counts the instructions `hs-motion` takes on a 32-bit RISC-V core. See
+//! `run.sh`. Instructions, not cycles: a real core takes somewhat longer.
+
+#![cfg_attr(target_os = "none", no_std, no_main)]
+
+use hs_motion::{
+    Kinematics, Limits, MachineConfig, Move, Planner, Renderer, SLOTS_PER_SAMPLE, Segment, Shaper,
+    StepperConfig,
+};
+
+const AT: [f32; 3] = [125.0, 125.0, 0.0];
+
+fn machine() -> MachineConfig {
+    let stepper = |steps_per_mm, axis: u8| StepperConfig {
+        steps_per_mm,
+        step_bit: 2 * axis,
+        dir_bit: 2 * axis + 1,
+        reversed: false,
+    };
+    MachineConfig {
+        kinematics: Kinematics::CoreXy,
+        steppers: [
+            stepper(160.0, 0),
+            stepper(160.0, 1),
+            stepper(400.0, 2),
+            stepper(415.3, 3),
+        ],
+        shapers: [Shaper::ei(45.0, 0.1), Shaper::ei(38.0, 0.1)],
+        pressure_advance: 0.04,
+        pressure_smooth: 0.04,
+    }
+}
+
+const LIMITS: Limits = Limits {
+    speed: 500.0,
+    accel: 20_000.0,
+    axis_speed: [500.0, 500.0, 20.0, 100.0],
+    axis_accel: [20_000.0, 20_000.0, 400.0, 5_000.0],
+    corner_speed: 10.0,
+    cruise_ratio: 0.5,
+    extruder_jump: 5.0,
+    min: [0.0; 3],
+    max: [250.0; 3],
+};
+
+/// Mean and worst of some counts.
+#[derive(Default)]
+struct Tally {
+    sum: u64,
+    times: u64,
+    worst: u64,
+}
+
+impl Tally {
+    fn add(&mut self, count: u64) {
+        self.sum += count;
+        self.times += 1;
+        self.worst = self.worst.max(count);
+    }
+}
+
+/// What is drawn: `n` moves of a pattern.
+type Pattern = fn(u32) -> Move;
+
+/// Long diagonals, back and forth at full tilt: the most steps.
+fn fast(i: u32) -> Move {
+    let far = if i % 2 == 0 { 100.0 } else { -100.0 };
+    Move {
+        to: [AT[0] + far, AT[1] + 0.3 * far, 0.0],
+        extrude: 4.0,
+        speed: 500.0,
+    }
+}
+
+/// A wobbly curve in pieces of about 0.02 mm: the most moves.
+fn fine(i: u32) -> Move {
+    let t = i as f32 * 0.02;
+    // A parabola to and fro stands in for a sine.
+    let wave = |t: f32| {
+        let phase = t - (t as i32) as f32;
+        let up = 4.0 * phase * (1.0 - phase);
+        if (t as i32) % 2 == 0 { up } else { -up }
+    };
+    Move {
+        to: [AT[0] + 1.0 * wave(t), AT[1] + 1.0 * wave(t + 0.5), 0.0],
+        extrude: 0.001,
+        speed: 300.0,
+    }
+}
+
+fn run(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
+    let patterns: [(&str, Pattern, u32); 2] = [("fast", fast, 12), ("fine", fine, 3000)];
+    for (name, pattern, count) in patterns {
+        let mut planner = Planner::<128>::new(LIMITS, AT).unwrap();
+        let mut renderer = Renderer::new(&machine(), AT).unwrap();
+        let mut out = [0u16; SLOTS_PER_SAMPLE];
+        let (mut push, mut plan, mut render) =
+            (Tally::default(), Tally::default(), Tally::default());
+        let mut queued = 0;
+        // As on a device: segments wait in a short ring between the two.
+        let mut ring: [Option<Segment>; 16] = [None; 16];
+        let mut ended = false;
+        while !(ended && renderer.is_settled() && ring[0].is_none()) {
+            while queued < count && !planner.is_full() {
+                let next = pattern(queued);
+                let start = now();
+                planner.push(next).unwrap();
+                push.add(now() - start);
+                queued += 1;
+            }
+            for slot in ring.iter_mut().filter(|slot| slot.is_none()) {
+                let start = now();
+                *slot = planner.next_segment();
+                plan.add(now() - start);
+                ended = slot.is_none();
+            }
+            let mut taken = 0;
+            let start = now();
+            renderer.render(&mut out, || {
+                let segment = ring.get_mut(taken)?.take();
+                taken += 1;
+                segment
+            });
+            render.add(now() - start);
+            let used = ring.iter().position(Option::is_some).unwrap_or(0);
+            ring.rotate_left(used);
+        }
+        assert!(renderer.faults() == Default::default());
+        report(name, "push a move", &push);
+        report(name, "next segment", &plan);
+        report(name, "render 100 us", &render);
+    }
+
+    let mut renderer = Renderer::new(&machine(), AT).unwrap();
+    let mut out = [0u16; SLOTS_PER_SAMPLE];
+    let mut idle = Tally::default();
+    for _ in 0..100 {
+        let start = now();
+        renderer.render(&mut out, || None);
+        idle.add(now() - start);
+    }
+    report("idle", "render 100 us", &idle);
+}
+
+#[cfg(target_os = "none")]
+mod bare_metal {
+    use core::fmt::Write;
+
+    /// QEMU `virt` machine: 16550 UART data register.
+    const UART: *mut u8 = 0x1000_0000 as *mut u8;
+    /// QEMU `virt` machine: test finisher. Writing here stops the emulator.
+    const FINISHER: *mut u32 = 0x0010_0000 as *mut u32;
+
+    struct Console;
+
+    impl Write for Console {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            for byte in s.bytes() {
+                // SAFETY: the UART data register is always writable on this
+                // machine and has no side effect other than output.
+                unsafe { UART.write_volatile(byte) };
+            }
+            Ok(())
+        }
+    }
+
+    fn exit(failed: bool) -> ! {
+        let code = if failed { (1 << 16) | 0x3333 } else { 0x5555 };
+        // SAFETY: writing the finisher register powers the machine off.
+        unsafe { FINISHER.write_volatile(code) };
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+
+    fn instructions() -> u64 {
+        loop {
+            let high = riscv::register::minstreth::read();
+            let low = riscv::register::minstret::read();
+            if high == riscv::register::minstreth::read() {
+                return ((high as u64) << 32) | low as u64;
+            }
+        }
+    }
+
+    #[riscv_rt::entry]
+    fn main() -> ! {
+        // SAFETY: turns the FPU on before anything uses it; harmless without.
+        unsafe { riscv::register::mstatus::set_fs(riscv::register::mstatus::FS::Initial) };
+        super::run(instructions, |name, what, tally| {
+            let mean = tally.sum / tally.times;
+            let _ = writeln!(
+                Console,
+                "BENCH,{name},{what},times {},mean {mean},worst {}",
+                tally.times, tally.worst
+            );
+        });
+        let _ = writeln!(
+            Console,
+            "SIZE,renderer {},planner {},segment {}",
+            size_of::<super::Renderer>(),
+            size_of::<super::Planner<128>>(),
+            size_of::<super::Segment>()
+        );
+        exit(false)
+    }
+
+    #[panic_handler]
+    fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+        let _ = writeln!(Console, "PANIC {info}");
+        exit(true)
+    }
+}
+
+#[cfg(not(target_os = "none"))]
+fn main() {
+    let start = std::time::Instant::now();
+    run(
+        || start.elapsed().as_nanos() as u64,
+        |name, what, tally| println!("{name}, {what}: {} ns on average", tally.sum / tally.times),
+    );
+}
