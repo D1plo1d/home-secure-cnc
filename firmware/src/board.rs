@@ -38,7 +38,7 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         bluetooth: p.BT,
         rng: p.RNG,
         adc1: p.ADC1,
-        psram: Some(p.PSRAM),
+        psram: p.PSRAM,
     };
     let motion = MotionParts {
         bus: p.LCD_CAM,

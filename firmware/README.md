@@ -72,8 +72,9 @@ Software is not enough to make a heater safe. All of these come first:
 
 ## Not there yet
 
-- Files are kept in external RAM and the queue in memory: both are gone after a
-  restart. They belong on the SD card (`docs/shop.md`).
+- Files are kept in external RAM, so they and the queue are gone after a
+  restart; what is loaded is remembered. They belong on the SD card
+  (`docs/shop.md`).
 - Each printer has its own queue. One queue over several printers works in the
   simulation, where one device has them all.
 - Only the pins say what the board is. Everything about the machine is in

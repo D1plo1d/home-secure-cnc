@@ -426,6 +426,13 @@ fn what_goes_wrong_waits_for_a_person() {
     }
     let mut lost = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
     assert!(lost.restore_bytes(&bytes, |_| false) && lost.queue.packages.is_empty());
+    // Without the files, what is loaded is kept, and the bed is asked about.
+    let few = works.shop.to_bytes_without_files();
+    assert!(few.len() < 100);
+    let mut empty = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
+    assert!(empty.restore_bytes(&few, |_| true) && empty.queue.files.is_empty());
+    assert_eq!(empty.stations[0].loaded, works.shop.stations[0].loaded);
+    assert_eq!(empty.stations[0].work, Work::Unknown);
 }
 
 #[test]

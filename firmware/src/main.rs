@@ -36,6 +36,8 @@ static LINK: Link = Link::new();
 struct Printer {
     shop: Shop<Memory>,
     drive: Remote,
+    /// The revision of the shop kept last.
+    kept: u32,
 }
 
 impl hs_device::Machine for Printer {
@@ -55,6 +57,18 @@ impl hs_device::Machine for Printer {
         self.shop.event(drives)
     }
 
+    /// What is loaded. The files are in memory that does not last, so the queue
+    /// goes with them.
+    fn keep(&mut self) -> Option<Vec<u8>> {
+        let now = self.shop.revision();
+        (core::mem::replace(&mut self.kept, now) != now).then(|| self.shop.to_bytes_without_files())
+    }
+
+    fn restore(&mut self, kept: &[u8]) {
+        self.shop.restore_bytes(kept, |_| false);
+        self.kept = self.shop.revision();
+    }
+
     fn busy(&self) -> bool {
         self.shop.is_busy()
     }
@@ -62,7 +76,7 @@ impl hs_device::Machine for Printer {
 
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
-    let peripherals = esp_hal::init(esp_hal::Config::default());
+    let peripherals = esp_hal::init(hs_firmware::chip_config());
     let (home, moving, core) = board::parts(peripherals);
     let product = Product {
         app: hs_shop_app::APP,
@@ -79,6 +93,7 @@ async fn main(spawner: Spawner) -> ! {
             Some(Box::new(Printer {
                 shop: Shop::new(vec![board::station()], Memory::new(board::FILE_BYTES)),
                 drive,
+                kept: 0,
             }) as Box<dyn hs_device::Machine>)
         },
     };
