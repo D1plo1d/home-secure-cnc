@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A whole machine that is not there: a frame with switches, a nozzle and bed
+//! that heat up, and a [`Controller`] that knows of them only what a real one
+//! would.
+
+use crate::{Printer, printer_config};
+use hs_cnc::{
+    Block, Command, Controller, HEAT_STEP, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
+    Profile, State,
+};
+use hs_motion::{Limits, SLOTS_PER_SAMPLE};
+use std::collections::VecDeque;
+
+/// Milliseconds the pins are behind the controller, as with a DMA buffer.
+const BEHIND: usize = 8;
+/// Output words in a millisecond.
+const MS: usize = 10 * SLOTS_PER_SAMPLE;
+
+/// A quick bed-slinger.
+pub fn printer_profile() -> Profile {
+    let home = |at, fast, slow| HomeConfig {
+        at_max: false,
+        at,
+        fast,
+        slow,
+        back_off: 4.0,
+    };
+    let mut engine = printer_config();
+    engine.machine.shapers = [
+        hs_motion::Shaper::mzv(45.0, 0.1),
+        hs_motion::Shaper::mzv(38.0, 0.1),
+    ];
+    engine.machine.pressure_advance = 0.04;
+    engine.machine.pressure_smooth = 0.04;
+    Profile {
+        kind: Kind::Printer,
+        engine,
+        home_order: [0, 1, 2],
+        home: [
+            home(-2.0, 60.0, 8.0),
+            home(-3.0, 60.0, 8.0),
+            home(0.0, 8.0, 2.0),
+        ],
+        home_z_over: Some([125.0, 125.0]),
+        heaters: [
+            Some(HeaterConfig {
+                max: 290.0,
+                p: 0.05,
+                i: 0.003,
+                d: 0.12,
+                patience: 20.0,
+            }),
+            Some(HeaterConfig {
+                max: 110.0,
+                p: 0.2,
+                i: 0.004,
+                d: 0.5,
+                patience: 60.0,
+            }),
+        ],
+        coldest: 170.0,
+        lift: 10.0,
+        retract: 2.0,
+        spindle: 0.0,
+    }
+}
+
+/// A small router with its Z switch at the top.
+pub fn mill_profile() -> Profile {
+    let mut profile = printer_profile();
+    profile.kind = Kind::Mill;
+    profile.heaters = [None; 2];
+    profile.home_order = [2, 0, 1];
+    profile.home_z_over = None;
+    profile.home[2] = HomeConfig {
+        at_max: true,
+        at: 0.0,
+        fast: 15.0,
+        slow: 2.0,
+        back_off: 3.0,
+    };
+    profile.spindle = 24_000.0;
+    profile.engine.machine.pressure_advance = 0.0;
+    profile.engine.limits = Limits {
+        speed: 80.0,
+        accel: 500.0,
+        axis_speed: [80.0, 80.0, 20.0, 1.0],
+        axis_accel: [500.0, 500.0, 200.0, 100.0],
+        corner_speed: 2.0,
+        cruise_ratio: 0.0,
+        extruder_jump: 1.0,
+        min: [0.0, 0.0, -80.0],
+        max: [300.0, 200.0, 0.0],
+    };
+    profile
+}
+
+/// A machine that is not there, running as fast as the computer can.
+pub struct Machine {
+    /// Its brain.
+    pub controller: Controller<128>,
+    profile: Profile,
+    /// Its motors.
+    pub motors: Printer,
+    /// Where the head really was when it was switched on.
+    start: [f64; 3],
+    /// Its nozzle and bed.
+    pub blocks: [Block; 2],
+    /// What everything but the motors does.
+    pub outputs: Outputs,
+    /// How high what the probe touches is, in the machine.
+    pub plate: f64,
+    /// Whether the switches work.
+    pub switches: bool,
+    /// Whether the filament has run out.
+    pub no_filament: bool,
+    /// Whether the nozzle's sensor is plugged in.
+    pub sensor: bool,
+    /// Whether somebody else gives it the bytes of its job.
+    pub fed: bool,
+    /// The job being run.
+    job: Vec<u8>,
+    buffer: VecDeque<[u16; MS]>,
+    /// Milliseconds since it was switched on.
+    pub ms: u32,
+    /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
+    /// and the filament, in the machine.
+    pub path: Option<Vec<[f64; 4]>>,
+}
+
+impl Machine {
+    /// A machine whose head was left at `start`.
+    pub fn new(profile: Profile, start: [f64; 3]) -> Self {
+        Self {
+            controller: Controller::new(&profile, BEHIND as f32 / 1000.0)
+                .expect("the profile makes sense"),
+            motors: Printer::new(profile.engine.machine),
+            profile,
+            start,
+            blocks: [Block::new(5.0, 0.012), Block::new(1.2, 0.006)],
+            outputs: Outputs::default(),
+            plate: f64::NEG_INFINITY,
+            switches: true,
+            no_filament: false,
+            sensor: true,
+            fed: false,
+            job: Vec::new(),
+            buffer: VecDeque::from([[0; MS]; BEHIND]),
+            ms: 0,
+            path: None,
+        }
+    }
+
+    /// Where the head really is, and how much filament has gone in.
+    pub fn position(&self) -> [f64; 4] {
+        let mut at = self.motors.position();
+        for i in 0..3 {
+            at[i] += self.start[i];
+        }
+        at
+    }
+
+    /// Whether it cuts.
+    pub fn is_mill(&self) -> bool {
+        self.profile.kind == Kind::Mill
+    }
+
+    /// How high its job's zero is, in the machine.
+    pub fn zero(&self) -> f64 {
+        f64::from(self.controller.status().zero[2])
+    }
+
+    /// Starts keeping [`Self::path`].
+    pub fn watch(&mut self) {
+        self.path = Some(Vec::new());
+    }
+
+    /// Starts a job.
+    pub fn start(&mut self, job: &str) {
+        self.job = job.as_bytes().to_vec();
+        self.controller
+            .command(Command::Start(self.job.len() as u32))
+            .expect("the machine is free");
+    }
+
+    /// Goes on by a millisecond.
+    pub fn step(&mut self) {
+        let at = self.position();
+        let mut inputs = Inputs {
+            probe: at[2] <= self.plate,
+            no_filament: self.no_filament,
+            ..Inputs::default()
+        };
+        for i in 0..3 {
+            let home = self.profile.home[i];
+            let there = if home.at_max {
+                at[i] >= f64::from(home.at)
+            } else {
+                at[i] <= f64::from(home.at)
+            };
+            inputs.home[i] = self.switches && there;
+        }
+        if self.ms.is_multiple_of(100) {
+            let powers = self.outputs.heat;
+            let readings = [0, 1].map(|i| {
+                let seen = self.blocks[i].step(powers[i], HEAT_STEP);
+                (i == 1 || self.sensor).then_some(seen)
+            });
+            self.outputs = self.controller.tick(self.ms, readings);
+        }
+        while !self.fed
+            && let Some((at, room)) = self.controller.wants()
+        {
+            let from = at as usize;
+            let to = from + room.min(512);
+            self.controller.feed(at, &self.job[from..to]);
+        }
+        for _ in 0..64 {
+            if !self.controller.work() {
+                break;
+            }
+        }
+        let mut words = [0; MS];
+        self.controller.render(&mut words, inputs);
+        self.buffer.push_back(words);
+        let words = self.buffer.pop_front().expect("never empty");
+        self.motors.feed(&words);
+        self.ms += 1;
+        if let Some(path) = &mut self.path {
+            let mut at = self.motors.position();
+            for i in 0..3 {
+                at[i] += self.start[i];
+            }
+            path.push(at);
+        }
+    }
+
+    /// Goes on until `done`, for so many seconds at most. Returns whether it
+    /// was done.
+    pub fn until(&mut self, seconds: u32, done: impl Fn(&Self) -> bool) -> bool {
+        for _ in 0..seconds * 1000 {
+            if done(self) {
+                return true;
+            }
+            self.step();
+        }
+        done(self)
+    }
+
+    /// Goes on until it has nothing to do, for so many seconds at most.
+    pub fn finish(&mut self, seconds: u32) -> bool {
+        self.step();
+        let done = self.until(seconds, |m| {
+            let status = m.controller.status();
+            status.state == State::Idle && !status.moving
+        });
+        // For the pins to catch up.
+        self.run(BEHIND as u32);
+        done
+    }
+
+    /// Goes on for so many milliseconds.
+    pub fn run(&mut self, ms: u32) {
+        for _ in 0..ms {
+            self.step();
+        }
+    }
+}

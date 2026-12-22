@@ -3,18 +3,20 @@
 resolver = "3"
 members = ["crates/*", "tools/motion-sim"]
 # Built for the chip's instruction set, with its own lockfile.
-exclude = ["bench/device"]
+exclude = ["bench/device", "tools/shop-sim", "home-safe"]
 
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.91"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/D1plo1d/home-secure-cnc"
 publish = false
 
 [workspace.dependencies]
 hs-motion = { path = "crates/hs-motion" }
+hs-cnc = { path = "crates/hs-cnc" }
+hs-shop = { path = "crates/hs-shop" }
 libm = "0.2"
 
 [workspace.lints.rust]

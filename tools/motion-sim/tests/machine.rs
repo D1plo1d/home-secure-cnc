@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The whole machine, on a frame that is not there.
+
+use hs_cnc::{BED, Command, Ended, Fault, HeatFault, NOZZLE, Reason, Refusal, State, Trouble};
+use motion_sim::machine::{Machine, mill_profile, printer_profile};
+
+const ALL: Command = Command::Home([true; 3]);
+
+/// Two layers of a square with a retraction in between, as a slicer writes it.
+const SQUARE: &str = "\
+; layer_height = 0.2
+M140 S60
+M104 S210
+G28 ; home
+G90
+M83
+M190 S60
+M109 S210
+G92 E0
+;LAYER_CHANGE
+G1 Z0.2 F600
+G1 X100 Y100 F9000
+G1 X140 E1.5 F3600
+G1 Y140 E1.5
+G1 X100 E1.5
+G1 Y100 E1.5
+G1 E-0.8 F2400
+;LAYER_CHANGE
+M106 S255
+G1 Z0.4 F600
+G1 E0.8 F2400
+G1 X140 E1.5 F3600
+G1 Y140 E1.5
+G1 X100 E1.5
+G1 Y100 E1.5
+G1 E-0.8 F2400
+M107
+M104 S0
+M140 S0
+G1 Z20 F600
+G1 X0 Y200 F9000";
+
+fn near(machine: &Machine, wanted: [f64; 3], by: f64) {
+    let at = machine.position();
+    for i in 0..3 {
+        assert!((at[i] - wanted[i]).abs() < by, "{at:?}, not {wanted:?}");
+    }
+}
+
+fn sound(machine: &Machine) {
+    assert_eq!(machine.motors.bad_pulses, 0);
+    assert_eq!(machine.controller.steps(), machine.motors.steps());
+}
+
+#[test]
+fn homes_to_the_same_place_wherever_it_was() {
+    for start in [[80.0, 30.0, 12.0], [-2.5, 249.0, 0.3], [249.0, -3.5, 90.0]] {
+        let mut machine = Machine::new(printer_profile(), start);
+        assert_eq!(
+            machine
+                .controller
+                .command(Command::Jog([1.0, 0.0, 0.0], 10.0)),
+            Err(Refusal::NotHomed)
+        );
+        machine.controller.command(ALL).unwrap();
+        assert!(machine.finish(120));
+        let status = machine.controller.status();
+        assert_eq!(status.homed, [true; 3], "{status:?}");
+        // What it believes is what is so, to a few hundredths.
+        near(&machine, status.position.map(f64::from), 0.04);
+        machine
+            .controller
+            .command(Command::Jog([-20.0, 10.0, 5.0], 100.0))
+            .unwrap();
+        assert!(machine.finish(20));
+        near(&machine, [105.0, 135.0, 9.0], 0.04);
+        assert_eq!(
+            machine
+                .controller
+                .command(Command::Jog([200.0, 0.0, 0.0], 10.0)),
+            Err(Refusal::OutOfBounds)
+        );
+        sound(&machine);
+    }
+}
+
+#[test]
+fn a_switch_that_never_closes_stops_everything() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.switches = false;
+    machine.controller.command(ALL).unwrap();
+    assert!(machine.until(60, |m| m.controller.status().state
+        == State::Stopped(Fault::Switch(0))));
+    assert_eq!(machine.controller.command(ALL), Err(Refusal::Busy));
+    machine.controller.command(Command::Clear).unwrap();
+    assert_eq!(machine.controller.status().homed, [false; 3]);
+}
+
+#[test]
+fn prints_a_sliced_file() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    // It waits for the heat before it lays anything down.
+    assert!(machine.until(200, |m| m.controller.status().used > 0.1));
+    assert!(machine.blocks[NOZZLE].now > 206.0 && machine.blocks[BED].now > 57.0);
+    assert!(machine.until(60, |m| m.outputs.fan == 1.0));
+    // The fan comes on with the second layer, not when its line is read.
+    assert!(machine.position()[2] > 0.15, "{:?}", machine.position());
+    assert_eq!(machine.controller.status().layer, 2);
+    assert!(machine.finish(60));
+    let status = machine.controller.status();
+    assert_eq!(status.ended, Some(Ended::Done));
+    assert_eq!(status.heat_target, [0.0; 2]);
+    assert!((status.used - 11.2).abs() < 0.01, "{}", status.used);
+    near(&machine, [0.0, 200.0, 20.0], 0.04);
+    sound(&machine);
+}
+
+#[test]
+fn pauses_out_of_the_way_and_comes_back() {
+    let mut whole = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    whole.start(SQUARE);
+    assert!(whole.finish(300));
+
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    assert!(machine.until(300, |m| m.controller.status().used > 2.0));
+    machine.controller.command(Command::Pause).unwrap();
+    assert!(machine.until(5, |m| {
+        m.controller.status().state == State::Waiting(Reason::Asked)
+    }));
+    let at = machine.position();
+    assert!(at[2] > 10.0, "lifted: {at:?}");
+    machine.run(2_000);
+    assert_eq!(machine.position(), at, "stays put");
+    // Pushing filament through while it waits leaves the print as it was.
+    machine
+        .controller
+        .command(Command::Extrude(5.0, 5.0))
+        .unwrap();
+    machine.run(3_000);
+    machine.watch();
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.until(20, |m| m.controller.status().state == State::Running));
+    assert!(machine.finish(60));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    let (a, b) = (machine.position(), whole.position());
+    for i in 0..3 {
+        assert!((a[i] - b[i]).abs() < 0.03);
+    }
+    assert!((a[3] - b[3] - 5.0).abs() < 0.02, "{} {}", a[3], b[3]);
+    sound(&machine);
+}
+
+#[test]
+fn a_long_pause_lets_the_nozzle_cool_and_heats_it_again() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    assert!(machine.until(300, |m| m.controller.status().used > 2.0));
+    machine.no_filament = true;
+    assert!(machine.until(5, |m| {
+        m.controller.status().state == State::Waiting(Reason::RanOut)
+    }));
+    machine.no_filament = false;
+    machine.run(15 * 60_000);
+    assert!(machine.blocks[NOZZLE].now < 60.0);
+    machine.controller.command(Command::Resume).unwrap();
+    machine.run(10_000);
+    assert!(machine.controller.status().heating);
+    assert!(machine.finish(300));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    sound(&machine);
+}
+
+#[test]
+fn cancelling_leaves_everything_off() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    assert!(machine.until(300, |m| m.controller.status().used > 2.0));
+    machine.controller.command(Command::Cancel).unwrap();
+    assert!(machine.finish(20));
+    let status = machine.controller.status();
+    assert_eq!(status.ended, Some(Ended::Cancelled));
+    assert!(machine.position()[2] > 10.0);
+    machine.run(200);
+    assert_eq!(machine.outputs, Default::default());
+    // And it is ready for another.
+    machine.start(SQUARE);
+    assert!(machine.finish(300));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    sound(&machine);
+}
+
+#[test]
+fn a_loose_sensor_turns_everything_off() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    assert!(machine.until(300, |m| m.controller.status().used > 2.0));
+    machine.sensor = false;
+    machine.run(300);
+    let status = machine.controller.status();
+    assert_eq!(
+        status.state,
+        State::Stopped(Fault::Heat(NOZZLE, HeatFault::Sensor))
+    );
+    assert_eq!(status.ended, Some(Ended::Cancelled));
+    assert_eq!(machine.outputs.heat, [0.0; 2]);
+    let at = machine.position();
+    machine.run(1_000);
+    assert_eq!(machine.position(), at);
+}
+
+#[test]
+fn a_bad_job_says_what_is_wrong_and_where() {
+    let warm = "G28\nM109 S200\nM83\n";
+    for (job, trouble, line) in [
+        ("G1 X10 F3000".into(), Trouble::NotHomed, 1),
+        ("G28\nG1 X10 E1 F3000".into(), Trouble::Cold, 2),
+        (format!("{warm}G1 X400 E1"), Trouble::OutOfBounds, 4),
+        ("M104 S900".into(), Trouble::TooHot, 1),
+        ("G28\nG1 X1.2.3".into(), Trouble::Unreadable, 2),
+        ("M3 S1000".into(), Trouble::CannotDo, 1),
+        ("G28\nG2 X10 Y10 I500 J3".into(), Trouble::CannotDo, 2),
+    ] {
+        let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+        machine.start(&job);
+        assert!(machine.finish(200), "{job}");
+        assert_eq!(
+            machine.controller.status().ended,
+            Some(Ended::Failed(trouble, line)),
+            "{job}"
+        );
+        assert_eq!(machine.controller.status().heat_target, [0.0; 2]);
+    }
+    // Other firmwares' commands and odd comments are no reason to stop.
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    let long = "x".repeat(5_000);
+    machine.start(&format!(
+        "SET_PRESSURE_ADVANCE ADVANCE=0.04\nM486 S1\nM117 50% done!\n; {long}\n\nG28 X\n"
+    ));
+    assert!(machine.finish(60));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn mills_a_pocket_with_two_tools() {
+    let mut machine = Machine::new(mill_profile(), [120.0, 60.0, -20.0]);
+    machine.controller.command(ALL).unwrap();
+    assert!(machine.finish(120));
+    near(&machine, [2.0, 1.0, -3.0], 0.04);
+
+    // Over the work; its top is 50 mm down, with a 10 mm plate on it.
+    machine
+        .controller
+        .command(Command::Jog([98.0, 49.0, -20.0], 50.0))
+        .unwrap();
+    assert!(machine.finish(20));
+    machine
+        .controller
+        .command(Command::Zero([true, true, false]))
+        .unwrap();
+    machine.plate = -40.0;
+    machine.controller.command(Command::TouchOff(10.0)).unwrap();
+    assert!(machine.until(60, |m| m.controller.status().zero[2] != 0.0));
+    machine.run(2_000);
+    let zero = machine.controller.status().zero;
+    assert!((zero[2] + 50.0).abs() < 0.03, "{zero:?}");
+
+    let job = "G21 G90\nT1 M6\nM3 S18000\nG0 Z5\nG0 X10 Y0\nG1 Z-1 F300\n\
+               G2 X10 Y0 I-10 J0 F1200\nG3 X-10 Y0 R10\nG0 Z5\nM5\nT2 M6\nM3 S9000\nG0 X0 Y0\n\
+               G1 Z-2 F100\nG0 Z5\nM30\n";
+    machine.start(job);
+    let waiting =
+        |tool| move |m: &Machine| m.controller.status().state == State::Waiting(Reason::Tool(tool));
+    assert!(machine.until(60, waiting(1)));
+    machine.controller.command(Command::Resume).unwrap();
+    machine.watch();
+    assert!(machine.until(60, waiting(2)));
+    assert_eq!(machine.controller.status().spindle, 0.0);
+    // The circle is round and at the right place.
+    let cut: Vec<_> = machine
+        .path
+        .as_ref()
+        .unwrap()
+        .iter()
+        .filter(|p| p[2] < -50.9)
+        .collect();
+    assert!(cut.len() > 3_000);
+    for p in &cut {
+        let radius = (p[0] - 100.0).hypot(p[1] - 50.0);
+        assert!((radius - 10.0).abs() < 0.05, "{radius}");
+    }
+    // Between tools the machine can be moved by hand.
+    machine
+        .controller
+        .command(Command::Jog([0.0, 0.0, 10.0], 10.0))
+        .unwrap();
+    machine.run(2_000);
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.finish(60));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    near(&machine, [100.0, 50.0, -45.0], 0.05);
+    sound(&machine);
+}

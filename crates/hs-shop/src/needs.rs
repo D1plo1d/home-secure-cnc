@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use alloc::string::String;
+use hs_cnc::Kind;
+
+/// Filament, as it is on a spool.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Material {
+    /// What it is made of: `PLA`, `PETG` and so on, in capitals.
+    pub kind: String,
+    /// Its colour, `#rrggbb`, or nothing if nobody said.
+    pub colour: String,
+}
+
+impl Material {
+    /// How hot the nozzle and the bed should be for it, °C.
+    pub fn heat(&self) -> [f32; 2] {
+        // By the start of the name, so that `PLA+` and `PA-CF` are known too.
+        const KNOWN: [(&str, [f32; 2]); 9] = [
+            ("PETG", [240.0, 80.0]),
+            ("PET", [240.0, 80.0]),
+            ("PLA", [210.0, 60.0]),
+            ("ABS", [250.0, 100.0]),
+            ("ASA", [255.0, 100.0]),
+            ("TPU", [225.0, 45.0]),
+            ("PC", [280.0, 110.0]),
+            ("PA", [265.0, 90.0]),
+            ("PVA", [210.0, 60.0]),
+        ];
+        KNOWN
+            .iter()
+            .find(|(name, _)| self.kind.starts_with(name))
+            .map_or([215.0, 60.0], |(_, heat)| *heat)
+    }
+}
+
+/// What a file asks of a machine, as [`Scanner`](crate::Scanner) finds it.
+/// Zero, or nothing, where the file does not say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Needs {
+    /// A printer or a mill.
+    pub kind: Kind,
+    /// The model it was made for, in the slicer's words.
+    pub model: String,
+    /// The lowest X, Y and Z it goes to, in the job's coordinates.
+    pub min: [f32; 3],
+    /// The highest.
+    pub max: [f32; 3],
+    /// Thickness of a layer, in micrometres.
+    pub layer: u16,
+    /// Width of the nozzle, in micrometres.
+    pub nozzle: u16,
+    /// What to print with.
+    pub material: Material,
+    /// How hot the nozzle and the bed get, °C.
+    pub heat: [f32; 2],
+    /// Filament it takes, in millimetres.
+    pub filament: f32,
+    /// How long it takes, in seconds.
+    pub seconds: u32,
+    /// Fastest the spindle turns, turns a minute.
+    pub spindle: f32,
+    /// How many different tools a mill is told to use.
+    pub tools: u8,
+}
+
+/// What a person asks for on top of what the file says, for one part.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wish {
+    /// This material in place of the file's; nothing for the file's own.
+    pub kind: String,
+    /// This colour; nothing for any.
+    pub colour: String,
+    /// Only on this machine, by its number.
+    pub station: Option<u8>,
+}
+
+/// What a machine can do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Can {
+    /// A printer or a mill.
+    pub kind: Kind,
+    /// Its model, as slicers call it.
+    pub model: String,
+    /// The lowest X, Y and Z it gets to.
+    pub min: [f32; 3],
+    /// The highest.
+    pub max: [f32; 3],
+    /// Thinnest layer it does well, in micrometres.
+    pub finest: u16,
+    /// Width of the nozzle on it, in micrometres.
+    pub nozzle: u16,
+    /// How hot the nozzle and the bed may get, °C.
+    pub heat: [f32; 2],
+    /// Fastest its spindle turns, turns a minute.
+    pub spindle: f32,
+}
+
+/// Why a machine will never make something as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Never {
+    /// A printer cannot mill, nor a mill print.
+    Kind,
+    /// The file is for another model.
+    Model,
+    /// Asked for on another machine.
+    Elsewhere,
+    /// It does not fit.
+    Size,
+    /// It has another nozzle on.
+    Nozzle,
+    /// It does not do layers that thin.
+    Layer,
+    /// It does not get that hot.
+    Heat,
+    /// Its spindle does not turn that fast.
+    Spindle,
+}
+
+/// Whether a machine can make something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// Now.
+    Ready,
+    /// Once this is loaded.
+    Load(Material),
+    /// Not as it is.
+    Never(Never),
+}
+
+/// Whether the machine numbered `station` can make what a file needs, with
+/// `loaded` on it.
+pub fn fit(needs: &Needs, wish: &Wish, station: u8, can: &Can, loaded: Option<&Material>) -> Fit {
+    if let Some(why) = never(needs, wish, station, can) {
+        return Fit::Never(why);
+    }
+    if needs.kind == Kind::Mill {
+        return Fit::Ready;
+    }
+    let kind = if wish.kind.is_empty() {
+        &needs.material.kind
+    } else {
+        &wish.kind
+    };
+    // The file's own colour is only what the slicer drew it in.
+    let colour = &wish.colour;
+    let same = |loaded: &Material| {
+        (kind.is_empty() || loaded.kind.eq_ignore_ascii_case(kind))
+            && (colour.is_empty() || loaded.colour.eq_ignore_ascii_case(colour))
+    };
+    match loaded {
+        Some(loaded) if same(loaded) => Fit::Ready,
+        _ => Fit::Load(Material {
+            kind: if kind.is_empty() {
+                "PLA".into()
+            } else {
+                kind.clone()
+            },
+            colour: colour.clone(),
+        }),
+    }
+}
+
+fn never(needs: &Needs, wish: &Wish, station: u8, can: &Can) -> Option<Never> {
+    if needs.kind != can.kind {
+        return Some(Never::Kind);
+    }
+    if wish.station.is_some_and(|wanted| wanted != station) {
+        return Some(Never::Elsewhere);
+    }
+    if !needs.model.is_empty() && !needs.model.eq_ignore_ascii_case(&can.model) {
+        return Some(Never::Model);
+    }
+    let fits = |i: usize| match can.kind {
+        // Slicers write down places on the bed.
+        Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
+        // A mill's job has a zero of its own: only its size matters.
+        Kind::Mill => needs.max[i] - needs.min[i] <= can.max[i] - can.min[i],
+    };
+    if !(0..3).all(fits) {
+        return Some(Never::Size);
+    }
+    if needs.nozzle > 0 && needs.nozzle.abs_diff(can.nozzle) > 20 {
+        return Some(Never::Nozzle);
+    }
+    if needs.layer > 0 && needs.layer < can.finest {
+        return Some(Never::Layer);
+    }
+    if (0..2).any(|i| needs.heat[i] > can.heat[i]) {
+        return Some(Never::Heat);
+    }
+    if needs.spindle > can.spindle {
+        return Some(Never::Spindle);
+    }
+    None
+}

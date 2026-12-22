@@ -59,11 +59,14 @@ pub struct Renderer {
     extruder: Smoothed,
     pressure_advance: f32,
     steppers: [Stepper; AXES],
+    /// Samples by which the pulses run behind the plan, on average.
+    lag: u32,
     /// Samples by which the pulses run behind the plan, at the latest.
     tail: u32,
     /// Samples since the plan ended.
     idle: u32,
     faults: Faults,
+    mark: u32,
 }
 
 impl Renderer {
@@ -116,15 +119,18 @@ impl Renderer {
             extruder: Smoothed::new(config.pressure_smooth, lag)?,
             pressure_advance: config.pressure_advance * UNITS_PER_MM,
             steppers,
+            lag: lag as u32,
             tail: 2 * lag as u32 + longest + 2,
             idle: u32::MAX,
             faults: Faults::default(),
+            mark: 0,
         };
         renderer.reset(position);
         Some(renderer)
     }
 
-    fn reset(&mut self, position: [i64; AXES]) {
+    /// Calls the place where the machine rests `position`, in units.
+    pub(crate) fn reset(&mut self, position: [i64; AXES]) {
         self.position = position;
         for (axis, position) in self.axes.iter_mut().zip(position) {
             axis.reset(position);
@@ -144,6 +150,54 @@ impl Renderer {
         self.segment.is_none()
             && self.idle >= self.tail
             && self.steppers.iter().all(Stepper::is_there)
+    }
+
+    /// The mark of the move being made, or made last.
+    pub fn mark(&self) -> u32 {
+        self.mark
+    }
+
+    /// Says that the machine has got to `mark` without moving.
+    pub(crate) fn set_mark(&mut self, mark: u32) {
+        self.mark = mark;
+    }
+
+    /// Where the plan has got to, in units. The motors are a little behind.
+    pub(crate) fn position(&self) -> [i64; AXES] {
+        self.position
+    }
+
+    /// How far the motors are behind the plan on average, in seconds.
+    pub fn lag(&self) -> f32 {
+        self.lag as f32 / SAMPLE_HZ as f32
+    }
+
+    /// Stops dead.
+    pub(crate) fn halt(&mut self) {
+        self.segment = None;
+        self.idle = self.tail;
+        self.reset(self.position);
+    }
+
+    /// Slows down to a stop from here in a straight line, whatever the plan
+    /// was, at `accel` mm/s². For when a switch says that this is far enough.
+    /// Returns where that is, in units.
+    pub(crate) fn brake(&mut self, accel: f32) -> [i64; AXES] {
+        let Some(segment) = &mut self.segment else {
+            return self.position;
+        };
+        let ticks = self.ticks.min(segment.ticks);
+        let speed = segment.speed_at(ticks).max(0.0);
+        *segment = Segment {
+            start: segment.at(ticks).0,
+            speed,
+            half_accel: -0.5 * accel,
+            ticks: (speed / accel * crate::TICK_HZ as f32) as u32,
+            ends_moving: false,
+            ..*segment
+        };
+        self.ticks = 0;
+        segment.at(segment.ticks).0
     }
 
     /// What has gone wrong so far.
@@ -230,6 +284,7 @@ impl Renderer {
             self.idle = self.idle.saturating_add(1);
             return 0.0;
         };
+        self.mark = segment.mark;
         let (position, feed) = segment.at(self.ticks.min(segment.ticks));
         self.position = position;
         if segment.laying { feed } else { 0.0 }

@@ -7,6 +7,7 @@
 //! that puts the head. [`run`] prints a list of moves on it.
 
 pub mod gcode;
+pub mod machine;
 pub mod physics;
 
 use hs_motion::{

@@ -55,6 +55,11 @@ pub(crate) const TICK_HZ: u32 = SAMPLE_HZ * TICKS_PER_SAMPLE;
 /// Positions are whole numbers of 2^-20 mm, a little under a nanometre.
 pub(crate) const UNITS_PER_MM: f32 = 1_048_576.0;
 
+/// A position in millimetres, from units.
+pub(crate) fn millimetres(units: i64) -> f32 {
+    units as f32 / UNITS_PER_MM
+}
+
 /// A position in units, from millimetres.
 pub(crate) fn units(mm: f32) -> i64 {
     // Whole and fractional millimetres apart: together they need more than the

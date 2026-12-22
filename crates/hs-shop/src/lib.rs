@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A workshop of 3D printers and CNC machines.
+//!
+//! - [`Scanner`] reads a G-code file as it arrives and finds out what it
+//!   [`Needs`] of a machine.
+//! - [`Queue`] holds packages, each a set of parts in some number, and knows
+//!   what is still to be made.
+//! - [`fit`] says whether a machine can make a part now, could after a change
+//!   of material, or never, and why.
+//! - [`Shop`] puts these together with the machines: it gives each free machine
+//!   the first job it can do, keeps track of what is loaded, and walks people
+//!   through changing it.
+//!
+//! No I/O, no `unsafe`. `docs/shop.md` explains the design.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod api;
+mod guide;
+mod json;
+mod keep;
+mod needs;
+mod queue;
+mod scan;
+mod shop;
+
+pub use guide::{Guide, Step};
+pub use needs::{Can, Fit, Material, Needs, Never, Wish, fit};
+pub use queue::{File, Job, Package, Part, Queue};
+pub use scan::Scanner;
+pub use shop::{Drive, Files, Memory, Shop, Station, StationConfig, Work};

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::{AXES, E, SAMPLE_HZ, Segment, TICK_HZ, units};
+use crate::{AXES, E, SAMPLE_HZ, Segment, TICK_HZ, millimetres, units};
 use libm::{fabsf, sqrtf};
 
 /// The longest piece a move is cut into, in seconds. It keeps time and
 /// distance within a piece exact enough for single-precision arithmetic.
-const PIECE: f32 = 0.5;
+///
+/// It is also how long a hold can take to be noticed.
+const PIECE: f32 = 0.1;
 /// No move is shorter than this, in seconds, so that a sample of the renderer
 /// never has more than a few to step over.
 const SHORTEST: f32 = 0.25 / SAMPLE_HZ as f32;
@@ -23,6 +25,9 @@ pub struct Move {
     pub extrude: f32,
     /// Speed along the line, mm/s; of the filament if nothing else moves.
     pub speed: f32,
+    /// Anything at all, to tell where the machine has got to: see
+    /// [`Engine::mark`](crate::Engine::mark).
+    pub mark: u32,
 }
 
 /// What the machine may do. Nothing a program queues gets past these.
@@ -84,6 +89,7 @@ pub enum Refused {
 /// A queued move. Speeds are kept squared, as `v² = u² + 2as` wants them.
 #[derive(Clone, Copy, Debug)]
 struct Queued {
+    mark: u32,
     start: [i64; AXES],
     direction: [f32; AXES],
     length: f32,
@@ -102,6 +108,7 @@ struct Queued {
 }
 
 const EMPTY: Queued = Queued {
+    mark: 0,
     start: [0; AXES],
     direction: [0.0; AXES],
     length: 0.0,
@@ -117,15 +124,15 @@ const EMPTY: Queued = Queued {
 /// The move being cut into segments.
 #[derive(Clone, Copy, Debug)]
 struct Active {
-    start: [i64; AXES],
-    direction: [f32; AXES],
-    laying: bool,
+    of: Queued,
     /// Speeding up, even speed, slowing down: seconds left and acceleration.
     phases: [(f32, f32); 3],
     phase: usize,
     speed: f32,
     along: f32,
     ends_moving: bool,
+    /// Slowing down for a hold already.
+    braking: bool,
 }
 
 /// Looks ahead over up to `N` queued moves and plans how fast to take them.
@@ -151,13 +158,14 @@ pub struct Planner<const N: usize> {
     /// The same in the gentler plan behind `cruise_ratio`.
     gentle2: f32,
     active: Option<Active>,
+    held: bool,
 }
 
 impl<const N: usize> Planner<N> {
     /// A planner for a machine at rest at `position`. `None` if the limits
     /// make no sense or the position is outside them.
     pub fn new(limits: Limits, position: [f32; 3]) -> Option<Self> {
-        const { assert!(N >= 2, "looking ahead takes at least two moves") };
+        const { assert!(N >= 3, "looking ahead takes at least two moves") };
         let mut planner = Self {
             limits,
             queue: [EMPTY; N],
@@ -175,6 +183,7 @@ impl<const N: usize> Planner<N> {
             speed2: 0.0,
             gentle2: 0.0,
             active: None,
+            held: false,
         };
         (limits.valid() && planner.inside(position)).then(|| {
             planner.end = position;
@@ -194,7 +203,8 @@ impl<const N: usize> Planner<N> {
 
     /// Whether [`Self::push`] would refuse a move for want of room.
     pub fn is_full(&self) -> bool {
-        self.len == N
+        // One place is kept for what a hold leaves of a move.
+        self.len + 1 >= N
     }
 
     /// Seconds of motion in the queue, at the least.
@@ -211,15 +221,18 @@ impl<const N: usize> Planner<N> {
     }
 
     /// Queues a move after the others.
-    pub fn push(&mut self, mut wanted: Move) -> Result<(), Refused> {
-        if !wanted.to.iter().all(|p| p.is_finite())
-            || !(0.0..=1000.0).contains(&fabsf(wanted.extrude))
-            || !(wanted.speed > 0.0 && wanted.speed.is_finite())
-        {
-            return Err(Refused::Nonsense);
-        }
-        if !self.inside(wanted.to) {
+    pub fn push(&mut self, wanted: Move) -> Result<(), Refused> {
+        if Self::is_sense(&wanted) && !self.inside(wanted.to) {
             return Err(Refused::OutOfBounds);
+        }
+        self.push_anywhere(wanted)
+    }
+
+    /// Queues a move that may end outside the machine, for finding out where
+    /// the machine is. It has to stay within 2 m all the same.
+    pub fn push_anywhere(&mut self, mut wanted: Move) -> Result<(), Refused> {
+        if !Self::is_sense(&wanted) {
+            return Err(Refused::Nonsense);
         }
         if self.is_full() {
             return Err(Refused::Full);
@@ -234,6 +247,13 @@ impl<const N: usize> Planner<N> {
             self.queue(wanted);
         }
         Ok(())
+    }
+
+    fn is_sense(wanted: &Move) -> bool {
+        wanted.to.iter().all(|&p| fabsf(p) <= 2_000.0)
+            && fabsf(wanted.extrude) <= 1000.0
+            && wanted.speed > 0.0
+            && wanted.speed.is_finite()
     }
 
     fn is_tiny(&self, wanted: &Move) -> bool {
@@ -276,6 +296,7 @@ impl<const N: usize> Planner<N> {
         }
 
         let mut queued = Queued {
+            mark: wanted.mark,
             start: self.end_units,
             direction,
             length,
@@ -387,14 +408,129 @@ impl<const N: usize> Planner<N> {
         // Every move has at least one piece, so this goes round once or twice.
         for _ in 0..4 {
             if self.active.is_none() {
+                if self.held && self.speed2 == 0.0 {
+                    return None;
+                }
                 self.settle();
+            }
+            if self.held {
+                self.brake();
             }
             if let Some(segment) = self.active.as_mut()?.cut() {
                 return Some(segment);
             }
-            self.active = None;
+            let done = self.active.take()?;
+            if done.braking && self.speed2 == 0.0 {
+                self.put_back(&done);
+            }
         }
         None
+    }
+
+    /// Slows down along the path to a stop, as soon as the machine can, and
+    /// stays there until [`Self::release`]. Moves can still be queued.
+    pub fn hold(&mut self) {
+        self.held = true;
+    }
+
+    /// Carries on after a hold. Only once it [`Self::is_still`].
+    pub fn release(&mut self) {
+        self.held = false;
+    }
+
+    /// Whether the plan is at rest and will stay so: held, or at its end.
+    pub fn is_still(&self) -> bool {
+        self.active.is_none() && self.speed2 == 0.0 && (self.held || self.is_empty())
+    }
+
+    /// Where a machine brought to rest by a hold is, in units.
+    fn still_at(&self) -> [i64; AXES] {
+        if self.len > 0 {
+            self.queue[self.head].start
+        } else {
+            self.end_units
+        }
+    }
+
+    /// Forgets every move and starts again from rest at `at`, in units.
+    pub(crate) fn abandon(&mut self, at: [i64; AXES]) {
+        self.len = 0;
+        self.active = None;
+        self.leftover = None;
+        self.speed2 = 0.0;
+        self.gentle2 = 0.0;
+        self.held = false;
+        self.end_units = at;
+        for i in 0..3 {
+            self.end[i] = millimetres(at[i]);
+        }
+    }
+
+    /// Another planner that starts where this one has come to rest, to do
+    /// something in between. It should bring the machine back there.
+    pub(crate) fn aside<const M: usize>(&self) -> Planner<M> {
+        let mut aside = Planner {
+            limits: self.limits,
+            queue: [EMPTY; M],
+            head: 0,
+            len: 0,
+            stale: false,
+            end: self.end,
+            end_units: self.end_units,
+            leftover: None,
+            speed2: 0.0,
+            gentle2: 0.0,
+            active: None,
+            held: false,
+        };
+        aside.abandon(self.still_at());
+        aside
+    }
+
+    /// Takes the extruder to be where `aside`, made by [`Self::aside`], left it.
+    pub(crate) fn follow_extruder<const M: usize>(&mut self, aside: &Planner<M>) {
+        let change = aside.end_units[E] - self.still_at()[E];
+        for i in 0..self.len {
+            self.queue[(self.head + i) % N].start[E] += change;
+        }
+        self.end_units[E] += change;
+    }
+
+    /// Makes the move under way slow down instead.
+    fn brake(&mut self) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        if active.braking {
+            return;
+        }
+        let accel = active.of.accel;
+        let left = (active.of.length - active.along).max(0.0);
+        let exit2 = (active.speed * active.speed - 2.0 * accel * left).max(0.0);
+        let time = (active.speed - sqrtf(exit2)) / accel;
+        active.braking = true;
+        active.phases = [(0.0, 0.0), (0.0, 0.0), (time, -accel)];
+        active.phase = 2;
+        active.ends_moving = exit2 > 0.0;
+        self.speed2 = exit2;
+        self.gentle2 = self.gentle2.min(exit2);
+    }
+
+    /// Queues what a hold left of a move again, in front.
+    fn put_back(&mut self, done: &Active) {
+        let left = done.of.length - done.along;
+        if left < 1e-3 {
+            return;
+        }
+        self.head = (self.head + N - 1) % N;
+        self.len += 1;
+        self.queue[self.head] = Queued {
+            start: done.of.start_at(done.along),
+            length: left,
+            corner2: 0.0,
+            ..done.of
+        };
+        self.stale = true;
     }
 
     fn settle(&mut self) {
@@ -431,9 +567,7 @@ impl<const N: usize> Planner<N> {
         let down = 0.5 * (peak2 - exit2) / m.accel;
         let even = (m.length - up - down).max(0.0);
         self.active = Some(Active {
-            start: m.start,
-            direction: m.direction,
-            laying: m.laying,
+            of: m,
             phases: [
                 ((peak - enter) / m.accel, m.accel),
                 (if even > 0.0 { even / peak } else { 0.0 }, 0.0),
@@ -443,11 +577,23 @@ impl<const N: usize> Planner<N> {
             speed: enter,
             along: 0.0,
             ends_moving: exit2 > 0.0,
+            braking: false,
         });
         self.speed2 = exit2;
         self.gentle2 = m.gentle_exit2;
         self.head = (self.head + 1) % N;
         self.len -= 1;
+    }
+}
+
+impl Queued {
+    /// Where the axes are `along` millimetres into it.
+    fn start_at(&self, along: f32) -> [i64; AXES] {
+        let mut start = self.start;
+        for (start, direction) in start.iter_mut().zip(self.direction) {
+            *start += units(along * direction);
+        }
+        start
     }
 }
 
@@ -463,17 +609,15 @@ impl Active {
                 continue;
             }
             self.phases[self.phase].0 = left - time;
-            let mut start = self.start;
-            for (start, direction) in start.iter_mut().zip(self.direction) {
-                *start += units(self.along * direction);
-            }
+            let start = self.of.start_at(self.along);
             let segment = Segment {
                 ticks,
                 start,
-                direction: self.direction,
+                direction: self.of.direction,
                 speed: self.speed,
                 half_accel: 0.5 * accel,
-                laying: self.laying,
+                laying: self.of.laying,
+                mark: self.of.mark,
                 ends_moving: self.ends_moving
                     || self.phases[self.phase..]
                         .iter()
@@ -508,6 +652,7 @@ mod tests {
             to: [x, y, 0.0],
             extrude: 0.0,
             speed,
+            mark: 0,
         }
     }
 
@@ -625,6 +770,7 @@ mod tests {
                             to: next,
                             extrude,
                             speed,
+                            mark: 0,
                         })
                         .unwrap();
                     wanted[E] += units(extrude);
@@ -674,7 +820,7 @@ mod tests {
 
     #[test]
     fn refuses_what_it_should() {
-        let mut planner = Planner::<2>::new(LIMITS, [0.0; 3]).unwrap();
+        let mut planner = Planner::<3>::new(LIMITS, [0.0; 3]).unwrap();
         assert_eq!(
             planner.push(to(f32::NAN, 0.0, 10.0)),
             Err(Refused::Nonsense)
@@ -700,8 +846,68 @@ mod tests {
             accel: f32::NAN,
             ..LIMITS
         };
-        assert!(Planner::<2>::new(broken, [0.0; 3]).is_none());
-        assert!(Planner::<2>::new(LIMITS, [-1.0, 0.0, 0.0]).is_none());
+        assert!(Planner::<3>::new(broken, [0.0; 3]).is_none());
+        assert!(Planner::<3>::new(LIMITS, [-1.0, 0.0, 0.0]).is_none());
+    }
+
+    /// Held at any moment, the plan stops along its path without a jolt, and
+    /// carries on from there to the same end.
+    #[test]
+    fn a_hold_stops_on_the_path_and_goes_on_from_there() {
+        let mut dice = Dice(7);
+        for round in 0..300 {
+            let mut planner = Planner::<32>::new(LIMITS, [100.0, 100.0, 0.0]).unwrap();
+            let size = [0.2, 3.0, 60.0][round % 3];
+            for _ in 0..30 {
+                let [x, y, _] = planner.end();
+                let near = |p: f32, by: f32| (p + size * (by - 0.5)).clamp(0.0, 250.0);
+                let (a, b) = (dice.roll(), dice.roll());
+                planner
+                    .push(Move {
+                        extrude: 0.01,
+                        ..to(near(x, a), near(y, b), 200.0)
+                    })
+                    .unwrap();
+            }
+            let mut last = ([units(100.0), units(100.0), 0, 0], 0.0f32);
+            let check = |last: &mut ([i64; AXES], f32), s: Segment| {
+                for i in 0..AXES {
+                    let gap = (s.start[i] - last.0[i]).abs();
+                    assert!(gap < units(0.0004), "round {round}: gap {gap}");
+                }
+                assert!(
+                    (s.speed - last.1).abs() < 0.3,
+                    "{} after {}",
+                    s.speed,
+                    last.1
+                );
+                *last = end_of(&s);
+            };
+            for hold in 0..3 {
+                for _ in 0..(dice.roll() * 20.0) as u32 {
+                    if let Some(s) = planner.next_segment() {
+                        check(&mut last, s);
+                    }
+                }
+                planner.hold();
+                while let Some(s) = planner.next_segment() {
+                    check(&mut last, s);
+                }
+                assert!(planner.is_still() && last.1 < 0.3);
+                let at = planner.aside::<4>().end_units;
+                for i in 0..AXES {
+                    assert!((at[i] - last.0[i]).abs() < units(0.0011), "hold {hold}");
+                }
+                planner.release();
+            }
+            while let Some(s) = planner.next_segment() {
+                check(&mut last, s);
+            }
+            assert!(planner.is_empty() && last.1 < 0.3);
+            for i in 0..3 {
+                assert!((last.0[i] - units(planner.end()[i])).abs() < units(0.0011));
+            }
+        }
     }
 
     #[test]

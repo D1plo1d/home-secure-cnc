@@ -19,6 +19,8 @@ pub struct Segment {
     pub(crate) laying: bool,
     /// Whether the machine is meant to be moving when it ends.
     pub(crate) ends_moving: bool,
+    /// The mark of the move it is part of.
+    pub(crate) mark: u32,
 }
 
 const SECONDS_PER_TICK: f32 = 1.0 / TICK_HZ as f32;
@@ -38,7 +40,11 @@ impl Segment {
             // A segment covers well under 2^31 units (see `plan::PIECE`).
             *position += i64::from((along * direction) as i32);
         }
-        let speed = self.speed + 2.0 * self.half_accel * t;
-        (position, speed * self.direction[E])
+        (position, self.speed_at(ticks) * self.direction[E])
+    }
+
+    /// Speed along the line, mm/s.
+    pub(crate) fn speed_at(&self, ticks: u32) -> f32 {
+        self.speed + 2.0 * self.half_accel * ticks as f32 * SECONDS_PER_TICK
     }
 }

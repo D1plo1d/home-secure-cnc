@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>What the pulses made</title>
+<style>
+  :root { color-scheme: light dark; --ground:#f5f6f2; --surface:#fff; --ink:#17201c; --muted:#5e6b64; --line:#d9ddd6; --spruce:#1f5c46; font: 16px/1.45 system-ui, sans-serif }
+  @media (prefers-color-scheme: dark) { :root { --ground:#101614; --surface:#19221f; --ink:#e8eeea; --muted:#9aa8a0; --line:#2b3733; --spruce:#7fcfae } }
+  body { margin: 0 auto; max-width: 60rem; padding: 1.25rem; background: var(--ground); color: var(--ink) }
+  h1 { font-size: 1.5rem; margin: 0 } p { color: var(--muted); margin: .3rem 0 1rem }
+  #beds { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem } h2 { font-size: 1.1rem; margin: 0 0 .6rem }
+  canvas { width: 100%; border-radius: .6rem; background: var(--ground); display: block } small { color: var(--muted); display: block; margin: .6rem 0; font-variant-numeric: tabular-nums }
+  button { font: inherit; border: 1px solid var(--line); border-radius: .6rem; padding: .4rem .7rem; background: none; color: inherit; cursor: pointer }
+</style>
+<h1>What the pulses made</h1>
+<p>These machines are not there. They are moved by the step pins alone, as motor drivers would be. This is where that took them.</p>
+<div id="beds"></div>
+<script>
+  const beds = document.getElementById("beds");
+  async function show(i, press = "") {
+    const bed = await (await fetch(`/bed/${i}${press}`)).json();
+    let box = beds.children[i];
+    if (!box) {
+      box = document.createElement("section");
+      box.innerHTML = `<h2></h2><canvas width="640" height="640"></canvas><small></small>${bed.mill ? "" : `<button>Filament</button> <button>Sensor</button>`}`;
+      box.querySelectorAll("button").forEach((b, k) => b.onclick = () => show(i, ["/filament", "/sensor"][k]));
+      beds.append(box);
+    }
+    const [x0, y0] = bed.min, [x1, y1] = bed.max, canvas = box.querySelector("canvas"), pen = canvas.getContext("2d"), scale = 640 / (x1 - x0), style = getComputedStyle(document.documentElement);
+    if (canvas.height !== Math.round((y1 - y0) * scale)) canvas.height = Math.round((y1 - y0) * scale);
+    const x = (v) => (v - x0) * scale, y = (v) => canvas.height - (v - y0) * scale;
+    box.querySelector("h2").textContent = `${bed.name}: ${bed.state}`;
+    box.querySelector("small").textContent = `at ${bed.at.map((v) => v.toFixed(2)).join(", ")} mm · ${bed.steps.reduce((n, s) => n + Math.abs(s), 0).toLocaleString()} steps · ${bed.bad} bad pulses`;
+    const buttons = box.querySelectorAll("button");
+    if (buttons.length) { buttons[0].textContent = bed.filament ? "Run out of filament" : "Give it filament"; buttons[1].textContent = bed.sensor ? "Pull the sensor's wire" : "Plug the sensor in"; }
+    pen.clearRect(0, 0, 640, canvas.height); pen.lineCap = "round"; pen.lineWidth = Math.max(1.5, 0.45 * scale); pen.strokeStyle = style.getPropertyValue("--spruce");
+    let low = Infinity, high = -Infinity;
+    for (let k = 4; k < bed.lines.length; k += 5) { low = Math.min(low, bed.lines[k]); high = Math.max(high, bed.lines[k]); }
+    for (let k = 0, z = null; k < bed.lines.length; k += 5) {
+      const [a, b, c, d, height] = bed.lines.slice(k, k + 5);
+      if (height !== z) { if (z !== null) pen.stroke(); pen.beginPath(); z = height; pen.globalAlpha = high > low ? 0.15 + 0.85 * (height - low) / (high - low) : 1; }
+      pen.moveTo(x(a), y(b)); pen.lineTo(x(c), y(d));
+      if (k + 5 >= bed.lines.length) pen.stroke();
+    }
+    pen.globalAlpha = 1; pen.fillStyle = style.getPropertyValue("--ink"); pen.beginPath(); pen.arc(x(bed.at[0]), y(bed.at[1]), 6, 0, 7); pen.fill();
+    return bed.count;
+  }
+  (async function loop() { try { const count = await show(0); for (let i = 1; i < count; i += 1) await show(i); } catch {} setTimeout(loop, 400); })();
+</script>
+</html>
