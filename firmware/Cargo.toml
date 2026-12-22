@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "hs-printer"
+description = "Firmware for a 3D printer on an ESP32-S31: Home Secure on one core, motion on the other."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Standalone: it only builds for the chip.
+[workspace]
+
+[features]
+default = []
+# Drive the nozzle's and the bed's heaters. Off until a person has checked the
+# board: see README.md, "Before you turn the heaters on".
+heaters = []
+
+[dependencies]
+hs-cnc = { path = "../crates/hs-cnc" }
+hs-motion = { path = "../crates/hs-motion" }
+hs-shop = { path = "../crates/hs-shop" }
+hs-shop-app = { path = "../crates/hs-shop-app" }
+hs-device = { path = "../home-safe/crates/hs-device" }
+hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31"] }
+
+esp-hal = { version = "1.3.0", features = ["esp32s31", "unstable"] }
+esp-rtos = { version = "0.5.0", features = ["esp32s31", "embassy", "esp-radio", "esp-alloc"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s31", "unstable-hal"] }
+embassy-executor = "0.10.0"
+embassy-sync = "0.9"
+static_cell = "2"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"
+
+# What runs against the clock, and the cryptography, are built for speed. The
+# chip's library has to be, to run the program from external RAM.
+[profile.release.package.hs-motion]
+opt-level = 3
+[profile.release.package.hs-cnc]
+opt-level = 3
+[profile.release.package.esp-hal]
+opt-level = 3
+[profile.release.package.esp-radio]
+opt-level = 3
+[profile.release.package.embedded-quic]
+opt-level = 3
+[profile.release.package.ml-kem]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
