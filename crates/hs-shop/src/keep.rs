@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The shop's memory across restarts, as bytes.
+
+use crate::shop::{Files, Work};
+use crate::{File, Job, Material, Needs, Package, Part, Queue, Shop, Wish};
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::{Ended, Kind};
+
+const VERSION: u8 = 1;
+
+struct Out(Vec<u8>);
+
+impl Out {
+    fn u8(&mut self, value: u8) {
+        self.0.push(value);
+    }
+    fn u16(&mut self, value: u16) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+    fn u32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+    fn f32(&mut self, value: f32) {
+        self.u32(value.to_bits());
+    }
+    fn text(&mut self, value: &str) {
+        let end = value.floor_char_boundary(255);
+        self.u8(end as u8);
+        self.0.extend_from_slice(&value.as_bytes()[..end]);
+    }
+    fn material(&mut self, value: &Material) {
+        self.text(&value.kind);
+        self.text(&value.colour);
+    }
+}
+
+/// Reads what [`Out`] writes, and requests of the web app.
+pub(crate) struct In<'a>(pub(crate) &'a [u8]);
+
+impl<'a> In<'a> {
+    pub(crate) fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (taken, rest) = self.0.split_at_checked(count)?;
+        self.0 = rest;
+        Some(taken)
+    }
+    pub(crate) fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    pub(crate) fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_be_bytes(self.take(2)?.try_into().ok()?))
+    }
+    pub(crate) fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_be_bytes(self.take(4)?.try_into().ok()?))
+    }
+    pub(crate) fn f32(&mut self) -> Option<f32> {
+        self.u32().map(f32::from_bits)
+    }
+    pub(crate) fn text(&mut self) -> Option<String> {
+        let len = self.u8()?;
+        Some(
+            core::str::from_utf8(self.take(usize::from(len))?)
+                .ok()?
+                .into(),
+        )
+    }
+    pub(crate) fn material(&mut self) -> Option<Material> {
+        Some(Material {
+            kind: self.text()?.to_ascii_uppercase(),
+            colour: self.text()?.to_ascii_lowercase(),
+        })
+    }
+}
+
+impl<F: Files> Shop<F> {
+    /// Everything worth keeping across a restart: the queue, and what is loaded
+    /// where. The files themselves are [`Files`]' to keep.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Out(Vec::new());
+        out.u8(VERSION);
+        out.u32(self.queue.next_id);
+        out.u16(self.queue.files.len() as u16);
+        for file in &self.queue.files {
+            let needs = &file.needs;
+            out.u32(file.id);
+            out.text(&file.name);
+            out.u32(file.len);
+            out.u8(u8::from(needs.kind == Kind::Mill));
+            out.text(&needs.model);
+            for value in needs.min.iter().chain(&needs.max).chain(&needs.heat) {
+                out.f32(*value);
+            }
+            out.u16(needs.layer);
+            out.u16(needs.nozzle);
+            out.material(&needs.material);
+            out.f32(needs.filament);
+            out.u32(needs.seconds);
+            out.f32(needs.spindle);
+            out.u8(needs.tools);
+        }
+        out.u16(self.queue.packages.len() as u16);
+        for package in &self.queue.packages {
+            out.u32(package.id);
+            out.text(&package.name);
+            out.u16(package.copies);
+            out.u8(u8::from(package.held));
+            out.u16(package.parts.len() as u16);
+            for part in &package.parts {
+                out.u32(part.id);
+                out.text(&part.name);
+                out.u16(part.copies);
+                out.u16(part.made);
+                out.u8(u8::from(part.held));
+                out.text(&part.wish.kind);
+                out.text(&part.wish.colour);
+                out.u8(part.wish.station.unwrap_or(u8::MAX));
+                out.u8(part.files.len() as u8);
+                for file in &part.files {
+                    out.u32(*file);
+                }
+            }
+        }
+        out.u8(self.stations.len() as u8);
+        for station in &self.stations {
+            out.u8(u8::from(station.loaded.is_some()));
+            out.material(&station.loaded.clone().unwrap_or_default());
+            out.u8(u8::from(station.resting));
+            let on_it = match station.work {
+                Work::Unknown | Work::Clear => None,
+                // Whatever was being made is not any more.
+                Work::SetUp(job) | Work::Making(job) => Some((job, false)),
+                Work::Done(job, ended) => Some((job, ended == Ended::Done)),
+            };
+            out.u8(on_it.map_or(0, |(_, done)| 1 + u8::from(done)));
+            let job = on_it.map_or([0; 3], |(job, _)| [job.package, job.part, job.file]);
+            job.iter().for_each(|id| out.u32(*id));
+        }
+        out.0
+    }
+
+    /// Takes back what [`Self::to_bytes`] gave, for the same machines. Files
+    /// that `has` says are gone are left out, with the parts made from them.
+    /// Nothing changes if the bytes make no sense.
+    pub fn restore_bytes(&mut self, bytes: &[u8], has: impl Fn(u32) -> bool) -> bool {
+        let mut bytes = In(bytes);
+        let Some((queue, stations)) = read(&mut bytes) else {
+            return false;
+        };
+        self.queue = queue;
+        self.queue.files.retain(|file| has(file.id));
+        let files = &self.queue.files;
+        for package in &mut self.queue.packages {
+            for part in &mut package.parts {
+                part.files
+                    .retain(|id| files.iter().any(|file| file.id == *id));
+            }
+            package.parts.retain(|part| !part.files.is_empty());
+        }
+        self.queue.packages.retain(|p| !p.parts.is_empty());
+        for (station, (loaded, resting, on_it)) in self.stations.iter_mut().zip(stations) {
+            station.loaded = loaded;
+            station.resting = resting;
+            if let Some((job, ended)) = on_it
+                && let Some(part) = self.queue.part(&job)
+            {
+                part.making += 1;
+                station.work = Work::Done(job, ended);
+            }
+        }
+        self.changed();
+        true
+    }
+}
+
+type Kept = (Option<Material>, bool, Option<(Job, Ended)>);
+
+fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>)> {
+    if bytes.u8()? != VERSION {
+        return None;
+    }
+    let mut queue = Queue {
+        next_id: bytes.u32()?,
+        ..Queue::default()
+    };
+    for _ in 0..bytes.u16()? {
+        let (id, name, len) = (bytes.u32()?, bytes.text()?, bytes.u32()?);
+        let kind = match bytes.u8()? {
+            0 => Kind::Printer,
+            _ => Kind::Mill,
+        };
+        let model = bytes.text()?;
+        let mut numbers = [0.0; 8];
+        for number in &mut numbers {
+            *number = bytes.f32()?;
+        }
+        let [a, b, c, d, e, f, g, h] = numbers;
+        queue.files.push(File {
+            id,
+            name,
+            len,
+            needs: Needs {
+                kind,
+                model,
+                min: [a, b, c],
+                max: [d, e, f],
+                heat: [g, h],
+                layer: bytes.u16()?,
+                nozzle: bytes.u16()?,
+                material: bytes.material()?,
+                filament: bytes.f32()?,
+                seconds: bytes.u32()?,
+                spindle: bytes.f32()?,
+                tools: bytes.u8()?,
+            },
+        });
+    }
+    for _ in 0..bytes.u16()? {
+        let mut package = Package {
+            id: bytes.u32()?,
+            name: bytes.text()?,
+            copies: bytes.u16()?,
+            held: bytes.u8()? != 0,
+            parts: Vec::new(),
+        };
+        for _ in 0..bytes.u16()? {
+            package.parts.push(Part {
+                id: bytes.u32()?,
+                name: bytes.text()?,
+                copies: bytes.u16()?,
+                made: bytes.u16()?,
+                making: 0,
+                held: bytes.u8()? != 0,
+                wish: Wish {
+                    kind: bytes.text()?,
+                    colour: bytes.text()?,
+                    station: Some(bytes.u8()?).filter(|s| *s != u8::MAX),
+                },
+                files: (0..bytes.u8()?)
+                    .map(|_| bytes.u32())
+                    .collect::<Option<_>>()?,
+            });
+        }
+        queue.packages.push(package);
+    }
+    let mut stations = Vec::new();
+    for _ in 0..bytes.u8()? {
+        let has = bytes.u8()? != 0;
+        let material = bytes.material()?;
+        let loaded = has.then_some(material);
+        let resting = bytes.u8()? != 0;
+        let on_it = bytes.u8()?;
+        let job = Job {
+            package: bytes.u32()?,
+            part: bytes.u32()?,
+            file: bytes.u32()?,
+        };
+        let on_it = match on_it {
+            0 => None,
+            1 => Some((job, Ended::Cancelled)),
+            _ => Some((job, Ended::Done)),
+        };
+        stations.push((loaded, resting, on_it));
+    }
+    Some((queue, stations))
+}

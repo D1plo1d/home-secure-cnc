@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the web app asks of the shop. See `docs/shop.md`.
+
+use crate::json::Json;
+use crate::keep::In;
+use crate::shop::{Drive, Files, Work};
+use crate::{Fit, Job, Material, Needs, Never, Package, Part, Shop, Station, Step, Wish};
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::{Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble};
+
+const DONE: u8 = 0;
+const NOT_UNDERSTOOD: u8 = 1;
+const REFUSED: u8 = 2;
+
+/// Milliseconds between two events about the same machine.
+const EVENT_EVERY: u32 = 500;
+
+/// The longest piece of a file read at once.
+const READ: usize = 32 * 1024;
+
+type Answer = Result<Vec<u8>, &'static str>;
+
+impl<F: Files> Shop<F> {
+    /// Answers a request of the web app: a status byte, then the result.
+    pub fn request(&mut self, request: &[u8], drives: &mut [&mut dyn Drive]) -> Vec<u8> {
+        let mut out = Vec::new();
+        match self.answer(&mut In(request), drives) {
+            Some(Ok(result)) => {
+                out.push(DONE);
+                out.extend_from_slice(&result);
+            }
+            Some(Err(why)) => {
+                out.push(REFUSED);
+                out.extend_from_slice(why.as_bytes());
+            }
+            None => out.push(NOT_UNDERSTOOD),
+        }
+        out
+    }
+
+    fn answer(&mut self, r: &mut In<'_>, drives: &mut [&mut dyn Drive]) -> Option<Answer> {
+        let no = |done: bool, why| {
+            Some(match done {
+                true => Ok(Vec::new()),
+                false => Err(why),
+            })
+        };
+        match r.u8()? {
+            0x00 => Some(Ok(self.everything(drives).into_bytes())),
+            0x01 => {
+                let len = r.u32()?;
+                let name = r.text()?;
+                Some(match self.begin_file(&name, len) {
+                    Some(id) => Ok(id.to_be_bytes().to_vec()),
+                    None => Err("no room"),
+                })
+            }
+            0x02 => {
+                let (id, at) = (r.u32()?, r.u32()?);
+                no(self.piece(id, at, r.0), "out of order")
+            }
+            0x03 => {
+                let id = r.u32()?;
+                Some(match self.end_file(id) {
+                    Some(file) => {
+                        let mut json = Json::new();
+                        json.object("", |j| write_needs(j, &file.needs));
+                        Ok(json.end().into_bytes())
+                    }
+                    None => Err("incomplete"),
+                })
+            }
+            0x04 => {
+                let package = read_package(r)?;
+                Some(match self.add(package) {
+                    Some(id) => Ok(id.to_be_bytes().to_vec()),
+                    None => Err("incomplete"),
+                })
+            }
+            0x05 => {
+                let id = r.u32()?;
+                match r.u8()? {
+                    0 => return no(self.remove(id), "busy"),
+                    1 => return no(self.restore(id), "gone"),
+                    2 => {
+                        let to = usize::from(r.u16()?);
+                        let packages = &mut self.queue.packages;
+                        let from = packages.iter().position(|p| p.id == id)?;
+                        let package = packages.remove(from);
+                        packages.insert(to.min(packages.len()), package);
+                    }
+                    3 => {
+                        let copies = r.u16()?.max(1);
+                        self.queue.package(id)?.copies = copies;
+                    }
+                    4 => {
+                        let held = r.u8()? != 0;
+                        self.queue.package(id)?.held = held;
+                    }
+                    _ => return None,
+                }
+                self.changed();
+                Some(Ok(Vec::new()))
+            }
+            0x06 => {
+                let (package, id) = (r.u32()?, r.u32()?);
+                let what = r.u8()?;
+                let job = Job {
+                    package,
+                    part: id,
+                    file: 0,
+                };
+                let part = self.queue.part(&job)?;
+                match what {
+                    // Go on with it after something went wrong.
+                    0 => part.held = false,
+                    1 => part.copies = r.u16()?.max(1),
+                    2 => part.wish = read_wish(r)?,
+                    // One more, as one of those made was no good after all.
+                    3 => part.made = part.made.saturating_sub(1),
+                    _ => return None,
+                }
+                self.changed();
+                Some(Ok(Vec::new()))
+            }
+            0x07 => {
+                let (i, good) = (usize::from(r.u8()?), r.u8()? != 0);
+                no(self.clear(i, good), "busy")
+            }
+            0x08 => {
+                let i = usize::from(r.u8()?);
+                self.stations.get(i)?;
+                let drive = &mut **drives.get_mut(i)?;
+                let command = match read_command(r)? {
+                    Some(command) => command,
+                    None => return Some(self.set_up(i, drive).map_or_else(refused, done)),
+                };
+                // While a guide is under way the machine is the guide's, but for
+                // stopping it.
+                let guided = self.stations[i].guide.is_some();
+                if guided && !matches!(command, Command::Stop | Command::Cancel) {
+                    return Some(Err("busy"));
+                }
+                Some(drive.command(command).map_or_else(refused, done))
+            }
+            0x09 => {
+                let i = usize::from(r.u8()?);
+                let what = r.u8()?;
+                let drive = &mut **drives.get_mut(i)?;
+                match what {
+                    0 => {
+                        let to = Some(r.material()?).filter(|m| !m.kind.is_empty());
+                        no(self.change_material(i, to, drive), "busy")
+                    }
+                    1 => no(self.guide_done(i, drive), "not now"),
+                    2 => no(self.guide_more(i), "not now"),
+                    3 => no(self.guide_stop(i, drive), "not now"),
+                    // It is in there already.
+                    4 => {
+                        let loaded = Some(r.material()?).filter(|m| !m.kind.is_empty());
+                        let station = self.stations.get_mut(i)?;
+                        if station.guide.is_some() {
+                            return Some(Err("busy"));
+                        }
+                        station.loaded = loaded;
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
+                    5 => {
+                        self.stations.get_mut(i)?.resting = r.u8()? != 0;
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
+                    _ => None,
+                }
+            }
+            0x0a => {
+                let (id, at) = (r.u32()?, r.u32()?);
+                let mut bytes = alloc::vec![0; READ];
+                let count = self.files.read(id, at, &mut bytes);
+                bytes.truncate(count);
+                Some(Ok(bytes))
+            }
+            _ => None,
+        }
+    }
+
+    /// Something for every browser to hear now, if anything: how one of the
+    /// machines stands, and which revision everything else is at.
+    pub fn event(&mut self, drives: &[&mut dyn Drive]) -> Option<Vec<u8>> {
+        for _ in 0..drives.len() {
+            let i = self.next_event % drives.len();
+            self.next_event = i + 1;
+            let due = self.now.wrapping_sub(self.said[i]) >= EVENT_EVERY;
+            if due {
+                self.said[i] = self.now;
+                let mut json = Json::new();
+                json.object("", |j| {
+                    j.count("rev", self.revision);
+                    j.count("i", i as u32);
+                    j.object("live", |j| write_live(j, &drives[i].status()));
+                });
+                return Some(json.end().into_bytes());
+            }
+        }
+        None
+    }
+
+    fn everything(&mut self, drives: &mut [&mut dyn Drive]) -> String {
+        let mut json = Json::new();
+        json.object("", |j| {
+            j.count("rev", self.revision);
+            j.list("stations", |j| {
+                for (station, drive) in self.stations.iter().zip(drives.iter()) {
+                    j.object("", |j| self.write_station(j, station, &drive.status()));
+                }
+            });
+            j.list("packages", |j| {
+                for package in &self.queue.packages {
+                    j.object("", |j| self.write_package(j, package));
+                }
+            });
+            j.list("files", |j| {
+                for file in &self.queue.files {
+                    j.object("", |j| {
+                        j.count("id", file.id);
+                        j.text("name", &file.name);
+                        j.count("len", file.len);
+                        j.object("needs", |j| write_needs(j, &file.needs));
+                    });
+                }
+            });
+        });
+        json.end()
+    }
+
+    fn write_station(&self, j: &mut Json, station: &Station, status: &Status) {
+        let can = &station.config.can;
+        j.text("name", &station.config.name);
+        j.text("kind", kind(can.kind));
+        j.text("model", &can.model);
+        j.list("size", |j| {
+            (0..3).for_each(|i| j.number("", can.max[i] - can.min[i]));
+        });
+        j.list("min", |j| can.min.iter().for_each(|v| j.number("", *v)));
+        j.count("nozzle", can.nozzle.into());
+        j.count("finest", can.finest.into());
+        j.yes("resting", station.resting);
+        if let Some(loaded) = &station.loaded {
+            j.object("loaded", |j| write_material(j, loaded));
+        }
+        j.object("work", |j| {
+            let (is, job) = match station.work {
+                Work::Unknown => ("unknown", None),
+                Work::Clear => ("clear", None),
+                Work::SetUp(job) => ("setup", Some(job)),
+                Work::Making(job) => ("making", Some(job)),
+                Work::Done(job, ended) => {
+                    write_ended(j, ended);
+                    ("done", Some(job))
+                }
+            };
+            j.text("is", is);
+            if let Some(job) = job {
+                self.write_job(j, &job);
+            }
+        });
+        if let Some(guide) = &station.guide {
+            j.object("guide", |j| {
+                j.text(
+                    "step",
+                    match guide.step {
+                        Step::HeatOld => "heat-old",
+                        Step::Unload => "unload",
+                        Step::TakeAway => "take-away",
+                        Step::HeatNew => "heat-new",
+                        Step::PushIn => "push-in",
+                        Step::Load => "load",
+                        Step::Look => "look",
+                    },
+                );
+                j.number("hot", guide.hot);
+                if let Some(to) = &guide.to {
+                    j.object("to", |j| write_material(j, to));
+                }
+            });
+        }
+        if let Some((job, material)) = &station.wants {
+            j.object("wants", |j| {
+                self.write_job(j, job);
+                j.object("material", |j| write_material(j, material));
+            });
+        }
+        j.object("live", |j| write_live(j, status));
+    }
+
+    fn write_job(&self, j: &mut Json, job: &Job) {
+        j.count("package", job.package);
+        j.count("part", job.part);
+        j.count("file", job.file);
+        let package = self.queue.packages.iter().find(|p| p.id == job.package);
+        if let Some(package) = package {
+            j.text("packageName", &package.name);
+            if let Some(part) = package.parts.iter().find(|p| p.id == job.part) {
+                j.text("name", &part.name);
+            }
+        }
+        if let Some(file) = self.queue.file(job.file) {
+            j.count("seconds", file.needs.seconds);
+        }
+    }
+
+    fn write_package(&self, j: &mut Json, package: &Package) {
+        j.count("id", package.id);
+        j.text("name", &package.name);
+        j.count("copies", package.copies.into());
+        j.count("whole", package.whole().into());
+        j.yes("made", package.is_made());
+        j.yes("held", package.held);
+        j.list("parts", |j| {
+            for part in &package.parts {
+                j.object("", |j| self.write_part(j, part));
+            }
+        });
+    }
+
+    fn write_part(&self, j: &mut Json, part: &Part) {
+        j.count("id", part.id);
+        j.text("name", &part.name);
+        j.count("copies", part.copies.into());
+        j.count("made", part.made.into());
+        j.count("making", part.making.into());
+        j.yes("held", part.held);
+        j.list("files", |j| part.files.iter().for_each(|f| j.count("", *f)));
+        j.object("wish", |j| {
+            j.text("kind", &part.wish.kind);
+            j.text("colour", &part.wish.colour);
+            if let Some(station) = part.wish.station {
+                j.count("station", station.into());
+            }
+        });
+        match self.best_fit(part) {
+            Fit::Ready => j.text("fit", "ready"),
+            Fit::Load(material) => {
+                j.text("fit", "load");
+                j.object("load", |j| write_material(j, &material));
+            }
+            Fit::Never(why) => {
+                j.text("fit", "never");
+                j.text(
+                    "why",
+                    match why {
+                        Never::Kind => "kind",
+                        Never::Model => "model",
+                        Never::Elsewhere => "elsewhere",
+                        Never::Size => "size",
+                        Never::Nozzle => "nozzle",
+                        Never::Layer => "layer",
+                        Never::Heat => "heat",
+                        Never::Spindle => "spindle",
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn done(_: ()) -> Answer {
+    Ok(Vec::new())
+}
+
+fn refused(refusal: Refusal) -> Answer {
+    Err(match refusal {
+        Refusal::Busy => "busy",
+        Refusal::Nothing => "nothing",
+        Refusal::NotHomed => "not homed",
+        Refusal::Cold => "cold",
+        Refusal::TooHot => "too hot",
+        Refusal::OutOfBounds => "out of bounds",
+        Refusal::CannotDo => "cannot",
+    })
+}
+
+fn kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Printer => "printer",
+        Kind::Mill => "mill",
+    }
+}
+
+fn write_material(j: &mut Json, material: &Material) {
+    j.text("kind", &material.kind);
+    j.text("colour", &material.colour);
+}
+
+fn write_needs(j: &mut Json, needs: &Needs) {
+    j.text("kind", kind(needs.kind));
+    j.text("model", &needs.model);
+    j.list("size", |j| {
+        (0..3).for_each(|i| j.number("", needs.max[i] - needs.min[i]));
+    });
+    j.count("layer", needs.layer.into());
+    j.count("nozzle", needs.nozzle.into());
+    j.object("material", |j| write_material(j, &needs.material));
+    j.number("filament", needs.filament);
+    j.count("seconds", needs.seconds);
+    j.number("spindle", needs.spindle);
+    j.count("tools", needs.tools.into());
+}
+
+fn write_ended(j: &mut Json, ended: Ended) {
+    match ended {
+        Ended::Done => j.text("ended", "done"),
+        Ended::Cancelled => j.text("ended", "cancelled"),
+        Ended::Failed(trouble, line) => {
+            j.text("ended", "failed");
+            j.count("line", line);
+            j.text(
+                "trouble",
+                match trouble {
+                    Trouble::Unreadable => "unreadable",
+                    Trouble::OutOfBounds => "out of bounds",
+                    Trouble::NotHomed => "not homed",
+                    Trouble::Cold => "cold",
+                    Trouble::TooHot => "too hot",
+                    Trouble::CannotDo => "cannot",
+                    Trouble::NoTouch => "no touch",
+                },
+            );
+        }
+    }
+}
+
+fn write_live(j: &mut Json, status: &Status) {
+    let state = match status.state {
+        State::Idle => "idle",
+        State::Homing => "homing",
+        State::Running => "running",
+        State::Pausing => "pausing",
+        State::Waiting(_) => "waiting",
+        State::Resuming => "resuming",
+        State::Cancelling => "cancelling",
+        State::Stopped(_) => "stopped",
+    };
+    j.text("state", state);
+    match status.state {
+        State::Waiting(reason) => {
+            if let Reason::Tool(tool) = reason {
+                j.count("tool", tool.into());
+            }
+            j.text(
+                "why",
+                match reason {
+                    Reason::Asked => "asked",
+                    Reason::Program => "program",
+                    Reason::Filament => "filament",
+                    Reason::RanOut => "ran out",
+                    Reason::Tool(_) => "tool",
+                },
+            );
+        }
+        State::Stopped(fault) => {
+            if let Fault::Heat(which, _) | Fault::Switch(which) = fault {
+                j.count("which", which as u32);
+            }
+            j.text(
+                "why",
+                match fault {
+                    Fault::Pressed => "pressed",
+                    Fault::Heat(_, HeatFault::Sensor) => "sensor",
+                    Fault::Heat(_, HeatFault::TooHot) => "too hot",
+                    Fault::Heat(_, HeatFault::NotHeating) => "not heating",
+                    Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
+                    Fault::Switch(_) => "switch",
+                    Fault::Motion => "motion",
+                },
+            );
+        }
+        _ => {}
+    }
+    j.yes("job", status.job);
+    if status.job {
+        j.count("at", status.at);
+        j.count("len", status.len);
+        j.count("layer", status.layer);
+        if let Some(minutes) = status.minutes_left {
+            j.count("left", minutes.into());
+        }
+        j.number("used", status.used);
+    }
+    j.list("heat", |j| {
+        status.heat.iter().for_each(|h| j.number("", *h))
+    });
+    j.list("want", |j| {
+        status.heat_target.iter().for_each(|h| j.number("", *h));
+    });
+    j.yes("heating", status.heating);
+    j.number("fan", status.fan);
+    j.number("spin", status.spindle);
+    j.number("speed", status.speed);
+    j.yes("homed", status.homed == [true; 3]);
+    j.yes("moving", status.moving);
+    j.list("pos", |j| {
+        status.position.iter().for_each(|p| j.number("", *p))
+    });
+    j.list("zero", |j| {
+        status.zero.iter().for_each(|p| j.number("", *p))
+    });
+}
+
+fn read_wish(r: &mut In<'_>) -> Option<Wish> {
+    let material = r.material()?;
+    Some(Wish {
+        kind: material.kind,
+        colour: material.colour,
+        station: Some(r.u8()?).filter(|s| *s != u8::MAX),
+    })
+}
+
+fn read_package(r: &mut In<'_>) -> Option<Package> {
+    let mut package = Package {
+        id: 0,
+        copies: r.u16()?,
+        name: r.text()?,
+        parts: Vec::new(),
+        held: false,
+    };
+    for _ in 0..r.u8()? {
+        package.parts.push(Part {
+            id: 0,
+            copies: r.u16()?,
+            name: r.text()?,
+            wish: read_wish(r)?,
+            files: (0..r.u8()?).map(|_| r.u32()).collect::<Option<_>>()?,
+            made: 0,
+            making: 0,
+            held: false,
+        });
+    }
+    Some(package)
+}
+
+fn read_axes(r: &mut In<'_>) -> Option<[bool; 3]> {
+    let bits = r.u8()?;
+    Some([0, 1, 2].map(|i| bits & (1 << i) != 0))
+}
+
+/// `Some(None)` is a mill being told that it is set up.
+fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
+    Some(Some(match r.u8()? {
+        0 => Command::Pause,
+        1 => Command::Resume,
+        2 => Command::Cancel,
+        3 => Command::Stop,
+        4 => Command::Clear,
+        5 => Command::Home(read_axes(r)?),
+        6 => Command::Jog([r.f32()?, r.f32()?, r.f32()?], r.f32()?),
+        7 => Command::Extrude(r.f32()?, r.f32()?),
+        8 => Command::Heat(usize::from(r.u8()?), r.f32()?),
+        9 => Command::Fan(r.f32()?),
+        10 => Command::Speed(r.f32()?),
+        11 => Command::Zero(read_axes(r)?),
+        12 => Command::TouchOff(r.f32()?),
+        13 => return Some(None),
+        _ => return None,
+    }))
+}

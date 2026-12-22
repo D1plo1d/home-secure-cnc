@@ -117,6 +117,8 @@ pub struct Machine {
     pub no_filament: bool,
     /// Whether the nozzle's sensor is plugged in.
     pub sensor: bool,
+    /// Whether somebody else gives it the bytes of its job.
+    pub fed: bool,
     /// The job being run.
     job: Vec<u8>,
     buffer: VecDeque<[u16; MS]>,
@@ -142,6 +144,7 @@ impl Machine {
             switches: true,
             no_filament: false,
             sensor: true,
+            fed: false,
             job: Vec::new(),
             buffer: VecDeque::from([[0; MS]; BEHIND]),
             ms: 0,
@@ -196,7 +199,9 @@ impl Machine {
             });
             self.outputs = self.controller.tick(self.ms, readings);
         }
-        while let Some((at, room)) = self.controller.wants() {
+        while !self.fed
+            && let Some((at, room)) = self.controller.wants()
+        {
             let from = at as usize;
             let to = from + room.min(512);
             self.controller.feed(at, &self.job[from..to]);
