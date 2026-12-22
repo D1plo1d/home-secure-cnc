@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::{AXES, E, SAMPLE_HZ, Segment, TICK_HZ, units};
 use libm::{fabsf, sqrtf};
 

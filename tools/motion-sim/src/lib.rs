@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! A printer that is not there.
 //!
 //! [`Printer`] knows nothing of the planner: it watches the step and direction

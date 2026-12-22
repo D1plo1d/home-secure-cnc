@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::{AXES, E, TICK_HZ, UNITS_PER_MM};
 
 /// A piece of the plan: constant acceleration along a straight line.

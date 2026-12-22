@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::filter::{Shaped, Smoothed};
 use crate::stepper::Stepper;
 use crate::{

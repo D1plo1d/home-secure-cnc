@@ -19,5 +19,15 @@ cargo test --workspace
 cargo run --release -p motion-sim -- part.gcode
 ```
 
-MIT licence. Please do not contribute code copied or translated from Klipper,
-Marlin or other GPL projects.
+## Licence
+
+Copyright (C) 2026 Rob Gilson and contributors.
+
+This is free software, and is meant to stay so: you can redistribute it and/or
+modify it under the terms of the [GNU General Public License](LICENSE) as
+published by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version. It comes with no warranty.
+
+Whoever ships a machine with this in it, changed or not, owes its owner the
+source and the means to install their own version. Home Secure itself is under
+the MIT licence and can be used here; code from here cannot be moved there.

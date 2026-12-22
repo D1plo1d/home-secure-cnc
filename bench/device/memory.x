@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* QEMU's RISC-V `virt` machine: RAM starts at 0x8000_0000. */
 MEMORY
 {

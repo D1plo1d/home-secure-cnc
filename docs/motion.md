@@ -88,9 +88,11 @@ corners by the speed for a right angle, the minimum cruise ratio, pressure
 advance smoothed over a triangular window, the MZV shaper, and planning well
 ahead of simple step output.
 
-Klipper is under the GPL and this repository under the MIT licence, so **no
-Klipper code is used here, and none may be copied or translated in**. This was
-written from Klipper's published documentation and from the mathematics.
+Everything here so far was written from that documentation and from the
+mathematics, without opening Klipper's source. Klipper is under version 3 of the
+GPL and this repository under version 3 or later, so its code could be used too.
+If any is, say so in the file, keep its copyright notices, and note that the
+file is under version 3 alone.
 
 It also works differently where the hardware does:
 

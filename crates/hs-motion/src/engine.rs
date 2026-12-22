@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::plan::{Limits, Move, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
 use crate::{AXES, SLOTS_PER_SAMPLE, Segment};

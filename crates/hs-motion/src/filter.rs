@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::SAMPLE_HZ;
 use crate::shaper::{IMPULSES, Shaper};
 use libm::roundf;

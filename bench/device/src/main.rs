@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Counts the instructions `hs-motion` takes on a 32-bit RISC-V core. See
 //! `run.sh`. Instructions, not cycles: a real core takes somewhat longer.
 

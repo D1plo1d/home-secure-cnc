@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Motion for 3D printers and other machines.
 //!
 //! Moves go in one end and step pulses come out of the other, as words for a

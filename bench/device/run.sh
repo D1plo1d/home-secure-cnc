@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Counts the instructions hs-motion takes, under QEMU.
 #
 #   ./run.sh riscv32imafc-unknown-none-elf   the ESP32-S31 (with an FPU)

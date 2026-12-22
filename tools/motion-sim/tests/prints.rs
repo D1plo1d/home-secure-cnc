@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Prints things on the printer that is not there, and looks at the result.
 
 use hs_motion::{Engine, EngineConfig, Kinematics, Move, SLOTS_PER_SAMPLE, Shaper};

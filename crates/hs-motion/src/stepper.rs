@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::SLOTS_PER_SAMPLE;
 
 /// How a stepper motor is wired and geared.
