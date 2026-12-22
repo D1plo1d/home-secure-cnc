@@ -136,15 +136,16 @@ try {
   await go.click();
   await card("Ada").getByText("Printing").waitFor({ timeout: 60000 });
   await card("Bo").getByText("Printing").waitFor({ timeout: 60000 });
-  await page.waitForTimeout(800);
   await picture("printing");
-  let taken = 0;
+
   step("an assembly is sent, and both printers start on it by themselves");
 
-  // Bo runs out in the middle.
+  // Ada is paused, and Bo runs out in the middle, both at once.
+  await press("Ada", "Pause");
   await fetch(`http://localhost:${port}/bed/1/filament`);
+  await card("Ada").getByText("Paused").waitFor({ timeout: 20000 });
   await card("Bo").getByText("The filament has run out").waitFor({ timeout: 30000 });
-  await picture("ran-out");
+  await picture("waiting");
   await press("Bo", "Change the filament");
   await sheet.getByRole("button", { name: "Load blue PLA" }).click();
   await sheet.getByRole("button", { name: "It is in" }).waitFor({ timeout: 60000 });
@@ -153,24 +154,15 @@ try {
   await sheet.getByRole("button", { name: "It is clean" }).click({ timeout: 60000 });
   await card("Bo").getByText(/^Printing|is done/).first().waitFor({ timeout: 60000 });
   step("filament that runs out is replaced, and the print goes on by itself");
-
-  // Pause and carry on.
-  if (!await card("Ada").getByRole("button", { name: "Pause" }).isVisible()) {
-    await press("Ada", "It came out well");
-    taken += 1;
-  }
-  await press("Ada", "Pause");
-  await card("Ada").getByText("Paused").waitFor({ timeout: 20000 });
-  await picture("paused");
   await press("Ada", "Carry on");
   await card("Ada").getByText("Paused").waitFor({ state: "detached" });
   step("a print is paused and goes on");
 
   // Take parts off as they are done, until both lamps are whole.
-  for (let first = true; taken < 6; first = false) {
+  for (let taken = 0; taken < 6;) {
     const done = app.locator("#stations").getByRole("button", { name: "It came out well" }).first();
     await done.waitFor({ timeout: 120000 });
-    if (first) await picture("done");
+    if (taken === 0) await picture("done");
     await done.click();
     taken += 1;
     await page.waitForTimeout(300);
