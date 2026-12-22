@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the pulses made: every bit of plastic laid down, or of a cut.
+
+use hs_cnc::{Kind, Status};
+use hs_shop::Can;
+use motion_sim::machine::Machine;
+use std::fmt::Write;
+
+/// The most lines kept; then every other one is dropped.
+const LINES: usize = 60_000;
+
+#[derive(Default)]
+pub struct Bed {
+    /// From, to, and how high, in the machine, in millimetres.
+    lines: Vec<[f32; 5]>,
+    from: Option<[f64; 4]>,
+}
+
+impl Bed {
+    pub fn clear(&mut self) {
+        self.lines.clear();
+    }
+
+    pub fn watch(&mut self, machine: &Machine) {
+        let at = machine.position();
+        let from = *self.from.get_or_insert(at);
+        let gone = (at[0] - from[0]).hypot(at[1] - from[1]);
+        let making = machine.is_mill() && at[2] < machine.zero() || at[3] > from[3] + 1e-4;
+        if gone < 0.4 && making {
+            return;
+        }
+        if making && gone > 0.0 {
+            if self.lines.len() >= LINES {
+                let mut keep = false;
+                self.lines.retain(|_| {
+                    keep = !keep;
+                    keep
+                });
+            }
+            self.lines
+                .push([from[0], from[1], at[0], at[1], at[2]].map(|v| v as f32));
+        }
+        self.from = Some(at);
+    }
+
+    pub fn json(
+        &self,
+        name: &str,
+        can: &Can,
+        machine: &Machine,
+        live: &Status,
+        count: usize,
+    ) -> String {
+        let at = machine.position();
+        let mut out = format!(
+            r#"{{"name":"{name}","mill":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
+            can.kind == Kind::Mill,
+            crate::state(live),
+            can.min[0],
+            can.min[1],
+            can.max[0],
+            can.max[1],
+            at[0],
+            at[1],
+            at[2],
+            machine.motors.steps(),
+            machine.motors.bad_pulses,
+            !machine.no_filament,
+            machine.sensor,
+        );
+        for (i, [a, b, c, d, z]) in self.lines.iter().enumerate() {
+            let comma = if i == 0 { "" } else { "," };
+            let _ = write!(out, "{comma}{a:.2},{b:.2},{c:.2},{d:.2},{z:.2}");
+        }
+        out.push_str("]}");
+        out
+    }
+}

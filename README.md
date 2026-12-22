@@ -1,22 +1,47 @@
 # Home Secure CNC
 
-Motion for 3D printers and other machines, on the chip that also runs
-[Home Secure](https://github.com/D1plo1d/home-safe): no second computer, no
-`unsafe`.
+3D printers and CNC machines on [Home Secure](https://github.com/D1plo1d/home-safe):
+one chip, no second computer, no cloud, and nothing but your own browser let in.
 
-- `crates/hs-motion`: look-ahead planning, input shaping, pressure advance, and
-  step pulses rendered for a DMA channel. `no_std`, no allocation, no `unsafe`.
-- `tools/motion-sim`: a printer that is not there, which reads the step pulses
-  off the pins. It is what the tests print on.
-- `bench/device`: counts what it costs on the chip's instruction set.
-- [`docs/motion.md`](docs/motion.md): the design, and what it owes to Klipper.
+- **Motion** planned and stepped on the chip: look-ahead, input shaping, pressure
+  advance ([`docs/motion.md`](docs/motion.md)).
+- **The machine**: G-code, heaters that stop when something is wrong, homing,
+  pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
+- **The shop**: a queue shared by several machines, whole assemblies, loaded
+  materials, and a hand through changing them ([`docs/shop.md`](docs/shop.md)).
 
-**Simulation only so far.** It has never driven a motor. Do not connect it to a
-heater, or to a machine you mind breaking.
+**Simulation only so far.** It has never driven a motor or a heater. Do not
+connect it to a machine you mind breaking, or leave one alone.
+
+## Try it
+
+```sh
+git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
+./try-it.sh fast
+```
+
+This runs a workshop of two printers and a router on your computer. The device
+core, the encryption, the app, the queue and the motion are the real ones; the
+machines are not there, and are moved by their step pulses alone. Drop in G-code
+from your slicer. `/bed` shows what the pulses made.
+
+## What is where
+
+| | |
+|---|---|
+| `crates/hs-motion` | planning and step pulses |
+| `crates/hs-cnc` | one machine |
+| `crates/hs-shop` | several, and what they make |
+| `web/shop-app` | the app, served by the device |
+| `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
+| `bench/device` | what motion costs on the chip |
+| `home-safe` | Home Secure, as a submodule |
+
+The crates have no `unsafe` and no I/O of their own.
 
 ```sh
 cargo test --workspace
-cargo run --release -p motion-sim -- part.gcode
+node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
 ```
 
 ## Licence

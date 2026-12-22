@@ -104,9 +104,5 @@ It also works differently where the hardware does:
 
 ## Not built yet
 
-- Homing and probing: stopping on a switch, and knowing where that was.
-- Pausing, cancelling and changing speed during a print.
-- Bed levelling, arcs (`G2`, `G3`), delta machines.
-- Heaters, fans and safety.
-- The program's interface to all this.
+- Bed levelling and delta machines.
 - Anything on a chip: DMA output, the second core, measurements.

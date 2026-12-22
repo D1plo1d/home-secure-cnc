@@ -462,6 +462,33 @@ impl<F: Files> Shop<F> {
             && !status.moving
     }
 
+    /// Whether nobody has to change the material of machine `i` for a part:
+    /// another machine has the right one on, or is about to, or asks already.
+    fn is_seen_to(&self, i: usize, package: &Package, part: &crate::Part) -> bool {
+        let left = part.copies.saturating_mul(package.copies) - part.made - part.making;
+        let mut asking = 0;
+        for (j, other) in self.stations.iter().enumerate().filter(|(j, _)| *j != i) {
+            if self.fit_part(j, part).0 == Fit::Ready && !other.resting {
+                return true;
+            }
+            let changing = other.guide.as_ref().is_some_and(|guide| {
+                let to = guide.to.as_ref();
+                part.files
+                    .iter()
+                    .filter_map(|id| self.queue.file(*id))
+                    .any(|file| {
+                        fit(&file.needs, &part.wish, j as u8, &other.config.can, to) == Fit::Ready
+                    })
+            });
+            let asks = other
+                .wants
+                .as_ref()
+                .is_some_and(|(job, _)| job.part == part.id);
+            asking += u16::from(changing || asks);
+        }
+        asking >= left
+    }
+
     fn give_work(&mut self, i: usize, drives: &mut [&mut dyn Drive]) {
         let mut wants = None;
         let mut job = None;
@@ -478,12 +505,8 @@ impl<F: Files> Shop<F> {
                         job = Some(this);
                         break;
                     }
-                    // Nobody should change a spool for what another machine
-                    // that is loaded right can do.
                     Fit::Load(material)
-                        if wants.is_none()
-                            && !(0..self.stations.len())
-                                .any(|j| j != i && self.fit_part(j, part).0 == Fit::Ready) =>
+                        if wants.is_none() && !self.is_seen_to(i, package, part) =>
                     {
                         wants = Some((this, material));
                     }

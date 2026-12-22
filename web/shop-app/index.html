@@ -1,0 +1,106 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Workshop</title>
+<style>
+  /* Spruce on paper, as the page that brought you here; brass for what is hot
+     or at work, brick for what needs a person now. */
+  :root {
+    color-scheme: light dark;
+    --ground: #f5f6f2; --surface: #fff; --sunk: #eceee8; --ink: #17201c; --muted: #5e6b64; --line: #d9ddd6;
+    --spruce: #1f5c46; --on-spruce: #fff; --brass: #9a6b0c; --brass-wash: #f6ead0; --brick: #a63d2a; --brick-wash: #f8e4df;
+    font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101614; --surface: #19221f; --sunk: #222d29; --ink: #e8eeea; --muted: #9aa8a0; --line: #2b3733;
+      --spruce: #7fcfae; --on-spruce: #0c1a14; --brass: #e3b75b; --brass-wash: #332a15; --brick: #ef9a86; --brick-wash: #3a1f19;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); -webkit-text-size-adjust: 100%; }
+  main { max-width: 34rem; margin: 0 auto; padding: 1.25rem 1rem 7rem; }
+  h1 { font-size: 1.6rem; font-weight: 650; letter-spacing: -.02em; margin: .25rem 0 1.1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.05rem; font-weight: 650; margin: 2rem 0 .6rem; }
+  h3 { font-size: 1.1rem; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  .muted { color: var(--muted); } .small { font-size: .88rem; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible, label:focus-within { outline: 3px solid color-mix(in srgb, var(--spruce) 55%, transparent); outline-offset: 2px; }
+  .main, .side { min-height: 2.9rem; padding: .55rem 1.1rem; border-radius: .8rem; font-weight: 600; }
+  .main { background: var(--spruce); color: var(--on-spruce); }
+  .side { background: var(--sunk); }
+  .danger { color: var(--brick); }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: .6rem; align-items: center; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .9rem; }
+  .actions > .main { flex: 1 1 9rem; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 1.1rem; padding: 1rem; margin-bottom: .8rem; }
+  .card .top { display: flex; justify-content: space-between; gap: .75rem; align-items: baseline; }
+  .card .more { min-width: 2.75rem; min-height: 2.75rem; margin: -.7rem -.6rem -.7rem 0; border-radius: .7rem; color: var(--muted); font-size: 1.3rem; }
+  .making { display: flex; gap: .9rem; margin-top: .8rem; align-items: center; }
+  .making canvas { width: 6.5rem; height: 6.5rem; flex: none; border-radius: .7rem; background: var(--sunk); }
+  .making button { margin-top: .5rem; }
+  .bar { height: .45rem; border-radius: 1rem; background: var(--sunk); overflow: hidden; margin: .5rem 0 .4rem; }
+  .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--spruce); transition: width .5s linear; }
+  .needs { margin-top: .8rem; padding: .8rem .9rem; border-radius: .8rem; background: var(--brass-wash); }
+  .needs.bad { background: var(--brick-wash); }
+  .chip { display: inline-flex; align-items: center; gap: .4rem; vertical-align: bottom; }
+  .dot { width: .85rem; height: .85rem; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); flex: none; }
+  .hot { color: var(--brass); font-weight: 600; }
+  .figures { font-variant-numeric: tabular-nums; }
+
+  .package { padding: .95rem 1rem; }
+  .part { display: flex; gap: .6rem; justify-content: space-between; padding: .5rem 0 0; }
+  .part .name { overflow-wrap: anywhere; }
+  .part .count { flex: none; }
+  .empty { text-align: center; padding: 2.5rem 1rem; color: var(--muted); }
+
+  .dock { position: fixed; inset: auto 0 0; padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground) 35%); }
+  .dock > * { display: flex; justify-content: center; align-items: center; max-width: 32rem; margin: 0 auto; width: 100%; min-height: 3.2rem; border-radius: 1rem; }
+  .dropping main { outline: 3px dashed var(--spruce); outline-offset: -.5rem; border-radius: 1.5rem; }
+
+  .veil { position: fixed; inset: 0; background: rgb(0 0 0 / .4); opacity: 0; transition: opacity .2s; z-index: 1; }
+  .sheet { position: fixed; inset: auto 0 0; z-index: 2; max-width: 34rem; margin: 0 auto; max-height: 92dvh; overflow: auto; overscroll-behavior: contain;
+    background: var(--ground); border-radius: 1.4rem 1.4rem 0 0; padding: 1.25rem 1.1rem calc(1.4rem + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+  .open .veil { opacity: 1; } .open .sheet { transform: none; }
+  .sheet .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .4rem; }
+  .group { background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; margin-top: .9rem; padding: .2rem 1rem; }
+  .group > * { border-top: 1px solid var(--line); padding: .75rem 0; } .group > :first-child { border-top: 0; }
+  .stepper { display: inline-flex; align-items: center; background: var(--sunk); border-radius: .8rem; }
+  .stepper button { width: 2.75rem; height: 2.75rem; font-size: 1.25rem; font-weight: 600; } .stepper output { min-width: 1.6rem; text-align: center; font-weight: 600; }
+  input[type=text], input[type=number] { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: .7rem; padding: .6rem .75rem; width: 100%; }
+  .kinds { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0 1rem; }
+  .kinds button { padding: .5rem .85rem; min-height: 2.75rem; border-radius: 2rem; background: var(--sunk); font-weight: 600; }
+  .kinds button[aria-pressed=true] { background: var(--spruce); color: var(--on-spruce); }
+  .kinds .colour { width: 2.75rem; padding: 0; border: 3px solid var(--ground); box-shadow: 0 0 0 1px var(--line); }
+  .kinds .colour[aria-pressed=true] { box-shadow: 0 0 0 3px var(--spruce); }
+  .steps { display: flex; gap: .35rem; margin: .2rem 0 1.4rem; } .steps i { flex: 1; height: .3rem; border-radius: 1rem; background: var(--line); } .steps i.on { background: var(--spruce); }
+  .big { font-size: 1.45rem; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; margin-bottom: .6rem; }
+  .pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: .8rem; }
+  .pad button { min-height: 3rem; border-radius: .8rem; background: var(--sunk); font-weight: 600; }
+  .stop { width: 100%; margin-top: 1.2rem; background: var(--brick); color: var(--ground); }
+
+  .toast { position: fixed; z-index: 3; left: 50%; bottom: calc(5.4rem + env(safe-area-inset-bottom)); transform: translate(-50%, 1rem); opacity: 0; transition: .2s; pointer-events: none;
+    display: flex; gap: 1rem; align-items: center; background: var(--ink); color: var(--ground); border-radius: .9rem; padding: .7rem 1rem; max-width: calc(100vw - 2rem); width: max-content; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .open ~ .toast { bottom: auto; top: calc(1rem + env(safe-area-inset-top)); }
+  .toast button { font-weight: 700; padding: .3rem .4rem; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main>
+  <h1 id="title">Workshop</h1>
+  <div id="stations" aria-live="polite"></div>
+  <section id="queue"></section>
+</main>
+<div class="dock"><label class="main" id="add" tabindex="0">Add files<input id="files" type="file" multiple accept=".gcode,.gco,.g,.nc,.ngc,.cnc,.tap" hidden></label></div>
+<div id="layer" hidden><div class="veil" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1" id="sheet"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="app.js"></script>
+</html>

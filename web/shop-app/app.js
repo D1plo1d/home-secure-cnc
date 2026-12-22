@@ -1,0 +1,591 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The app of a workshop: 3D printers and CNC machines, what is loaded in them,
+// and what there is to make. It runs in a sandboxed frame inside the Home
+// Secure page and reaches the device only through it; every request travels
+// inside the end-to-end session that page holds. The requests are in
+// docs/shop.md.
+"use strict";
+
+// ------------------------------------------------------------ the device
+
+const pending = new Map();
+let nextId = 0;
+const send = (bytes) => new Promise((resolve, reject) => {
+  const id = ++nextId;
+  pending.set(id, { resolve, reject });
+  parent.postMessage({ homeSecure: 1, id, request: bytes }, "*");
+});
+
+class Refused extends Error {}
+
+// Builds a request: numbers with their size, text with its length in front.
+class Bytes {
+  constructor(...first) { this.out = [0x60, ...first]; }
+  u8(v) { this.out.push(v & 255); return this; }
+  u16(v) { return this.u8(v >> 8).u8(v); }
+  u32(v) { return this.u16(v >>> 16).u16(v); }
+  f32(v) { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, v); return this.u32(b.getUint32(0)); }
+  text(v) {
+    let bytes = new TextEncoder().encode(v);
+    // Cut at a whole character.
+    if (bytes.length > 255) { let end = 255; while ((bytes[end] & 0xc0) === 0x80) end -= 1; bytes = bytes.slice(0, end); }
+    this.u8(bytes.length); this.out.push(...bytes); return this;
+  }
+  material(m) { return this.text(m?.kind || "").text(m?.colour || ""); }
+  async ask(more) {
+    const request = more ? new Uint8Array(this.out.length + more.length) : Uint8Array.from(this.out);
+    if (more) { request.set(this.out); request.set(more, this.out.length); }
+    const answer = new Uint8Array(await send(request));
+    if (answer[0] === 2) throw new Refused(new TextDecoder().decode(answer.slice(1)));
+    if (answer[0] !== 0) throw new Error("the device did not understand");
+    return answer.slice(1);
+  }
+}
+const ask = (...first) => new Bytes(...first);
+const u32 = (bytes) => new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
+const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
+
+// ------------------------------------------------------------- the state
+
+let shop = null;       // Everything, as the device last told it.
+let looking = false;
+async function look() {
+  if (looking) return;
+  looking = true;
+  try { shop = json(await ask(0).ask()); draw(); } catch (e) { toast(`Could not reach the device: ${e.message}`); }
+  looking = false;
+}
+
+addEventListener("message", (e) => {
+  if (e.source !== parent || e.data?.homeSecure !== 1) return;
+  if (e.data.id) {
+    const waiting = pending.get(e.data.id);
+    pending.delete(e.data.id);
+    if (e.data.error) waiting?.reject(new Error(e.data.error)); else waiting?.resolve(e.data.response);
+  } else if (e.data.event) {
+    const event = new Uint8Array(e.data.event);
+    if (event[0] !== 77) return; // 'M'
+    const { rev, i, live } = json(event.slice(1));
+    if (!shop) return;
+    if (shop.stations[i]) shop.stations[i].live = live;
+    if (rev !== shop.rev) look(); else draw();
+  } else if (e.data.name) {
+    $("title").textContent = e.data.name;
+  }
+});
+
+// ---------------------------------------------------------------- words
+
+const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const many = (n, one, more = one + "s") => `${n} ${n === 1 ? one : more}`;
+const plain = (name) => name.replace(/\.(gcode|gco|g|nc|ngc|cnc|tap)$/i, "").replace(/[_]+/g, " ").trim();
+function duration(seconds) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 && hours < 24 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+}
+const COLOURS = { "#ffffff": "white", "#1a1a1a": "black", "#8d9299": "grey", "#c8372d": "red", "#e8782a": "orange", "#ecc531": "yellow", "#3f9b57": "green", "#2f6fc4": "blue", "#7a4fb3": "purple", "#e58fb1": "pink", "#8a5a34": "brown", "#cfe3ea": "clear" };
+const KINDS = ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC"];
+// The nearest colour that has a name.
+function colourName(hex) {
+  const parts = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return "";
+  const mine = parts(hex);
+  const far = (other) => parts(other).reduce((sum, v, i) => sum + (v - mine[i]) ** 2, 0);
+  return COLOURS[Object.keys(COLOURS).sort((a, b) => far(a) - far(b))[0]];
+}
+const colourOf = (hex) => /^#[0-9a-f]{6}$/i.test(hex || "") ? hex : "transparent";
+const materialName = (m) => [colourName(m.colour), m.kind].filter(Boolean).join(" ");
+const material = (m) => `<span class="chip">${m.colour ? `<i class="dot" style="background:${colourOf(m.colour)}"></i>` : ""}${esc(materialName(m))}</span>`;
+
+const NEVER = {
+  kind: "No machine here can make this kind of file", model: "Made for another model of machine", elsewhere: "Its machine cannot make it",
+  size: "Too big for any machine here", nozzle: "Needs another nozzle", layer: "Its layers are too thin for any machine here",
+  heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle",
+};
+const TROUBLE = {
+  unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
+  cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
+  "no touch": "the probe touched nothing",
+};
+const REFUSAL = {
+  busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", cannot: "This machine cannot do that",
+};
+function stopped(live, station) {
+  const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which];
+  return {
+    pressed: ["Stopped", "Everything is off. Make sure that it is safe before going on."],
+    sensor: [`The ${heater} sensor is not reading`, "Everything is off. Switch the machine off at the wall and check the sensor's wire."],
+    "too hot": [`The ${heater} got too hot`, "Everything is off. Do not use it until you know why."],
+    "not heating": [`The ${heater} is not getting hotter`, "Everything is off. The heater or its sensor may have come loose."],
+    "losing heat": [`The ${heater} lost its heat`, "Everything is off. The heater or its sensor may have come loose."],
+    switch: [`${axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
+    motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
+  }[live.why] || ["Stopped", "Everything is off."];
+}
+
+// -------------------------------------------------------------- machines
+
+function progress(station) {
+  const { live, work } = station;
+  const done = live.len ? live.at / live.len : 0;
+  const left = live.left !== undefined && live.left > 0 ? live.left * 60 : (work.seconds || 0) * (1 - done);
+  return { done, left };
+}
+
+function doing(station) {
+  const { live, work } = station;
+  switch (live.state) {
+    case "homing": return "Finding its place";
+    case "running": return live.heating ? "Warming up" : station.kind === "mill" ? "Cutting" : "Printing";
+    case "pausing": return "Coming to a pause";
+    case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
+    case "cancelling": return "Stopping";
+    case "waiting": return "Waiting for you";
+    case "stopped": return "Stopped";
+  }
+  if (station.guide) return "Changing material";
+  if (station.resting) return "Resting";
+  if (work.is === "clear") return "Ready";
+  return live.moving ? "Moving" : "";
+}
+
+// What a machine needs of a person now, if anything: one thing at a time.
+function asks(station, i) {
+  const { live, work, wants } = station, bed = station.kind === "mill" ? "table" : "bed";
+  const act = (what, label, more = "", main = true) => `<button class="${main ? "main" : "side"}" data-act="${what}" data-i="${i}" ${more}>${label}</button>`;
+  const box = (title, text, buttons, bad = false) => `<div class="needs${bad ? " bad" : ""}"><h3>${title}</h3>${text ? `<p class="small">${text}</p>` : ""}<div class="actions">${buttons}</div></div>`;
+  if (live.state === "stopped") {
+    const [title, text] = stopped(live, station);
+    return box(title, text, act("clear-stop", "It is safe again"), true);
+  }
+  if (station.guide) return box("Changing the material", "", act("guide", "Go on"));
+  if (live.state === "waiting") {
+    const change = act("material", "Change the filament");
+    const on = (main) => act("resume", "Carry on", "", main);
+    return {
+      "ran out": () => box("The filament has run out", "The print waits, with the nozzle out of the way.", change),
+      filament: () => box("Time for another filament", "The print asks for a change here.", change + on(false)),
+      tool: () => box(`Put in tool ${live.tool}`, "Touch it off on the plate, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
+      program: () => box("The file asks you to have a look", "", on(true)),
+      asked: () => box("Paused", "", on(true) + act("cancel", "Give up", "", false)),
+    }[live.why]?.() || "";
+  }
+  if (work.is === "unknown") return box(`Is the ${bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
+  if (work.is === "done") {
+    const thing = esc(work.name || "It");
+    if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
+    const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
+    return box(`${thing} is not finished`, `${why} Take off what there is.`, act("clear", "It is empty", 'data-good="0"'), work.ended === "failed");
+  }
+  if (work.is === "setup") {
+    return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? "Clamp the stock, and set the zero where the file has its own." : "First let the machine find its place.",
+      (live.homed ? act("setup-done", "Start cutting") : act("home", "Home", 'data-axes="7"')) + act("open", "Move or set the zero", "", false));
+  }
+  if (wants) return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it.`, act("load-wanted", "Change the filament"));
+  return "";
+}
+
+function stationCard(station, i) {
+  const { live, work } = station;
+  const at = work.is === "making" && live.job;
+  const { done, left } = at ? progress(station) : {};
+  return `<div class="card"><div class="top"><h3>${esc(station.name)}</h3><button class="more" data-act="open" data-i="${i}" aria-label="More about ${esc(station.name)}">⋯</button></div>
+    <p class="muted small figures" data-live="${i}">${liveLine(station)}</p>
+    ${at ? `<div class="making"><canvas width="208" height="208" data-see="${i}" aria-hidden="true"></canvas><div class="grow"><p>${esc(work.name || "")}</p>
+      ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
+      <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>
+      ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}</div></div>` : ""}
+    ${asks(station, i)}</div>`;
+}
+function leftLine(station) {
+  const { done, left } = progress(station);
+  const layer = station.live.layer ? ` · layer ${station.live.layer}` : "";
+  return `${Math.floor(done * 100)}% · ${left > 0 && done < 1 ? `${duration(left)} left` : "nearly done"}${layer}`;
+}
+function liveLine(station) {
+  const { live } = station;
+  const parts = [doing(station)];
+  if (station.kind === "printer") {
+    const [nozzle, bed] = live.heat, [n, b] = live.want;
+    if (n > 0) parts.push(`<span class="hot">${Math.round(nozzle)}${Math.abs(n - nozzle) > 3 ? ` → ${Math.round(n)}` : ""} °C</span>`);
+    else if (nozzle > 50) parts.push(`${Math.round(nozzle)} °C, cooling`);
+    if (b > 0) parts.push(`bed <span class="hot">${Math.round(bed)}${Math.abs(b - bed) > 3 ? ` → ${Math.round(b)}` : ""} °C</span>`);
+    parts.push(station.loaded ? material(station.loaded) : "nothing loaded");
+  } else if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+// -------------------------------------------------------------- the queue
+
+function packageCard(pack, place) {
+  const wanted = (part) => part.copies * pack.copies;
+  const made = pack.parts.reduce((n, p) => n + Math.min(p.made, wanted(p)), 0), all = pack.parts.reduce((n, p) => n + wanted(p), 0);
+  const lone = pack.parts.length === 1;
+  const say = (part) => {
+    if (part.made >= wanted(part)) return "";
+    if (part.held) return `<p class="small"><span class="danger">Did not come out.</span> <button class="danger" data-act="retry" data-id="${pack.id}" data-part="${part.id}"><u>Try again</u></button></p>`;
+    if (part.fit === "never") return `<p class="small danger">${NEVER[part.why] || "No machine here can make it"}</p>`;
+    if (part.fit === "load" && !part.making) return `<p class="small muted">Waits for ${material(part.load)}</p>`;
+    return "";
+  };
+  const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}, making ${part.making}` : `${part.made} of ${wanted(part)}`;
+  return `<div class="card package"><div class="top"><h3>${esc(pack.name)}</h3><button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
+    <p class="muted small">${pack.made ? "All made" : lone ? count(pack.parts[0]) : pack.copies > 1 ? `${pack.whole} of ${pack.copies} complete · ${made} of ${many(all, "part")}` : `${made} of ${many(all, "part")}`}${pack.held ? " · held back" : ""}</p>
+    ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}
+    ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}</div>`;
+}
+
+const last = {};
+// Puts HTML somewhere if it has changed, so that nothing moves under a finger.
+function put(id, html) {
+  if (last[id] === html) return false;
+  last[id] = html; $(id).innerHTML = html; return true;
+}
+
+function draw() {
+  if (!shop) return;
+  const cards = shop.stations.map(stationCard);
+  // What only counts up is updated in place.
+  const still = (html) => html.replace(/(<p[^>]*data-(live|left)="\d+">)[\s\S]*?<\/p>/g, "$1").replace(/(data-bar="\d+" style=")[^"]*/g, "$1");
+  const shape = cards.map(still).join("");
+  if (last.shape !== shape) { last.shape = shape; $("stations").innerHTML = cards.join(""); }
+  shop.stations.forEach((station, i) => {
+    const line = document.querySelector(`[data-live="${i}"]`), text = liveLine(station);
+    if (line && line.innerHTML !== text) line.innerHTML = text;
+    const bar = document.querySelector(`[data-bar="${i}"]`);
+    if (bar) { bar.style.width = `${(progress(station).done * 100).toFixed(1)}%`; document.querySelector(`[data-left="${i}"]`).textContent = leftLine(station); }
+    see(station, i);
+  });
+  const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
+  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") ? "" : `<p class="empty">Nothing to make yet. Add G-code from your slicer or CAM, one file or a whole assembly.</p>`)
+    + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : ""));
+  if (sheet) sheet();
+}
+
+// ------------------------------------------------- a look at what is made
+
+// Paths of a file, by layer: what is drawn as a machine works through it.
+const seen = new Map();
+async function paths(id, len) {
+  if (seen.has(id)) return seen.get(id);
+  const job = { layers: [], box: [1e9, 1e9, -1e9, -1e9], ready: false };
+  seen.set(id, job);
+  if (seen.size > 6) seen.delete(seen.keys().next().value);
+  // Long files are not worth sending across again for a small picture.
+  if (len > 12e6) return job;
+  const read = reader(job);
+  try {
+    for (let at = 0; at < len;) {
+      const piece = await ask(0x0a).u32(id).u32(at).ask();
+      if (!piece.length) break;
+      read(piece); at += piece.length;
+    }
+    job.ready = true;
+  } catch { seen.delete(id); }
+  return job;
+}
+function reader(job) {
+  const at = { X: 0, Y: 0, Z: 0, E: 0 };
+  let relative = false, relativeE = false, line = "", offset = 0, motion = 0, layer = null, mill = false;
+  const text = new TextDecoder("latin1");
+  const take = (words) => {
+    const code = /^[GM]\d+(\.\d+)?/.exec(words)?.[0];
+    if (code === "G90") relative = relativeE = false; else if (code === "G91") relative = relativeE = true;
+    else if (code === "M82") relativeE = false; else if (code === "M83") relativeE = true; else if (code === "M3" || code === "M4") mill = true;
+    if (code && code[0] === "M") return;
+    if (/^G0*[0123]$/.test(code || "")) motion = +code.slice(1); else if (code && code !== "G92") return;
+    const before = { ...at }; let arc = [0, 0];
+    for (const [, letter, value] of words.matchAll(/([XYZEIJ])\s*(-?[\d.]+)/g)) {
+      if (letter === "I") arc[0] = +value; else if (letter === "J") arc[1] = +value;
+      else at[letter] = (letter === "E" ? relativeE : relative) && code !== "G92" ? at[letter] + +value : +value;
+    }
+    if (code === "G92" || (at.X === before.X && at.Y === before.Y && !(arc[0] || arc[1]))) return;
+    const cuts = mill ? motion > 0 : at.E > before.E;
+    if (!cuts) return;
+    if (!layer || Math.abs(layer.z - at.Z) > (mill ? 1e9 : 0.01)) job.layers.push(layer = { z: at.Z, lines: [] });
+    const points = [[before.X, before.Y]];
+    if (motion > 1) {
+      const [cx, cy] = [before.X + arc[0], before.Y + arc[1]], radius = Math.hypot(...arc);
+      const from = Math.atan2(-arc[1], -arc[0]); let sweep = Math.atan2(at.Y - cy, at.X - cx) - from;
+      if (motion === 2) { while (sweep >= -1e-6) sweep -= 2 * Math.PI; } else while (sweep <= 1e-6) sweep += 2 * Math.PI;
+      for (let k = 1; k < 24; k += 1) points.push([cx + radius * Math.cos(from + sweep * k / 24), cy + radius * Math.sin(from + sweep * k / 24)]);
+    }
+    points.push([at.X, at.Y]);
+    for (let k = 1; k < points.length; k += 1) layer.lines.push(...points[k - 1], ...points[k], offset);
+    for (const [x, y] of points) { job.box[0] = Math.min(job.box[0], x); job.box[1] = Math.min(job.box[1], y); job.box[2] = Math.max(job.box[2], x); job.box[3] = Math.max(job.box[3], y); }
+  };
+  return (bytes) => {
+    line += text.decode(bytes);
+    let from = 0;
+    for (let end; (end = line.indexOf("\n", from)) >= 0; from = end + 1) {
+      offset += end + 1 - from;
+      take(line.slice(from, end).split(";")[0].trim().toUpperCase());
+    }
+    line = line.slice(from);
+  };
+}
+async function see(station, i) {
+  const canvas = document.querySelector(`canvas[data-see="${i}"]`);
+  if (!canvas) return;
+  const file = shop.files.find((f) => f.id === station.work.file);
+  if (!file) return;
+  const job = await paths(file.id, file.len);
+  if (!job.layers.length || !canvas.isConnected) return;
+  const at = station.live.at, pen = canvas.getContext("2d"), style = getComputedStyle(document.body);
+  let now = job.layers.findIndex((l) => l.lines.at(-1) >= at);
+  if (now < 0) now = job.layers.length - 1;
+  const [x0, y0, x1, y1] = job.box, room = canvas.width - 24, scale = room / Math.max(x1 - x0, y1 - y0, 1);
+  const px = (x) => 12 + (room - (x1 - x0) * scale) / 2 + (x - x0) * scale, py = (y) => canvas.height - 12 - (room - (y1 - y0) * scale) / 2 - (y - y0) * scale;
+  pen.clearRect(0, 0, canvas.width, canvas.height); pen.lineCap = "round";
+  const stroke = (lines, until, colour, width) => {
+    pen.strokeStyle = colour; pen.lineWidth = width; pen.beginPath();
+    for (let k = 0; k < lines.length && lines[k + 4] <= until; k += 5) { pen.moveTo(px(lines[k]), py(lines[k + 1])); pen.lineTo(px(lines[k + 2]), py(lines[k + 3])); }
+    pen.stroke();
+  };
+  const faint = style.getPropertyValue("--line"), ink = style.getPropertyValue("--spruce");
+  if (now > 0) stroke(job.layers[now - 1].lines, Infinity, faint, 2); else stroke(job.layers[now].lines, Infinity, faint, 1);
+  stroke(job.layers[now].lines, at, ink, 2.2);
+}
+
+// --------------------------------------------------------------- sheets
+
+let sheet = null; // Draws the open sheet again.
+function open(drawing) {
+  const render = () => {
+    const html = drawing();
+    if (html === null) return close();
+    // Not under someone's typing.
+    if ($("sheet").contains(document.activeElement) && document.activeElement.matches("input[type=text],input[type=number]")) return;
+    put("sheet", html);
+  };
+  const fresh = !sheet;
+  sheet = render; last.sheet = null;
+  document.activeElement?.blur?.();
+  render();
+  if (!sheet) return;
+  $("layer").hidden = false;
+  if (fresh) { $("sheet").scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => $("layer").classList.add("open"))); }
+  $("sheet").focus({ preventScroll: true });
+}
+function close() {
+  if (!sheet) return;
+  sheet = null; $("layer").classList.remove("open");
+  setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
+}
+const heading = (title, leave = "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
+const stepper = (value, act, more = "") => `<span class="stepper"><button data-act="${act}" data-by="-1" ${more} aria-label="Fewer">−</button><output>${value}</output><button data-act="${act}" data-by="1" ${more} aria-label="More">+</button></span>`;
+
+let reach = 10; // How far a tap on the pad moves, mm.
+function stationSheet(i) {
+  const station = shop.stations[i], { live } = station, mill = station.kind === "mill";
+  const free = live.state === "idle" || (live.state === "waiting" && mill), busy = !free || station.guide;
+  const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${busy || !live.homed ? "disabled" : ""}>${label}</button>`;
+  const heat = (name, which) => `<div class="row"><div class="grow"><p>${name}</p><p class="muted small figures">${Math.round(live.heat[which])} °C${live.want[which] ? `, set to ${Math.round(live.want[which])}` : ""}</p></div>
+    <div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="300" id="heat${which}" placeholder="°C" aria-label="${name}, °C"></div><button class="side" data-act="heat" data-i="${i}" data-which="${which}">Set</button></div>`;
+  const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (mill ? "CNC machine" : "3D printer"))} · ${station.size.map(Math.round).join(" × ")} mm${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
+    ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
+    ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]} · Z ${place[2]}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
+      <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${jog("Z ↑", 0, 0, 1)}${jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span 2">by ${reach} mm</button></div></div>
+      ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button><button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button></div>
+      <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
+    <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
+    ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
+}
+
+// Changing the filament: one step on the screen at a time. The machine takes
+// some by itself; for the others the person says when.
+let choice = { kind: "PLA", colour: "" };
+function materialSheet(i) {
+  const station = shop.stations[i], { guide, live } = station;
+  if (live.state === "stopped") return null;
+  if (!guide) {
+    return `${heading("What are you loading?", "Cancel")}<div class="kinds">${KINDS.map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
+      <p class="small muted">Colour</p><div class="kinds">${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
+      <div class="actions"><button class="main" data-act="load" data-i="${i}">Load ${esc(materialName(choice))}</button></div>
+      <div class="actions"><button class="side" data-act="loaded" data-i="${i}">It is in there already</button>${station.loaded ? `<button class="side" data-act="unload" data-i="${i}">Only take out the ${esc(materialName(station.loaded))}</button>` : ""}</div>`;
+  }
+  const steps = guide.to ? ["take-away", "push-in", "load", "look"] : ["take-away"];
+  const reached = { "heat-old": 0, unload: 0, "take-away": 0, "heat-new": 1, "push-in": 1, load: 2, look: 3 }[guide.step];
+  const to = guide.to ? esc(materialName(guide.to)) : "";
+  const heat = `<p class="muted figures">${Math.round(live.heat[0])} of ${Math.round(guide.hot)} °C</p><div class="bar"><i style="width:${Math.min(100, 100 * live.heat[0] / guide.hot)}%"></i></div>`;
+  const [title, text, buttons] = {
+    "heat-old": ["Warming the nozzle", `So that it lets go of what is in it. ${heat}`, ""],
+    unload: ["Pushing the old filament out", "Keep a hand on the spool so that it does not tangle.", ""],
+    "take-away": ["Take the old spool away", "Pull the filament the rest of the way out.", ["next", guide.to ? "It is out" : "Done"]],
+    "heat-new": [`Getting ready for ${to}`, heat, ""],
+    "push-in": [`Push the ${to} in`, "Cut the end at a slant, and push until the machine grips it or it stops.", ["next", "It is in"]],
+    load: [`Loading the ${to}`, "It comes out of the nozzle in a moment. Mind your fingers: it is hot.", ""],
+    look: ["Is it coming out clean?", `It should be ${to} all through, with nothing of the last one.`, ["next", "It is clean"]],
+  }[guide.step];
+  return `<div class="steps">${steps.map((_, k) => `<i class="${k <= reached ? "on" : ""}"></i>`).join("")}</div><p class="big">${title}</p><div class="muted">${text}</div>
+    <div class="actions">${buttons ? `<button class="main" data-act="guide-${buttons[0]}" data-i="${i}">${buttons[1]}</button>` : ""}${guide.step === "look" ? `<button class="side" data-act="guide-more" data-i="${i}">Push more through</button>` : ""}<button class="side" data-act="guide-stop" data-i="${i}">Leave it</button></div>`;
+}
+
+function packageSheet(id) {
+  const place = shop.packages.findIndex((p) => p.id === id), pack = shop.packages[place];
+  if (!pack) return null;
+  const making = pack.parts.some((p) => p.making);
+  return `${heading(esc(pack.name))}<div class="group"><div class="row"><div class="grow">How many</div>${stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
+      ${pack.parts.length > 1 ? pack.parts.map((p) => `<div class="row"><div class="grow">${esc(p.name)}<p class="muted small">in each</p></div>${stepper(p.copies, "part-copies", `data-id="${id}" data-part="${p.id}"`)}</div>`).join("") : ""}</div>
+    <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div><button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.colour || p.wish.kind ? material({ kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) : "Any colour"}</button></div>` : ""; }).join("")}</div>
+    <div class="actions">${place > 0 ? `<button class="side" data-act="first" data-id="${id}">Make it first</button>` : ""}<button class="side" data-act="hold" data-id="${id}">${pack.held ? "Let it go ahead" : "Hold it back"}</button>
+    <button class="side danger" data-act="remove" data-id="${id}" ${making ? "disabled" : ""}>Remove</button></div>`;
+}
+function wishSheet(id, partId) {
+  const part = shop.packages.find((p) => p.id === id)?.parts.find((p) => p.id === partId);
+  if (!part) return null;
+  return `${heading(`${esc(part.name)}: colour`)}<div class="kinds"><button data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="" aria-pressed="${!part.wish.colour}">Any</button>${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="${hex}" aria-pressed="${part.wish.colour === hex}" aria-label="${name}"></button>`).join("")}</div>`;
+}
+const needsLine = (n) => [n.material.kind, n.layer && `${n.layer / 1000} mm layers`, n.tools > 1 && many(n.tools, "tool"), n.seconds && duration(n.seconds)].filter(Boolean).join(" · ");
+
+// --------------------------------------------------------- adding files
+
+let adding = null;
+async function add(list) {
+  const files = [...list].filter((f) => f.size > 0);
+  if (!files.length) return;
+  adding ||= { files: [], copies: 1, together: true, name: "", sending: 0 };
+  const fresh = files.map((file) => ({ file, name: plain(file.name), copies: 1, sent: 0, id: 0, needs: null, wrong: "" }));
+  adding.files.push(...fresh);
+  adding.name ||= common(adding.files.map((f) => f.name));
+  open(addSheet);
+  for (const item of fresh) {
+    try {
+      const buffer = new Uint8Array(await item.file.arrayBuffer());
+      item.id = u32(await ask(1).u32(buffer.length).text(item.file.name).ask());
+      const piece = 12 * 1024;
+      for (let at = 0; at < buffer.length; at += piece) {
+        if (!adding?.files.includes(item)) break;
+        await ask(2).u32(item.id).u32(at).ask(buffer.subarray(at, at + piece));
+        item.sent = Math.min(1, (at + piece) / buffer.length);
+        sheet?.();
+      }
+      if (!adding?.files.includes(item)) continue;
+      item.needs = json(await ask(3).u32(item.id).ask());
+    } catch (e) { item.wrong = e instanceof Refused ? REFUSAL[e.message] || e.message : e.message; }
+    sheet?.();
+  }
+}
+// What file names have in common at the front, as a name for all of them.
+function common(names) {
+  let same = names[0];
+  for (const name of names) while (!name.toLowerCase().startsWith(same.toLowerCase())) same = same.slice(0, -1);
+  same = same.replace(/[\s\-–(]+$/, "").trim();
+  return names.length === 1 ? names[0] : same.length > 2 ? same : "Assembly";
+}
+function addSheet() {
+  if (!adding) return null;
+  const { files, copies, together } = adding, good = files.filter((f) => !f.wrong), ready = good.length > 0 && good.every((f) => f.needs);
+  const several = good.length > 1, total = good.reduce((n, f) => n + f.copies * (together || !several ? 1 : 1), 0) * (together && several ? copies : 1);
+  const time = good.reduce((n, f) => n + (f.needs?.seconds || 0) * f.copies, 0) * (together && several ? copies : 1);
+  return `<div class="top"><h3 class="big" style="margin:0">${several ? many(good.length, "file") : "Add to the queue"}</h3><button class="side" data-act="add-stop">Cancel</button></div>
+    <div class="group">${files.map((f, k) => `<div class="row"><div class="grow"><p style="overflow-wrap:anywhere">${esc(f.name)}</p>${f.wrong ? `<p class="small danger">${esc(f.wrong)}</p>` : f.needs ? `<p class="muted small">${esc(needsLine(f.needs))}</p>` : `<div class="bar"><i style="width:${f.sent * 100}%"></i></div>`}</div>${f.wrong ? "" : stepper(f.copies, "file-copies", `data-k="${k}"`)}</div>`).join("")}</div>
+    ${several ? `<div class="group"><div class="row"><div class="grow"><p>Parts of one thing</p><p class="muted small">Each one is finished before the next is begun</p></div><button class="side" role="switch" aria-checked="${together}" data-act="together">${together ? "Yes" : "No"}</button></div>
+      ${together ? `<div class="row"><label class="grow"><span class="small muted">What is it?</span><input type="text" id="pack-name" value="${esc(adding.name)}" maxlength="60"></label></div><div class="row"><div class="grow">How many</div>${stepper(copies, "pack-copies")}</div>` : ""}</div>` : ""}
+    <div class="actions"><label class="side" style="display:flex;align-items:center" tabindex="0">More files<input type="file" id="more-files" multiple accept=".gcode,.gco,.g,.nc,.ngc,.cnc,.tap" hidden></label><button class="main" data-act="add-done" ${ready ? "" : "disabled"}>${ready ? `Make ${many(total, "part")}${time ? ` · ${duration(time)}` : ""}` : "Sending…"}</button></div>`;
+}
+// The same part sliced for different models of machine is one part that any of
+// those machines can make.
+function parts(files) {
+  const found = new Map();
+  for (const f of files) {
+    const model = (f.needs.model || "").toLowerCase();
+    const key = model ? f.name.toLowerCase().replaceAll(model, "").replace(/[\s\-]+/g, " ").trim() : `#${f.id}`;
+    const same = found.get(key);
+    if (same && !same.models.has(model)) { same.files.push(f.id); same.models.add(model); } else found.set(same ? `#${f.id}` : key, { name: f.name, copies: f.copies, files: [f.id], models: new Set([model]) });
+  }
+  return [...found.values()];
+}
+async function addDone() {
+  const { files, copies, together } = adding, name = $("pack-name")?.value.trim() || adding.name;
+  const all = parts(files.filter((f) => f.needs));
+  const packs = together && all.length > 1 ? [{ name, copies, parts: all }] : all.map((p) => ({ name: p.name, copies: p.copies, parts: [{ ...p, copies: 1 }] }));
+  adding = null; close();
+  for (const pack of packs) {
+    const request = ask(4).u16(pack.copies).text(pack.name).u8(pack.parts.length);
+    for (const p of pack.parts) { request.u16(p.copies).text(p.name).material(null).u8(255).u8(p.files.length); p.files.forEach((id) => request.u32(id)); }
+    await request.ask();
+  }
+  look();
+}
+
+// ------------------------------------------------------------- the rest
+
+let toastTimer;
+function toast(text, undo) {
+  $("toast").innerHTML = `<span>${esc(text)}</span>${undo ? "<button>Undo</button>" : ""}`;
+  $("toast").classList.add("on");
+  const button = $("toast").querySelector("button");
+  if (button) button.onclick = () => { $("toast").classList.remove("on"); undo(); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("on"), undo ? 6000 : 4000);
+}
+
+const command = (i, ...bytes) => ask(8, i, ...bytes);
+const ACTS = {
+  close: () => { if (sheet && adding) return; close(); },
+  open: (d) => open(() => stationSheet(+d.i)),
+  pause: (d) => command(d.i, 0).ask(), resume: (d) => command(d.i, 1).ask(),
+  cancel: (d) => { close(); return command(d.i, 2).ask(); },
+  stop: (d) => { close(); return command(d.i, 3).ask(); }, "clear-stop": (d) => command(d.i, 4).ask(),
+  home: (d) => command(d.i, 5, d.axes).ask(),
+  jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, 6).f32(x * reach).f32(y * reach).f32(z * reach).f32(z ? 10 : 80).ask(); },
+  reach: () => { reach = { 0.1: 1, 1: 10, 10: 50, 50: 0.1 }[reach]; sheet?.(); },
+  heat: (d) => { const field = $(`heat${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return command(d.i, 8, d.which).f32(to).ask(); },
+  speed: (d) => { const now = shop.stations[d.i].live.speed; return command(d.i, 10).f32(Math.min(2, Math.max(0.2, Math.round(now * 10 + +d.by) / 10))).ask(); },
+  zero: (d) => command(d.i, 11, d.axes).ask().then(() => toast("The zero is set")),
+  touch: (d) => { const plate = Number($("plate").value); $("plate").blur(); return command(d.i, 12).f32(plate).ask(); },
+  "setup-done": (d) => command(d.i, 13).ask(),
+  clear: (d) => ask(7, d.i, d.good).ask(),
+  rest: (d) => ask(9, d.i, 5, shop.stations[d.i].resting ? 0 : 1).ask(),
+  guide: (d) => open(() => materialSheet(+d.i)),
+  material: (d) => { const s = shop.stations[d.i]; if (s.loaded) choice = { ...s.loaded }; open(() => materialSheet(+d.i)); },
+  kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
+  load: (d) => ask(9, d.i, 0).material(choice).ask(), loaded: (d) => { close(); return ask(9, d.i, 4).material(choice).ask(); }, unload: (d) => ask(9, d.i, 0).material(null).ask(),
+  "load-wanted": (d) => { const w = shop.stations[d.i].wants; choice = { ...w.material }; if (!w.material.colour) return open(() => materialSheet(+d.i)); return ask(9, d.i, 0).material(choice).ask().then(() => open(() => materialSheet(+d.i))); },
+  "guide-next": async (d) => { await ask(9, d.i, 1).ask(); await look(); if (!shop.stations[d.i].guide) { close(); const now = shop.stations[d.i].loaded; toast(now ? `${materialName(now)} is loaded` : "It is out"); } },
+  "guide-more": (d) => ask(9, d.i, 2).ask(), "guide-stop": (d) => { close(); return ask(9, d.i, 3).ask(); },
+  package: (d) => open(() => packageSheet(+d.id)),
+  copies: (d) => { const p = shop.packages.find((x) => x.id === +d.id); return ask(5).u32(p.id).u8(3).u16(Math.max(1, p.copies + +d.by)).ask(); },
+  "part-copies": (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return ask(6).u32(+d.id).u32(p.id).u8(1).u16(Math.max(1, p.copies + +d.by)).ask(); },
+  first: (d) => { close(); return ask(5).u32(+d.id).u8(2).u16(0).ask(); },
+  hold: (d) => ask(5).u32(+d.id).u8(4).u8(shop.packages.find((p) => p.id === +d.id).held ? 0 : 1).ask(),
+  remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await ask(5).u32(+d.id).u8(0).ask(); toast(`${name} is removed`, () => ask(5).u32(+d.id).u8(1).ask().then(look)); },
+  retry: (d) => ask(6).u32(+d.id).u32(+d.part).u8(0).ask(),
+  wish: (d) => open(() => wishSheet(+d.id, +d.part)),
+  "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await ask(6).u32(+d.id).u32(+d.part).u8(2).material({ kind: p.wish.kind, colour: d.colour }).u8(p.wish.station ?? 255).ask(); open(() => packageSheet(+d.id)); },
+  "add-stop": () => { adding = null; close(); }, "add-done": addDone,
+  together: () => { adding.together = !adding.together; sheet?.(); },
+  "pack-copies": (d) => { adding.copies = Math.max(1, adding.copies + +d.by); sheet?.(); },
+  "file-copies": (d) => { const f = adding.files[d.k]; f.copies = Math.max(1, f.copies + +d.by); sheet?.(); },
+};
+const LOCAL = new Set(["close", "open", "reach", "guide", "material", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-act]");
+  if (!button || button.disabled) return;
+  const { act } = button.dataset;
+  try {
+    await ACTS[act](button.dataset);
+    if (!LOCAL.has(act)) await look();
+  } catch (error) {
+    toast(error instanceof Refused ? REFUSAL[error.message] || `The machine says: ${error.message}` : `Could not reach the device: ${error.message}`);
+  }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "pack-name" && adding) adding.name = e.target.value; });
+document.addEventListener("change", (e) => { if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") ACTS.close();
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }
+});
+for (const [name, on] of [["dragover", true], ["dragleave", false], ["drop", false]]) {
+  document.addEventListener(name, (e) => { e.preventDefault(); document.body.classList.toggle("dropping", on); if (name === "drop") add(e.dataTransfer.files); });
+}
+look();

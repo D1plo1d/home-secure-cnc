@@ -1,0 +1,3 @@
+[submodule "home-safe"]
+	path = home-safe
+	url = https://github.com/D1plo1d/home-safe

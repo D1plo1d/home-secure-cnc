@@ -3,7 +3,7 @@
 resolver = "3"
 members = ["crates/*", "tools/motion-sim"]
 # Built for the chip's instruction set, with its own lockfile.
-exclude = ["bench/device"]
+exclude = ["bench/device", "tools/shop-sim", "home-safe"]
 
 [workspace.package]
 version = "0.0.0"

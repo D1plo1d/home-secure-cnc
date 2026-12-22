@@ -82,3 +82,38 @@ jobs:
         run: |
           test "$(grep -c ',render 100 us,' s31.txt)" = 3
           awk -F'worst ' '/,render 100 us,/ && $2 > 10500 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
+
+  workshop:
+    name: A workshop in Chrome
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+      - run: home-safe/web/bootstrap/build.sh
+      - name: Build and lint the simulator
+        working-directory: tools/shop-sim
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo build --release --locked
+      - name: Set it up, send it files, and watch it make them
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core
+          timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim

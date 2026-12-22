@@ -161,6 +161,16 @@ impl Machine {
         at
     }
 
+    /// Whether it cuts.
+    pub fn is_mill(&self) -> bool {
+        self.profile.kind == Kind::Mill
+    }
+
+    /// How high its job's zero is, in the machine.
+    pub fn zero(&self) -> f64 {
+        f64::from(self.controller.status().zero[2])
+    }
+
     /// Starts keeping [`Self::path`].
     pub fn watch(&mut self) {
         self.path = Some(Vec::new());
