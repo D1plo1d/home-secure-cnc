@@ -10,7 +10,9 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 - **The shop**: a queue shared by several machines, whole assemblies, loaded
   materials, and a hand through changing them ([`docs/shop.md`](docs/shop.md)).
 
-**Simulation only so far.** It has never driven a motor or a heater. Do not
+**Simulation only so far.** There is firmware for the ESP32-S31
+([`firmware/README.md`](firmware/README.md)), and it builds, but nobody has put it
+on a chip. It has never driven a motor or a heater. Do not
 connect it to a machine you mind breaking, or leave one alone.
 
 ## Try it
@@ -34,6 +36,7 @@ from your slicer. `/bed` shows what the pulses made.
 | `crates/hs-shop` | several, and what they make |
 | `web/shop-app` | the app, served by the device |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
+| `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
 | `home-safe` | Home Secure, as a submodule |
 
