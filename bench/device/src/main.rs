@@ -71,6 +71,7 @@ fn fast(i: u32) -> Move {
         to: [AT[0] + far, AT[1] + 0.3 * far, 0.0],
         extrude: 4.0,
         speed: 500.0,
+        mark: i,
     }
 }
 
@@ -87,6 +88,7 @@ fn fine(i: u32) -> Move {
         to: [AT[0] + 1.0 * wave(t), AT[1] + 1.0 * wave(t + 0.5), 0.0],
         extrude: 0.001,
         speed: 300.0,
+        mark: i,
     }
 }
 

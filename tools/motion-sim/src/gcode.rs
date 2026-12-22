@@ -96,6 +96,7 @@ fn to(at: [f64; 4], extrude: f64, speed: f64) -> Move {
         to: [at[0] as f32, at[1] as f32, at[2] as f32],
         extrude: extrude as f32,
         speed: speed as f32,
+        mark: 0,
     }
 }
 

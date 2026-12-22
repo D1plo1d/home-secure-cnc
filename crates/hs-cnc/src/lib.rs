@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A 3D printer or CNC machine, above its hardware.
+//!
+//! - [`Controller`] is the machine itself: it reads G-code, moves, heats, homes,
+//!   pauses, and stops when something is wrong. It runs on the core that makes
+//!   the pulses, and does no more at a time than that core can afford.
+//!
+//! No I/O, no `unsafe`. `docs/machine.md` explains the design.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod controller;
+mod gcode;
+mod heat;
+mod profile;
+
+pub use controller::{
+    Command, Controller, Ended, Fault, Inputs, Outputs, Reason, Refusal, State, Status, Trouble,
+};
+pub use gcode::{Line, Unreadable};
+pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig};
+pub use profile::{HomeConfig, Kind, Profile};
+
+/// The nozzle, among the heaters.
+pub const NOZZLE: usize = 0;
+/// The bed, among the heaters.
+pub const BED: usize = 1;

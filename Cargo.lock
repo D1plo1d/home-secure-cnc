@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "hs-cnc"
+version = "0.0.0"
+dependencies = [
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-motion"
 version = "0.0.0"
 dependencies = [
@@ -19,5 +27,6 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 name = "motion-sim"
 version = "0.0.0"
 dependencies = [
+ "hs-cnc",
  "hs-motion",
 ]

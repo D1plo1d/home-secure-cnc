@@ -1,0 +1,1697 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::{BED, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
+use hs_motion::{AXES, E, Engine, Move, Refused};
+use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
+
+/// Bytes of the job kept at hand.
+const FED: usize = 8192;
+/// The longest line read, comment aside.
+const LINE: usize = 160;
+/// Changes that can wait for the head to get there.
+const CHANGES: usize = 8;
+/// How far an arc's pieces may be from the arc, in millimetres.
+const ARC_ERROR: f32 = 0.005;
+/// A paused nozzle is let go cold after this long, so as not to cook what is
+/// in it. In milliseconds.
+const PAUSE_HOT: u32 = 10 * 60_000;
+/// Heaters nobody uses are turned off after this long, in milliseconds.
+const IDLE_HOT: u32 = 30 * 60_000;
+/// How long a spindle takes to come up to speed, in milliseconds.
+const SPIN_UP: u32 = 3_000;
+
+/// What the controller is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Nothing, or a move by hand.
+    Idle,
+    /// Finding out where the axes are.
+    Homing,
+    /// Running a job.
+    Running,
+    /// Coming to a stop, and getting out of the way.
+    Pausing,
+    /// Waiting for a person.
+    Waiting(Reason),
+    /// Going back to where it stopped.
+    Resuming,
+    /// Giving a job up.
+    Cancelling,
+    /// Everything is off, until a person has had a look.
+    Stopped(Fault),
+}
+
+/// Why the machine waits for a person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// A person paused it.
+    Asked,
+    /// The job says to.
+    Program,
+    /// The job wants other filament.
+    Filament,
+    /// The filament has run out.
+    RanOut,
+    /// The job wants this tool.
+    Tool(u16),
+}
+
+/// What makes the machine turn everything off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Somebody pressed stop.
+    Pressed,
+    /// Something is wrong with this heater.
+    Heat(usize, HeatFault),
+    /// This axis did not find its switch, or its switch is stuck.
+    Switch(usize),
+    /// The motion went wrong: a bug.
+    Motion,
+}
+
+/// What is wrong with a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// A line could not be read.
+    Unreadable,
+    /// It wants to go outside the machine.
+    OutOfBounds,
+    /// It moves before the machine knows where it is.
+    NotHomed,
+    /// It pushes filament through a cold nozzle.
+    Cold,
+    /// It wants something hotter than the machine may be.
+    TooHot,
+    /// It wants something the machine does not have or do.
+    CannotDo,
+    /// The probe touched nothing.
+    NoTouch,
+}
+
+/// How the last job ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// All of it was done.
+    Done,
+    /// A person gave it up, or the machine stopped.
+    Cancelled,
+    /// This was wrong with it, on this line.
+    Failed(Trouble, u32),
+}
+
+/// Something to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    /// Run a job of this many bytes, to be given with [`Controller::feed`].
+    Start(u32),
+    /// Stop along the path and get out of the way.
+    Pause,
+    /// Carry on.
+    Resume,
+    /// Give the job up.
+    Cancel,
+    /// Turn everything off, now.
+    Stop,
+    /// Back to normal after a stop.
+    Clear,
+    /// Home these axes: X, Y, Z.
+    Home([bool; 3]),
+    /// Move by this much, in millimetres, at this speed, mm/s.
+    Jog([f32; 3], f32),
+    /// Push this much filament, in millimetres, at this speed, mm/s.
+    Extrude(f32, f32),
+    /// Heat a heater to this, °C; zero for off.
+    Heat(usize, f32),
+    /// Turn the part's fan, from 0 to 1.
+    Fan(f32),
+    /// Run jobs at this share of their speed, from 0.1 to 3.
+    Speed(f32),
+    /// Call the place where the tool is zero on these axes.
+    Zero([bool; 3]),
+    /// Lower the tool until it touches a plate this thick, in millimetres, and
+    /// call the plate's underside zero.
+    TouchOff(f32),
+}
+
+/// Why something will not be done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not while it is doing what it is doing.
+    Busy,
+    /// There is nothing to do that to.
+    Nothing,
+    /// The machine does not know where it is: home it first.
+    NotHomed,
+    /// The nozzle is too cold.
+    Cold,
+    /// Hotter than allowed.
+    TooHot,
+    /// Outside the machine.
+    OutOfBounds,
+    /// The machine has no such thing.
+    CannotDo,
+}
+
+/// What the machine's switches say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Inputs {
+    /// Whether the home switch of X, Y and Z is pressed.
+    pub home: [bool; 3],
+    /// Whether the probe touches something.
+    pub probe: bool,
+    /// Whether the filament has run out.
+    pub no_filament: bool,
+}
+
+/// What to do with everything that is not a motor.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Outputs {
+    /// Power for the nozzle and the bed, from 0 to 1.
+    pub heat: [f32; 2],
+    /// The part's fan, from 0 to 1.
+    pub fan: f32,
+    /// The spindle, in turns a minute, backwards if negative.
+    pub spindle: f32,
+    /// The coolant.
+    pub coolant: bool,
+}
+
+/// How things stand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Status {
+    /// What it is doing.
+    pub state: State,
+    /// Whether there is a job.
+    pub job: bool,
+    /// How the last job ended.
+    pub ended: Option<Ended>,
+    /// How far into the job it is, in bytes.
+    pub at: u32,
+    /// How long the job is, in bytes.
+    pub len: u32,
+    /// Which layer it is on, if the job says.
+    pub layer: u32,
+    /// Minutes left, if the job says.
+    pub minutes_left: Option<u16>,
+    /// What the heaters are, °C.
+    pub heat: [f32; 2],
+    /// What they should be, °C.
+    pub heat_target: [f32; 2],
+    /// Whether it is waiting for a heater.
+    pub heating: bool,
+    /// The fan, from 0 to 1.
+    pub fan: f32,
+    /// The spindle, turns a minute.
+    pub spindle: f32,
+    /// Share of the job's speed.
+    pub speed: f32,
+    /// Which axes know where they are.
+    pub homed: [bool; 3],
+    /// Where the head is, in the machine, in millimetres.
+    pub position: [f32; 3],
+    /// Where the job's zero is, in the machine, in millimetres.
+    pub zero: [f32; 3],
+    /// Filament used, in millimetres.
+    pub used: f32,
+    /// Whether anything moves.
+    pub moving: bool,
+}
+
+/// What to do once every move queued is done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Then {
+    Nothing,
+    Home([bool; 3]),
+    Dwell(u32),
+    Heat(usize),
+    Wait(Reason),
+    Spin(f32),
+    Probe(usize, f32, f32),
+    Finish,
+}
+
+/// Something other than a move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Change {
+    Fan(f32),
+    Heat(usize, f32),
+}
+
+/// What a job waits for before its next line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hold {
+    Moves(Then),
+    Until(u32),
+    Heat(usize),
+    Probe,
+}
+
+/// Looking for a switch.
+#[derive(Clone, Copy, Debug)]
+struct Seek {
+    /// Which axis; the probe if `probe`.
+    axis: usize,
+    probe: bool,
+    /// Speed, with the sign of the direction.
+    speed: f32,
+    /// Where the axis was when the switch was pressed.
+    hit: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HomeStep {
+    Next,
+    GoOver,
+    Free,
+    Seek,
+    Back,
+    Touch,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Homing {
+    axes: [bool; 3],
+    axis: usize,
+    step: HomeStep,
+    /// Whether a job asked for it.
+    job: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Arc {
+    centre: [f32; 2],
+    radius: f32,
+    from: f32,
+    sweep: f32,
+    pieces: u32,
+    done: u32,
+    start_z: f32,
+    end: [f32; 3],
+    extrude: f32,
+    speed: f32,
+}
+
+/// Numbers a job sets for the lines that follow.
+#[derive(Clone, Copy, Debug)]
+struct Modes {
+    relative: bool,
+    relative_e: bool,
+    inches: bool,
+    /// Speed, mm/s.
+    feed: f32,
+    /// The motion command that a line without one repeats.
+    motion: u8,
+    /// The extruder, as the job counts it. In double precision, because it
+    /// counts up over a whole job.
+    e: f64,
+    spindle: f32,
+}
+
+const FRESH: Modes = Modes {
+    relative: false,
+    relative_e: false,
+    inches: false,
+    feed: 25.0,
+    motion: 0,
+    e: 0.0,
+    spindle: 0.0,
+};
+
+/// A 3D printer or CNC machine, with room for `N` queued moves.
+///
+/// Call [`Self::render`] for pulses, [`Self::work`] again and again in between,
+/// and [`Self::tick`] ten times a second. None of them takes long.
+#[derive(Clone, Debug)]
+pub struct Controller<const N: usize> {
+    profile: Profile,
+    engine: Engine<N>,
+    heaters: [Option<Heater>; 2],
+    state: State,
+    /// How far behind the renderer the pins are, in seconds.
+    delay: f32,
+    now: u32,
+    since: u32,
+
+    fed: [u8; FED],
+    fed_from: u32,
+    fed_to: u32,
+    line: [u8; LINE],
+    line_len: usize,
+    line_no: u32,
+
+    job: bool,
+    len: u32,
+    ended: Option<Ended>,
+    trouble: Option<Trouble>,
+    modes: Modes,
+    hold: Option<Hold>,
+    arc: Option<Arc>,
+    homing: Option<Homing>,
+    seek: Option<Seek>,
+    /// The thickness of the plate being touched, when that is what for.
+    touch_off: Option<f32>,
+    /// What the home switches said last.
+    pressed: [bool; 3],
+    homed: [bool; 3],
+    zero: [f32; 3],
+    speed: f32,
+    layer: u32,
+    minutes_left: Option<u16>,
+    used_before: f32,
+
+    fan: f32,
+    changes: [(u32, Change); CHANGES],
+    changes_waiting: usize,
+    spindle: f32,
+    coolant: bool,
+
+    reason: Reason,
+    /// Whether the head stepped aside for this pause and has to come back.
+    aside: Option<[f32; 3]>,
+    parked: bool,
+    /// What to heat the nozzle to again after a long pause.
+    reheat: f32,
+    spindle_before: f32,
+}
+
+impl<const N: usize> Controller<N> {
+    /// A machine that has just been switched on. `delay` is how long the pins
+    /// are behind [`Self::render`], in seconds. `None` if the profile makes no
+    /// sense.
+    pub fn new(profile: &Profile, delay: f32) -> Option<Self> {
+        let limits = &profile.engine.limits;
+        let start = [0, 1, 2].map(|i| 0.0f32.clamp(limits.min[i], limits.max[i]));
+        let mut order = profile.home_order;
+        order.sort_unstable();
+        if order != [0, 1, 2] || !(0.0..1.0).contains(&delay) {
+            return None;
+        }
+        Some(Self {
+            profile: *profile,
+            engine: Engine::new(&profile.engine, start)?,
+            heaters: profile.heaters.map(|h| h.map(Heater::new)),
+            state: State::Idle,
+            delay,
+            now: 0,
+            since: 0,
+            fed: [0; FED],
+            fed_from: 0,
+            fed_to: 0,
+            line: [0; LINE],
+            line_len: 0,
+            line_no: 0,
+            job: false,
+            len: 0,
+            ended: None,
+            trouble: None,
+            modes: FRESH,
+            hold: None,
+            arc: None,
+            homing: None,
+            seek: None,
+            touch_off: None,
+            pressed: [false; 3],
+            homed: [false; 3],
+            zero: [0.0; 3],
+            speed: 1.0,
+            layer: 0,
+            minutes_left: None,
+            used_before: 0.0,
+            fan: 0.0,
+            changes: [(0, Change::Fan(0.0)); CHANGES],
+            changes_waiting: 0,
+            spindle: 0.0,
+            coolant: false,
+            reason: Reason::Asked,
+            aside: None,
+            parked: false,
+            reheat: 0.0,
+            spindle_before: 0.0,
+        })
+    }
+
+    /// How things stand.
+    pub fn status(&self) -> Status {
+        let [x, y, z, e] = self.engine.position();
+        let heat = |f: fn(&Heater) -> f32| self.heaters.map(|h| h.as_ref().map_or(0.0, f));
+        Status {
+            state: self.state,
+            job: self.job,
+            ended: self.ended,
+            at: if self.job {
+                self.engine.mark().min(self.len)
+            } else {
+                0
+            },
+            len: self.len,
+            layer: self.layer,
+            minutes_left: self.minutes_left,
+            heat: heat(Heater::now),
+            heat_target: heat(Heater::target),
+            heating: matches!(self.hold, Some(Hold::Heat(_)))
+                || (self.state == State::Resuming && !self.is_hot()),
+            fan: self.fan,
+            spindle: self.spindle,
+            speed: self.speed,
+            homed: self.homed,
+            position: [x, y, z],
+            zero: self.zero,
+            used: e - self.used_before,
+            moving: !self.engine.is_still(),
+        }
+    }
+
+    /// Steps each motor has taken, for tests.
+    pub fn steps(&self) -> [i64; AXES] {
+        self.engine.steps()
+    }
+
+    // ---- Commands ----
+
+    /// Does something a person or another part of the device asks for.
+    pub fn command(&mut self, command: Command) -> Result<(), Refusal> {
+        match command {
+            Command::Stop => {
+                self.stop(Fault::Pressed);
+                return Ok(());
+            }
+            Command::Clear => {
+                return match self.state {
+                    State::Stopped(_) => {
+                        self.state = State::Idle;
+                        self.since = self.now;
+                        Ok(())
+                    }
+                    _ => Err(Refusal::Nothing),
+                };
+            }
+            _ => {}
+        }
+        if let State::Stopped(_) = self.state {
+            return Err(Refusal::Busy);
+        }
+        match command {
+            Command::Start(len) => {
+                if self.state != State::Idle || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                self.begin(len);
+                Ok(())
+            }
+            Command::Pause => match self.state {
+                State::Running => {
+                    self.pause(Reason::Asked);
+                    Ok(())
+                }
+                _ => Err(Refusal::Busy),
+            },
+            Command::Resume => match self.state {
+                State::Waiting(_) => {
+                    if self.reheat > 0.0 {
+                        let _ = self.heat(NOZZLE, self.reheat);
+                        self.reheat = 0.0;
+                    }
+                    if self.spindle_before != 0.0 {
+                        self.spindle = self.spindle_before;
+                        self.spindle_before = 0.0;
+                        self.since = self.now;
+                    } else {
+                        self.since = self.now.wrapping_sub(SPIN_UP);
+                    }
+                    self.parked = true;
+                    self.state = State::Resuming;
+                    Ok(())
+                }
+                _ => Err(Refusal::Nothing),
+            },
+            Command::Cancel => {
+                if !self.job || self.state == State::Cancelling {
+                    return Err(Refusal::Nothing);
+                }
+                self.cancel();
+                Ok(())
+            }
+            Command::Home(axes) => {
+                if !self.is_free() || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                self.home(axes, false);
+                Ok(())
+            }
+            Command::Jog(by, speed) => {
+                if !self.is_free() {
+                    return Err(Refusal::Busy);
+                }
+                if self.homed != [true; 3] {
+                    return Err(Refusal::NotHomed);
+                }
+                let mut to = self.engine.end();
+                for i in 0..3 {
+                    to[i] += by[i];
+                }
+                self.push(to, 0.0, speed).map_err(|trouble| match trouble {
+                    Trouble::OutOfBounds => Refusal::OutOfBounds,
+                    _ => Refusal::CannotDo,
+                })?;
+                self.engine.go();
+                self.since = self.now;
+                Ok(())
+            }
+            Command::Extrude(by, speed) => {
+                if self.profile.kind != Kind::Printer {
+                    return Err(Refusal::CannotDo);
+                }
+                if !self.is_warm() {
+                    return Err(Refusal::Cold);
+                }
+                if !(fabsf(by) <= 1000.0 && speed > 0.0) {
+                    return Err(Refusal::CannotDo);
+                }
+                let wanted = |to| Move {
+                    to,
+                    extrude: by,
+                    speed,
+                    mark: 0,
+                };
+                let done = match self.state {
+                    State::Idle => {
+                        let done = self.engine.push(wanted(self.engine.end()));
+                        self.engine.go();
+                        done
+                    }
+                    State::Waiting(_) if self.aside.is_some() => {
+                        self.engine.push_aside(wanted(self.engine.held_at()))
+                    }
+                    _ => return Err(Refusal::Busy),
+                };
+                self.since = self.now;
+                done.map_err(|_| Refusal::Busy)
+            }
+            Command::Heat(which, to) => {
+                self.since = self.now;
+                if which == NOZZLE {
+                    self.reheat = 0.0;
+                }
+                match self.heat(which, to) {
+                    Ok(()) => Ok(()),
+                    Err(Trouble::TooHot) => Err(Refusal::TooHot),
+                    Err(_) => Err(Refusal::CannotDo),
+                }
+            }
+            Command::Fan(to) => {
+                if !(0.0..=1.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.fan = to;
+                Ok(())
+            }
+            Command::Speed(to) => {
+                if !(0.1..=3.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.speed = to;
+                Ok(())
+            }
+            Command::Zero(axes) => {
+                if !self.is_free() || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                if self.homed != [true; 3] {
+                    return Err(Refusal::NotHomed);
+                }
+                for i in (0..3).filter(|&i| axes[i]) {
+                    self.zero[i] = self.engine.end()[i];
+                }
+                Ok(())
+            }
+            Command::TouchOff(plate) => {
+                if !self.is_free() || !self.engine.is_done() || self.hold.is_some() {
+                    return Err(Refusal::Busy);
+                }
+                if self.homed != [true; 3] {
+                    return Err(Refusal::NotHomed);
+                }
+                if !(0.0..=100.0).contains(&plate) {
+                    return Err(Refusal::CannotDo);
+                }
+                let end = self.engine.end()[2];
+                let depth = (end - self.profile.engine.limits.min[2]).min(50.0);
+                self.touch_off = Some(plate);
+                self.probe(2, end - depth, 2.0);
+                Ok(())
+            }
+            Command::Stop | Command::Clear => Ok(()),
+        }
+    }
+
+    /// Whether a person may move the machine by hand.
+    fn is_free(&self) -> bool {
+        self.state == State::Idle
+            || (matches!(self.state, State::Waiting(_)) && self.aside.is_none())
+    }
+
+    fn is_warm(&self) -> bool {
+        self.heaters[NOZZLE].is_some_and(|h| h.now() >= self.profile.coldest)
+    }
+
+    fn is_hot(&self) -> bool {
+        self.heaters.iter().flatten().all(Heater::is_ready)
+    }
+
+    fn heat(&mut self, which: usize, to: f32) -> Result<(), Trouble> {
+        match self.heaters.get_mut(which) {
+            Some(Some(heater)) => match heater.set(to) {
+                true => Ok(()),
+                false => Err(Trouble::TooHot),
+            },
+            // Turning off what is not there is fine.
+            _ if to == 0.0 => Ok(()),
+            _ => Err(Trouble::CannotDo),
+        }
+    }
+
+    // ---- Stopping ----
+
+    /// Turns everything off, now.
+    fn stop(&mut self, fault: Fault) {
+        self.engine.halt();
+        self.all_off();
+        self.homed = [false; 3];
+        self.homing = None;
+        self.seek = None;
+        self.touch_off = None;
+        self.aside = None;
+        if self.job {
+            self.job = false;
+            self.ended = Some(Ended::Cancelled);
+        }
+        self.forget();
+        self.state = State::Stopped(fault);
+    }
+
+    fn all_off(&mut self) {
+        for heater in self.heaters.iter_mut().flatten() {
+            heater.set(0.0);
+        }
+        self.reheat = 0.0;
+        self.fan = 0.0;
+        self.changes_waiting = 0;
+        self.spindle = 0.0;
+        self.spindle_before = 0.0;
+        self.coolant = false;
+    }
+
+    fn forget(&mut self) {
+        self.hold = None;
+        self.arc = None;
+        self.fed_from = self.fed_to;
+        self.line_len = 0;
+    }
+
+    fn cancel(&mut self) {
+        self.homing = None;
+        self.seek = None;
+        self.forget();
+        self.spindle = 0.0;
+        self.coolant = false;
+        self.engine.hold();
+        self.parked = false;
+        self.state = State::Cancelling;
+    }
+
+    fn pause(&mut self, reason: Reason) {
+        self.engine.hold();
+        self.reason = reason;
+        self.parked = false;
+        self.state = State::Pausing;
+    }
+
+    // ---- Jobs ----
+
+    fn begin(&mut self, len: u32) {
+        self.forget();
+        self.job = true;
+        self.len = len;
+        self.fed_from = 0;
+        self.fed_to = 0;
+        self.line_no = 0;
+        self.ended = None;
+        self.trouble = None;
+        self.modes = FRESH;
+        self.speed = 1.0;
+        self.layer = 0;
+        self.minutes_left = None;
+        self.used_before = self.engine.position()[E];
+        self.engine.set_mark(0);
+        self.state = State::Running;
+    }
+
+    /// Where in the job the next bytes to [`Self::feed`] are, and how many fit;
+    /// `None` when it needs no more.
+    pub fn wants(&self) -> Option<(u32, usize)> {
+        let room = FED - (self.fed_to - self.fed_from) as usize;
+        let left = (self.len - self.fed_to) as usize;
+        (self.job && self.state != State::Cancelling && left > 0 && room > 0)
+            .then(|| (self.fed_to, room.min(left)))
+    }
+
+    /// Gives it more of the job, from where [`Self::wants`] said. Takes what
+    /// fits and says how much that was.
+    pub fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
+        let Some((from, room)) = self.wants() else {
+            return 0;
+        };
+        if at != from {
+            return 0;
+        }
+        let count = room.min(bytes.len());
+        for &byte in &bytes[..count] {
+            self.fed[self.fed_to as usize % FED] = byte;
+            self.fed_to += 1;
+        }
+        count
+    }
+
+    /// Does the next small piece of whatever there is to do. Returns whether
+    /// there is more to do at once.
+    pub fn work(&mut self) -> bool {
+        let faults = self.engine.faults();
+        if (faults.starved > 0 || faults.overrun > 0) && !matches!(self.state, State::Stopped(_)) {
+            self.stop(Fault::Motion);
+            return false;
+        }
+        match self.state {
+            State::Stopped(_) => false,
+            State::Idle | State::Waiting(_) => {
+                if self.hold == Some(Hold::Probe) {
+                    self.probed();
+                }
+                false
+            }
+            State::Homing => self.home_on(),
+            State::Running => self.run(),
+            State::Pausing => self.pause_on(),
+            State::Resuming => self.resume_on(),
+            State::Cancelling => self.cancel_on(),
+        }
+    }
+
+    fn pause_on(&mut self) -> bool {
+        if !self.engine.is_still() {
+            return false;
+        }
+        if self.parked {
+            self.state = State::Waiting(self.reason);
+            self.since = self.now;
+            return false;
+        }
+        self.parked = true;
+        let at = self.engine.held_at();
+        self.aside = Some(at);
+        let top = self.profile.engine.limits.max[2];
+        let lifted = match self.profile.kind {
+            Kind::Printer => (at[2] + self.profile.lift).min(top),
+            Kind::Mill => top,
+        };
+        if self.profile.kind == Kind::Printer && self.is_warm() {
+            self.step_aside(at, -self.profile.retract, 35.0);
+        }
+        self.step_aside([at[0], at[1], lifted], 0.0, 10.0);
+        if self.spindle != 0.0 {
+            self.spindle_before = self.spindle;
+            self.spindle = 0.0;
+        }
+        false
+    }
+
+    fn step_aside(&mut self, to: [f32; 3], extrude: f32, speed: f32) {
+        // A refusal means that it is there already or cannot go.
+        let _ = self.engine.push_aside(Move {
+            to,
+            extrude,
+            speed,
+            mark: self.engine.mark(),
+        });
+    }
+
+    fn resume_on(&mut self) -> bool {
+        if !self.is_hot() || self.now.wrapping_sub(self.since) < SPIN_UP {
+            return false;
+        }
+        if self.parked {
+            self.parked = false;
+            if let Some(at) = self.aside {
+                let speed = match self.profile.kind {
+                    Kind::Printer => 10.0,
+                    // The tool goes back into what it has cut already.
+                    Kind::Mill => 5.0,
+                };
+                let now = self.engine.held_at();
+                self.step_aside([at[0], at[1], now[2]], 0.0, 100.0);
+                self.step_aside(at, 0.0, speed);
+                if self.profile.kind == Kind::Printer && self.is_warm() {
+                    self.step_aside(at, self.profile.retract, 35.0);
+                }
+            }
+            return false;
+        }
+        if !self.engine.is_still() {
+            return false;
+        }
+        if self.aside.take().is_some() {
+            self.engine.release();
+        }
+        self.state = State::Running;
+        true
+    }
+
+    fn cancel_on(&mut self) -> bool {
+        if !self.engine.is_still() {
+            return false;
+        }
+        if !self.parked {
+            self.parked = true;
+            self.aside = None;
+            self.engine.clear();
+            if self.homed == [true; 3] {
+                let at = self.engine.end();
+                let top = self.profile.engine.limits.max[2];
+                let lifted = match self.profile.kind {
+                    Kind::Printer => (at[2] + self.profile.lift).min(top),
+                    Kind::Mill => top,
+                };
+                let retract = match self.is_warm() && self.profile.kind == Kind::Printer {
+                    true => self.profile.retract,
+                    false => 0.0,
+                };
+                let _ = self.engine.push(Move {
+                    to: [at[0], at[1], lifted],
+                    extrude: -retract,
+                    speed: 10.0,
+                    mark: self.engine.mark(),
+                });
+                self.engine.go();
+            }
+            return false;
+        }
+        if !self.engine.is_done() {
+            return false;
+        }
+        self.finish(match self.trouble {
+            Some(trouble) => Ended::Failed(trouble, self.line_no),
+            None => Ended::Cancelled,
+        });
+        false
+    }
+
+    fn finish(&mut self, ended: Ended) {
+        self.all_off();
+        self.forget();
+        self.job = false;
+        self.ended = Some(ended);
+        self.state = State::Idle;
+        self.since = self.now;
+    }
+
+    fn fail(&mut self, trouble: Trouble) {
+        self.trouble = Some(trouble);
+        self.cancel();
+    }
+
+    fn run(&mut self) -> bool {
+        if self.arc.is_some() {
+            return self.go_on_round();
+        }
+        match self.hold {
+            Some(Hold::Moves(then)) => {
+                self.engine.go();
+                if !self.engine.is_done() {
+                    return false;
+                }
+                self.hold = None;
+                self.then(then);
+                return true;
+            }
+            Some(Hold::Until(until)) => {
+                if (self.now.wrapping_sub(until) as i32) < 0 {
+                    return false;
+                }
+                self.hold = None;
+            }
+            Some(Hold::Heat(which)) => {
+                if self.heaters[which].is_some_and(|h| !h.is_ready()) {
+                    return false;
+                }
+                self.hold = None;
+            }
+            Some(Hold::Probe) => return self.probed(),
+            None => {}
+        }
+        if self.engine.is_full() {
+            return false;
+        }
+        // At most so many bytes at a time, so as not to take long over a
+        // comment that goes on for ever.
+        for _ in 0..256 {
+            if self.fed_from == self.fed_to {
+                if self.fed_from < self.len {
+                    return false;
+                }
+                if self.line_len > 0 {
+                    self.read_line();
+                } else {
+                    self.hold = Some(Hold::Moves(Then::Finish));
+                }
+                return true;
+            }
+            let byte = self.fed[self.fed_from as usize % FED];
+            self.fed_from += 1;
+            if byte == b'\n' {
+                self.read_line();
+                return true;
+            }
+            if self.line_len < LINE {
+                self.line[self.line_len] = byte;
+                self.line_len += 1;
+            }
+        }
+        true
+    }
+
+    fn then(&mut self, then: Then) {
+        match then {
+            Then::Nothing => {}
+            Then::Home(axes) => self.home(axes, true),
+            Then::Dwell(ms) => self.hold = Some(Hold::Until(self.now.wrapping_add(ms))),
+            Then::Heat(which) => {
+                self.make_changes();
+                self.hold = Some(Hold::Heat(which));
+            }
+            Then::Wait(reason) => match self.profile.kind {
+                Kind::Printer => self.pause(reason),
+                // The tool is out of the work, or the job would not stop here.
+                // The machine can be moved by hand, to set the new tool up.
+                Kind::Mill => {
+                    self.aside = None;
+                    self.spindle = 0.0;
+                    self.coolant = false;
+                    self.since = self.now;
+                    self.state = State::Waiting(reason);
+                }
+            },
+            Then::Spin(speed) => {
+                let wait = if speed == 0.0 { 0 } else { SPIN_UP };
+                self.spindle = speed;
+                self.hold = Some(Hold::Until(self.now.wrapping_add(wait)));
+            }
+            Then::Probe(axis, to, speed) => self.probe(axis, to, speed),
+            Then::Finish => self.finish(Ended::Done),
+        }
+    }
+
+    fn read_line(&mut self) {
+        self.line_no += 1;
+        let text = self.line;
+        let text = text[..self.line_len].trim_ascii();
+        self.line_len = 0;
+        if text.starts_with(b";LAYER_CHANGE") || text.starts_with(b";LAYER:") {
+            self.layer += 1;
+        }
+        let done = match Line::read(text) {
+            Ok(line) if line.words().is_empty() => Ok(()),
+            Ok(line) => self.obey(&line),
+            // Other firmwares' own commands, such as Klipper's, are words.
+            Err(_)
+                if text.first().is_some_and(|b| b.is_ascii_uppercase())
+                    && text
+                        .get(1)
+                        .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_') =>
+            {
+                Ok(())
+            }
+            Err(_) => Err(Trouble::Unreadable),
+        };
+        if let Err(trouble) = done {
+            self.fail(trouble);
+        }
+    }
+
+    fn obey(&mut self, line: &Line) -> Result<(), Trouble> {
+        let scale = if self.modes.inches { 25.4 } else { 1.0 };
+        // A line may hold several commands: the modes come first, then what is
+        // to be done, then the motion.
+        let mut machine_zero = false;
+        let mut motion = None;
+        for &(letter, value) in line.words() {
+            if letter == b'F' && value > 0.0 {
+                self.modes.feed = (value * scale / 60.0) as f32;
+            }
+            if letter == b'S' && self.profile.kind == Kind::Mill {
+                self.modes.spindle = value as f32;
+            }
+            // With one decimal: G38.2 is 382.
+            let code = libm::round(value * 10.0) as i32;
+            match (letter, code) {
+                (b'G', 0 | 10 | 20 | 30) => motion = Some((code / 10) as u8),
+                (b'G', 40) => {
+                    let seconds = line.number(b'S').unwrap_or(0.0);
+                    let ms = line.number(b'P').unwrap_or(0.0) + seconds * 1000.0;
+                    // Mills count P in seconds.
+                    let ms = if self.profile.kind == Kind::Mill {
+                        ms * 1000.0
+                    } else {
+                        ms
+                    };
+                    self.after(Then::Dwell(ms.clamp(0.0, 3.6e6) as u32));
+                    return Ok(());
+                }
+                (b'G', 100) if line.number(b'L') == Some(20.0) => {
+                    // The tool is at this place of the job.
+                    for i in 0..3 {
+                        if let Some(value) = line.number(b'X' + i as u8) {
+                            self.zero[i] = self.engine.end()[i] - (value * scale) as f32;
+                        }
+                    }
+                    return Ok(());
+                }
+                (b'G', 200) => self.modes.inches = true,
+                (b'G', 210) => self.modes.inches = false,
+                (b'G', 280) => {
+                    let axes = b"XYZ".map(|a| line.has(a));
+                    let axes = if axes == [false; 3] { [true; 3] } else { axes };
+                    self.after(Then::Home(axes));
+                    return Ok(());
+                }
+                (b'G', 382 | 383) => {
+                    self.check_homed()?;
+                    let to = self.target(line, scale, false);
+                    let at = self.engine.end();
+                    let mut moved = (0..3).filter(|&i| to[i] != at[i]);
+                    let axis = moved.next().ok_or(Trouble::CannotDo)?;
+                    if moved.next().is_some() {
+                        return Err(Trouble::CannotDo);
+                    }
+                    self.after(Then::Probe(axis, to[axis], self.modes.feed.min(10.0)));
+                    return Ok(());
+                }
+                (b'G', 530) => machine_zero = true,
+                (b'G', 900) => {
+                    (self.modes.relative, self.modes.relative_e) = (false, false);
+                }
+                (b'G', 910) => (self.modes.relative, self.modes.relative_e) = (true, true),
+                (b'G', 920) => {
+                    let end = self.engine.end();
+                    for i in 0..3 {
+                        if let Some(value) = line.number(b'X' + i as u8) {
+                            self.zero[i] = end[i] - (value * scale) as f32;
+                        }
+                    }
+                    if let Some(value) = line.number(b'E') {
+                        self.modes.e = value;
+                    }
+                    return Ok(());
+                }
+                // Planes other than the bed's, and cutter compensation.
+                (b'G', 180 | 190 | 410 | 420) => return Err(Trouble::CannotDo),
+                // Canned drilling cycles.
+                (b'G', 730 | 810..=890) => return Err(Trouble::CannotDo),
+                (b'M', 0 | 10 | 250 | 6010) => {
+                    self.after(Then::Wait(Reason::Program));
+                    return Ok(());
+                }
+                (b'M', 20 | 300) => {
+                    self.after(Then::Finish);
+                    return Ok(());
+                }
+                (b'M', 30 | 40) => {
+                    let speed = self.modes.spindle.clamp(0.0, self.profile.spindle);
+                    if self.profile.spindle == 0.0 {
+                        return Err(Trouble::CannotDo);
+                    }
+                    self.after(Then::Spin(if code == 30 { speed } else { -speed }));
+                }
+                (b'M', 50) => self.after(Then::Spin(0.0)),
+                (b'M', 60) => {
+                    let tool = line.number(b'T').unwrap_or(0.0).clamp(0.0, 999.0) as u16;
+                    self.after(Then::Wait(Reason::Tool(tool)));
+                    return Ok(());
+                }
+                (b'M', 70 | 80) => self.coolant = true,
+                (b'M', 90) => self.coolant = false,
+                (b'M', 730) => {
+                    if let Some(minutes) = line.number(b'R') {
+                        self.minutes_left = Some(minutes.clamp(0.0, 60_000.0) as u16);
+                    }
+                    return Ok(());
+                }
+                (b'M', 820) => self.modes.relative_e = false,
+                (b'M', 830) => self.modes.relative_e = true,
+                (b'M', 1040 | 1090 | 1400 | 1900) => {
+                    let which = if code < 1400 { NOZZLE } else { BED };
+                    let to = line.number(b'S').or(line.number(b'R')).unwrap_or(0.0) as f32;
+                    match &self.heaters[which] {
+                        Some(heater) if heater.can_be(to) => {}
+                        Some(_) => return Err(Trouble::TooHot),
+                        None if to == 0.0 => return Ok(()),
+                        None => return Err(Trouble::CannotDo),
+                    }
+                    self.change(Change::Heat(which, to));
+                    if matches!(code, 1090 | 1900) && to > 0.0 {
+                        self.after(Then::Heat(which));
+                    }
+                    return Ok(());
+                }
+                (b'M', 1060 | 1070) => {
+                    let to = match line.number(b'S') {
+                        _ if code == 1070 => 0.0,
+                        Some(value) => (value as f32 / 255.0).clamp(0.0, 1.0),
+                        None => 1.0,
+                    };
+                    self.change(Change::Fan(to));
+                    return Ok(());
+                }
+                (b'M', 2200) => {
+                    if let Some(percent) = line.number(b'S') {
+                        self.speed = (percent as f32 / 100.0).clamp(0.1, 3.0);
+                    }
+                    return Ok(());
+                }
+                (b'M', 4000) => {
+                    self.after(Then::Nothing);
+                    return Ok(());
+                }
+                (b'M', 6000) => {
+                    self.after(Then::Wait(Reason::Filament));
+                    return Ok(());
+                }
+                // Anything else does no harm to leave out.
+                (b'M', _) => return Ok(()),
+                _ => {}
+            }
+        }
+        if let Some(motion) = motion {
+            self.modes.motion = motion;
+        }
+        let goes = b"XYZE".map(|l| line.number(l).is_some());
+        // A full circle need not name an axis.
+        let round = self.modes.motion >= 2 && line.has(b'I') | line.has(b'J');
+        if goes != [false; 4] || (motion.is_some() && round) {
+            self.go(line, scale, machine_zero)?;
+        }
+        Ok(())
+    }
+
+    /// Does something once every move queued so far is done.
+    fn after(&mut self, then: Then) {
+        self.hold = Some(Hold::Moves(then));
+    }
+
+    fn check_homed(&self) -> Result<(), Trouble> {
+        if self.homed == [true; 3] {
+            Ok(())
+        } else {
+            Err(Trouble::NotHomed)
+        }
+    }
+
+    /// Where a line goes, in the machine.
+    fn target(&self, line: &Line, scale: f64, machine_zero: bool) -> [f32; 3] {
+        let mut to = self.engine.end();
+        for i in 0..3 {
+            if let Some(value) = line.number(b'X' + i as u8) {
+                let value = (value * scale) as f32;
+                to[i] = if self.modes.relative {
+                    to[i] + value
+                } else if machine_zero {
+                    value
+                } else {
+                    value + self.zero[i]
+                };
+            }
+        }
+        to
+    }
+
+    fn go(&mut self, line: &Line, scale: f64, machine_zero: bool) -> Result<(), Trouble> {
+        let at = self.engine.end();
+        let to = self.target(line, scale, machine_zero);
+        let mut extrude = 0.0;
+        if let Some(value) = line.number(b'E') {
+            let value = value * scale;
+            let e = if self.modes.relative_e {
+                self.modes.e + value
+            } else {
+                value
+            };
+            extrude = (e - self.modes.e) as f32;
+            self.modes.e = e;
+        }
+        if extrude != 0.0 && self.profile.kind != Kind::Printer {
+            return Err(Trouble::CannotDo);
+        }
+        if extrude != 0.0 && !self.is_warm() {
+            return Err(Trouble::Cold);
+        }
+        if to != at || self.modes.motion >= 2 {
+            self.check_homed()?;
+        }
+        let feed = self.modes.feed * self.speed;
+        match self.modes.motion {
+            // Mills go as fast as they can when they are not cutting.
+            0 if self.profile.kind == Kind::Mill => {
+                self.push(to, extrude, self.profile.engine.limits.speed)
+            }
+            0 | 1 => self.push(to, extrude, feed),
+            clockwise_or_not => {
+                self.go_round(line, scale, clockwise_or_not == 2, to, extrude, feed)
+            }
+        }
+    }
+
+    fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32) -> Result<(), Trouble> {
+        let wanted = Move {
+            to,
+            extrude,
+            speed,
+            mark: self.fed_from,
+        };
+        match self.engine.push(wanted) {
+            Ok(()) => Ok(()),
+            Err(Refused::OutOfBounds) => Err(Trouble::OutOfBounds),
+            Err(Refused::Nonsense | Refused::Full) => Err(Trouble::CannotDo),
+        }
+    }
+
+    // ---- Arcs ----
+
+    fn go_round(
+        &mut self,
+        line: &Line,
+        scale: f64,
+        clockwise: bool,
+        end: [f32; 3],
+        extrude: f32,
+        speed: f32,
+    ) -> Result<(), Trouble> {
+        use core::f32::consts::TAU;
+        let at = self.engine.end();
+        let offset = |letter| line.number(letter).map(|v| (v * scale) as f32);
+        let centre = if let Some(radius) = offset(b'R') {
+            let (dx, dy) = (end[0] - at[0], end[1] - at[1]);
+            let apart = sqrtf(dx * dx + dy * dy);
+            if apart == 0.0 || fabsf(radius) < 0.5 * apart - 0.01 {
+                return Err(Trouble::CannotDo);
+            }
+            let height = sqrtf((radius * radius - 0.25 * apart * apart).max(0.0));
+            // A negative radius asks for the long way round.
+            let side = if clockwise == (radius > 0.0) {
+                -height
+            } else {
+                height
+            };
+            [
+                at[0] + 0.5 * dx - side * dy / apart,
+                at[1] + 0.5 * dy + side * dx / apart,
+            ]
+        } else {
+            [
+                at[0] + offset(b'I').unwrap_or(0.0),
+                at[1] + offset(b'J').unwrap_or(0.0),
+            ]
+        };
+        let from = [at[0] - centre[0], at[1] - centre[1]];
+        let to = [end[0] - centre[0], end[1] - centre[1]];
+        let radius = sqrtf(from[0] * from[0] + from[1] * from[1]);
+        let end_radius = sqrtf(to[0] * to[0] + to[1] * to[1]);
+        if radius < 0.001 || fabsf(radius - end_radius) > 0.1 + 0.001 * radius {
+            return Err(Trouble::CannotDo);
+        }
+        let angle = atan2f(from[1], from[0]);
+        let mut sweep = atan2f(to[1], to[0]) - angle;
+        if clockwise {
+            while sweep >= -1e-5 {
+                sweep -= TAU;
+            }
+        } else {
+            while sweep <= 1e-5 {
+                sweep += TAU;
+            }
+        }
+        let piece = 2.0 * acosf((1.0 - ARC_ERROR / radius).clamp(-1.0, 1.0));
+        let pieces = ceilf(fabsf(sweep) / piece).clamp(4.0, 10_000.0) as u32;
+        self.arc = Some(Arc {
+            centre,
+            radius,
+            from: angle,
+            sweep,
+            pieces,
+            done: 0,
+            start_z: at[2],
+            end,
+            extrude: extrude / pieces as f32,
+            speed,
+        });
+        Ok(())
+    }
+
+    fn go_on_round(&mut self) -> bool {
+        let Some(mut arc) = self.arc else {
+            return false;
+        };
+        if self.engine.is_full() {
+            return false;
+        }
+        arc.done += 1;
+        let share = arc.done as f32 / arc.pieces as f32;
+        let to = if arc.done == arc.pieces {
+            arc.end
+        } else {
+            let (sin, cos) = sincosf(arc.from + arc.sweep * share);
+            [
+                arc.centre[0] + arc.radius * cos,
+                arc.centre[1] + arc.radius * sin,
+                arc.start_z + (arc.end[2] - arc.start_z) * share,
+            ]
+        };
+        self.arc = (arc.done < arc.pieces).then_some(arc);
+        if let Err(trouble) = self.push(to, arc.extrude, arc.speed) {
+            self.fail(trouble);
+        }
+        true
+    }
+
+    // ---- Fan and heat, in step with the head ----
+
+    /// Lines are read well before the head gets there, so what is not a move
+    /// waits until it does.
+    fn change(&mut self, change: Change) {
+        if self.changes_waiting == CHANGES {
+            // Too many at once: the oldest is a little early.
+            self.next_change();
+        }
+        self.changes[self.changes_waiting] = (self.fed_from, change);
+        self.changes_waiting += 1;
+    }
+
+    fn next_change(&mut self) {
+        match self.changes[0].1 {
+            Change::Fan(to) => self.fan = to,
+            // Looked at when it was read.
+            Change::Heat(which, to) => {
+                let _ = self.heat(which, to);
+            }
+        }
+        self.changes.rotate_left(1);
+        self.changes_waiting -= 1;
+    }
+
+    fn make_changes(&mut self) {
+        while self.changes_waiting > 0
+            && (self.engine.mark() > self.changes[0].0 || self.engine.is_done())
+        {
+            self.next_change();
+        }
+    }
+
+    // ---- Homing and probing ----
+
+    fn home(&mut self, axes: [bool; 3], job: bool) {
+        self.homing = Some(Homing {
+            axes,
+            axis: 0,
+            step: HomeStep::Next,
+            job,
+        });
+        self.state = State::Homing;
+    }
+
+    /// Goes towards (`away` false) or away from an axis's switch.
+    fn home_move(&mut self, axis: usize, by: f32, speed: f32) {
+        let mut to = self.engine.end();
+        to[axis] += by;
+        // Within reach, unless the profile is absurd; then nothing moves and the
+        // switch is not found.
+        let _ = self.engine.push_anywhere(Move {
+            to,
+            extrude: 0.0,
+            speed,
+            mark: self.engine.mark(),
+        });
+        self.engine.go();
+    }
+
+    fn home_on(&mut self) -> bool {
+        let Some(mut homing) = self.homing else {
+            self.state = State::Idle;
+            return false;
+        };
+        if !self.engine.is_done() {
+            return false;
+        }
+        let axis = homing.axis;
+        let config = self.profile.home[axis];
+        let towards = if config.at_max { 1.0 } else { -1.0 };
+        let pressed = self.pressed[axis];
+        let hit = self.seek.take().map(|seek| seek.hit);
+        let mut fail = false;
+        homing.step = match homing.step {
+            HomeStep::Next => {
+                let next = self
+                    .profile
+                    .home_order
+                    .into_iter()
+                    .find(|&axis| homing.axes[axis]);
+                let Some(axis) = next else {
+                    self.homing = None;
+                    self.since = self.now;
+                    self.state = if homing.job {
+                        State::Running
+                    } else if self.job {
+                        State::Waiting(self.reason)
+                    } else {
+                        State::Idle
+                    };
+                    return true;
+                };
+                homing.axis = axis;
+                homing.axes[axis] = false;
+                self.homed[axis] = false;
+                if axis == 2 && self.profile.home_z_over.is_some() {
+                    HomeStep::GoOver
+                } else {
+                    HomeStep::Free
+                }
+            }
+            HomeStep::GoOver => {
+                if !(self.homed[0] && self.homed[1]) {
+                    // Without them the head could be anywhere. Home them first.
+                    homing.axes = [!self.homed[0], !self.homed[1], true];
+                    HomeStep::Next
+                } else {
+                    let [x, y] = self.profile.home_z_over.unwrap_or_default();
+                    let end = self.engine.end();
+                    let _ = self.push([x, y, end[2]], 0.0, 100.0);
+                    self.engine.go();
+                    HomeStep::Free
+                }
+            }
+            HomeStep::Free => {
+                if pressed {
+                    self.home_move(axis, -towards * 2.0 * config.back_off, config.fast);
+                }
+                HomeStep::Seek
+            }
+            HomeStep::Seek => {
+                // Still pressed after backing off: it is stuck.
+                fail = pressed;
+                let limits = &self.profile.engine.limits;
+                let all = 1.1 * (limits.max[axis] - limits.min[axis]) + 10.0;
+                self.seek = Some(Seek {
+                    axis,
+                    probe: false,
+                    speed: towards * config.fast,
+                    hit: None,
+                });
+                self.home_move(axis, towards * all, config.fast);
+                HomeStep::Back
+            }
+            HomeStep::Back => {
+                // From where the switch closed: slowing down took it further.
+                match hit.flatten() {
+                    Some(hit) => {
+                        let past = self.engine.end()[axis] - hit;
+                        self.home_move(axis, -towards * config.back_off - past, config.fast);
+                    }
+                    None => fail = true,
+                }
+                HomeStep::Touch
+            }
+            HomeStep::Touch => {
+                fail = pressed;
+                self.seek = Some(Seek {
+                    axis,
+                    probe: false,
+                    speed: towards * config.slow,
+                    hit: None,
+                });
+                self.home_move(axis, towards * 2.0 * config.back_off, config.slow);
+                HomeStep::Off
+            }
+            HomeStep::Off => {
+                if let Some(Some(hit)) = hit {
+                    let mut at = self.engine.end();
+                    at[axis] = config.at + (self.engine.position()[axis] - hit);
+                    self.engine.set_position(at);
+                    self.homed[axis] = true;
+                    let past = at[axis] - config.at;
+                    self.home_move(axis, -towards * config.back_off - past, config.fast);
+                } else {
+                    fail = true;
+                }
+                HomeStep::Next
+            }
+        };
+        self.homing = Some(homing);
+        if fail {
+            self.stop(Fault::Switch(axis));
+            return false;
+        }
+        true
+    }
+
+    fn probe(&mut self, axis: usize, to: f32, speed: f32) {
+        let mut end = self.engine.end();
+        let direction = if to < end[axis] { -1.0 } else { 1.0 };
+        end[axis] = to;
+        if let Err(trouble) = self.push(end, 0.0, speed) {
+            self.touch_off = None;
+            if self.job && self.state == State::Running {
+                self.fail(trouble);
+            }
+            return;
+        }
+        self.engine.go();
+        self.seek = Some(Seek {
+            axis,
+            probe: true,
+            speed: direction * speed,
+            hit: None,
+        });
+        self.hold = Some(Hold::Probe);
+    }
+
+    /// Sees whether a probe has touched. Returns whether there is more to do.
+    fn probed(&mut self) -> bool {
+        if !self.engine.is_done() {
+            return false;
+        }
+        self.hold = None;
+        let Some(seek) = self.seek.take() else {
+            return true;
+        };
+        let plate = self.touch_off.take();
+        match (seek.hit, plate) {
+            (Some(hit), Some(plate)) => {
+                self.zero[seek.axis] = hit - plate;
+                // Off the plate, so that it can be taken away.
+                let mut up = self.engine.end();
+                up[seek.axis] = (hit + 5.0).min(self.profile.engine.limits.max[seek.axis]);
+                let _ = self.push(up, 0.0, 10.0);
+                self.engine.go();
+            }
+            (Some(hit), None) => {
+                // The job goes on from where it touched.
+                let mut at = self.engine.end();
+                at[seek.axis] = hit;
+                let _ = self.push(at, 0.0, 5.0);
+            }
+            (None, None) if self.job && self.state == State::Running => {
+                self.fail(Trouble::NoTouch);
+            }
+            (None, _) => {}
+        }
+        true
+    }
+
+    // ---- Time ----
+
+    /// Fills `out` with pulses: words for the pins, one a microsecond, a
+    /// multiple of [`hs_motion::SLOTS_PER_SAMPLE`] at a time. While it
+    /// [`Self::is_seeking`], no more than a millisecond at once, so that the
+    /// switches are read often.
+    pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
+        self.pressed = inputs.home;
+        if let Some(seek) = &mut self.seek
+            && seek.hit.is_none()
+        {
+            let pressed = if seek.probe {
+                inputs.probe
+            } else {
+                inputs.home[seek.axis]
+            };
+            if pressed {
+                let behind = seek.speed * (self.engine.lag() + self.delay);
+                seek.hit = Some(self.engine.position()[seek.axis] - behind);
+                let accel = self.profile.engine.limits.axis_accel[seek.axis];
+                self.engine.brake(accel);
+            }
+        }
+        if inputs.no_filament && self.state == State::Running && self.hold != Some(Hold::Probe) {
+            self.pause(Reason::RanOut);
+        }
+        self.engine.render(out);
+    }
+
+    /// Whether it is looking for a switch.
+    pub fn is_seeking(&self) -> bool {
+        self.seek.is_some()
+    }
+
+    /// To be called ten times a second ([`HEAT_STEP`]) with the time in
+    /// milliseconds, which may wrap round, and what the nozzle's and the bed's
+    /// sensors read, °C. Says what to do with everything that is not a motor.
+    pub fn tick(&mut self, now: u32, readings: [Option<f32>; 2]) -> Outputs {
+        self.now = now;
+        let mut heat = [0.0; 2];
+        for i in 0..2 {
+            let Some(heater) = &mut self.heaters[i] else {
+                continue;
+            };
+            match heater.step(readings[i]) {
+                Ok(power) => heat[i] = power,
+                Err(fault) => {
+                    if !matches!(self.state, State::Stopped(_)) {
+                        self.stop(Fault::Heat(i, fault));
+                    }
+                }
+            }
+        }
+        if matches!(self.state, State::Stopped(_)) {
+            heat = [0.0; 2];
+        }
+        let quiet = now.wrapping_sub(self.since);
+        match self.state {
+            State::Idle if quiet >= IDLE_HOT => self.all_off(),
+            State::Waiting(_) if quiet >= PAUSE_HOT && self.reheat == 0.0 => {
+                if let Some(nozzle) = &mut self.heaters[NOZZLE]
+                    && nozzle.target() > 0.0
+                {
+                    self.reheat = nozzle.target();
+                    nozzle.set(0.0);
+                }
+            }
+            _ => {}
+        }
+        self.make_changes();
+        Outputs {
+            heat,
+            fan: self.fan,
+            spindle: self.spindle,
+            coolant: self.coolant,
+        }
+    }
+}
+
+/// Seconds between two calls of [`Controller::tick`].
+const _: () = assert!(HEAT_STEP == 0.1);

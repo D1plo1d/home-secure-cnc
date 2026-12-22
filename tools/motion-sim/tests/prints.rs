@@ -11,6 +11,7 @@ fn to(x: f32, y: f32, extrude: f32, speed: f32) -> Move {
         to: [x, y, 0.0],
         extrude,
         speed,
+        mark: 0,
     }
 }
 

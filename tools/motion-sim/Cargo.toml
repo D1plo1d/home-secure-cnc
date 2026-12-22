@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 hs-motion.workspace = true
+hs-cnc.workspace = true
 
 [lints]
 workspace = true

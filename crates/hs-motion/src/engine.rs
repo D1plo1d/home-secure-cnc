@@ -2,7 +2,7 @@
 
 use crate::plan::{Limits, Move, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
-use crate::{AXES, SLOTS_PER_SAMPLE, Segment};
+use crate::{AXES, SLOTS_PER_SAMPLE, Segment, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +32,12 @@ pub struct Engine<const N: usize> {
     patience: u32,
     waited: u32,
     running: bool,
+    /// Moves made in the middle of a hold, before going back to the others.
+    aside: Option<Planner<ASIDE>>,
 }
+
+/// Room for moves made aside, less one.
+const ASIDE: usize = 8;
 
 impl<const N: usize> Engine<N> {
     /// An engine for a machine at rest at `position`, in millimetres. `None`
@@ -50,6 +55,7 @@ impl<const N: usize> Engine<N> {
             patience: (config.patience * crate::SAMPLE_HZ as f32) as u32,
             waited: 0,
             running: false,
+            aside: None,
         })
     }
 
@@ -88,6 +94,112 @@ impl<const N: usize> Engine<N> {
         self.renderer.steps()
     }
 
+    /// The mark of the move being made, or made last.
+    pub fn mark(&self) -> u32 {
+        self.renderer.mark()
+    }
+
+    /// Says that the machine has got to `mark` without moving.
+    pub fn set_mark(&mut self, mark: u32) {
+        self.renderer.set_mark(mark);
+    }
+
+    /// Where the head is meant to be now, in millimetres, and how much filament
+    /// has gone in. The motors are a little behind.
+    pub fn position(&self) -> [f32; AXES] {
+        self.renderer.position().map(millimetres)
+    }
+
+    /// Queues a move that may end outside the machine, for finding out where
+    /// the machine is.
+    pub fn push_anywhere(&mut self, wanted: Move) -> Result<(), Refused> {
+        self.planner.push_anywhere(wanted)
+    }
+
+    /// Slows down along the path to a stop, and stays there until
+    /// [`Self::release`].
+    pub fn hold(&mut self) {
+        self.planner.hold();
+    }
+
+    /// Whether the machine is at rest and will stay so: held, or done.
+    pub fn is_still(&self) -> bool {
+        self.planner.is_still()
+            && self.renderer.is_settled()
+            && self.aside.as_ref().is_none_or(Planner::is_empty)
+    }
+
+    /// Carries on after a hold. Moves made aside have to have brought the head
+    /// back; filament that went in or out meanwhile stays so.
+    pub fn release(&mut self) {
+        if let Some(aside) = self.aside.take() {
+            self.planner.follow_extruder(&aside);
+        }
+        self.planner.release();
+        self.running = true;
+    }
+
+    /// Queues a move to make now, in the middle of a hold, once the machine
+    /// [`Self::is_still`]: to get out of the way, say. The last such move has to
+    /// bring the head back to where the first set off, unless the rest is given up with
+    /// [`Self::clear`].
+    pub fn push_aside(&mut self, wanted: Move) -> Result<(), Refused> {
+        let planner = &self.planner;
+        self.aside
+            .get_or_insert_with(|| planner.aside())
+            .push(wanted)
+    }
+
+    /// Where the moves made aside end up, or else where the machine is held, in
+    /// millimetres.
+    pub fn held_at(&self) -> [f32; 3] {
+        match &self.aside {
+            Some(aside) => aside.end(),
+            None => self.planner.aside::<ASIDE>().end(),
+        }
+    }
+
+    /// Forgets every move queued. The machine has to be still.
+    pub fn clear(&mut self) {
+        self.aside = None;
+        self.planner.abandon(self.renderer.position());
+        self.running = false;
+    }
+
+    /// Slows down to a stop from here in a straight line, at `accel` mm/s², and
+    /// forgets every move queued: for when a switch says that this is far
+    /// enough. Once it [`Self::is_done`], say where that is with
+    /// [`Self::set_position`].
+    pub fn brake(&mut self, accel: f32) {
+        let end = self.renderer.brake(accel);
+        self.aside = None;
+        self.planner.abandon(end);
+        self.running = false;
+    }
+
+    /// Stops dead, now, wherever that is, and forgets every move queued. The
+    /// motors may lose their place: for emergencies.
+    pub fn halt(&mut self) {
+        self.renderer.halt();
+        self.clear();
+    }
+
+    /// Calls the place where the machine rests `position`, in millimetres. It
+    /// has to be done with every move.
+    pub fn set_position(&mut self, position: [f32; 3]) {
+        let mut at = self.renderer.position();
+        for i in 0..3 {
+            at[i] = units(position[i]);
+        }
+        self.renderer.reset(at);
+        self.planner.abandon(at);
+    }
+
+    /// How far the motors are behind the plan on average, in seconds.
+    pub fn lag(&self) -> f32 {
+        self.renderer.lag()
+    }
+
     /// Fills `out` with pulses, one word for each microsecond, a multiple of
     /// [`SLOTS_PER_SAMPLE`] at a time.
     pub fn render(&mut self, out: &mut [u16]) {
@@ -101,12 +213,12 @@ impl<const N: usize> Engine<N> {
                 || self.waited >= self.patience
                 || self.planner.queued_seconds() >= self.start;
         }
-        let (planner, running) = (&mut self.planner, self.running);
+        let (planner, aside, running) = (&mut self.planner, &mut self.aside, self.running);
         self.renderer.render(out, || -> Option<Segment> {
-            if running {
-                planner.next_segment()
-            } else {
-                None
+            match aside {
+                Some(aside) => aside.next_segment(),
+                None if running => planner.next_segment(),
+                None => None,
             }
         });
     }
