@@ -5,7 +5,7 @@
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
-use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State};
+use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Verify};
 use hs_motion::{
     EngineConfig, Kinematics, Limits, MachineConfig, Move, Planner, Renderer, SLOTS_PER_SAMPLE,
     Segment, Shaper, StepperConfig,
@@ -151,11 +151,13 @@ fn run(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
 /// core with the motors does between two pulse buffers.
 fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
     let heater = Some(HeaterConfig {
-        max: 290.0,
-        p: 0.05,
-        i: 0.003,
-        d: 0.12,
-        patience: 20.0,
+        min_temp: 0.0,
+        max_temp: 290.0,
+        max_power: 1.0,
+        pid_kp: 21.5,
+        pid_ki: 1.06,
+        pid_kd: 109.0,
+        verify: Verify::NOZZLE,
     });
     let home = HomeConfig {
         at_max: false,

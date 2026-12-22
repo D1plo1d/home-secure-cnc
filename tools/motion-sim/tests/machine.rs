@@ -2,7 +2,9 @@
 
 //! The whole machine, on a frame that is not there.
 
-use hs_cnc::{BED, Command, Ended, Fault, HeatFault, NOZZLE, Reason, Refusal, State, Trouble};
+use hs_cnc::{
+    BED, Command, Ended, Fault, HeatFault, NOZZLE, Outputs, Reason, Refusal, State, Trouble,
+};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 
 const ALL: Command = Command::Home([true; 3]);
@@ -165,12 +167,65 @@ fn a_long_pause_lets_the_nozzle_cool_and_heats_it_again() {
     machine.no_filament = false;
     machine.run(15 * 60_000);
     assert!(machine.blocks[NOZZLE].now < 60.0);
+    assert_eq!(machine.controller.status().heat_target, [0.0; 2]);
     machine.controller.command(Command::Resume).unwrap();
     machine.run(10_000);
     assert!(machine.controller.status().heating);
     assert!(machine.finish(300));
     assert_eq!(machine.controller.status().ended, Some(Ended::Done));
     sound(&machine);
+}
+
+#[test]
+fn heats_with_klippers_commands() {
+    let run = |job: &str| {
+        let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+        machine.start(job);
+        assert!(machine.finish(600));
+        machine
+    };
+    // The job is over only once it has waited for both.
+    let machine = run("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200\n\
+         SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60 ; the bed\n\
+         TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM=58\n\
+         TEMPERATURE_WAIT SENSOR=\"extruder\" MINIMUM=195 MAXIMUM=205\n");
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    assert!(machine.blocks[NOZZLE].now > 190.0 && machine.blocks[BED].now > 55.0);
+    let machine = run("M104 S200\nG4 S5\nTURN_OFF_HEATERS\nG4 S60\n");
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    assert!(machine.blocks[NOZZLE].now < 45.0);
+    for (job, trouble) in [
+        (
+            "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=400",
+            Trouble::TooHot,
+        ),
+        (
+            "SET_HEATER_TEMPERATURE HEATER=chamber TARGET=40",
+            Trouble::CannotDo,
+        ),
+        (
+            "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=hot",
+            Trouble::Unreadable,
+        ),
+        ("TEMPERATURE_WAIT SENSOR=extruder", Trouble::Unreadable),
+    ] {
+        let ended = run(job).controller.status().ended;
+        assert_eq!(ended, Some(Ended::Failed(trouble, 1)), "{job}");
+    }
+}
+
+#[test]
+fn idle_heaters_go_off_after_ten_minutes() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine
+        .controller
+        .command(Command::Heat(NOZZLE, 200.0))
+        .unwrap();
+    machine.run(599_000);
+    assert_eq!(machine.controller.status().heat_target[NOZZLE], 200.0);
+    machine.run(2_000);
+    assert_eq!(machine.controller.status().heat_target[NOZZLE], 0.0);
+    assert_eq!(machine.outputs.heat, [0.0; 2]);
 }
 
 #[test]
@@ -184,7 +239,12 @@ fn cancelling_leaves_everything_off() {
     assert_eq!(status.ended, Some(Ended::Cancelled));
     assert!(machine.position()[2] > 10.0);
     machine.run(200);
-    assert_eq!(machine.outputs, Default::default());
+    // The nozzle's own fan goes on until it has cooled down.
+    let off = Outputs {
+        nozzle_fan: true,
+        ..Outputs::default()
+    };
+    assert_eq!(machine.outputs, off);
     // And it is ready for another.
     machine.start(SQUARE);
     assert!(machine.finish(300));
@@ -198,7 +258,10 @@ fn a_loose_sensor_turns_everything_off() {
     machine.start(SQUARE);
     assert!(machine.until(300, |m| m.controller.status().used > 2.0));
     machine.sensor = false;
-    machine.run(300);
+    // One bad reading is noise, four are a fault.
+    machine.run(400);
+    assert_eq!(machine.controller.status().state, State::Running);
+    machine.run(1_100);
     let status = machine.controller.status();
     assert_eq!(
         status.state,

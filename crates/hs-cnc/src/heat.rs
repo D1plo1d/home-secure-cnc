@@ -1,36 +1,83 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2016-2025  Kevin O'Connor <kevin@koconnor.net>
+//
+// The control and the checks are Klipper's, from klippy/extras/heaters.py,
+// verify_heater.py and adc_temperature.py (https://www.klipper3d.org), rewritten
+// in Rust.
 
-//! Heaters: keeping a temperature, and noticing when something is wrong.
+//! Heaters, controlled and checked as Klipper does.
 //!
-//! A heater that is on when it should not be is how a printer burns a house
-//! down. So this trusts nothing: a sensor that is unplugged, shorted, or has
-//! come away from what it measures turns everything off. It is no substitute for
-//! a cutoff that does not depend on the chip.
+//! The settings have Klipper's names, units and defaults, so that they can be
+//! copied from the `[extruder]`, `[heater_bed]` and `[verify_heater]` sections
+//! of a `printer.cfg`.
 
 /// Seconds between two looks at a heater.
-pub const HEAT_STEP: f32 = 0.1;
+pub const HEAT_STEP: f32 = 0.3;
+/// Readings out of range, one after another, that are a fault.
+const RANGE_CHECK_COUNT: u8 = 4;
+/// What the PID settings are parts of.
+const PID_PARAM_BASE: f32 = 255.0;
+/// Seconds over which readings are smoothed.
+const SMOOTH_TIME: f32 = 1.0;
+/// This near the target, °C, and changing no faster than the next, °C a second,
+/// a heater has settled.
+const PID_SETTLE_DELTA: f32 = 1.0;
+const PID_SETTLE_SLOPE: f32 = 0.1;
 
 /// How a heater behaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaterConfig {
-    /// Hottest it may ever be asked to be, °C.
-    pub max: f32,
-    /// Power for each degree short.
-    pub p: f32,
-    /// Power for each degree short, for each second.
-    pub i: f32,
-    /// Power taken off for each degree a second of rise.
-    pub d: f32,
-    /// While heating up it has to gain 2 °C in this many seconds.
-    pub patience: f32,
+    /// A sensor that reads less, °C, is broken.
+    pub min_temp: f32,
+    /// Hottest it may be, and be asked to be, °C.
+    pub max_temp: f32,
+    /// The most power to give it, from 0 to 1.
+    pub max_power: f32,
+    /// Power for each degree short, in 255ths.
+    pub pid_kp: f32,
+    /// Power for each degree short, for each second, in 255ths.
+    pub pid_ki: f32,
+    /// Power taken off for each degree a second of rise, in 255ths.
+    pub pid_kd: f32,
+    /// How it is watched.
+    pub verify: Verify,
+}
+
+/// How to notice that a heater does not do what it should.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Verify {
+    /// How much it may collect of being further than `hysteresis` below its
+    /// target, in °C times seconds.
+    pub max_error: f32,
+    /// While heating up it has to gain `heating_gain` in this many seconds.
+    pub check_gain_time: f32,
+    /// This near its target it is as good as there, °C.
+    pub hysteresis: f32,
+    /// See `check_gain_time`, °C.
+    pub heating_gain: f32,
+}
+
+impl Verify {
+    /// For a nozzle.
+    pub const NOZZLE: Self = Self {
+        max_error: 120.0,
+        check_gain_time: 20.0,
+        hysteresis: 5.0,
+        heating_gain: 2.0,
+    };
+    /// For a bed, which is slower.
+    pub const BED: Self = Self {
+        check_gain_time: 60.0,
+        ..Self::NOZZLE
+    };
 }
 
 /// What can be wrong with a heater.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeatFault {
-    /// The sensor reads nothing, or nonsense: unplugged or shorted.
+    /// The sensor reads nothing, or less than it ever should: unplugged.
     Sensor,
-    /// Hotter than it may ever be.
+    /// Hotter than it may ever be, or its sensor is shorted.
     TooHot,
     /// On, and not getting hotter: the heater or the sensor has come loose.
     NotHeating,
@@ -38,28 +85,30 @@ pub enum HeatFault {
     LosingHeat,
 }
 
-/// Close enough to the target to get on with it, °C.
-const CLOSE: f32 = 2.0;
-/// Further below the target than this counts against a heater that was there.
-const SAG: f32 = 5.0;
-/// How much of that it may collect, in °C times seconds.
-const SAG_LIMIT: f32 = 120.0;
-/// How far past its limit a heater may overshoot.
-const OVER: f32 = 15.0;
-
 /// Keeps one heater at its target.
 #[derive(Clone, Copy, Debug)]
 pub struct Heater {
     config: HeaterConfig,
     target: f32,
-    now: f32,
-    slope: f32,
-    sum: f32,
-    arrived: bool,
-    goal: f32,
-    left: f32,
-    sagged: f32,
+    smoothed: f32,
+    /// Whether there has been a good reading.
     seen: bool,
+    out_of_range: u8,
+
+    prev_temp: f32,
+    prev_deriv: f32,
+    prev_integ: f32,
+
+    /// Seconds until the next check.
+    check_in: f32,
+    last_target: f32,
+    approaching: bool,
+    starting: bool,
+    /// Whether it has been at its target.
+    arrived: bool,
+    error: f32,
+    goal: f32,
+    goal_in: f32,
 }
 
 impl Heater {
@@ -68,36 +117,36 @@ impl Heater {
         Self {
             config,
             target: 0.0,
-            now: 0.0,
-            slope: 0.0,
-            sum: 0.0,
-            arrived: false,
-            goal: 0.0,
-            left: config.patience,
-            sagged: 0.0,
+            smoothed: 0.0,
             seen: false,
+            out_of_range: 0,
+            prev_temp: 0.0,
+            prev_deriv: 0.0,
+            prev_integ: 0.0,
+            check_in: 0.0,
+            last_target: 0.0,
+            approaching: false,
+            starting: false,
+            arrived: false,
+            error: 0.0,
+            goal: 0.0,
+            goal_in: 0.0,
         }
     }
 
-    /// Asks for a temperature, or zero for off. Refused above the limit.
+    /// Asks for a temperature, or zero for off. Refused out of range.
     pub fn set(&mut self, target: f32) -> bool {
-        if !self.can_be(target) {
-            return false;
+        let can = self.can_be(target);
+        if can {
+            self.target = target;
         }
-        self.target = target;
-        self.arrived = false;
-        self.goal = self.now + CLOSE;
-        self.left = self.config.patience;
-        self.sagged = 0.0;
-        if target == 0.0 {
-            self.sum = 0.0;
-        }
-        true
+        can
     }
 
     /// Whether it may be asked for that.
     pub fn can_be(&self, target: f32) -> bool {
-        (0.0..=self.config.max).contains(&target)
+        target == 0.0
+            || (target > 0.0 && (self.config.min_temp..=self.config.max_temp).contains(&target))
     }
 
     /// What it was asked for, °C. Zero is off.
@@ -107,64 +156,112 @@ impl Heater {
 
     /// What it is, °C.
     pub fn now(&self) -> f32 {
-        self.now
+        self.smoothed
     }
 
-    /// Whether it is as hot as it was asked to be, or off.
+    /// Whether it has settled where it was asked to be, or is off.
     pub fn is_ready(&self) -> bool {
-        self.target == 0.0 || self.now >= self.target - CLOSE
+        self.target == 0.0
+            || ((self.target - self.smoothed).abs() <= PID_SETTLE_DELTA
+                && self.prev_deriv.abs() <= PID_SETTLE_SLOPE)
     }
 
     /// Takes a reading, every [`HEAT_STEP`]. Answers with how much power to
     /// give, from 0 to 1.
     pub fn step(&mut self, reading: Option<f32>) -> Result<f32, HeatFault> {
-        let now = reading
-            .filter(|t| (-20.0..=600.0).contains(t))
-            .ok_or(HeatFault::Sensor)?;
-        if now > self.config.max + OVER {
-            return Err(HeatFault::TooHot);
-        }
+        let range = self.config.min_temp..=self.config.max_temp;
+        let Some(temp) = reading.filter(|t| range.contains(t)) else {
+            // One bad reading is noise, and only means no power until the next.
+            self.out_of_range = self.out_of_range.saturating_add(1);
+            if self.out_of_range < RANGE_CHECK_COUNT {
+                return Ok(0.0);
+            }
+            return Err(match reading {
+                Some(t) if t > self.config.max_temp => HeatFault::TooHot,
+                _ => HeatFault::Sensor,
+            });
+        };
+        self.out_of_range = 0;
         if !self.seen {
             self.seen = true;
-            self.now = now;
-            self.goal = now + CLOSE;
+            self.smoothed = temp;
+            self.prev_temp = temp;
         }
-        let slope = (now - self.now) / HEAT_STEP;
-        self.slope += 0.1 * (slope - self.slope);
-        self.now = now;
-        if self.target == 0.0 {
-            return Ok(0.0);
+        let power = self.pid(temp);
+        self.smoothed += (temp - self.smoothed) * (HEAT_STEP / SMOOTH_TIME);
+        self.check_in -= HEAT_STEP;
+        if self.check_in <= 0.0 {
+            self.check_in += 1.0;
+            self.verify()?;
         }
-        self.watch()?;
-
-        let short = self.target - now;
-        let wanted = self.config.p * short + self.sum - self.config.d * self.slope;
-        // The sum only grows while there is power to spare, so that heating up
-        // from cold does not wind it up.
-        if (0.0..1.0).contains(&wanted) || (wanted >= 1.0) == (short < 0.0) {
-            self.sum = (self.sum + self.config.i * short * HEAT_STEP).clamp(0.0, 1.0);
-        }
-        Ok(wanted.clamp(0.0, 1.0))
+        Ok(power)
     }
 
-    fn watch(&mut self) -> Result<(), HeatFault> {
-        if self.is_ready() {
-            self.arrived = true;
+    fn pid(&mut self, temp: f32) -> f32 {
+        let config = &self.config;
+        let [kp, ki, kd] =
+            [config.pid_kp, config.pid_ki, config.pid_kd].map(|k| k / PID_PARAM_BASE);
+        let deriv =
+            (self.prev_deriv * (SMOOTH_TIME - HEAT_STEP) + (temp - self.prev_temp)) / SMOOTH_TIME;
+        let error = self.target - temp;
+        let most = if ki > 0.0 { config.max_power / ki } else { 0.0 };
+        let integ = (self.prev_integ + error * HEAT_STEP).clamp(0.0, most);
+        let wanted = kp * error + ki * integ - kd * deriv;
+        let power = wanted.clamp(0.0, config.max_power);
+        self.prev_temp = temp;
+        self.prev_deriv = deriv;
+        // What it has collected only counts while it makes a difference.
+        if wanted == power {
+            self.prev_integ = integ;
         }
-        if self.arrived {
-            let sag = self.target - SAG - self.now;
-            self.sagged = (self.sagged + sag * HEAT_STEP).max(0.0);
-            if self.sagged > SAG_LIMIT {
-                return Err(HeatFault::LosingHeat);
+        if self.target > 0.0 { power } else { 0.0 }
+    }
+
+    /// Once a second.
+    fn verify(&mut self) -> Result<(), HeatFault> {
+        let Verify {
+            max_error,
+            check_gain_time,
+            hysteresis,
+            heating_gain,
+        } = self.config.verify;
+        let (temp, target) = (self.smoothed, self.target);
+        let changed = target != self.last_target;
+        self.last_target = target;
+        if temp >= target - hysteresis || target <= 0.0 {
+            self.approaching = false;
+            self.starting = false;
+            self.arrived = target > 0.0;
+            if temp <= target + hysteresis {
+                self.error = 0.0;
             }
-        } else if self.now >= self.goal {
-            self.goal = self.now + CLOSE;
-            self.left = self.config.patience;
-        } else {
-            self.left -= HEAT_STEP;
-            if self.left <= 0.0 {
-                return Err(HeatFault::NotHeating);
+            return Ok(());
+        }
+        self.error += target - hysteresis - temp;
+        self.goal_in -= 1.0;
+        if !self.approaching {
+            if changed {
+                self.approaching = true;
+                self.starting = true;
+                self.arrived = false;
+                self.goal = temp + heating_gain;
+                self.goal_in = check_gain_time;
+            } else if self.error >= max_error {
+                return Err(match self.arrived {
+                    true => HeatFault::LosingHeat,
+                    false => HeatFault::NotHeating,
+                });
             }
+        } else if temp >= self.goal {
+            self.starting = false;
+            self.error = 0.0;
+            self.goal = temp + heating_gain;
+            self.goal_in = check_gain_time;
+        } else if self.goal_in <= 0.0 {
+            self.approaching = false;
+        } else if self.starting {
+            // It may still be cooling down from before.
+            self.goal = self.goal.min(temp + heating_gain);
         }
         Ok(())
     }
@@ -208,12 +305,15 @@ mod tests {
     use super::*;
     use std::boxed::Box;
 
+    /// Klipper's own settings for an Ender 3 V2.
     const NOZZLE: HeaterConfig = HeaterConfig {
-        max: 290.0,
-        p: 0.05,
-        i: 0.003,
-        d: 0.12,
-        patience: 20.0,
+        min_temp: 0.0,
+        max_temp: 250.0,
+        max_power: 1.0,
+        pid_kp: 21.527,
+        pid_ki: 1.063,
+        pid_kd: 108.982,
+        verify: Verify::NOZZLE,
     };
 
     #[test]
@@ -224,48 +324,64 @@ mod tests {
         let mut power = 0.0;
         let mut hottest = 0.0f32;
         let mut ready_at = None;
-        for step in 0..6000 {
+        for step in 0..2000 {
             power = heater.step(Some(block.step(power, HEAT_STEP))).unwrap();
             hottest = hottest.max(block.now);
             if heater.is_ready() && ready_at.is_none() {
                 ready_at = Some(step);
             }
-            if step > 3000 {
+            if step > 1000 {
                 assert!((block.now - 215.0).abs() < 1.0, "{}", block.now);
             }
         }
-        assert!(ready_at.unwrap() < 900, "{ready_at:?}");
-        assert!(hottest < 220.0, "{hottest}");
+        assert!(ready_at.unwrap() < 600, "{ready_at:?}");
+        assert!(hottest < 225.0, "{hottest}");
+        // Off is off at once.
+        heater.set(0.0);
+        assert_eq!(heater.step(Some(block.now)), Ok(0.0));
+    }
+
+    /// Runs a nozzle whose sensor reads `read(what it should, seconds)` for an
+    /// hour. Returns the fault, when, and how hot the nozzle got.
+    fn run(mut read: Box<dyn FnMut(f32, f32) -> Option<f32>>) -> Option<(HeatFault, f32, f32)> {
+        let mut heater = Heater::new(NOZZLE);
+        let mut block = Block::new(5.0, 0.012);
+        let mut power = 0.0;
+        let mut hottest = 0.0f32;
+        for step in 0..12_000 {
+            // Asked for once the first readings are in.
+            if step == 5 {
+                heater.set(215.0);
+            }
+            let seconds = step as f32 * HEAT_STEP;
+            hottest = hottest.max(block.now);
+            match heater.step(read(block.step(power, HEAT_STEP), seconds)) {
+                Ok(next) => power = next,
+                Err(fault) => return Some((fault, seconds, hottest)),
+            }
+        }
+        None
     }
 
     #[test]
     fn notices_what_is_wrong() {
-        let run = |mut read: Box<dyn FnMut(f32, usize) -> Option<f32>>| {
-            let mut heater = Heater::new(NOZZLE);
-            let mut block = Block::new(5.0, 0.012);
-            heater.set(215.0);
-            let mut power = 0.0;
-            for step in 0..20_000 {
-                let real = block.step(power, HEAT_STEP);
-                match heater.step(read(real, step)) {
-                    Ok(next) => power = next,
-                    Err(fault) => return Some((fault, step, block.now)),
-                }
-            }
-            None
-        };
         assert_eq!(run(Box::new(|t, _| Some(t))), None);
-        // Unplugged half way.
-        let (fault, ..) = run(Box::new(|t, s| (s < 500).then_some(t))).unwrap();
+        // Unplugged half way: four readings later.
+        let (fault, at, _) = run(Box::new(|t, s| Some(if s < 50.0 { t } else { -60.0 }))).unwrap();
+        assert!(fault == HeatFault::Sensor && at < 51.3, "{fault:?} {at}");
+        let (fault, ..) = run(Box::new(|t, s| (s < 50.0).then_some(t))).unwrap();
         assert_eq!(fault, HeatFault::Sensor);
+        // Shorted.
+        let (fault, ..) = run(Box::new(|t, s| Some(if s < 50.0 { t } else { 900.0 }))).unwrap();
+        assert_eq!(fault, HeatFault::TooHot);
         // Never in the block at all: it reads the room.
-        let (fault, step, hot) = run(Box::new(|_, _| Some(22.0))).unwrap();
+        let (fault, at, hot) = run(Box::new(|_, _| Some(22.0))).unwrap();
         assert_eq!(fault, HeatFault::NotHeating);
-        assert!(step < 210 && hot < 130.0, "{step} {hot}");
+        assert!(at < 25.0 && hot < 130.0, "{at} {hot}");
         // Fell out while printing.
         let mut last = 0.0;
-        let (fault, step, hot) = run(Box::new(move |t, s| {
-            last = if s < 3000 {
+        let (fault, at, _) = run(Box::new(move |t, s| {
+            last = if s < 300.0 {
                 t
             } else {
                 last - 0.1 * (last - 22.0) * HEAT_STEP
@@ -274,14 +390,22 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(fault, HeatFault::LosingHeat);
-        assert!(step < 3200 && hot < 290.0, "{step} {hot}");
+        assert!(at < 312.0, "{at}");
+    }
+
+    #[test]
+    fn a_reading_or_three_of_noise_is_no_fault() {
+        let noise = |t, s: f32| Some(if (50.0..50.8).contains(&s) { 900.0 } else { t });
+        assert_eq!(run(Box::new(noise)), None);
     }
 
     #[test]
     fn refuses_to_be_too_hot() {
         let mut heater = Heater::new(NOZZLE);
-        assert!(!heater.set(300.0) && !heater.set(-1.0) && !heater.set(f32::NAN));
-        assert_eq!(heater.step(Some(310.0)), Err(HeatFault::TooHot));
-        assert_eq!(heater.step(Some(f32::NAN)), Err(HeatFault::Sensor));
+        assert!(!heater.set(251.0) && !heater.set(-1.0) && !heater.set(f32::NAN));
+        assert!(heater.set(250.0) && heater.set(0.0));
+        let last = |heater: &mut Heater, t| (0..4).map(|_| heater.step(Some(t))).last().unwrap();
+        assert_eq!(last(&mut heater, 251.0), Err(HeatFault::TooHot));
+        assert_eq!(last(&mut heater, f32::NAN), Err(HeatFault::Sensor));
     }
 }

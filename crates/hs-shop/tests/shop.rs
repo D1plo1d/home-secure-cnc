@@ -8,7 +8,7 @@ use hs_shop::{
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 
-/// A machine as the shop sees it, but quick to heat.
+/// A machine as the shop sees it.
 struct Rig(Machine);
 
 impl Drive for Rig {
@@ -73,9 +73,6 @@ impl Works {
                     ],
                 );
                 machine.fed = true;
-                machine.blocks[0].gain = 60.0;
-                machine.blocks[0].loss = 0.15;
-                machine.blocks[1].gain = 10.0;
                 Rig(machine)
             })
             .collect();
@@ -100,7 +97,8 @@ impl Works {
     }
 
     fn until(&mut self, seconds: u32, what: &str, done: impl Fn(&Self) -> bool) {
-        for _ in 0..seconds * 100 {
+        // Heating up takes a minute or three.
+        for _ in 0..(seconds + 300) * 100 {
             if done(self) {
                 return;
             }

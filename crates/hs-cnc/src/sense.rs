@@ -1,36 +1,94 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2016-2019  Kevin O'Connor <kevin@koconnor.net>
+//
+// The thermistors are Klipper's, from klippy/extras/thermistor.py and
+// temperature_sensors.cfg (https://www.klipper3d.org), rewritten in Rust.
 
-use libm::logf;
+use libm::log;
+
+const KELVIN: f64 = 273.15;
 
 /// A thermistor between the pin and ground, with a resistor to the supply.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thermistor {
-    /// The resistor to the supply, in ohms.
-    pub pull_up: f32,
-    /// The thermistor at 25 °C, in ohms.
-    pub cold: f32,
-    /// Its beta, in kelvin.
-    pub beta: f32,
+    /// Klipper's `pullup_resistor`: to the supply, in ohms.
+    pull_up: f64,
+    /// Steinhart and Hart's.
+    c: [f64; 3],
 }
 
 impl Thermistor {
-    /// The usual one: 100 kΩ, beta 3950, with 4.7 kΩ.
-    pub const USUAL: Self = Self {
-        pull_up: 4_700.0,
-        cold: 100_000.0,
-        beta: 3950.0,
-    };
+    /// Klipper's `EPCOS 100K B57560G104F`, with 4.7 kΩ to the supply.
+    pub fn epcos() -> Self {
+        Self::three_points(4_700.0, [(25.0, 100e3), (150.0, 1641.9), (250.0, 226.15)])
+    }
+
+    /// Klipper's `Generic 3950`, with 4.7 kΩ to the supply.
+    pub fn generic_3950() -> Self {
+        Self::three_points(4_700.0, [(25.0, 100e3), (150.0, 1770.0), (250.0, 230.0)])
+    }
+
+    /// From its resistance, in ohms, at three temperatures, °C, coldest first.
+    pub fn three_points(pull_up: f64, points: [(f64, f64); 3]) -> Self {
+        let inv = points.map(|(t, _)| 1.0 / (t + KELVIN));
+        let ln = points.map(|(_, r)| log(r));
+        let ln3 = ln.map(|l| l * l * l);
+        let (inv12, inv13) = (inv[0] - inv[1], inv[0] - inv[2]);
+        let (ln12, ln13) = (ln[0] - ln[1], ln[0] - ln[2]);
+        let (cube12, cube13) = (ln3[0] - ln3[1], ln3[0] - ln3[2]);
+        let c3 = (inv12 - inv13 * ln12 / ln13) / (cube12 - cube13 * ln12 / ln13);
+        if c3 <= 0.0 {
+            return Self::beta(pull_up, points[0], ln13 / inv13);
+        }
+        let c2 = (inv12 - c3 * cube12) / ln12;
+        let c1 = inv[0] - c2 * ln[0] - c3 * ln3[0];
+        Self {
+            pull_up,
+            c: [c1, c2, c3],
+        }
+    }
+
+    /// From its resistance at one temperature, and its beta.
+    pub fn beta(pull_up: f64, (t, r): (f64, f64), beta: f64) -> Self {
+        Self {
+            pull_up,
+            c: [1.0 / (t + KELVIN) - log(r) / beta, 1.0 / beta, 0.0],
+        }
+    }
 
     /// The temperature, °C, from the pin's share of the supply voltage, 0 to 1.
-    /// `None` if it is unplugged or shorted.
-    pub fn read(&self, share: f32) -> Option<f32> {
-        // Unplugged, the pin is at the supply; at 0 °C it is at 98.6% of it.
-        if !(0.005..=0.993).contains(&share) {
-            return None;
-        }
-        let ohms = self.pull_up * share / (1.0 - share);
-        let kelvin = 1.0 / (1.0 / 298.15 + logf(ohms / self.cold) / self.beta);
-        Some(kelvin - 273.15)
+    /// Unplugged it is far below zero, and shorted far too hot.
+    pub fn read(&self, share: f32) -> f32 {
+        let share = f64::from(share).clamp(1e-5, 1.0 - 1e-5);
+        let ln = log(self.pull_up * share / (1.0 - share));
+        let [c1, c2, c3] = self.c;
+        (1.0 / (c1 + c2 * ln + c3 * ln * ln * ln) - KELVIN) as f32
+    }
+}
+
+/// What a converter reads for voltages that are known, so that nothing has to be
+/// known of the converter itself but that it is straight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scale {
+    zero: f32,
+    half: f32,
+}
+
+impl Scale {
+    /// From what it reads for ground and for half the thermistors' supply.
+    /// `None` unless they are about where they should be: `zero` within 5% of
+    /// `full` from where `expected` says, and half between 15% and 60% of the
+    /// way from there to `full`.
+    pub fn new(zero: f32, half: f32, expected: f32, full: f32) -> Option<Self> {
+        let room = full - expected;
+        let good = (zero - expected).abs() <= 0.05 * full
+            && (0.15 * room..=0.6 * room).contains(&(half - zero));
+        good.then_some(Self { zero, half })
+    }
+
+    /// The share of the supply voltage, 0 to 1, of something that reads `raw`.
+    pub fn share(&self, raw: f32) -> f32 {
+        (raw - self.zero) / (2.0 * (self.half - self.zero))
     }
 }
 
@@ -38,22 +96,53 @@ impl Thermistor {
 mod tests {
     use super::*;
 
+    fn share(ohms: f32) -> f32 {
+        ohms / (ohms + 4_700.0)
+    }
+
     #[test]
-    fn reads_the_usual_thermistor() {
-        let share = |ohms: f32| ohms / (ohms + 4_700.0);
-        // Worked out from the beta equation, the other way round. A real bead is a
-        // few degrees off it when hot.
-        for (ohms, wanted) in [
-            (336206.0, 0.0),
-            (100_000.0, 25.0),
-            (6975.0, 100.0),
-            (626.0, 210.0),
-        ] {
-            let read = Thermistor::USUAL.read(share(ohms)).unwrap();
+    fn reads_klippers_thermistors() {
+        let epcos = Thermistor::epcos();
+        for (ohms, wanted) in [(100e3, 25.0), (1641.9, 150.0), (226.15, 250.0)] {
+            let read = epcos.read(share(ohms));
+            assert!((read - wanted).abs() < 0.1, "{read}, not {wanted}");
+        }
+        // Worked out from the beta equation, the other way round.
+        let beta = Thermistor::beta(4_700.0, (25.0, 100e3), 3950.0);
+        for (ohms, wanted) in [(336_206.0, 0.0), (6975.0, 100.0), (626.0, 210.0)] {
+            let read = beta.read(share(ohms));
             assert!((read - wanted).abs() < 0.2, "{read}, not {wanted}");
         }
-        for broken in [0.0, 0.001, 0.999, 1.0, f32::NAN] {
-            assert_eq!(Thermistor::USUAL.read(broken), None);
+        // Unplugged and shorted are out of any heater's range.
+        assert!(epcos.read(1.0) < 0.0 && epcos.read(1.2) < 0.0);
+        assert!(epcos.read(0.0) > 500.0 && epcos.read(-0.1) > 500.0);
+    }
+
+    /// The ESP32-S31's converter reads about 2198 for ground and 4393 at most,
+    /// and nobody has said exactly for what voltage.
+    #[test]
+    fn needs_to_know_nothing_of_the_converter() {
+        let epcos = Thermistor::epcos();
+        for zero in [2150.0, 2198.0, 2250.0] {
+            for supply in [1500.0, 2195.0, 2600.0] {
+                let reads = |share: f32| (zero + supply * share).min(4393.0);
+                let scale = Scale::new(reads(0.0), reads(0.5), 2198.0, 4393.0).unwrap();
+                for (ohms, wanted) in [(1641.9, 150.0), (226.15, 250.0)] {
+                    let read = epcos.read(scale.share(reads(share(ohms))));
+                    assert!((read - wanted).abs() < 0.2, "{read}, not {wanted}");
+                }
+            }
+        }
+        // Pins that are not wired to what they should be.
+        for (zero, half) in [
+            (2198.0, 2198.0),
+            (2198.0, 4393.0),
+            (3300.0, 3300.0),
+            (0.0, 1100.0),
+            (4393.0, 2198.0),
+            (f32::NAN, 3300.0),
+        ] {
+            assert_eq!(Scale::new(zero, half, 2198.0, 4393.0), None);
         }
     }
 }

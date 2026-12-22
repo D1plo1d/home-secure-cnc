@@ -120,7 +120,7 @@ function stopped(live, station) {
   return {
     pressed: ["Stopped", "Everything is off. Make sure that it is safe before going on."],
     sensor: [`The ${heater} sensor is not reading`, "Everything is off. Switch the machine off at the wall and check the sensor's wire."],
-    "too hot": [`The ${heater} got too hot`, "Everything is off. Do not use it until you know why."],
+    "too hot": [`The ${heater} got too hot`, "Everything is off. It was hotter than allowed, or its sensor is shorted."],
     "not heating": [`The ${heater} is not getting hotter`, "Everything is off. The heater or its sensor may have come loose."],
     "losing heat": [`The ${heater} lost its heat`, "Everything is off. The heater or its sensor may have come loose."],
     switch: [`${axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],

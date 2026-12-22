@@ -8,8 +8,7 @@ board exists yet.
 
 ```sh
 rustup target add riscv32imafc-unknown-none-elf
-firmware/build.sh                                  # heaters left out
-HS_FEATURES="--features heaters" firmware/build.sh # read below first
+firmware/build.sh
 ```
 
 ## How it is put together
@@ -37,38 +36,37 @@ HS_FEATURES="--features heaters" firmware/build.sh # read below first
 
 | If | Then |
 |---|---|
-| a temperature reads wrong, does not rise, or falls away | heaters off, motors stop, the app says why |
+| a temperature is out of range, does not rise, or falls away | heaters off, motors stop, the app says why |
 | core 1 is held up and the pulses run dry | everything off, the chip restarts |
 | core 1 hangs for half a second | the watchdog restarts the chip |
-| core 0 does not look in for 10 seconds | the watchdog restarts the chip |
+| core 0 does not look in for 5 seconds | the watchdog restarts the chip |
 
-A restart turns every pin into an input. That only turns a heater off if its gate
-has a resistor to ground.
+## Heaters
 
-## Before you turn the heaters on
+They are controlled and checked as Klipper does ([`docs/machine.md`](../docs/machine.md)),
+and as safe as that, which is the measure for now. The settings in `src/board.rs`
+have Klipper's names and units: copy `pid_kp`, `max_temp` and the rest from the
+machine's `printer.cfg`. They are an Ender 3 V2's until then.
 
-Software is not enough to make a heater safe. All of these come first:
+What the board needs:
 
-1. A resistor to ground on the gate of every heater, and a check with a meter
-   that it is off while the chip starts, restarts and is being flashed.
-2. A thermal fuse on the nozzle and on the bed, in series with the heater, rated
-   for more than you print at and less than what is around it can stand.
-3. A fuse or a current limit on the supply.
-4. The pins, the thermistors and the most each heater may reach, in
-   `src/board.rs`, checked against the machine. Read both temperatures in the
-   app at room temperature first.
-5. The tests below, without heaters.
-6. A person beside it, with the plug in reach, whenever it is hot, until it has
-   earned more.
+- **Two pins to measure against.** The chip's converter reads about half its scale
+  for ground, and has no calibration that software can read. So `ground` goes to
+  the thermistors' ground, and `half` to the middle of two equal resistors (1 kΩ,
+  1%) between their supply and ground. If either is not about where it should be,
+  the sensors count as broken and nothing heats.
+- **A resistor to ground on each heater's gate**, as on any printer board. While
+  the chip starts or restarts, its pins drive nothing.
 
 ## The first time, in order
 
 1. A bare board with nothing connected: set it up, open the app.
-2. A logic analyser on the eight pulse pins: home by closing the switches by
+2. The thermistors: both should read the room.
+3. A logic analyser on the eight pulse pins: home by closing the switches by
    hand, and compare a job with what `tools/motion-sim` makes of it.
-3. The same with two people downloading and an update going in: no gaps.
-4. Motors with the belts off. Then with them on, and a hand on the plug.
-5. Only then heaters.
+4. The same with two people downloading and an update going in: no gaps.
+5. Motors, with the belts off. Then heaters, watching that the temperature in the
+   app is that of the nozzle.
 
 ## Not there yet
 

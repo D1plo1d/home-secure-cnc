@@ -6,8 +6,7 @@
 //! app, the queue. The other runs the machine (`motion.rs`) and waits for
 //! nobody. They meet in `link.rs`.
 //!
-//! **Built, never run.** Nobody has flashed this to a chip. The heaters are left
-//! out unless it is built with `--features heaters`.
+//! **Built, never run.** Nobody has flashed this to a chip.
 #![no_std]
 #![no_main]
 #![deny(unsafe_code)]

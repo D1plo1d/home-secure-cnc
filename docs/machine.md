@@ -18,31 +18,36 @@ pulses:
 The job comes in pieces: `wants` says which bytes, `feed` takes them. The core
 with the network reads the file; the core with the motors never waits for it.
 
-## Safety
+## Heaters
 
-A heater left on is how a printer burns a house down. The controller turns
-**everything** off, and stays so until a person says that it is safe, when:
+As in Klipper, whose code this follows: PID control every 0.3 s on readings
+smoothed over a second, and the checks of `verify_heater`. The settings have
+Klipper's names, units and defaults, so a `printer.cfg` can be copied from.
+
+- `M109` and `M190` wait until the temperature has settled: within 1 °C, and
+  changing by less than 0.1 °C a second.
+- Filament is not pushed through a nozzle below `min_extrude_temp` (170 °C).
+- Nobody can ask for more than `max_temp`.
+- After 10 minutes with nothing to do, also in a pause, the heaters go off. A
+  paused print heats up again before it goes on.
+- The nozzle's own fan runs while the nozzle is on or above 50 °C.
+
+## What stops the machine
+
+The controller turns everything off, and stays so until a person clears it, when:
 
 | What | How it is noticed |
 |---|---|
-| A sensor is unplugged or shorted | it reads nothing, or below -20 or above 600 °C |
-| Too hot | 15 °C over the heater's limit |
+| A sensor is unplugged | 4 readings in a row (1.2 s) below `min_temp`, or none |
+| Too hot, or a sensor is shorted | 4 readings in a row above `max_temp` |
 | The heater or sensor has come loose | on for 20 s (the bed: 60 s) without gaining 2 °C |
 | It loses heat | 120 °C·s spent more than 5 °C under the target |
 | An axis misses its switch, or the switch is stuck | it goes 110% of its way, or the switch stays pressed |
 | The motion goes wrong | the plan ran dry while moving, or steps did not fit |
 | Somebody presses stop | at once, wherever it is |
 
-Besides:
-
-- No job and no person can ask for more than a heater's limit, for a place
-  outside the machine, or for filament through a cold nozzle.
-- Heaters nobody uses are turned off after 30 minutes. A paused nozzle is let go
-  cold after 10, and heated again before the print goes on.
-
-**This is not enough on its own.** Software can hang, and a transistor can fail
-closed. A real machine needs a hardware watchdog that cuts the heaters, and a
-thermal fuse that does not depend on the chip.
+This is as safe as Klipper, and no safer: a transistor that fails closed heats
+whatever the software says. Doing better is for later.
 
 ## Homing
 
@@ -68,11 +73,13 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 `M2`, `M3` to `M9`, `M25`, `M30`, `M73`, `M82`, `M83`, `M104`, `M106`, `M107`,
 `M109`, `M140`, `M190`, `M220`, `M400`, `M600`, `M601`.
 
-- Other `M` codes and other firmwares' word commands are passed over.
+- Of Klipper's own commands, those for heaters: `SET_HEATER_TEMPERATURE`,
+  `TURN_OFF_HEATERS` and `TEMPERATURE_WAIT`, for `extruder` and `heater_bed`.
+- Other `M` codes and word commands are passed over.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.
 
 ## Not built yet
 
 Bed levelling, tool length tables, `G54` to `G59`, delta machines, tuning by
-itself (PID, resonance, pressure advance), several nozzles.
+itself (`PID_CALIBRATE`, resonance, pressure advance), several nozzles.

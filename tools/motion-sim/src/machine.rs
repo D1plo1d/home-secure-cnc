@@ -6,8 +6,8 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Block, Command, Controller, HEAT_STEP, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Profile, State,
+    Block, Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Outputs, Profile, State,
+    TICK_MS, Verify,
 };
 use hs_motion::{Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -45,18 +45,22 @@ pub fn printer_profile() -> Profile {
         home_z_over: Some([125.0, 125.0]),
         heaters: [
             Some(HeaterConfig {
-                max: 290.0,
-                p: 0.05,
-                i: 0.003,
-                d: 0.12,
-                patience: 20.0,
+                min_temp: 0.0,
+                max_temp: 290.0,
+                max_power: 1.0,
+                pid_kp: 21.5,
+                pid_ki: 1.06,
+                pid_kd: 109.0,
+                verify: Verify::NOZZLE,
             }),
             Some(HeaterConfig {
-                max: 110.0,
-                p: 0.2,
-                i: 0.004,
-                d: 0.5,
-                patience: 60.0,
+                min_temp: 0.0,
+                max_temp: 110.0,
+                max_power: 1.0,
+                pid_kp: 54.0,
+                pid_ki: 0.77,
+                pid_kd: 948.0,
+                verify: Verify::BED,
             }),
         ],
         coldest: 170.0,
@@ -201,10 +205,10 @@ impl Machine {
             };
             inputs.home[i] = self.switches && there;
         }
-        if self.ms.is_multiple_of(100) {
+        if self.ms.is_multiple_of(TICK_MS) {
             let powers = self.outputs.heat;
             let readings = [0, 1].map(|i| {
-                let seen = self.blocks[i].step(powers[i], HEAT_STEP);
+                let seen = self.blocks[i].step(powers[i], TICK_MS as f32 / 1000.0);
                 (i == 1 || self.sensor).then_some(seen)
             });
             self.outputs = self.controller.tick(self.ms, readings);

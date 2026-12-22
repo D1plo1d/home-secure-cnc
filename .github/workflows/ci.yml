@@ -111,10 +111,8 @@ jobs:
           rustup default stable
       # Built and linked, which checks that it fits the chip's memory. It is not
       # run: there is no chip here.
-      - name: Build without heaters
+      - name: Build
         run: firmware/build.sh
-      - name: Build with heaters
-        run: HS_FEATURES="--features heaters" firmware/build.sh
       - name: The image fits an app slot
         run: >
           home-safe/firmware/check-size.py
