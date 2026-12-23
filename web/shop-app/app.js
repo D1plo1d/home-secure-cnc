@@ -877,7 +877,7 @@ const ACTS = {
   jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, 6).f32(x * reach).f32(y * reach).f32(z * reach).f32(z ? 10 : 80).ask(); },
   reach: () => { reach = { 0.1: 1, 1: 10, 10: 50, 50: 0.1 }[reach]; sheet?.(); },
   heat: (d) => { const field = $(`heat${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return command(d.i, 8, d.which).f32(to).ask(); },
-  speed: (d) => { const now = shop.stations[d.i].live.speed; return command(d.i, 10).f32(Math.min(2, Math.max(0.2, Math.round(now * 10 + +d.by) / 10))).ask(); },
+  speed: (d) => counted(`speed ${d.i}`, shop.stations[d.i].live.speed, (now) => Math.min(2, Math.max(0.2, Math.round(now * 10 + +d.by) / 10)), (to) => command(d.i, 10).f32(to)),
   zero: (d) => command(d.i, 11, d.axes).ask().then(() => toast("The zero is set")),
   touch: (d) => { const plate = Number($("plate").value); $("plate").blur(); return command(d.i, 12).f32(plate).ask(); },
   "setup-done": (d) => command(d.i, 13).ask(),
@@ -891,8 +891,8 @@ const ACTS = {
   "guide-next": async (d) => { await ask(9, d.i, 1).ask(); await look(); },
   "guide-more": (d) => ask(9, d.i, 2).ask(), "guide-stop": (d) => { close(); return ask(9, d.i, 3).ask(); },
   package: (d) => open(() => packageSheet(+d.id)),
-  copies: (d) => { const p = shop.packages.find((x) => x.id === +d.id); return ask(5).u32(p.id).u8(3).u16(Math.max(1, p.copies + +d.by)).ask(); },
-  "part-copies": (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return ask(6).u32(+d.id).u32(p.id).u8(1).u16(Math.max(1, p.copies + +d.by)).ask(); },
+  copies: (d) => { const p = shop.packages.find((x) => x.id === +d.id); return counted(`package ${d.id}`, p.copies, (n) => Math.max(1, n + +d.by), (n) => ask(5).u32(p.id).u8(3).u16(n)); },
+  "part-copies": (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return counted(`part ${d.id} ${d.part}`, p.copies, (n) => Math.max(1, n + +d.by), (n) => ask(6).u32(+d.id).u32(p.id).u8(1).u16(n)); },
   first: (d) => { close(); return ask(5).u32(+d.id).u8(2).u16(0).ask(); },
   hold: (d) => ask(5).u32(+d.id).u8(4).u8(shop.packages.find((p) => p.id === +d.id).held ? 0 : 1).ask(),
   remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await ask(5).u32(+d.id).u8(0).ask(); toast(`${name} is removed`, () => ask(5).u32(+d.id).u8(1).ask().then(look)); },
@@ -907,6 +907,13 @@ const ACTS = {
   "pack-copies": (d) => { adding.copies = Math.max(1, adding.copies + +d.by); sheet?.(); },
   "file-copies": (d) => { const f = adding.files[d.k]; f.copies = Math.max(1, f.copies + +d.by); sheet?.(); },
 };
+// A tap on + or − counts from the one before, which the device may not have told of yet.
+const asked = new Map(); // What was counted, up to where, and when.
+async function counted(what, now, next, request) {
+  const last = asked.get(what), to = next(last && Date.now() - last.at < 3000 ? last.to : now);
+  asked.set(what, { to, at: Date.now() });
+  try { return await request(to).ask(); } catch (e) { asked.delete(what); throw e; }
+}
 const LOCAL = new Set(["setup", "slicing", "scan-forget", "close", "open", "reach", "guide", "material", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
