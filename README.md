@@ -88,7 +88,7 @@ Three parts keep the licences they came with, and may be combined with the rest:
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
 - The lists are other people's work: `web/printers/klipper.json` has settings from
-  Klipper's examples (GPL 3), and `web/filament` has filaments from two databases
+  Klipper's examples and from Marlin's (both GPL 3), and `web/filament` has filaments from two databases
   under the MIT licence ([details](web/filament/LICENSES.md)).
 
 Whoever ships a machine with this in it, changed or not, owes its owner the

@@ -111,7 +111,19 @@ export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], p
     await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 });
     await app.locator(`[data-right="${k}"]`).click({ timeout: 20000 });
   }
-  await app.locator("[data-home]:enabled").click({ timeout: 30000 });
+  // A tap just as the last motor still turns does nothing, and a person taps again.
+  for (let n = 0; n < 5; n += 1) {
+    await app.locator("[data-home]:enabled").click({ timeout: 30000 });
+    const goes = await app.locator("body").evaluate(async (_, i) => {
+      for (let k = 0; k < 30; k += 1) {
+        const { homed, state } = shop.stations[i].live;
+        if (homed || state !== "idle") return true;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return false;
+    }, i);
+    if (goes) break;
+  }
   await app.locator("[data-home]:enabled", { hasText: "Home again" }).waitFor({ timeout: 90000 }).catch(async (error) => {
     const live = await app.locator("body").evaluate((_, i) => JSON.stringify(shop.stations[i].live), i);
     throw new Error(`${error.message}: ${live}`);

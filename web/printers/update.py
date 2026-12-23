@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Brings `klipper.json` up to date: what Klipper knows of printers as they are sold.
+"""Brings `klipper.json` up to date: what Klipper knows of printers as they are sold,
+and the little that is taken from Marlin for others (`marlin.py`).
 
-    web/printers/update.py <a checkout of https://github.com/Klipper3d/klipper>
+    web/printers/update.py <klipper> <MarlinFirmware/Configurations> <MarlinFirmware/Marlin>
+
+Those are checkouts of github.com/Klipper3d/klipper and of the two at Marlin's, the
+first of these with its whole history.
 
 Of each only what is about the machine is kept, as `hs_cnc::Settings` reads it. `of`
 has the files for one of Cura's printers, by `name` if there are several it can be;
@@ -11,6 +15,7 @@ pins, only whether they work the other way round. `stalls` has the axes that fin
 their end by hitting it, which needs a switch here.
 """
 import json, pathlib, re, subprocess, sys
+import marlin
 
 # Cura's name for a printer, and the file that Klipper has for exactly that printer:
 # never one for its sister, however much alike they are. What is not known is asked for.
@@ -120,10 +125,14 @@ for id, ask in ASK.items():
     for one in of[id]: one["ask"] = ask.split()
 for id, values in SET.items():
     for one in of[id]: one["set"] = values
+theirs = marlin.Marlin(sys.argv[2], sys.argv[3])
+for (id, *name), folders in marlin.lines(marlin.SAME).items():
+    assert not any("config" in one for one in of.get(id, [])), id
+    of.setdefault(id, []).append({**({"name": name[0]} if name else {}), "marlin": theirs.printer(folders)})
 configs = {}
-for name in sorted({one["config"] for which in of.values() for one in which}):
+for name in sorted({one["config"] for which in of.values() for one in which if "config" in one}):
     text, stalls = short(checkout / "config" / f"printer-{name}.cfg")
     configs[name] = {"settings": text, **({"stalls": stalls} if stalls else {})}
 commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-(here / "klipper.json").write_text(json.dumps({"from": f"https://github.com/Klipper3d/klipper at {commit}, config/, GPL 3", "of": of, "configs": configs}, indent=1, ensure_ascii=False) + "\n")
-print(len(of), "printers,", len(configs), "configs,", sum("probe:z" in c["settings"] for c in configs.values()), "with a probe")
+(here / "klipper.json").write_text(json.dumps({"from": f"https://github.com/Klipper3d/klipper at {commit}, config/, and https://github.com/MarlinFirmware/Configurations at {theirs.commit}, config/examples/, both GPL 3", "of": of, "configs": configs}, indent=1, ensure_ascii=False) + "\n")
+print(sum("config" in which[0] for which in of.values()), "printers from Klipper,", sum("marlin" in which[0] for which in of.values()), "from Marlin,", len(configs), "configs,", sum("probe:z" in c["settings"] for c in configs.values()), "with a probe")

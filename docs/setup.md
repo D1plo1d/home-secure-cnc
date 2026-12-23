@@ -27,22 +27,40 @@ machine that is at work do not change under it.
 ## Nothing is made up
 
 A wrong value can break a machine, so **no value is guessed** (the owner,
-2026-12-23). Each that is filled in is from one of two places:
+2026-12-23). Each that is filled in is from one of three places:
 
 - **Klipper's settings for exactly that printer**, for 65 of them
   (`web/printers/klipper.json`). Not those of its sister: the Anet A8 Plus has
   300 mm of room, and the A8 has 220.
 - **Cura's own definition of it**: how big its bed is and whether that is heated.
+- **Marlin's settings for exactly that printer**, for 77 that Klipper has no file for
+  (`web/printers/marlin.py`), and of those only what can be relied on. Klipper and
+  Marlin were compared on 54 printers that both have. They agree on how the head
+  moves on all 54, and on which end each axis looks for on all 48 with such ends.
+  They agree on the steps per mm of X on 42 of 44: one of the others has a board with
+  finer steps, and on the Anet A8 Plus one of the two is wrong.
+
+Everything else of Marlin's is still asked for, because there the two often differ: the
+extruder's steps (the same on 13 of 47), PID numbers (5 of 38), speeds (14 of 49), the
+hottest a nozzle may get (6 of 51) and the arms of deltas (4 of 6). Marlin's
+sensors are mostly its default, which may only mean that nobody looked.
+
+Steps per mm say how far an axis goes in a turn only with the microsteps of the board
+that they are for. Marlin has those when it tells the drivers itself, for 5 printers.
+For the others the app asks what the old board made, for X and Y and for Z, and works out
+the rest. Whoever does not know leaves it and measures. Steps that fit no belt or screw
+as they are made (78.82) are somebody's own measurement, and left out. So are those that
+Marlin's settings for one printer do not agree on.
 
 Left empty, and asked for:
 
-- what neither has;
+- what none of them has;
 - what Klipper's file itself says everybody has to measure;
-- what the two do not agree on;
+- what Klipper and Cura do not agree on;
 - the arms of deltas where Klipper and Marlin do not agree
   (`ASK` in `web/printers/update.py` has each with its reason);
 - the microsteps, which are the motor drivers', and those are new;
-- how far filament goes from the extruder to the nozzle, which neither has.
+- how far filament goes from the extruder to the nozzle, which none of them has.
 
 Which way a motor turns, which way round a switch works and how high the nozzle is
 are never taken from anywhere: a person tries them (steps 3 and 4). How fast it
@@ -99,7 +117,8 @@ uneven the bed is, and the switches say where zero is.
 All 66 of Klipper's examples home and print a square in simulation, which comes out
 within 0.03 mm of the right height over a bed that is not flat.
 
-`web/printers/update.py` makes the list of Klipper's settings from its examples.
+`web/printers/update.py` makes the list of Klipper's settings from its examples, and of
+what Marlin adds. `web/printers/marlin.py` shows how often the two agree.
 
 ## How many machines
 
