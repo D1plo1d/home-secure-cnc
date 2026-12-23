@@ -30,6 +30,10 @@ core, the encryption, the app, the queue and the motion are the real ones; the
 machines are not there, and are moved by their step pulses alone. Drop in a model
 (STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made.
 
+`./try-it.sh fast phone` draws a QR code to scan, and the workshop is then set up
+and used from your phone. The phone plays music that the computer has to hear, so
+it needs a microphone, and both have to be on the same network.
+
 ## What is where
 
 | | |

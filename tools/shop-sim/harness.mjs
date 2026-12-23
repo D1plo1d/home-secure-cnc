@@ -31,8 +31,8 @@ let shots = 0;
 export const picture = async (page, name) => { if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); } };
 
 export const dir = mkdtempSync(join(tmpdir(), "shop-"));
-export async function start(port = 0) {
-  const device = spawn(simulator, ["--site", dist, "--state", join(dir, "device.txt"), "--http-port", String(port)], {
+export async function start(port = 0, more = []) {
+  const device = spawn(simulator, ["--site", dist, "--state", join(dir, "device.txt"), "--http-port", String(port), ...more], {
     stdio: ["pipe", "pipe", "pipe"],
     env: { ...process.env, SHOP_MACHINES: process.env.SHOP_MACHINES || "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, "shop") },
   });
@@ -46,9 +46,13 @@ export async function start(port = 0) {
   return { device, manifest, said: () => said };
 }
 
-/** Opens Chrome and sets the workshop up. `wrong(text)` hears of errors in the page. */
-export async function visit(running, wrong) {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--enable-unsafe-swiftshader"] });
+/**
+ * Opens Chrome and sets the workshop up. `wrong(text)` hears of errors in the page.
+ * `address` is what to open, if not what the simulator says for this computer;
+ * `prepare(page)` is called before it is.
+ */
+export async function visit(running, wrong, address, prepare) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--no-proxy-server"] });
   const wide = process.env.WIDE ? { width: 1280, height: 800 } : { width: 390, height: 844 };
   const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light" });
   const page = await context.newPage();
@@ -57,7 +61,8 @@ export async function visit(running, wrong) {
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
-  await page.goto(running.said().match(/^\s+(http:\/\/localhost:\S+)$/m)[1]);
+  await prepare?.(page);
+  await page.goto(address || running.said().match(/^\s+(http:\/\/localhost:\S+)$/m)[1]);
   await page.click("#passkey");
   await page.waitForSelector("#backupCode");
   await page.check("#savedCode");
@@ -67,7 +72,7 @@ export async function visit(running, wrong) {
   await page.fill("#name", "workshop");
   await page.click("#send");
   const app = page.frameLocator("#app");
-  await app.locator("#stations .card").first().waitFor({ timeout: 30000 });
+  await app.locator("#stations .card").first().waitFor({ timeout: address ? 60000 : 30000 });
   return { browser, page, app };
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });

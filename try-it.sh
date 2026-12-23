@@ -9,7 +9,8 @@
 #   ./try-it.sh fast     ten times faster than real
 #   ./try-it.sh phone    let a phone set it up and use it: on your network,
 #                        listening through this computer's microphone, with a
-#                        QR code to scan
+#                        QR code to scan. The way to go if this computer's
+#                        browser cannot make a passkey
 #
 # The words combine: ./try-it.sh fresh fast
 #
@@ -52,5 +53,8 @@ home-safe/web/bootstrap/build.sh >/dev/null
 # shellcheck disable=SC2086 # $features is empty or two words
 cargo build --quiet --release --locked --manifest-path tools/shop-sim/Cargo.toml $features
 echo "What the pulses make: http://localhost:${PORT:-8080}/bed"
+if [ -z "$phone" ]; then
+  echo "To use it from a phone, with a QR code to scan: ./try-it.sh phone"
+fi
 SHOP_DIR="$kept" SHOP_SPEED="$speed" SHOP_MACHINES="${SHOP_MACHINES:-ada,bo,router}" \
   exec tools/shop-sim/target/release/shop-sim "$@"
