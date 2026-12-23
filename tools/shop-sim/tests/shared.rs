@@ -149,6 +149,7 @@ impl Printer {
             self.rig.0.step();
         }
         self.shop.tick(self.rig.0.ms, &mut [&mut self.rig]);
+        self.shop.kept();
     }
 }
 

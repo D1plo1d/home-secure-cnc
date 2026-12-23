@@ -382,6 +382,10 @@ pub(crate) struct Board {
     parts: BTreeMap<(Key, u16), (Version, Tally)>,
     /// What is on its way to the group.
     pub(crate) given: BTreeMap<Key, Sheet>,
+    /// Those of them that this device would not know of any more if its power went now.
+    /// The group is not told of them: it could have them then without this device
+    /// knowing, which would make them by itself.
+    pub(crate) unkept: Vec<Key>,
     /// How each part of a package is before anything has happened to it.
     pub(crate) first: BTreeMap<Key, Vec<Tally>>,
     todo: Vec<Todo>,
@@ -572,7 +576,8 @@ impl Board {
         // What this device adds.
         for (key, sheet) in &self.given {
             let place = Place::Package(*key);
-            if !self.packages.contains_key(key) && !busy(&self.asked, place) {
+            let ready = !self.unkept.contains(key) && !busy(&self.asked, place);
+            if ready && !self.packages.contains_key(key) {
                 self.asked.push((place, Vec::new()));
                 let change = Change {
                     key: place.bytes(),

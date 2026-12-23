@@ -72,6 +72,8 @@ struct Yard {
     records: Records,
     /// Devices of the group that make nothing, and are always there.
     others: usize,
+    /// What each device has kept of its queue, which it writes down now and then.
+    kept: Vec<Vec<u8>>,
 }
 
 fn id(i: usize) -> Member {
@@ -95,6 +97,7 @@ impl Yard {
                 ..Records::default()
             },
             others: 1,
+            kept: vec![Vec::new(); count],
         };
         (0..count).for_each(|i| yard.introduce(i));
         yard
@@ -202,6 +205,9 @@ impl Yard {
         self.now += 10;
         for i in 0..self.devices.len() {
             self.devices[i].step();
+            if self.chance(30) {
+                self.keep(i);
+            }
             self.agree(i);
             self.bring(i);
             while let Some((to, packet)) = self.devices[i].shop.say(self.now) {
@@ -293,9 +299,20 @@ impl Yard {
         panic!("never done");
     }
 
+    fn keep(&mut self, i: usize) {
+        self.kept[i] = self.shop(i).to_bytes();
+        self.shop(i).kept();
+    }
+
     /// Switches a device off and on again, with what it kept.
     fn restart(&mut self, i: usize) {
-        let kept = self.devices[i].shop.to_bytes();
+        self.keep(i);
+        self.cut_power(i);
+    }
+
+    /// The same, and it had no time to write anything down.
+    fn cut_power(&mut self, i: usize) {
+        let kept = self.kept[i].clone();
         let card = self.devices[i].card.clone().unwrap().restart();
         let config = self.devices[i].shop.stations[0].config.clone();
         let mut works = Works::with_files(vec![config], Store::Card(card.clone()));
@@ -784,7 +801,7 @@ fn whatever_happens_each_copy_is_made_once() {
             if yard.chance(3000) && step < 60_000 {
                 let i = (yard.dice >> 12) as usize % 4;
                 match yard.chance(3) {
-                    true => yard.restart(i),
+                    true => yard.cut_power(i),
                     false => {
                         let up = !yard.up[i];
                         yard.cut(i, up);

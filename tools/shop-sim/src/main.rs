@@ -180,7 +180,9 @@ impl World {
     }
 
     fn keep(&mut self) {
-        let Some(dir) = &self.dir else { return };
+        let Some(dir) = &self.dir else {
+            return self.shop.kept();
+        };
         if self.kept == self.shop.revision() {
             return;
         }
@@ -191,6 +193,8 @@ impl World {
             .is_err()
         {
             eprintln!("shop-sim: could not keep the queue in {}", dir.display());
+        } else {
+            self.shop.kept();
         }
     }
 

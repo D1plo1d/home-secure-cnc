@@ -129,6 +129,13 @@ impl<F: Files> Shop<F> {
         change
     }
 
+    /// What [`Self::to_bytes`] gives now is safe, or nothing is to be. Has to be said for
+    /// anything to be shared: what is on its way to the group has to be known to be, also
+    /// if the power goes.
+    pub fn kept(&mut self) {
+        self.group.board.unkept.clear();
+    }
+
     /// What came of that. For `hs_device::Machine::decided`.
     pub fn decided(&mut self, change: &Change, how: Decision) {
         let Some(place) = Place::read(&change.key) else {
@@ -325,6 +332,7 @@ impl<F: Files> Shop<F> {
         }
         self.queue.packages[at].share = Share::Given(key);
         self.group.board.given.insert(key, sheet);
+        self.group.board.unkept.push(key);
         self.group.board.first.insert(key, first);
         self.changed();
         true
@@ -387,6 +395,7 @@ impl<F: Files> Shop<F> {
             }
         }
         self.group.board.rename(old, new);
+        self.group.board.unkept.push(new);
         self.changed();
     }
 

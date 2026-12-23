@@ -106,6 +106,8 @@ impl hs_device::Machine for Printer {
     /// The queue, if its files are on a card, and what is loaded.
     fn keep(&mut self) -> Option<Vec<u8>> {
         let now = self.shop.revision();
+        // It is written down before anything else happens.
+        self.shop.kept();
         (core::mem::replace(&mut self.kept, now) != now).then(|| self.shop.to_bytes())
     }
 
