@@ -113,7 +113,7 @@ const TROUBLE = {
 };
 const REFUSAL = {
   busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
-  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", cannot: "This machine cannot do that",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", cannot: "This machine cannot do that",
 };
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which];
@@ -247,6 +247,16 @@ function put(id, html) {
   last[id] = html; $(id).innerHTML = html; return true;
 }
 
+// What there is to say about where the files are kept.
+let forgetting = false; // Asked once whether to give up what is on the card.
+function cardNotice() {
+  const box = (title, text, button = "", bad = false) => `<div class="needs${bad ? " bad" : ""}" style="margin:0 0 .8rem"><h3>${title}</h3><p class="small">${text}</p>${button}</div>`;
+  if (shop.card === "lost") return box("The SD card is gone", "It was taken out, or it failed. Nothing can be made without it. Put it back in, then switch the device off and on: the queue will still be there.", "", true);
+  if (shop.card === "away") return box("The SD card is not in", `${many(shop.away, "thing")} in the queue ${shop.away === 1 ? "is" : "are"} on it. Put it in, then switch the device off and on. What you add until then is forgotten when you do.`,
+    `<div class="actions"><button class="side" data-act="forget-away">${forgetting ? `Yes, forget ${shop.away === 1 ? "it" : `all ${shop.away}`}` : "I no longer have it"}</button></div>`);
+  return "";
+}
+
 function draw() {
   if (!shop) return;
   const cards = shop.stations.map(stationCard);
@@ -261,9 +271,11 @@ function draw() {
     if (bar) { bar.style.width = `${(progress(station).done * 100).toFixed(1)}%`; document.querySelector(`[data-left="${i}"]`).textContent = leftLine(station); }
     see(station, i);
   });
+  put("card", cardNotice());
   const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
   put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") ? "" : `<p class="empty">Nothing to make yet. ${shop.slicer ? "Add a model (STL, OBJ or 3MF), or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
-    + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : ""));
+    + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : "")
+    + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
 }
 
@@ -637,6 +649,7 @@ const ACTS = {
   first: (d) => { close(); return ask(5).u32(+d.id).u8(2).u16(0).ask(); },
   hold: (d) => ask(5).u32(+d.id).u8(4).u8(shop.packages.find((p) => p.id === +d.id).held ? 0 : 1).ask(),
   remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await ask(5).u32(+d.id).u8(0).ask(); toast(`${name} is removed`, () => ask(5).u32(+d.id).u8(1).ask().then(look)); },
+  "forget-away": async () => { if (!forgetting) { forgetting = true; draw(); return; } forgetting = false; await ask(0x0c).ask(); await look(); },
   retry: (d) => ask(6).u32(+d.id).u32(+d.part).u8(0).ask(),
   wish: (d) => open(() => wishSheet(+d.id, +d.part)),
   "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await ask(6).u32(+d.id).u32(+d.part).u8(2).material({ kind: p.wish.kind, colour: d.colour }).u8(p.wish.station ?? 255).ask(); open(() => packageSheet(+d.id)); },

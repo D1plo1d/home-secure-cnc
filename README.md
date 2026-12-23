@@ -8,7 +8,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 - **The machine**: G-code, heaters that stop when something is wrong, homing,
   pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
 - **The shop**: a queue shared by several machines, whole assemblies, loaded
-  materials, and a hand through changing them ([`docs/shop.md`](docs/shop.md)).
+  materials, and a hand through changing them. Files and queue are on an SD card
+  ([`docs/shop.md`](docs/shop.md)).
 - **Slicing in the app**: drop in a model, look at the layers, print it. The slicer
   is Cura, running in your browser, and comes from the printer itself.
 

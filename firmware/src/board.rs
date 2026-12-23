@@ -8,7 +8,7 @@
 use esp_hal::peripherals::CPU_CTRL;
 use hs_cnc::{HeaterConfig, HomeConfig, Kind, Profile, Thermistor, Verify};
 use hs_device::Onboarding;
-use hs_firmware::Parts;
+use hs_firmware::{CardHolder, Parts};
 use hs_motion::{EngineConfig, Kinematics, Limits, MachineConfig, Shaper, StepperConfig};
 use hs_shop::{Can, StationConfig};
 
@@ -24,8 +24,8 @@ pub fn thermistors() -> [Thermistor; 2] {
 const CURA: &str = "creality_ender3";
 const _: () = assert!(hs_slicer::knows(CURA));
 
-/// Room for G-code files, in bytes. They are in external RAM until they can be
-/// on an SD card, and gone after a restart.
+/// Room for G-code files without an SD card, in bytes. They are in external RAM
+/// then, and gone after a restart.
 pub const FILE_BYTES: usize = 8 << 20;
 
 /// The ways the printer can be set up. It has no microphone.
@@ -39,6 +39,14 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         button: p.GPIO9.into(),
         light: [p.GPIO11.into(), p.GPIO12.into(), p.GPIO13.into()],
         sound: None,
+        // Any plain holder for SD cards, at 3.3 V.
+        card: Some(CardHolder {
+            spi: p.SPI2,
+            clock: p.GPIO4.into(),
+            to: p.GPIO5.into(),
+            from: p.GPIO6.into(),
+            select: p.GPIO7.into(),
+        }),
         flash: p.FLASH,
         timer: p.TIMG0,
         wifi: p.WIFI,
