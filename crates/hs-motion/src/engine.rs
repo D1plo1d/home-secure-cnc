@@ -2,7 +2,7 @@
 
 use crate::plan::{Limits, Move, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
-use crate::{AXES, SLOTS_PER_SAMPLE, Segment, millimetres, units};
+use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,6 +193,52 @@ impl<const N: usize> Engine<N> {
         }
         self.renderer.reset(at);
         self.planner.abandon(at);
+    }
+
+    /// Has X, Y and Z stand for the first three motors instead of the head, for a
+    /// machine whose motors move the head together to find its place; or for the
+    /// head again. It has to be done with every move. Say where it is afterwards
+    /// with [`Self::set_position`]: where each motor is, or where the head is.
+    pub fn set_apart(&mut self, apart: bool) {
+        self.renderer.set_apart(apart);
+    }
+
+    /// Where the motors are meant to be now, in millimetres.
+    pub fn motors(&self) -> [f32; AXES] {
+        self.renderer.motors()
+    }
+
+    /// Follows a bed that is not flat, or no longer does. Nothing moves: the
+    /// height that the head is at is another one from then on. It has to be done
+    /// with every move.
+    pub fn set_mesh(&mut self, mesh: Option<Mesh>) {
+        let [x, y, z, _] = self.position();
+        let before = self.renderer.mesh().map_or(0.0, |mesh| mesh.add(x, y, z));
+        let really = z + before;
+        let mut now = really;
+        if let Some(mesh) = &mesh {
+            // How much is added depends on the height it is added to, a little.
+            for _ in 0..4 {
+                now = really - mesh.add(x, y, now);
+            }
+        }
+        self.renderer.set_mesh(mesh);
+        self.set_position([x, y, now]);
+    }
+
+    /// The bed that is being followed.
+    pub fn mesh(&self) -> Option<&Mesh> {
+        self.renderer.mesh()
+    }
+
+    /// Whether the head may be there.
+    pub fn reaches(&self, place: [f32; 3]) -> bool {
+        self.planner.reaches(place)
+    }
+
+    /// The place nearest to one that the head may be at.
+    pub fn nearest(&self, place: [f32; 3]) -> [f32; 3] {
+        self.planner.nearest(place)
     }
 
     /// How far the motors are behind the plan on average, in seconds.

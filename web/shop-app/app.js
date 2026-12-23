@@ -213,14 +213,15 @@ const REFUSAL = {
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that",
 };
 function stopped(live, station) {
-  const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which];
+  const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
   return {
     pressed: ["Stopped", "Everything is off. Make sure that it is safe before going on."],
     sensor: [`The ${heater} sensor is not reading`, "Everything is off. Switch the machine off at the wall and check the sensor's wire."],
     "too hot": [`The ${heater} got too hot`, "Everything is off. It was hotter than allowed, or its sensor is shorted."],
     "not heating": [`The ${heater} is not getting hotter`, "Everything is off. The heater or its sensor may have come loose."],
     "losing heat": [`The ${heater} lost its heat`, "Everything is off. The heater or its sensor may have come loose."],
-    switch: [`${axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
+    switch: probe ? ["It did not find the bed", "Check that nothing is in the way and that the probe feels the bed."]
+      : [`${station.round ? ["The left tower", "The right tower", "The back tower"][live.which] : axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
 }
@@ -273,12 +274,12 @@ function asks(station, i) {
       asked: () => box("Paused", "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
   }
-  if (work.is === "unknown") return box(`Is the ${bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
+  if (work.is === "unknown") return box(`Is the ${station.belt ? "belt" : bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
   if (work.is === "done") {
     const thing = esc(work.name || "It");
     if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
-    return box(`${thing} is not finished`, `${why} Take off what there is.`, act("clear", "It is empty", 'data-good="0"'), work.ended === "failed");
+    return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
   }
   if (work.is === "setup") {
     return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? "Clamp the stock, and set the zero where the file has its own." : "First let the machine find its place.",
@@ -549,6 +550,7 @@ function changesIn(slicing) {
   try { count = Object.keys(JSON.parse(slicing || "{}").changes || {}).length; } catch { /* None that can be read. */ }
   return count ? `Cura's own, with ${many(count, "change")}` : "Cura's own for this printer";
 }
+const sizeWords = (s) => s.round ? `${Math.round(2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.map((v, k) => Math.round(s.kind === "mill" ? v : v + Math.min(0, s.min[k]))).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 function stationSheet(i) {
   const station = shop.stations[i], { live } = station, mill = station.kind === "mill";
@@ -557,11 +559,13 @@ function stationSheet(i) {
   const heat = (name, which) => `<div class="row"><div class="grow"><p>${name}</p><p class="muted small figures">${Math.round(live.heat[which])} °C${live.want[which] ? `, set to ${Math.round(live.want[which])}` : ""}</p></div>
     <div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="300" id="heat${which}" placeholder="°C" aria-label="${name}, °C"></div><button class="side" data-act="heat" data-i="${i}" data-which="${which}">Set</button></div>`;
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
-  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (mill ? "CNC machine" : "3D printer"))} · ${station.size.map(Math.round).join(" × ")} mm${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (mill ? "CNC machine" : "3D printer"))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
     ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]} · Z ${place[2]}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${jog("Z ↑", 0, 0, 1)}${jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span 2">by ${reach} mm</button></div></div>
+      ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
+      ${station.belt ? `<div class="row"><div class="grow"><p>Belt</p><p class="muted small">Goes on by ${Math.round(station.belt)} mm after each part</p></div><button class="side" data-act="advance" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Go on</button></div>` : ""}
       ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button><button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button></div>
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
@@ -868,6 +872,8 @@ const ACTS = {
   cancel: (d) => { close(); return command(d.i, 2).ask(); },
   stop: (d) => { close(); return command(d.i, 3).ask(); }, "clear-stop": (d) => command(d.i, 4).ask(),
   home: (d) => command(d.i, 5, d.axes).ask(),
+  level: (d) => command(d.i, 16).ask(),
+  advance: (d) => command(d.i, 17).f32(shop.stations[d.i].belt).ask(),
   jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, 6).f32(x * reach).f32(y * reach).f32(z * reach).f32(z ? 10 : 80).ask(); },
   reach: () => { reach = { 0.1: 1, 1: 10, 10: 50, 50: 0.1 }[reach]; sheet?.(); },
   heat: (d) => { const field = $(`heat${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return command(d.i, 8, d.which).f32(to).ask(); },

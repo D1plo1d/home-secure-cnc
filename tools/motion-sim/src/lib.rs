@@ -49,6 +49,7 @@ pub fn printer_config() -> EngineConfig {
             extruder_jump: 1.0,
             min: [0.0; 3],
             max: [250.0; 3],
+            round: None,
         },
         start: 0.25,
         patience: 0.1,
@@ -68,6 +69,9 @@ pub struct Printer {
     pub bad_pulses: u32,
     /// The shortest time between two steps of one motor, in slots.
     pub closest: u32,
+    /// A delta's head when it was switched on: where its carriages were depends on
+    /// that.
+    hung: [f64; 3],
 }
 
 impl Printer {
@@ -81,7 +85,29 @@ impl Printer {
             steps: [0; 4],
             bad_pulses: 0,
             closest: u32::MAX,
+            hung: [0.0; 3],
         }
+    }
+
+    /// Says where the head really is when it is switched on.
+    pub fn hang(&mut self, at: [f64; 3]) {
+        self.hung = at;
+    }
+
+    fn motor(&self, i: usize) -> f64 {
+        self.steps[i] as f64 / f64::from(self.machine.steppers[i].steps_per_mm)
+    }
+
+    /// Where the first three motors are, for a delta: how high its carriages are.
+    pub fn carriages(&self) -> [f64; 3] {
+        let [x, y, z] = self.hung;
+        let start = match self.machine.kinematics {
+            Kinematics::Delta(delta) => delta
+                .rise(x as f32, y as f32)
+                .map(|rise| f64::from(rise) + z),
+            _ => [0.0; 3],
+        };
+        [0, 1, 2].map(|i| start[i] + self.motor(i))
     }
 
     /// Lets the pins do what `words` say.
@@ -117,12 +143,15 @@ impl Printer {
 
     /// Where the head and the filament are, in millimetres from the start.
     pub fn position(&self) -> [f64; 4] {
-        let motor =
-            |i: usize| self.steps[i] as f64 / f64::from(self.machine.steppers[i].steps_per_mm);
-        let [a, b, z, e] = [0, 1, 2, 3].map(motor);
+        let [a, b, z, e] = [0, 1, 2, 3].map(|i| self.motor(i));
         match self.machine.kinematics {
             Kinematics::Cartesian => [a, b, z, e],
             Kinematics::CoreXy => [(a + b) / 2.0, (a - b) / 2.0, z, e],
+            Kinematics::Delta(delta) => {
+                let [x, y, z] = delta.head(self.carriages().map(|up| up as f32));
+                let [x0, y0, z0] = self.hung;
+                [f64::from(x) - x0, f64::from(y) - y0, f64::from(z) - z0, e]
+            }
         }
     }
 }

@@ -16,7 +16,7 @@ use crate::keep::{In, Out};
 use crate::queue::{HERE, Job, Member, Which};
 use crate::shop::{Drive, Files, Keeps, Shop, Station, View, Work};
 use crate::talk::{Heard, Talk};
-use crate::{Can, Fit, Material};
+use crate::{Can, Fit, Material, Shape};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -349,6 +349,13 @@ fn write_station(out: &mut Out, i: usize, station: &Station, group: &Group, asks
     for value in can.min.iter().chain(&can.max).chain(&can.heat) {
         out.f32(*value);
     }
+    let (shape, size) = match can.shape {
+        Shape::Square => (0, 0.0),
+        Shape::Round(reach) => (1, reach),
+        Shape::Belt(clear) => (2, clear),
+    };
+    out.u8(shape);
+    out.f32(size);
     out.u16(can.finest);
     out.u16(can.nozzle);
     out.f32(can.spindle);
@@ -388,6 +395,11 @@ fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
         min: [a, b, c],
         max: [d, e, f],
         heat: [g, h],
+        shape: match (r.u8()?, r.f32()?) {
+            (0, _) => Shape::Square,
+            (1, reach) => Shape::Round(reach),
+            (_, clear) => Shape::Belt(clear),
+        },
         finest: r.u16()?,
         nozzle: r.u16()?,
         spindle: r.f32()?,

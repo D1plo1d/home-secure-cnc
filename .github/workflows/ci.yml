@@ -83,6 +83,8 @@ jobs:
         run: |
           test "$(grep -c ',render 100 us,' s31.txt)" = 3
           awk -F'worst ' '/,render 100 us,/ && $2 > 10500 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
+          test "$(grep -c ',plan and render 100 us,' s31.txt)" = 2
+          awk -F'worst ' '/,plan and render 100 us,/ && $2 > 24000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
           test "$(grep -c ',all of 1 ms,' s31.txt)" = 1
           awk -F'worst ' '/,all of 1 ms,/ && $2 > 160000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
 
@@ -159,6 +161,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Printers with a device each, and one queue
         run: timeout 600 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A delta, a belt and a probe
+        run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out
         run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The slicer in Safari's engine

@@ -54,6 +54,8 @@ pub struct Needs {
     pub min: [f32; 3],
     /// The highest.
     pub max: [f32; 3],
+    /// How far from X0 Y0 it goes, which is the middle of a round bed.
+    pub reach: f32,
     /// Thickness of a layer, in micrometres.
     pub layer: u16,
     /// Width of the nozzle, in micrometres.
@@ -83,6 +85,20 @@ pub struct Wish {
     pub station: Option<Which>,
 }
 
+/// What a machine makes things on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Shape {
+    /// A bed or a table with corners.
+    #[default]
+    Square,
+    /// A round bed, with X0 Y0 in the middle: how far it gets from there, in
+    /// millimetres.
+    Round(f32),
+    /// A belt that Z moves: how far it goes on for what was made to fall off, in
+    /// millimetres.
+    Belt(f32),
+}
+
 /// What a machine can do.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Can {
@@ -94,6 +110,8 @@ pub struct Can {
     pub min: [f32; 3],
     /// The highest.
     pub max: [f32; 3],
+    /// What it makes things on.
+    pub shape: Shape,
     /// Thinnest layer it does well, in micrometres.
     pub finest: u16,
     /// Width of the nozzle on it, in micrometres.
@@ -193,7 +211,12 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
         // A mill's job has a zero of its own: only its size matters.
         Kind::Mill => needs.max[i] - needs.min[i] <= can.max[i] - can.min[i],
     };
-    if !(0..3).all(fits) {
+    let round = match can.shape {
+        // The corners of a round bed are not there.
+        Shape::Round(reach) => needs.reach <= reach + 0.01,
+        _ => true,
+    };
+    if !(0..3).all(fits) || !round {
         return Some(Never::Size);
     }
     if needs.nozzle > 0 && needs.nozzle.abs_diff(can.nozzle) > 20 {

@@ -5,8 +5,8 @@
     web/printers/update.py <a checkout of https://github.com/Klipper3d/klipper>
 
 Of each only what is about the machine is kept, as `hs_cnc::Settings` reads it. Of
-pins, only whether they work the other way round. What finds Z with a probe is
-marked, as only switches are supported so far.
+pins, only whether they work the other way round. `stalls` has the axes that find
+their end by hitting it, which needs a switch here.
 """
 import json, pathlib, re, subprocess, sys
 
@@ -34,22 +34,28 @@ sovol_sv06_plus sovol-sv06-plus-2023      tevo_tarantula_pro tevo-tarantula-pro-
 tronxy_xy2pro tronxy-xy-2-Pro-2020        two_trees_sapphireplus twotrees-sapphire-plus-sp-5-v1.1-2021
 two_trees_sapphirepro twotrees-sapphire-pro-sp-3-2020
 wanhao_d9 wanhao-duplicator-9-2018    wanhao_i3 wanhao-duplicator-i3-v2.1-2017
+anycubic_kossel_pulley anycubic-kossel-2016  anycubic_kossel_linear_plus anycubic-kossel-plus-2017
+flsun_q5 flsun-q5-2020                    flsun_qq_s flsun-qqs-2020             mp_mini_delta monoprice-mini-delta-2017
+mp_mini_delta_v2 monoprice-mini-delta-2017  creality_cr30 creality-cr30-2021
 wanhao_i3mini wanhao-duplicator-i3-mini-2017  wanhao_i3plus wanhao-duplicator-i3-plus-2017
 """.split()
 KEEP = {
-    "stepper_": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin endstop_pin position_endstop position_min position_max homing_speed second_homing_speed homing_positive_dir",
+    "stepper_": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin endstop_pin position_endstop position_min position_max homing_speed second_homing_speed homing_retract_dist homing_positive_dir arm_length angle",
     "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type pullup_resistor control pid_kp pid_ki pid_kd min_temp max_temp max_power pressure_advance",
     "heater_bed": "sensor_type pullup_resistor control pid_kp pid_ki pid_kd min_temp max_temp max_power",
-    "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity",
+    "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity delta_radius print_radius minimum_z_position",
+    "probe": "pin x_offset y_offset z_offset speed",
+    "bltouch": "x_offset y_offset z_offset speed",
+    "bed_mesh": "mesh_min mesh_max probe_count mesh_radius round_probe_count fade_start fade_end",
     "safe_z_home": "home_xy_position",
 }
 
 def short(path):
-    out, probe, section, keys = {}, False, None, []
+    out, section, keys, stalls = {}, None, [], []
     for line in path.read_text().splitlines():
         line = re.split(r"\s*[#;]", line)[0].rstrip()
         if m := re.match(r"\[(.+?)\]", line):
-            section = m[1] if not re.fullmatch(r"stepper_[^xyz].*|stepper_.\d", m[1]) else None
+            section = m[1] if not re.fullmatch(r"stepper_[^xyzabc].*|stepper_.\d", m[1]) else None
             name = "stepper_" if section and section.startswith("stepper_") else section
             keys = KEEP.get(name, "").split()
             if keys: out.setdefault(section, {})
@@ -57,26 +63,26 @@ def short(path):
             key, value = m[1].lower(), m[2].strip()
             if key not in keys: continue
             if key == "dir_pin": value = "!" if value.lstrip("^~").startswith("!") else ""
-            if key == "endstop_pin":
-                if "virtual_endstop" in value: probe, value = True, ""
+            if key in ("endstop_pin", "pin"):
+                if "z_virtual_endstop" in value: value = "probe:z_virtual_endstop"
+                # It feels that its motor stalls. That needs a switch here.
+                elif "virtual_endstop" in value: stalls.append(section[-1].upper()); value = "^!"
                 else: value = "^!" if value.lstrip("^~").startswith("!") else "^"
             # Its own thermistor, which its file describes as the usual one.
             if value == "Kingroon_B3950": value = "Generic 3950"
             if value: out[section][key] = value
-    if probe: out["stepper_z"].setdefault("position_endstop", "0")
     if "input" in out: del out["input"]
-    order = ["printer", "stepper_x", "stepper_y", "stepper_z", "extruder", "heater_bed", "safe_z_home"]
-    if probe: order.remove("safe_z_home")
+    order = ["printer", *(f"stepper_{axis}" for axis in "xyzabc"), "extruder", "heater_bed", "probe", "bltouch", "bed_mesh", "safe_z_home"]
     text = "".join(f"[{s}]\n" + "".join(f"{k}: {v}\n" for k, v in out[s].items()) for s in order if s in out)
-    return text, probe
+    return text, stalls
 
 checkout = pathlib.Path(sys.argv[1])
 here = pathlib.Path(__file__).parent
 of = dict(zip(SAME[::2], SAME[1::2]))
 configs = {}
 for name in sorted(set(of.values())):
-    text, probe = short(checkout / "config" / f"printer-{name}.cfg")
-    configs[name] = {"settings": text, **({"probe": True} if probe else {})}
+    text, stalls = short(checkout / "config" / f"printer-{name}.cfg")
+    configs[name] = {"settings": text, **({"stalls": stalls} if stalls else {})}
 commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 (here / "klipper.json").write_text(json.dumps({"from": f"https://github.com/Klipper3d/klipper at {commit}, config/, GPL 3", "of": of, "configs": configs}, indent=1, ensure_ascii=False) + "\n")
-print(len(of), "printers,", len(configs), "configs,", sum("probe" in c for c in configs.values()), "with a probe")
+print(len(of), "printers,", len(configs), "configs,", sum("probe:z" in c["settings"] for c in configs.values()), "with a probe")
