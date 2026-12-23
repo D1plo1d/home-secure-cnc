@@ -178,7 +178,7 @@ impl Works {
             .collect();
         let mut shop = Shop::new(stations, files);
         shop.set_naming(
-            |key| {
+            |key, _len| {
                 Box::new(Name {
                     key,
                     len: 0,

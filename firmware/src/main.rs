@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
 use esp_hal::time::Instant;
-use hs_device::{Fetch, FetchProblem, FileId, FileKey};
+use hs_device::{Fetch, FetchProblem, FileId, FileKey, FileRef};
 use hs_firmware::{Product, run};
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
@@ -81,6 +81,7 @@ struct Printer {
     /// The revision of the shop kept last.
     kept: u32,
     random: Option<fn(&mut [u8])>,
+    spares: hs_shop_device::Spares,
 }
 
 impl hs_device::Machine for Printer {
@@ -159,6 +160,14 @@ impl hs_device::Machine for Printer {
         hs_shop_device::give(&mut self.shop, id, at, out)
     }
 
+    fn kept_file(&mut self, index: usize) -> Option<FileRef> {
+        self.spares.kept_file(&self.shop, index)
+    }
+
+    fn file_to_forget(&mut self) -> Option<FileRef> {
+        self.spares.file_to_forget(&self.shop)
+    }
+
     fn busy(&self) -> bool {
         self.shop.is_busy()
     }
@@ -186,6 +195,7 @@ async fn main(spawner: Spawner) -> ! {
                 drive,
                 kept: 0,
                 random: None,
+                spares: hs_shop_device::Spares::default(),
             }) as Box<dyn hs_device::Machine>)
         },
     };

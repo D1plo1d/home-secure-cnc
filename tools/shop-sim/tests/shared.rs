@@ -6,14 +6,18 @@
 //! ones; the network and the machines are not there.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::rc::Rc;
 
-use hs_card::{Card, FleetKey, Roster};
+use hs_card::{FleetKey, Roster};
 use hs_cnc::{Command, Kind, Refusal, Status};
 use hs_crypto::identity::Fingerprint;
 use hs_device::app::{ADDRESS_IPV4, OP_FLEET, OP_ROSTER, STATUS_OK};
-use hs_device::{Device, Fetch, FetchProblem, FileId, FileKey, Instant, Network, State};
+use hs_device::{
+    DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Instant,
+    Network, State,
+};
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
     Can, Drive, Material, Memory, Package, Part, Shape, Shop, StationConfig, Wish, Work,
@@ -52,6 +56,42 @@ impl Drive for Rig {
 struct Printer {
     shop: Shop<Memory>,
     rig: Rig,
+    spares: hs_shop_device::Spares,
+}
+
+/// What is on a card: how long each file is to be, and what there is of it.
+#[derive(Default)]
+struct Card(BTreeMap<u32, (u32, Vec<u8>)>);
+
+impl hs_device::Files for Card {
+    fn list(&self) -> Vec<(u32, u32)> {
+        let whole = |(id, (len, there)): (&u32, &(u32, Vec<u8>))| {
+            (there.len() == *len as usize).then_some((*id, *len))
+        };
+        self.0.iter().filter_map(whole).collect()
+    }
+    fn is_lost(&self) -> bool {
+        false
+    }
+    fn create(&mut self, id: u32, len: u32) -> Result<bool, FileProblem> {
+        self.0.insert(id, (len, Vec::new()));
+        Ok(true)
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> Result<bool, FileProblem> {
+        let there = self.0.get_mut(&id).filter(|(_, b)| b.len() == at as usize);
+        Ok(there.map(|(_, b)| b.extend_from_slice(bytes)).is_some())
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> Result<usize, FileProblem> {
+        let there = self.0.get(&id).map_or(&[][..], |(_, bytes)| bytes);
+        let left = &there[there.len().min(at as usize)..];
+        let count = left.len().min(out.len());
+        out[..count].copy_from_slice(&left[..count]);
+        Ok(count)
+    }
+    fn remove(&mut self, id: u32) -> Result<(), FileProblem> {
+        self.0.remove(&id);
+        Ok(())
+    }
 }
 
 impl Printer {
@@ -87,6 +127,7 @@ impl Printer {
         Self {
             shop,
             rig: Rig(machine),
+            spares: hs_shop_device::Spares::default(),
         }
     }
 
@@ -124,12 +165,12 @@ impl hs_device::Machine for Shared {
     }
 
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
-        let Printer { shop, rig } = &mut *self.0.borrow_mut();
+        let Printer { shop, rig, .. } = &mut *self.0.borrow_mut();
         shop.say(rig.0.ms)
     }
 
     fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
-        let Printer { shop, rig } = &mut *self.0.borrow_mut();
+        let Printer { shop, rig, .. } = &mut *self.0.borrow_mut();
         shop.hear(rig.0.ms, from, message, &mut [rig]);
     }
 
@@ -151,6 +192,16 @@ impl hs_device::Machine for Shared {
 
     fn give(&mut self, id: &FileId, at: u32, out: &mut [u8]) -> Option<(FileKey, usize)> {
         hs_shop_device::give(&mut self.0.borrow_mut().shop, id, at, out)
+    }
+
+    fn kept_file(&mut self, index: usize) -> Option<FileRef> {
+        let Printer { shop, spares, .. } = &mut *self.0.borrow_mut();
+        spares.kept_file(shop, index)
+    }
+
+    fn file_to_forget(&mut self) -> Option<FileRef> {
+        let Printer { shop, spares, .. } = &mut *self.0.borrow_mut();
+        spares.file_to_forget(shop)
     }
 }
 
@@ -205,7 +256,7 @@ impl Workshop {
             let cell = u16::from(i < members);
             let mut request = vec![OP_FLEET];
             request.extend_from_slice(owner.public().as_bytes());
-            request.extend_from_slice(&owner.sign_card(&Card {
+            request.extend_from_slice(&owner.sign_card(&hs_card::Card {
                 identity: codes[i].0,
                 transport: codes[i].1,
                 signer: device.signer(),
@@ -316,10 +367,7 @@ fn package(file: u32) -> Package {
     }
 }
 
-#[test]
-fn a_job_given_to_one_printer_is_made_by_the_others_wherever_its_file_is() {
-    // The first three share a queue; the fourth is the same owner's, on its own.
-    let mut workshop = Workshop::new(4, 3);
+fn bracket() -> String {
     let mut gcode = String::from(
         "; filament_type = PLA\n; layer_height = 0.2\n; nozzle_diameter = 0.4\n\
          G28\nM83\nM109 S200\nG1 Z0.2 F600\nG1 X10 Y10 F9000\nG1 X40 E1 F6000\n\
@@ -328,6 +376,14 @@ fn a_job_given_to_one_printer_is_made_by_the_others_wherever_its_file_is() {
     for i in 0..5000 {
         gcode.push_str(&format!("; note {i} for whoever reads this\n"));
     }
+    gcode
+}
+
+#[test]
+fn a_job_given_to_one_printer_is_made_by_the_others_wherever_its_file_is() {
+    // The first three share a queue; the fourth is the same owner's, on its own.
+    let mut workshop = Workshop::new(4, 3);
+    let gcode = bracket();
     workshop.air.clear();
     let shared = {
         let mut first = workshop.printer(0);
@@ -375,5 +431,65 @@ fn a_job_given_to_one_printer_is_made_by_the_others_wherever_its_file_is() {
     workshop.on[0] = true;
     workshop.run(120, "the first knows", |w| {
         w.printer(0).shop.queue.packages[0].is_made()
+    });
+}
+
+#[test]
+fn a_job_is_there_though_the_printer_that_it_was_given_to_is_off() {
+    // Two share a queue; two more devices of the same owner have a card, one of them
+    // with nothing to do with that queue.
+    let mut workshop = Workshop::new(4, 3);
+    for i in 2..4 {
+        let room = DepotRoom {
+            bytes: 100 << 20,
+            files: 100,
+        };
+        workshop.devices[i].set_depot(Box::<Card>::default(), room);
+    }
+    let gcode = bracket();
+    {
+        let mut first = workshop.printer(0);
+        let file = first.upload("bracket.gcode", gcode.as_bytes());
+        first.shop.add(package(file)).unwrap();
+    }
+    let kept = |w: &Workshop, i: usize| w.devices[i].depot().0 > gcode.len() as u64;
+    workshop.run(120, "others keep a copy", |w| kept(w, 2) && kept(w, 3));
+    // Whoever keeps it for others does not have it in its own queue, for all that.
+    assert!((2..4).all(|i| workshop.printer(i).shop.queue.files.is_empty()));
+
+    // The second takes one, and that moment the first is switched off, before any of
+    // the file has left it.
+    workshop.printer(1).shop.clear(0, true);
+    workshop.run(60, "the second has it", |w| {
+        matches!(w.work(1), Work::Fetching(_)) && w.printer(1).shop.wanted().is_some()
+    });
+    workshop.on[0] = false;
+    workshop.run(120, "it makes it", |w| matches!(w.work(1), Work::Making(_)));
+    workshop.run(600, "it is made", |w| matches!(w.work(1), Work::Done(..)));
+    assert!(workshop.printer(1).shop.clear(0, true));
+
+    // Once both are made, nobody keeps it any more.
+    workshop.on[0] = true;
+    workshop.run(600, "the other one too", |w| {
+        matches!(w.work(1), Work::Done(..))
+    });
+    assert!(workshop.printer(1).shop.clear(0, true));
+    workshop.run(120, "the first knows", |w| {
+        w.printer(0).shop.queue.packages[0].is_made()
+    });
+    {
+        // It can be had back for as long as a few others have not been taken out
+        // after it.
+        let shop = &mut workshop.printer(0);
+        let made = shop.shop.queue.packages[0].id;
+        assert!(shop.shop.remove(made));
+        for i in 0..10 {
+            let file = shop.upload(&format!("{i}.gcode"), b"G28\n");
+            let id = shop.shop.add(package(file)).unwrap();
+            assert!(shop.shop.remove(id));
+        }
+    }
+    workshop.run(300, "it is forgotten", |w| {
+        (2..4).all(|i| w.devices[i].depot().0 < 1000)
     });
 }

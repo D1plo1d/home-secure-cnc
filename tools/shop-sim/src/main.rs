@@ -24,7 +24,7 @@ mod card;
 use bed::Bed;
 use card::Card;
 use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
-use hs_device::{Fetch, FetchProblem, FileId, FileKey};
+use hs_device::{DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef};
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
@@ -85,6 +85,8 @@ fn uneven(x: f64, y: f64) -> f64 {
 
 struct World {
     shop: Shop<Store<Card>>,
+    /// Copies of its files on other devices.
+    spares: hs_shop_device::Spares,
     /// Whether the card is in, if there is one.
     slot: Option<Arc<AtomicBool>>,
     rigs: Vec<Rig>,
@@ -228,6 +230,16 @@ impl hs_device::Machine for Workshop {
         hs_shop_device::give(&mut world.shop, id, at, out)
     }
 
+    fn kept_file(&mut self, index: usize) -> Option<FileRef> {
+        let world = &mut *self.0.lock().expect("no panics");
+        world.spares.kept_file(&world.shop, index)
+    }
+
+    fn file_to_forget(&mut self) -> Option<FileRef> {
+        let world = &mut *self.0.lock().expect("no panics");
+        world.spares.file_to_forget(&world.shop)
+    }
+
     fn busy(&self) -> bool {
         self.0.lock().expect("no panics").shop.is_busy()
     }
@@ -303,9 +315,16 @@ fn main() {
         // As much as the printer has.
         _ => Store::Memory(Memory::new(8 << 20)),
     };
-    let slot = match &files {
-        Store::Card(card) => Some(card.slot()),
-        Store::Memory(_) => None,
+    let (slot, depot) = match &files {
+        Store::Card(card) => {
+            let room = DepotRoom {
+                bytes: 1 << 30,
+                files: 256,
+            };
+            let kept: Box<dyn hs_device::Files> = Box::new(card.kept());
+            (Some(card.slot()), Some((kept, room)))
+        }
+        Store::Memory(_) => (None, None),
     };
     let most = setting("SHOP_MOST").map_or(configs.len().max(1), |n| {
         n.parse().expect("SHOP_MOST: a number")
@@ -327,6 +346,7 @@ fn main() {
         kept: shop.revision(),
         started: Instant::now(),
         shop,
+        spares: hs_shop_device::Spares::default(),
         slot,
         rigs: machines
             .into_iter()
@@ -366,6 +386,7 @@ fn main() {
     device_sim::run(device_sim::Product {
         app: hs_shop_app::APP,
         machine: Some(Box::new(Workshop(world))),
+        depot,
         page: Some(Box::new(move |path| {
             pages.lock().expect("no panics").page(path)
         })),

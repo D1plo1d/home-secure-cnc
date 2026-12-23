@@ -167,6 +167,11 @@ What makes it one queue:
   (`Shop::set_naming`), with the key to it inside. An offer says it, so only the
   group's devices can get the file and read it, and what arrives is checked against
   it. `crates/hs-shop-device` is what joins the shop to Home Secure for this.
+- Devices with a card keep copies of every file in a queue, encrypted, in pieces on
+  different ones if it is large: with a second and a third device of the same owner,
+  any two can be off and the file is still there. Once a package is taken out for
+  good its files are forgotten. This is about the files: what is still to be made is
+  only known to the home, and waits while that is off.
 - When a person has taken it off and said how it came out, the home is told, again
   and again until it answers, also after a restart.
 
@@ -176,7 +181,7 @@ What makes it one queue:
 | it is back | it says how things came out |
 | it never comes back | a person says "It is not being made", and the part is open again |
 | it forgot (its power went before it had kept anything) | its home notices within half a minute, and the part is open again |
-| the home goes away while its file is copied | the rest comes from another device that has it; if there is none, after about half a minute the machine gives it back and does something else |
+| the home goes away while its file is copied | the rest comes from another device that has it; if there is none, after a minute at most the machine gives it back and does something else |
 | there is no room for the file | it gives it back, and leaves that home alone for a minute |
 
 The app talks to one device, and through it to the others (`11` and `12` below), and
@@ -184,7 +189,8 @@ shows all of them as one shop (`together` in `app.js`).
 
 Tested with up to three devices and one packet in five to eight lost
 (`crates/hs-shop/tests/group.rs`), with four device cores, one of them outside the
-group (`tools/shop-sim/tests/shared.rs`), and with three simulated devices in Chrome
+group, and a printer switched off before anybody has its file
+(`tools/shop-sim/tests/shared.rs`), and with three simulated devices in Chrome
 (`tools/shop-sim/farm.mjs`). Never on chips, and never with a real network's delays.
 
 ### What devices say
