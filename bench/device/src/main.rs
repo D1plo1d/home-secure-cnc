@@ -216,6 +216,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         pid_kp: 21.5,
         pid_ki: 1.06,
         pid_kd: 109.0,
+        max_delta: None,
         verify: Verify::NOZZLE,
     });
     let home = HomeConfig {

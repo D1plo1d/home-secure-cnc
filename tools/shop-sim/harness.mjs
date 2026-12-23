@@ -81,3 +81,56 @@ export async function fillIn(page, name) {
   await page.click("#send");
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+
+/** Answers everything that the setup screen still needs: `answers` by what it asks, and nothing else may be asked. */
+export async function answer(app, answers) {
+  const asked = [];
+  for (let n = 0; n < 60; n += 1) {
+    const next = await app.locator("#su-needs").evaluate((needs) => {
+      for (const at of needs.querySelectorAll('[id^="su-"]')) {
+        if (at.matches("input, select") ? !at.value : !at.querySelector('[aria-pressed="true"]')) return { id: at.id.slice(3), kind: at.tagName };
+      }
+      return null;
+    });
+    if (!next) return asked;
+    if (!(next.id in answers)) throw new Error(`failed: it asks for ${next.id}, which was not expected`);
+    asked.push(next.id);
+    const at = app.locator(`#su-${next.id}`), value = String(answers[next.id]);
+    if (next.kind === "INPUT") await at.fill(value);
+    else if (next.kind === "SELECT") await at.selectOption(value);
+    else await at.locator(`[data-v="${value}"]`).click();
+  }
+  throw new Error("failed: it goes on asking");
+}
+/** Tries the motors and switches of machine `i` as a person would, and lets it find its place. */
+export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], paper = true } = {}) {
+  await fetch(`http://localhost:${port}/bed/${i}/switches`);
+  // Until it has let go of them.
+  await new Promise((r) => setTimeout(r, 2200));
+  for (const k of right.filter((k) => k < motors)) {
+    await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 });
+    await app.locator(`[data-right="${k}"]`).click({ timeout: 20000 });
+  }
+  await app.locator("[data-home]:enabled").click({ timeout: 30000 });
+  await app.locator("[data-home]:enabled", { hasText: "Home again" }).waitFor({ timeout: 90000 }).catch(async (error) => {
+    const live = await app.locator("body").evaluate((_, i) => JSON.stringify(shop.stations[i].live), i);
+    throw new Error(`${error.message}: ${live}`);
+  });
+  if (!paper) return;
+  await app.locator('[data-paper="start"]:enabled').click();
+  await app.locator('[data-paper="set"]').waitFor({ timeout: 30000 });
+  const live = () => app.locator("body").evaluate((_, i) => shop.stations[i].live, i);
+  // It goes over the middle first, and only then listens.
+  await new Promise((r) => setTimeout(r, 1200));
+  for (let n = 0; ; n += 1) {
+    if (n > 80) throw new Error("failed: it does not come down");
+    let now = await live();
+    for (; now.moving; now = await live()) await new Promise((r) => setTimeout(r, 60));
+    const up = now.pos[2]; if (up <= 0.05) break;
+    const by = up > 61 ? -50 : up > 13 ? -10 : up > 1.05 ? -1 : up > 0.12 ? -0.1 : -0.02;
+    await app.locator(`[data-lower="${by}"]:enabled`).click({ timeout: 30000 });
+    for (let k = 0; k < 30 && (now.moving || now.pos[2] > up + by / 2); k += 1) { await new Promise((r) => setTimeout(r, 60)); now = await live(); }
+  }
+  await app.locator('[data-paper="set"]:enabled').click();
+  await app.locator("#setup").getByText("Nozzle over the bed").waitFor({ timeout: 20000 });
+}

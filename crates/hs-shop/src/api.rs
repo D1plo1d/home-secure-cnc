@@ -474,6 +474,10 @@ impl<F: Files> Shop<F> {
             Shape::Belt(clear) => j.number("belt", clear),
         }
         j.yes("levels", station.config.levels);
+        if let Some(bed) = station.config.bed {
+            j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
+        }
+        j.yes("unchecked", station.config.unchecked);
         j.count("nozzle", can.nozzle.into());
         j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
         j.text("cura", &station.config.cura);

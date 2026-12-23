@@ -6,7 +6,7 @@
 //
 //   node tools/shop-sim/kinds.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
-import { check, picture as shoot, start, step, visit } from "./harness.mjs";
+import { answer, check, picture as shoot, start, step, tryOut, visit } from "./harness.mjs";
 
 function box(w, d, h, name) {
   const p = (i) => [i & 1 ? w : 0, i & 2 ? d : 0, i & 4 ? h : 0], out = Buffer.alloc(84 + 50 * 12);
@@ -25,11 +25,6 @@ const card = (name) => app.locator("#stations .card", { hasText: name }).first()
 const setup = () => app.locator("#setup"), sheet = () => app.locator("#sheet");
 const shop = () => app.locator("body").evaluate(() => shop);
 const settings = (i) => app.locator("body").evaluate(async (_, i) => new TextDecoder().decode(await ask(0x0f, i).ask()), i);
-const nudge = async (k) => { await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 }); await app.locator(`[data-right="${k}"]`).click({ timeout: 20000 }); };
-const home = async () => {
-  await app.locator("[data-home]:enabled").click({ timeout: 20000 });
-  await app.locator('[data-home]:enabled', { hasText: "Home again" }).waitFor({ timeout: 60000 });
-};
 async function add(search, model, name) {
   await button(/^(Set up a printer|Add a machine)$/).click();
   await app.locator("#su-find").fill(search);
@@ -52,58 +47,35 @@ try {
   // ---- a delta
 
   await add("flsun qq", "Flsun QQ-S", "Dee");
-  check((await app.locator("#su-size0").inputValue()) === "250" && Number(await app.locator("#su-arm").inputValue()) === 280, "its size and its arms are Klipper's");
-  await app.locator("#su-arm").fill("100");
+  check(Number(await app.locator("#su-arm").inputValue()) === 280, "how long its arms are Klipper and Marlin agree on");
+  check((await app.locator("#su-radius").inputValue()) === "" && (await app.locator("#su-size0").inputValue()) === "", "what they do not agree on is not filled in");
+  await picture("delta");
+  check((await answer(app, { microsteps: 16, size0: 260, radius: 300, path: 300 })).join() === "size0,radius,microsteps,path", "it asks for four things");
   await button("Set it up").click();
   await setup().getByText("The arms have to be longer").waitFor();
-  await app.locator("#su-arm").fill("280.4");
+  await app.locator("#su-radius").fill("140.8");
   await app.locator('[data-set="feels"][data-v="probe"]').click();
-  await app.locator("#su-py").fill("3");
-  await picture("delta");
+  await answer(app, { "probe-x": 0, "probe-y": 3 });
   await button("Set it up").click();
   await setup().getByText("Check Dee").waitFor();
   for (const tower of ["Left tower switch", "Right tower switch", "Back tower switch", "Probe"]) await setup().getByText(tower, { exact: true }).waitFor();
-  await nudge(0);
-  await setup().locator('[data-flip="probe"]').click();
-  await home();
   await picture("delta-check");
-
-  // How high the nozzle is, with a sheet of paper.
-  await app.locator('[data-paper="start"]:enabled').click();
-  await setup().getByText("until the paper just drags").waitFor();
-  const down = async (by) => {
-    const before = (await shop()).stations[0].live.pos[2];
-    await app.locator(`[data-lower="${by}"]:enabled`).click({ timeout: 30000 });
-    await app.locator("body").evaluate((_, to) => new Promise((r) => { const wait = () => (!shop.stations[0].live.moving && Math.abs(shop.stations[0].live.pos[2] - to) < 0.01 ? r() : setTimeout(wait, 50)); wait(); }), before + by);
-  };
-  const height = async () => (await shop()).stations[0].live.pos[2];
-  const top = await height();
-  check(top > 340, `it begins at the top (${top})`);
-  while (await height() > 61) await down(-50);
-  while (await height() > 13) await down(-10);
-  while (await height() > 0.95) await down(-1);
-  await picture("paper");
-  while (await height() > 0.4) await down(-0.1);
-  await down(-0.02);
-  const up = await height();
-  await app.locator('[data-paper="set"]:enabled').click();
-  await setup().getByText("Set. Let it find its place again").waitFor({ timeout: 20000 });
+  await tryOut(app, port, 0);
   const [, end] = /\[stepper_a\][^[]*position_endstop: ([\d.]+)/.exec(await settings(0));
-  check(Math.abs(Number(end) - (370 - up)) < 0.002, `where it touched is zero from now on (${end}, after ${up})`);
-  await home();
+  check(Math.abs(Number(end) - 370) < 0.06, `where it touched is zero from now on (${end})`);
   await button("It works").click();
   step("a delta is set up, from its arms to a sheet of paper under its nozzle");
 
   // ---- a belt
 
   await add("cr-30", "Creality CR-30 (3DPrintMill)", "Bea");
-  await setup().getByText("Up the frame").waitFor();
+  check((await app.locator("#su-bed0").inputValue()) === "200", "its belt is as wide as Cura says");
   await picture("belt");
+  check((await answer(app, { microsteps: 16, clear: 250, path: 400 })).join() === "clear,microsteps,path", "it asks how long the belt is");
   await button("Set it up").click();
   await setup().getByText("Check Bea").waitFor();
   check(!(await setup().getByText("Z switch").count()) && !(await setup().getByText("Belt switch").count()), "a belt has no switch");
-  await nudge(2);
-  await home();
+  await tryOut(app, port, 1, { paper: false });
   await button("It works").click();
   step("a printer with a belt is set up");
 
@@ -111,15 +83,14 @@ try {
 
   await add("sv06", "Sovol SV06", "Cora");
   check((await app.locator('[data-set="feels"][aria-pressed="true"]').innerText()) === "A probe", "it finds the bed with a probe");
+  await answer(app, { microsteps: 16, path: 60 });
   await button("Set it up").click();
-  await home();
-  await app.locator('[data-paper="start"]:enabled').click();
-  await setup().getByText("until the paper just drags").waitFor();
-  await app.locator('[data-lower="-1"]:enabled').click({ timeout: 30000 });
-  await app.locator('[data-paper="stop"]').click();
+  await setup().getByText("Check Cora").waitFor();
+  await tryOut(app, port, 2);
   await button("It works").click();
   await card("Cora").getByRole("button", { name: /More about/ }).click();
-  await sheet().getByRole("button", { name: "Measure" }).click();
+  await sheet().getByRole("button", { name: "Home", exact: true }).click();
+  await sheet().getByRole("button", { name: "Measure" }).click({ timeout: 60000 });
   await sheet().getByText(/Uneven by 0\.\d+ mm/).waitFor({ timeout: 120000 });
   await picture("uneven");
   await sheet().getByRole("button", { name: "Done" }).click();
@@ -128,18 +99,25 @@ try {
   // ---- one with nothing known of it, that has a belt
 
   await add("", "Another 3D printer", "Eve");
+  check((await app.locator("#su-config").inputValue()).replace(/\[\w+\]\n/g, "") === "", "nothing about it is made up");
+  await app.locator('[data-set="belt"][data-v="false"]').click();
   await app.locator('[data-set="how"][data-v="delta"]').click();
   await app.locator("#su-arm").waitFor();
-  await app.locator('[data-set="how"][data-v="belt"]').click();
-  await app.locator("#su-clear").fill("180");
+  await app.locator('[data-set="belt"][data-v="true"]').click();
+  await app.locator('[data-set="how"][data-v="corexy"]').click();
+  await picture("nothing-known");
+  const asked = await answer(app, {
+    size0: 220, size1: 240, clear: 180, microsteps: 32, steps: 200, "turn-x": 40, "turn-y": 40, "turn-z": 32, "turn-e": 22.5, "end-x": 0, "end-y": 0,
+    speed: 200, accel: 1500, "speed-z": 10, "accel-z": 100, nozzle: 0.4, path: 80, "sensor-nozzle": "Generic 3950", "max-nozzle": 260, "control-nozzle": "watermark", heated: false,
+  });
+  check(asked.length === 21, `it asks for all of it (${asked.length}: ${asked})`);
+  await picture("all-said");
   await button("Set it up").click();
   await setup().getByText("Check Eve").waitFor();
   await button("Later").click();
+  await card("Eve").getByText("Not tried yet").waitFor();
   check((await shop()).stations[3].belt === 180, "any printer may have a belt");
-  await card("Eve").getByRole("button", { name: /More about/ }).click();
-  await sheet().getByRole("switch").click();
-  await sheet().getByRole("button", { name: "Done" }).click();
-  step("so is one that nobody has written down");
+  step("one that nobody has written down is asked about from beginning to end");
 
   // ---- one model for all
 
@@ -187,7 +165,7 @@ try {
 
   // ---- what only some have room for
 
-  await slice(box(182, 182, 0.4, "tile.stl"));
+  await slice(box(190, 190, 0.4, "tile.stl"));
   const who = await app.locator("#prepare").getByText(/^On .*(first|Cora)/).innerText();
   check(!who.includes("Dee") && who.includes("Cora"), `a square whose corners are over the edge is not for the round bed (${who})`);
   await picture("not-round");

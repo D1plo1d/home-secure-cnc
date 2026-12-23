@@ -54,6 +54,7 @@ pub fn printer_profile() -> Profile {
                 pid_kp: 21.5,
                 pid_ki: 1.06,
                 pid_kd: 109.0,
+                max_delta: None,
                 verify: Verify::NOZZLE,
             }),
             Some(HeaterConfig {
@@ -63,6 +64,7 @@ pub fn printer_profile() -> Profile {
                 pid_kp: 54.0,
                 pid_ki: 0.77,
                 pid_kd: 948.0,
+                max_delta: None,
                 verify: Verify::BED,
             }),
         ],
@@ -129,6 +131,9 @@ pub struct Machine {
     before: [f64; 2],
     /// Whether the switches work.
     pub switches: bool,
+    /// Whether somebody presses all of the switches by hand, and a probe without a
+    /// pin.
+    pub hand: bool,
     /// Whether the filament has run out.
     pub no_filament: bool,
     /// Whether the nozzle's sensor is plugged in.
@@ -166,6 +171,7 @@ impl Machine {
             dragged: 0,
             before: [start[0], start[1]],
             switches: true,
+            hand: false,
             no_filament: false,
             sensor: true,
             fed: false,
@@ -263,6 +269,13 @@ impl Machine {
             } else {
                 inputs.probe |= felt;
             }
+        }
+        if self.hand {
+            let pin = self.profile.probe.is_some_and(|probe| probe.pin);
+            let homes = self.profile.probe.is_some_and(|probe| probe.homes);
+            (inputs.home[0], inputs.home[1]) = (true, true);
+            inputs.home[2] |= !(pin && homes);
+            inputs.probe |= !pin;
         }
         if self.ms.is_multiple_of(TICK_MS) {
             let powers = self.outputs.heat;

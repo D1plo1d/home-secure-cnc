@@ -194,6 +194,10 @@ pub struct StationConfig {
     pub way: f32,
     /// Whether it can measure how uneven its bed is.
     pub levels: bool,
+    /// How wide and deep its bed is, in millimetres, if the machine gets further.
+    pub bed: Option<[f32; 2]>,
+    /// Somebody has to try it first, so it gets nothing to make.
+    pub unchecked: bool,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -240,6 +244,8 @@ impl StationConfig {
             cura,
             way: read.path,
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
+            bed: read.bed,
+            unchecked: read.unchecked,
             slicing,
             settings,
         };
@@ -710,7 +716,7 @@ impl<F: Files> Shop<F> {
             which: Which::here(i),
             can: &s.config.can,
             loaded: s.loaded.as_ref(),
-            resting: s.resting,
+            resting: s.resting || s.config.unchecked,
             changing: s.guide.as_ref().and_then(|guide| guide.to.as_ref()),
             asks: s
                 .wants
@@ -992,6 +998,7 @@ impl<F: Files> Shop<F> {
         station.work == Work::Clear
             && station.installed
             && !station.resting
+            && !station.config.unchecked
             && station.guide.is_none()
             && status.state == State::Idle
             && !status.moving

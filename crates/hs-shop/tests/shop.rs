@@ -764,7 +764,7 @@ fn a_belt_clears_itself() {
          microsteps: 16\nrotation_distance: 40\nposition_endstop: 0\nposition_max: 220\n\
          homing_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\n\
          position_endstop: 0\nposition_max: 240\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\n\
-         rotation_distance: 8\nposition_endstop: 0\nposition_max: 20000000\n",
+         rotation_distance: 8\nposition_endstop: 0\nposition_max: 20000000\n[home_secure]\nbelt_clear: 250\n",
     );
     let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
     works.set_up(None, described("Bea", "", &belt)).unwrap();

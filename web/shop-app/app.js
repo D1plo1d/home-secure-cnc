@@ -262,6 +262,7 @@ function asks(station, i) {
     const [title, text] = stopped(live, station);
     return box(title, text, act("clear-stop", "It is safe again"), true);
   }
+  if (station.unchecked) return box("Not tried yet", "Somebody has to see that its motors and switches are right. It gets nothing to make before.", act("setup", "Go on", 'data-at="check"'));
   if (station.guide) return box("Changing the material", "", act("guide", "Go on"));
   if (live.state === "waiting") {
     const change = act("material", "Change the filament");
@@ -550,7 +551,7 @@ function changesIn(slicing) {
   try { count = Object.keys(JSON.parse(slicing || "{}").changes || {}).length; } catch { /* None that can be read. */ }
   return count ? `Cura's own, with ${many(count, "change")}` : "Cura's own for this printer";
 }
-const sizeWords = (s) => s.round ? `${Math.round(2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.map((v, k) => Math.round(s.kind === "mill" ? v : v + Math.min(0, s.min[k]))).join(" × ")} mm`;
+const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.map((v, k) => Math.round(s.kind === "mill" ? v : v + Math.min(0, s.min[k]))).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 function stationSheet(i) {
   const station = shop.stations[i], { live } = station, mill = station.kind === "mill";

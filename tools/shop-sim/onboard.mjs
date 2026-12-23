@@ -6,7 +6,7 @@
 //
 //   node tools/shop-sim/onboard.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
-import { check, dir, picture as shoot, start, step, visit } from "./harness.mjs";
+import { answer, check, dir, picture as shoot, start, step, tryOut, visit } from "./harness.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,12 +77,24 @@ try {
   await app.locator("#su-find").fill("ender-3");
   await picture("search");
   await setup().getByRole("button", { name: "Creality Ender-3 / Ender-3 v2", exact: true }).click();
-  await app.locator("#su-name").waitFor();
-  await picture("details");
-  check((await app.locator('[data-set="tube"][aria-pressed="true"]').innerText()) === "Through a long tube", "an Ender-3 has a long tube");
+  // Cura has one name for two printers.
+  await setup().getByText("Which one exactly?").waitFor();
+  await picture("exactly");
+  await setup().getByRole("button", { name: "Ender-3 V2", exact: true }).click();
   await app.locator("#su-name").fill("Ada");
+  await picture("details");
+  // What nobody has written down is not guessed, and it does not go on without.
+  await button("Set it up").click();
+  await setup().getByText("Still missing: microsteps; filament from the extruder").waitFor();
+  check((await shop()).stations.length === 0, "nothing is set up with something missing");
+  await picture("missing");
+  await app.locator("#su-path").fill("far");
+  await button("Set it up").click();
+  await setup().getByText("that has to be a number from 1 to 3000").waitFor();
+  await app.locator("#su-path").fill("");
+  check((await answer(app, { microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is two things");
   // Something that makes no sense is said in words.
-  await setup().getByText("Motors, heaters and switches").click();
+  await setup().getByText("All settings, or a printer.cfg").click();
   const settings = app.locator("#su-config"), good = await settings.inputValue();
   await settings.fill(good.replace("kinematics: cartesian", "kinematics: polar"));
   await button("Set it up").click();
@@ -94,7 +106,6 @@ try {
   step("a printer is found by its name, its settings are Klipper's, and what makes no sense is said in words");
 
   // The motors: one is right, one turns the other way, one goes too far.
-  const row = (name) => setup().locator(".group > div", { hasText: name }).last();
   const move = async (k) => { await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 }); };
   await move(0);
   await app.locator('[data-right="0"]').click({ timeout: 20000 });
@@ -107,14 +118,22 @@ try {
   await app.locator("#su-far").waitFor({ state: "detached" });
   await setup().getByText("Nozzle").first().waitFor();
   await picture("check");
-  await app.locator("[data-home]:enabled").click({ timeout: 20000 });
-  await setup().getByRole("button", { name: "It works" }).click({ timeout: 60000 });
+  // It does not look for its place, and gets nothing to make, until all is tried.
+  check(await app.locator("[data-home]").isDisabled() && await button("It works").isDisabled(), "it has to be tried first");
+  await button("Later").click();
+  await card("Ada").getByText("Not tried yet").waitFor();
+  check((await shop()).stations[0].unchecked === true, "the device knows");
+  await picture("not-tried");
+  await card("Ada").getByRole("button", { name: "Go on" }).click();
+  await tryOut(app, port, 0);
+  await button("It works").click();
+  check(!(await shop()).stations[0].unchecked, "and that it was");
   await card("Ada").waitFor();
   const kept = await app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
   check(/\[stepper_z\][^[]*rotation_distance: 16\n/.test(kept), `the distance it moved is taken in (${kept})`);
   check(/\[stepper_y\][^[]*dir_pin: !/.test(kept) && !/\[stepper_x\][^[]*dir_pin/.test(kept), "and the way it turned");
-  check(!/step_pin|mcu/.test(kept), "and nothing that is the board's");
-  step("its motors are tried one by one, and what is wrong with them is put right");
+  check(!/step_pin|mcu|unchecked/.test(kept), "and nothing that is the board's");
+  step("its motors and switches have to be tried, and what is wrong with them is put right");
 
   // One chip, one machine.
   check(!(await button("Add a machine").count()), "no second machine is offered");
@@ -184,13 +203,17 @@ try {
   rmSync(join(dir, "device.txt")); rmSync(join(dir, "shop"), { recursive: true });
   running = await start();
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
-  for (const [search, model, name] of [["ender-3", "Creality Ender-3 / Ender-3 v2", "Ada"], ["ender-3", "Creality Ender-3 / Ender-3 v2", "Bea"], ["kingroon", /KP3S$/, "Cy"]]) {
+  for (const [i, [search, model, name]] of [["ender-3", "Creality Ender-3 / Ender-3 v2", "Ada"], ["ender-3", "Creality Ender-3 / Ender-3 v2", "Bea"], ["kingroon", /KP3S$/, "Cy"]].entries()) {
     await button(/^(Set up a printer|Add a machine)$/).click();
     await app.locator("#su-find").fill(search);
     await setup().getByRole("button", { name: model, ...(typeof model === "string" ? { exact: true } : {}) }).first().click();
+    if (search === "ender-3") await setup().getByRole("button", { name: "Ender-3 V2", exact: true }).click();
     await app.locator("#su-name").fill(name);
+    await answer(app, { microsteps: 16, path: 400 });
     await button("Set it up").click();
-    await button("Later").click({ timeout: 20000 });
+    await setup().getByText(`Check ${name}`).waitFor({ timeout: 20000 });
+    await tryOut(app, running.manifest.control_port, i);
+    await button("It works").click();
     await card(name).getByRole("button", { name: "It is empty" }).click();
   }
   check(!(await button("Add a machine").count()), "three is all it can drive");

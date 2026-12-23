@@ -38,6 +38,8 @@ struct Rig {
     machine: Machine,
     bed: Bed,
     making: bool,
+    /// Since when somebody has had a hand on its switches.
+    hand: Option<Instant>,
 }
 
 impl Drive for Rig {
@@ -102,6 +104,9 @@ impl World {
     fn run(&mut self, ms: u32) {
         for (rig, station) in self.rigs.iter_mut().zip(&self.shop.stations) {
             let belt = matches!(station.config.can.shape, Shape::Belt(_));
+            rig.machine.hand = rig
+                .hand
+                .is_some_and(|since| since.elapsed().as_millis() < 1500);
             for _ in 0..ms {
                 rig.machine.step();
                 rig.bed.watch(&rig.machine, belt);
@@ -151,6 +156,7 @@ impl World {
         match parts.next() {
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
+            Some("switches") => rig.hand = Some(Instant::now()),
             _ => {}
         }
         // A new spool, once it is pushed in.
@@ -262,6 +268,8 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         cura: cura.into(),
         way: 120.0,
         levels: false,
+        bed: None,
+        unchecked: false,
         slicing: String::new(),
         settings: String::new(),
     };
@@ -331,6 +339,7 @@ fn main() {
                 machine,
                 bed: Bed::default(),
                 making: false,
+                hand: None,
             })
             .collect(),
         dir,

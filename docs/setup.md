@@ -6,11 +6,11 @@ The app asks.
 ## In the app
 
 1. **Which one.** 617 of Cura's printers by name, any other printer, or a CNC
-   mill. For 63 of them the settings of motors, heaters and switches are Klipper's
-   own examples; for the rest they are usual ones, and the app says so.
-2. **What is different about it.** Its name, size, nozzle, how the filament gets
-   there, what feels the bed, and all of the settings as text. A whole
-   `printer.cfg` can be pasted in.
+   mill. If Cura has one name for several, which of them exactly.
+2. **What is not known about it.** Everything that nobody has written down for
+   exactly that printer is asked for, and it is not set up without. Below that is
+   what is known, to change what is different, and all of the settings as text. A
+   whole `printer.cfg` can be pasted in.
 3. **Try it.** The temperatures it reads; each switch, pressed by hand; each motor,
    10 mm at a time. If a motor goes the other way or another distance, one tap or
    the measured distance puts the settings right. Then it homes.
@@ -18,8 +18,39 @@ The app asks.
    nozzle down until the paper just drags. That is zero from then on, whether Z is
    found with a switch, a probe or a delta's three switches.
 
+Until all of steps 3 and 4 is done the machine homes for nobody and gets nothing to
+make: `unchecked` in its settings has what is left, and the device goes by it.
+
 All of it can be done again later from the machine's menu, and the settings of a
 machine that is at work do not change under it.
+
+## Nothing is made up
+
+A wrong value can break a machine, so **no value is guessed** (the owner,
+2026-12-23). Each that is filled in is from one of two places:
+
+- **Klipper's settings for exactly that printer**, for 65 of them
+  (`web/printers/klipper.json`). Not those of its sister: the Anet A8 Plus has
+  300 mm of room, and the A8 has 220.
+- **Cura's own definition of it**: how big its bed is and whether that is heated.
+
+Left empty, and asked for:
+
+- what neither has;
+- what Klipper's file itself says everybody has to measure;
+- what the two do not agree on;
+- the arms of deltas where Klipper and Marlin do not agree
+  (`ASK` in `web/printers/update.py` has each with its reason);
+- the microsteps, which are the motor drivers', and those are new;
+- how far filament goes from the extruder to the nozzle, which neither has.
+
+Which way a motor turns, which way round a switch works and how high the nozzle is
+are never taken from anywhere: a person tries them (steps 3 and 4). How fast it
+homes and how finely it measures a bed are Klipper's defaults or the app's choice,
+and not about the machine.
+
+`tools/shop-sim/presets.mjs` chooses every printer on the real screen and fails if a
+value has no source or is missing without being asked for.
 
 ## The settings
 
@@ -38,7 +69,12 @@ works the other way round.
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[input_shaper]`, `[safe_z_home]` | as in Klipper |
 | `[spindle]` | `max_speed`: this is a mill |
-| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm. `belt_clear`: the bed is a belt, which goes on this far after each part |
+| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet |
+| `[thermistor name]` | a sensor of its own, as in Klipper |
+
+Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
+switches them on and off, as Klipper does. Klipper's `PID_CALIBRATE`, which finds
+the numbers, is not here yet. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
 finding an end by stalling the motor against it, sensors that need an amplifier,
@@ -47,20 +83,20 @@ more than 4,000 steps a millimetre.
 ## Other kinds of printers
 
 **Deltas.** Their arms have to be measured: from joint to joint, and how far out the
-upper joints are from the lower ones with the head in the middle. A guess is close
-enough to move, not to print well. Klipper works the arms out from probing the bed
-(`DELTA_CALIBRATE`); that is not here yet.
+upper joints are from the lower ones with the head in the middle. They are filled in
+only where Klipper's and Marlin's settings have the same. Klipper works the arms out
+from probing the bed (`DELTA_CALIBRATE`); that is not here yet.
 
 **Belts.** Z has no end and no switch. Any printer whose `stepper_z` has a
-`position_max` of 10,000 or more, as in Klipper's file for the CR-30, is one. A
-job may be 15 m long.
+`position_max` of 10,000 or more, as in Klipper's file for the CR-30, is one, and has
+to have `belt_clear`. A job may be 15 m long.
 
 **Probes and BLTouches.** Z is found over the middle of the bed. With `[bed_mesh]`
 the bed is measured before the first print after switching on, and whenever somebody
 asks for it. On a printer that has switches for Z too, the probe only says how
 uneven the bed is, and the switches say where zero is.
 
-All 63 of Klipper's examples home and print a square in simulation, which comes out
+All 66 of Klipper's examples home and print a square in simulation, which comes out
 within 0.03 mm of the right height over a bed that is not flat.
 
 `web/printers/update.py` makes the list of Klipper's settings from its examples.

@@ -71,10 +71,11 @@ function groupsOf(stations) {
   const groups = new Map();
   stations.forEach((s, i) => {
     if (s.kind !== "printer" || !s.cura) return;
-    const own = profileOf(s), key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min, s.heat, s.round, s.belt, own]);
+    const own = profileOf(s), key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min, s.heat, s.round, s.belt, s.area, own]);
     if (!groups.has(key)) {
       // Some get a little past the edge of the bed, or below it: that is no room to print on.
-      const [w, d, h] = s.round ? [2 * s.round, 2 * s.round, s.size[2]] : s.size.map((v, k) => v + Math.min(0, s.min[k]));
+      const far = s.round ? [2 * s.round, 2 * s.round, s.size[2]] : s.size.map((v, k) => v + Math.min(0, s.min[k]));
+      const [w, d, h] = far.map((v, k) => Math.min(v, s.area?.[k] ?? v));
       groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, hot: s.heat, own, stations: [], machine: [w, d, h],
         // On a belt how high something may be is how far the head goes up its frame, which leans over.
         size: s.belt ? [w, LONGEST, d * Math.sin(LEAN)] : [w, d, h],
