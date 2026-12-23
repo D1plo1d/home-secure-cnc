@@ -11,6 +11,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 const TURNS = [40, -32, 8, -23.6], ENDS = [-6.5, 3];
+let ends = ENDS; // Where its switches are, if they are not at the edges of the bed.
 let delta = false; // Whether what moves are the carriages of one.
 let running, browser, page, app, port, failed = false;
 const picture = (name) => shoot(page, name);
@@ -23,7 +24,8 @@ const bed = async () => (await fetch(`http://localhost:${port}/bed/0`)).json();
 const ruler = async (k) => { const b = await bed(); return Math.round((k === 3 ? 200 - b.fed : 500 + (delta ? b.carriages : b.at)[k]) * 2) / 2; };
 const rests = async () => { await new Promise((r) => setTimeout(r, 250)); while ((await live()).moving) await new Promise((r) => setTimeout(r, 60)); await new Promise((r) => setTimeout(r, 150)); };
 const gauge = async (what) => { await app.locator(`[data-gauge="${what}"]:enabled`).click({ timeout: 30000 }); };
-let furthest = 0;
+/** Where X and Y have been, in all of it, and how often a motor went as far as its switch. */
+let lowest = 0, highest = 0, found = 0;
 /** Lets it find its place, tapping again if that was just too early. */
 async function home() {
   for (let n = 0; n < 5 && !(await live()).homed; n += 1) {
@@ -37,11 +39,11 @@ async function home() {
 }
 
 /** Measures motor `k` as a person would, by what is on the screen. */
-async function measure(k, shots) {
+async function measure(k, { shots = false, high = false, finds = k < 3 } = {}) {
   await app.locator(`[data-measured="${k}"]:enabled`).click({ timeout: 30000 });
   await app.locator('[data-gauge="little"]').waitFor();
   if (shots) await picture(`motor-${k}`);
-  const first = await ruler(k), away = (at) => { furthest = Math.max(furthest, k < 2 ? Math.abs(at - first) : 0); return at; };
+  const away = (at) => { if (k < 2) { lowest = Math.min(lowest, at - 500); highest = Math.max(highest, at - 500); } return at; };
   let before = await ruler(k), went = 0, there = true;
   await gauge("little");
   for (let n = 0; ; n += 1) {
@@ -52,8 +54,18 @@ async function measure(k, shots) {
     await gauge("more");
   }
   check(went <= 11, `what is not known goes no more than twice as far as before (${went} mm)`);
-  await gauge("seen"); await gauge(there ? "right" : "wrong");
+  await gauge("seen"); await gauge((finds && !high ? !there : there) ? "right" : "wrong");
   await app.locator("#su-rough").fill(String(Math.round(went))); await gauge("rough");
+  if (finds) {
+    if (shots) await picture(`motor-${k}-find`);
+    // Somebody is not sure, and stops it on the way.
+    if (shots && !k) { await gauge("find"); await app.locator('[data-gauge="halt"]').click(); await rests(); check((await live()).found === undefined, "it has stopped before its switch"); }
+    await gauge("find");
+    await app.locator("#su-from").waitFor({ timeout: 90000 });
+    check((await live()).found === k, "it says that it has found its switch"); found += 1;
+    const b = await bed(), at = delta ? b.carriages[k] : b.at[k], end = k < 2 && !delta && ends ? ends[k] : 0;
+    if (!high) check(at - end > 1 && at - end < 12, `it is next to its switch (${at})`);
+  }
   await app.locator("#su-from").fill(String(await ruler(k)));
   if (shots) await picture(`motor-${k}-from`);
   await gauge("long"); await rests();
@@ -108,15 +120,15 @@ try {
   await fetch(`http://localhost:${port}/bed/0/switches`);
   await app.locator('[data-measured="0"]').waitFor();
   await picture("motors");
-  await measure(0, true);
+  await measure(0, { shots: true });
   await measure(1);
-  await measure(2, true);
+  await measure(2, { shots: true });
   await app.locator('[data-home]:enabled').waitFor();
-  console.log(`    X and Y went ${furthest} mm from the middle at most`);
-  check(furthest <= 75, "it stays well away from the ends");
+  console.log(`    X and Y were from ${lowest} to ${highest} mm`);
+  check(found === 3 && lowest > -10 && highest < 200, "each has found its switch, and never comes near the end that has none");
   const turn = async (s) => Number(new RegExp(`\\[${s}\\][^[]*rotation_distance: ([\\d.]+)`).exec(await settings())[1]);
   check([await turn("stepper_x"), await turn("stepper_y"), await turn("stepper_z")].join() === "40,32,8", `they are what they are (${await turn("stepper_x")}, ${await turn("stepper_y")}, ${await turn("stepper_z")})`);
-  step("how far its motors move it is measured, without going near an end");
+  step("how far its motors move it is measured, from its switch, where the way is free");
 
   await home();
   await app.locator('[data-paper="start"]:enabled').click();
@@ -157,7 +169,7 @@ try {
 
   await app.locator('[data-step="filament"]').click().catch(() => {});
   await app.locator("#su-hot").fill("210"); await app.locator("[data-hot]").click();
-  await measure(3, true);
+  await measure(3, { shots: true });
   const one = await turn("extruder");
   check(Math.abs(one - 23.6) < 0.5, `how much filament goes in is measured (${one})`);
   await app.locator('[data-feed="go"]').click({ timeout: 60000 });
@@ -176,7 +188,7 @@ try {
   // ---- a CoreXY and a delta, whose motors only move the head together
 
   for (const [how, turns, more] of [["corexy", "-40,-40,-8,23.6", { "side-x": true, "side-y": true, "end-z": true, size0: 300, size1: 250, size2: 280 }], ["delta", "-32,-32,-32,23.6", { size0: 200, size2: 260, arm: 215, radius: 105 }]]) {
-    delta = how === "delta";
+    delta = how === "delta"; ends = null;
     await browser.close(); running.device.kill(); await new Promise((r) => running.device.once("exit", r));
     rmSync(join(dir, `${how}device.txt`), { force: true });
     running = await start(0, [], how, { SHOP_TURNS: turns, SHOP_ENDS: "" }); port = running.manifest.control_port;
@@ -193,8 +205,8 @@ try {
     await button("Set it up").click();
     await setup().getByText("Check Printer").waitFor();
     await fetch(`http://localhost:${port}/bed/0/switches`);
-    await measure(0);
-    for (const k of how === "delta" ? [1, 2] : [2]) if (how === "corexy") await measure(k);
+    await measure(0, { high: true });
+    if (how === "corexy") await measure(2, { high: true });
     // The others are seen to go the right way.
     for (const k of how === "delta" ? [1, 2] : [1]) {
       await app.locator(`[data-nudge="${k}"]:enabled`).click(); await app.locator(`[data-right="${k}"]`).waitFor(); await rests();

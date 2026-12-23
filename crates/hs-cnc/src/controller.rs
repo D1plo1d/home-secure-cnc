@@ -12,6 +12,11 @@ const LINE: usize = 160;
 const NUDGE: f32 = 20.0;
 /// The most turns to measure one by, and the most in a second.
 const TURNS: (f32, f32) = (20.0, 1.0);
+/// The most turns until the switch of X, Y or Z is found: more than a metre of any
+/// belt, and half a metre of an M8 rod.
+const FIND: [f32; 3] = [40.0, 40.0, 400.0];
+/// The most turns of a motor that may be near the end that has no switch.
+const NEARBY: f32 = 1.0;
 /// Changes that can wait for the head to get there.
 const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
@@ -153,8 +158,14 @@ pub enum Command {
     Nudge(usize, f32),
     /// Turns the motor of X, Y, Z or the filament by this many turns, at this many a
     /// second, for a person to measure how far that goes: only while nobody knows. It
-    /// comes to rest where a switch is pressed on the way. By nothing, it does so now.
+    /// comes to rest where a switch is pressed on the way. By nothing, it does so now,
+    /// and lets go of what [`Command::Find`] has found. X, Y and a delta's towers turn
+    /// further than once only if their switch has been found, and away from it.
     Turn(usize, f32, f32),
+    /// Turns the motor of X, Y or Z until the switch of that axis is pressed, by so many
+    /// turns at most, at this many a second: only while nobody knows how far a turn
+    /// goes. From there the whole axis is free on one side. See [`Status::found`].
+    Find(usize, f32, f32),
     /// Finds out the PID settings of a heater at this temperature, °C. See
     /// [`Status::tuned`].
     Tune(usize, f32),
@@ -263,6 +274,9 @@ pub struct Status {
     pub bed: Option<[f32; 2]>,
     /// How many turns the last [`Command::Turn`] has made so far.
     pub turned: f32,
+    /// The axis that rests where [`Command::Find`] has found its switch, or has only
+    /// gone away from there since. Its motor should hold.
+    pub found: Option<usize>,
     /// Which heaters are finding out their settings.
     pub tuning: [bool; 2],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
@@ -313,6 +327,21 @@ struct Turning {
     from: f32,
     /// The switches that were pressed then, or not since.
     pressed: [bool; 3],
+    /// Which way its switch is, and how much is known of it.
+    way: f32,
+    found: Found,
+}
+
+/// Whether an axis is known to be next to its switch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Found {
+    No,
+    /// It is on its way there.
+    Looking,
+    /// It has been there, and has gone away by less than a turn at a time since.
+    Yes,
+    /// It has gone away far enough to measure. Nothing says how much room is left.
+    Left,
 }
 
 /// What closes when it is there.
@@ -597,6 +626,10 @@ impl<const N: usize> Controller<N> {
             turned: self
                 .turning
                 .map_or(0.0, |t| (self.engine.position()[t.axis] - t.from) / t.turn),
+            found: self
+                .turning
+                .filter(|t| matches!(t.found, Found::Yes | Found::Left))
+                .map(|t| t.axis),
             tuning: self.heaters.map(|h| h.is_some_and(|h| h.is_tuning())),
             tuned: self.heaters.map(|h| h.and_then(|h| h.tuned())),
         }
@@ -734,6 +767,7 @@ impl<const N: usize> Controller<N> {
                 Ok(())
             }
             Command::Turn(axis, turns, speed) => self.turn(axis, turns, speed),
+            Command::Find(axis, turns, speed) => self.find(axis, turns, speed),
             Command::Tune(which, to) => {
                 if self.state != State::Idle || self.job {
                     return Err(Refusal::Busy);
@@ -903,14 +937,91 @@ impl<const N: usize> Controller<N> {
                 return Err(Refusal::Nothing);
             }
             self.stop_turning();
+            if let Some(turning) = &mut self.turning {
+                turning.found = Found::No;
+            }
             return Ok(());
         }
         if self.state != State::Idle || self.job || !self.engine.is_done() {
             return Err(Refusal::Busy);
         }
+        if !turns.is_finite() || fabsf(turns) > TURNS.0 {
+            return Err(Refusal::CannotDo);
+        }
+        let near = fabsf(turns) <= NEARBY;
+        let (way, found) = match self.turning.filter(|t| t.axis == axis) {
+            Some(t) if matches!(t.found, Found::Yes | Found::Left) => {
+                if turns * t.way > 0.0 {
+                    // Not on against its switch. Next to it, it is no longer known where.
+                    if !near || self.pressed[axis] {
+                        return Err(Refusal::CannotDo);
+                    }
+                    (0.0, Found::No)
+                } else if near {
+                    (t.way, t.found)
+                } else {
+                    // Only once: then it has to find its switch again.
+                    if t.found == Found::Left {
+                        return Err(Refusal::CannotDo);
+                    }
+                    (t.way, Found::Left)
+                }
+            }
+            _ => (0.0, Found::No),
+        };
+        if !near && found == Found::No && self.has_switch(axis) {
+            return Err(Refusal::CannotDo);
+        }
+        self.rotate(axis, turns, speed, way, found)
+    }
+
+    /// Whether a switch stops this axis at one of its ends.
+    fn has_switch(&self, axis: usize) -> bool {
+        match axis {
+            0 | 1 => true,
+            2 => {
+                self.profile.belt.is_none() && !self.profile.probe.is_some_and(|probe| probe.homes)
+            }
+            _ => false,
+        }
+    }
+
+    fn find(&mut self, axis: usize, turns: f32, speed: f32) -> Result<(), Refusal> {
+        if self.state != State::Idle || self.job || !self.engine.is_done() {
+            return Err(Refusal::Busy);
+        }
+        if !self.has_switch(axis) || !turns.is_finite() || turns == 0.0 || fabsf(turns) > FIND[axis]
+        {
+            return Err(Refusal::CannotDo);
+        }
+        let way = turns.signum();
+        self.rotate(axis, turns, speed, way, Found::Looking)?;
+        // It may stand there already.
+        if self.pressed[axis] {
+            self.is_there();
+        }
+        Ok(())
+    }
+
+    /// The switch that it looks for is pressed.
+    fn is_there(&mut self) {
+        if let Some(turning) = &mut self.turning {
+            turning.found = Found::Yes;
+        }
+        self.stop_turning();
+    }
+
+    fn rotate(
+        &mut self,
+        axis: usize,
+        turns: f32,
+        speed: f32,
+        way: f32,
+        found: Found,
+    ) -> Result<(), Refusal> {
         let turn = self.profile.unmeasured.get(axis).copied().flatten();
         let turn = turn.ok_or(Refusal::CannotDo)?;
-        if !(fabsf(turns) <= TURNS.0 && speed > 0.0) {
+        if !speed.is_finite() || speed <= 0.0 {
             return Err(Refusal::CannotDo);
         }
         if axis < 3 && self.is_delta() {
@@ -926,6 +1037,8 @@ impl<const N: usize> Controller<N> {
             turn,
             from: self.engine.position()[axis],
             pressed: self.pressed,
+            way,
+            found,
         });
         self.engine
             .push_anywhere(Move {
@@ -2302,7 +2415,11 @@ impl<const N: usize> Controller<N> {
             && turning.axis < 3
         {
             let before = core::mem::replace(&mut turning.pressed, inputs.home);
-            if (0..3).any(|i| inputs.home[i] && !before[i]) {
+            let looks = turning.found == Found::Looking;
+            let newly = (0..3).any(|i| inputs.home[i] && !before[i]);
+            if looks && inputs.home[turning.axis] {
+                self.is_there();
+            } else if newly {
                 self.stop_turning();
             }
         }
@@ -2364,7 +2481,13 @@ impl<const N: usize> Controller<N> {
         }
         if now.wrapping_sub(self.since) >= IDLE_HOT {
             match self.state {
-                State::Idle => self.all_off(),
+                State::Idle => {
+                    self.all_off();
+                    // Its motor has held for long enough.
+                    if self.engine.is_done() {
+                        self.turning = None;
+                    }
+                }
                 State::Waiting(_) => {
                     for (heater, reheat) in self.heaters.iter_mut().zip(&mut self.reheat) {
                         if let Some(heater) = heater

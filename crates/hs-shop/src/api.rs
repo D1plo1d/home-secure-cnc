@@ -841,6 +841,9 @@ fn write_live(j: &mut Json, status: &Status) {
         // In thousandths of a turn.
         j.whole("turned", (status.turned * 1000.0) as i32);
     }
+    if let Some(axis) = status.found {
+        j.count("found", axis as u32);
+    }
     if let Some(which) = status.tuning.iter().position(|tuning| *tuning) {
         j.count("tuning", which as u32);
     }
@@ -882,6 +885,7 @@ fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
         17 => Command::Advance(r.f32()?),
         18 => Command::Turn(usize::from(r.u8()?), r.f32()?, r.f32()?),
         19 => Command::Tune(usize::from(r.u8()?), r.f32()?),
+        20 => Command::Find(usize::from(r.u8()?), r.f32()?, r.f32()?),
         _ => return None,
     }))
 }
