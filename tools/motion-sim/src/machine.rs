@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A whole machine that is not there: a frame with switches, a nozzle and bed
 //! that heat up, and a [`Controller`] that knows of them only what a real one

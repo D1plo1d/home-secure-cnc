@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::SAMPLE_HZ;
 use core::f32::consts::{PI, SQRT_2};

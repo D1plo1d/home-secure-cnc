@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the printer's firmware for the ESP32-S31.
 #
 # HS_CHECK=1 only checks it, which also works with an older compiler, building

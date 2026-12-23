@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The app of a workshop: 3D printers and CNC machines, what is loaded in them,
 // and what there is to make. It runs in a sandboxed frame inside the Home

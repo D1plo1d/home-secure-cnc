@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Writes the app and the slicer's files, as a device serves them, into a
 //! directory: for `web/slicer/test.mjs`.

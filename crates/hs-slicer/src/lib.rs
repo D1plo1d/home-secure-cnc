@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The slicer for the web app of a workshop, as files for a device to serve:
 //! Cura, ported to WebAssembly in <https://github.com/D1plo1d/cura-wasm>, and the

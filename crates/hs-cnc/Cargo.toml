@@ -1,11 +1,12 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-cnc"
 description = "A 3D printer or CNC machine above its hardware: G-code, heaters, homing, jobs, materials, and a print queue shared between machines."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# src/heat.rs and src/sense.rs follow Klipper.
+license = "AGPL-3.0-or-later AND GPL-3.0-only"
 repository.workspace = true
 publish.workspace = true
 

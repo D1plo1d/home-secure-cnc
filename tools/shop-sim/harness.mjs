@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // What the browser tests of the workshop share: the simulator, a real Chrome
 // with a passkey, and setting the workshop up as a new device.

@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -58,6 +58,7 @@
   .part { display: flex; gap: .6rem; justify-content: space-between; padding: .5rem 0 0; }
   .part .name { overflow-wrap: anywhere; }
   .part .count { flex: none; }
+  .source { margin-top: 2.5rem; text-align: center; color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; user-select: text; }
   .empty { text-align: center; padding: 2.5rem 1rem; color: var(--muted); }
 
   .dock { position: fixed; inset: auto 0 0; padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground) 35%); }
@@ -98,6 +99,7 @@
   <h1 id="title">Workshop</h1>
   <div id="stations" aria-live="polite"></div>
   <section id="queue"></section>
+  <p class="source">Free software under the AGPL 3, without warranty. Source: SOURCE</p>
 </main>
 <div class="dock"><label class="main" id="add" tabindex="0">Add something to make<input id="files" type="file" multiple accept=".gcode,.gco,.g,.nc,.ngc,.cnc,.tap" hidden></label></div>
 <div id="layer" hidden><div class="veil" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1" id="sheet"></div></div>

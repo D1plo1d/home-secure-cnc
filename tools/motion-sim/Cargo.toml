@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "motion-sim"
 description = "A printer that is not there: reads step pulses off the pins, moves, rings and oozes, to test hs-motion."

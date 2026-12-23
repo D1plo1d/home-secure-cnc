@@ -1,11 +1,11 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-motion-bench"
 description = "Counts the instructions hs-motion takes on a 32-bit RISC-V core, under QEMU."
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.90"
-license = "GPL-3.0-or-later"
+license = "AGPL-3.0-or-later"
 publish = false
 
 # Standalone: not a member of the repository workspace.

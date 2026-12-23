@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The slicer in the app, in WebKit (Safari's engine) or Chromium, in a frame as
 // locked down as the one it runs in. The device is a stand-in of a few lines:
@@ -74,6 +74,7 @@ try {
   await tab.exposeFunction("device", device);
   await tab.goto(`http://127.0.0.1:${server.address().port}/`);
   const app = tab.frameLocator("#app"), prep = app.locator("#prepare"), button = (label) => prep.locator("#prep-actions").getByRole("button", { name: label });
+  await app.getByText(/Source: github.com\/\S+, version [0-9a-f]{12}/).waitFor({ timeout: 30000 });
   await app.getByText("Ready").first().waitFor({ timeout: 30000 });
   await app.locator("#files").setInputFiles({ name: "block.stl", mimeType: "model/stl", buffer: cube(20, 15, 6) });
   await button("Slice").waitFor({ timeout: 60000 });

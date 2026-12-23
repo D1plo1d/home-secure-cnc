@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{Can, File, Fit, Guide, Job, Material, Never, Package, Queue, Scanner, Step, fit};
 use alloc::string::String;

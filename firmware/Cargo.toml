@@ -1,10 +1,10 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-printer"
 description = "Firmware for a 3D printer on an ESP32-S31: Home Secure on one core, motion on the other."
 version = "0.0.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "AGPL-3.0-or-later"
 publish = false
 
 # Standalone: it only builds for the chip.

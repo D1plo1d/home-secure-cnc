@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Between the two cores. The core with the network leaves commands and bytes of
 //! the job here; the core with the motors picks them up between two buffers and

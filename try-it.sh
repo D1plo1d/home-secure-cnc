@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs a Home Secure workshop on this computer: two 3D printers and a router
 # that are not there, and the real app for them. Drop a model (STL, OBJ, 3MF) or
 # G-code into it.

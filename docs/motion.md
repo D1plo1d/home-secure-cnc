@@ -88,11 +88,11 @@ corners by the speed for a right angle, the minimum cruise ratio, pressure
 advance smoothed over a triangular window, the MZV shaper, and planning well
 ahead of simple step output.
 
-Everything here so far was written from that documentation and from the
-mathematics, without opening Klipper's source. Klipper is under version 3 of the
-GPL and this repository under version 3 or later, so its code could be used too.
-If any is, say so in the file, keep its copyright notices, and note that the
-file is under version 3 alone.
+All of the motion was written from that documentation and from the mathematics,
+without opening Klipper's source. Klipper's code may be used too: it is under
+version 3 of the GPL, which may be combined with the AGPL that this repository is
+under. A file with any in it (so far `heat.rs` and `sense.rs` in `hs-cnc`) says
+so, keeps Klipper's copyright notices, and is under version 3 of the GPL alone.
 
 It also works differently where the hardware does:
 

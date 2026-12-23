@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-motion"
 description = "Motion for 3D printers and other machines: look-ahead planning, and step pulses rendered in constant time for a DMA channel to play."
