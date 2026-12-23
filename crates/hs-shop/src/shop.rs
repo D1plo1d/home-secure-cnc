@@ -379,8 +379,9 @@ const REMOVED: usize = 3;
 /// Finds a file of the slicer by its name.
 pub type Slicer = fn(&str) -> Option<&'static [u8]>;
 
-/// Starts finding out what devices are to call a file, given 32 random bytes.
-pub type NameFile = fn([u8; 32]) -> Box<dyn Naming>;
+/// Starts finding out what devices are to call a file, given 32 random bytes and the
+/// file's length.
+pub type NameFile = fn([u8; 32], u32) -> Box<dyn Naming>;
 
 /// Fills bytes at random.
 pub type Random = fn(&mut [u8]);
@@ -505,7 +506,7 @@ impl<F: Files> Shop<F> {
         let naming = self.naming.map(|(name, random)| {
             let mut key = [0; 32];
             random(&mut key);
-            name(key)
+            name(key, len)
         });
         self.take_in(name, len, only, naming, None)
     }
@@ -588,6 +589,13 @@ impl<F: Files> Shop<F> {
         (upload.got, upload.scanner) = (0, Scanner::new());
         self.files.remove(id);
         self.files.create(id, upload.len)
+    }
+
+    /// What devices call the files that were added here and are still of use. Others
+    /// keep copies of them.
+    pub fn own_files(&self) -> impl Iterator<Item = &Shared> {
+        let own = self.queue.files.iter().filter(|file| file.from.is_none());
+        own.filter_map(|file| file.shared.as_ref())
     }
 
     /// Reads bytes of a file for another device, which asks for it by the start of

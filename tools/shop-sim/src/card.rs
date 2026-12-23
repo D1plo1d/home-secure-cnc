@@ -4,8 +4,10 @@
 //! the device has (`hs_shelf::files`), so `card.img` can be looked at as any
 //! card's image can.
 
+use hs_device::FileProblem;
 use hs_shelf::card::Volume;
 use hs_shelf::card::embedded_sdmmc::{Block, BlockCount, BlockDevice, BlockIdx};
+use hs_shelf::files::{KEPT, MACHINE};
 use hs_shop::{Files, Keeps};
 use std::cell::RefCell;
 use std::fs::File;
@@ -23,11 +25,15 @@ const BYTES: u64 = 4 << 30;
 const START: u64 = 2048;
 
 type CardFiles = hs_shelf::files::Files<Image>;
-type Task = Box<dyn FnOnce(&mut CardFiles) + Send>;
+/// The shop's files, and pieces of others' that the device keeps.
+type Task = Box<dyn FnOnce(&mut [CardFiles; 2]) + Send>;
 
 /// The card, in a thread of its own: it is made for a device that has but one.
+#[derive(Clone)]
 pub struct Card {
     tasks: Sender<Task>,
+    /// Which of the two.
+    place: usize,
     /// Whether it is in the device.
     is_in: Arc<AtomicBool>,
     /// Whether the device has found that it is not.
@@ -52,9 +58,12 @@ impl Card {
         thread::spawn(move || {
             // Nobody can take this card to another device, so its key is no
             // secret.
-            let secret = hs_crypto::kdf::SymmetricKey::from_bytes([7; 32]);
+            let secret = |n| hs_crypto::kdf::SymmetricKey::from_bytes([n; 32]);
             let random = |out: &mut [u8]| getrandom::fill(out).expect("OS randomness");
-            let files = Volume::open(image).and_then(|v| CardFiles::open(v, secret, random));
+            let files = Volume::open(image).and_then(|v| {
+                let own = CardFiles::open(v.clone(), MACHINE, secret(7), random)?;
+                Ok([own, CardFiles::open(v, KEPT, secret(8), random)?])
+            });
             let mut files = match files {
                 Ok(files) => files,
                 Err(problem) => {
@@ -70,6 +79,7 @@ impl Card {
         match hear.recv() {
             Ok(Ok(())) => Ok(Self {
                 tasks,
+                place: 0,
                 is_in,
                 lost: Arc::default(),
             }),
@@ -83,16 +93,68 @@ impl Card {
         self.is_in.clone()
     }
 
+    /// What the device keeps for others, on the same card.
+    pub fn kept(&self) -> Kept {
+        Kept(Self {
+            place: 1,
+            ..self.clone()
+        })
+    }
+
     fn ask<R: Send + 'static>(&self, what: impl FnOnce(&mut CardFiles) -> R + Send + 'static) -> R {
         let (say, hear) = channel();
-        let lost = self.lost.clone();
-        let task = Box::new(move |files: &mut CardFiles| {
-            let done = what(files);
-            lost.store(files.is_lost(), Ordering::Relaxed);
+        let (lost, place) = (self.lost.clone(), self.place);
+        let task = Box::new(move |files: &mut [CardFiles; 2]| {
+            let done = what(&mut files[place]);
+            if files[place].is_lost() {
+                lost.store(true, Ordering::Relaxed);
+            }
             let _ = say.send(done);
         });
         self.tasks.send(task).expect("the card's thread");
         hear.recv().expect("the card's thread")
+    }
+}
+
+/// See [`Card::kept`].
+pub struct Kept(Card);
+
+fn problem(problem: hs_shelf::card::Problem) -> FileProblem {
+    match problem {
+        hs_shelf::card::Problem::Full => FileProblem::Full,
+        _ => FileProblem::Lost,
+    }
+}
+
+impl hs_device::Files for Kept {
+    fn list(&self) -> Vec<(u32, u32)> {
+        self.0.ask(|files| files.list().collect())
+    }
+    fn is_lost(&self) -> bool {
+        self.0.lost.load(Ordering::Relaxed)
+    }
+    fn create(&mut self, id: u32, len: u32) -> Result<bool, FileProblem> {
+        self.0
+            .ask(move |files| files.create(id, len).map_err(problem))
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> Result<bool, FileProblem> {
+        let bytes = bytes.to_vec();
+        self.0
+            .ask(move |files| files.write(id, at, &bytes).map_err(problem))
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> Result<usize, FileProblem> {
+        let len = out.len();
+        let read = self.0.ask(move |files| {
+            let mut bytes = vec![0; len];
+            let count = files.read(id, at, &mut bytes).map_err(problem)?;
+            bytes.truncate(count);
+            Ok(bytes)
+        })?;
+        out[..read.len()].copy_from_slice(&read);
+        Ok(read.len())
+    }
+    fn remove(&mut self, id: u32) -> Result<(), FileProblem> {
+        self.0.ask(move |files| files.remove(id).map_err(problem))
     }
 }
 

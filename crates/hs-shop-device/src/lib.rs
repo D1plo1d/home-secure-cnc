@@ -3,7 +3,8 @@
 //! Between a workshop and its device: job files that the printers of a group get
 //! from each other. The shop says which file it wants and takes it in; `hs_device`
 //! brings it, encrypted, from any device of the group that has it, and checks it
-//! (`docs/protocols/files.md` there).
+//! (`docs/protocols/files.md` there). Devices with a card keep spare copies of what is
+//! in the queue ([`Spares`]), so that a job is there with any two printers off.
 //!
 //! These are what a product's `hs_device::Machine` answers with, one for one.
 
@@ -12,6 +13,7 @@
 extern crate alloc;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use hs_device::{Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef};
 use hs_shop::{Files, Naming, Random, Shared, Shop};
@@ -40,7 +42,7 @@ impl Naming for Name {
 /// For `Machine::random`: from now on, files that are added can be had by the other
 /// devices of the group.
 pub fn share<F: Files>(shop: &mut Shop<F>, random: Random) {
-    shop.set_naming(|key| Box::new(Name(FileNaming::new(key))), random);
+    shop.set_naming(|key, len| Box::new(Name(FileNaming::new(key, len))), random);
 }
 
 /// For `Machine::fetch`.
@@ -70,4 +72,41 @@ pub fn give<F: Files>(
     out: &mut [u8],
 ) -> Option<(FileKey, usize)> {
     shop.give(id, at, out)
+}
+
+/// Spare copies of the shop's files on other devices.
+#[derive(Default)]
+pub struct Spares {
+    /// The shop's files as of this revision of it.
+    revision: Option<u32>,
+    known: Vec<Shared>,
+    /// Those that nobody needs any more.
+    done: Vec<Shared>,
+}
+
+impl Spares {
+    fn look<F: Files>(&mut self, shop: &Shop<F>) {
+        let now = shop.revision();
+        if self.revision == Some(now) {
+            return;
+        }
+        self.revision = Some(now);
+        let there: Vec<Shared> = shop.own_files().copied().collect();
+        let gone = self.known.iter().filter(|file| !there.contains(file));
+        self.done.extend(gone);
+        self.known = there;
+    }
+
+    /// For `Machine::kept_file`: what is in the queue.
+    pub fn kept_file<F: Files>(&mut self, shop: &Shop<F>, index: usize) -> Option<FileRef> {
+        self.look(shop);
+        FileRef::from_bytes(self.known.get(index)?)
+    }
+
+    /// For `Machine::file_to_forget`: what was, and is made or taken out. (What goes
+    /// while the device is off is forgotten by the others after a month.)
+    pub fn file_to_forget<F: Files>(&mut self, shop: &Shop<F>) -> Option<FileRef> {
+        self.look(shop);
+        FileRef::from_bytes(&self.done.pop()?)
+    }
 }
