@@ -198,6 +198,9 @@ pub struct StationConfig {
     pub bed: Option<[f32; 2]>,
     /// Somebody has to try it first, so it gets nothing to make.
     pub unchecked: bool,
+    /// Somebody is still going to measure how far something of it moves, so it cannot
+    /// change its material by itself either.
+    pub unmeasured: bool,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -246,6 +249,7 @@ impl StationConfig {
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             bed: read.bed,
             unchecked: read.unchecked,
+            unmeasured: read.unmeasured,
             slicing,
             settings,
         };

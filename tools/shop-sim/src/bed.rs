@@ -61,7 +61,7 @@ impl Bed {
     ) -> String {
         let at = machine.position();
         let mut out = format!(
-            r#"{{"name":"{name}","mill":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
+            r#"{{"name":"{name}","mill":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
             can.kind == Kind::Mill,
             crate::state(live),
             can.min[0],
@@ -71,6 +71,8 @@ impl Bed {
             at[0],
             at[1],
             at[2],
+            at[3],
+            machine.motors.carriages(),
             machine.motors.steps(),
             machine.motors.bad_pulses,
             !machine.no_filament,

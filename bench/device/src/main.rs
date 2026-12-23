@@ -245,6 +245,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
+        unmeasured: [None; 4],
     };
     let mut controller = Controller::<128>::new(&profile, 0.008).unwrap();
     let mut out = [0u16; 10 * SLOTS_PER_SAMPLE];

@@ -167,6 +167,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Measure printers that nobody knows
+        run: timeout 600 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out
         run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The slicer in Safari's engine

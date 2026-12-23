@@ -139,6 +139,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         levels: false,
         bed: None,
         unchecked: false,
+        unmeasured: false,
         slicing: String::new(),
         settings: String::new(),
     }

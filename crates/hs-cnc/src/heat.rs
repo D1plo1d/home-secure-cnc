@@ -2,7 +2,7 @@
 // Copyright (C) 2016-2025  Kevin O'Connor <kevin@koconnor.net>
 //
 // The control and the checks are Klipper's, from klippy/extras/heaters.py,
-// verify_heater.py and adc_temperature.py (https://www.klipper3d.org), rewritten
+// verify_heater.py, adc_temperature.py and pid_calibrate.py (https://www.klipper3d.org), rewritten
 // in Rust.
 
 //! Heaters, controlled and checked as Klipper does.
@@ -88,11 +88,107 @@ pub enum HeatFault {
     LosingHeat,
 }
 
+/// How far a heater goes below its target and back while its settings are worked out,
+/// °C: Klipper's `TUNE_PID_DELTA`.
+const TUNE_PID_DELTA: f32 = 2.5;
+/// How often it goes past where it is switched until that is known well enough.
+const PEAKS: usize = 12;
+/// The coolest that they are worked out for, °C, and how far that has to be below the
+/// hottest allowed.
+const TUNE_LOWEST: f32 = 40.0;
+const TUNE_ABOVE: f32 = 10.0;
+/// Longer than that, in seconds, it does not go on: something is odd.
+const TUNE_LONGEST: f32 = 5400.0;
+
+/// Finds out how a heater behaves, by switching it on and off around its target and
+/// looking how far past it goes: `ControlAutoTune` of Klipper's `pid_calibrate.py`.
+#[derive(Clone, Copy, Debug)]
+struct Tuner {
+    target: f32,
+    time: f32,
+    heating: bool,
+    peak: (f32, f32),
+    /// When it was hottest or coldest, in seconds, and how hot, °C. It may take one
+    /// more than [`PEAKS`], as it ends with the heater off.
+    peaks: [(f32, f32); PEAKS + 1],
+    count: usize,
+}
+
+impl Tuner {
+    fn new(target: f32) -> Self {
+        Self {
+            target,
+            time: 0.0,
+            heating: false,
+            peak: (0.0, 0.0),
+            peaks: [(0.0, 0.0); PEAKS + 1],
+            count: 0,
+        }
+    }
+
+    /// Takes a reading. Answers with what the heater is asked to be from now on, °C.
+    fn step(&mut self, temp: f32, target: f32) -> f32 {
+        self.time += HEAT_STEP;
+        let mut now = target;
+        if self.heating && temp >= target {
+            self.turn(false);
+            now = self.target - TUNE_PID_DELTA;
+        } else if !self.heating && temp <= target {
+            self.turn(true);
+            now = self.target;
+        }
+        let further = if self.heating {
+            temp < self.peak.1
+        } else {
+            temp > self.peak.1
+        };
+        if further {
+            self.peak = (self.time, temp);
+        }
+        now
+    }
+
+    fn turn(&mut self, on: bool) {
+        self.heating = on;
+        if let Some(peak) = self.peaks.get_mut(self.count) {
+            *peak = self.peak;
+            self.count += 1;
+        }
+        self.peak.1 = if on { f32::MAX } else { f32::MIN };
+    }
+
+    fn is_done(&self) -> bool {
+        !self.heating && self.count >= PEAKS
+    }
+
+    /// `pid_kp`, `pid_ki` and `pid_kd`.
+    fn result(&self, max_power: f32) -> [f32; 3] {
+        let cycle = |at: usize| self.peaks[at].0 - self.peaks[at - 2].0;
+        let mut order = [0; PEAKS + 1];
+        let mut count = 0;
+        for at in 4..self.count {
+            order[count] = at;
+            count += 1;
+        }
+        order[..count].sort_unstable_by(|a, b| cycle(*a).total_cmp(&cycle(*b)));
+        let at = order[count / 2];
+        // Åström and Hägglund's way to find how much power makes it swing by itself
+        // and how fast, and Ziegler and Nichols's to make settings of that.
+        let amplitude = 0.5 * (self.peaks[at].1 - self.peaks[at - 1].1).abs();
+        let ku = 4.0 * 0.5 * max_power / (core::f32::consts::PI * amplitude);
+        let tu = cycle(at);
+        let kp = 0.6 * ku * PID_PARAM_BASE;
+        [kp, kp / (0.5 * tu), kp * 0.125 * tu]
+    }
+}
+
 /// Keeps one heater at its target.
 #[derive(Clone, Copy, Debug)]
 pub struct Heater {
     config: HeaterConfig,
     target: f32,
+    tuner: Option<Tuner>,
+    tuned: Option<[f32; 3]>,
     smoothed: f32,
     /// Whether there has been a good reading.
     seen: bool,
@@ -122,6 +218,8 @@ impl Heater {
         Self {
             config,
             target: 0.0,
+            tuner: None,
+            tuned: None,
             smoothed: 0.0,
             seen: false,
             out_of_range: 0,
@@ -145,8 +243,31 @@ impl Heater {
         let can = self.can_be(target);
         if can {
             self.target = target;
+            self.tuner = None;
         }
         can
+    }
+
+    /// Finds out its PID settings at a temperature: Klipper's `PID_CALIBRATE`. It has
+    /// to be somewhat below the hottest allowed, as it is gone past. Refused if not.
+    pub fn tune(&mut self, target: f32) -> bool {
+        let can = target >= TUNE_LOWEST && self.can_be(target + TUNE_ABOVE);
+        if can {
+            self.target = target;
+            self.tuner = Some(Tuner::new(target));
+            self.tuned = None;
+        }
+        can
+    }
+
+    /// Whether it is finding out its settings.
+    pub fn is_tuning(&self) -> bool {
+        self.tuner.is_some()
+    }
+
+    /// What it has found out: `pid_kp`, `pid_ki` and `pid_kd`.
+    pub fn tuned(&self) -> Option<[f32; 3]> {
+        self.tuned
     }
 
     /// Whether it may be asked for that.
@@ -196,9 +317,25 @@ impl Heater {
             self.smoothed = temp;
             self.prev_temp = temp;
         }
-        let power = match self.config.max_delta {
-            Some(delta) => self.switch(temp, delta),
-            None => self.pid(temp),
+        let power = match (&mut self.tuner, self.config.max_delta) {
+            (Some(tuner), _) => {
+                self.target = tuner.step(temp, self.target);
+                let power = if tuner.heating {
+                    self.config.max_power
+                } else {
+                    0.0
+                };
+                let done = tuner.is_done();
+                if done {
+                    self.tuned = Some(tuner.result(self.config.max_power));
+                }
+                if done || tuner.time > TUNE_LONGEST {
+                    self.set(0.0);
+                }
+                power
+            }
+            (None, Some(delta)) => self.switch(temp, delta),
+            (None, None) => self.pid(temp),
         };
         self.smoothed += (temp - self.smoothed) * (HEAT_STEP / SMOOTH_TIME);
         self.check_in -= HEAT_STEP;
@@ -371,6 +508,85 @@ mod tests {
         assert!(turned > 10 && low > 190.0 && high < 215.0, "{low} {high}");
         assert!(heater.set(0.0));
         assert_eq!(heater.step(Some(150.0)), Ok(0.0));
+    }
+
+    /// Has a block's settings worked out, at a temperature. Also how hot it got, and
+    /// in how many seconds.
+    fn tune(config: HeaterConfig, block: &mut Block, to: f32) -> ([f32; 3], f32, f32) {
+        let mut heater = Heater::new(config);
+        assert!(heater.tune(to) && heater.is_tuning() && heater.tuned().is_none());
+        let (mut power, mut hottest) = (0.0, 0.0f32);
+        for step in 0..12_000 {
+            power = heater.step(Some(block.step(power, HEAT_STEP))).unwrap();
+            hottest = hottest.max(block.now);
+            if let Some(tuned) = heater.tuned() {
+                // It is off then.
+                assert!(!heater.is_tuning() && heater.target() == 0.0 && power == 0.0);
+                return (tuned, hottest, step as f32 * HEAT_STEP);
+            }
+        }
+        panic!("it never ends");
+    }
+
+    #[test]
+    fn finds_out_its_own_settings() {
+        let bed = HeaterConfig {
+            max_temp: 110.0,
+            verify: Verify::BED,
+            ..NOZZLE
+        };
+        for (config, (gain, loss), to) in [
+            (NOZZLE, (5.0, 0.012), 215.0),
+            (NOZZLE, (3.0, 0.009), 240.0),
+            (bed, (1.2, 0.006), 60.0),
+            (bed, (0.6, 0.004), 90.0),
+        ] {
+            // What it had before is not looked at.
+            let before = HeaterConfig {
+                max_delta: Some(2.0),
+                ..config
+            };
+            let mut block = Block::new(gain, loss);
+            let ([kp, ki, kd], hottest, seconds) = tune(before, &mut block, to);
+            assert!(kp > 1.0 && ki > 0.01 && kd > 1.0, "{kp} {ki} {kd}");
+            assert!(
+                hottest < to + 10.0 && seconds < 900.0,
+                "{hottest} {seconds}"
+            );
+            // With them it gets there and stays.
+            let mut heater = Heater::new(HeaterConfig {
+                pid_kp: kp,
+                pid_ki: ki,
+                pid_kd: kd,
+                ..config
+            });
+            let (mut block, mut power) = (Block::new(gain, loss), 0.0);
+            assert!(heater.set(to));
+            for step in 0..3000 {
+                power = heater.step(Some(block.step(power, HEAT_STEP))).unwrap();
+                assert!(block.now < to + 10.0, "{to}: {}", block.now);
+                assert!(
+                    step < 1500 || (block.now - to).abs() < 1.0,
+                    "{to}: {}",
+                    block.now
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tuning_can_be_refused_given_up_and_go_wrong() {
+        let mut heater = Heater::new(NOZZLE);
+        // It goes past what it is asked for, and must not get too hot by that.
+        for never in [245.0, 20.0, 0.0, f32::NAN] {
+            assert!(!heater.tune(never) && !heater.is_tuning());
+        }
+        assert!(heater.tune(200.0) && heater.set(0.0) && !heater.is_tuning());
+        assert_eq!(heater.step(Some(20.0)), Ok(0.0));
+        // The checks go on: a heater that does not heat is noticed.
+        assert!(heater.tune(200.0));
+        let fault = (0..1000).find_map(|_| heater.step(Some(20.0)).err());
+        assert_eq!(fault, Some(HeatFault::NotHeating));
     }
 
     #[test]

@@ -72,6 +72,7 @@ pub fn printer_profile() -> Profile {
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
+        unmeasured: [None; 4],
     }
 }
 
@@ -115,6 +116,8 @@ pub struct Machine {
     pub motors: Printer,
     /// Where the head really was when it was switched on.
     start: [f64; 3],
+    /// Where the switches of X, Y and Z, or of a delta's carriages, really are.
+    pub ends: [f64; 3],
     /// Its nozzle and bed.
     pub blocks: [Block; 2],
     /// What everything but the motors does.
@@ -161,6 +164,7 @@ impl Machine {
                 motors.hang(start);
                 motors
             },
+            ends: profile.home.map(|home| f64::from(home.at)),
             profile,
             start,
             blocks: [Block::new(5.0, 0.012), Block::new(1.2, 0.006)],
@@ -180,6 +184,18 @@ impl Machine {
             ms: 0,
             path: None,
         }
+    }
+
+    /// Has its motors really make so many steps a millimetre, whatever its profile says;
+    /// the other way round if that is less than nothing.
+    pub fn really(&mut self, steps_per_mm: [f32; 4]) {
+        let mut machine = self.profile.engine.machine;
+        for (motor, steps) in machine.steppers.iter_mut().zip(steps_per_mm) {
+            motor.steps_per_mm = steps.abs();
+            motor.reversed = steps < 0.0;
+        }
+        self.motors = Printer::new(machine);
+        self.motors.hang(self.start);
     }
 
     /// Where the head really is, and how much filament has gone in.
@@ -256,9 +272,9 @@ impl Machine {
             let home = self.profile.home[i];
             let at = if delta { carriages[i] } else { at[i] };
             let there = if home.at_max {
-                at >= f64::from(home.at)
+                at >= self.ends[i]
             } else {
-                at <= f64::from(home.at)
+                at <= self.ends[i]
             };
             inputs.home[i] = self.switches && there;
         }
