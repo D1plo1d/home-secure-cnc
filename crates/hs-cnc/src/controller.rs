@@ -8,6 +8,8 @@ use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 const FED: usize = 8192;
 /// The longest line read, comment aside.
 const LINE: usize = 160;
+/// The furthest a motor turns to show which way it does, in millimetres.
+const NUDGE: f32 = 20.0;
 /// Changes that can wait for the head to get there.
 const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
@@ -137,6 +139,9 @@ pub enum Command {
     /// Lower the tool until it touches a plate this thick, in millimetres, and
     /// call the plate's underside zero.
     TouchOff(f32),
+    /// Move X, Y, Z or the filament by this much, in millimetres, slowly, whether
+    /// or not the machine knows where it is: to see which way a motor turns.
+    Nudge(usize, f32),
 }
 
 /// Why something will not be done.
@@ -223,6 +228,8 @@ pub struct Status {
     pub used: f32,
     /// Whether anything moves.
     pub moving: bool,
+    /// Whether the switches of X, Y and Z are pressed.
+    pub pressed: [bool; 3],
 }
 
 /// What to do once every move queued is done.
@@ -475,6 +482,7 @@ impl<const N: usize> Controller<N> {
             zero: self.zero,
             used: e - self.used_before,
             moving: !self.engine.is_still(),
+            pressed: self.pressed,
         }
     }
 
@@ -572,6 +580,34 @@ impl<const N: usize> Controller<N> {
                     Trouble::OutOfBounds => Refusal::OutOfBounds,
                     _ => Refusal::CannotDo,
                 })?;
+                self.engine.go();
+                self.since = self.now;
+                Ok(())
+            }
+            Command::Nudge(axis, by) => {
+                if !self.is_free() || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                if axis > 3 || by.is_nan() || fabsf(by) > NUDGE {
+                    return Err(Refusal::CannotDo);
+                }
+                if axis < 3 && self.homed[axis] {
+                    let mut to = [0.0; 3];
+                    to[axis] = by;
+                    return self.command(Command::Jog(to, 5.0));
+                }
+                let mut to = self.engine.end();
+                if axis < 3 {
+                    to[axis] += by;
+                }
+                self.engine
+                    .push_anywhere(Move {
+                        to,
+                        extrude: if axis == 3 { by } else { 0.0 },
+                        speed: 5.0,
+                        mark: 0,
+                    })
+                    .map_err(|_| Refusal::CannotDo)?;
                 self.engine.go();
                 self.since = self.now;
                 Ok(())

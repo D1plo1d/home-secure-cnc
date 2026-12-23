@@ -15,6 +15,26 @@ pub struct File {
     pub len: u32,
     /// What it needs.
     pub needs: Needs,
+    /// The machines it was sliced for, by their numbers; `None` for any that can
+    /// make it.
+    pub only: Option<Stations>,
+}
+
+/// Some of the machines, by their numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stations(pub u32);
+
+impl Stations {
+    /// Whether a machine is among them.
+    pub fn has(self, station: usize) -> bool {
+        station < 32 && self.0 & (1 << station) != 0
+    }
+
+    /// The same machines, once one is gone and those after it have moved up.
+    pub(crate) fn without(self, station: usize) -> Self {
+        let below = (1u32 << station.min(31)) - 1;
+        Self(self.0 & below | (self.0 >> 1) & !below)
+    }
 }
 
 /// One part of a package.

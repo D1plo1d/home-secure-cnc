@@ -28,6 +28,26 @@ impl Thermistor {
         Self::three_points(4_700.0, [(25.0, 100e3), (150.0, 1770.0), (250.0, 230.0)])
     }
 
+    /// The one that Klipper calls this, with `pull_up` ohms to the supply.
+    pub fn named(name: &str, pull_up: f64) -> Option<Self> {
+        let three = |points| Some(Self::three_points(pull_up, points));
+        let beta = |beta| Some(Self::beta(pull_up, (25.0, 100e3), beta));
+        match name {
+            "EPCOS 100K B57560G104F" => three([(25.0, 100e3), (150.0, 1641.9), (250.0, 226.15)]),
+            "Generic 3950" => three([(25.0, 100e3), (150.0, 1770.0), (250.0, 230.0)]),
+            "ATC Semitec 104GT-2" => three([(20.0, 126_800.0), (150.0, 1360.0), (300.0, 80.65)]),
+            "ATC Semitec 104NT-4-R025H42G" => {
+                three([(25.0, 100e3), (160.0, 1074.0), (300.0, 82.78)])
+            }
+            "SliceEngineering 450" => three([(25.0, 500e3), (200.0, 3734.0), (400.0, 240.0)]),
+            "TDK NTCG104LH104JT1" => three([(25.0, 100e3), (50.0, 31_230.0), (125.0, 2066.0)]),
+            "Honeywell 100K 135-104LAG-J01" => beta(3974.0),
+            "NTC 100K MGB18-104F39050L32" => beta(4100.0),
+            "NTC 100K beta 3950" => beta(3950.0),
+            _ => None,
+        }
+    }
+
     /// From its resistance, in ohms, at three temperatures, °C, coldest first.
     pub fn three_points(pull_up: f64, points: [(f64, f64); 3]) -> Self {
         let inv = points.map(|(t, _)| 1.0 / (t + KELVIN));

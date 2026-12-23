@@ -115,6 +115,8 @@ pub enum Never {
     Heat,
     /// Its spindle does not turn that fast.
     Spindle,
+    /// It was sliced for other machines.
+    Sliced,
 }
 
 /// Whether a machine can make something.
