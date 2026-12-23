@@ -13,7 +13,10 @@ use std::{env, fs};
 /// Cura's own modules, in the order they need each other.
 const MODULES: [&str; 6] = ["dom", "view", "scene", "tools", "settings", "core"];
 
+include!("../../web/slim.rs");
+
 fn main() {
+    println!("cargo:rerun-if-changed=../../web/slim.rs");
     let from = Path::new("../../web/slicer");
     println!("cargo:rerun-if-changed={}", from.display());
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
@@ -34,10 +37,10 @@ fn main() {
         "const PAGE = {page};\n{}\nreturn {{ prepare, profile }};\n}})();\n",
         read("prepare.js")
     );
-    fs::write(out.join("app.js.gz"), gzip(script.as_bytes())).expect("room");
+    fs::write(out.join("app.js.gz"), gzip(slim(&script).as_bytes())).expect("room");
     fs::write(
         out.join("worker.js.gz"),
-        gzip(read("cura/worker.js").as_bytes()),
+        gzip(slim(&read("cura/worker.js")).as_bytes()),
     )
     .expect("room");
     for name in ["cura.wasm.gz", "base.json.gz", "materials.json.gz"] {
@@ -77,6 +80,8 @@ fn main() {
         if name.ends_with(".json") {
             let value: Value = serde_json::from_str(&text).expect(name);
             text = value.to_string();
+        } else {
+            text = slim(&text);
         }
         fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
     }

@@ -92,8 +92,12 @@ impl Drive for Rig {
                 None => motors[i],
             };
             self.steps = Some([0, 1, 2, 3].map(steps));
-            // Somebody has pushed it to the middle.
-            self.start = Some([x * 0.5, y * 0.5, z * 0.5]);
+            // Somebody has pushed it to the middle, and a delta's carriages up to
+            // somewhat below their switches.
+            self.start = Some(match profile.engine.limits.round {
+                Some(_) => [0.0, 0.0, z - 60.0],
+                None => [x * 0.5, y * 0.5, z * 0.5],
+            });
         }
         // It stays where it is when it is told more about itself.
         let start = match (self.steps, self.start.take()) {

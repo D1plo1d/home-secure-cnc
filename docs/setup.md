@@ -32,7 +32,7 @@ asks what the ruler says. Whoever knows a value can say it instead.
 
 | What | How |
 |---|---|
-| How far each motor moves it | It turns by an eighth, and then to and fro, each time twice as far, until somebody sees it move by 5 mm. Then it goes a few centimetres, measured with a ruler before and after. If that is close to a belt or a screw as they are made, the app asks whether it is one. |
+| How far each motor moves it | It turns by an eighth, and then to and fro, each time twice as far, until somebody sees it move by 5 mm and says whether that was towards its switch. Then it goes to its switch, slowly, and from there a few centimetres back, measured with a ruler before and after. If that is close to a belt or a screw as they are made, the app asks whether it is one. |
 | Where the switches of X and Y are | It homes, and a person measures from the nozzle to the edge of the bed. Nothing moves for that. |
 | How its heaters behave | Klipper's `PID_CALIBRATE`: `Command::Tune`. |
 | How much filament goes in | As with the other motors, with the nozzle hot. |
@@ -44,12 +44,18 @@ up at the maker. For the same reason, while it is not known how far a motor move
 
 - the device refuses everything but `Command::Turn`: homing, moving by hand, jobs;
 - a motor turns slowly, at most once a second, and comes to rest at any switch;
-- X and Y go back and forth near the middle, by 60 mm or a quarter of the bed at most,
-  and Z goes up, away from the bed, by 30 mm at most;
-- a person has pushed the head to the middle first, and has a button to stop it.
+- each axis finds its switch first (`Command::Find`; the owner's idea, 2026-12-23), so
+  that the whole of it is free on the way back, and no more than a third of that is
+  used. Before that the device lets it turn once at most at a time, and after that
+  further only away from the switch, and only once until it has found it again;
+- its motor holds from then on until that is measured;
+- a person has a button to stop it.
 
-There is no switch at the other end of an axis, so the device alone cannot know that it
-gets there: that a person pushes the head to the middle first does matter.
+Where there is no switch to go to it is as before: a Z that finds the bed with a probe
+goes up by 30 mm at most, from where a person has put it, and a belt has no end.
+
+What is left is a person who says that it went towards its switch when it did not. It
+then goes slowly to the other end, where nothing stops it but the button.
 
 The settings have what is still to be measured in `unmeasured`: `turn-x`, `turn-y`,
 `turn-z`, `turn-a` (a delta's towers), `turn-e`, `end-x`, `end-y`, `path`, `tune-nozzle`

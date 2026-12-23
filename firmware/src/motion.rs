@@ -381,7 +381,10 @@ fn run(parts: MotionParts, link: &'static Link) {
             powers.wanted = controller.tick(ms, sensors.read());
             // The motors are let go once nobody knows where they are.
             let status = controller.status();
-            let holding = status.moving || status.homed.contains(&true) || status.job;
+            let holding = status.moving
+                || status.homed.contains(&true)
+                || status.job
+                || status.found.is_some();
             enable.set_level(Level::from(!holding));
             if link.is_other_alive() {
                 met = Instant::now();

@@ -40,11 +40,11 @@ fn rest(machine: &mut Machine) {
 fn each_motor_turns_as_far_as_it_is_asked_to() {
     let mut machine = machine("cartesian", [110.0, 110.0, 60.0]);
     for (axis, turns) in [
-        (0, 1.25),
-        (0, -1.25),
+        (0, 1.0),
+        (0, -1.0),
         (1, 0.125),
-        (2, 2.5),
-        (2, -2.5),
+        (2, 1.0),
+        (2, -0.5),
         (3, 2.0),
     ] {
         let from = machine.position();
@@ -109,7 +109,17 @@ fn nothing_else_moves_before_that() {
     }
     for never in [
         Command::Turn(4, 1.0, 0.2),
-        Command::Turn(0, 21.0, 0.2),
+        Command::Turn(3, 21.0, 0.2),
+        // Not far before its switch is found.
+        Command::Turn(0, 1.1, 0.2),
+        Command::Turn(2, -1.1, 0.2),
+        Command::Find(3, 1.0, 0.2),
+        Command::Find(4, 1.0, 0.2),
+        Command::Find(0, 0.0, 0.2),
+        Command::Find(0, 41.0, 0.2),
+        Command::Find(2, 401.0, 0.2),
+        Command::Find(0, f32::NAN, 0.2),
+        Command::Find(0, 1.0, 0.0),
         Command::Turn(0, f32::NAN, 0.2),
         Command::Turn(0, 1.0, 0.0),
         Command::Turn(0, 1.0, f32::NAN),
@@ -149,7 +159,7 @@ fn it_stops_at_a_switch_and_when_told_to() {
     // By nothing: at once, or as good as.
     machine
         .controller
-        .command(Command::Turn(0, 2.0, 0.25))
+        .command(Command::Turn(0, 1.0, 0.25))
         .unwrap();
     (0..1000).for_each(|_| machine.step());
     machine
@@ -161,6 +171,81 @@ fn it_stops_at_a_switch_and_when_told_to() {
     let on = machine.position()[0] - from;
     assert!((0.0..3.0).contains(&on), "it goes on for {on} mm");
     assert_eq!(machine.motors.bad_pulses, 0);
+}
+
+/// Has one axis look for its switch, away from which way the motor turns forward.
+fn find(machine: &mut Machine, axis: usize, turns: f32) -> Option<usize> {
+    let find = Command::Find(axis, turns, 0.5);
+    machine.controller.command(find).unwrap();
+    machine.step();
+    assert!(machine.until(900, |m| !m.controller.status().moving));
+    (0..20).for_each(|_| machine.step());
+    machine.controller.status().found
+}
+
+#[test]
+fn from_its_switch_the_whole_axis_is_free() {
+    // Wherever it stands, also right at the end that has no switch.
+    for start in [[110.0, 110.0, 60.0], [219.0, 219.0, 219.0], [1.0, 1.0, 1.0]] {
+        for axis in 0..3 {
+            let mut machine = machine("cartesian", start);
+            let turn = |machine: &mut Machine, turns| {
+                let said = machine.controller.command(Command::Turn(axis, turns, 0.5));
+                if said.is_ok() {
+                    rest(machine);
+                }
+                said
+            };
+            assert_eq!(turn(&mut machine, 2.0), Err(Refusal::CannotDo));
+            assert_eq!(find(&mut machine, axis, -40.0), Some(axis));
+            let at = machine.position()[axis];
+            assert!(
+                (-3.0..=0.0).contains(&at),
+                "{axis} rests at its switch: {at}"
+            );
+            // On against it: never. Away from it: a little, and once as far as it takes.
+            assert_eq!(turn(&mut machine, -0.1), Err(Refusal::CannotDo));
+            assert_eq!(turn(&mut machine, 0.5), Ok(()));
+            assert_eq!(machine.controller.status().found, Some(axis));
+            assert_eq!(turn(&mut machine, -2.0), Err(Refusal::CannotDo));
+            assert_eq!(turn(&mut machine, 2.5), Ok(()));
+            assert!((machine.controller.status().turned - 2.5).abs() < 0.001);
+            let to = machine.position()[axis];
+            assert!((to - at - 3.0 * f64::from(TRUE[axis])).abs() < 0.05);
+            // Its motor holds while somebody measures.
+            assert_eq!(machine.controller.status().found, Some(axis));
+            assert_eq!(turn(&mut machine, 2.5), Err(Refusal::CannotDo));
+            // It can be done again, from where it is, and let go.
+            assert_eq!(find(&mut machine, axis, -40.0), Some(axis));
+            assert_eq!(find(&mut machine, axis, -40.0), Some(axis));
+            let done = machine.controller.command(Command::Turn(axis, 0.0, 0.0));
+            assert_eq!(done, Ok(()));
+            assert_eq!(machine.controller.status().found, None);
+            assert_eq!(turn(&mut machine, 2.5), Err(Refusal::CannotDo));
+            assert_eq!(machine.motors.bad_pulses, 0);
+        }
+    }
+}
+
+#[test]
+fn what_is_not_its_own_switch_is_not_taken_for_it() {
+    // Somebody has put X's plug where Y's belongs.
+    let mut machine = machine("cartesian", [110.0, 110.0, 60.0]);
+    machine
+        .controller
+        .command(Command::Find(1, -40.0, 0.5))
+        .unwrap();
+    (0..2000).for_each(|_| machine.step());
+    machine.ends[0] = 200.0;
+    rest(&mut machine);
+    assert_eq!(machine.controller.status().found, None);
+    assert!(machine.position()[1] > 50.0);
+    // One that has no switch where it is looked for ends some time.
+    machine.ends[0] = 0.0;
+    machine.step();
+    assert_eq!(find(&mut machine, 0, 1.5), None);
+    let far = machine.position()[0] - 110.0;
+    assert!((far - 60.0).abs() < 0.05, "{far}");
 }
 
 #[test]
