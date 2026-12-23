@@ -1,5 +1,5 @@
 {
- "from": "https://github.com/Klipper3d/klipper at f80637c298f8cfe7bf4c3fe57b5dbf7d40266e19, config/, GPL 3",
+ "from": "https://github.com/Klipper3d/klipper at f80637c298f8cfe7bf4c3fe57b5dbf7d40266e19, config/, and https://github.com/MarlinFirmware/Configurations at 1056533cd1fbeb71f13e3539362d188b52a12c36, config/examples/, both GPL 3",
  "of": {
   "alfawise_u30": [
    {
@@ -403,6 +403,1284 @@
    {
     "name": "Duplicator i3 Plus Mark II",
     "config": "wanhao-duplicator-i3-plus-mark2-2019"
+   }
+  ],
+  "alfawise_u20": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_a2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_a2_plus": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_a6": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_et4": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "ends": [
+      -1,
+      -1,
+      1
+     ]
+    }
+   }
+  ],
+  "anet3d_et4_pro": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_et4_x": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_et5": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anet3d_et5_x": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anycubic_chiron": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      100,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anycubic_kobra_max": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "anycubic_mega_zero": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "microsteps": 16,
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "predator": [
+   {
+    "marlin": {
+     "moves": "delta"
+    }
+   }
+  ],
+  "artillery_genius": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "artillery_hornet": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "artillery_sidewinder_x1": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "biqu_b1": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "microsteps": 16,
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "biqu_hurakan": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "microsteps": 16,
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "bq_hephestos_2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      8000
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "bq_witbox": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      1600
+     ],
+     "ends": [
+      1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "cartesio": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      640
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "creality_cr10max": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "creality_cr10s4": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "creality_cr10s5": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "microsteps": 16,
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "creality_ender4": [
+   {
+    "marlin": {
+     "moves": "corexy",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "dagoma_discoultimate": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      1600
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "eazao_zero": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "ends": [
+      1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "folgertech_FT-5": [
+   {
+    "name": "FT-5 R2",
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A10M": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A10Pro": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A10T": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A20M": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A20T": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_a30": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A30M": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_A30T": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_E180": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      1,
+      1
+     ]
+    }
+   }
+  ],
+  "geeetech_GiantArmD200": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_MeCreator": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      2560
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_MeCreator2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_MeDucer": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      2560
+     ],
+     "ends": [
+      -1,
+      -1,
+      1
+     ]
+    }
+   }
+  ],
+  "geeetech_I3ProB": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_I3ProC": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      2560
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "geeetech_I3ProW": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      2560
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "gmax15plus": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "hms434": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      160
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "jgaurora_a1": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      1600
+     ],
+     "ends": [
+      1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "jgaurora_a5": [
+   {
+    "name": "A5",
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      800
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   },
+   {
+    "name": "A5S",
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      1600
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "jgaurora_jgmaker_magic": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      800
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "kingroon_kp3": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "kingroon_kp3s_pro": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      800
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "kossel_mini": [
+   {
+    "marlin": {
+     "moves": "delta"
+    }
+   }
+  ],
+  "kossel_pro": [
+   {
+    "marlin": {
+     "moves": "delta"
+    }
+   }
+  ],
+  "longer_lk5": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "makerbotreplicator": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      400
+     ],
+     "ends": [
+      1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "malyan_m180": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      1600
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "malyan_m200": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "prusa_i3_mk3": [
+   {
+    "name": "i3 MK3S",
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "microsteps": 16,
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "renkforce_rf100": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      800
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "renkforce_rf100_v2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      800
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "renkforce_rf100_xl": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      800
+     ],
+     "ends": [
+      -1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "rigidbot": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      1600
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "SV02": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "SV03": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "sovol_sv03": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "tevo_tarantula": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      1600
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "tevo_tornado": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "tronxy_d01": [
+   {
+    "marlin": {
+     "moves": "corexy",
+     "steps": [
+      160,
+      160,
+      800
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "two_trees_bluer": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "two_trees_bluerplus": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      160,
+      160,
+      400
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "ultimaker2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      80,
+      80,
+      200
+     ],
+     "ends": [
+      -1,
+      1,
+      1
+     ]
+    }
+   }
+  ],
+  "ultimaker_original": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      533.3333
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "vertex_k8400": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      4266.66
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "vertex_k8400_dual": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      4266.66
+     ],
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "wanhao_d4s": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      null,
+      null,
+      400
+     ],
+     "ends": [
+      1,
+      1,
+      -1
+     ]
+    }
+   }
+  ],
+  "wanhao_d6": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "ends": [
+      -1,
+      -1,
+      -1
+     ]
+    }
+   }
+  ],
+  "weedo_tina2": [
+   {
+    "marlin": {
+     "moves": "cartesian",
+     "steps": [
+      100,
+      100,
+      400
+     ],
+     "ends": [
+      1,
+      -1,
+      1
+     ]
+    }
    }
   ]
  },

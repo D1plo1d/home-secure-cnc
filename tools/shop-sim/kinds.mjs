@@ -39,7 +39,7 @@ async function slice(file) {
 const put = async () => { await button("Print it").click(); await app.locator("#prepare").waitFor({ state: "detached", timeout: 60000 }); };
 
 try {
-  Object.assign(process.env, { SHOP_MACHINES: "", SHOP_MOST: "4" });
+  Object.assign(process.env, { SHOP_MACHINES: "", SHOP_MOST: "5" });
   running = await start();
   const port = running.manifest.control_port;
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
@@ -119,6 +119,29 @@ try {
   check((await shop()).stations[3].belt === 180, "any printer may have a belt");
   step("one that nobody has written down is asked about from beginning to end");
 
+  // ---- one of which Marlin has a little
+
+  await add("a10m", "Geeetech A10M", "Flo");
+  check((await app.locator('[data-set="how"][aria-pressed="true"]').innerText()) === "A motor for each axis", "Marlin has how it moves");
+  await setup().getByText(/Marlin has 80 steps per mm there/).waitFor();
+  await picture("from-marlin");
+  const left = await answer(app, {
+    microsteps: 16, steps: 200, "fine-xy": 16, "fine-z": 16, "turn-e": 34.4, "end-x": 0, "end-y": 0, feels: "switch",
+    speed: 200, accel: 500, "speed-z": 5, "accel-z": 100, path: 400, "sensor-nozzle": "Generic 3950", "max-nozzle": 250, "control-nozzle": "watermark", nozzle: 0.4,
+    heated: true, "sensor-bed": "Generic 3950", "max-bed": 100, "control-bed": "watermark",
+  });
+  check(!left.some((id) => /^turn-[xyz]$|^end-z$|^how$/.test(id)), `how far its axes go in a turn is worked out (${left.length}: ${left})`);
+  await picture("from-marlin-said");
+  // Whoever does not know the old board measures.
+  await app.locator("#su-turn-z").fill("8.01");
+  await button("Set it up").click();
+  await setup().getByText("Check Flo").waitFor();
+  const flo = await settings(4), turn = (axis) => new RegExp(`\\[stepper_${axis}\\][^[]*rotation_distance: ([\\d.]+)`).exec(flo)[1];
+  check([turn("x"), turn("y"), turn("z")].join() === "40,40,8.01", `and is what the device has (${turn("x")}, ${turn("y")}, ${turn("z")})`);
+  check(/\[stepper_z\][^[]*homing_positive_dir: false/.test(flo), "its Z looks for the bed");
+  await button("Later").click();
+  step("what Marlin has of a printer makes less to say");
+
   // ---- one model for all
 
   for (const name of ["Dee", "Bea", "Cora"]) {
@@ -131,7 +154,7 @@ try {
     await card(name).getByText("white PLA").waitFor();
   }
   await slice(box(24, 16, 4, "clip.stl"));
-  await app.getByText("On Dee, Bea, Cora or Eve, whichever is free first").waitFor();
+  await app.getByText("On Dee, Bea, Cora, Eve or Flo, whichever is free first").waitFor();
   await picture("for-all");
   await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
   await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();

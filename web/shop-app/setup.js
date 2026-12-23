@@ -168,6 +168,8 @@ globalThis.hsSetup = (() => {
       // Axes whose switch is at the far end, wherever that is; what has to be tried on
       // the machine itself; and what was asked for on this screen, known by now or not.
       far: new Set(), unsure: new Set(), asked: new Set(),
+      // What Marlin has for it, and how fine the steps were on the board that is for.
+      marlin: null, fine: {},
       answers: new Map(),
     };
     const old = i === null ? null : shop.stations[i];
@@ -199,8 +201,8 @@ globalThis.hsSetup = (() => {
       const file = files[0]?.name ? files[which] : files[0], size = ["machine_width", "machine_depth", "machine_height"].map((k) => (id !== "custom" && typeof of(k) === "number" ? of(k) : ""));
       made.cura = id; made.model = printer.name; made.nozzles = nozzlesOf(printer);
       made.name ||= id === "custom" ? "Printer" : (file?.name || printer.name).split("/")[0].trim();
-      Object.assign(made, { hints: {}, far: new Set(), stalls: [], size, asked: new Set(), unsure: new Set(["motors", "switches", "height"]) });
-      if (file) fromKlipper(file, size, of); else {
+      Object.assign(made, { hints: {}, far: new Set(), stalls: [], size, marlin: file?.marlin || null, fine: {}, asked: new Set(), unsure: new Set(["motors", "switches", "height"]) });
+      if (file?.config) fromKlipper(file, size, of); else {
         made.blank = true; made.endless = id === "custom" ? "" : !!printer.belt;
         const heated = of("machine_heated_bed"), nozzle = of("machine_nozzle_size");
         made.heated = typeof heated === "boolean" && id !== "custom" ? heated : "";
@@ -210,9 +212,21 @@ globalThis.hsSetup = (() => {
           ...(made.heated ? { heater_bed: heaterOf() } : {}), home_secure: { filament_path: "" },
         };
         made.source = id === "custom" ? "" : "Its size is Cura's. Nobody has written down the rest.";
+        if (made.marlin) {
+          const { moves, microsteps = "" } = made.marlin;
+          if (moves) rebuild(made.config, moves, made.endless, size);
+          made.fine = { xy: microsteps, z: microsteps };
+          made.source = `Its size is Cura's, and how it moves is Marlin's for the ${file.name || printer.name}.`;
+        }
       }
       if (made.endless === true) made.unsure.delete("height");
       go("details");
+    }
+    /** How far each axis goes in a turn, once it is known how fine the steps were that Marlin counts to a mm. */
+    function turns() {
+      const c = made.config, full = Number(c.stepper_x?.full_steps_per_rotation);
+      if (!full || c.printer.kinematics !== made.marlin?.moves) return;
+      (made.marlin.steps || []).forEach((steps, k) => { const fine = made.fine[k < 2 ? "xy" : "z"]; if (steps && fine) c[["stepper_x", "stepper_y", "stepper_z"][k]].rotation_distance = +(full * fine / steps).toFixed(4); });
     }
     /** Takes what Klipper has for exactly this printer, without what its file or another source puts in doubt. */
     function fromKlipper({ config, name, ask = [], set = {} }, size, of) {
@@ -263,7 +277,7 @@ globalThis.hsSetup = (() => {
     }
     function chooseMill() {
       problem = "";
-      Object.assign(made, { cura: "", model: "", name: made.name || "Router", source: "", stalls: [], blank: true, endless: false, heated: false, hints: {}, far: new Set(), size: ["", "", ""], asked: new Set(), unsure: new Set(["motors", "switches"]) });
+      Object.assign(made, { cura: "", model: "", marlin: null, name: made.name || "Router", source: "", stalls: [], blank: true, endless: false, heated: false, hints: {}, far: new Set(), size: ["", "", ""], asked: new Set(), unsure: new Set(["motors", "switches"]) });
       made.config = { printer: { kinematics: "", max_velocity: "", max_accel: "" }, spindle: { max_speed: "" }, home_secure: {} };
       go("details");
     }
@@ -303,6 +317,7 @@ globalThis.hsSetup = (() => {
      * Everything that can be asked about this machine: `id`, the `part` of the
      * machine, `label` and `help`, how to `get` and `set` it, `pick` with what there is
      * to choose from or `min` and `max` of a number. `always`: also shown when known.
+     * `free`: only a help to answer others.
      */
     function questions() {
       const c = made.config, all = [], mill = isMill(), delta = isDelta(c), endless = isBelt(c), feels = feeler(c), size = sizeOf(c);
@@ -317,7 +332,7 @@ globalThis.hsSetup = (() => {
       const moves = [["cartesian", "A motor for each axis"], ["corexy", "CoreXY: two motors move the head together"], ...(mill || made.endless ? [] : [["delta", "Three arms (delta)"]])];
       if (made.cura === "custom") add("How it moves", "belt", "What it prints on", { pick: [[false, "A bed"], [true, "A belt without an end"]], always: true, get: () => made.endless, set: (v) => { made.endless = v === "true"; if (made.endless && delta) c.printer.kinematics = ""; rebuild(c, c.printer.kinematics, made.endless, made.size); } });
       if (made.blank && (made.cura !== "custom" || made.endless !== "")) add("How it moves", "how", "How the head moves", { pick: moves, always: true, get: () => c.printer.kinematics, set: (v) => rebuild(c, v, made.endless === true, made.size, mill) });
-      const moving = known(c.printer.kinematics);
+      const moving = known(c.printer.kinematics), theirs = made.marlin && c.printer.kinematics === made.marlin.moves ? made.marlin : {}, counts = theirs.steps || [];
 
       // How big.
       const resize = (s, k) => (v) => {
@@ -353,7 +368,12 @@ globalThis.hsSetup = (() => {
         const motors = motorsOf(c), every = (key) => motors.map((s) => `${s}.${key}`), few = (list) => list.map((v) => [v, v]);
         const same = (key) => new Set(motors.map((s) => c[s][key])).size === 1;
         if (same("microsteps")) pick("The motors", "microsteps", "Microsteps", every("microsteps"), few([1, 2, 4, 8, 16, 32, 64, 128, 256]), { help: "What your motor drivers are set to, by their jumpers or switches." });
-        if (same("full_steps_per_rotation")) pick("The motors", "steps", "Steps in one turn", every("full_steps_per_rotation"), [["200", "200 (1.8° each)"], ["400", "400 (0.9° each)"]], { help: "It is on the motors' labels." });
+        if (same("full_steps_per_rotation")) pick("The motors", "steps", "Steps in one turn", every("full_steps_per_rotation"), [["200", "200 (1.8° each)"], ["400", "400 (0.9° each)"]], { help: "It is on the motors' labels.", set: (v) => { for (const s of motors) c[s].full_steps_per_rotation = v; turns(); } });
+        // What Marlin counts says how far a turn goes only with how fine its board made the
+        // steps, and that Marlin does not have unless it tells the drivers.
+        if (!theirs.microsteps) for (const [id, name, of] of [["xy", "X and Y", counts.slice(0, 2)], ["z", "Z", counts.slice(2)]]) if (of.some(Boolean)) {
+          add("The motors", `fine-${id}`, `Microsteps that its old board made for ${name}`, { free: true, pick: few([8, 16, 32, 64, 128]), get: () => made.fine[id] ?? "", set: (v) => { made.fine[id] = Number(v); turns(); }, help: `Marlin has ${[...new Set(of.filter(Boolean))].join(" and ")} steps per mm there. With this and the steps in one turn, the rest is worked out. Leave it if you are not sure, and measure instead.` });
+        }
         const turn = "For a belt: how many teeth the motor's wheel has, times how far they are apart. For a screw: how far one turn moves it. Or work it out from the steps per mm in its old firmware (M503 shows them after M92): steps in one turn × microsteps there ÷ steps per mm.";
         const far = (id, name, list, help) => number("The motors", `turn-${id}`, `${name} moves in one turn of its motor, in mm`, list.map((s) => `${s}.rotation_distance`), 0.01, 1000, { help });
         if (delta) far("a", "A carriage", ["stepper_a", "stepper_b", "stepper_c"], turn);
@@ -361,14 +381,16 @@ globalThis.hsSetup = (() => {
         far("e", "Filament", ["extruder"], "Steps in one turn × microsteps ÷ steps per mm of the extruder, as above. Measure it to be exact: mark the filament, and see how much goes in.");
         // Switches.
         if (!delta) {
-          const side = (end, past) => `0 if the nozzle is right at the ${end} edge of the bed then, less than 0 if it is past it. ${past}`;
-          number("The switches", "end-x", "Where X is when its switch is pressed, in mm", ["stepper_x.position_endstop"], -1000, 1000, { help: side("left", "At the right edge it is the width of the bed.") });
-          number("The switches", "end-y", "Where Y is when its switch is pressed, in mm", ["stepper_y.position_endstop"], -1000, 1000, { help: endless ? "0 if the nozzle just touches the belt then." : side("front", "At the back edge it is the depth of the bed.") });
+          // At which end it is Marlin knows, and not how far from the bed.
+          const end = (k, low, high) => (theirs.ends?.[k] ? `It is at the ${theirs.ends[k] > 0 ? high : low}. ` : "");
+          const side = (edge, past) => `0 if the nozzle is right at the ${edge} edge of the bed then, less than 0 if it is past it. ${past}`;
+          number("The switches", "end-x", "Where X is when its switch is pressed, in mm", ["stepper_x.position_endstop"], -1000, 1000, { help: end(0, "left", "right") + side("left", "At the right edge it is the width of the bed.") });
+          number("The switches", "end-y", "Where Y is when its switch is pressed, in mm", ["stepper_y.position_endstop"], -1000, 1000, { help: endless ? "0 if the nozzle just touches the belt then." : end(1, "front", "back") + side("front", "At the back edge it is the depth of the bed.") });
         }
         if (!mill && !endless) {
           const unknown = !delta && c.stepper_z.endstop_pin === "";
-          add("The switches", "feels", "What feels the bed", { always: true, pick: [["switch", delta ? "Nothing" : "A switch"], ["probe", "A probe"], ["bltouch", "A BLTouch"]], get: () => (unknown ? "" : feels || "switch"), set: (v) => { feelWith(c, v); made.unsure.add("switches"); made.unsure.add("height"); }, help: feels ? "With it the bed is measured, and the first layers follow it." : "" });
-          pick("The switches", "end-z", "Where Z's switch is", ["stepper_z.homing_positive_dir"], [["false", "Pressed when the nozzle is at the bed"], ["true", "Pressed at the other end"]]);
+          add("The switches", "feels", "What feels the bed", { always: true, pick: [["switch", delta ? "Nothing" : "A switch"], ["probe", "A probe"], ["bltouch", "A BLTouch"]], get: () => (unknown ? "" : feels || "switch"), set: (v) => { feelWith(c, v); if (v === "switch" && theirs.ends?.[2]) c.stepper_z.homing_positive_dir = String(theirs.ends[2] > 0); made.unsure.add("switches"); made.unsure.add("height"); }, help: feels ? "With it the bed is measured, and the first layers follow it." : "" });
+          pick("The switches", "end-z", "Where Z's switch is", ["stepper_z.homing_positive_dir"], [["false", "Pressed when the nozzle is at the bed"], ["true", "Pressed at the other end"]], { always: true });
           if (feels) for (const [axis, where] of [["x", "to the right of"], ["y", "behind"]]) number("The switches", `probe-${axis}`, `How far ${where} the nozzle the probe is, in mm`, [`${feels}.${axis}_offset`], -200, 200, { always: true, help: axis === "x" ? "Less than 0 if it is to the left." : "Less than 0 if it is in front." });
         }
         // Speeds.
@@ -397,11 +419,11 @@ globalThis.hsSetup = (() => {
       if (c.heater_bed) hot(endless ? "The belt's heater" : "The bed", "heater_bed", "bed", endless ? "the belt" : "the bed");
       return all;
     }
-    const blanks = (all) => all.filter((q) => !known(q.get()));
+    const blanks = (all) => all.filter((q) => !q.free && !known(q.get()));
 
     function details() {
       const c = made.config, all = questions(), open = blanks(all);
-      for (const q of open) made.asked.add(q.id);
+      for (const q of all) if (q.free || open.includes(q)) made.asked.add(q.id);
       const asked = all.filter((q) => made.asked.has(q.id)), rest = all.filter((q) => q.always && !made.asked.has(q.id));
       const one = (q) => {
         const now = q.get(), help = q.help ? `<p class="small muted">${esc(q.help)}</p>` : "", bad = made.missed === q.id ? `aria-invalid="true"` : "";
@@ -430,7 +452,7 @@ globalThis.hsSetup = (() => {
         // They are as they were typed there, not as in the fields above.
         const mill = isMill();
         for (const f of body.querySelectorAll("#su-needs [data-q]")) if (f.value.trim()) made.answers.set(f.dataset.q, f.value.trim().replace(",", "."));
-        made.config = pasted; made.source = "They are your own."; made.asked = new Set();
+        made.config = pasted; made.marlin = null; made.source = "They are your own."; made.asked = new Set();
         recognise(pasted);
         if (!old && mill !== isMill() && isMill()) made.cura = made.model = "";
         // The motors and switches are on another board now, whatever the settings say.

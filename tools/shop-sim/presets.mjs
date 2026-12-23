@@ -2,7 +2,8 @@
 //
 // Nothing about a printer is made up. Every printer that the app knows is chosen on
 // the real screen: each value that is filled in has to be in Klipper's settings for
-// exactly that one, or in Cura's for it, and everything else has to be asked for.
+// exactly that one, or in Marlin's or Cura's for it, and everything else has to be
+// asked for.
 //
 //   node tools/shop-sim/presets.mjs <bootstrap dist dir> <shop-sim binary>
 
@@ -27,7 +28,7 @@ try {
   await app.locator("#su-find").waitFor({ timeout: 30000 });
 
   // What the screen has, and what it asks for, for each of them and each way to move.
-  const all = await app.locator("body").evaluate(async () => {
+  const all = await app.locator("body").evaluate(async (_, files) => {
     const root = document.getElementById("setup"), out = [], pause = () => new Promise((r) => setTimeout(r, 0));
     const tap = async (data) => { const b = document.createElement("button"); Object.assign(b.dataset, data); root.lastElementChild.append(b); b.click(); await pause(); };
     const seen = (more) => out.push({
@@ -42,18 +43,29 @@ try {
         const how = [...root.querySelectorAll('[data-set="how"]')].map((b) => b.dataset.v);
         seen({ id, which: k, how: "" });
         for (const v of how) { await tap({ set: "how", v }); seen({ id, which: k, how: v }); }
+        // What Marlin has makes less to say of it once the board that it is for is known.
+        const mine = files[id]?.[+k || 0]?.marlin;
+        if (mine && k !== "none") {
+          await tap({ model: id }); if (k !== "") await tap({ which: k });
+          for (const [set, v] of [["feels", "switch"], ["steps", "400"], ["fine-xy", "32"], ["fine-z", "8"]]) if (root.querySelector(`[data-set="${set}"]`)) await tap({ set, v });
+          seen({ id, which: k, how: mine.moves, said: true });
+        }
       }
     }
     return out;
-  });
+  }, klipper.of);
   check(all.length > 1500, `every printer was looked at (${all.length})`);
 
-  const wrong = [], known = new Set(), few = [];
-  for (const { id, which, how, settings, asks, problem } of all) {
-    const has = flat(settings), files = klipper.of[id] || [], file = which === "none" ? undefined : files[Number(which) || 0], bad = (what) => wrong.push(`${id} ${which} ${how}: ${what}`);
+  const wrong = [], known = new Set(), few = [], some = new Set(), left = [];
+  for (const { id, which, how, said, settings, asks, problem } of all) {
+    const has = flat(settings), files = klipper.of[id] || [], entry = which === "none" ? undefined : files[Number(which) || 0], file = entry?.config && entry, marlin = entry?.marlin, bad = (what) => wrong.push(`${id} ${which} ${how}: ${what}`);
     const [w, d, h] = ["machine_width", "machine_depth", "machine_height"].map((k) => says(id, k));
     if (problem) bad(problem);
     if (id === "custom") { if (!how && Object.keys(has).length) bad(`has ${JSON.stringify(has)}`); continue; }
+    // Marlin's steps per mm are for the board that was in it.
+    const turn = Object.fromEntries(said && marlin.steps ? ["x", "y", "z"].map((a, k) => [`stepper_${a}.rotation_distance`, marlin.steps[k] && +(400 * (marlin.microsteps || (k < 2 ? 32 : 8)) / marlin.steps[k]).toFixed(4)]) : []);
+    if (said) for (const [key, v] of Object.entries(turn)) if (v && Number(has[key]) !== v) bad(`${key} is ${has[key]} and not ${v}`);
+    if (said && marlin.ends?.[2] && has["stepper_z.homing_positive_dir"] !== String(marlin.ends[2] > 0)) bad("Z does not look for the end that Marlin has");
     const from = file ? { ...flat(klipper.configs[file.config].settings), ...(file.set || {}) } : {};
     for (const [key, v] of Object.entries(has)) {
       const [section, name] = key.split(".");
@@ -64,7 +76,11 @@ try {
         "extruder.nozzle_diameter": !file && Number(v) === says(id, "machine_nozzle_size"),
         "stepper_x.position_max": !file && Number(v) === w, "stepper_y.position_max": !file && Number(v) === d,
         "stepper_z.position_max": !file && (Number(v) === h || !!cura[id].belt),
-        "printer.kinematics": !file && v === how, "printer.print_radius": Number(v) >= w / 2,
+        "printer.kinematics": !file && (v === how || v === marlin?.moves),
+        "extruder.full_steps_per_rotation": said, "stepper_x.full_steps_per_rotation": said, "stepper_y.full_steps_per_rotation": said, "stepper_z.full_steps_per_rotation": said,
+        "stepper_a.full_steps_per_rotation": said, "stepper_b.full_steps_per_rotation": said, "stepper_c.full_steps_per_rotation": said,
+        "stepper_x.rotation_distance": Number(v) === turn[key], "stepper_y.rotation_distance": Number(v) === turn[key], "stepper_z.rotation_distance": Number(v) === turn[key],
+        "stepper_z.homing_positive_dir": said && !!marlin.ends?.[2], "printer.print_radius": Number(v) >= w / 2,
         "home_secure.bed_size": v === String(w) || v.startsWith(`${w}, `),
       }[key];
       // These are found out on the machine itself before it gets anything to make.
@@ -73,13 +89,13 @@ try {
     }
     // Whatever it needs is there or asked for.
     const there = (key, ...ids) => { if (!(key in has) && !ids.some((id) => asks.includes(id))) bad(`${key} is neither there nor asked for`); };
-    if (!file && !how) { if (!asks.includes("how")) bad("does not ask how it moves"); continue; }
+    if (!file && !how && !marlin?.moves) { if (!asks.includes("how")) bad("does not ask how it moves"); continue; }
     const delta = has["printer.kinematics"] === "delta", belt = asks.includes("clear");
     for (const s of delta ? ["stepper_a"] : ["stepper_x", "stepper_y", "stepper_z"]) there(`${s}.rotation_distance`, `turn-${s.at(-1)}`);
     there("extruder.rotation_distance", "turn-e"); there("extruder.nozzle_diameter", "nozzle"); there("extruder.sensor_type", "sensor-nozzle"); there("extruder.max_temp", "max-nozzle"); there("extruder.control", "control-nozzle");
     there("home_secure.filament_path", "path"); there("printer.max_velocity", "speed"); there("printer.max_accel", "accel");
     if (!asks.includes("microsteps")) bad("does not ask for microsteps");
-    if (!file && !asks.includes("steps")) bad("does not ask for the steps of its motors");
+    if (!file && !said && !asks.includes("steps")) bad("does not ask for the steps of its motors");
     if (delta) { there("stepper_a.arm_length", "arm"); there("printer.delta_radius", "radius"); there("printer.print_radius", "size0"); there("stepper_a.position_endstop", "size2"); } else {
       there("stepper_x.position_max", "size0"); there("stepper_y.position_max", "size1"); there("stepper_z.position_max", "size2"); there("printer.max_z_velocity", "speed-z");
       if (!asks.includes("size0")) there("stepper_x.position_endstop", "end-x");
@@ -89,11 +105,12 @@ try {
     if (has["heater_bed.sensor_type"] === undefined && Object.keys(from).some((k) => k.startsWith("heater_bed."))) there("heater_bed.sensor_type", "sensor-bed");
     if (!file && says(id, "machine_heated_bed") === undefined && !asks.includes("heated")) bad("does not ask whether the bed is heated");
     if (file) { known.add(id); few.push(asks.length); }
+    if (said) { some.add(id); left.push(asks.length); }
   }
   for (const line of wrong.slice(0, 30)) console.log(`    ${line}`);
   check(!wrong.length, `${wrong.length} values without a source`);
-  few.sort((a, b) => a - b);
-  console.log(`    ${new Set(all.map((one) => one.id)).size} printers, ${known.size} with Klipper's settings, which ask for ${few[0]} to ${few.at(-1)} things, ${few[few.length >> 1]} on most; the others for ${Math.min(...all.filter((o) => o.how && o.id !== "custom").map((o) => o.asks.length))} to ${Math.max(...all.filter((o) => o.how).map((o) => o.asks.length))}`);
+  for (const list of [few, left]) list.sort((a, b) => a - b);
+  console.log(`    ${new Set(all.map((one) => one.id)).size} printers, ${known.size} with Klipper's settings, which ask for ${few[0]} to ${few.at(-1)} things, ${few[few.length >> 1]} on most; ${some.size} with something of Marlin's, for ${left[0]} to ${left.at(-1)} with four taps, ${left[left.length >> 1]} on most; the others for ${Math.min(...all.filter((o) => o.how && !o.said && o.id !== "custom").map((o) => o.asks.length))} to ${Math.max(...all.filter((o) => o.how).map((o) => o.asks.length))}`);
   step("no printer has a value that nobody wrote down for exactly that one, and what is missing is asked for");
 } catch (error) {
   failed = true;
