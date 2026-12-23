@@ -15,6 +15,7 @@ hs-cnc = { path = "../crates/hs-cnc" }
 hs-motion = { path = "../crates/hs-motion" }
 hs-shop = { path = "../crates/hs-shop" }
 hs-shop-app = { path = "../crates/hs-shop-app" }
+hs-slicer = { path = "../crates/hs-slicer" }
 hs-device = { path = "../home-safe/crates/hs-device" }
 hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31", "psram"] }
 

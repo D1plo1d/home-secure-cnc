@@ -44,6 +44,7 @@ fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             heat: [290.0, 110.0],
             spindle: 0.0,
         },
+        cura: String::new(),
         way: 80.0,
     }
 }

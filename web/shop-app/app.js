@@ -53,7 +53,7 @@ let looking = false;
 async function look() {
   if (looking) return;
   looking = true;
-  try { shop = json(await ask(0).ask()); draw(); } catch (e) { toast(`Could not reach the device: ${e.message}`); }
+  try { shop = json(await ask(0).ask()); draw(); $("files").accept = accept(); } catch (e) { toast(`Could not reach the device: ${e.message}`); }
   looking = false;
 }
 
@@ -262,7 +262,7 @@ function draw() {
     see(station, i);
   });
   const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
-  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") ? "" : `<p class="empty">Nothing to make yet. Add G-code from your slicer or CAM, one file or a whole assembly.</p>`)
+  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") ? "" : `<p class="empty">Nothing to make yet. ${shop.slicer ? "Add a model (STL, OBJ or 3MF), or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
     + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : ""));
   if (sheet) sheet();
 }
@@ -453,9 +453,93 @@ const needsLine = (n) => [n.material.kind, n.layer && `${n.layer / 1000} mm laye
 
 // --------------------------------------------------------- adding files
 
+const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf";
+// Phones that do not know these endings go by the kind of file.
+const accept = () => (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
+
+// Puts a file on the device in pieces, and gives its number there. `going`
+// says whether it is still wanted.
+async function putFile(name, bytes, said, going) {
+  const id = u32(await ask(1).u32(bytes.length).text(name).ask());
+  const piece = 12 * 1024;
+  for (let at = 0; at < bytes.length; at += piece) {
+    if (!going()) return id;
+    await ask(2).u32(id).u32(at).ask(bytes.subarray(at, at + piece));
+    said(Math.min(1, (at + piece) / bytes.length));
+  }
+  return id;
+}
+async function putPackage({ name, copies, parts }) {
+  const request = ask(4).u16(copies).text(name).u8(parts.length);
+  for (const p of parts) {
+    request.u16(p.copies).text(p.name).material(p.wish).u8(p.wish?.station ?? 255).u8(p.files.length);
+    p.files.forEach((id) => request.u32(id));
+  }
+  await request.ask();
+}
+
+// Models go through the slicer first. It is large, so the device only gives it
+// out once there is a model.
+let preparing = null; // The screen where a model is made ready, while it is open.
+const slicerFiles = new Map();
+// Two pieces at a time in all: the device is small, and only takes so much at once.
+const lanes = [Promise.resolve(), Promise.resolve()];
+let lane = 0;
+function slicerPiece(name, at) {
+  const mine = lane++ % lanes.length;
+  const answer = lanes[mine].then(() => ask(0x0b).u32(at).text(name).ask());
+  lanes[mine] = answer.catch(() => {});
+  return answer.then((bytes) => [u32(bytes), bytes.subarray(4)]);
+}
+function slicerFile(name, said = () => {}) {
+  if (!slicerFiles.has(name)) {
+    const get = async () => {
+      const [all, first] = await slicerPiece(name, 0), out = new Uint8Array(all), size = first.length;
+      out.set(first); said(all, size, true);
+      const rest = [];
+      for (let at = size; at < all; at += size) rest.push(slicerPiece(name, at).then(([, piece]) => { out.set(piece, at); said(all, piece.length, false); }));
+      await Promise.all(rest);
+      return out;
+    };
+    slicerFiles.set(name, get().catch((e) => { slicerFiles.delete(name); throw e; }));
+  }
+  return slicerFiles.get(name);
+}
+async function prepare(models) {
+  if (preparing) return (await preparing)?.add(models);
+  preparing = (async () => {
+    const bytes = await slicerFile("app.js");
+    if (!globalThis.hsSlicer) {
+      const script = document.createElement("script");
+      script.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+      document.head.append(script);
+    }
+    close();
+    return globalThis.hsSlicer.prepare({
+      accept: MODELS + ",model/stl,model/obj,model/3mf,application/octet-stream", get: slicerFile, shop: () => shop, colour: colourName,
+      send: async (name, bytes, said, going) => {
+        try {
+          const id = await putFile(name, bytes, said, going);
+          if (going()) await ask(3).u32(id).ask();
+          return id;
+        } catch (e) {
+          if (e instanceof Refused && e.message === "no room") throw new Error(`There is no room for this on the device: it is ${(bytes.length / 1e6).toFixed(1)} MB. Thicker layers make it smaller.`);
+          throw e instanceof Refused ? new Error(REFUSAL[e.message] || e.message) : e;
+        }
+      },
+      queue: async (pack) => { await putPackage(pack); await look(); },
+      closed: () => { preparing = null; },
+    });
+  })();
+  try { (await preparing).add(models); } catch (e) { preparing = null; document.getElementById("prepare")?.remove(); console.error(e); toast(`The slicer could not be fetched: ${e.message}`); }
+}
+
 let adding = null;
 async function add(list) {
-  const files = [...list].filter((f) => f.size > 0);
+  const all = [...list].filter((f) => f.size > 0), models = all.filter((f) => /\.(stl|obj|3mf)$/i.test(f.name));
+  if (models.length && !shop?.slicer) toast("This device takes G-code, not models");
+  else if (models.length) prepare(models);
+  const files = all.filter((f) => !models.includes(f));
   if (!files.length) return;
   adding ||= { files: [], copies: 1, together: true, name: "", sending: 0 };
   const fresh = files.map((file) => ({ file, name: plain(file.name), copies: 1, sent: 0, id: 0, needs: null, wrong: "" }));
@@ -465,14 +549,7 @@ async function add(list) {
   for (const item of fresh) {
     try {
       const buffer = new Uint8Array(await item.file.arrayBuffer());
-      item.id = u32(await ask(1).u32(buffer.length).text(item.file.name).ask());
-      const piece = 12 * 1024;
-      for (let at = 0; at < buffer.length; at += piece) {
-        if (!adding?.files.includes(item)) break;
-        await ask(2).u32(item.id).u32(at).ask(buffer.subarray(at, at + piece));
-        item.sent = Math.min(1, (at + piece) / buffer.length);
-        sheet?.();
-      }
+      item.id = await putFile(item.file.name, buffer, (some) => { item.sent = some; sheet?.(); }, () => adding?.files.includes(item));
       if (!adding?.files.includes(item)) continue;
       item.needs = json(await ask(3).u32(item.id).ask());
     } catch (e) { item.wrong = e instanceof Refused ? REFUSAL[e.message] || e.message : e.message; }
@@ -495,7 +572,7 @@ function addSheet() {
     <div class="group">${files.map((f, k) => `<div class="row"><div class="grow"><p style="overflow-wrap:anywhere">${esc(f.name)}</p>${f.wrong ? `<p class="small danger">${esc(f.wrong)}</p>` : f.needs ? `<p class="muted small">${esc(needsLine(f.needs))}</p>` : `<div class="bar"><i style="width:${f.sent * 100}%"></i></div>`}</div>${f.wrong ? "" : stepper(f.copies, "file-copies", `data-k="${k}"`)}</div>`).join("")}</div>
     ${several ? `<div class="group"><div class="row"><div class="grow"><p>Parts of one thing</p><p class="muted small">Each one is finished before the next is begun</p></div><button class="side" role="switch" aria-checked="${together}" data-act="together">${together ? "Yes" : "No"}</button></div>
       ${together ? `<div class="row"><label class="grow"><span class="small muted">What is it?</span><input type="text" id="pack-name" value="${esc(adding.name)}" maxlength="60"></label></div><div class="row"><div class="grow">How many</div>${stepper(copies, "pack-copies")}</div>` : ""}</div>` : ""}
-    <div class="actions"><label class="side" style="display:flex;align-items:center" tabindex="0">More files<input type="file" id="more-files" multiple accept=".gcode,.gco,.g,.nc,.ngc,.cnc,.tap" hidden></label><button class="main" data-act="add-done" ${ready ? "" : "disabled"}>${ready ? `Make ${many(total, "part")}${time ? ` · ${duration(time)}` : ""}` : "Sending…"}</button></div>`;
+    <div class="actions"><label class="side" style="display:flex;align-items:center" tabindex="0">More files<input type="file" id="more-files" multiple accept="${GCODE}" hidden></label><button class="main" data-act="add-done" ${ready ? "" : "disabled"}>${ready ? `Make ${many(total, "part")}${time ? ` · ${duration(time)}` : ""}` : "Sending…"}</button></div>`;
 }
 // The same part sliced for different models of machine is one part that any of
 // those machines can make.
@@ -514,11 +591,7 @@ async function addDone() {
   const all = parts(files.filter((f) => f.needs));
   const packs = together && all.length > 1 ? [{ name, copies, parts: all }] : all.map((p) => ({ name: p.name, copies: p.copies, parts: [{ ...p, copies: 1 }] }));
   adding = null; close();
-  for (const pack of packs) {
-    const request = ask(4).u16(pack.copies).text(pack.name).u8(pack.parts.length);
-    for (const p of pack.parts) { request.u16(p.copies).text(p.name).material(null).u8(255).u8(p.files.length); p.files.forEach((id) => request.u32(id)); }
-    await request.ask();
-  }
+  for (const pack of packs) await putPackage(pack);
   look();
 }
 

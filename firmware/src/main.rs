@@ -89,8 +89,10 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 core::hint::spin_loop();
             };
+            let mut shop = Shop::new(vec![board::station()], Memory::new(board::FILE_BYTES));
+            shop.set_slicer(hs_slicer::part);
             Some(Box::new(Printer {
-                shop: Shop::new(vec![board::station()], Memory::new(board::FILE_BYTES)),
+                shop,
                 drive,
                 kept: 0,
             }) as Box<dyn hs_device::Machine>)

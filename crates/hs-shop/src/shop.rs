@@ -96,6 +96,9 @@ pub struct StationConfig {
     pub name: String,
     /// What it can do.
     pub can: Can,
+    /// Cura's name for it, for the app to slice models with: `creality_ender3`,
+    /// or `custom` for one that Cura does not know. Nothing for none.
+    pub cura: String,
     /// How far filament goes from where it is pushed in to the nozzle, in
     /// millimetres.
     pub way: f32,
@@ -148,6 +151,9 @@ const UPLOADS: usize = 4;
 /// Packages taken away that can still be had back.
 const REMOVED: usize = 3;
 
+/// Finds a file of the slicer by its name.
+pub type Slicer = fn(&str) -> Option<&'static [u8]>;
+
 /// Machines, files and what there is to make.
 #[derive(Debug)]
 pub struct Shop<F> {
@@ -156,6 +162,8 @@ pub struct Shop<F> {
     /// What there is to make.
     pub queue: Queue,
     pub(crate) files: F,
+    /// Gives a file of the slicer by its name. See [`Self::set_slicer`].
+    pub(crate) slicer: Option<Slicer>,
     uploads: Vec<Upload>,
     /// Finished files not in a package yet.
     loose: Vec<u32>,
@@ -168,6 +176,12 @@ pub struct Shop<F> {
 }
 
 impl<F: Files> Shop<F> {
+    /// Gives the app a slicer, so that it takes models as well as G-code. The
+    /// app asks for its files by name, as `hs_slicer::part` has them.
+    pub fn set_slicer(&mut self, slicer: Slicer) {
+        self.slicer = Some(slicer);
+    }
+
     /// A shop with these machines and nothing to do.
     pub fn new(stations: Vec<StationConfig>, files: F) -> Self {
         let count = stations.len();
@@ -185,6 +199,7 @@ impl<F: Files> Shop<F> {
                 .collect(),
             queue: Queue::default(),
             files,
+            slicer: None,
             uploads: Vec::new(),
             loose: Vec::new(),
             removed: Vec::new(),

@@ -198,15 +198,21 @@ impl hs_device::Machine for Workshop {
 }
 
 fn station(name: &str) -> Option<(StationConfig, Machine)> {
-    let (profile, called, start) = match name {
-        "ada" => (printer_profile(), "Ada", [80.0, 30.0, 12.0]),
+    let (profile, called, model, cura, start) = match name {
+        "ada" => (
+            printer_profile(),
+            "Ada",
+            "Creality Ender-3",
+            "creality_ender3",
+            [80.0, 30.0, 12.0],
+        ),
         "bo" => {
             let mut profile = printer_profile();
             profile.engine.limits.max = [180.0; 3];
             profile.home_z_over = Some([90.0, 90.0]);
-            (profile, "Bo", [20.0, 150.0, 30.0])
+            (profile, "Bo", "Homemade", "custom", [20.0, 150.0, 30.0])
         }
-        "router" => (mill_profile(), "Router", [120.0, 60.0, -20.0]),
+        "router" => (mill_profile(), "Router", "", "", [120.0, 60.0, -20.0]),
         _ => return None,
     };
     let limits = profile.engine.limits;
@@ -214,7 +220,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         name: called.into(),
         can: Can {
             kind: profile.kind,
-            model: String::new(),
+            model: model.into(),
             min: limits.min,
             max: limits.max,
             finest: 80,
@@ -222,6 +228,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
             heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: profile.spindle,
         },
+        cura: cura.into(),
         way: 120.0,
     };
     let mut machine = Machine::new(profile, start);
@@ -251,6 +258,7 @@ fn main() {
         None => Store::Memory(Memory::new(64 << 20)),
     };
     let mut shop = Shop::new(configs, files);
+    shop.set_slicer(hs_slicer::part);
     if let Some(dir) = &dir
         && let Ok(kept) = fs::read(dir.join("queue"))
         && !shop.restore_bytes(&kept, |id| Store::path(dir, id).exists())

@@ -19,6 +19,11 @@ pub fn thermistors() -> [Thermistor; 2] {
     [Thermistor::epcos(); 2]
 }
 
+/// Cura's name for the printer, for the app to slice with. Its settings come from
+/// `HS_PRINTERS` in `.cargo/config.toml`.
+const CURA: &str = "creality_ender3";
+const _: () = assert!(hs_slicer::knows(CURA));
+
 /// Room for G-code files, in bytes. They are in external RAM until they can be
 /// on an SD card, and gone after a restart.
 pub const FILE_BYTES: usize = 8 << 20;
@@ -171,7 +176,7 @@ pub fn station() -> StationConfig {
         can: Can {
             kind: Kind::Printer,
             // As the slicer calls it, so that files for another are refused.
-            model: "".into(),
+            model: "Creality Ender-3".into(),
             min: limits.min,
             max: limits.max,
             finest: 100,
@@ -179,6 +184,7 @@ pub fn station() -> StationConfig {
             heat: profile().heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: 0.0,
         },
+        cura: CURA.into(),
         way: 100.0,
     }
 }

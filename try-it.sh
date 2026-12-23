@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs a Home Secure workshop on this computer: two 3D printers and a router
-# that are not there, and the real app for them.
+# that are not there, and the real app for them. Drop a model (STL, OBJ, 3MF) or
+# G-code into it.
 #
 #   ./try-it.sh          start it (it remembers being set up, and its queue)
 #   ./try-it.sh fresh    start a brand-new one (the last one is kept beside it)

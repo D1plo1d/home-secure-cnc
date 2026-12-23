@@ -32,4 +32,4 @@ pub use guide::{Guide, Step};
 pub use needs::{Can, Fit, Material, Needs, Never, Wish, fit};
 pub use queue::{File, Job, Package, Part, Queue};
 pub use scan::Scanner;
-pub use shop::{Drive, Files, Memory, Shop, Station, StationConfig, Work};
+pub use shop::{Drive, Files, Memory, Shop, Slicer, Station, StationConfig, Work};
