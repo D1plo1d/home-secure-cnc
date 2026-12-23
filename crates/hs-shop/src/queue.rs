@@ -71,6 +71,15 @@ impl Package {
             .all(|part| part.made >= part.copies.saturating_mul(self.copies))
     }
 
+    /// About how many bytes it takes to keep it, and no less.
+    pub(crate) fn kept(&self) -> usize {
+        let parts = self.parts.iter().map(|part| {
+            let words = part.name.len() + part.wish.kind.len() + part.wish.colour.len();
+            20 + words + 4 * part.files.len()
+        });
+        20 + self.name.len() + parts.sum::<usize>()
+    }
+
     fn is_making(&self) -> bool {
         self.parts.iter().any(|part| part.making > 0)
     }

@@ -2,7 +2,7 @@
 
 //! The shop's memory across restarts, as bytes.
 
-use crate::shop::{Files, Work};
+use crate::shop::{Files, Keeps, Work};
 use crate::{File, Job, Material, Needs, Package, Part, Queue, Shop, Wish};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -74,25 +74,17 @@ impl<'a> In<'a> {
 }
 
 impl<F: Files> Shop<F> {
-    /// Everything worth keeping across a restart: the queue, and what is loaded
-    /// where. The files themselves are [`Files`]' to keep.
+    /// Everything worth keeping across a restart: what is loaded where, and the
+    /// queue if its files last. The files themselves are [`Files`]' to keep.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.bytes_with(&self.queue)
-    }
-
-    /// The same without the queue, for a machine whose files do not last: a few
-    /// hundred bytes at most.
-    pub fn to_bytes_without_files(&self) -> Vec<u8> {
-        self.bytes_with(&Queue {
-            next_id: self.queue.next_id,
-            ..Queue::default()
-        })
-    }
-
-    fn bytes_with(&self, queue: &Queue) -> Vec<u8> {
+        let none = Queue::default();
+        let queue = match self.files.keeps() {
+            Keeps::ForNow => self.away.as_ref().unwrap_or(&none),
+            Keeps::Lasting | Keeps::Lost => &self.queue,
+        };
         let mut out = Out(Vec::new());
         out.u8(VERSION);
-        out.u32(queue.next_id);
+        out.u32(self.queue.next_id);
         out.u16(queue.files.len() as u16);
         for file in &queue.files {
             let needs = &file.needs;
@@ -152,16 +144,33 @@ impl<F: Files> Shop<F> {
         out.0
     }
 
-    /// Takes back what [`Self::to_bytes`] gave, for the same machines. Files
-    /// that `has` says are gone are left out, with the parts made from them.
+    /// Takes back what [`Self::to_bytes`] gave, for the same machines. Call it
+    /// before anything else, if there is anything to take back: it also clears
+    /// away files that nothing in the queue uses. What was in the queue with a file
+    /// that is gone is left out.
+    ///
+    /// If the files were on a card, and there is none now, the queue is put
+    /// aside, and kept as it is for when the card is back.
+    ///
     /// Nothing changes if the bytes make no sense.
-    pub fn restore_bytes(&mut self, bytes: &[u8], has: impl Fn(u32) -> bool) -> bool {
+    pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
         let mut bytes = In(bytes);
-        let Some((queue, stations)) = read(&mut bytes) else {
+        let Some((mut queue, stations)) = read(&mut bytes) else {
             return false;
         };
+        if self.files.keeps() == Keeps::ForNow {
+            let next_id = queue.next_id;
+            self.away = Some(queue).filter(|queue| !queue.packages.is_empty());
+            queue = Queue {
+                next_id,
+                ..Queue::default()
+            };
+        }
+        let there = self.files.list();
         self.queue = queue;
-        self.queue.files.retain(|file| has(file.id));
+        self.queue
+            .files
+            .retain(|file| there.contains(&(file.id, file.len)));
         let files = &self.queue.files;
         for package in &mut self.queue.packages {
             for part in &mut package.parts {
@@ -181,8 +190,23 @@ impl<F: Files> Shop<F> {
                 station.work = Work::Done(job, ended);
             }
         }
+        self.tidy();
+        for (id, _) in there {
+            if self.queue.file(id).is_none() {
+                self.files.remove(id);
+            }
+        }
         self.changed();
         true
+    }
+
+    /// Gives up the queue whose card is not in.
+    pub fn forget_away(&mut self) -> bool {
+        let was = self.away.take().is_some();
+        if was {
+            self.changed();
+        }
+        was
     }
 }
 

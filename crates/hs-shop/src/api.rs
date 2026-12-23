@@ -4,7 +4,7 @@
 
 use crate::json::Json;
 use crate::keep::In;
-use crate::shop::{Drive, Files, Work};
+use crate::shop::{Drive, Files, Keeps, NotTaken, Work};
 use crate::{Fit, Job, Material, Needs, Never, Package, Part, Shop, Station, Step, Wish};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -53,13 +53,16 @@ impl<F: Files> Shop<F> {
                 let len = r.u32()?;
                 let name = r.text()?;
                 Some(match self.begin_file(&name, len) {
-                    Some(id) => Ok(id.to_be_bytes().to_vec()),
-                    None => Err("no room"),
+                    Ok(id) => Ok(id.to_be_bytes().to_vec()),
+                    Err(why) => Err(not_taken(why)),
                 })
             }
             0x02 => {
                 let (id, at) = (r.u32()?, r.u32()?);
-                no(self.piece(id, at, r.0), "out of order")
+                Some(match self.piece(id, at, r.0) {
+                    Ok(()) => Ok(Vec::new()),
+                    Err(why) => Err(not_taken(why)),
+                })
             }
             0x03 => {
                 let id = r.u32()?;
@@ -75,8 +78,8 @@ impl<F: Files> Shop<F> {
             0x04 => {
                 let package = read_package(r)?;
                 Some(match self.add(package) {
-                    Some(id) => Ok(id.to_be_bytes().to_vec()),
-                    None => Err("incomplete"),
+                    Ok(id) => Ok(id.to_be_bytes().to_vec()),
+                    Err(why) => Err(not_taken(why)),
                 })
             }
             0x05 => {
@@ -117,7 +120,13 @@ impl<F: Files> Shop<F> {
                     // Go on with it after something went wrong.
                     0 => part.held = false,
                     1 => part.copies = r.u16()?.max(1),
-                    2 => part.wish = read_wish(r)?,
+                    2 => {
+                        let wish = read_wish(r)?;
+                        if !self.has_room(wish.kind.len() + wish.colour.len()) {
+                            return Some(Err(not_taken(NotTaken::QueueFull)));
+                        }
+                        self.queue.part(&job)?.wish = wish;
+                    }
                     // One more, as one of those made was no good after all.
                     3 => part.made = part.made.saturating_sub(1),
                     _ => return None,
@@ -196,6 +205,7 @@ impl<F: Files> Shop<F> {
                     None => Err("gone"),
                 })
             }
+            0x0c => no(self.forget_away(), "gone"),
             _ => None,
         }
     }
@@ -226,6 +236,18 @@ impl<F: Files> Shop<F> {
         json.object("", |j| {
             j.count("rev", self.revision);
             j.yes("slicer", self.slicer.is_some());
+            j.text(
+                "card",
+                match self.files.keeps() {
+                    Keeps::ForNow if self.away.is_some() => "away",
+                    Keeps::ForNow => "none",
+                    Keeps::Lasting => "in",
+                    Keeps::Lost => "lost",
+                },
+            );
+            if let Some(away) = &self.away {
+                j.count("away", away.packages.len() as u32);
+            }
             j.list("stations", |j| {
                 for (station, drive) in self.stations.iter().zip(drives.iter()) {
                     j.object("", |j| self.write_station(j, station, &drive.status()));
@@ -380,6 +402,16 @@ impl<F: Files> Shop<F> {
                 );
             }
         }
+    }
+}
+
+fn not_taken(why: NotTaken) -> &'static str {
+    match why {
+        NotTaken::OutOfOrder => "out of order",
+        NotTaken::NoRoom => "no room",
+        NotTaken::QueueFull => "queue full",
+        NotTaken::CardLost => "no card",
+        NotTaken::Incomplete => "incomplete",
     }
 }
 

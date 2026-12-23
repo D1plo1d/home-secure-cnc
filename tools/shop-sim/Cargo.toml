@@ -12,12 +12,16 @@ publish = false
 
 [dependencies]
 device-sim = { path = "../../home-safe/tools/device-sim" }
+hs-crypto = { path = "../../home-safe/crates/hs-crypto" }
 hs-device = { path = "../../home-safe/crates/hs-device" }
+hs-shelf = { path = "../../home-safe/crates/hs-shelf", features = ["card"] }
 hs-cnc = { path = "../../crates/hs-cnc" }
 hs-shop = { path = "../../crates/hs-shop" }
 hs-shop-app = { path = "../../crates/hs-shop-app" }
 hs-slicer = { path = "../../crates/hs-slicer" }
 motion-sim = { path = "../motion-sim" }
+fatfs = "0.3.6"
+getrandom = "0.4"
 
 [features]
 audio = ["device-sim/audio"]

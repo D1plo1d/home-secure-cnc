@@ -24,16 +24,53 @@ use alloc::vec::Vec;
 use embassy_executor::Spawner;
 use esp_hal::time::Instant;
 use hs_firmware::{Product, run};
-use hs_shop::{Drive, Memory, Shop};
+use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static LINK: Link = Link::new();
 
+/// The files on the SD card, as Home Secure keeps them.
+struct Card(Box<dyn hs_device::Files>);
+
+impl Files for Card {
+    fn create(&mut self, id: u32, len: u32) -> bool {
+        self.0.create(id, len) == Ok(true)
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
+        self.0.write(id, at, bytes) == Ok(true)
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
+        self.0.read(id, at, out).unwrap_or(0)
+    }
+    fn remove(&mut self, id: u32) {
+        // If the card is gone, `keeps` says so.
+        let _ = self.0.remove(id);
+    }
+    fn list(&self) -> Vec<(u32, u32)> {
+        self.0.list()
+    }
+    fn keeps(&self) -> Keeps {
+        match self.0.is_lost() {
+            false => Keeps::Lasting,
+            true => Keeps::Lost,
+        }
+    }
+}
+
+/// The shop of this one printer.
+fn shop(files: Store<Card>) -> Shop<Store<Card>> {
+    let mut shop = Shop::new(vec![board::station()], files);
+    shop.set_slicer(hs_slicer::part);
+    // What `hs_device::Machine::keep` has room for.
+    shop.set_most_kept(16_000);
+    shop
+}
+
 /// The printer, as the device core sees it.
 struct Printer {
-    shop: Shop<Memory>,
+    shop: Shop<Store<Card>>,
     drive: Remote,
     /// The revision of the shop kept last.
     kept: u32,
@@ -56,16 +93,25 @@ impl hs_device::Machine for Printer {
         self.shop.event(drives)
     }
 
-    /// What is loaded. The files are in memory that does not last, so the queue
-    /// goes with them.
+    /// The queue, if its files are on a card, and what is loaded.
     fn keep(&mut self) -> Option<Vec<u8>> {
         let now = self.shop.revision();
-        (core::mem::replace(&mut self.kept, now) != now).then(|| self.shop.to_bytes_without_files())
+        (core::mem::replace(&mut self.kept, now) != now).then(|| self.shop.to_bytes())
     }
 
     fn restore(&mut self, kept: &[u8]) {
-        self.shop.restore_bytes(kept, |_| false);
+        self.shop.restore_bytes(kept);
         self.kept = self.shop.revision();
+    }
+
+    fn wants_files(&self) -> bool {
+        true
+    }
+
+    fn files(&mut self, files: Option<Box<dyn hs_device::Files>>) {
+        if let Some(files) = files {
+            self.shop = shop(Store::Card(Card(files)));
+        }
     }
 
     fn busy(&self) -> bool {
@@ -89,10 +135,9 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 core::hint::spin_loop();
             };
-            let mut shop = Shop::new(vec![board::station()], Memory::new(board::FILE_BYTES));
-            shop.set_slicer(hs_slicer::part);
             Some(Box::new(Printer {
-                shop,
+                // Until the card is found.
+                shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),
                 drive,
                 kept: 0,
             }) as Box<dyn hs_device::Machine>)

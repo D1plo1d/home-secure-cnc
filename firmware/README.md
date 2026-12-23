@@ -76,14 +76,28 @@ has a partition table of its own with larger app slots (`partitions/8mb.csv`): f
 with that one, not with Home Secure's. `CURA` in `src/board.rs` is Cura's name for the printer
 and `HS_PRINTERS` in `.cargo/config.toml` puts its settings in.
 
+## The SD card
+
+For the files in the queue: with a card in, they and the queue are still there
+after a restart. Without one they are in 8 MB of external RAM, and gone. Any plain
+card holder wired for SPI will do, at 3.3 V:
+
+| Holder | Pin |
+|---|---|
+| clock | GPIO4 |
+| data in (to the card) | GPIO5 |
+| data out (from it) | GPIO6 |
+| select | GPIO7 |
+
+The card has to be FAT16 or FAT32. Cards up to 32 GB are sold so; larger ones have
+to be formatted as FAT32 first. What else is on it stays. Put it in before the
+printer is switched on ([more](../docs/shop.md#where-files-are-kept)).
+
+To try first: does it start at all (400 kHz, then 20 MHz), and does a print go on
+without a gap while a large file is sent.
+
 ## Not there yet
 
-- Files of up to 8 MB fit in external RAM, all together. A large or finely sliced
-  model can be more than that; the app then says so before it sends anything.
-
-- Files are kept in external RAM, so they and the queue are gone after a
-  restart; what is loaded is remembered. They belong on the SD card
-  (`docs/shop.md`).
 - Each printer has its own queue. One queue over several printers works in the
   simulation, where one device has them all.
 - Only the pins say what the board is. Everything about the machine is in

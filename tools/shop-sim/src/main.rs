@@ -12,76 +12,23 @@
 //! - `SHOP_MACHINES`: which machines, of `ada`, `bo` and `router`, with commas.
 //!   `ada` alone unless given.
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
-//! - `SHOP_DIR`: where to keep the files and the queue between runs. Without it
-//!   they are forgotten.
+//! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs.
+//!   Without it there is no card, and they are forgotten.
+//! - `SHOP_CARD`: `none` to start without the card.
 
 mod bed;
+mod card;
 
 use bed::Bed;
+use card::Card;
 use hs_cnc::{Command, Kind, Refusal, State, Status};
-use hs_shop::{Can, Drive, Files, Memory, Shop, StationConfig, Work};
+use hs_shop::{Can, Drive, Memory, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// Files in a directory, or in memory.
-enum Store {
-    Disk(PathBuf),
-    Memory(Memory),
-}
-
-impl Store {
-    fn path(dir: &std::path::Path, id: u32) -> PathBuf {
-        dir.join(format!("{id}.gcode"))
-    }
-}
-
-impl Files for Store {
-    fn create(&mut self, id: u32, len: u32) -> bool {
-        match self {
-            Self::Disk(dir) => fs::File::create(Self::path(dir, id))
-                .and_then(|file| file.set_len(u64::from(len)))
-                .is_ok(),
-            Self::Memory(memory) => memory.create(id, len),
-        }
-    }
-
-    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
-        match self {
-            Self::Disk(dir) => fs::OpenOptions::new()
-                .write(true)
-                .open(Self::path(dir, id))
-                .and_then(|mut file| {
-                    file.seek(SeekFrom::Start(u64::from(at)))?;
-                    file.write_all(bytes)
-                })
-                .is_ok(),
-            Self::Memory(memory) => memory.write(id, at, bytes),
-        }
-    }
-
-    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
-        match self {
-            Self::Disk(dir) => fs::File::open(Self::path(dir, id))
-                .and_then(|mut file| {
-                    file.seek(SeekFrom::Start(u64::from(at)))?;
-                    file.read(out)
-                })
-                .unwrap_or(0),
-            Self::Memory(memory) => memory.read(id, at, out),
-        }
-    }
-
-    fn remove(&mut self, id: u32) {
-        match self {
-            Self::Disk(dir) => drop(fs::remove_file(Self::path(dir, id))),
-            Self::Memory(memory) => memory.remove(id),
-        }
-    }
-}
 
 /// A machine as the shop sees it.
 struct Rig {
@@ -105,14 +52,16 @@ impl Drive for Rig {
 }
 
 struct World {
-    shop: Shop<Store>,
+    shop: Shop<Store<Card>>,
+    /// Whether the card is in, if there is one.
+    slot: Option<Arc<AtomicBool>>,
     rigs: Vec<Rig>,
     dir: Option<PathBuf>,
     kept: u32,
 }
 
 impl World {
-    fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Store>, &mut [&mut dyn Drive]) -> R) -> R {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Store<Card>>, &mut [&mut dyn Drive]) -> R) -> R {
         let mut drives: Vec<&mut dyn Drive> =
             self.rigs.iter_mut().map(|r| r as &mut dyn Drive).collect();
         f(&mut self.shop, &mut drives)
@@ -155,6 +104,11 @@ impl World {
         let first = parts.next().unwrap_or("");
         if first.is_empty() {
             return Some(("text/html", include_bytes!("bed.html").to_vec()));
+        }
+        if first == "card" {
+            // Out, or in again: the device only looks when it starts.
+            let was = self.slot.as_ref()?.fetch_not(Ordering::Relaxed);
+            return Some(("application/json", format!("{}", !was).into_bytes()));
         }
         let i: usize = first.parse().ok()?;
         let count = self.rigs.len();
@@ -254,14 +208,22 @@ fn main() {
         .map(|name| station(name.trim()).expect("SHOP_MACHINES: ada, bo and router"))
         .unzip();
     let files = match &dir {
-        Some(dir) => Store::Disk(dir.clone()),
-        None => Store::Memory(Memory::new(64 << 20)),
+        Some(dir) if setting("SHOP_CARD").as_deref() != Some("none") => {
+            Store::Card(Card::open(&dir.join("card.img")).expect("a card in SHOP_DIR"))
+        }
+        // As much as the printer has.
+        _ => Store::Memory(Memory::new(8 << 20)),
+    };
+    let slot = match &files {
+        Store::Card(card) => Some(card.slot()),
+        Store::Memory(_) => None,
     };
     let mut shop = Shop::new(configs, files);
     shop.set_slicer(hs_slicer::part);
+    shop.set_most_kept(16_000);
     if let Some(dir) = &dir
         && let Ok(kept) = fs::read(dir.join("queue"))
-        && !shop.restore_bytes(&kept, |id| Store::path(dir, id).exists())
+        && !shop.restore_bytes(&kept)
     {
         eprintln!(
             "shop-sim: the queue in {} makes no sense and is left",
@@ -271,6 +233,7 @@ fn main() {
     let world = Arc::new(Mutex::new(World {
         kept: shop.revision(),
         shop,
+        slot,
         rigs: machines
             .into_iter()
             .map(|machine| Rig {

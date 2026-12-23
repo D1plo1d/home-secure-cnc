@@ -4,9 +4,13 @@
 
 use hs_cnc::{Command, Kind, Reason, Refusal, State, Status};
 use hs_shop::{
-    Can, Drive, Fit, Material, Memory, Never, Package, Part, Shop, StationConfig, Step, Wish, Work,
+    Can, Drive, Files, Fit, Keeps, Material, Memory, Never, NotTaken, Package, Part, Shop,
+    StationConfig, Step, Store, Wish, Work,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// A machine as the shop sees it.
 struct Rig(Machine);
@@ -26,8 +30,84 @@ impl Drive for Rig {
     }
 }
 
+/// A card that is not there either: its files, how much more fits, and whether it
+/// is in.
+#[derive(Clone)]
+struct Card(Rc<RefCell<(Written, usize, bool)>>);
+
+/// The files' lengths, and what is written of them.
+type Written = BTreeMap<u32, (u32, Vec<u8>)>;
+
+impl Card {
+    fn new(room: usize) -> Self {
+        Self(Rc::new(RefCell::new((BTreeMap::new(), room, true))))
+    }
+    /// What is not whole by the time that the power goes is gone.
+    fn restart(&self) -> Self {
+        let whole = |_: &u32, file: &mut (u32, Vec<u8>)| file.0 as usize == file.1.len();
+        self.0.borrow_mut().0.retain(whole);
+        self.clone()
+    }
+    fn ids(&self) -> Vec<u32> {
+        self.0.borrow().0.keys().copied().collect()
+    }
+}
+
+impl Files for Card {
+    fn create(&mut self, id: u32, len: u32) -> bool {
+        let mut card = self.0.borrow_mut();
+        if card.2 {
+            card.0.insert(id, (len, Vec::new()));
+        }
+        card.2
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
+        let mut card = self.0.borrow_mut();
+        let (files, room, true) = &mut *card else {
+            return false;
+        };
+        let file = &mut files.get_mut(&id).unwrap().1;
+        assert_eq!(file.len(), at as usize);
+        if *room < bytes.len() {
+            return false;
+        }
+        *room -= bytes.len();
+        file.extend_from_slice(bytes);
+        true
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
+        let card = self.0.borrow();
+        let Some((_, file)) = card.0.get(&id).filter(|_| card.2) else {
+            return 0;
+        };
+        let rest = file.get(at as usize..).unwrap_or_default();
+        let count = rest.len().min(out.len());
+        out[..count].copy_from_slice(&rest[..count]);
+        count
+    }
+    fn remove(&mut self, id: u32) {
+        let mut card = self.0.borrow_mut();
+        if card.2
+            && let Some((_, file)) = card.0.remove(&id)
+        {
+            card.1 += file.len();
+        }
+    }
+    fn list(&self) -> Vec<(u32, u32)> {
+        let card = self.0.borrow();
+        let whole = card.0.iter().filter(|(_, f)| f.0 as usize == f.1.len());
+        whole.map(|(id, file)| (*id, file.0)).collect()
+    }
+    fn keeps(&self) -> Keeps {
+        match self.0.borrow().2 {
+            true => Keeps::Lasting,
+            false => Keeps::Lost,
+        }
+    }
+}
+
 struct Works {
-    shop: Shop<Memory>,
+    shop: Shop<Store<Card>>,
     rigs: Vec<Rig>,
 }
 
@@ -58,6 +138,10 @@ fn mill() -> StationConfig {
 
 impl Works {
     fn new(stations: Vec<StationConfig>) -> Self {
+        Self::with_files(stations, Store::Memory(Memory::new(1 << 20)))
+    }
+
+    fn with_files(stations: Vec<StationConfig>, files: Store<Card>) -> Self {
         let rigs = stations
             .iter()
             .map(|s| {
@@ -78,12 +162,12 @@ impl Works {
             })
             .collect();
         Self {
-            shop: Shop::new(stations, Memory::new(1 << 20)),
+            shop: Shop::new(stations, files),
             rigs,
         }
     }
 
-    fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Memory>, &mut [&mut dyn Drive]) -> R) -> R {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Store<Card>>, &mut [&mut dyn Drive]) -> R) -> R {
         let mut drives: Vec<&mut dyn Drive> =
             self.rigs.iter_mut().map(|r| r as &mut dyn Drive).collect();
         f(&mut self.shop, &mut drives)
@@ -112,7 +196,7 @@ impl Works {
     fn file(&mut self, name: &str, text: &str) -> u32 {
         let id = self.shop.begin_file(name, text.len() as u32).unwrap();
         for (i, piece) in text.as_bytes().chunks(100).enumerate() {
-            assert!(self.shop.piece(id, i as u32 * 100, piece));
+            self.shop.piece(id, i as u32 * 100, piece).unwrap();
         }
         self.shop.end_file(id).unwrap();
         id
@@ -255,14 +339,17 @@ fn jobs_go_to_the_first_machine_that_can() {
     );
     works
         .shop
-        .add(package("Fine", 1, vec![part("fine", 1, &[fine])]));
-    works.shop.add(package("Black", 1, vec![black]));
+        .add(package("Fine", 1, vec![part("fine", 1, &[fine])]))
+        .unwrap();
+    works.shop.add(package("Black", 1, vec![black])).unwrap();
     works
         .shop
-        .add(package("Coarse", 1, vec![part("coarse", 1, &[coarse])]));
+        .add(package("Coarse", 1, vec![part("coarse", 1, &[coarse])]))
+        .unwrap();
     works
         .shop
-        .add(package("Plate", 1, vec![part("plate", 1, &[cut])]));
+        .add(package("Plate", 1, vec![part("plate", 1, &[cut])]))
+        .unwrap();
     for i in 0..3 {
         works.shop.clear(i, true);
     }
@@ -314,7 +401,8 @@ fn walks_a_person_through_changing_the_material() {
     let clip = works.file("clip", &gcode("PETG", 0.2, 40));
     works
         .shop
-        .add(package("Clip", 1, vec![part("clip", 1, &[clip])]));
+        .add(package("Clip", 1, vec![part("clip", 1, &[clip])]))
+        .unwrap();
     works.shop.clear(0, true);
     works.step();
     let (_, wanted) = works.shop.stations[0]
@@ -355,7 +443,8 @@ fn filament_that_runs_out_is_replaced_in_the_middle_of_a_print() {
     let ring = works.file("ring", &gcode("PLA", 0.2, 200));
     works
         .shop
-        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]));
+        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]))
+        .unwrap();
     works.shop.clear(0, true);
     works.until(120, "it prints", |w| w.rigs[0].status().used > 1.0);
     works.rigs[0].0.no_filament = true;
@@ -389,7 +478,8 @@ fn what_goes_wrong_waits_for_a_person() {
     let bad = works.file("bad", &(gcode("PLA", 0.2, 40) + "G1 X1.2.3\n"));
     works
         .shop
-        .add(package("Bad", 2, vec![part("bad", 1, &[bad])]));
+        .add(package("Bad", 2, vec![part("bad", 1, &[bad])]))
+        .unwrap();
     works.shop.clear(0, true);
     works.until(200, "it fails", |w| {
         matches!(w.shop.stations[0].work, Work::Done(..))
@@ -404,34 +494,6 @@ fn what_goes_wrong_waits_for_a_person() {
         "not tried again by itself"
     );
     assert_eq!(works.shop.queue.packages[0].parts[0].made, 0);
-
-    // It is all still so after a restart, with something on the bed.
-    works.shop.queue.packages[0].parts[0].held = false;
-    works.until(200, "it tries again", |w| {
-        matches!(w.shop.stations[0].work, Work::Making(_))
-    });
-    let bytes = works.shop.to_bytes();
-    let mut again = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
-    assert!(again.restore_bytes(&bytes, |_| true));
-    assert_eq!(again.queue, works.shop.queue);
-    assert_eq!(again.stations[0].loaded, works.shop.stations[0].loaded);
-    assert!(matches!(
-        again.stations[0].work,
-        Work::Done(_, hs_cnc::Ended::Cancelled)
-    ));
-    for cut in 0..bytes.len() {
-        let mut broken = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
-        assert!(!broken.restore_bytes(&bytes[..cut], |_| true));
-    }
-    let mut lost = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
-    assert!(lost.restore_bytes(&bytes, |_| false) && lost.queue.packages.is_empty());
-    // Without the files, what is loaded is kept, and the bed is asked about.
-    let few = works.shop.to_bytes_without_files();
-    assert!(few.len() < 100);
-    let mut empty = Shop::new(vec![printer("Ada", 250.0, 100)], Memory::new(0));
-    assert!(empty.restore_bytes(&few, |_| true) && empty.queue.files.is_empty());
-    assert_eq!(empty.stations[0].loaded, works.shop.stations[0].loaded);
-    assert_eq!(empty.stations[0].work, Work::Unknown);
 }
 
 #[test]
@@ -448,11 +510,184 @@ fn requests_cannot_break_it() {
         let len = roll() as usize % 24;
         let mut request: Vec<u8> = (0..len).map(|_| (roll() % 6) as u8).collect();
         if let Some(op) = request.first_mut() {
-            *op = (roll() % 12) as u8;
+            *op = (roll() % 13) as u8;
         }
         let answer = works.with(|shop, drives| shop.request(&request, drives));
         assert!(!answer.is_empty());
     }
     let answer = works.with(|shop, drives| shop.request(&[0], drives));
     assert!(answer[0] == 0 && std::str::from_utf8(&answer[1..]).is_ok());
+}
+
+#[test]
+fn a_restart_with_the_card_in_and_without_it() {
+    let ada = || vec![printer("Ada", 250.0, 100)];
+    let card = Card::new(1 << 20);
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let ring = works.file("ring.gcode", &gcode("PLA", 0.2, 40));
+    let clip = works.file("clip.gcode", &gcode("PLA", 0.2, 30));
+    let gone = works.file("gone.gcode", &gcode("PLA", 0.2, 20));
+    let parts = vec![part("ring", 2, &[ring]), part("clip", 1, &[clip])];
+    works.shop.add(package("Lamp", 1, parts)).unwrap();
+    let last = package("Gone", 1, vec![part("gone", 1, &[gone])]);
+    let last = works.shop.add(last).unwrap();
+    works.until(200, "it starts", |w| {
+        matches!(w.shop.stations[0].work, Work::Making(_))
+    });
+    let before = works.shop.to_bytes();
+    // Taken away, but not kept yet when the power goes.
+    let loose = works.file("loose.gcode", &gcode("PLA", 0.2, 10));
+    let half = works.shop.begin_file("half.gcode", 1000).unwrap();
+    assert_eq!(card.ids(), [ring, clip, gone, loose, half]);
+    let queue = works.shop.queue.clone();
+
+    let again = |bytes: &[u8], files| {
+        let mut shop = Shop::new(ada(), files);
+        assert!(shop.restore_bytes(bytes));
+        shop
+    };
+    // Nonsense changes nothing, on the card neither.
+    for cut in 0..before.len() {
+        let mut broken = Shop::new(ada(), Store::Card(card.clone()));
+        assert!(!broken.restore_bytes(&before[..cut]));
+    }
+    assert_eq!(card.ids().len(), 5);
+
+    // Without the card, what is loaded is known, and the queue waits.
+    let mut shop = again(&before, Store::Memory(Memory::new(9999)));
+    assert!(shop.queue.packages.is_empty() && shop.queue.files.is_empty());
+    assert_eq!(shop.stations[0].loaded, works.shop.stations[0].loaded);
+    assert_eq!(shop.stations[0].work, Work::Unknown);
+    let other = shop.begin_file("other.gcode", 3).unwrap();
+    assert!(other > gone, "no number is used twice");
+    shop.piece(other, 0, b"G28").unwrap();
+    shop.end_file(other).unwrap();
+    shop.add(package("Other", 1, vec![part("other", 1, &[other])]))
+        .unwrap();
+    shop.stations[0].loaded = None;
+    let without = shop.to_bytes();
+
+    // With it again, all is as it was, but for what never was in the queue.
+    let mut shop = again(&without, Store::Card(card.restart()));
+    assert_eq!(shop.stations[0].loaded, None);
+    assert_eq!(card.ids(), [ring, clip, gone]);
+    assert_eq!(shop.queue.packages.len(), 2);
+    assert_eq!(shop.queue.files, queue.files[..3]);
+    assert!(shop.queue.next_id >= other);
+    // Had it been in all along, the bed would not be empty.
+    let shop2 = again(&before, Store::Card(card.clone()));
+    let ended = hs_cnc::Ended::Cancelled;
+    assert!(matches!(shop2.stations[0].work, Work::Done(_, e) if e == ended));
+    assert_eq!(shop2.queue.packages, works.shop.queue.packages);
+
+    // A file that is gone takes its part with it, and that its package.
+    assert!(shop.remove(last));
+    let after = shop.to_bytes();
+    let shop = again(&after, Store::Card(card.clone()));
+    assert_eq!(card.ids(), [ring, clip]);
+    assert_eq!(shop.queue.packages.len(), 1);
+    card.clone().remove(ring);
+    let shop = again(&after, Store::Card(card.clone()));
+    assert_eq!(shop.queue.packages[0].parts.len(), 1);
+
+    // Another card, or one given up.
+    let shop = again(&after, Store::Card(Card::new(0)));
+    assert!(shop.queue.packages.is_empty() && shop.queue.files.is_empty());
+    let mut shop = again(&after, Store::Memory(Memory::new(0)));
+    assert!(shop.forget_away() && !shop.forget_away());
+    let shop = again(&shop.to_bytes(), Store::Card(card.clone()));
+    assert!(shop.queue.packages.is_empty() && card.ids().is_empty());
+}
+
+#[test]
+fn a_card_taken_out_in_the_middle_of_a_print() {
+    let card = Card::new(1 << 20);
+    let mut works = Works::with_files(vec![printer("Ada", 250.0, 100)], Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let ring = works.file("ring.gcode", &gcode("PLA", 0.2, 60).repeat(300));
+    let ring = package("Ring", 3, vec![part("ring", 1, &[ring])]);
+    works.shop.add(ring).unwrap();
+    works.until(200, "it prints", |w| {
+        w.rigs[0].0.controller.status().at > 900
+    });
+    let half = works.shop.begin_file("half.gcode", 1000).unwrap();
+    works.shop.piece(half, 0, b"G28\n").unwrap();
+
+    card.0.borrow_mut().2 = false;
+    assert_eq!(works.shop.piece(half, 4, b"M84\n"), Err(NotTaken::CardLost));
+    assert_eq!(works.shop.begin_file("no", 9), Err(NotTaken::CardLost));
+    let revision = works.shop.revision();
+    works.step();
+    assert_ne!(works.shop.revision(), revision, "the app hears of it");
+    works.until(200, "it stops", |w| {
+        matches!(
+            w.shop.stations[0].work,
+            Work::Done(_, hs_cnc::Ended::Cancelled)
+        )
+    });
+    // The heaters are off, and nothing else is begun.
+    works.shop.clear(0, false);
+    works.shop.queue.packages[0].parts[0].held = false;
+    for _ in 0..200 {
+        works.step();
+    }
+    assert_eq!(works.shop.stations[0].work, Work::Clear);
+    assert_eq!(works.rigs[0].0.controller.status().heat_target, [0.0; 2]);
+
+    // The queue is kept, for when the card is back.
+    let kept = works.shop.to_bytes();
+    card.0.borrow_mut().2 = true;
+    let mut again = Shop::new(vec![printer("Ada", 250.0, 100)], Store::Card(card));
+    assert!(again.restore_bytes(&kept));
+    assert_eq!(again.queue.packages, works.shop.queue.packages);
+}
+
+#[test]
+fn a_full_card_and_a_full_queue() {
+    let card = Card::new(1000);
+    let mut works = Works::with_files(vec![printer("Ada", 250.0, 100)], Store::Card(card.clone()));
+    let id = works.shop.begin_file("large.gcode", 3000).unwrap();
+    works.shop.piece(id, 0, &[b'\n'; 900]).unwrap();
+    assert_eq!(works.shop.piece(id, 0, b"G28"), Err(NotTaken::OutOfOrder));
+    assert_eq!(
+        works.shop.piece(id, 900, &[b'\n'; 900]),
+        Err(NotTaken::NoRoom)
+    );
+    assert_eq!(works.shop.piece(id, 900, b"G28"), Err(NotTaken::OutOfOrder));
+    assert!(card.ids().is_empty());
+
+    // Whatever is asked for, what there is to keep stays below what can be.
+    works.shop.set_most_kept(16_000);
+    let long = "ü".repeat(120);
+    let mut full = 0;
+    for i in 0..400 {
+        let asked = works.shop.begin_file(&long, 3).and_then(|id| {
+            works.shop.piece(id, 0, b"G28")?;
+            works.shop.end_file(id).unwrap();
+            let parts = (0..i % 5 + 1).map(|_| part(&long, 1, &[id; 9])).collect();
+            works.shop.add(package(&long, 1, parts))
+        });
+        match asked {
+            Ok(_) => assert!(i < 200, "it fills up"),
+            Err(why) => {
+                assert_eq!(why, NotTaken::QueueFull);
+                full += 1;
+            }
+        }
+        works.shop.stations[0].loaded = Some(Material {
+            kind: long.clone(),
+            colour: long.clone(),
+        });
+        assert!(works.shop.to_bytes().len() <= 16_000);
+    }
+    assert!(full > 200, "{full}");
+    // Taking something out makes room again.
+    for _ in 0..4 {
+        let first = works.shop.queue.packages[0].id;
+        assert!(works.shop.remove(first));
+    }
+    works.shop.begin_file("small", 3).unwrap();
 }

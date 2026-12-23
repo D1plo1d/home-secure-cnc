@@ -171,17 +171,56 @@ try {
   step("a sensor that comes loose turns everything off and says so");
 
   // Everything is as it was after a restart.
-  running.device.kill();
-  await new Promise((r) => running.device.once("exit", r));
-  running = await start(port);
-  await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
-  await page.click("#unlock");
-  await page.click("#device0");
-  await card("Router").waitFor({ timeout: 30000 });
+  const again = async (slot = "") => {
+    running.device.kill();
+    await new Promise((r) => running.device.once("exit", r));
+    process.env.SHOP_CARD = slot;
+    running = await start(port);
+    await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+    await page.click("#unlock");
+    await page.click("#device0");
+    await card("Router").waitFor({ timeout: 30000 });
+  };
+  const clip = app.locator(".package", { hasText: "clip" });
+  await again();
   await app.getByText("All made").waitFor();
-  await app.locator(".package", { hasText: "clip" }).waitFor();
+  await clip.waitFor();
   await card("Bo").getByText("blue PLA").waitFor();
+  check(await app.locator("#card").innerText() === "", "nothing to say about the card");
   step("the queue, the files and what is loaded are still there after a restart");
+
+  // Without the card the queue waits for it, and the printers still work.
+  await again("none");
+  await app.getByText("The SD card is not in").waitFor();
+  await card("Bo").getByText("blue PLA").waitFor();
+  check(await clip.count() === 0, "what is on the card is not offered");
+  await picture("card-away");
+  await press("Bo", "It is empty");
+  await app.locator("#files").setInputFiles([file("ring.gcode", vase("PLA", 8, 60, "#2f6fc4"))]);
+  await go.click({ timeout: 30000 });
+  await card("Bo").getByText("Printing").waitFor({ timeout: 60000 });
+  await app.getByRole("button", { name: "I no longer have it" }).click();
+  await app.getByRole("button", { name: /^Yes, forget all/ }).waitFor();
+  step("without the card, the queue is put aside and the printers still work");
+
+  // With it, all is back, and a print from it goes until it is pulled out.
+  await again();
+  await clip.waitFor();
+  await press("Bo", "It is empty");
+  await app.locator("#files").setInputFiles([file("tower.gcode", vase("PLA", 14, 400, "#2f6fc4"))]);
+  await go.click({ timeout: 60000 });
+  await card("Bo").getByText("Printing").waitFor({ timeout: 60000 });
+  await fetch(`http://localhost:${port}/bed/card`);
+  await app.getByText("The SD card is gone").waitFor({ timeout: 60000 });
+  await card("Bo").getByText("is not finished").waitFor({ timeout: 60000 });
+  await picture("card-gone");
+  await app.locator("#files").setInputFiles([file("late.gcode", vase("PLA", 8, 2))]);
+  await sheet.getByText("The SD card is not in").waitFor();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await again();
+  await clip.waitFor();
+  await app.locator(".package", { hasText: "tower" }).waitFor();
+  step("a card pulled out in the middle of a print stops it and says so, and nothing in the queue is lost");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

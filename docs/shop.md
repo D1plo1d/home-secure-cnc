@@ -38,6 +38,27 @@ and there is no other server to trust. Models never leave the browser.
 G-code is large: about 6 MB for a finely curved part 60 mm high. It has to fit
 where the files are kept.
 
+## Where files are kept
+
+On the device's SD card, if there is one. Home Secure keeps them there, sealed so
+that no other device can read them, beside whatever else is on the card
+([how](https://github.com/D1plo1d/home-safe/blob/main/docs/protocols/card.md#a-machines-files)).
+The card has to be FAT16 or FAT32, as those up to 32 GB are sold; larger ones have
+to be formatted as FAT32 first.
+
+| The card | Files | The queue |
+|---|---|---|
+| is in | on it | kept in the device's flash; whole after a restart |
+| was never there | in memory, 8 MB in all | forgotten at a restart, and the app says so |
+| is missing at a start | in memory | what was on the card is put aside until it is back, or until a person gives it up |
+| is taken out, or fails | none | what is being made from it stops, nothing is begun, and all of it is there after a restart with the card in |
+
+A device looks for a card only when it starts. What is loaded in each machine is
+always kept. After a restart, files that nothing in the queue uses are removed.
+
+What can be kept of a queue is 16,000 bytes, about a hundred files; past that the
+app says that the queue is full.
+
 ## Packages
 
 A package is one thing made of parts, each in some number: a lamp of one base and
@@ -92,6 +113,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Material | `09` ‖ machine[1] ‖ `00` ‖ material: load, `01` done my part, `02` more, `03` leave it, `04` ‖ material: in there already, `05` ‖ resting[1] | |
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
 | The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of a file compressed with gzip (`hs_slicer::part`) |
+| Give up the queue on a card that is not in | `0c` | |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
 machine[1] (`ff` for any); a material is kind ‖ colour. Texts have their length[1]
@@ -110,7 +132,7 @@ leader, and jobs handed out exactly once. The rules above stay the same; what is
 missing is:
 
 - the queue as records of the cell's store, which is 3.5 kB now and too small;
-- the files in the storage for data held by others, on SD cards;
+- the files, which each device has on its own card, sent between devices;
 - a way for a device to claim a job, as a user can;
 - the app making a fleet of several devices.
 

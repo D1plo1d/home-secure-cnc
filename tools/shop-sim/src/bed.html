@@ -14,8 +14,13 @@
 <h1>What the pulses made</h1>
 <p>These machines are not there. They are moved by the step pins alone, as motor drivers would be. This is where that took them.</p>
 <div id="beds"></div>
+<p><button id="card">Take the SD card out, or put it in</button> <span id="slot"></span></p>
 <script>
   const beds = document.getElementById("beds");
+  document.getElementById("card").onclick = async () => {
+    const answer = await fetch("/bed/card"), is = answer.ok && await answer.json();
+    document.getElementById("slot").textContent = !answer.ok ? "There is none." : is ? "It is in again. The device looks for it when it next starts." : "It is out.";
+  };
   async function show(i, press = "") {
     const bed = await (await fetch(`/bed/${i}${press}`)).json();
     let box = beds.children[i];

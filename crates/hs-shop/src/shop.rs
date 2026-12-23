@@ -27,6 +27,87 @@ pub trait Files {
     fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize;
     /// Forgets a file.
     fn remove(&mut self, id: u32);
+    /// The files there are, whole: their numbers and lengths. Only asked of files
+    /// that last, after a restart.
+    fn list(&self) -> Vec<(u32, u32)> {
+        Vec::new()
+    }
+    /// How long they last.
+    fn keeps(&self) -> Keeps {
+        Keeps::ForNow
+    }
+}
+
+/// How long files last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keeps {
+    /// Until the device restarts: they are in memory.
+    ForNow,
+    /// For good: they are on a card.
+    Lasting,
+    /// They were on a card, which failed or was taken out. Nothing can be done
+    /// with them until the device restarts.
+    Lost,
+}
+
+/// Files on a card, or in memory if there is none.
+#[derive(Clone, Debug)]
+pub enum Store<C> {
+    /// There is a card.
+    Card(C),
+    /// There is none.
+    Memory(Memory),
+}
+
+impl<C: Files> Store<C> {
+    fn files(&mut self) -> &mut dyn Files {
+        match self {
+            Self::Card(card) => card,
+            Self::Memory(memory) => memory,
+        }
+    }
+}
+
+impl<C: Files> Files for Store<C> {
+    fn create(&mut self, id: u32, len: u32) -> bool {
+        self.files().create(id, len)
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
+        self.files().write(id, at, bytes)
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
+        self.files().read(id, at, out)
+    }
+    fn remove(&mut self, id: u32) {
+        self.files().remove(id);
+    }
+    fn list(&self) -> Vec<(u32, u32)> {
+        match self {
+            Self::Card(card) => card.list(),
+            Self::Memory(memory) => memory.list(),
+        }
+    }
+    fn keeps(&self) -> Keeps {
+        match self {
+            Self::Card(card) => card.keeps(),
+            Self::Memory(memory) => memory.keeps(),
+        }
+    }
+}
+
+/// Why a file or a package was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotTaken {
+    /// It is not the piece that comes next, or of no file on its way in.
+    OutOfOrder,
+    /// The file does not fit any more.
+    NoRoom,
+    /// There is more in the queue than can be kept.
+    QueueFull,
+    /// The card with the files is gone.
+    CardLost,
+    /// The package makes no sense, or its files are not here.
+    Incomplete,
 }
 
 /// Files in memory, for as long as the device is on.
@@ -148,6 +229,9 @@ struct Upload {
 
 /// The most files that can be on their way in at once.
 const UPLOADS: usize = 4;
+/// How much less than all that can be kept the queue may take before it takes in
+/// nothing more: room for what changes about the machines and what is there.
+const SPARE: usize = 1500;
 /// Packages taken away that can still be had back.
 const REMOVED: usize = 3;
 
@@ -162,6 +246,13 @@ pub struct Shop<F> {
     /// What there is to make.
     pub queue: Queue,
     pub(crate) files: F,
+    /// How long the files lasted when last looked at.
+    keeps: Keeps,
+    /// The queue from before the restart, if its files are on a card that is
+    /// not in: see [`Self::restore_bytes`].
+    pub(crate) away: Option<Queue>,
+    /// How many bytes [`Self::to_bytes`] may give.
+    most: usize,
     /// Gives a file of the slicer by its name. See [`Self::set_slicer`].
     pub(crate) slicer: Option<Slicer>,
     uploads: Vec<Upload>,
@@ -182,6 +273,17 @@ impl<F: Files> Shop<F> {
         self.slicer = Some(slicer);
     }
 
+    /// How much can be kept, if not without end: from then on [`Self::to_bytes`]
+    /// gives no more, and what would make it more is refused.
+    pub fn set_most_kept(&mut self, bytes: usize) {
+        self.most = bytes;
+    }
+
+    /// Whether `more` bytes can still be kept.
+    pub(crate) fn has_room(&self, more: usize) -> bool {
+        self.most == usize::MAX || self.to_bytes().len() + more + SPARE <= self.most
+    }
+
     /// A shop with these machines and nothing to do.
     pub fn new(stations: Vec<StationConfig>, files: F) -> Self {
         let count = stations.len();
@@ -198,7 +300,10 @@ impl<F: Files> Shop<F> {
                 })
                 .collect(),
             queue: Queue::default(),
+            keeps: files.keeps(),
             files,
+            away: None,
+            most: usize::MAX,
             slicer: None,
             uploads: Vec::new(),
             loose: Vec::new(),
@@ -229,10 +334,14 @@ impl<F: Files> Shop<F> {
 
     // ---- Files ----
 
-    /// Starts taking a file in. `None` if there is no room.
-    pub fn begin_file(&mut self, name: &str, len: u32) -> Option<u32> {
+    /// Starts taking a file in.
+    pub fn begin_file(&mut self, name: &str, len: u32) -> Result<u32, NotTaken> {
         if len == 0 {
-            return None;
+            return Err(NotTaken::Incomplete);
+        }
+        // What is kept about a file is less than this and its name.
+        if !self.has_room(150 + name.len()) {
+            return Err(NotTaken::QueueFull);
         }
         if self.uploads.len() == UPLOADS {
             // Whoever sent the oldest has most likely gone away.
@@ -241,7 +350,7 @@ impl<F: Files> Shop<F> {
         }
         let id = self.queue.new_id();
         if !self.files.create(id, len) {
-            return None;
+            return Err(self.no_room());
         }
         self.uploads.push(Upload {
             id,
@@ -250,24 +359,36 @@ impl<F: Files> Shop<F> {
             got: 0,
             scanner: Scanner::new(),
         });
-        Some(id)
+        Ok(id)
     }
 
-    /// Takes the next piece of a file. Pieces come in order.
-    pub fn piece(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
-        let Some(upload) = self.uploads.iter_mut().find(|u| u.id == id) else {
-            return false;
+    /// Why the files took no more.
+    fn no_room(&self) -> NotTaken {
+        match self.files.keeps() {
+            Keeps::Lost => NotTaken::CardLost,
+            _ => NotTaken::NoRoom,
+        }
+    }
+
+    /// Takes the next piece of a file. Pieces come in order. If there is no room
+    /// for it, what there was of the file is gone.
+    pub fn piece(&mut self, id: u32, at: u32, bytes: &[u8]) -> Result<(), NotTaken> {
+        let Some(place) = self.uploads.iter().position(|u| u.id == id) else {
+            return Err(NotTaken::OutOfOrder);
         };
+        let upload = &mut self.uploads[place];
         let end = at.checked_add(bytes.len() as u32);
         if at != upload.got || end.is_none_or(|end| end > upload.len) {
-            return false;
+            return Err(NotTaken::OutOfOrder);
         }
         if !self.files.write(id, at, bytes) {
-            return false;
+            self.uploads.remove(place);
+            self.files.remove(id);
+            return Err(self.no_room());
         }
         upload.scanner.feed(bytes);
         upload.got += bytes.len() as u32;
-        true
+        Ok(())
     }
 
     /// A file is all there: finds out what it needs. `None` if it is not.
@@ -315,7 +436,7 @@ impl<F: Files> Shop<F> {
 
     /// Puts a package at the end of the queue. Its parts' files have to be
     /// here. The numbers in it are given here.
-    pub fn add(&mut self, mut package: Package) -> Option<u32> {
+    pub fn add(&mut self, mut package: Package) -> Result<u32, NotTaken> {
         let known = |id: &u32| self.queue.file(*id).is_some();
         let sound = package.copies > 0
             && !package.parts.is_empty()
@@ -324,7 +445,10 @@ impl<F: Files> Shop<F> {
                 .iter()
                 .all(|p| p.copies > 0 && !p.files.is_empty() && p.files.iter().all(known));
         if !sound {
-            return None;
+            return Err(NotTaken::Incomplete);
+        }
+        if !self.has_room(package.kept()) {
+            return Err(NotTaken::QueueFull);
         }
         package.id = self.queue.new_id();
         for part in &mut package.parts {
@@ -335,7 +459,7 @@ impl<F: Files> Shop<F> {
         let id = package.id;
         self.queue.packages.push(package);
         self.changed();
-        Some(id)
+        Ok(id)
     }
 
     /// Takes a package out of the queue; [`Self::restore`] has it back.
@@ -415,6 +539,10 @@ impl<F: Files> Shop<F> {
     /// the order of [`Self::stations`].
     pub fn tick(&mut self, now: u32, drives: &mut [&mut dyn Drive]) {
         self.now = now;
+        let keeps = self.files.keeps();
+        if core::mem::replace(&mut self.keeps, keeps) != keeps {
+            self.changed();
+        }
         for (i, drive) in drives.iter_mut().enumerate().take(self.stations.len()) {
             self.serve(i, *drive);
         }
@@ -507,7 +635,7 @@ impl<F: Files> Shop<F> {
     fn give_work(&mut self, i: usize, drives: &mut [&mut dyn Drive]) {
         let mut wants = None;
         let mut job = None;
-        if self.is_free(i, &*drives[i]) {
+        if self.keeps != Keeps::Lost && self.is_free(i, &*drives[i]) {
             for (package, part) in self.queue.open() {
                 let (fit, file) = self.fit_part(i, part);
                 let this = Job {
