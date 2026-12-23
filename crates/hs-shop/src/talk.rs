@@ -71,7 +71,7 @@ pub(crate) enum Heard<T> {
     /// A question, to be answered with [`Talk::answer`].
     Question(u32, Vec<u8>),
     /// The answer to one of this device's, or `None`: there will be none.
-    Answer(Member, T, Option<Vec<u8>>),
+    Answer(T, Option<Vec<u8>>),
 }
 
 /// Questions under way, each about a `T`.
@@ -131,16 +131,6 @@ impl<T> Talk<T> {
         }
     }
 
-    /// Whether something is being asked of a device, or of any.
-    pub(crate) fn is_asking(&self, of: Option<Member>, about: &T) -> bool
-    where
-        T: PartialEq,
-    {
-        self.asked
-            .iter()
-            .any(|asked| asked.about == *about && of.is_none_or(|of| of == asked.to))
-    }
-
     /// Asks again what has no answer yet. Gives a question that will have none.
     pub(crate) fn tick(&mut self, now: u32) -> Option<Heard<T>> {
         let since = |then: u32| now.wrapping_sub(then);
@@ -148,7 +138,7 @@ impl<T> Talk<T> {
         self.answered.retain(|answer| since(answer.2) < REMEMBER);
         if let Some(at) = self.asked.iter().position(|a| since(a.since) >= GIVE_UP) {
             let asked = self.asked.swap_remove(at);
-            return Some(Heard::Answer(asked.to, asked.about, None));
+            return Some(Heard::Answer(asked.about, None));
         }
         for asked in &mut self.asked {
             if since(asked.sent) >= asked.wait && self.out.len() < 64 {
@@ -192,7 +182,7 @@ impl<T> Talk<T> {
             self.asked[at].wait = AGAIN.0;
             let whole = self.asked[at].answer.take(*piece, *count, bytes)?;
             let asked = self.asked.swap_remove(at);
-            return Some(Heard::Answer(from, asked.about, Some(whole)));
+            return Some(Heard::Answer(asked.about, Some(whole)));
         }
         if let Some((_, _, _, answer)) = self
             .answered

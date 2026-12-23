@@ -18,8 +18,10 @@ pub struct File {
     /// The machines it was sliced for; `None` for any that can
     /// make it.
     pub only: Option<Vec<Which>>,
-    /// The device it was copied from and its number there, if it was.
-    pub from: Option<(Member, u32)>,
+    /// Whether it was added here, and is not a copy of what another device has.
+    pub own: bool,
+    /// Whether it is here, and not only known from a list ([`Share`]).
+    pub here: bool,
     /// What devices call it. `None`: only this one can have it.
     pub shared: Option<Shared>,
 }
@@ -49,7 +51,7 @@ pub const HERE: Member = [0; 8];
 pub struct Which {
     /// The device, or [`HERE`].
     pub device: Member,
-    /// The machine's number.
+    /// The machine's number, which stays its own when others are taken away.
     pub i: u8,
 }
 
@@ -61,14 +63,36 @@ impl Which {
             i: i as u8,
         }
     }
+}
 
-    /// The same machine, once number `gone` here is gone and those after it have
-    /// moved up. `None` for that one.
-    pub(crate) fn without(self, gone: usize) -> Option<Self> {
-        match usize::from(self.i) {
-            i if self.device != HERE || i < gone => Some(self),
-            i if i == gone => None,
-            i => Some(Self::here(i - 1)),
+/// What devices call a package: the one that it was added on, and its number there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key {
+    /// The device.
+    pub home: Member,
+    /// The number.
+    pub no: u32,
+}
+
+/// Whose a package is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Share {
+    /// This device's: no other knows of it.
+    #[default]
+    Own,
+    /// On its way to the group, which may have it already: nobody has said. Nothing
+    /// of it is begun until then.
+    Given(Key),
+    /// The group's.
+    Shared(Key),
+}
+
+impl Share {
+    /// What devices call it, if any but this one may know of it.
+    pub fn key(self) -> Option<Key> {
+        match self {
+            Self::Own => None,
+            Self::Given(key) | Self::Shared(key) => Some(key),
         }
     }
 }
@@ -108,11 +132,20 @@ pub struct Package {
     pub parts: Vec<Part>,
     /// Not to be started for now.
     pub held: bool,
-    /// Its place among those of all devices: the lowest is made first.
+    /// Its place: the lowest is made first.
     pub rank: i32,
+    /// Whose it is.
+    pub share: Share,
 }
 
 impl Package {
+    /// The home and the number that a [`Job`] of it has.
+    pub fn called(&self) -> (Member, u32) {
+        self.share
+            .key()
+            .map_or((HERE, self.id), |key| (key.home, key.no))
+    }
+
     /// How many whole packages are made: every part of them.
     pub fn whole(&self) -> u16 {
         self.parts
@@ -146,14 +179,14 @@ impl Package {
 /// One thing to make: a part, on a machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Job {
-    /// The device whose queue it is in, or [`HERE`]. The numbers of the package
-    /// and the part are that one's.
+    /// [`Key::home`] of its package, or [`HERE`] if that is this device's own.
     pub home: Member,
-    /// The number that this device took it under, if it is another's.
+    /// The number that this device claimed it under, if it is of the group's queue.
     pub token: u32,
-    /// Its package.
+    /// [`Key::no`] of its package, or the package's number here if it is this
+    /// device's own.
     pub package: u32,
-    /// Its part.
+    /// Which of the package's parts, counted from 0.
     pub part: u32,
     /// The file to make it from, here.
     pub file: u32,
@@ -187,38 +220,42 @@ impl Queue {
         self.packages.iter_mut().find(|package| package.id == id)
     }
 
-    /// The part a job makes, if it is of this queue.
+    /// The package a job is for, if it is there still.
+    pub fn package_of(&self, job: &Job) -> Option<&Package> {
+        let called = (job.home, job.package);
+        self.packages.iter().find(|p| p.called() == called)
+    }
+
+    /// The part a job makes, if it is there still.
     pub fn part(&mut self, job: &Job) -> Option<&mut Part> {
-        if job.home != HERE {
-            return None;
-        }
-        self.package(job.package)?
-            .parts
-            .iter_mut()
-            .find(|part| part.id == job.part)
+        let called = (job.home, job.package);
+        let package = self.packages.iter_mut().find(|p| p.called() == called)?;
+        package.parts.get_mut(job.part as usize)
     }
 
     /// What could be started now, the most urgent first.
     ///
     /// Packages go in order. Several of the same package are made one after the
     /// other, so that the first is whole as early as can be: the parts it lacks
-    /// come before any of the second's.
-    pub fn open(&self) -> impl Iterator<Item = (&Package, &Part)> {
+    /// come before any of the second's. With each part, which one of its package's it
+    /// is.
+    pub fn open(&self) -> impl Iterator<Item = (&Package, usize, &Part)> {
         self.packages
             .iter()
             .filter(|package| !package.held)
             .flat_map(|package| {
-                let mut parts: Vec<&Part> = package
+                let mut parts: Vec<(usize, &Part)> = package
                     .parts
                     .iter()
-                    .filter(|part| {
+                    .enumerate()
+                    .filter(|(_, part)| {
                         let wanted = part.copies.saturating_mul(package.copies);
                         !part.held && part.made.saturating_add(part.making) < wanted
                     })
                     .collect();
                 // Which package, of several the same, the next one is for.
-                parts.sort_by_key(|part| (part.made + part.making) / part.copies.max(1));
-                parts.into_iter().map(move |part| (package, part))
+                parts.sort_by_key(|(_, part)| (part.made + part.making) / part.copies.max(1));
+                parts.into_iter().map(move |(at, part)| (package, at, part))
             })
     }
 

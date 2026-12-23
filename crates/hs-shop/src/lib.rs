@@ -19,6 +19,7 @@
 
 extern crate alloc;
 
+mod agree;
 mod api;
 mod group;
 mod guide;
@@ -27,13 +28,15 @@ mod keep;
 mod needs;
 mod queue;
 mod scan;
+mod share;
 mod shop;
 mod talk;
 
+pub use agree::{Change, Decision, Version, merge};
 pub use group::Names;
 pub use guide::{Guide, Step};
 pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
-pub use queue::{File, HERE, Job, Member, Naming, Package, Part, Queue, Shared, Which};
+pub use queue::{File, HERE, Job, Key, Member, Naming, Package, Part, Queue, Share, Shared, Which};
 pub use scan::Scanner;
 pub use shop::{
     Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Slicer,

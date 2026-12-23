@@ -54,7 +54,8 @@ const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 // and through it to the others: a request is about a machine, a package or a file,
 // and goes to the device that has it. Here all of them are one shop: machines are
 // numbered through, this device's first, and the numbers of packages and files say
-// which device they are of.
+// which device they are of. The queue that they share every one of them has, so it is
+// this device's that is shown, and of the others' only what nobody else has yet.
 
 const PER_DEVICE = 1e8; // More packages and files than any device ever has.
 const devices = [""];   // Their names, in the order they were met; this one first.
@@ -106,9 +107,10 @@ const FRESH = 40000;
 function together(own) {
   const others = own.group?.others || [], all = { ...own, stations: [], packages: [], files: [], gone: [] };
   const add = (device, state) => {
-    state.stations.forEach((s, i) => all.stations.push({ ...s, at: { device, i }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
+    state.stations.forEach((s, i) => all.stations.push({ ...s, at: { device, i, no: s.no }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
     all.files.push(...state.files.map((f) => ({ ...f, id: numbered(device, f.id) })));
-    all.packages.push(...state.packages.map((p) => ({ ...p, id: numbered(device, p.id), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)) })) })));
+    const known = new Set(all.packages.map((p) => p.key));
+    all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)) })) })));
   };
   add("", own);
   for (const { id, up, names } of others) {
@@ -116,7 +118,7 @@ function together(own) {
     if (up && state) add(id, state); else all.gone.push(...names.map((name) => ({ name, up })));
   }
   all.own = own.stations.length;
-  all.packages.sort((a, b) => a.rank - b.rank || a.id - b.id);
+  all.packages.sort((a, b) => a.rank - b.rank || (a.key < b.key ? -1 : 1));
   return all;
 }
 
@@ -210,7 +212,7 @@ const TROUBLE = {
 };
 const REFUSAL = {
   away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
-  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
 };
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
@@ -338,6 +340,7 @@ function packageCard(pack, place) {
   const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}, making ${part.making}` : `${part.made} of ${wanted(part)}`;
   return `<div class="card package"><div class="top"><h3>${esc(pack.name)}</h3><button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
     <p class="muted small">${pack.made ? "All made" : lone ? count(pack.parts[0]) : pack.copies > 1 ? `${pack.whole} of ${pack.copies} complete · ${made} of ${many(all, "part")}` : `${made} of ${many(all, "part")}`}${pack.held ? " · held back" : ""}</p>
+    ${shop.group && !shop.group.decides && pack.share === "own" ? `<p class="small muted">The others do not know of it yet.</p>` : ""}
     ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}
     ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}</div>`;
 }
@@ -383,14 +386,25 @@ function cardNotice() {
   if (shop.card === "lost") return box("The SD card is gone", "It was taken out, or it failed. Nothing can be made without it. Put it back in, then switch the device off and on: the queue will still be there.", "", true);
   if (shop.card === "away") return box("The SD card is not in", `${many(shop.away, "thing")} in the queue ${shop.away === 1 ? "is" : "are"} on it. Put it in, then switch the device off and on. What you add until then is forgotten when you do.`,
     `<div class="actions"><button class="side" data-act="forget-away">${forgetting ? `Yes, forget ${shop.away === 1 ? "it" : `all ${shop.away}`}` : "I no longer have it"}</button></div>`);
+  const { group } = shop;
+  if (!group || group.decides) apart = 0; else apart ||= Date.now();
+  // For a moment that is so whenever a device is switched on.
+  if (apart && Date.now() - apart < 8000) setTimeout(draw, 8100);
+  else if (apart) {
+    const gone = shop.gone.filter((one) => !one.up).map((one) => esc(one.name)), who = gone.length ? `${gone.join(" and ")} cannot be reached` : "Some of the devices that share the queue cannot be reached";
+    return box("Nothing new is started from the shared queue", `${who}, and could be making the same thing. Printers only start what more than half of the devices agree on. What is being made goes on, and what you add now is made by this device alone.`,
+      group.others.some((one) => !one.linked) ? `<div class="actions"><button class="side" data-act="share">Go on without them</button></div>` : `<p class="small muted">If they stay away, you can have this one go on without them in a minute or two.</p>`);
+  }
+  if (group?.full) return box("The shared queue is full", "Remove what is made, and there is room again. Until then this device makes by itself what you add.");
   return "";
 }
+let apart = 0; // Since when the group cannot decide anything.
 
 // Another machine, if the device can drive one more.
 function moreMachines() {
   const { most, group } = shop, stations = shop.stations.slice(0, shop.own), count = stations.length;
   const share = `<button class="side" style="width:100%;margin-top:.6rem" data-act="share">${group ? "Who shares the queue" : "Share the queue with another printer"}</button>`;
-  const gone = shop.gone.map(({ name, up }) => `<p class="muted small" style="padding:0 .2rem">${esc(name)} ${up ? "is answering…" : "cannot be reached. What was added there waits until it is back."}</p>`).join("");
+  const gone = shop.gone.map(({ name, up }) => `<p class="muted small" style="padding:0 .2rem">${esc(name)} ${up ? "is answering…" : "cannot be reached."}</p>`).join("");
   if (!count) return `<div class="card" style="text-align:center;padding:2rem 1rem"><h3 class="big">What does this device drive?</h3><p class="muted">Say which printer it is, and what is sliced here will suit it.</p><div class="actions"><button class="main" data-act="setup">Set up a printer</button></div></div>`;
   if (count < most) return `${gone}<button class="side" style="width:100%" data-act="setup">Add a machine</button>${share}`;
   return stations.some((s) => s.own) ? `${gone}${group ? "" : `<p class="muted small" style="padding:0 .2rem">${most === 1 ? "This device has just enough power for one machine" : `This device drives ${most} machines at most`}. The next one needs a device of its own, and can share this queue.</p>`}${share}` : gone + share;
@@ -670,7 +684,7 @@ const accept = () => (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,mod
 
 // A machine by its number here, as devices name it to each other.
 function which(request, i) {
-  const { device, i: number } = shop.stations[i].at, name = bytesOf(device || shop.group?.me || "0".repeat(16));
+  const { device, no: number } = shop.stations[i].at, name = bytesOf(device || shop.group?.me || "0".repeat(16));
   name.forEach((b) => request.u8(b));
   return request.u8(number);
 }

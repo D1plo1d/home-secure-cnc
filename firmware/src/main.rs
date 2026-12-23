@@ -22,7 +22,9 @@ use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
 use esp_hal::time::Instant;
-use hs_device::{Fetch, FetchProblem, FileId, FileKey, FileRef};
+use hs_device::{
+    Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
+};
 use hs_firmware::{Product, run};
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
@@ -166,6 +168,26 @@ impl hs_device::Machine for Printer {
 
     fn file_to_forget(&mut self) -> Option<FileRef> {
         self.spares.file_to_forget(&self.shop)
+    }
+
+    fn standing(&mut self, standing: Option<&Standing>) {
+        hs_shop_device::standing(&mut self.shop, standing);
+    }
+
+    fn record(&mut self, key: &[u8], now: Option<(&[u8], Version)>) {
+        hs_shop_device::record(&mut self.shop, key, now);
+    }
+
+    fn propose(&mut self) -> Option<Proposal> {
+        hs_shop_device::propose(&mut self.shop)
+    }
+
+    fn decided(&mut self, proposal: &Proposal, outcome: Outcome) {
+        hs_shop_device::decided(&mut self.shop, proposal, outcome);
+    }
+
+    fn merge(&mut self, key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<Vec<u8>> {
+        hs_shop_device::merge(key, ours, theirs)
     }
 
     fn busy(&self) -> bool {
