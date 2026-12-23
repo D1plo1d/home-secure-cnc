@@ -7,6 +7,31 @@ use hs_cnc::{Kind, Line};
 /// The longest line looked at. What slicers have to say is shorter.
 const LINE: usize = 200;
 
+/// The room that something takes.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    min: [f32; 3],
+    max: [f32; 3],
+    reach: f32,
+}
+
+impl Room {
+    const NONE: Self = Self {
+        min: [f32::MAX; 3],
+        max: [f32::MIN; 3],
+        reach: 0.0,
+    };
+
+    /// It takes this place too. An axis that is not a number does not count.
+    fn take(&mut self, at: [f64; 4]) {
+        for i in 0..3 {
+            self.min[i] = self.min[i].min(at[i] as f32);
+            self.max[i] = self.max[i].max(at[i] as f32);
+        }
+        self.reach = self.reach.max(root(at[0] * at[0] + at[1] * at[1]) as f32);
+    }
+}
+
 /// Reads a G-code file as it arrives and finds out what it needs: from what the
 /// slicer wrote in its comments (PrusaSlicer, OrcaSlicer, Bambu Studio,
 /// SuperSlicer and Cura), and from where the moves go.
@@ -25,7 +50,8 @@ pub struct Scanner {
     relative: bool,
     relative_e: bool,
     inches: bool,
-    pushes: bool,
+    laid: Room,
+    all: Room,
     spins: bool,
     speed: f32,
     tools: [u16; 16],
@@ -46,8 +72,9 @@ impl Scanner {
             needs: Needs {
                 kind: Kind::Printer,
                 model: String::new(),
-                min: [f32::MAX; 3],
-                max: [f32::MIN; 3],
+                min: [0.0; 3],
+                max: [0.0; 3],
+                reach: 0.0,
                 layer: 0,
                 nozzle: 0,
                 material: Material::default(),
@@ -67,7 +94,8 @@ impl Scanner {
             relative: false,
             relative_e: false,
             inches: false,
-            pushes: false,
+            laid: Room::NONE,
+            all: Room::NONE,
             spins: false,
             speed: 0.0,
             tools: [0; 16],
@@ -90,16 +118,19 @@ impl Scanner {
     pub fn finish(mut self) -> Needs {
         self.end_line();
         let mut needs = self.needs;
-        if self.spins || !self.pushes {
+        let mut room = self.laid;
+        if self.spins || room.min[0] > room.max[0] {
+            room = self.all;
             needs.kind = Kind::Mill;
             needs.material = Material::default();
             needs.heat = [0.0; 2];
         }
         for i in 0..3 {
-            if needs.min[i] > needs.max[i] {
-                (needs.min[i], needs.max[i]) = (0.0, 0.0);
+            if room.min[i] <= room.max[i] {
+                (needs.min[i], needs.max[i]) = (room.min[i], room.max[i]);
             }
         }
+        needs.reach = room.reach;
         needs.seconds = self.said_seconds.unwrap_or(self.travelled as u32);
         needs.filament = self.said_filament.unwrap_or(self.e_high as f32);
         needs.tools = self.tools.iter().map(|t| t.count_ones() as u8).sum();
@@ -244,30 +275,31 @@ impl Scanner {
         };
         self.travelled += far.max(if far == 0.0 { pushed.abs() } else { 0.0 }) / self.feed;
         self.e_high += pushed;
-        // Where material is laid or cut. A printer's travel moves count too:
-        // they have to be within reach.
         if far > 0.0 {
+            // Where material is laid matters for a printer: it goes no further than
+            // it can on its way there. For a mill, everywhere.
             if pushed > 0.0 {
-                self.pushes = true;
+                self.laid.take(before);
+                self.laid.take(self.at);
             }
-            for i in 0..3 {
-                if gone(i) != 0.0 {
-                    self.needs.min[i] = self.needs.min[i].min(self.at[i] as f32);
-                    self.needs.max[i] = self.needs.max[i].max(self.at[i] as f32);
+            self.all.take([0, 1, 2, 3].map(|i| {
+                if i == 3 || gone(i) != 0.0 {
+                    self.at[i]
+                } else {
+                    f64::NAN
                 }
-            }
+            }));
         }
     }
 }
 
-/// A square root good to a part in a thousand, which is plenty for a guess at
-/// how long a file takes.
-fn root(square: f64) -> f64 {
+/// A square root, good to a part in a million.
+pub(crate) fn root(square: f64) -> f64 {
     if square <= 0.0 {
         return 0.0;
     }
     let mut root = f64::from_bits((square.to_bits() >> 1) + (1023 << 51));
-    for _ in 0..2 {
+    for _ in 0..3 {
         root = 0.5 * (root + square / root);
     }
     root
@@ -351,6 +383,20 @@ mod tests {
         assert_eq!(needs.seconds, 8);
         assert!((needs.filament - 3.0).abs() < 1e-6);
         assert_eq!(needs.max, [30.0, 40.0, 0.0]);
+    }
+
+    #[test]
+    fn only_what_is_laid_has_to_fit() {
+        // As Cura has it for a Sovol SV06, 220 mm deep.
+        let needs = scan(
+            "G28\nM83\nG1 X10 Y20 Z0.28 F5000\nG1 X10 Y200 E15 F1500\nG0 X60 Y30 Z0.4\n\
+             G1 X90 E1\nG91\nG1 E-2 F2700\nG1 E-2 Z0.2\nG1 X0 Y240 F3000\nG1 Z10\nG90\nG1 X0 Y220\n",
+        );
+        assert_eq!(
+            (needs.min, needs.max),
+            ([10.0, 20.0, 0.28], [90.0, 200.0, 0.4])
+        );
+        assert!((needs.reach - 200.25).abs() < 0.01, "{}", needs.reach);
     }
 
     #[test]

@@ -7,8 +7,8 @@ use crate::json::Json;
 use crate::keep::In;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::{
-    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shop, Station, StationConfig,
-    Step, Which, Wish,
+    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shape, Shop, Station,
+    StationConfig, Step, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -152,7 +152,12 @@ impl<F: Files> Shop<F> {
             }
             0x07 => {
                 let (i, good) = (usize::from(r.u8()?), r.u8()? != 0);
-                no(self.clear(i, good), "busy")
+                let there = matches!(self.stations.get(i)?.work, Work::Done(..));
+                let cleared = self.clear(i, good);
+                if cleared && there {
+                    self.sweep(i, &mut **drives.get_mut(i)?);
+                }
+                no(cleared, "busy")
             }
             0x08 => {
                 let i = usize::from(r.u8()?);
@@ -463,6 +468,12 @@ impl<F: Files> Shop<F> {
             (0..3).for_each(|i| j.number("", can.max[i] - can.min[i]));
         });
         j.list("min", |j| can.min.iter().for_each(|v| j.number("", *v)));
+        match can.shape {
+            Shape::Square => {}
+            Shape::Round(reach) => j.number("round", reach),
+            Shape::Belt(clear) => j.number("belt", clear),
+        }
+        j.yes("levels", station.config.levels);
         j.count("nozzle", can.nozzle.into());
         j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
         j.text("cura", &station.config.cura);
@@ -695,6 +706,7 @@ fn write_needs(j: &mut Json, needs: &Needs) {
     j.list("size", |j| {
         (0..3).for_each(|i| j.number("", needs.max[i] - needs.min[i]));
     });
+    j.number("reach", needs.reach);
     j.count("layer", needs.layer.into());
     j.count("nozzle", needs.nozzle.into());
     j.object("material", |j| write_material(j, &needs.material));
@@ -802,12 +814,18 @@ fn write_live(j: &mut Json, status: &Status) {
             .iter()
             .for_each(|on| j.count("", u32::from(*on)));
     });
+    if status.felt {
+        j.yes("felt", true);
+    }
     j.list("pos", |j| {
         status.position.iter().for_each(|p| j.number("", *p))
     });
     j.list("zero", |j| {
         status.zero.iter().for_each(|p| j.number("", *p))
     });
+    if let Some(bed) = status.bed {
+        j.list("bed", |j| bed.iter().for_each(|h| j.number("", *h)));
+    }
 }
 
 fn read_axes(r: &mut In<'_>) -> Option<[bool; 3]> {
@@ -833,6 +851,9 @@ fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
         12 => Command::TouchOff(r.f32()?),
         13 => return Some(None),
         14 => Command::Nudge(usize::from(r.u8()?), r.f32()?),
+        15 => Command::Trim(r.f32()?),
+        16 => Command::Level,
+        17 => Command::Advance(r.f32()?),
         _ => return None,
     }))
 }

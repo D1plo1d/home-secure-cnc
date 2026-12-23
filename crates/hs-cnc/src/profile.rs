@@ -27,6 +27,34 @@ pub struct HomeConfig {
     pub back_off: f32,
 }
 
+/// Something at the nozzle's side that feels the bed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Probe {
+    /// Where it is, seen from the nozzle, X and Y, in millimetres.
+    pub offset: [f32; 2],
+    /// How high the nozzle is when it feels the bed, in millimetres.
+    pub height: f32,
+    /// How fast to feel for the bed, mm/s.
+    pub speed: f32,
+    /// Whether it has a pin that a servo signal puts out and in, as a BLTouch.
+    pub pin: bool,
+    /// Whether it is Z's switch as well. If not, it is [`Inputs::probe`](crate::Inputs).
+    pub homes: bool,
+}
+
+/// Where to measure how flat the bed is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BedArea {
+    /// The first place, X and Y, in millimetres.
+    pub min: [f32; 2],
+    /// The last.
+    pub max: [f32; 2],
+    /// How many places each way.
+    pub count: [usize; 2],
+    /// How high the head follows the bed whole, and from where on not at all.
+    pub fade: [f32; 2],
+}
+
 /// Everything about one model of machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
@@ -36,10 +64,19 @@ pub struct Profile {
     pub engine: EngineConfig,
     /// The order in which to home the axes.
     pub home_order: [usize; 3],
-    /// How each axis homes.
+    /// How each axis homes. With [`Kinematics::Delta`](hs_motion::Kinematics) these
+    /// are the three carriages, and all of them home at once.
     pub home: [HomeConfig; 3],
     /// Where X and Y have to be to home Z, if it matters.
     pub home_z_over: Option<[f32; 2]>,
+    /// What feels the bed, if anything does.
+    pub probe: Option<Probe>,
+    /// Where the bed is measured before the first job after it is switched on, if
+    /// it is: that takes a probe.
+    pub bed: Option<BedArea>,
+    /// The bed is a belt, and Z moves it. How far it goes on when something is done,
+    /// for that to fall off, in millimetres.
+    pub belt: Option<f32>,
     /// The nozzle and the bed.
     pub heaters: [Option<HeaterConfig>; 2],
     /// Filament is not pushed through a nozzle colder than this, °C.

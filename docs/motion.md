@@ -53,6 +53,8 @@ ahead, so the deadline is "refill the buffer in time", not "make this pulse now"
 Everything is done once every 100 µs, for all axes, whatever the plan:
 
 - **Position** from the current segment.
+- **The bed's height** there, if it was measured, and on a **delta** where the three
+  carriages are for it. Nothing is cut into short lines for that.
 - **Input shaping** (ZV, MZV or EI) is two or three taps on a line of past
   positions.
 - **Pressure advance** adds filament in proportion to its speed, and smooths the
@@ -70,12 +72,13 @@ somewhat more cycles than instructions; that needs a board to measure.
 
 | Worst case | S31 (with FPU) | C5 (without) |
 |---|---|---|
-| Render 100 µs | 8,188 | 9,686 |
+| Render 100 µs | 8,422 | 9,763 |
+| Plan and render 100 µs, a delta over an uneven bed, on average | 11,756 | 46,340 |
 | Cycles there are in 100 µs | 32,000 | 24,000 |
-| Queue a move | 777 | 5,981 |
-| Next segment, 128 moves queued | 9,436 | 162,102 |
+| Queue a move | 834 | 6,243 |
+| Next segment, 128 moves queued | 9,178 | 160,406 |
 
-An idle machine takes 7,828 on the S31, so rendering hardly depends on what is
+An idle machine takes 8,403 on the S31, so rendering hardly depends on what is
 printed. The renderer needs about 18 kB of RAM, a queue of 128 moves about
 10 kB. On the C5, planning fine curves in software floating point would take
 most of the only core.
@@ -88,10 +91,11 @@ corners by the speed for a right angle, the minimum cruise ratio, pressure
 advance smoothed over a triangular window, the MZV shaper, and planning well
 ahead of simple step output.
 
-All of the motion was written from that documentation and from the mathematics,
+Apart from what deltas need, all of the motion was written from that documentation and from the mathematics,
 without opening Klipper's source. Klipper's code may be used too: it is under
 version 3 of the GPL, which may be combined with the AGPL that this repository is
-under. A file with any in it (so far `heat.rs` and `sense.rs` in `hs-cnc`) says
+under. A file with any in it (so far `heat.rs` and `sense.rs` in `hs-cnc`, and `delta.rs`
+here) says
 so, keeps Klipper's copyright notices, and is under version 3 of the GPL alone.
 
 It also works differently where the hardware does:
@@ -104,5 +108,4 @@ It also works differently where the hardware does:
 
 ## Not built yet
 
-- Bed levelling and delta machines.
 - Anything on a chip: DMA output, the second core, measurements.

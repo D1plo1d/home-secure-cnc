@@ -71,11 +71,14 @@ function groupsOf(stations) {
   const groups = new Map();
   stations.forEach((s, i) => {
     if (s.kind !== "printer" || !s.cura) return;
-    const own = profileOf(s), key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min, s.heat, own]);
+    const own = profileOf(s), key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min, s.heat, s.round, s.belt, own]);
     if (!groups.has(key)) {
-      const [w, d, h] = s.size;
-      groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, hot: s.heat, size: s.size, own, stations: [],
-        bed: { x: [-w / 2, w / 2], y: [-d / 2, d / 2], z: h, belt: 0, round: false } });
+      // Some get a little past the edge of the bed, or below it: that is no room to print on.
+      const [w, d, h] = s.round ? [2 * s.round, 2 * s.round, s.size[2]] : s.size.map((v, k) => v + Math.min(0, s.min[k]));
+      groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, hot: s.heat, own, stations: [], machine: [w, d, h],
+        // On a belt how high something may be is how far the head goes up its frame, which leans over.
+        size: s.belt ? [w, LONGEST, d * Math.sin(LEAN)] : [w, d, h],
+        bed: s.belt ? { x: [-w / 2, w / 2], y: [0, LONGEST], z: d, belt: LEAN, round: false } : { x: [-w / 2, w / 2], y: [-d / 2, d / 2], z: h, belt: 0, round: !!s.round } });
     }
     groups.get(key).stations.push(i);
   });
@@ -83,15 +86,33 @@ function groupsOf(stations) {
   return [...groups.values()].sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1]);
 }
 
+/** How a belt's frame leans, and how long something on it may be, in mm: the device takes 15 m, and what leans over is longer. */
+const LEAN = Math.PI / 4, LONGEST = 10000;
+/** What a belt's machine does at the end: the belt goes on, as the head may be at the top of its frame. */
+const LAST = "G91\nG1 E-3 F1800 ;let go of the filament\nG1 Z10 F600 ;away from the print\nG90\nM104 S0\nM140 S0\nM84 X Y E";
+
+/** The printer that the slicer starts from. */
+async function definitionOf(host, group) {
+  const own = await host.printer(group.cura);
+  return group.bed.belt && !(own && JSON.parse(own).belt) ? host.printer("belt_base") : own;
+}
+
 /** What the machine settles, whatever a person changes. */
 const fixed = (group) => ({
-  machine_name: group.model, machine_width: group.size[0], machine_depth: group.size[1], machine_nozzle_size: group.nozzle, machine_heated_bed: group.heated,
+  machine_name: group.model, machine_width: group.machine[0], machine_depth: group.machine[1],
+  ...(group.bed.round ? { machine_shape: "elliptic", machine_center_is_zero: true } : {}),
+  ...(group.bed.belt ? { machine_end_gcode: LAST } : {}),
+  machine_nozzle_size: group.nozzle, machine_heated_bed: group.heated,
   // Cura's printer for "any other" takes thick filament, which would come out as less than half.
   material_diameter: 1.75,
 });
 
 /** What suits a printer that Cura does not know better than Cura's own choice: a brim on everything is a nuisance. */
-const usual = (group) => (group.cura === "custom" ? { adhesion_type: "skirt" } : {});
+const usual = (group) => (group.cura === "custom" && !group.bed.belt ? { adhesion_type: "skirt" } : {});
+
+/** Which ways a model's outline is measured, and how far from the front of a belt it begins, in mm. */
+const WAYS = Array.from({ length: 72 }, (_, i) => [Math.cos(i * Math.PI / 36), Math.sin(i * Math.PI / 36)]);
+const FRONT = 5;
 
 // ------------------------------------------------------------- the screen
 
@@ -152,7 +173,7 @@ function prepare(host) {
   };
   /** Gets the slicer ready for a kind of machine. */
   async function setUp(g, more = {}) {
-    g.definition ??= await host.printer(g.cura);
+    g.definition ??= await definitionOf(host, g);
     if (!g.definition) throw new Error("The slicer does not know this printer.");
     await engine.call("printer", g.definition);
     await engine.call("changes", fixed(g));
@@ -218,23 +239,51 @@ function prepare(host) {
   const outside = (g, objects, more = margin()) => {
     const [was, before] = [view.bed, scene.objects], { x, y } = g.bed;
     view.bed = { ...g.bed, x: [x[0] + more, x[1] - more], y: [y[0] + more, y[1] - more] }; scene.objects = objects;
-    const out = scene.outside();
+    const out = new Set(scene.outside());
     view.bed = was; scene.objects = before;
-    return out;
+    // Of a round bed the corners are not there.
+    if (g.bed.round) for (const o of objects) if (reach(o) + more > x[1] + 0.05) out.add(o);
+    return objects.filter((o) => out.has(o));
   };
-  const holds = (g, objects) => !outside(g, objects).length;
+  /** How far from the middle of the bed a model goes. */
+  const outlines = new Map(); // A model and how it is turned -> how far it goes each way from its own middle.
+  function reach(o) {
+    const key = [o.model, ...o.turn].join();
+    let far = outlines.get(key);
+    if (!far) {
+      const t = view.models.get(o.model).triangles, m = o.turn;
+      far = WAYS.map(() => -Infinity);
+      for (let i = 0; i < t.length; i += 3) {
+        const x = m[0] * t[i] + m[1] * t[i + 1] + m[2] * t[i + 2], y = m[3] * t[i] + m[4] * t[i + 1] + m[5] * t[i + 2];
+        for (let k = 0; k < WAYS.length; k += 1) { const v = x * WAYS[k][0] + y * WAYS[k][1]; if (v > far[k]) far[k] = v; }
+      }
+      if (outlines.size > 60) outlines.clear();
+      outlines.set(key, far);
+    }
+    return Math.max(...far.map((v, k) => v + o.at[0] * WAYS[k][0] + o.at[1] * WAYS[k][1]));
+  }
+  /** The same models where they would lie on another kind of machine: a belt's begin at its front, a bed's in the middle. */
+  function placed(g, objects) {
+    if (!g.bed.belt === !group.bed.belt || !objects.length) return objects;
+    const low = Math.min(...objects.map((o) => o.low[1])), high = Math.max(...objects.map((o) => o.high[1])), by = g.bed.belt ? FRONT + margin() - low : -(low + high) / 2;
+    return objects.map((o) => { const copy = { ...o }; scene.move(copy, o.x, o.y + by); return copy; });
+  }
+  const holds = (g, objects) => !outside(g, placed(g, objects)).length;
   const size = (o) => [0, 1, 2].map((i) => o.reach[1][i] - o.reach[0][i]);
-  const alone = (g, o) => { const more = 2 * margin(); return size(o).every((v, i) => v + (i < 2 ? more : 0) <= g.size[i] + 0.05); };
+  const alone = (g, o) => { const more = 2 * margin(); return size(o).every((v, i) => v + (i < 2 ? more : 0) <= g.size[i] + 0.05) && (!g.bed.round || roundFits(g, o)); };
+  const roundFits = (g, o) => { const copy = { ...o }; scene.move(copy, 0, 0); return reach(copy) + margin() <= g.bed.x[1] + 0.05; };
   const everything = () => plates.flat();
   /** Lays models out in rows on a kind of machine's beds, the deepest first, and moves each bed's lot to the middle. */
   function pack(g, objects) {
-    const [w, d] = g.size.map((v) => v - 2 * margin() + 0.05), beds = [];
+    // In a round bed, the largest square that there is room for.
+    const [w, d] = g.size.map((v) => (g.bed.round ? v * Math.SQRT1_2 : v) - 2 * margin() + 0.05), beds = [];
     for (const o of [...objects].sort((a, b) => size(b)[1] - size(a)[1] || size(b)[0] - size(a)[0])) {
       const [ow, od] = size(o);
       let row = beds.flatMap((b) => b.rows).find((r) => r.end + ow <= w);
       if (!row) {
-        let bed = beds.find((b) => b.end + od <= d);
-        if (!bed) beds.push(bed = { rows: [], end: 0 });
+        let bed = ow <= w && beds.find((b) => !b.full && b.end + od <= d);
+        // What only fits by itself is alone.
+        if (!bed) beds.push(bed = { rows: [], end: 0, full: ow > w });
         bed.rows.push(row = { y: bed.end, end: 0, on: [] });
         bed.end += od + GAP;
       }
@@ -242,7 +291,7 @@ function prepare(host) {
       row.end += ow + GAP;
     }
     return beds.length ? beds.map(({ rows, end }) => rows.flatMap((r) => r.on.map(([o, x, y]) => {
-      scene.move(o, x - (r.end - GAP) / 2, y - (end - GAP) / 2);
+      scene.move(o, x - (r.end - GAP) / 2, g.bed.belt ? y + FRONT + margin() : y - (end - GAP) / 2);
       return o;
     }))) : [[]];
   }
@@ -262,9 +311,10 @@ function prepare(host) {
     }
     if (best === group && about) return;
     if (group?.nozzle !== best.nozzle || group?.own.quality !== best.own.quality) want.quality = null;
+    const other = !group?.bed.belt !== !best.bed.belt;
     group = best;
     view.bed = group.bed;
-    if (all.length > 1) arrange();
+    if (all.length > 1 || other) arrange();
     await describe(true);
   }
   /** Moves what does not fit to other beds, and leaves the rest where it was put. */
@@ -272,7 +322,7 @@ function prepare(host) {
     for (const [i, on] of [...plates].entries()) {
       show(i);
       const out = outside(group, on).filter((o) => alone(group, o));
-      if (on.length === 1 && out.length) { scene.move(out[0], 0, 0); continue; }
+      if (on.length === 1 && out.length) { center(out[0]); continue; }
       if (!out.length) continue;
       plates[i] = on.filter((o) => !out.includes(o));
       for (const o of out) {
@@ -284,13 +334,14 @@ function prepare(host) {
           other.pop();
           return false;
         });
-        if (!free) { scene.move(o, 0, 0); plates.push([o]); }
+        if (!free) { center(o); plates.push([o]); }
       }
     }
     // Where people put things matters less than a bed that need not be emptied once more.
     if (plates.length > 1 && everything().every((o) => alone(group, o)) && pack(group, everything().map((o) => ({ ...o }))).length < plates.filter((p) => p.length).length) plates = pack(group, everything());
     settle();
   }
+  function center(o) { scene.move(o, 0, group.bed.belt ? FRONT + margin() + size(o)[1] / 2 : 0); }
   function arrange() { plates = pack(group, everything()); settle(); }
   /** After things have changed beds: no empty ones, and the one with what is picked in view. */
   function settle() {
@@ -405,8 +456,8 @@ function prepare(host) {
         // As wide as it can get, with the lines that are added to use up the first plastic.
         const wide = skirt ? of("skirt_gap") + (of("skirt_line_count") + 6) * of("skirt_brim_line_width") : 0;
         for (const [i, objects] of plates.entries()) {
-          if (skirt) await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more(g), ...(outside(g, objects, wide).length ? { adhesion_type: "none" } : {}) });
-          const made = await engine.call("slice", objects.map((o) => [models.get(o.model).id, [...o.turn, ...o.at]]));
+          if (skirt) await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more(g), ...(outside(g, placed(g, objects), wide).length ? { adhesion_type: "none" } : {}) });
+          const made = await engine.call("slice", placed(g, objects).map((o) => [models.get(o.model).id, [...o.turn, ...o.at]]));
           made.gcode = await engine.call("gcode");
           if (g !== group) delete made.path;
           made.height = told.settings.find((s) => s.key === "layer_height").value;
@@ -685,7 +736,7 @@ async function profile(host, i) {
   try {
     files ??= await fetchAll(host.get);
     engine = await new Slicer().start();
-    const definition = await host.printer(group.cura);
+    const definition = await definitionOf(host, group);
     if (!definition) throw new Error("The slicer does not know this printer.");
     await engine.call("printer", definition);
     await engine.call("changes", fixed(group));

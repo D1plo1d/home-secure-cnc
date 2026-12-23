@@ -3,6 +3,7 @@
 //! The shop's memory across restarts, as bytes.
 
 use crate::group::{Lent, Outcome, Owed, RANK};
+use crate::scan::root;
 use crate::shop::{Files, Keeps, Work};
 use crate::{
     File, HERE, Job, Material, Member, Names, Needs, Package, Part, Queue, Shop, Station,
@@ -13,7 +14,7 @@ use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
 /// 1 had no machines that people set up, and 2 no other devices.
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -142,6 +143,7 @@ impl<F: Files> Shop<F> {
             for value in needs.min.iter().chain(&needs.max).chain(&needs.heat) {
                 out.f32(*value);
             }
+            out.f32(needs.reach);
             out.u16(needs.layer);
             out.u16(needs.nozzle);
             out.material(&needs.material);
@@ -371,6 +373,14 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
                 min: [a, b, c],
                 max: [d, e, f],
                 heat: [g, h],
+                reach: match version {
+                    // It was not kept: as far as it can have been.
+                    1..=3 => {
+                        let far = |i: usize| f64::from(numbers[i].abs().max(numbers[i + 3].abs()));
+                        root(far(0) * far(0) + far(1) * far(1)) as f32
+                    }
+                    _ => bytes.f32()?,
+                },
                 layer: bytes.u16()?,
                 nozzle: bytes.u16()?,
                 material: bytes.material()?,

@@ -2,10 +2,10 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Reason, Refusal, Settings, State};
+use hs_cnc::{Command, Ended, Reason, Refusal, Settings, State};
 use hs_shop::{
-    Drive, Files, Fit, Material, Memory, Never, NotSetUp, NotTaken, Shop, StationConfig, Step,
-    Store, Which, Work,
+    Drive, Files, Fit, Material, Memory, Never, NotSetUp, NotTaken, Shape, Shop, StationConfig,
+    Step, Store, Which, Work,
 };
 
 mod works;
@@ -708,5 +708,108 @@ fn setting_up_as_the_app_asks_for_it() {
     assert_eq!(say(&nudge), b"\x02busy");
     works.until(10, "it has moved", |w| {
         (w.rigs[0].0.motors.position()[2] - 10.0).abs() < 0.01
+    });
+}
+
+/// `ENDER`'s hot end on a machine that moves in another way.
+fn moved_by(steppers: &str) -> String {
+    let rest = ENDER.find("[extruder]").unwrap();
+    let rest = ENDER[rest..].replace("kinematics", "#");
+    format!("{rest}\n{steppers}")
+}
+
+#[test]
+fn a_round_bed_has_no_corners() {
+    let delta = moved_by(
+        "[printer]\nkinematics: delta\nmax_velocity: 300\nmax_accel: 3000\ndelta_radius: 100\n\
+         print_radius: 90\n[stepper_a]\nmicrosteps: 16\nrotation_distance: 32\nhoming_speed: 60\n\
+         position_endstop: 250\narm_length: 215\n[stepper_b]\nmicrosteps: 16\n\
+         rotation_distance: 32\n[stepper_c]\nmicrosteps: 16\nrotation_distance: 32\n",
+    );
+    let mut works = bare(2, Store::Memory(Memory::new(1 << 20)));
+    assert_eq!(works.set_up(None, described("Dee", "", &delta)), Ok(0));
+    let shape = works.shop.stations[0].config.can.shape;
+    assert_eq!(shape, Shape::Round(90.0));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    // 80 mm each way is on a square of 180 mm, but 113 mm from the middle.
+    let wide = works.file("wide.gcode", &gcode("PLA", 0.2, 80));
+    let small = works.file("small.gcode", &gcode("PLA", 0.2, 50));
+    let add = |works: &mut Works, name, file| {
+        let one = package(name, 1, vec![part(name, 1, &[file])]);
+        works.shop.add(one).unwrap()
+    };
+    add(&mut works, "wide", wide);
+    let id = add(&mut works, "small", small);
+    works.until(
+        100,
+        "the small one is done",
+        |w| matches!(w.shop.stations[0].work, Work::Done(job, Ended::Done) if job.package == id),
+    );
+    let all = String::from_utf8(works.with(|shop, drives| shop.request(&[0], drives))).unwrap();
+    assert!(all.contains("\"round\":90,"), "{all}");
+    // One with corners takes the other.
+    works.set_up(None, described("Ada", "", ENDER)).unwrap();
+    works.load(1, "PLA", "#ffffff");
+    works.shop.clear(1, true);
+    works.until(100, "Ada makes it", |w| {
+        matches!(w.shop.stations[1].work, Work::Done(_, Ended::Done))
+    });
+}
+
+#[test]
+fn a_belt_clears_itself() {
+    let belt = moved_by(
+        "[printer]\nkinematics: corexy\nmax_velocity: 200\nmax_accel: 1500\n[stepper_x]\n\
+         microsteps: 16\nrotation_distance: 40\nposition_endstop: 0\nposition_max: 220\n\
+         homing_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\n\
+         position_endstop: 0\nposition_max: 240\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\n\
+         rotation_distance: 8\nposition_endstop: 0\nposition_max: 20000000\n",
+    );
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.set_up(None, described("Bea", "", &belt)).unwrap();
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let file = works.file(
+        "ring.gcode",
+        &gcode("PLA", 0.2, 40).replace("G28", "G28 X Y"),
+    );
+    let id = works
+        .shop
+        .add(package("Rings", 3, vec![part("ring", 1, &[file])]))
+        .unwrap();
+    // Nobody comes by.
+    works.until(600, "all three are made", |w| {
+        w.shop
+            .queue
+            .packages
+            .iter()
+            .all(|p| p.id != id || p.parts[0].made == 3)
+    });
+    works.until(60, "the belt is clear", |w| {
+        w.shop.stations[0].work == Work::Clear && !w.rigs[0].0.controller.status().moving
+    });
+    // Each went to 10 mm, and 250 further.
+    let along = works.rigs[0].0.position()[2];
+    assert!((along - 5.0 - 780.0).abs() < 0.5, "{along}");
+
+    // What was cancelled a person has to look at; then the belt takes it away.
+    let file = works.file(
+        "ring.gcode",
+        &gcode("PLA", 0.2, 40).replace("G28", "G28 X Y"),
+    );
+    let ring = package("Ring", 1, vec![part("ring", 1, &[file])]);
+    works.shop.add(ring).unwrap();
+    works.until(100, "it starts", |w| {
+        w.rigs[0].0.position()[2] > along + 0.1
+    });
+    works.rigs[0].command(Command::Cancel).unwrap();
+    works.until(60, "it is cancelled", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Cancelled))
+    });
+    let before = works.rigs[0].0.position()[2];
+    works.with(|shop, drives| assert_eq!(shop.request(&[7, 0, 0], drives), [0]));
+    works.until(60, "it moves on", |w| {
+        !w.rigs[0].0.controller.status().moving && w.rigs[0].0.position()[2] > before + 249.0
     });
 }

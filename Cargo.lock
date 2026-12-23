@@ -132,6 +132,7 @@ version = "0.0.0"
 dependencies = [
  "hs-cnc",
  "hs-motion",
+ "serde_json",
 ]
 
 [[package]]

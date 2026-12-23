@@ -6,7 +6,8 @@
 
 use hs_cnc::{Command, Kind, Refusal, Settings, Status};
 use hs_shop::{
-    Can, Drive, Files, Keeps, Material, Memory, Package, Part, Shop, StationConfig, Store, Wish,
+    Can, Drive, Files, Keeps, Material, Memory, Package, Part, Shape, Shop, StationConfig, Store,
+    Wish,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::cell::RefCell;
@@ -127,6 +128,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             model: String::new(),
             min: [0.0; 3],
             max: [max; 3],
+            shape: Shape::Square,
             finest,
             nozzle: 400,
             heat: [290.0, 110.0],
@@ -134,6 +136,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         },
         cura: String::new(),
         way: 80.0,
+        levels: false,
         slicing: String::new(),
         settings: String::new(),
     }

@@ -113,7 +113,7 @@ try {
     await page.waitForTimeout(250);
   }
   const done = (await shop()).packages[0];
-  check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${JSON.stringify(done.parts[0])})`);
+  check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${done.copies} asked for: ${JSON.stringify(done.parts[0])})`);
   step("four are ordered, and four are made");
 
   // From Bo's own app the queue is the same.

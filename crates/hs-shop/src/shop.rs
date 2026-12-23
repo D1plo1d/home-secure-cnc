@@ -2,8 +2,8 @@
 
 use crate::group::{Candidate, Group, Outcome, Seat};
 use crate::{
-    Can, File, Fit, Guide, HERE, Job, Material, Names, Never, Package, Queue, Scanner, Step, Which,
-    fit,
+    Can, File, Fit, Guide, HERE, Job, Material, Names, Never, Package, Queue, Scanner, Shape, Step,
+    Which, fit,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -191,6 +191,8 @@ pub struct StationConfig {
     /// How far filament goes from where it is pushed in to the nozzle, in
     /// millimetres.
     pub way: f32,
+    /// Whether it can measure how uneven its bed is.
+    pub levels: bool,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -221,6 +223,11 @@ impl StationConfig {
             model,
             min: limits.min,
             max: limits.max,
+            shape: match (limits.round, read.profile.belt) {
+                (_, Some(clear)) => Shape::Belt(clear),
+                (Some(round), _) => Shape::Round(round.reach),
+                _ => Shape::Square,
+            },
             finest: FINEST,
             nozzle: (read.nozzle * 1000.0) as u16,
             heat: read.profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
@@ -231,6 +238,7 @@ impl StationConfig {
             can,
             cura,
             way: read.path,
+            levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             slicing,
             settings,
         };
@@ -766,6 +774,11 @@ impl<F: Files> Shop<F> {
             if let Some(ended) = status.ended.filter(|_| !status.job) {
                 self.stations[i].work = Work::Done(job, ended);
                 self.changed();
+                // A belt carries away what it made and has room for the next.
+                // What went wrong a person has to look at.
+                if ended == Ended::Done && self.sweep(i, drive) {
+                    self.clear(i, true);
+                }
             }
         }
         let station = &mut self.stations[i];
@@ -1034,6 +1047,14 @@ impl<F: Files> Shop<F> {
         }
         self.changed();
         Ok(())
+    }
+
+    /// Has a belt carry away what is on it. Whether it does.
+    pub(crate) fn sweep(&self, i: usize, drive: &mut dyn Drive) -> bool {
+        match self.stations[i].config.can.shape {
+            Shape::Belt(clear) => drive.command(Command::Advance(clear)).is_ok(),
+            _ => false,
+        }
     }
 
     /// The bed is clear again. `good` says whether what was on it came out well;

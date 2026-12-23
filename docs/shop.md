@@ -8,7 +8,7 @@ is `web/shop-app`. It took ideas from PrintSpool (packages of parts), and no cod
 
 A file is read as it arrives. From the slicer's comments (PrusaSlicer,
 OrcaSlicer, Bambu Studio, SuperSlicer, Cura) and from the moves themselves come:
-printer or mill, model of machine, size, layer height, nozzle, material,
+printer or mill, model of machine, size of what is laid down or cut, layer height, nozzle, material,
 temperatures, filament, time, spindle speed, number of tools. Nobody types these
 in.
 
@@ -37,6 +37,8 @@ and there is no other server to trust. Models never leave the browser.
   package. Which kind of machine they are laid out for is the one that needs the
   fewest beds.
 - A skirt that would run off the bed is left out.
+- For a printer with a belt, models lie one behind the other along it, and are sliced
+  at 45°. The same models can be sliced for beds and for belts at once.
 - It uses one core. More would need shared memory, which browsers only give to
   pages that are isolated from all others, and Home Secure's page is not: signing
   in with a pop-up would stop working.
@@ -79,9 +81,12 @@ machines can make.
 
 Each free machine takes the first part in the queue that it can make as it is. A
 machine is free when it has nothing to do **and a person has said that its bed is
-clear**: nothing starts by itself on a bed that may have something on it.
+clear**: nothing starts by itself on a bed that may have something on it. Only a
+belt clears itself: it goes on until what was made has fallen off, and takes the
+next. What went wrong there, a person looks at first.
 
-A machine can make a part if it is of the right kind and model, the part fits,
+A machine can make a part if it is of the right kind and model, the part fits (on a
+round bed that is without the corners),
 its layers are not too thin for it, the nozzle is the same, it gets hot enough,
 and the right material is on. If only the material is wrong, and no other machine
 has it, one machine asks for it. If nothing here could ever make it, the queue

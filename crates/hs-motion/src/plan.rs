@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{AXES, E, SAMPLE_HZ, Segment, TICK_HZ, millimetres, units};
+use crate::{AXES, E, Round, SAMPLE_HZ, Segment, TICK_HZ, millimetres, units};
 use libm::{fabsf, sqrtf};
 
 /// The longest piece a move is cut into, in seconds. It keeps time and
@@ -13,6 +13,9 @@ const PIECE: f32 = 0.1;
 const SHORTEST: f32 = 0.25 / SAMPLE_HZ as f32;
 /// Moves shorter than this, in millimetres, are joined to the next one.
 const TINY: f32 = 0.01;
+/// The furthest that any axis goes, in millimetres: a belt's in one job. Beyond it,
+/// a number of single precision is not exact enough.
+const LONGEST: f32 = 16_000.0;
 /// The fastest a limit may allow, mm/s.
 const FASTEST: f32 = 1000.0;
 
@@ -52,6 +55,8 @@ pub struct Limits {
     pub min: [f32; 3],
     /// Highest X, Y and Z, in millimetres.
     pub max: [f32; 3],
+    /// A machine that gets less far than that in the corners.
+    pub round: Option<Round>,
 }
 
 impl Limits {
@@ -67,11 +72,10 @@ impl Limits {
             && (0.0..=0.95).contains(&self.cruise_ratio)
             && (0.0..=FASTEST).contains(&self.extruder_jump)
             && (0..3).all(|i| self.min[i] <= self.max[i])
-            && self
-                .min
-                .iter()
-                .chain(&self.max)
-                .all(|p| fabsf(*p) <= 1000.0)
+            && self.min.iter().all(|p| fabsf(*p) <= 1000.0)
+            && self.max[..2].iter().all(|p| fabsf(*p) <= 1000.0)
+            // A belt goes on and on.
+            && fabsf(self.max[2]) <= LONGEST
     }
 }
 
@@ -218,6 +222,19 @@ impl<const N: usize> Planner<N> {
     fn inside(&self, to: [f32; 3]) -> bool {
         // Written so that something that is not a number is outside.
         (0..3).all(|i| to[i] >= self.limits.min[i] && to[i] <= self.limits.max[i])
+            && self.limits.round.is_none_or(|round| round.reaches(to))
+    }
+
+    /// Whether a move may end there.
+    pub(crate) fn reaches(&self, to: [f32; 3]) -> bool {
+        self.inside(to)
+    }
+
+    /// The place nearest to one that a move may end at.
+    pub(crate) fn nearest(&self, to: [f32; 3]) -> [f32; 3] {
+        let limits = &self.limits;
+        let to = [0, 1, 2].map(|i| to[i].clamp(limits.min[i], limits.max[i]));
+        limits.round.map_or(to, |round| round.nearest(to))
     }
 
     /// Queues a move after the others.
@@ -229,7 +246,7 @@ impl<const N: usize> Planner<N> {
     }
 
     /// Queues a move that may end outside the machine, for finding out where
-    /// the machine is. It has to stay within 2 m all the same.
+    /// the machine is. It has to stay within reason all the same.
     pub fn push_anywhere(&mut self, mut wanted: Move) -> Result<(), Refused> {
         if !Self::is_sense(&wanted) {
             return Err(Refused::Nonsense);
@@ -250,7 +267,8 @@ impl<const N: usize> Planner<N> {
     }
 
     fn is_sense(wanted: &Move) -> bool {
-        wanted.to.iter().all(|&p| fabsf(p) <= 2_000.0)
+        wanted.to[..2].iter().all(|&p| fabsf(p) <= 2_000.0)
+            && fabsf(wanted.to[2]) <= LONGEST + 1000.0
             && fabsf(wanted.extrude) <= 1000.0
             && wanted.speed > 0.0
             && wanted.speed.is_finite()
@@ -284,8 +302,9 @@ impl<const N: usize> Planner<N> {
         let mut top = wanted.speed.min(length / SHORTEST);
         let mut accel = f32::MAX;
         if moves_head {
-            top = top.min(limits.speed);
-            accel = limits.accel;
+            let pace = limits.round.map_or(1.0, |r| r.pace(self.end, wanted.to));
+            top = top.min(limits.speed * pace);
+            accel = limits.accel * pace;
         }
         for i in 0..AXES {
             let share = fabsf(direction[i]);
@@ -645,6 +664,7 @@ mod tests {
         extruder_jump: 1.0,
         min: [0.0; 3],
         max: [250.0; 3],
+        round: None,
     };
 
     fn to(x: f32, y: f32, speed: f32) -> Move {

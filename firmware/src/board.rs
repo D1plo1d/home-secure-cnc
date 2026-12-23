@@ -72,6 +72,12 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
             p.GPIO38.into(),
             p.GPIO39.into(),
         ],
+        // What feels the bed, if anything: a probe, whether or not Z has a switch too.
+        probe: p.GPIO45.into(),
+        // What has a BLTouch put its pin out or in: its control wire.
+        probe_pin: p.GPIO46.into(),
+        servo: p.RMT,
+        servo_channel: p.RMT_CH0,
         // The gates of the nozzle's and the bed's heaters, and of the fan. Each
         // needs a resistor to ground, so that it is off while the chip starts
         // or restarts.
