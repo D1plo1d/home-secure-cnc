@@ -4,7 +4,7 @@
 //! a time, and does nothing else until then.
 
 use hs_cnc::{Command, Refusal, Settings, State};
-use motion_sim::machine::Machine;
+use motion_sim::machine::{Machine, printer_profile};
 
 /// How far one turn really goes: a belt, a screw and an extruder.
 const TRUE: [f32; 4] = [40.0, 32.0, 8.0, 23.6];
@@ -271,4 +271,21 @@ fn a_heater_is_tuned_while_nobody_waits_for_it() {
     machine.controller.command(Command::Tune(0, 200.0)).unwrap();
     machine.controller.command(Command::Heat(0, 0.0)).unwrap();
     assert_eq!(machine.controller.status().tuning, [false; 2]);
+}
+
+#[test]
+fn a_changed_printer_that_has_been_on_for_long_stays_hot() {
+    // Its settings were changed after an hour, and it is heated in the same moment.
+    let mut machine = Machine::new(printer_profile(), [30.0, 20.0, 5.0]);
+    machine.ms = 3_600_000;
+    machine.controller.command(Command::Heat(0, 210.0)).unwrap();
+    for _ in 0..60_000 {
+        machine.step();
+    }
+    assert_eq!(machine.controller.status().heat_target[0], 210.0);
+    // Ten minutes without use are ten minutes all the same.
+    for _ in 0..545_000 {
+        machine.step();
+    }
+    assert_eq!(machine.controller.status().heat_target[0], 0.0);
 }
