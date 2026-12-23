@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::group::{Candidate, Group, Outcome, Seat};
 use crate::{
-    Can, File, Fit, Guide, Job, Material, Never, Package, Queue, Scanner, Stations, Step, fit,
+    Can, File, Fit, Guide, HERE, Job, Material, Names, Never, Package, Queue, Scanner, Step, Which,
+    fit,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -258,6 +260,8 @@ pub enum Work {
     Unknown,
     /// Nothing: it can start something.
     Clear,
+    /// The file for this is on its way from another device.
+    Fetching(Job),
     /// A mill waiting for a person to clamp the stock and set the zero.
     SetUp(Job),
     /// This is being made.
@@ -279,6 +283,9 @@ pub struct Station {
     pub guide: Option<Guide>,
     /// What it would need loaded to go on with the queue.
     pub wants: Option<(Job, Material)>,
+    /// What it makes is called, if it makes it for another device.
+    pub guest: Option<Names>,
+    pub(crate) seat: Seat,
     /// Not to be given anything to do.
     pub resting: bool,
     /// Whether whatever drives it knows its settings.
@@ -294,19 +301,46 @@ impl Station {
             work: Work::Unknown,
             guide: None,
             wants: None,
+            guest: None,
+            seat: Seat::default(),
             resting: false,
         }
     }
 }
 
+/// A machine, as far as it matters for who makes what: one of this device's or of
+/// another's.
+pub(crate) struct View<'a> {
+    pub(crate) which: Which,
+    pub(crate) can: &'a Can,
+    pub(crate) loaded: Option<&'a Material>,
+    pub(crate) resting: bool,
+    /// The material being put on.
+    pub(crate) changing: Option<&'a Material>,
+    /// The part of this queue that it asks for material for.
+    pub(crate) asks: Option<u32>,
+}
+
+impl View<'_> {
+    /// Whether it could make a part from a file, with this loaded.
+    fn fit(&self, file: &File, part: &crate::Part, loaded: Option<&Material>) -> Fit {
+        if let Some(only) = &file.only
+            && !only.contains(&self.which)
+        {
+            return Fit::Never(Never::Sliced);
+        }
+        fit(&file.needs, &part.wish, self.which, self.can, loaded)
+    }
+}
+
 /// A file on its way in.
 #[derive(Clone, Debug)]
-struct Upload {
-    id: u32,
+pub(crate) struct Upload {
+    pub(crate) id: u32,
     name: String,
-    len: u32,
-    got: u32,
-    only: Option<Stations>,
+    pub(crate) len: u32,
+    pub(crate) got: u32,
+    only: Option<Vec<Which>>,
     scanner: Scanner,
 }
 
@@ -332,7 +366,7 @@ pub struct Shop<F> {
     pub queue: Queue,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
-    keeps: Keeps,
+    pub(crate) keeps: Keeps,
     /// The queue from before the restart, if its files are on a card that is
     /// not in: see [`Self::restore_bytes`].
     pub(crate) away: Option<Queue>,
@@ -340,9 +374,9 @@ pub struct Shop<F> {
     most: usize,
     /// Gives a file of the slicer by its name. See [`Self::set_slicer`].
     pub(crate) slicer: Option<Slicer>,
-    uploads: Vec<Upload>,
+    pub(crate) uploads: Vec<Upload>,
     /// Finished files not in a package yet.
-    loose: Vec<u32>,
+    pub(crate) loose: Vec<u32>,
     pub(crate) removed: Vec<(usize, Package)>,
     /// The most machines this device can drive.
     pub(crate) most_machines: usize,
@@ -353,6 +387,8 @@ pub struct Shop<F> {
     pub(crate) said: Vec<u32>,
     pub(crate) next_event: usize,
     pub(crate) now: u32,
+    /// The other devices with which it shares the queue.
+    pub(crate) group: Group,
 }
 
 impl<F: Files> Shop<F> {
@@ -399,6 +435,7 @@ impl<F: Files> Shop<F> {
             said: alloc::vec![0; count],
             next_event: 0,
             now: 0,
+            group: Group::default(),
         }
     }
 
@@ -426,13 +463,14 @@ impl<F: Files> Shop<F> {
         &mut self,
         name: &str,
         len: u32,
-        only: Option<Stations>,
+        only: Option<Vec<Which>>,
     ) -> Result<u32, NotTaken> {
         if len == 0 {
             return Err(NotTaken::Incomplete);
         }
         // What is kept about a file is less than this and its name.
-        if !self.has_room(150 + name.len()) {
+        let only_bytes = only.as_ref().map_or(0, |only| 9 * only.len());
+        if !self.has_room(160 + name.len() + only_bytes) {
             return Err(NotTaken::QueueFull);
         }
         if self.uploads.len() == UPLOADS {
@@ -498,6 +536,7 @@ impl<F: Files> Shop<F> {
             len: upload.len,
             needs: upload.scanner.finish(),
             only: upload.only,
+            from: None,
         });
         self.changed();
         self.queue.files.last()
@@ -509,15 +548,21 @@ impl<F: Files> Shop<F> {
             loose,
             removed,
             stations,
+            group,
             ..
         } = self;
         let gone = self.queue.tidy(|id| {
             loose.contains(&id)
+                || group.copy == Some(id)
+                || group.lent.iter().any(|lent| lent.job.file == id)
                 || removed
                     .iter()
                     .any(|(_, p)| p.parts.iter().any(|part| part.files.contains(&id)))
                 || stations.iter().any(|s| match s.work {
-                    Work::SetUp(job) | Work::Making(job) | Work::Done(job, _) => job.file == id,
+                    Work::Fetching(job)
+                    | Work::SetUp(job)
+                    | Work::Making(job)
+                    | Work::Done(job, _) => job.file == id,
                     Work::Unknown | Work::Clear => false,
                 })
         });
@@ -550,6 +595,7 @@ impl<F: Files> Shop<F> {
             (part.made, part.making, part.held) = (0, 0, false);
             self.loose.retain(|id| !part.files.contains(id));
         }
+        package.rank = self.rank_at(true);
         let id = package.id;
         self.queue.packages.push(package);
         self.changed();
@@ -587,22 +633,29 @@ impl<F: Files> Shop<F> {
 
     // ---- Machines ----
 
+    /// Every machine that counts for this queue: this device's, and what is known
+    /// of the others'. `present`: only of devices that are there.
+    fn views(&self, present: bool) -> impl Iterator<Item = View<'_>> {
+        let ours = self.stations.iter().enumerate().map(|(i, s)| View {
+            which: Which::here(i),
+            can: &s.config.can,
+            loaded: s.loaded.as_ref(),
+            resting: s.resting,
+            changing: s.guide.as_ref().and_then(|guide| guide.to.as_ref()),
+            asks: s
+                .wants
+                .as_ref()
+                .filter(|(job, _)| job.home == HERE)
+                .map(|(job, _)| job.part),
+        });
+        ours.chain(self.group.views(present))
+    }
+
     /// Whether a machine could make a part, and from which of its files.
-    fn fit_part(&self, station: usize, part: &crate::Part) -> (Fit, u32) {
-        let s = &self.stations[station];
+    fn fit_part(&self, view: &View<'_>, part: &crate::Part) -> (Fit, u32) {
         let mut best = (Fit::Never(Never::Kind), 0);
         for file in part.files.iter().filter_map(|id| self.queue.file(*id)) {
-            let fit = if file.only.is_some_and(|only| !only.has(station)) {
-                Fit::Never(Never::Sliced)
-            } else {
-                fit(
-                    &file.needs,
-                    &part.wish,
-                    station as u8,
-                    &s.config.can,
-                    s.loaded.as_ref(),
-                )
-            };
+            let fit = view.fit(file, part, view.loaded);
             let rank = |fit: &Fit| match fit {
                 Fit::Ready => 3,
                 Fit::Load(_) => 2,
@@ -620,8 +673,8 @@ impl<F: Files> Shop<F> {
     /// Whether any machine could make a part, by the best of them.
     pub fn best_fit(&self, part: &crate::Part) -> Fit {
         let mut best = Fit::Never(Never::Kind);
-        for i in 0..self.stations.len() {
-            match (self.fit_part(i, part).0, &best) {
+        for view in self.views(false) {
+            match (self.fit_part(&view, part).0, &best) {
                 (Fit::Ready, _) => return Fit::Ready,
                 (fit @ Fit::Load(_), Fit::Never(_)) => best = fit,
                 (fit @ Fit::Never(_), Fit::Never(Never::Kind)) => best = fit,
@@ -629,6 +682,45 @@ impl<F: Files> Shop<F> {
             }
         }
         best
+    }
+
+    /// What there is in this queue for a machine: the first part that it can make
+    /// as it is, or else the first that it could with other material, unless
+    /// another machine sees to that.
+    pub(crate) fn candidate(&self, view: &View<'_>) -> Option<Candidate> {
+        let mut wants = None;
+        for (package, part) in self.queue.open() {
+            let (fit, file) = self.fit_part(view, part);
+            let this = |fit| {
+                let file = self.queue.file(file)?;
+                Some(Candidate {
+                    rank: package.rank,
+                    fit,
+                    job: Job {
+                        home: HERE,
+                        token: 0,
+                        package: package.id,
+                        part: part.id,
+                        file: file.id,
+                    },
+                    len: file.len,
+                    file_name: file.name.clone(),
+                    names: Names {
+                        package: package.name.clone(),
+                        part: part.name.clone(),
+                        seconds: file.needs.seconds,
+                    },
+                })
+            };
+            match fit {
+                Fit::Ready => return this(fit),
+                Fit::Load(_) if wants.is_none() && !self.is_seen_to(view.which, package, part) => {
+                    wants = this(fit);
+                }
+                _ => {}
+            }
+        }
+        wants
     }
 
     /// Goes on with everything: gives machines the bytes they need, notices
@@ -775,6 +867,9 @@ impl<F: Files> Shop<F> {
         if (i..self.stations.len()).any(|k| self.is_at_work(k, &*drives[k])) {
             return Err(NotSetUp::Busy);
         }
+        if let Work::Fetching(job) = self.stations[i].work {
+            self.give_back(i, job);
+        }
         let _ = self.clear(i, false);
         self.stations.remove(i);
         for station in &mut self.stations[i..] {
@@ -782,14 +877,12 @@ impl<F: Files> Shop<F> {
         }
         let packages = self.queue.packages.iter_mut();
         for part in packages.flat_map(|package| &mut package.parts) {
-            part.wish.station = match part.wish.station {
-                Some(one) if usize::from(one) == i => None,
-                Some(one) if usize::from(one) > i => Some(one - 1),
-                other => other,
-            };
+            part.wish.station = part.wish.station.and_then(|one| one.without(i));
         }
         for file in &mut self.queue.files {
-            file.only = file.only.map(|only| only.without(i));
+            if let Some(only) = &mut file.only {
+                *only = only.iter().filter_map(|one| one.without(i)).collect();
+            }
         }
         // What is on its way in may be meant for machines by their old numbers.
         for upload in self.uploads.drain(..) {
@@ -828,75 +921,93 @@ impl<F: Files> Shop<F> {
             && !status.moving
     }
 
-    /// Whether nobody has to change the material of machine `i` for a part:
+    /// Whether nobody has to change the material of a machine for a part:
     /// another machine has the right one on, or is about to, or asks already.
-    fn is_seen_to(&self, i: usize, package: &Package, part: &crate::Part) -> bool {
+    fn is_seen_to(&self, which: Which, package: &Package, part: &crate::Part) -> bool {
         let left = part.copies.saturating_mul(package.copies) - part.made - part.making;
         let mut asking = 0;
-        for (j, other) in self.stations.iter().enumerate().filter(|(j, _)| *j != i) {
-            if self.fit_part(j, part).0 == Fit::Ready && !other.resting {
+        for other in self.views(true).filter(|other| other.which != which) {
+            if self.fit_part(&other, part).0 == Fit::Ready && !other.resting {
                 return true;
             }
-            let changing = other.guide.as_ref().is_some_and(|guide| {
-                let to = guide.to.as_ref();
+            let changing = other.changing.is_some_and(|to| {
                 part.files
                     .iter()
                     .filter_map(|id| self.queue.file(*id))
-                    .filter(|file| file.only.is_none_or(|only| only.has(j)))
-                    .any(|file| {
-                        fit(&file.needs, &part.wish, j as u8, &other.config.can, to) == Fit::Ready
-                    })
+                    .any(|file| other.fit(file, part, Some(to)) == Fit::Ready)
             });
-            let asks = other
-                .wants
-                .as_ref()
-                .is_some_and(|(job, _)| job.part == part.id);
-            asking += u16::from(changing || asks);
+            asking += u16::from(changing || other.asks == Some(part.id));
         }
         asking >= left
     }
 
+    /// Gives a machine that has nothing to do the first thing in the order of all
+    /// the queues that it can make.
     fn give_work(&mut self, i: usize, drives: &mut [&mut dyn Drive]) {
-        let mut wants = None;
-        let mut job = None;
-        if self.keeps != Keeps::Lost && self.is_free(i, &*drives[i]) {
-            for (package, part) in self.queue.open() {
-                let (fit, file) = self.fit_part(i, part);
-                let this = Job {
-                    package: package.id,
-                    part: part.id,
-                    file,
-                };
-                match fit {
-                    Fit::Ready => {
-                        job = Some(this);
-                        break;
-                    }
-                    Fit::Load(material)
-                        if wants.is_none() && !self.is_seen_to(i, package, part) =>
-                    {
-                        wants = Some((this, material));
-                    }
-                    _ => {}
-                }
-            }
+        // The file for something of another's queue is here.
+        if let Work::Fetching(job) = self.stations[i].work
+            && !self.stations[i].seat.is_fetching()
+        {
+            self.begin(i, job, drives[i]);
+            return;
         }
-        if let Some(job) = job {
-            wants = None;
-            if self.stations[i].config.can.kind == Kind::Mill {
-                self.stations[i].work = Work::SetUp(job);
-            } else if !self.start(i, job, drives[i]) {
+        let free = self.is_free(i, &*drives[i]);
+        self.stations[i].seat.free = free && self.keeps != Keeps::Lost;
+        let mut wants = None;
+        if self.stations[i].seat.free && self.stations[i].seat.taking.is_none() {
+            // What is more urgent may be with a device that has not said so yet.
+            if self.is_waiting_for_offers(i) {
                 return;
             }
-            if let Some(part) = self.queue.part(&job) {
-                part.making += 1;
+            let ours = View {
+                which: Which::here(i),
+                can: &self.stations[i].config.can,
+                loaded: self.stations[i].loaded.as_ref(),
+                resting: false,
+                changing: None,
+                asks: None,
+            };
+            let ours = self.candidate(&ours);
+            let theirs = self.stations[i].seat.offers.iter();
+            let me = |job: &Job| self.group.absolute(job.home);
+            let best = ours
+                .iter()
+                .chain(theirs.filter_map(|offer| offer.what.as_ref()))
+                .min_by_key(|what| (what.fit != Fit::Ready, what.rank, me(&what.job)))
+                .cloned();
+            match best {
+                Some(what) if what.fit != Fit::Ready => {
+                    if let Fit::Load(material) = what.fit {
+                        wants = Some((what.job, material));
+                    }
+                }
+                Some(what) if what.job.home == HERE => {
+                    if !self.begin(i, what.job, drives[i]) {
+                        return;
+                    }
+                    if let Some(part) = self.queue.part(&what.job) {
+                        part.making += 1;
+                    }
+                }
+                Some(what) => self.take(i, what),
+                None => {}
             }
-            self.changed();
         }
         if self.stations[i].wants != wants {
             self.stations[i].wants = wants;
             self.changed();
         }
+    }
+
+    /// Starts on something whose file is here, or has a mill set up for it.
+    fn begin(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
+        if self.stations[i].config.can.kind == Kind::Mill {
+            self.stations[i].work = Work::SetUp(job);
+        } else if !self.start(i, job, drive) {
+            return false;
+        }
+        self.changed();
+        true
     }
 
     fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
@@ -936,18 +1047,16 @@ impl<F: Files> Shop<F> {
             Work::Unknown => None,
             Work::Done(job, ended) => Some((job, ended == Ended::Done)),
             Work::SetUp(job) => Some((job, false)),
-            Work::Clear | Work::Making(_) => return false,
+            Work::Clear | Work::Fetching(_) | Work::Making(_) => return false,
         };
-        station.work = Work::Clear;
-        if let Some((job, done)) = ended
-            && let Some(part) = self.queue.part(&job)
-        {
-            part.making = part.making.saturating_sub(1);
-            if good && done {
-                part.made += 1;
-            } else if !done {
-                part.held = true;
-            }
+        (station.work, station.guest) = (Work::Clear, None);
+        if let Some((job, done)) = ended {
+            let outcome = match (good, done) {
+                (true, true) => Outcome::Made,
+                (false, true) => Outcome::Again,
+                (_, false) => Outcome::Held,
+            };
+            self.settle(&job, outcome);
         }
         self.tidy();
         self.changed();

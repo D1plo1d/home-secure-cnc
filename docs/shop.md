@@ -108,12 +108,12 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Request | | Answer |
 |---|---|---|
 | Everything | `00` | JSON |
-| New file | `01` ‖ length[4] ‖ name ‖ perhaps the machines it was sliced for[4], a bit each | number[4] |
+| New file | `01` ‖ length[4] ‖ name ‖ perhaps the machines it was sliced for: count[1] ‖ machines | number[4] |
 | Piece | `02` ‖ file[4] ‖ at[4] ‖ bytes | |
 | All there | `03` ‖ file[4] | what it needs, JSON |
 | Add a package | `04` ‖ copies[2] ‖ name ‖ count[1] ‖ parts | number[4] |
 | Change a package | `05` ‖ package[4] ‖ `00` remove, `01` put back, `02` ‖ place[2], `03` ‖ copies[2], `04` ‖ held[1] | |
-| Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more | |
+| Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more, `04` it is not being made on a device that is gone | |
 | Bed is clear | `07` ‖ machine[1] ‖ came out well[1] | |
 | Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
 | Material | `09` ‖ machine[1] ‖ `00` ‖ material: load, `01` done my part, `02` more, `03` leave it, `04` ‖ material: in there already, `05` ‖ resting[1] | |
@@ -123,10 +123,12 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Set up a machine | `0d` ‖ machine[1] (`ff` for a new one) ‖ name ‖ model ‖ Cura's name ‖ profile ‖ settings, the last two with a length[2] | `00` ‖ machine[1], or `01` ‖ section, key and why, with bars between |
 | Take a machine away | `0e` ‖ machine[1] | |
 | A machine's settings | `0f` ‖ machine[1] | text |
+| Ask another device | `11` ‖ device[8] ‖ a request | a number[4] to ask for the answer with |
+| Its answer | `12` ‖ number[4] | the answer whole, or `02` ‖ `not yet` |
 | What a barcode is on | `10` ‖ code[8] ‖ perhaps a material, to remember | the material, or nothing |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
-machine[1] (`ff` for any); a material is kind ‖ colour. Texts have their length[1]
+`00`, or `01` ‖ machine; a machine is device[8] ‖ number[1]; a material is kind ‖ colour. Texts have their length[1]
 in front; numbers are big endian. The answer starts with `00` done, `01` not
 understood, or `02` ‖ why not, in words for programs. Twice a second each machine
 says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev` changes, the app
@@ -134,19 +136,65 @@ asks for everything again.
 
 ## Printers with a device each
 
-Here one device has all the machines, which is how the simulator shows a whole
-shop. With a device in each printer, each keeps its own `Station`, and the queue
-has to be shared. Home Secure's cells have what that takes: data that merges
-(`cell/` keys, and `cell/dev/<device>/` keys that only that device writes), a
-leader, and jobs handed out exactly once. The rules above stay the same; what is
-missing is:
+A printer's chip drives one machine, so several printers are several devices. They
+share one queue once their owner has said that they work together: "Share the queue
+with another printer" in the app of any of them. Home Secure sees to who is of the
+group and to what they say to each other (its `docs/protocols/cluster.md`); at most
+sixteen. Whoever may use one of them can then use them all.
 
-- the queue as records of the cell's store, which is 3.5 kB now and too small;
-- the files, which each device has on its own card, sent between devices;
-- a way for a device to claim a job, as a user can;
-- the app making a fleet of several devices.
+**Every package stays with the device it was added on**, its home, with its files.
+Only the home hands out its parts and counts what is made. So a part is never begun
+twice, whatever drops off the network, and there is nothing to vote on.
+
+What makes it one queue:
+
+- A machine with nothing to do asks every device what there is for it. The home
+  answers by the same rules as for its own machines: the first part that suits it, or
+  what would have to be loaded if nobody else sees to it. The machine takes the first
+  in the order of all queues. It waits for every answer before it starts its own.
+- Every package has a rank. A new one goes behind everything in the group, and
+  "Make it first" in front of everything.
+- What it takes it copies first, whole, onto its own card. From then on it does not
+  need the home, and a printer that loses the network goes on printing.
+- When a person has taken it off and said how it came out, the home is told, again
+  and again until it answers, also after a restart.
+
+| When | Then |
+|---|---|
+| a device cannot be reached | what is in its queue waits; what it was making for others counts as being made, for as long as it takes |
+| it is back | it says how things came out |
+| it never comes back | a person says "It is not being made", and the part is open again |
+| it forgot (its power went before it had kept anything) | its home notices within half a minute, and the part is open again |
+| the home goes away while its file is copied | after half a minute the machine gives it back and does something else |
+| there is no room for the file | it gives it back, and leaves that home alone for a minute |
+
+The app talks to one device, and through it to the others (`11` and `12` below), and
+shows all of them as one shop (`together` in `app.js`).
+
+Tested with up to three devices and one packet in five to eight lost
+(`crates/hs-shop/tests/group.rs`), and with three simulated devices in Chrome
+(`tools/shop-sim/farm.mjs`). Never on chips, and never with a real network's delays.
+
+### What devices say
+
+`src/talk.rs` makes questions and answers out of packets that can be lost: a question
+is asked again until its answer is there, and is not carried out twice. The questions:
+
+| | | Answer |
+|---|---|---|
+| `00` | a request of the app | its answer |
+| `01` ‖ the machine | what there is for it | `00`, or a part, perhaps with the material it would need |
+| `02` ‖ token[4] ‖ machine[1] ‖ package[4] ‖ part[4] ‖ file[4] ‖ name | "I take this" | `01`, or `00`: too late |
+| `03` ‖ file[4] ‖ at[4] ‖ length[2] | a piece of a file | its bytes |
+| `04` ‖ token[4] ‖ how[1] | how it came out: well, to be made again, or something went wrong | |
+
+Besides, every five seconds, and when something changes, a device says hello: its
+revision, the ranks of what it has, how its machines stand, and the tokens of what it
+has of others'. While somebody looks at it through another device's app, it also sends
+that device what its machines say twice a second.
 
 ## Not built yet
 
-The above; weight left on a spool; several spools in one printer; printing with
-several filaments at once.
+Weight left on a spool; several spools in one printer; printing with several
+filaments at once; files kept on more than one device, so that a queue outlives its
+home; groups of more than sixteen.

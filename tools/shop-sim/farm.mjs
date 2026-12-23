@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Printers with a device each, one queue: three simulated devices, put in a group
+// from the app of one, and all of them used through that one.
+//
+//   node tools/shop-sim/farm.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
+
+import { check, dir, file, fillIn, picture as shoot, start, step, visit } from "./harness.mjs";
+
+let browser, page, app, failed = false;
+const running = [];
+const picture = (name) => shoot(page, name);
+const button = (name) => app.getByRole("button", { name });
+const card = (name) => app.locator("#stations .card", { hasText: name }).first();
+const pack = (name) => app.locator(".package", { hasText: name }).first();
+const shop = () => app.locator("body").evaluate(() => shop);
+const boot = (called, port = 0) => start(port, [], called, { SHOP_MACHINES: called, SHOP_MOST: "1", SHOP_SPEED: "15" });
+async function until(what, test, seconds = 60) {
+  for (let i = 0; i < seconds * 4; i += 1) { if (await test()) return; await page.waitForTimeout(250); }
+  throw new Error(`never: ${what}; ${JSON.stringify((await shop()).stations.map((s) => [s.name, s.work, s.live.state]))}`);
+}
+/** Something square, some minutes long. */
+function print(name, layers) {
+  let text = "; filament_type = PLA\n; layer_height = 0.2\n; nozzle_diameter = 0.4\nG28\nM83\nM140 S50\nM109 S200\n";
+  for (let i = 0; i < layers; i += 1) text += `G1 Z${(0.2 * (i + 1)).toFixed(2)} F600\nG1 X60 Y60 F9000\n;TYPE:WALL-OUTER\nG1 X100 E2 F2400\nG1 Y100 E2\nG1 X60 E2\nG1 Y60 E2\n${"; a comment that makes the file longer\n".repeat(30)}`;
+  return file(`${name}.gcode`, `${text}G1 Z60\n`);
+}
+async function send(what) {
+  await app.locator("#files").setInputFiles(what);
+  await button(/^Make \d+ part/).click({ timeout: 30000 });
+}
+
+try {
+  for (const called of ["ada", "bo", "router"]) running.push(await boot(called));
+  const [first] = running, origin = `http://localhost:${first.manifest.control_port}`;
+  ({ browser, page, app } = await visit(first, () => { failed = true; }));
+  const link = ({ manifest }) => `${origin}/?room=${encodeURIComponent(`http://127.0.0.1:${manifest.control_port}`)}&at=127.0.0.1:${manifest.udp_port}#${manifest.pairing}`;
+  for (const [i, name] of [[1, "bench"], [2, "shed"]]) {
+    await page.goto(link(running[i]));
+    await page.click("#unlock");
+    await fillIn(page, name);
+    await app.locator("#stations .card").first().waitFor({ timeout: 30000 });
+  }
+  await page.goto(origin + `/?room=${encodeURIComponent(origin)}`);
+  await page.click("#unlock");
+  await page.locator(".devices li .open", { hasText: "workshop" }).click();
+  await card("Ada").waitFor({ timeout: 30000 });
+  check(await app.locator("#stations .card").count() === 1, "it is on its own");
+  await button("Share the queue with another printer").click();
+  for (const name of ["bench", "shed"]) {
+    await page.getByRole("switch", { name: `Work together with ${name}` }).click();
+    await page.getByText(`${name} and workshop work together now.`).waitFor({ timeout: 40000 });
+  }
+  await picture("choose");
+  await page.click("#done");
+  await card("Bo").waitFor({ timeout: 60000 });
+  await card("Router").waitFor({ timeout: 60000 });
+  await picture("together");
+  step("two more devices join the queue from the app of the first, and their machines are there");
+
+  // Everything about them is done from here.
+  for (const name of ["Ada", "Bo"]) {
+    await card(name).getByRole("button", { name: "It is empty" }).click();
+    await card(name).getByRole("button", { name: /More about/ }).click();
+    const sheet = app.locator("#sheet");
+    await sheet.getByRole("button", { name: "Change", exact: true }).click();
+    const white = sheet.getByRole("button", { name: "white", exact: true });
+    if ((await white.getAttribute("aria-pressed")) !== "true") await white.click();
+    await sheet.getByRole("button", { name: "It is in there already" }).click();
+    await card(name).getByText("white PLA").waitFor({ timeout: 20000 });
+  }
+  await send(print("tile", 60));
+  await pack("tile").getByRole("button", { name: /More about/ }).click();
+  for (let i = 0; i < 3; i += 1) await app.locator("#sheet").getByRole("button", { name: "More", exact: true }).first().click();
+  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
+  await until("both print", async () => (await shop()).stations.slice(0, 2).every((s) => s.work.is === "making"));
+  await card("Bo").getByText("Printing").waitFor({ timeout: 90000 });
+  await card("Ada").getByText("Printing").waitFor({ timeout: 90000 });
+  await page.waitForTimeout(1500);
+  await picture("printing");
+  const [, bo] = (await shop()).stations;
+  check(bo.work.name === "tile" && bo.work.home, "what Bo makes is Ada's");
+  step("what is added on one printer is printed by both, and seen from one app");
+
+  await card("Bo").getByRole("button", { name: "Pause" }).click();
+  await card("Bo").getByText("Paused").waitFor({ timeout: 30000 });
+  await card("Bo").getByRole("button", { name: "Carry on" }).click();
+  await card("Bo").getByText("Paused").waitFor({ state: "detached", timeout: 30000 });
+  step("another device's printer is paused and goes on");
+
+  // Bo's device goes, in the middle of a print, and comes back.
+  const port = running[1].manifest.control_port;
+  running[1].device.kill();
+  await new Promise((r) => running[1].device.once("exit", r));
+  await app.getByText("Bo cannot be reached").waitFor({ timeout: 60000 });
+  await pack("tile").getByText("Bo had begun on it").waitFor({ timeout: 20000 });
+  await picture("gone");
+  running[1] = await boot("bo", port);
+  await card("Bo").getByText("tile is not finished").waitFor({ timeout: 90000 });
+  await card("Bo").getByRole("button", { name: "It is empty" }).click();
+  await pack("tile").getByRole("button", { name: "Try again" }).click({ timeout: 30000 });
+  await until("Bo prints again", async () => (await shop()).stations.find((s) => s.name === "Bo")?.work.is === "making");
+  step("a device that goes away is said to be, and one that comes back goes on");
+
+  // All of them, each once.
+  for (let i = 0; i < 1200; i += 1) {
+    const all = await shop();
+    if (all.packages[0].made) break;
+    for (const name of ["Ada", "Bo"]) {
+      const good = card(name).getByRole("button", { name: "It came out well" });
+      if (await good.count()) await good.click({ timeout: 10000 }).catch(() => {});
+    }
+    await page.waitForTimeout(250);
+  }
+  const done = (await shop()).packages[0];
+  check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${JSON.stringify(done.parts[0])})`);
+  step("four are ordered, and four are made");
+
+  // From Bo's own app the queue is the same.
+  await page.goto(origin + `/?room=${encodeURIComponent(origin)}`);
+  await page.click("#unlock");
+  await page.locator(".devices li .open", { hasText: "bench" }).click();
+  await card("Bo").waitFor({ timeout: 30000 });
+  await card("Ada").waitFor({ timeout: 30000 });
+  await pack("tile").getByText("All made").waitFor({ timeout: 20000 });
+  await picture("from-another");
+  step("the queue is the same from another printer's app");
+} catch (error) {
+  failed = true;
+  console.log(`FAILED: ${error.message}`);
+  for (const one of running) console.log(one.said().split("\n").filter((l) => !/light:|arrived intact|saved/.test(l)).slice(-3).join("\n"));
+  try { await picture("failed"); } catch {}
+} finally {
+  await browser?.close();
+  running.forEach((one) => one.device.kill());
+}
+process.exit(failed ? 1 : 0);

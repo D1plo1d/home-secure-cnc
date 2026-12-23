@@ -83,6 +83,12 @@ impl Json {
         self.comma = true;
     }
 
+    pub(crate) fn whole(&mut self, name: &str, value: i32) {
+        self.start(name);
+        let _ = write!(self.out, "{value}");
+        self.comma = true;
+    }
+
     pub(crate) fn yes(&mut self, name: &str, value: bool) {
         self.start(name);
         let _ = write!(self.out, "{value}");

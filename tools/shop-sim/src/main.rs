@@ -75,6 +75,7 @@ struct World {
     rigs: Vec<Rig>,
     dir: Option<PathBuf>,
     kept: u32,
+    started: Instant,
 }
 
 impl World {
@@ -161,6 +162,24 @@ impl hs_device::Machine for Workshop {
     fn event(&mut self) -> Option<Vec<u8>> {
         let mut world = self.0.lock().expect("no panics");
         world.with(|shop, drives| shop.event(drives))
+    }
+
+    fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
+        let mut world = self.0.lock().expect("no panics");
+        world.shop.set_group(cell.me, &cell.others, random);
+    }
+
+    // Other devices go by the time of day, however fast the machines run here.
+    fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
+        let mut world = self.0.lock().expect("no panics");
+        let now = world.started.elapsed().as_millis() as u32;
+        world.shop.say(now)
+    }
+
+    fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
+        let mut world = self.0.lock().expect("no panics");
+        let now = world.started.elapsed().as_millis() as u32;
+        world.with(|shop, drives| shop.hear(now, from, message, drives));
     }
 
     fn busy(&self) -> bool {
@@ -256,6 +275,7 @@ fn main() {
     }
     let world = Arc::new(Mutex::new(World {
         kept: shop.revision(),
+        started: Instant::now(),
         shop,
         slot,
         rigs: machines

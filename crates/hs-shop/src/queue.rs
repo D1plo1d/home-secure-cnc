@@ -15,25 +15,45 @@ pub struct File {
     pub len: u32,
     /// What it needs.
     pub needs: Needs,
-    /// The machines it was sliced for, by their numbers; `None` for any that can
+    /// The machines it was sliced for; `None` for any that can
     /// make it.
-    pub only: Option<Stations>,
+    pub only: Option<Vec<Which>>,
+    /// The device it was copied from and its number there, if it was.
+    pub from: Option<(Member, u32)>,
 }
 
-/// Some of the machines, by their numbers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Stations(pub u32);
+/// A device of the group: the first eight bytes of its identity.
+pub type Member = [u8; 8];
 
-impl Stations {
-    /// Whether a machine is among them.
-    pub fn has(self, station: usize) -> bool {
-        station < 32 && self.0 & (1 << station) != 0
+/// This device, whichever it is.
+pub const HERE: Member = [0; 8];
+
+/// A machine: which device drives it, and its number there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Which {
+    /// The device, or [`HERE`].
+    pub device: Member,
+    /// The machine's number.
+    pub i: u8,
+}
+
+impl Which {
+    /// A machine of this device.
+    pub const fn here(i: usize) -> Self {
+        Self {
+            device: HERE,
+            i: i as u8,
+        }
     }
 
-    /// The same machines, once one is gone and those after it have moved up.
-    pub(crate) fn without(self, station: usize) -> Self {
-        let below = (1u32 << station.min(31)) - 1;
-        Self(self.0 & below | (self.0 >> 1) & !below)
+    /// The same machine, once number `gone` here is gone and those after it have
+    /// moved up. `None` for that one.
+    pub(crate) fn without(self, gone: usize) -> Option<Self> {
+        match usize::from(self.i) {
+            i if self.device != HERE || i < gone => Some(self),
+            i if i == gone => None,
+            i => Some(Self::here(i - 1)),
+        }
     }
 }
 
@@ -72,6 +92,8 @@ pub struct Package {
     pub parts: Vec<Part>,
     /// Not to be started for now.
     pub held: bool,
+    /// Its place among those of all devices: the lowest is made first.
+    pub rank: i32,
 }
 
 impl Package {
@@ -95,7 +117,7 @@ impl Package {
     pub(crate) fn kept(&self) -> usize {
         let parts = self.parts.iter().map(|part| {
             let words = part.name.len() + part.wish.kind.len() + part.wish.colour.len();
-            20 + words + 4 * part.files.len()
+            36 + words + 4 * part.files.len()
         });
         20 + self.name.len() + parts.sum::<usize>()
     }
@@ -108,11 +130,16 @@ impl Package {
 /// One thing to make: a part, on a machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Job {
+    /// The device whose queue it is in, or [`HERE`]. The numbers of the package
+    /// and the part are that one's.
+    pub home: Member,
+    /// The number that this device took it under, if it is another's.
+    pub token: u32,
     /// Its package.
     pub package: u32,
     /// Its part.
     pub part: u32,
-    /// The file to make it from.
+    /// The file to make it from, here.
     pub file: u32,
 }
 
@@ -144,8 +171,11 @@ impl Queue {
         self.packages.iter_mut().find(|package| package.id == id)
     }
 
-    /// The part a job makes.
+    /// The part a job makes, if it is of this queue.
     pub fn part(&mut self, job: &Job) -> Option<&mut Part> {
+        if job.home != HERE {
+            return None;
+        }
         self.package(job.package)?
             .parts
             .iter_mut()

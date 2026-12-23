@@ -11,11 +11,13 @@
 
 const pending = new Map();
 let nextId = 0;
-const send = (bytes) => new Promise((resolve, reject) => {
+// Asks something of the page around the app.
+const askPage = (message) => new Promise((resolve, reject) => {
   const id = ++nextId;
   pending.set(id, { resolve, reject });
-  parent.postMessage({ homeSecure: 1, id, request: bytes }, "*");
+  parent.postMessage({ homeSecure: 1, id, ...message }, "*");
 });
+const send = (bytes) => askPage({ request: bytes });
 
 class Refused extends Error {}
 
@@ -36,7 +38,7 @@ class Bytes {
   async ask(more) {
     const request = more ? new Uint8Array(this.out.length + more.length) : Uint8Array.from(this.out);
     if (more) { request.set(this.out); request.set(more, this.out.length); }
-    const answer = new Uint8Array(await send(request));
+    const answer = await deliver(request);
     if (answer[0] === 2) throw new Refused(new TextDecoder().decode(answer.slice(1)));
     if (answer[0] !== 0) throw new Error("the device did not understand");
     return answer.slice(1);
@@ -46,14 +48,95 @@ const ask = (...first) => new Bytes(...first);
 const u32 = (bytes) => new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
 const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 
+// --------------------------------------------------------- several devices
+//
+// Printers with a device each can share a queue. The app talks to one of them,
+// and through it to the others: a request is about a machine, a package or a file,
+// and goes to the device that has it. Here all of them are one shop: machines are
+// numbered through, this device's first, and the numbers of packages and files say
+// which device they are of.
+
+const PER_DEVICE = 1e8; // More packages and files than any device ever has.
+const devices = [""];   // Their names, in the order they were met; this one first.
+const states = new Map(); // What each of the others last said of itself.
+const numbered = (device, id) => devices.indexOf(device) * PER_DEVICE + id;
+const bytesOf = (device) => (device.match(/../g) || []).map((pair) => parseInt(pair, 16));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Which device a request is for, with the numbers put as that one has them.
+function addressed(request) {
+  const op = request[1], out = request.slice(), view = new DataView(out.buffer);
+  if ([0x07, 0x08, 0x09, 0x0d, 0x0e, 0x0f].includes(op) && request[2] !== 255) {
+    const station = shop?.stations[request[2]];
+    if (station) { out[2] = station.at.i; return [station.at.device, out]; }
+  }
+  if ([0x05, 0x06, 0x0a].includes(op)) {
+    const id = view.getUint32(2);
+    view.setUint32(2, id % PER_DEVICE);
+    return [devices[Math.floor(id / PER_DEVICE)] || "", out];
+  }
+  return ["", out];
+}
+async function deliver(request) {
+  const [device, exact] = addressed(request);
+  if (!device) return new Uint8Array(await send(exact));
+  const answer = await passOn(device, exact.subarray(1));
+  // It may have changed something there.
+  const known = states.get(device);
+  if (known && exact[1] !== 0x0a) known.fresh = 0;
+  return answer;
+}
+// Asks another device through this one, which gives a number to ask for the answer with.
+async function passOn(device, request) {
+  const away = new TextEncoder().encode("\x02away");
+  const ticket = new Uint8Array(await send(Uint8Array.from([0x60, 0x11, ...bytesOf(device), ...request])));
+  if (ticket[0] !== 0) return ticket;
+  for (let wait = 30; ; wait = Math.min(wait * 1.5, 400)) {
+    await pause(wait);
+    const answer = new Uint8Array(await send(Uint8Array.from([0x60, 0x12, ...ticket.subarray(1)])));
+    if (answer[0] === 0) return answer.slice(1);
+    if (new TextDecoder().decode(answer.subarray(1)) !== "not yet") return away;
+  }
+}
+
+// How long what another device said of itself holds: it goes on saying how its
+// machines stand for a minute after it was asked.
+const FRESH = 40000;
+// One shop out of what every device says of itself.
+function together(own) {
+  const others = own.group?.others || [], all = { ...own, stations: [], packages: [], files: [], gone: [] };
+  const add = (device, state) => {
+    state.stations.forEach((s, i) => all.stations.push({ ...s, at: { device, i }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
+    all.files.push(...state.files.map((f) => ({ ...f, id: numbered(device, f.id) })));
+    all.packages.push(...state.packages.map((p) => ({ ...p, id: numbered(device, p.id), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)) })) })));
+  };
+  add("", own);
+  for (const { id, up, names } of others) {
+    const state = states.get(id)?.state;
+    if (up && state) add(id, state); else all.gone.push(...names.map((name) => ({ name, up })));
+  }
+  all.own = own.stations.length;
+  all.packages.sort((a, b) => a.rank - b.rank || a.id - b.id);
+  return all;
+}
+
 // ------------------------------------------------------------- the state
 
-let shop = null;       // Everything, as the device last told it.
-let looking = false, lost = 0; // How often in a row the device was not reached.
+let shop = null;       // Everything, as the devices last told it.
+let looking = false, again = false, lost = 0; // How often in a row the device was not reached.
 async function look() {
-  if (looking) return;
+  // What changed while it was looking is looked at once more.
+  if (looking) { again = true; return; }
   looking = true;
-  try { shop = json(await ask(0).ask()); lost = 0; } catch (e) {
+  try {
+    const own = json(await ask(0).ask()), here = own.group?.others.filter((o) => o.up) || [];
+    for (const { id } of here) if (!devices.includes(id)) devices.push(id);
+    await Promise.all(here.filter(({ id }) => !(Date.now() - (states.get(id)?.fresh || 0) < FRESH)).map(async ({ id }) => {
+      const answer = await passOn(id, Uint8Array.of(0));
+      if (answer[0] === 0) states.set(id, { state: json(answer.slice(1)), fresh: Date.now() });
+    }));
+    shop = together(own); lost = 0;
+  } catch (e) {
     // It may only be busy, or the network slow. Whoever has a list on the screen is told after a while.
     lost += 1;
     if (lost > 2 || shop) toast(`Could not reach the device: ${e.message}`);
@@ -62,7 +145,9 @@ async function look() {
   looking = false;
   if (lost) return;
   draw(); $("files").accept = accept();
+  if (again) { again = false; look(); }
 }
+setInterval(() => { if (shop?.group) look(); }, FRESH / 2);
 
 addEventListener("message", (e) => {
   if (e.source !== parent || e.data?.homeSecure !== 1) return;
@@ -73,10 +158,12 @@ addEventListener("message", (e) => {
   } else if (e.data.event) {
     const event = new Uint8Array(e.data.event);
     if (event[0] !== 77) return; // 'M'
-    const { rev, i, live } = json(event.slice(1));
+    const { rev, i, live, from = "" } = json(event.slice(1));
     if (!shop) return;
-    if (shop.stations[i]) shop.stations[i].live = live;
-    if (rev !== shop.rev) look(); else draw();
+    const station = shop.stations.find((s) => s.at.device === from && s.at.i === i), known = from ? states.get(from) : null;
+    if (station) station.live = live;
+    if (known?.state.stations[i]) known.state.stations[i].live = live;
+    if (from && known?.state.rev !== rev) { if (known) known.fresh = 0; look(); } else if (!from && rev !== shop.rev) look(); else draw();
   } else if (e.data.name) {
     $("title").textContent = e.data.name;
   }
@@ -122,7 +209,7 @@ const TROUBLE = {
   "no touch": "the probe touched nothing",
 };
 const REFUSAL = {
-  busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
+  away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that",
 };
 function stopped(live, station) {
@@ -159,6 +246,7 @@ function doing(station) {
     case "stopped": return "Stopped";
   }
   if (station.guide) return "Changing material";
+  if (work.is === "fetching") return `Getting ${esc(work.name || "the file")}${work.len ? ` · ${Math.floor(100 * work.got / work.len)}%` : ""}`;
   if (station.resting) return "Resting";
   if (work.is === "clear") return "Ready";
   return live.moving ? "Moving" : "";
@@ -239,6 +327,8 @@ function packageCard(pack, place) {
   const say = (part) => {
     if (part.made >= wanted(part)) return "";
     if (part.held) return `<p class="small"><span class="danger">Did not come out.</span> <button class="danger" data-act="retry" data-id="${pack.id}" data-part="${part.id}"><u>Try again</u></button></p>`;
+    const gone = (part.lent || []).filter((l) => !l.up);
+    if (gone.length) return `<p class="small muted">${esc([...new Set(gone.map((l) => l.name))].join(" and "))} had begun on it, and cannot be reached. <button data-act="unlend" data-id="${pack.id}" data-part="${part.id}"><u>It is not being made</u></button></p>`;
     if (part.fit === "never") return `<p class="small danger">${NEVER[part.why] || "No machine here can make it"}</p>`;
     if (part.fit === "load" && !part.making) return `<p class="small muted">Waits for ${material(part.load)}</p>`;
     return "";
@@ -270,14 +360,17 @@ function become(old, now) {
   });
   for (const extra of from.slice(to.length)) extra.remove();
 }
+function refit(element, html) {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  become(element, page.content);
+}
 // Puts HTML somewhere if it has changed. What stays the same is not replaced, so
 // that a finger on a button still presses it.
 function put(id, html) {
   if (last[id] === html) return false;
   last[id] = html;
-  const page = document.createElement("template");
-  page.innerHTML = html;
-  become($(id), page.content);
+  refit($(id), html);
   return true;
 }
 
@@ -293,19 +386,21 @@ function cardNotice() {
 
 // Another machine, if the device can drive one more.
 function moreMachines() {
-  const { stations, most } = shop, count = stations.length;
+  const { most, group } = shop, stations = shop.stations.slice(0, shop.own), count = stations.length;
+  const share = `<button class="side" style="width:100%;margin-top:.6rem" data-act="share">${group ? "Who shares the queue" : "Share the queue with another printer"}</button>`;
+  const gone = shop.gone.map(({ name, up }) => `<p class="muted small" style="padding:0 .2rem">${esc(name)} ${up ? "is answering…" : "cannot be reached. What was added there waits until it is back."}</p>`).join("");
   if (!count) return `<div class="card" style="text-align:center;padding:2rem 1rem"><h3 class="big">What does this device drive?</h3><p class="muted">Say which printer it is, and what is sliced here will suit it.</p><div class="actions"><button class="main" data-act="setup">Set up a printer</button></div></div>`;
-  if (count < most) return `<button class="side" style="width:100%" data-act="setup">Add a machine</button>`;
-  return stations.some((s) => s.own) ? `<p class="muted small" style="padding:0 .2rem">${most === 1 ? "This device has just enough power for one machine" : `This device drives ${most} machines at most`}. The next one needs a device of its own.</p>` : "";
+  if (count < most) return `${gone}<button class="side" style="width:100%" data-act="setup">Add a machine</button>${share}`;
+  return stations.some((s) => s.own) ? `${gone}${group ? "" : `<p class="muted small" style="padding:0 .2rem">${most === 1 ? "This device has just enough power for one machine" : `This device drives ${most} machines at most`}. The next one needs a device of its own, and can share this queue.</p>`}${share}` : gone + share;
 }
 
 // While a finger is on something, nothing is drawn: a button that is replaced
 // under it would not be pressed. What came meanwhile is drawn when it lifts.
-let held = false, waiting = false;
-addEventListener("pointerdown", () => { held = true; }, true);
+let held = false, waiting = false, press = 0;
+addEventListener("pointerdown", () => { held = true; press += 1; }, true);
 for (const over of ["pointerup", "pointercancel"]) {
   // The press itself comes a moment after the finger has lifted.
-  addEventListener(over, () => setTimeout(() => { held = false; if (waiting) draw(); }, 60), true);
+  addEventListener(over, () => { const mine = press; setTimeout(() => { if (press !== mine) return; held = false; if (waiting) draw(); }, 60); }, true);
 }
 
 function draw() {
@@ -316,7 +411,7 @@ function draw() {
   // What only counts up is updated in place.
   const still = (html) => html.replace(/(<p[^>]*data-(live|left)="\d+">)[\s\S]*?<\/p>/g, "$1").replace(/(data-bar="\d+" style=")[^"]*/g, "$1");
   const shape = cards.map(still).join("");
-  if (last.shape !== shape) { last.shape = shape; $("stations").innerHTML = cards.join(""); }
+  if (last.shape !== shape) { last.shape = shape; refit($("stations"), cards.join("")); }
   shop.stations.forEach((station, i) => {
     const line = document.querySelector(`[data-live="${i}"]`), text = liveLine(station);
     if (line && line.innerHTML !== text) line.innerHTML = text;
@@ -568,11 +663,18 @@ const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf";
 // Phones that do not know these endings go by the kind of file.
 const accept = () => (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
 
+// A machine by its number here, as devices name it to each other.
+function which(request, i) {
+  const { device, i: number } = shop.stations[i].at, name = bytesOf(device || shop.group?.me || "0".repeat(16));
+  name.forEach((b) => request.u8(b));
+  return request.u8(number);
+}
 // Puts a file on the device in pieces, and gives its number there. `going`
 // says whether it is still wanted.
 async function putFile(name, bytes, said, going, stations = []) {
   const request = ask(1).u32(bytes.length).text(name);
-  if (stations.length) request.u32(stations.reduce((bits, i) => bits | (1 << i), 0) >>> 0);
+  request.u8(stations.length);
+  stations.forEach((i) => which(request, i));
   const id = u32(await request.ask());
   const piece = 12 * 1024;
   for (let at = 0; at < bytes.length; at += piece) {
@@ -585,7 +687,9 @@ async function putFile(name, bytes, said, going, stations = []) {
 async function putPackage({ name, copies, parts }) {
   const request = ask(4).u16(copies).text(name).u8(parts.length);
   for (const p of parts) {
-    request.u16(p.copies).text(p.name).material(p.wish).u8(p.wish?.station ?? 255).u8(p.files.length);
+    request.u16(p.copies).text(p.name).material(p.wish);
+    if (p.wish?.station === undefined || p.wish.station === null) request.u8(0); else which(request.u8(1), p.wish.station);
+    request.u8(p.files.length);
     p.files.forEach((id) => request.u32(id));
   }
   await request.ask();
@@ -787,9 +891,11 @@ const ACTS = {
   hold: (d) => ask(5).u32(+d.id).u8(4).u8(shop.packages.find((p) => p.id === +d.id).held ? 0 : 1).ask(),
   remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await ask(5).u32(+d.id).u8(0).ask(); toast(`${name} is removed`, () => ask(5).u32(+d.id).u8(1).ask().then(look)); },
   "forget-away": async () => { if (!forgetting) { forgetting = true; draw(); return; } forgetting = false; await ask(0x0c).ask(); await look(); },
+  unlend: (d) => ask(6).u32(+d.id).u32(+d.part).u8(4).ask(),
+  share: async () => { await askPage({ share: true }); states.clear(); },
   retry: (d) => ask(6).u32(+d.id).u32(+d.part).u8(0).ask(),
   wish: (d) => open(() => wishSheet(+d.id, +d.part)),
-  "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await ask(6).u32(+d.id).u32(+d.part).u8(2).material({ kind: p.wish.kind, colour: d.colour }).u8(p.wish.station ?? 255).ask(); open(() => packageSheet(+d.id)); },
+  "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); const request = ask(6).u32(+d.id).u32(+d.part).u8(2).material({ kind: p.wish.kind, colour: d.colour }); if (p.wish.device) { request.u8(1); bytesOf(p.wish.device).forEach((b) => request.u8(b)); request.u8(p.wish.station); } else request.u8(0); await request.ask(); open(() => packageSheet(+d.id)); },
   "add-stop": () => { adding = null; close(); }, "add-done": addDone,
   together: () => { adding.together = !adding.together; sheet?.(); },
   "pack-copies": (d) => { adding.copies = Math.max(1, adding.copies + +d.by); sheet?.(); },
