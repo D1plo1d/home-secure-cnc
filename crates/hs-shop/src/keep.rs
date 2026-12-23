@@ -302,7 +302,8 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
                 1 => None,
                 _ => {
                     let some = bytes.u8()? != 0;
-                    Some(Stations(bytes.u32()?)).filter(|_| some)
+                    let only = Stations(bytes.u32()?);
+                    some.then_some(only)
                 }
             },
         });

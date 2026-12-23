@@ -4,13 +4,14 @@
 //! Cura, ported to WebAssembly in <https://github.com/D1plo1d/cura-wasm>, and the
 //! screen where a model is prepared (`web/slicer`).
 //!
-//! It is about 600 kB, so the app only fetches it once somebody has a model to
-//! slice. `HS_PRINTERS` says at build time which printers' settings are in it.
+//! So are the settings of every printer that Cura knows, and Klipper's for some of
+//! them (`web/printers`), to set a printer up with; and the table that says which
+//! filament a barcode is on (`web/filament`).
+//!
+//! In all it is about a megabyte, so the app fetches each only when it is needed.
 
 #![no_std]
 #![forbid(unsafe_code)]
-
-include!(concat!(env!("OUT_DIR"), "/printers.rs"));
 
 macro_rules! part {
     ($name:literal) => {
@@ -21,44 +22,25 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 5] = [
+const PARTS: [(&str, &[u8]); 10] = [
     part!("app.js"),
     part!("worker.js"),
     part!("cura.wasm"),
     part!("base.json"),
     part!("materials.json"),
+    part!("printers.json"),
+    part!("setup.js"),
+    part!("scan.js"),
+    part!("klipper.json"),
+    part!("filaments.json"),
 ];
 
-/// One of the slicer's files, compressed with gzip: `app.js`, `worker.js`,
-/// `cura.wasm`, `base.json`, `materials.json`, or `printer/` and Cura's name for
-/// a printer.
+/// One of the files, compressed with gzip, by its name.
 pub fn part(name: &str) -> Option<&'static [u8]> {
-    let (list, name): (&[(&str, &'static [u8])], _) = match name.strip_prefix("printer/") {
-        Some(name) => (PRINTERS, name),
-        None => (&PARTS, name),
-    };
-    list.iter()
+    PARTS
+        .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, bytes)| *bytes)
-}
-
-/// Whether the settings of a printer are here, by Cura's name for it.
-pub const fn knows(name: &str) -> bool {
-    let mut i = 0;
-    while i < NAMES.len() {
-        let (a, b) = (NAMES[i].as_bytes(), name.as_bytes());
-        let mut same = a.len() == b.len();
-        let mut k = 0;
-        while same && k < a.len() {
-            same = a[k] == b[k];
-            k += 1;
-        }
-        if same {
-            return true;
-        }
-        i += 1;
-    }
-    false
 }
 
 #[cfg(test)]
@@ -67,28 +49,34 @@ mod tests {
 
     #[test]
     fn has_what_the_app_asks_for() {
-        for name in [
-            "app.js",
-            "worker.js",
-            "cura.wasm",
-            "base.json",
-            "materials.json",
-        ] {
-            assert!(
-                part(name).is_some_and(|b| b.starts_with(&[0x1f, 0x8b])),
-                "{name}"
-            );
+        for (name, bytes) in PARTS {
+            assert!(bytes.starts_with(&[0x1f, 0x8b]), "{name}");
+            assert_eq!(part(name), Some(bytes));
         }
-        assert!(part("printer/custom").is_some() && part("printer/none").is_none());
         assert!(part("nothing").is_none());
-        assert!(knows("custom") && !knows("custo") && !knows(""));
     }
 
     /// It is part of the printer's firmware. CI checks that all of that fits; this
     /// says early what has grown.
     #[test]
     fn is_small() {
-        let size: usize = PARTS.iter().chain(PRINTERS).map(|(_, b)| b.len()).sum();
-        assert!(size < 640_000, "{size}");
+        let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
+        assert!(size < 1_000_000, "{size}");
+    }
+
+    /// Every one of Klipper's settings that is offered is one that the firmware
+    /// takes.
+    #[test]
+    fn klippers_settings_are_understood() {
+        extern crate std;
+        let text = include_str!("../../../web/printers/klipper.json");
+        let all: serde_json::Value = serde_json::from_str(text).unwrap();
+        let configs = all["configs"].as_object().unwrap();
+        for (name, config) in configs {
+            let settings = config["settings"].as_str().unwrap();
+            let read = hs_cnc::Settings::read(settings);
+            assert!(read.is_ok(), "{name}: {read:?}\n{settings}");
+        }
+        assert!(configs.len() > 50);
     }
 }

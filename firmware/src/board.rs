@@ -1,28 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What this printer is: its pins, its motors, its size.
+//! The board: its pins. What machine it drives is set up in the app.
 //!
-//! **The pins are placeholders.** There is no such board yet. Change them, and
-//! everything in [`profile`], to match the machine.
+//! **The pins are placeholders.** There is no such board yet. Change them to
+//! match yours.
 
 use esp_hal::peripherals::CPU_CTRL;
-use hs_cnc::{HeaterConfig, HomeConfig, Kind, Profile, Thermistor, Verify};
 use hs_device::Onboarding;
 use hs_firmware::{CardHolder, Parts};
-use hs_motion::{EngineConfig, Kinematics, Limits, MachineConfig, Shaper, StepperConfig};
-use hs_shop::{Can, StationConfig};
 
 use crate::motion::MotionParts;
 
-/// The sensors of the nozzle and the bed: Klipper's `sensor_type`.
-pub fn thermistors() -> [Thermistor; 2] {
-    [Thermistor::epcos(); 2]
-}
-
-/// Cura's name for the printer, for the app to slice with. Its settings come from
-/// `HS_PRINTERS` in `.cargo/config.toml`.
-const CURA: &str = "creality_ender3";
-const _: () = assert!(hs_slicer::knows(CURA));
+/// How many machines this chip drives. The motors, the switches and the heaters
+/// of one take about a third of a core at worst, counted without what waiting for
+/// memory costs, and the pulses of its four motors take all of the bus as it is
+/// wired. A second printer needs a chip of its own.
+pub const MACHINES: usize = 1;
 
 /// Room for G-code files without an SD card, in bytes. They are in external RAM
 /// then, and gone after a restart.
@@ -59,7 +52,7 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         bus: p.LCD_CAM,
         dma: p.DMA_AXI_CH0,
         // Step and direction of X, Y, Z and the extruder, in the order of the
-        // bits in `profile`.
+        // bits in `hs_cnc::Settings`.
         pulses: [
             p.GPIO14.into(),
             p.GPIO15.into(),
@@ -96,103 +89,4 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         watchdog: p.TIMG1,
     };
     (home, motion, p.CPU_CTRL)
-}
-
-/// The machine, for the controller.
-pub fn profile() -> Profile {
-    let motor = |steps_per_mm, axis: u8| StepperConfig {
-        steps_per_mm,
-        step_bit: 2 * axis,
-        dir_bit: 2 * axis + 1,
-        reversed: false,
-    };
-    let home = |fast, slow| HomeConfig {
-        at_max: false,
-        at: 0.0,
-        fast,
-        slow,
-        back_off: 4.0,
-    };
-    Profile {
-        kind: Kind::Printer,
-        engine: EngineConfig {
-            machine: MachineConfig {
-                kinematics: Kinematics::Cartesian,
-                steppers: [
-                    motor(80.0, 0),
-                    motor(80.0, 1),
-                    motor(400.0, 2),
-                    motor(415.0, 3),
-                ],
-                // To be measured on the machine.
-                shapers: [Shaper::NONE; 2],
-                pressure_advance: 0.0,
-                pressure_smooth: 0.04,
-            },
-            // Gentle, for a machine nobody has tried.
-            limits: Limits {
-                speed: 150.0,
-                accel: 1_500.0,
-                axis_speed: [150.0, 150.0, 8.0, 40.0],
-                axis_accel: [1_500.0, 1_500.0, 100.0, 1_000.0],
-                corner_speed: 5.0,
-                cruise_ratio: 0.5,
-                extruder_jump: 1.0,
-                min: [0.0; 3],
-                max: [220.0, 220.0, 220.0],
-            },
-            start: 0.25,
-            patience: 0.1,
-        },
-        home_order: [0, 1, 2],
-        home: [home(40.0, 5.0), home(40.0, 5.0), home(5.0, 1.0)],
-        home_z_over: None,
-        // As in Klipper's config for the Ender 3 V2. Copy these from the
-        // machine's own `printer.cfg`.
-        heaters: [
-            Some(HeaterConfig {
-                min_temp: 0.0,
-                max_temp: 250.0,
-                max_power: 1.0,
-                pid_kp: 21.527,
-                pid_ki: 1.063,
-                pid_kd: 108.982,
-                verify: Verify::NOZZLE,
-            }),
-            Some(HeaterConfig {
-                min_temp: 0.0,
-                max_temp: 130.0,
-                max_power: 1.0,
-                pid_kp: 54.027,
-                pid_ki: 0.770,
-                pid_kd: 948.182,
-                verify: Verify::BED,
-            }),
-        ],
-        coldest: 170.0,
-        lift: 10.0,
-        retract: 2.0,
-        spindle: 0.0,
-    }
-}
-
-/// The machine, for the queue.
-pub fn station() -> StationConfig {
-    let limits = profile().engine.limits;
-    StationConfig {
-        name: "Printer".into(),
-        can: Can {
-            kind: Kind::Printer,
-            // As the slicer calls it, so that files for another are refused.
-            model: "Creality Ender-3".into(),
-            min: limits.min,
-            max: limits.max,
-            finest: 100,
-            nozzle: 400,
-            heat: profile().heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
-            spindle: 0.0,
-        },
-        cura: CURA.into(),
-        way: 100.0,
-    }
 }
