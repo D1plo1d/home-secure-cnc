@@ -738,12 +738,14 @@ globalThis.hsSetup = (() => {
         <div class="actions" style="margin-top:.6rem"><button class="main" data-tune="${k}" ${live.state === "idle" && !live.moving ? "" : "disabled"}>Find out</button><button class="side" data-tune="skip">Leave it: only on and off</button></div><p class="small muted" style="margin-top:.4rem">Only switched on and off, it goes up and down by a few degrees.</p>`;
     }
     /** How far filament goes, with the nozzle hot, and how far it is to the nozzle. */
-    let hot = 0, hotAt = 0, feeding = null;
+    // `cold`: it is, whatever was heard of it last.
+    let hot = 0, hotAt = 0, feeding = null, cold = 0;
     function filament(live) {
       // It turns itself off when nobody does anything for a while.
       if (hot && !live.want[0] && Date.now() - hotAt > 4000) { hot = 0; gauge = null; feeding = null; }
       const wants = made.todo.has("turn-e") || made.todo.has("path"); if (!wants) return `<p class="small muted">Measured.</p>`;
       if (!hot) return `<p>The nozzle has to be hot for this. Have filament at hand.</p>${typed("su-hot", "At how many °C is it printed? The spool says so", "°C")}<div class="actions" style="margin-top:.6rem"><button class="main" data-hot ${live.state === "idle" ? "" : "disabled"}>Heat the nozzle</button></div>`;
+      if (cold) return `<p>The nozzle warms up again, as the printer was changed. Do not touch it.</p>`;
       if (live.heat[0] < hot - 5) return `<p>The nozzle is at <span class="figures">${Math.round(live.heat[0])} °C</span> and goes to ${hot} °C. Do not touch it.</p><div class="actions" style="margin-top:.6rem"><button class="side" data-hot="off">Stop</button></div>`;
       const cool = `<div class="actions" style="margin-top:.6rem"><button class="side" data-hot="off">Stop, and let it cool</button></div>`;
       if (made.todo.has("turn-e")) return `<p class="small muted">The nozzle is hot.</p>${gauge?.k === 3 ? measuringOf(3, live) : `<div class="row"><div class="grow"><p>Filament</p><p class="small muted">Nobody knows how far it goes</p></div><button class="side" data-measured="3">Measure</button></div>`}${cool}`;
@@ -844,9 +846,12 @@ globalThis.hsSetup = (() => {
       if (what === "keep" || what === "like") {
         const far = what === "like" ? g.like[0] : g.far, c = made.config, both = isCoreXy() && k === 0, warm = e ? hot : 0, sections = delta && k < 3 ? ["stepper_a", "stepper_b", "stepper_c"] : both ? ["stepper_x", "stepper_y"] : [axes()[k][0]];
         gauge = null; hotAt = Date.now();
-        await change(() => { for (const s of sections) c[s].rotation_distance = far; if (g.wrong) for (const s of both ? sections : [axes()[k][0]]) reverse(s); made.todo.delete(wordOf(k)); if (both) made.todo.delete("turn-y"); moved[k] = "ok"; });
-        // A changed printer is cold.
-        if (warm) await heat(warm);
+        cold = warm;
+        try {
+          await change(() => { for (const s of sections) c[s].rotation_distance = far; if (g.wrong) for (const s of both ? sections : [axes()[k][0]]) reverse(s); made.todo.delete(wordOf(k)); if (both) made.todo.delete("turn-y"); moved[k] = "ok"; });
+          // A changed printer is cold. What it says next is how hot it is.
+          if (warm) { await heat(warm); await new Promise((r) => setTimeout(r, 1200)); }
+        } finally { cold = 0; }
         if (motorsAreRight()) await sure("motors");
       }
     }
