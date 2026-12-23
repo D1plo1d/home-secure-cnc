@@ -10,17 +10,17 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::rc::Rc;
 
-use hs_card::{FleetKey, Roster};
+use hs_card::{CarryOn, FleetKey, Roster};
 use hs_cnc::{Command, Kind, Refusal, Status};
 use hs_crypto::identity::Fingerprint;
-use hs_device::app::{ADDRESS_IPV4, OP_FLEET, OP_ROSTER, STATUS_OK};
+use hs_device::app::{ADDRESS_IPV4, OP_CARRY_ON, OP_FLEET, OP_ROSTER, OP_STANDING, STATUS_OK};
 use hs_device::{
-    DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Instant,
-    Network, State,
+    Action, DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Flash,
+    Instant, Network, Outcome, Proposal, Room, Standing, State, Version,
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Material, Memory, Package, Part, Shape, Shop, StationConfig, Wish, Work,
+    Can, Drive, Material, Memory, Package, Part, Shape, Share, Shop, StationConfig, Wish, Work,
 };
 use motion_sim::machine::{Machine, printer_profile};
 
@@ -149,6 +149,7 @@ impl Printer {
             self.rig.0.step();
         }
         self.shop.tick(self.rig.0.ms, &mut [&mut self.rig]);
+        self.shop.kept();
     }
 }
 
@@ -204,6 +205,47 @@ impl hs_device::Machine for Shared {
         let Printer { shop, spares, .. } = &mut *self.0.borrow_mut();
         spares.file_to_forget(shop)
     }
+
+    fn standing(&mut self, standing: Option<&Standing>) {
+        hs_shop_device::standing(&mut self.0.borrow_mut().shop, standing);
+    }
+
+    fn record(&mut self, key: &[u8], now: Option<(&[u8], Version)>) {
+        hs_shop_device::record(&mut self.0.borrow_mut().shop, key, now);
+    }
+
+    fn propose(&mut self) -> Option<Proposal> {
+        hs_shop_device::propose(&mut self.0.borrow_mut().shop)
+    }
+
+    fn decided(&mut self, proposal: &Proposal, outcome: Outcome) {
+        hs_shop_device::decided(&mut self.0.borrow_mut().shop, proposal, outcome);
+    }
+
+    fn merge(&mut self, key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<Vec<u8>> {
+        hs_shop_device::merge(key, ours, theirs)
+    }
+}
+
+/// The part of a chip's flash for its own data.
+struct Own(Vec<u8>);
+
+impl Flash for Own {
+    fn len(&self) -> u32 {
+        self.0.len() as u32
+    }
+    fn read(&mut self, at: u32, out: &mut [u8]) -> bool {
+        out.copy_from_slice(&self.0[at as usize..][..out.len()]);
+        true
+    }
+    fn erase(&mut self, at: u32) -> bool {
+        self.0[at as usize..][..4096].fill(0xff);
+        true
+    }
+    fn write(&mut self, at: u32, bytes: &[u8]) -> bool {
+        self.0[at as usize..][..bytes.len()].copy_from_slice(bytes);
+        true
+    }
 }
 
 struct Workshop {
@@ -211,6 +253,8 @@ struct Workshop {
     devices: Vec<Device<SocketAddr>>,
     printers: Vec<Shared>,
     on: Vec<bool>,
+    flash: Vec<Own>,
+    key: FleetKey,
     /// All that went over the network.
     air: Vec<u8>,
 }
@@ -226,6 +270,7 @@ impl Workshop {
         let printers: Vec<_> = (0..count)
             .map(|i| Shared(Rc::new(RefCell::new(Printer::new(&format!("Printer {i}"))))))
             .collect();
+        let mut flash: Vec<_> = (0..count).map(|_| Own(vec![0xff; 256 * 1024])).collect();
         let mut devices: Vec<_> = (0..count)
             .map(|i| {
                 let state = State {
@@ -239,6 +284,13 @@ impl Workshop {
                 };
                 let root = [i as u8 + 1; 32];
                 let mut device = Device::new(&root, Some(&state.to_bytes()), b"", entropy, 1);
+                device.set_room(Room {
+                    memory: 64 * 1024,
+                    copies: 48,
+                    largest: 32 * 1024,
+                    own: 32 * 1024,
+                });
+                device.restore_data(&mut flash[i]);
                 device.set_unix_time(now, UNIX);
                 device.set_machine(Box::new(printers[i].clone()));
                 device.network_joined(now, [192, 168, 1, 21 + i as u8], 443);
@@ -284,6 +336,8 @@ impl Workshop {
         let mut workshop = Self {
             now,
             on: vec![true; count],
+            flash,
+            key: owner,
             devices,
             printers,
             air: Vec::new(),
@@ -318,7 +372,11 @@ impl Workshop {
                 .filter(|i| self.on[*i])
                 .collect::<Vec<_>>()
             {
-                while self.devices[i].poll_action().is_some() {}
+                while let Some(action) = self.devices[i].poll_action() {
+                    if action == Action::SaveData {
+                        assert!(self.devices[i].save_data(now, &mut self.flash[i]));
+                    }
+                }
                 let mut buf = [0; 1500];
                 while let Some((n, to)) = self.devices[i].poll_udp(now, &mut buf) {
                     self.air.extend_from_slice(&buf[..n]);
@@ -340,6 +398,25 @@ impl Workshop {
 
     fn printer(&self, i: usize) -> std::cell::RefMut<'_, Printer> {
         self.printers[i].0.borrow_mut()
+    }
+
+    /// What the owner's app does on a device whose group cannot decide anything.
+    fn carry_on(&mut self, i: usize) {
+        let standing = self.devices[i].request(&[OP_STANDING]);
+        assert_eq!((standing[0], standing[1]), (STATUS_OK, 1), "nobody decides");
+        let device = self.devices[i].pairing_code().identity;
+        let mut request = vec![OP_CARRY_ON];
+        request.extend_from_slice(&self.key.sign_carry_on(&CarryOn {
+            cell: 1,
+            count: u32::from_be_bytes(standing[2..6].try_into().unwrap()) + 1,
+            after: standing[6..38].try_into().unwrap(),
+            device,
+        }));
+        assert_eq!(self.devices[i].request(&request), [STATUS_OK]);
+    }
+
+    fn part(&self, i: usize) -> Part {
+        self.printers[i].0.borrow().shop.queue.packages[0].parts[0].clone()
     }
 
     fn work(&self, i: usize) -> Work {
@@ -365,6 +442,7 @@ fn package(file: u32) -> Package {
         parts: vec![part],
         held: false,
         rank: 0,
+        share: Share::Own,
     }
 }
 
@@ -493,4 +571,68 @@ fn a_job_is_there_though_the_printer_that_it_was_given_to_is_off() {
     workshop.run(300, "it is forgotten", |w| {
         (2..4).all(|i| w.devices[i].depot().0 < 1000)
     });
+}
+
+#[test]
+fn two_that_an_admin_told_to_go_on_apart_are_one_again() {
+    let mut workshop = Workshop::new(2, 2);
+    let gcode = bracket();
+    {
+        let mut first = workshop.printer(0);
+        let file = first.upload("bracket.gcode", gcode.as_bytes());
+        let mut package = package(file);
+        package.copies = 3;
+        first.shop.add(package).unwrap();
+    }
+    for i in 0..2 {
+        workshop.printer(i).shop.clear(0, true);
+    }
+    let both = |w: &Workshop| (0..2).all(|i| matches!(w.work(i), Work::Making(_)));
+    workshop.run(120, "both make one", both);
+
+    // They lose sight of each other: each has its own network now.
+    let done = |i: usize| move |w: &Workshop| matches!(w.work(i), Work::Done(..));
+    workshop.on[1] = false;
+    workshop.run(600, "the first is done", done(0));
+    workshop.printer(0).shop.clear(0, true);
+    workshop.run(60, "", |_| false);
+    assert_eq!(workshop.work(0), Work::Clear, "nothing without the other");
+    workshop.carry_on(0);
+    workshop.run(60, "the first goes on", |w| {
+        matches!(w.work(0), Work::Making(_))
+    });
+    // And so does the other, for whom the first is gone.
+    workshop.on = vec![false, true];
+    workshop.run(600, "the second is done", done(1));
+    workshop.printer(1).shop.clear(0, true);
+    workshop.run(60, "", |_| false);
+    assert_eq!(workshop.work(1), Work::Clear);
+    workshop.carry_on(1);
+    workshop.run(60, "the second goes on", |w| {
+        matches!(w.work(1), Work::Making(_))
+    });
+    assert_eq!((workshop.part(0).made, workshop.part(1).made), (1, 1));
+
+    // One again, both know of all: two are made, two are being made, and there are
+    // two to make.
+    workshop.on = vec![true; 2];
+    workshop.run(120, "they agree", |w| {
+        (0..2).all(|i| (w.part(i).made, w.part(i).making) == (2, 2))
+    });
+    for _ in 0..60_000 {
+        for i in 0..2 {
+            if matches!(workshop.work(i), Work::Done(..)) {
+                workshop.printer(i).shop.clear(0, true);
+            }
+        }
+        workshop.step();
+        if (0..2).all(|i| workshop.part(i).made == 6) {
+            break;
+        }
+    }
+    workshop.run(30, "", |_| false);
+    for i in 0..2 {
+        assert_eq!((workshop.part(i).made, workshop.part(i).making), (6, 0));
+        assert_eq!(workshop.work(i), Work::Clear);
+    }
 }

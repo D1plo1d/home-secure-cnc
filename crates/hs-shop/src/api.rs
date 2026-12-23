@@ -2,12 +2,13 @@
 
 //! What the web app asks of the shop. See `docs/shop.md`.
 
+use crate::agree::What;
 use crate::group::hex;
 use crate::json::Json;
 use crate::keep::In;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::{
-    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shape, Shop, Station,
+    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shape, Share, Shop, Station,
     StationConfig, Step, Which, Wish,
 };
 use alloc::string::String;
@@ -99,7 +100,11 @@ impl<F: Files> Shop<F> {
             }
             0x05 => {
                 let id = r.u32()?;
-                match r.u8()? {
+                let what = r.u8()?;
+                if what != 1 && !self.may_change(id) {
+                    return Some(Err("apart"));
+                }
+                match what {
                     0 => return no(self.remove(id), "busy"),
                     1 => return no(self.restore(id), "gone"),
                     2 => {
@@ -108,11 +113,17 @@ impl<F: Files> Shop<F> {
                     }
                     3 => {
                         let copies = r.u16()?.max(1);
-                        self.queue.package(id)?.copies = copies;
+                        self.queue.package(id)?;
+                        if !self.change_package(id, What::Copies(copies)) {
+                            self.queue.package(id)?.copies = copies;
+                        }
                     }
                     4 => {
                         let held = r.u8()? != 0;
-                        self.queue.package(id)?.held = held;
+                        self.queue.package(id)?;
+                        if !self.change_package(id, What::Hold(held)) {
+                            self.queue.package(id)?.held = held;
+                        }
                     }
                     _ => return None,
                 }
@@ -120,32 +131,49 @@ impl<F: Files> Shop<F> {
                 Some(Ok(Vec::new()))
             }
             0x06 => {
-                let (package, id) = (r.u32()?, r.u32()?);
+                let (id, part) = (r.u32()?, r.u32()?);
                 let what = r.u8()?;
-                let job = Job {
-                    home: HERE,
-                    token: 0,
-                    package,
-                    part: id,
-                    file: 0,
-                };
-                let part = self.queue.part(&job)?;
-                match what {
+                let parts = &self.queue.package(id)?.parts;
+                let at = parts.iter().position(|p| p.id == part)?;
+                if !self.may_change(id) {
+                    return Some(Err("apart"));
+                }
+                let what = match what {
                     // Go on with it after something went wrong.
-                    0 => part.held = false,
-                    1 => part.copies = r.u16()?.max(1),
+                    0 => What::Hold(false),
+                    1 => What::Copies(r.u16()?.max(1)),
                     2 => {
                         let wish = self.read_wish(r)?;
-                        if !self.has_room(wish.kind.len() + wish.colour.len()) {
+                        // A record has room for a word or two.
+                        if wish.kind.len() + wish.colour.len() > 80
+                            || !self.has_room(wish.kind.len() + wish.colour.len())
+                        {
                             return Some(Err(not_taken(NotTaken::QueueFull)));
                         }
-                        self.queue.part(&job)?.wish = wish;
+                        What::Wish(wish)
                     }
                     // One more, as one of those made was no good after all.
-                    3 => part.made = part.made.saturating_sub(1),
+                    3 => {
+                        self.one_more(id, at);
+                        self.changed();
+                        return Some(Ok(Vec::new()));
+                    }
                     // It is not being made on a device that is gone.
-                    4 => return no(self.forget_lent(id), "not now"),
+                    4 => return no(self.forget_gone(id, at), "not now"),
                     _ => return None,
+                };
+                let absolute = match &what {
+                    What::Wish(wish) => What::Wish(self.absolute_wish(wish)),
+                    what => what.clone(),
+                };
+                if !self.change_part(id, at, absolute) {
+                    let part = &mut self.queue.package(id)?.parts[at];
+                    match what {
+                        What::Hold(held) => part.held = held,
+                        What::Copies(copies) => part.copies = copies,
+                        What::Wish(wish) => part.wish = wish,
+                        _ => {}
+                    }
                 }
                 self.changed();
                 Some(Ok(Vec::new()))
@@ -302,19 +330,22 @@ impl<F: Files> Shop<F> {
         let first = self.rank_at(false);
         let packages = &mut self.queue.packages;
         let from = packages.iter().position(|p| p.id == id)?;
-        let mut package = packages.remove(from);
+        let package = packages.remove(from);
         let to = to.min(packages.len());
-        package.rank = match (
+        let rank = match (
             to.checked_sub(1).map(|i| packages[i].rank),
             packages.get(to),
         ) {
             (None, _) => first,
-            // Between two, or just behind if there is nothing between them: then
-            // the order here decides.
+            // Between two, or as near as can be if there is nothing between them.
             (Some(before), Some(after)) => before + (after.rank - before) / 2,
-            (Some(before), None) => before.saturating_add(1),
+            (Some(before), None) => before.saturating_add(crate::group::RANK),
         };
         packages.insert(to, package);
+        if !self.change_package(id, What::Rank(rank)) {
+            self.queue.packages[to].rank = rank;
+            self.sort();
+        }
         Some(())
     }
 
@@ -347,6 +378,7 @@ impl<F: Files> Shop<F> {
             parts: Vec::new(),
             held: false,
             rank: 0,
+            share: Share::Own,
         };
         for _ in 0..r.u8()? {
             package.parts.push(Part {
@@ -363,8 +395,9 @@ impl<F: Files> Shop<F> {
         Some(package)
     }
 
-    /// What the app compares to see whether it has to look again.
-    fn seen(&self) -> u32 {
+    /// Goes up whenever anything changes that others see: what [`Self::revision`]
+    /// counts, and what the group has.
+    pub fn seen(&self) -> u32 {
         self.revision.wrapping_add(self.group.view)
     }
 
@@ -413,7 +446,7 @@ impl<F: Files> Shop<F> {
                 },
             );
             if let Some(away) = &self.away {
-                j.count("away", away.packages.len() as u32);
+                j.count("away", away.len() as u32);
             }
             j.list("stations", |j| {
                 for (i, drive) in drives.iter().enumerate().take(self.stations.len()) {
@@ -431,6 +464,7 @@ impl<F: Files> Shop<F> {
                         j.count("id", file.id);
                         j.text("name", &file.name);
                         j.count("len", file.len);
+                        j.yes("here", file.here);
                         j.object("needs", |j| write_needs(j, &file.needs));
                     });
                 }
@@ -446,11 +480,18 @@ impl<F: Files> Shop<F> {
         }
         j.object("group", |j| {
             j.text("me", &hex(self.group.me));
+            // Without that nothing that is shared is begun or changed.
+            j.yes("decides", self.group.board.decides());
+            if self.group.full.is_some() {
+                j.yes("full", true);
+            }
             j.list("others", |j| {
                 for other in &self.group.others {
                     j.object("", |j| {
                         j.text("id", &hex(other.id));
                         j.yes("up", self.group.is_present(other));
+                        // Home Secure notices later, and can go on without it then.
+                        j.yes("linked", other.up);
                         // What it was called when it was last heard from.
                         j.list("names", |j| {
                             other.stations.iter().for_each(|s| j.text("", &s.name));
@@ -464,6 +505,7 @@ impl<F: Files> Shop<F> {
     fn write_station(&self, j: &mut Json, i: usize, status: &Status) {
         let station: &Station = &self.stations[i];
         let can = &station.config.can;
+        j.count("no", station.no.into());
         j.text("name", &station.config.name);
         j.text("kind", kind(can.kind));
         j.text("model", &can.model);
@@ -540,42 +582,31 @@ impl<F: Files> Shop<F> {
         }
         if let Some((job, material)) = &station.wants {
             j.object("wants", |j| {
-                let offers = &station.seat.offers;
-                let named = offers
-                    .iter()
-                    .filter_map(|offer| offer.what.as_ref())
-                    .find(|what| what.job == *job)
-                    .map(|what| &what.names);
-                self.write_job(j, job, named);
+                self.write_job(j, job, None);
                 j.object("material", |j| write_material(j, material));
             });
         }
         j.object("live", |j| write_live(j, status));
     }
 
-    /// `names`: what another device's is called.
+    /// `names`: what it was called, in case the group has taken it out.
     fn write_job(&self, j: &mut Json, job: &Job, names: Option<&Names>) {
-        j.count("package", job.package);
-        j.count("part", job.part);
         j.count("file", job.file);
-        if job.home != HERE {
+        if job.home != HERE && job.home != self.group.me {
             j.text("home", &hex(job.home));
-            if let Some(names) = names {
-                j.text("packageName", &names.package);
-                j.text("name", &names.part);
-                j.count("seconds", names.seconds);
-            }
-            return;
         }
-        let package = self.queue.packages.iter().find(|p| p.id == job.package);
-        if let Some(package) = package {
-            j.text("packageName", &package.name);
-            if let Some(part) = package.parts.iter().find(|p| p.id == job.part) {
-                j.text("name", &part.name);
+        let mut names = names.cloned();
+        if let Some(package) = self.queue.package_of(job) {
+            j.count("package", package.id);
+            if let Some(part) = package.parts.get(job.part as usize) {
+                j.count("part", part.id);
             }
+            names = Some(self.names(job));
         }
-        if let Some(file) = self.queue.file(job.file) {
-            j.count("seconds", file.needs.seconds);
+        if let Some(names) = names {
+            j.text("packageName", &names.package);
+            j.text("name", &names.part);
+            j.count("seconds", names.seconds);
         }
     }
 
@@ -587,14 +618,26 @@ impl<F: Files> Shop<F> {
         j.count("whole", package.whole().into());
         j.yes("made", package.is_made());
         j.yes("held", package.held);
+        // Nobody but this device has it, or nobody knows, or the group has.
+        let (home, no) = package.called();
+        let home = hex(self.group.absolute(home));
+        j.text("key", &alloc::format!("{home}-{no:010}"));
+        j.text(
+            "share",
+            match package.share {
+                Share::Own => "own",
+                Share::Given(_) => "given",
+                Share::Shared(_) => "group",
+            },
+        );
         j.list("parts", |j| {
-            for part in &package.parts {
-                j.object("", |j| self.write_part(j, part));
+            for (at, part) in package.parts.iter().enumerate() {
+                j.object("", |j| self.write_part(j, package, at, part));
             }
         });
     }
 
-    fn write_part(&self, j: &mut Json, part: &Part) {
+    fn write_part(&self, j: &mut Json, package: &Package, at: usize, part: &Part) {
         j.count("id", part.id);
         j.text("name", &part.name);
         j.count("copies", part.copies.into());
@@ -612,11 +655,10 @@ impl<F: Files> Shop<F> {
         });
         // Machines of other devices that make it.
         j.list("lent", |j| {
-            let lent = self.group.lent.iter();
-            for lent in lent.filter(|lent| lent.job.part == part.id) {
+            for (claim, there) in self.elsewhere(package, at) {
                 j.object("", |j| {
-                    j.text("name", &lent.name);
-                    j.yes("up", self.group.is_there(lent.to.device));
+                    j.text("name", &claim.name);
+                    j.yes("up", there);
                 });
             }
         });
@@ -652,6 +694,7 @@ fn not_taken(why: NotTaken) -> &'static str {
         NotTaken::OutOfOrder => "out of order",
         NotTaken::NoRoom => "no room",
         NotTaken::QueueFull => "queue full",
+        NotTaken::GroupFull => "group full",
         NotTaken::CardLost => "no card",
         NotTaken::Incomplete => "incomplete",
     }

@@ -470,6 +470,8 @@ pub struct Controller<const N: usize> {
     delay: f32,
     now: u32,
     since: u32,
+    /// Nobody has told it the time yet.
+    fresh: bool,
 
     fed: [u8; FED],
     fed_from: u32,
@@ -544,6 +546,7 @@ impl<const N: usize> Controller<N> {
             delay,
             now: 0,
             since: 0,
+            fresh: true,
             fed: [0; FED],
             fed_from: 0,
             fed_to: 0,
@@ -2462,6 +2465,11 @@ impl<const N: usize> Controller<N> {
     /// sensors read, °C. Says what to do with everything that is not a motor.
     pub fn tick(&mut self, now: u32, readings: [Option<f32>; 2]) -> Outputs {
         self.now = now;
+        // One that is new on a machine that has been on for long has not been idle for
+        // that long: what was asked of it before this counts from now.
+        if core::mem::take(&mut self.fresh) {
+            self.since = now;
+        }
         if self.look_in == 0 {
             self.look_in = LOOK_EVERY;
             self.look(readings);

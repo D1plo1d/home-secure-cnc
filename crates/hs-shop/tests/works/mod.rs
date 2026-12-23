@@ -6,11 +6,11 @@
 
 use hs_cnc::{Command, Kind, Refusal, Settings, Status};
 use hs_shop::{
-    Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Shared, Shop,
+    Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Share, Shared, Shop,
     StationConfig, Store, Wish,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -183,10 +183,15 @@ impl Works {
                 Box::new(Name {
                     key,
                     len: 0,
-                    hash: 7,
+                    hash: 7 + u64::from(key[0]),
                 })
             },
-            |key| key.fill(3),
+            |key| {
+                // Another every time.
+                thread_local!(static DRAWN: Cell<u8> = const { Cell::new(3) });
+                DRAWN.set(DRAWN.get().wrapping_add(1));
+                key.fill(DRAWN.get());
+            },
         );
         Self {
             shop,
@@ -271,6 +276,7 @@ pub fn package(name: &str, copies: u16, parts: Vec<Part>) -> Package {
         parts,
         held: false,
         rank: 0,
+        share: Share::Own,
     }
 }
 

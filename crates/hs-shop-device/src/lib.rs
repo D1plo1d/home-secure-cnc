@@ -4,7 +4,8 @@
 //! from each other. The shop says which file it wants and takes it in; `hs_device`
 //! brings it, encrypted, from any device of the group that has it, and checks it
 //! (`docs/protocols/files.md` there). Devices with a card keep spare copies of what is
-//! in the queue ([`Spares`]), so that a job is there with any two printers off.
+//! in the queue ([`Spares`]), so that a job is there with any two printers off. And who
+//! makes what, which the group agrees on in records (`docs/protocols/records.md`).
 //!
 //! These are what a product's `hs_device::Machine` answers with, one for one.
 
@@ -15,8 +16,10 @@ extern crate alloc;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use hs_device::{Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef};
-use hs_shop::{Files, Naming, Random, Shared, Shop};
+use hs_device::{
+    Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Standing, Version,
+};
+use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
 
@@ -74,6 +77,44 @@ pub fn give<F: Files>(
     shop.give(id, at, out)
 }
 
+/// For `Machine::standing`.
+pub fn standing<F: Files>(shop: &mut Shop<F>, standing: Option<&Standing>) {
+    shop.set_standing(standing.map(|standing| standing.decides));
+}
+
+/// For `Machine::record`.
+pub fn record<F: Files>(shop: &mut Shop<F>, key: &[u8], now: Option<(&[u8], Version)>) {
+    shop.record(key, now.map(|(value, v)| (value, (v.term, v.count))));
+}
+
+/// For `Machine::propose`.
+pub fn propose<F: Files>(shop: &mut Shop<F>) -> Option<Proposal> {
+    let change = shop.propose()?;
+    Some(Proposal {
+        key: change.key,
+        was: change.was.map(|(term, count)| Version { term, count }),
+        value: change.value,
+    })
+}
+
+/// For `Machine::decided`.
+pub fn decided<F: Files>(shop: &mut Shop<F>, proposal: &Proposal, outcome: Outcome) {
+    let change = Change {
+        key: proposal.key.clone(),
+        was: proposal.was.map(|v| (v.term, v.count)),
+        value: None,
+    };
+    let how = match outcome {
+        Outcome::Done => Decision::Done,
+        Outcome::Changed => Decision::Changed,
+        Outcome::Full => Decision::Full,
+    };
+    shop.decided(&change, how);
+}
+
+/// For `Machine::merge`.
+pub use hs_shop::merge;
+
 /// Spare copies of the shop's files on other devices.
 #[derive(Default)]
 pub struct Spares {
@@ -86,7 +127,7 @@ pub struct Spares {
 
 impl Spares {
     fn look<F: Files>(&mut self, shop: &Shop<F>) {
-        let now = shop.revision();
+        let now = shop.seen();
         if self.revision == Some(now) {
             return;
         }

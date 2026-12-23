@@ -640,8 +640,9 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
     assert_eq!(works.shop.code(1), None);
     works.step();
 
-    // With the first one gone, the others move up, and what is for them with
-    // them. What was only for the first is for nobody.
+    // With the first one gone, the others keep their numbers, so what is for them
+    // stays theirs. What was only for the first is for nobody, and not for the next
+    // machine either.
     works.until(20, "they rest", |w| {
         w.rigs.iter().all(|r| !r.0.controller.status().moving)
     });
@@ -655,8 +656,19 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
         .iter()
         .map(|f| f.only.clone())
         .collect();
-    let both = vec![Which::here(0), Which::here(1)];
-    assert_eq!(only, [Some(vec![]), Some(both)]);
+    let both = vec![Which::here(1), Which::here(2)];
+    assert_eq!(only, [Some(vec![Which::here(0)]), Some(both)]);
+    let settings = works.shop.stations[0].config.settings.clone();
+    let read = StationConfig::read(
+        "Di".into(),
+        String::new(),
+        String::new(),
+        String::new(),
+        settings,
+    );
+    let new = works.with(|shop, drives| shop.set_up_machine(None, read.unwrap(), drives));
+    let new = new.unwrap();
+    assert_eq!((new, works.shop.stations[new].no), (2, 3));
     let lone = works.shop.queue.packages.last().unwrap().parts[0].clone();
     assert_eq!(works.shop.best_fit(&lone), Fit::Never(Never::Sliced));
 

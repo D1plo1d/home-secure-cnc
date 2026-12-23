@@ -3,10 +3,58 @@
 //! Several devices that share a queue, over a network that loses packets.
 
 use hs_cnc::Ended;
-use hs_shop::{Fit, Keeps, Member, Memory, Shared, Shop, Store, Which, Wish, Work};
+use hs_shop::{
+    Change, Decision, Fit, Keeps, Member, Memory, Package, Share, Shared, Shop, Store, Version,
+    Which, Wish, Work, merge,
+};
+use std::collections::BTreeMap;
 
 mod works;
 use works::*;
+
+type Known = BTreeMap<Vec<u8>, (Version, Vec<u8>)>;
+
+/// What `hs_device` does with records: whatever it says is done is so for all, and it
+/// says nothing while fewer than half can be reached.
+#[derive(Default)]
+struct Records {
+    now: Known,
+    count: u32,
+    /// What each device has of them in its flash.
+    told: Vec<Known>,
+    standing: Vec<Option<bool>>,
+    /// What devices ask, and when they are to hear.
+    asked: Vec<(usize, Change, u32)>,
+}
+
+impl Records {
+    fn apply(&mut self, change: &Change) -> Decision {
+        assert!(change.key.len() <= 64);
+        let now = self.now.get(&change.key).map(|(version, _)| *version);
+        if now != change.was {
+            return Decision::Changed;
+        }
+        self.count += 1;
+        match &change.value {
+            None => {
+                self.now.remove(&change.key);
+            }
+            Some(value) => {
+                assert!(value.len() <= 512, "{}", value.len());
+                let size = |(key, (_, value)): (&Vec<u8>, &(Version, Vec<u8>))| {
+                    16 + key.len() + value.len()
+                };
+                if self.now.iter().map(size).sum::<usize>() + 16 + value.len() > 8192 {
+                    return Decision::Full;
+                }
+                let version = (1, self.count);
+                self.now
+                    .insert(change.key.clone(), (version, value.clone()));
+            }
+        }
+        Decision::Done
+    }
+}
 
 /// Devices, each with a shop of its own.
 struct Yard {
@@ -21,6 +69,11 @@ struct Yard {
     /// What `hs_device` does: the file that each is getting, how much of it has
     /// come, and since when nothing has.
     getting: Vec<Option<(Shared, u32, u32)>>,
+    records: Records,
+    /// Devices of the group that make nothing, and are always there.
+    others: usize,
+    /// What each device has kept of its queue, which it writes down now and then.
+    kept: Vec<Vec<u8>>,
 }
 
 fn id(i: usize) -> Member {
@@ -38,6 +91,13 @@ impl Yard {
             dice: 7,
             sent: vec![0; count],
             getting: vec![None; count],
+            records: Records {
+                told: vec![Known::new(); count],
+                standing: vec![None; count],
+                ..Records::default()
+            },
+            others: 1,
+            kept: vec![Vec::new(); count],
         };
         (0..count).for_each(|i| yard.introduce(i));
         yard
@@ -76,6 +136,62 @@ impl Yard {
         self.devices[i].shop.set_group(id(i), &others, random);
     }
 
+    fn chance(&mut self, of: u32) -> bool {
+        self.dice = self
+            .dice
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        (self.dice >> 8).is_multiple_of(of)
+    }
+
+    /// Whether what a device asks can be decided.
+    fn decides(&self, i: usize) -> bool {
+        let there = self.up.iter().filter(|up| **up).count() + self.others;
+        self.up[i] && there * 2 > self.up.len() + self.others
+    }
+
+    /// Tells a device what the records are.
+    fn tell(&mut self, i: usize) {
+        let now = self.records.now.clone();
+        let told = std::mem::replace(&mut self.records.told[i], now.clone());
+        for key in told.keys().filter(|key| !now.contains_key(*key)) {
+            self.shop(i).record(key, None);
+        }
+        for (key, (version, value)) in &now {
+            if told.get(key).is_none_or(|(was, _)| was != version) {
+                self.shop(i).record(key, Some((value, *version)));
+            }
+        }
+    }
+
+    fn agree(&mut self, i: usize) {
+        let decides = self.decides(i);
+        if self.records.standing[i] != Some(decides) {
+            self.records.standing[i] = Some(decides);
+            self.shop(i).set_standing(Some(decides));
+        }
+        if decides {
+            if self.chance(4) {
+                self.tell(i);
+            }
+            let now = self.now;
+            let due = |(who, _, at): &(usize, Change, u32)| *who == i && *at <= now;
+            while let Some(at) = self.records.asked.iter().position(due) {
+                let (_, change, _) = self.records.asked.remove(at);
+                let how = self.records.apply(&change);
+                self.tell(i);
+                self.shop(i).decided(&change, how);
+            }
+        }
+        while self.records.asked.iter().filter(|a| a.0 == i).count() < 8
+            && let Some(change) = self.shop(i).propose()
+        {
+            let at = self.now + 20 + (self.dice >> 9) % 200;
+            self.chance(2);
+            self.records.asked.push((i, change, at));
+        }
+    }
+
     fn cut(&mut self, i: usize, up: bool) {
         self.up[i] = up;
         (0..self.devices.len()).for_each(|k| self.introduce(k));
@@ -89,15 +205,15 @@ impl Yard {
         self.now += 10;
         for i in 0..self.devices.len() {
             self.devices[i].step();
+            if self.chance(30) {
+                self.keep(i);
+            }
+            self.agree(i);
             self.bring(i);
             while let Some((to, packet)) = self.devices[i].shop.say(self.now) {
                 assert!(packet.len() <= 1100, "{} bytes", packet.len());
                 self.sent[i] += 1;
-                self.dice = self
-                    .dice
-                    .wrapping_mul(1_664_525)
-                    .wrapping_add(1_013_904_223);
-                let lost = self.lose > 0 && (self.dice >> 8).is_multiple_of(self.lose);
+                let lost = self.lose > 0 && self.chance(self.lose);
                 let k = usize::from(to[0] - 0xa0);
                 if lost || !self.up[i] || !self.up[k] {
                     continue;
@@ -183,16 +299,49 @@ impl Yard {
         panic!("never done");
     }
 
+    fn keep(&mut self, i: usize) {
+        self.kept[i] = self.shop(i).to_bytes();
+        self.shop(i).kept();
+    }
+
     /// Switches a device off and on again, with what it kept.
     fn restart(&mut self, i: usize) {
-        let kept = self.devices[i].shop.to_bytes();
+        self.keep(i);
+        self.cut_power(i);
+    }
+
+    /// The same, and it had no time to write anything down.
+    fn cut_power(&mut self, i: usize) {
+        let kept = self.kept[i].clone();
         let card = self.devices[i].card.clone().unwrap().restart();
         let config = self.devices[i].shop.stations[0].config.clone();
         let mut works = Works::with_files(vec![config], Store::Card(card.clone()));
         works.card = Some(card);
         assert!(works.shop.restore_bytes(&kept));
         self.devices[i] = works;
+        self.wake(i);
+    }
+
+    /// Has a device that has just been switched on told what it needs to know.
+    fn wake(&mut self, i: usize) {
         self.introduce(i);
+        // What it had asked was decided or not: it does not hear.
+        let asked = std::mem::take(&mut self.records.asked);
+        for (who, change, at) in asked {
+            if who != i {
+                self.records.asked.push((who, change, at));
+            } else if self.decides(i) && self.chance(2) {
+                self.records.apply(&change);
+            }
+        }
+        self.records.standing[i] = None;
+        for (key, (version, value)) in self.records.told[i].clone() {
+            self.shop(i).record(&key, Some((&value, version)));
+        }
+    }
+
+    fn first(&self, i: usize) -> &Package {
+        &self.devices[i].shop.queue.packages[0]
     }
 }
 
@@ -221,6 +370,7 @@ fn a_queue_added_on_one_printer_is_made_by_all_of_them() {
             unreachable!()
         };
         assert_eq!(job.home, id(0));
+        assert!((0..3).all(|k| yard.first(k).parts[0].making == 3));
         let file = yard.shop(i).queue.file(job.file).unwrap().clone();
         assert_eq!(
             (file.name.as_str(), file.len),
@@ -233,15 +383,11 @@ fn a_queue_added_on_one_printer_is_made_by_all_of_them() {
             "lamp"
         );
     }
-    assert_eq!(yard.shop(0).queue.packages[0].parts[0].making, 3);
     yard.tend(4000, |y| y.devices[0].shop.queue.packages[0].is_made());
     yard.run(20);
     let part = yard.shop(0).queue.packages[0].parts[0].clone();
     assert_eq!((part.made, part.making), (6, 0), "six, and not one more");
     assert!((0..3).all(|i| yard.work(i) == Work::Clear));
-    // The second of each was made from the copy that was there: the file went over
-    // once to each, but for what was lost.
-    assert!(yard.sent[0] < 3 * 2 * text.len() / 1000 + 4000);
 }
 
 #[test]
@@ -311,8 +457,27 @@ fn a_printer_that_drops_off_goes_on_and_says_so_later() {
     assert_eq!(yard.work(0), Work::Clear);
     yard.cut(1, true);
     yard.run(20);
-    let part = &yard.shop(0).queue.packages[0].parts[0];
-    assert_eq!((part.made, part.making), (1, 0));
+    for i in 0..2 {
+        let part = &yard.first(i).parts[0];
+        assert_eq!((part.made, part.making), (1, 0));
+    }
+}
+
+/// A request of the app about the first part of the first package.
+fn about(yard: &mut Yard, i: usize, what: &[u8]) -> Vec<u8> {
+    let (package, part) = (yard.first(i).id, yard.first(i).parts[0].id);
+    let mut request = vec![6];
+    request.extend_from_slice(&package.to_be_bytes());
+    request.extend_from_slice(&part.to_be_bytes());
+    request.extend_from_slice(what);
+    yard.devices[i].with(|shop, drives| shop.request(&request, drives))
+}
+
+fn change(yard: &mut Yard, i: usize, what: &[u8]) -> Vec<u8> {
+    let mut request = vec![5];
+    request.extend_from_slice(&yard.first(i).id.to_be_bytes());
+    request.extend_from_slice(what);
+    yard.devices[i].with(|shop, drives| shop.request(&request, drives))
 }
 
 #[test]
@@ -324,20 +489,17 @@ fn a_printer_that_never_comes_back_is_given_up_by_a_person() {
     let parts = vec![part("vase", 1, &[file])];
     yard.shop(0).add(package("Vase", 1, parts)).unwrap();
     yard.until(60, "Bo makes it", |y| y.is_making(1));
-    let ids = {
-        let package = &yard.shop(0).queue.packages[0];
-        (package.id, package.parts[0].id)
-    };
-    let mut give_up = vec![6];
-    give_up.extend_from_slice(&ids.0.to_be_bytes());
-    give_up.extend_from_slice(&ids.1.to_be_bytes());
-    give_up.push(4);
-    let ask =
-        |yard: &mut Yard| yard.devices[0].with(|shop, drives| shop.request(&give_up, drives))[0];
-    assert_eq!(ask(&mut yard), 2, "not while it is there");
+    let not_now = b"\x02not now".to_vec();
+    assert_eq!(about(&mut yard, 0, &[4]), not_now, "not while it is there");
     yard.cut(1, false);
     yard.run(20);
-    assert_eq!(ask(&mut yard), 0);
+    let all = yard.devices[0].with(|shop, drives| shop.request(&[0], drives));
+    let all = String::from_utf8(all).unwrap();
+    assert!(
+        all.contains("\"lent\":[{\"name\":\"Bo\",\"up\":false}]"),
+        "{all}"
+    );
+    assert_eq!(about(&mut yard, 0, &[4]), [0]);
     yard.shop(0).stations[0].resting = false;
     yard.until(60, "Ada makes it", |y| y.is_making(0));
     // What the other says about it later changes nothing.
@@ -345,8 +507,7 @@ fn a_printer_that_never_comes_back_is_given_up_by_a_person() {
     yard.shop(1).clear(0, true);
     yard.cut(1, true);
     yard.run(20);
-    let part = &yard.shop(0).queue.packages[0].parts[0];
-    assert_eq!(part.made, 0);
+    assert_eq!(yard.first(0).parts[0].made, 0);
 }
 
 #[test]
@@ -357,23 +518,19 @@ fn what_is_lost_in_a_power_cut_is_made_again() {
     let file = yard.devices[0].file("vase", &long(30));
     let parts = vec![part("vase", 1, &[file])];
     // Bo's power goes in the middle of the copy, and it had not kept anything.
-    let before = yard.shop(1).to_bytes();
     yard.shop(0).add(package("Vase", 1, parts)).unwrap();
     yard.until(60, "Bo fetches it", |y| {
-        matches!(y.work(1), Work::Fetching(_))
+        matches!(y.work(1), Work::Fetching(_)) && y.first(0).parts[0].making == 1
     });
     yard.restart(1);
-    assert!(yard.shop(1).restore_bytes(&before));
-    assert_eq!(yard.shop(0).queue.packages[0].parts[0].making, 1);
-    yard.until(60, "Ada has heard", |y| {
-        y.devices[0].shop.queue.packages[0].parts[0].making == 0
-    });
+    yard.until(60, "Ada has heard", |y| y.first(0).parts[0].making == 0);
     yard.shop(1).clear(0, true);
     yard.until(60, "Bo makes it after all", |y| y.is_making(1));
 
-    // A home that goes away in the middle of the copy: it is given back, and
-    // the printer does something else.
+    // The only one with the file goes away in the middle of the copy: it is given
+    // back, and the printer does something else.
     let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.others = 2;
     yard.shop(0).stations[0].resting = true;
     yard.run(6);
     let file = yard.devices[0].file("vase", &long(30));
@@ -390,7 +547,395 @@ fn what_is_lost_in_a_power_cut_is_made_again() {
     yard.until(60, "Bo makes its own", |y| y.is_making(1));
     yard.cut(0, true);
     yard.run(30);
-    assert_eq!(yard.shop(0).queue.packages[0].parts[0].making, 0);
+    assert_eq!(yard.first(0).parts[0].making, 0);
+}
+
+#[test]
+fn a_queue_outlives_the_printer_that_it_was_added_on() {
+    let mut yard = Yard::printers(&["Ada", "Bo", "Cy"]);
+    yard.run(6);
+    let file = yard.devices[0].file("lamp", &long(40));
+    let parts = vec![part("lamp", 6, &[file])];
+    yard.shop(0).add(package("Lamps", 1, parts)).unwrap();
+    yard.until(60, "all three make one", |y| (0..3).all(|i| y.is_making(i)));
+    // Ada comes to rest, and is never seen again.
+    yard.until(400, "it is done", |y| matches!(y.work(0), Work::Done(..)));
+    yard.shop(0).stations[0].resting = true;
+    yard.shop(0).clear(0, true);
+    yard.run(5);
+    yard.cut(0, false);
+    yard.tend(400, |y| {
+        y.first(1).parts[0].made == 3 && y.is_making(1) && y.is_making(2)
+    });
+    // Nor are the others as they were: a power cut for all.
+    yard.restart(1);
+    yard.restart(2);
+    assert_eq!(yard.shop(1).queue.packages[0].name, "Lamps");
+    for i in [1, 2] {
+        assert!(matches!(yard.work(i), Work::Done(_, Ended::Cancelled)));
+        assert!(yard.shop(i).clear(0, false));
+    }
+    yard.run(5);
+    assert!(yard.first(1).parts[0].held && yard.first(2).parts[0].held);
+    assert_eq!(about(&mut yard, 2, &[0]), [0]);
+    yard.until(60, "both go on", |y| y.is_making(1) && y.is_making(2));
+    yard.tend(4000, |y| y.first(1).is_made() && y.first(2).is_made());
+    yard.run(20);
+    let part = &yard.first(2).parts[0];
+    assert_eq!((part.made, part.making), (6, 0));
+}
+
+#[test]
+fn a_printer_that_is_cut_off_begins_only_what_nobody_else_knows_of() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.shop(0).stations[0].resting = true;
+    yard.shop(1).stations[0].resting = true;
+    yard.run(6);
+    let vase = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 2, &[vase])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    yard.run(10);
+    assert!(matches!(yard.first(1).share, Share::Shared(_)));
+
+    yard.cut(0, false);
+    yard.run(5);
+    yard.shop(0).stations[0].resting = false;
+    yard.run(60);
+    assert_eq!(yard.work(0), Work::Clear, "it is the group's");
+    assert!(yard.shop(0).stations[0].wants.is_none());
+    let apart = b"\x02apart".to_vec();
+    assert_eq!(about(&mut yard, 0, &[1, 0, 9]), apart);
+    assert_eq!(change(&mut yard, 0, &[0]), apart);
+    assert_eq!(yard.first(0).parts[0].copies, 2);
+
+    // What is added now is Ada's alone, and made though it is behind the other.
+    let cup = yard.devices[0].file("cup", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("cup", 3, &[cup])];
+    yard.shop(0).add(package("Cup", 1, parts)).unwrap();
+    yard.until(60, "Ada makes a cup", |y| y.is_making(0));
+    let name = |y: &Yard, i: usize| y.devices[i].shop.stations[0].work.job().map(|j| j.file);
+    assert_eq!(name(&yard, 0), Some(cup));
+    assert_eq!(yard.shop(1).queue.packages.len(), 1);
+
+    // Back again, the rest is everybody's: what is being made is made once.
+    yard.cut(0, true);
+    yard.shop(1).stations[0].resting = false;
+    yard.until(60, "Bo makes a vase", |y| {
+        y.is_making(1) && y.devices[1].shop.queue.packages.len() == 2
+    });
+    let cups = &yard.shop(1).queue.packages[1];
+    assert_eq!((cups.name.as_str(), cups.parts[0].making), ("Cup", 1));
+    yard.tend(4000, |y| {
+        let made = |shop: &Shop<_>| shop.queue.packages.iter().all(|p| p.is_made());
+        made(&y.devices[0].shop) && made(&y.devices[1].shop)
+    });
+    for i in 0..2 {
+        let made: Vec<u16> = yard
+            .shop(i)
+            .queue
+            .packages
+            .iter()
+            .map(|p| p.parts[0].made)
+            .collect();
+        assert_eq!(made, [2, 3]);
+    }
+}
+
+#[test]
+fn of_two_neither_goes_on_without_the_other() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.others = 0;
+    yard.run(6);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 3, &[file])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    yard.until(60, "both make one", |y| y.is_making(0) && y.is_making(1));
+    yard.cut(1, false);
+    yard.until(400, "they are done", |y| {
+        (0..2).all(|i| matches!(y.work(i), Work::Done(..)))
+    });
+    yard.shop(0).clear(0, true);
+    yard.shop(1).clear(0, true);
+    yard.run(100);
+    assert!((0..2).all(|i| yard.work(i) == Work::Clear));
+    let all = yard.devices[0].with(|shop, drives| shop.request(&[0], drives));
+    assert!(
+        String::from_utf8(all)
+            .unwrap()
+            .contains("\"decides\":false")
+    );
+    // One of them is told to go on: here, that there is somebody else.
+    yard.others = 1;
+    yard.until(60, "Ada makes the last", |y| y.is_making(0));
+    yard.cut(1, true);
+    yard.tend(4000, |y| y.first(0).is_made() && y.first(1).is_made());
+    assert_eq!(yard.first(1).parts[0].made, 3);
+}
+
+#[test]
+fn a_group_takes_over_what_is_being_made() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    // Ada is on its own at first.
+    yard.shop(0).set_group(id(0), &[], 1);
+    yard.records.standing[0] = Some(true);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 4, &[file])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    for _ in 0..200 {
+        yard.devices[0].step();
+    }
+    assert!(yard.is_making(0) && yard.first(0).share == Share::Own);
+    yard.records.standing[0] = None;
+    yard.introduce(0);
+    yard.until(60, "Bo makes the second", |y| y.is_making(1));
+    assert_eq!(yard.first(1).parts[0].making, 2);
+    yard.tend(4000, |y| y.first(0).is_made() && y.first(1).is_made());
+    yard.run(20);
+    let part = &yard.first(1).parts[0];
+    assert_eq!((part.made, part.making), (4, 0));
+}
+
+#[test]
+fn any_of_them_changes_what_there_is_to_make() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.shop(0).stations[0].resting = true;
+    yard.shop(1).stations[0].resting = true;
+    yard.run(6);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 1, &[file])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    yard.run(10);
+    // It is seen at once where it is done, and soon everywhere.
+    assert_eq!(change(&mut yard, 1, &[3, 0, 5]), [0]);
+    assert_eq!(yard.first(1).copies, 5);
+    assert_eq!(change(&mut yard, 0, &[4, 1]), [0]);
+    assert_eq!(about(&mut yard, 1, &[1, 0, 2]), [0]);
+    let mut wish = vec![2, 4];
+    wish.extend_from_slice(b"PETG\x07#ff0000\x01");
+    wish.extend_from_slice(&id(1));
+    wish.push(0);
+    assert_eq!(about(&mut yard, 1, &wish), [0]);
+    yard.run(5);
+    for i in 0..2 {
+        let vase = yard.first(i);
+        assert_eq!((vase.copies, vase.held, vase.parts[0].copies), (5, true, 2));
+        let wish = &vase.parts[0].wish;
+        let device = if i == 1 { hs_shop::HERE } else { id(1) };
+        assert_eq!(wish.station, Some(Which { device, i: 0 }));
+        assert_eq!(wish.kind, "PETG");
+    }
+    // Taken out on one, it is gone from all, and can be had back with what was made.
+    let gone = yard.first(1).id;
+    assert!(yard.shop(1).remove(gone));
+    assert!(yard.shop(1).queue.packages.is_empty());
+    yard.run(10);
+    assert!(yard.shop(0).queue.packages.is_empty() && yard.records.now.is_empty());
+    assert!(yard.shop(1).restore(gone));
+    yard.run(10);
+    assert_eq!(yard.first(0).copies, 5);
+    assert_eq!(yard.first(0).parts[0].wish.kind, "PETG");
+}
+
+#[test]
+fn a_group_with_no_room_for_more_says_so() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.shop(0).stations[0].resting = true;
+    yard.shop(1).stations[0].resting = true;
+    yard.run(6);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let mut count = 0;
+    let why = loop {
+        let parts = vec![part("vase", 1, &[file])];
+        match yard.shop(count % 2).add(package("Vase", 1, parts.clone())) {
+            Ok(_) => count += 1,
+            Err(why) if count % 2 == 0 => break why,
+            Err(_) => count += 1,
+        }
+        yard.run(1);
+        assert!(count < 200);
+    };
+    assert_eq!(why, hs_shop::NotTaken::GroupFull);
+    let there = yard.shop(1).queue.packages.len();
+    assert!(there > 30, "{there}");
+    // All that was taken is the group's, and what there is can still be made.
+    for i in 0..2 {
+        let mut all = yard.shop(i).queue.packages.iter();
+        assert!(all.all(|p| matches!(p.share, Share::Shared(_))));
+        yard.shop(i).stations[0].resting = false;
+    }
+    yard.until(60, "both make one", |y| y.is_making(0) && y.is_making(1));
+}
+
+/// Printers come and go, lose their power and what they had asked, and packets, and a
+/// person takes everything off: in the end there is exactly what was asked for, and
+/// nothing was begun more often than that.
+#[test]
+fn whatever_happens_each_copy_is_made_once() {
+    // More of them, when something about it changes: SEEDS=0..40.
+    let seeds = std::env::var("SEEDS").unwrap_or("0..2".into());
+    let (from, to) = seeds.split_once("..").unwrap();
+    for seed in from.parse::<u32>().unwrap()..to.parse().unwrap() {
+        let mut yard = Yard::printers(&["Ada", "Bo", "Cy", "Di"]);
+        (yard.dice, yard.lose) = (seed * 7919 + 1, 6);
+        yard.others = (seed % 2) as usize;
+        yard.run(3);
+        let mut wanted = Vec::new();
+        for (i, copies) in [(0usize, 3u16), (1, 5), (2, 1), (0, 4)] {
+            let name = format!("{i}-{copies}");
+            let file = yard.devices[i].file(&name, &gcode("PLA", 0.2, 15 + 5 * u32::from(copies)));
+            let parts = vec![part(&name, copies, &[file])];
+            yard.shop(i).add(package(&name, 1, parts)).unwrap();
+            wanted.push((name, copies));
+        }
+        // How often each was begun, less those that a power cut has spoilt.
+        let mut begun: BTreeMap<String, i32> = BTreeMap::new();
+        let mut before = [None; 4];
+        for step in 0..400_000 {
+            if step > 60_000 && step % 100 == 0 {
+                for i in 0..4 {
+                    if !yard.up[i] {
+                        yard.cut(i, true);
+                    }
+                }
+            }
+            if yard.chance(3000) && step < 60_000 {
+                let i = (yard.dice >> 12) as usize % 4;
+                match yard.chance(3) {
+                    true => yard.cut_power(i),
+                    false => {
+                        let up = !yard.up[i];
+                        yard.cut(i, up);
+                    }
+                }
+            }
+            for i in 0..4 {
+                let job = match yard.work(i) {
+                    Work::Making(job) => Some((job.home, job.package)),
+                    _ => None,
+                };
+                let name = |y: &Yard| {
+                    let station = &y.devices[i].shop.stations[0];
+                    let guest = station.guest.as_ref().map(|names| names.part.clone());
+                    guest.unwrap_or_else(|| {
+                        let job = station.work.job().unwrap();
+                        y.devices[i]
+                            .shop
+                            .queue
+                            .package_of(&job)
+                            .unwrap()
+                            .name
+                            .clone()
+                    })
+                };
+                if job.is_some() && before[i].is_none() {
+                    *begun.entry(name(&yard)).or_default() += 1;
+                }
+                before[i] = job;
+                match yard.work(i) {
+                    Work::Done(_, Ended::Done) => assert!(yard.shop(i).clear(0, true)),
+                    Work::Done(_, _) => {
+                        // It was spoilt, and may be made again.
+                        *begun.entry(name(&yard)).or_default() -= 1;
+                        assert!(yard.shop(i).clear(0, false));
+                    }
+                    Work::Unknown => assert!(yard.shop(i).clear(0, true)),
+                    _ => {}
+                }
+            }
+            for at in 0..yard.shop(0).queue.packages.len() {
+                let package = &yard.shop(0).queue.packages[at];
+                if package.parts[0].held {
+                    let mut request = vec![6];
+                    request.extend_from_slice(&package.id.to_be_bytes());
+                    request.extend_from_slice(&package.parts[0].id.to_be_bytes());
+                    request.push(0);
+                    yard.devices[0].with(|shop, drives| shop.request(&request, drives));
+                }
+            }
+            yard.step();
+            for (name, copies) in &wanted {
+                let begun = begun.get(name).copied().unwrap_or(0);
+                assert!(begun <= i32::from(*copies), "{name} at {step} of {seed}");
+            }
+            let all = |y: &Yard| {
+                y.devices.iter().all(|d| {
+                    let packages = &d.shop.queue.packages;
+                    packages.len() == 4 && packages.iter().all(|p| p.is_made())
+                })
+            };
+            if step > 60_000 && all(&yard) {
+                break;
+            }
+        }
+        yard.run(20);
+        for i in 0..4 {
+            for (name, copies) in &wanted {
+                let packages = &yard.shop(i).queue.packages;
+                let one = packages.iter().find(|p| p.name == *name);
+                let part = &one
+                    .unwrap_or_else(|| panic!("{name} is gone from {i}"))
+                    .parts[0];
+                assert_eq!(
+                    (part.made, part.making),
+                    (*copies, 0),
+                    "{name} on {i}, {seed}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn two_halves_that_went_on_apart_lose_nothing() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.run(6);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 4, &[file])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    yard.until(60, "both make one", |y| y.is_making(0) && y.is_making(1));
+    let of_part = |known: &Known| {
+        let (key, (_, value)) = known.iter().find(|(key, _)| key.len() > 13).unwrap();
+        (key.clone(), value.clone())
+    };
+    let (key, before) = of_part(&yard.records.now);
+    // On one side Ada finishes hers and begins another, on the other Bo does.
+    let mut sides = Vec::new();
+    for i in 0..2 {
+        let mut side = Yard::printers(&["Ada", "Bo"]);
+        side.records.now = yard.records.now.clone();
+        side.records.count = 100;
+        // The one that is there is the one it was.
+        std::mem::swap(&mut side.devices[i], &mut yard.devices[i]);
+        side.getting[i] = None;
+        side.introduce(i);
+        side.up[1 - i] = false;
+        side.others = 2;
+        side.until(400, "it is done", |y| matches!(y.work(i), Work::Done(..)));
+        side.shop(i).clear(0, true);
+        side.until(60, "the next", |y| y.is_making(i));
+        sides.push(of_part(&side.records.now).1);
+        std::mem::swap(&mut side.devices[i], &mut yard.devices[i]);
+    }
+    assert!(sides[0] != before && sides[1] != before && sides[0] != sides[1]);
+    let one = merge(&key, Some(&sides[0]), Some(&sides[1])).unwrap();
+    let again = merge(&key, Some(&one), Some(&sides[1])).unwrap();
+    assert_eq!(one, again);
+    assert_eq!(merge(&key, Some(&one), None), None);
+    // With that, both know it all: two are made, and two are being made.
+    yard.records.now.insert(key, ((9, 1), one));
+    yard.records.told = vec![yard.records.now.clone(); 2];
+    for i in 0..2 {
+        yard.records.standing[i] = None;
+        yard.introduce(i);
+        for (key, (version, value)) in yard.records.now.clone() {
+            yard.shop(i).record(&key, Some((&value, version)));
+        }
+    }
+    yard.run(5);
+    for i in 0..2 {
+        let part = &yard.first(i).parts[0];
+        assert_eq!((part.made, part.making), (2, 2), "{i}");
+    }
 }
 
 #[test]

@@ -27,7 +27,9 @@ mod card;
 use bed::Bed;
 use card::Card;
 use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
-use hs_device::{DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef};
+use hs_device::{
+    DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
+};
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
@@ -178,7 +180,9 @@ impl World {
     }
 
     fn keep(&mut self) {
-        let Some(dir) = &self.dir else { return };
+        let Some(dir) = &self.dir else {
+            return self.shop.kept();
+        };
         if self.kept == self.shop.revision() {
             return;
         }
@@ -189,6 +193,8 @@ impl World {
             .is_err()
         {
             eprintln!("shop-sim: could not keep the queue in {}", dir.display());
+        } else {
+            self.shop.kept();
         }
     }
 
@@ -290,6 +296,30 @@ impl hs_device::Machine for Workshop {
     fn file_to_forget(&mut self) -> Option<FileRef> {
         let world = &mut *self.0.lock().expect("no panics");
         world.spares.file_to_forget(&world.shop)
+    }
+
+    fn standing(&mut self, standing: Option<&Standing>) {
+        hs_shop_device::standing(&mut self.0.lock().expect("no panics").shop, standing);
+    }
+
+    fn record(&mut self, key: &[u8], now: Option<(&[u8], Version)>) {
+        hs_shop_device::record(&mut self.0.lock().expect("no panics").shop, key, now);
+    }
+
+    fn propose(&mut self) -> Option<Proposal> {
+        hs_shop_device::propose(&mut self.0.lock().expect("no panics").shop)
+    }
+
+    fn decided(&mut self, proposal: &Proposal, outcome: Outcome) {
+        hs_shop_device::decided(
+            &mut self.0.lock().expect("no panics").shop,
+            proposal,
+            outcome,
+        );
+    }
+
+    fn merge(&mut self, key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<Vec<u8>> {
+        hs_shop_device::merge(key, ours, theirs)
     }
 
     fn busy(&self) -> bool {

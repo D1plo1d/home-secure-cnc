@@ -64,8 +64,9 @@ to be formatted as FAT32 first.
 A device looks for a card only when it starts. What is loaded in each machine is
 always kept. After a restart, files that nothing in the queue uses are removed.
 
-What can be kept of a queue is 16,000 bytes, about seventy files; past that the
-app says that the queue is full.
+What can be kept of a device's own queue is 16,000 bytes, about seventy files; past that
+the app says that the queue is full. Of one that is shared see
+[below](#printers-with-a-device-each).
 
 ## Packages
 
@@ -133,7 +134,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | What a barcode is on | `10` ‖ code[8] ‖ perhaps a material, to remember | the material, or nothing |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
-`00`, or `01` ‖ machine; a machine is device[8] ‖ number[1]; a material is kind ‖ colour. Texts have their length[1]
+`00`, or `01` ‖ machine; a machine is device[8] ‖ its own number[1] (`no`, not its place); a material is kind ‖ colour. Texts have their length[1]
 in front; numbers are big endian. The answer starts with `00` done, `01` not
 understood, or `02` ‖ why not, in words for programs. Twice a second each machine
 says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev` changes, the app
@@ -147,71 +148,80 @@ with another printer" in the app of any of them. Home Secure sees to who is of t
 group and to what they say to each other (its `docs/protocols/cluster.md`); at most
 sixteen. Whoever may use one of them can then use them all.
 
-**Every package stays with the device it was added on**, its home, with its files.
-Only the home hands out its parts and counts what is made. So a part is never begun
-twice, whatever drops off the network, and there is nothing to vote on.
+**The queue belongs to the group, and not to any one device.** Every device has all of
+it. The one that a package was added on can be switched off for good, and the others go
+on with it.
 
-What makes it one queue:
+What prevents that something is made twice is that they agree first, by more than
+half ([how](https://github.com/D1plo1d/home-safe/blob/main/docs/protocols/records.md)):
 
-- A machine with nothing to do asks every device what there is for it. The home
-  answers by the same rules as for its own machines: the first part that suits it, or
-  what would have to be loaded if nobody else sees to it. The machine takes the first
-  in the order of all queues. It waits for every answer before it starts its own.
-- Every package has a rank. A new one goes behind everything in the group, and
-  "Make it first" in front of everything.
-- What it takes it copies first, whole, onto its own card. From then on it does not
-  need the home, and a printer that loses the network goes on printing.
-- The file comes from its home or from any other device of the group that has it
-  ([how](https://github.com/D1plo1d/home-safe/blob/main/docs/protocols/files.md)). Each
-  file has a name of 68 bytes among devices, made while it is added
-  (`Shop::set_naming`), with the key to it inside. An offer says it, so only the
-  group's devices can get the file and read it, and what arrives is checked against
-  it. `crates/hs-shop-device` is what joins the shop to Home Secure for this.
-- Devices with a card keep copies of every file in a queue, encrypted, in pieces on
-  different ones if it is large: with a second and a third device of the same owner,
-  any two can be off and the file is still there. Once a package is taken out for
-  good its files are forgotten. This is about the files: what is still to be made is
-  only known to the home, and waits while that is off.
-- When a person has taken it off and said how it came out, the home is told, again
-  and again until it answers, also after a restart.
+- What is added is given to the group at once, as a *list*: a file that says what the
+  package is made of, with the names of its G-code files and what they need. A small
+  record names the list, and says the package's place, how many, and whether it is
+  held back. Every device gets the list for itself.
+- A part has a record once something has happened to it: how many each device has made,
+  and who is making a copy now. A machine with nothing to do takes the first part in
+  the queue that suits it, writes itself into that record, and **begins only when more
+  than half of the group have that in their flash**. Whoever is second is told that the
+  record is not what it was, and looks again.
+- **What a machine has claimed stays its own until it, or a person, says how it came
+  out**, however long that takes. Nobody can know whether a printer that has gone quiet
+  is still printing. "It is not being made" is what a person says who has looked.
+- Then the machine gets the file, whole, onto its own card, from any device that has it,
+  and begins. From then on it needs nobody, and a printer that loses the network goes on
+  printing.
+- Files and lists have a name of 68 bytes among devices with the key to them inside.
+  Only the group's devices know it. Those with a card keep copies, encrypted, in pieces
+  on different ones if a file is large: with three devices of one owner any two can be
+  off and the file is still there. `crates/hs-shop-device` joins the shop to Home Secure
+  for all this.
+- Anything about a package can be changed on any device, while the group can decide.
+
+**A device that is cut off begins nothing that is the group's**, or that it has tried
+to give to the group, whether it heard back or not. It goes on with what it was making,
+and what is added on it then it makes by itself. When it is back, that is given to the
+group too, with what is being made of it.
 
 | When | Then |
 |---|---|
-| a device cannot be reached | what is in its queue waits; what it was making for others counts as being made, for as long as it takes |
-| it is back | it says how things came out |
+| a device cannot be reached | the others go on, if they are more than half; what it was making counts as being made |
+| it is back | it says how things came out, and has all that happened meanwhile |
 | it never comes back | a person says "It is not being made", and the part is open again |
-| it forgot (its power went before it had kept anything) | its home notices within half a minute, and the part is open again |
-| the home goes away while its file is copied | the rest comes from another device that has it; if there is none, after a minute at most the machine gives it back and does something else |
-| there is no room for the file | it gives it back, and leaves that home alone for a minute |
+| it forgot (its power went before it had kept anything) | it sees that it has claimed something it does not make, and gives it back |
+| half or more are gone, as with one of two | nothing shared is begun, and the app says why. A third device in the group cures that, or its owner has what is left go on without the others, on the page "Work together" |
+| the owner has told both halves so | something may be made twice. When they are one again, all that both have made and are making counts |
+| nobody who can be reached has the file | after a minute at most the machine gives the part back, and leaves that file alone for another |
+| there is no room for the file | copies of others are forgotten to make some; if that is not enough, it gives the part back |
+| the group's records are full (8 kB: about fifty packages with one part each) | the app says so. Removing what is made gives room |
+| a device leaves the group | the queue stays with the others |
 
-The app talks to one device, and through it to the others (`11` and `12` below), and
+A machine keeps its number when others of its device are taken away, and no other gets
+it: what was sliced for one is never made by another that took its place.
+
+The app talks to one device, and through it to the others (`11` and `12` above), and
 shows all of them as one shop (`together` in `app.js`).
 
-Tested with up to three devices and one packet in five to eight lost
-(`crates/hs-shop/tests/group.rs`), with four device cores, one of them outside the
-group, and a printer switched off before anybody has its file
-(`tools/shop-sim/tests/shared.rs`), and with three simulated devices in Chrome
-(`tools/shop-sim/farm.mjs`). Never on chips, and never with a real network's delays.
+`src/agree.rs` is what is agreed on and how it is changed, `src/share.rs` what a device
+does with it, `src/group.rs` the other devices.
+
+Tested with up to four devices that are cut off, restarted and robbed of what they had
+asked at random, with packets lost: nothing was begun more often than it was asked for,
+and in the end every device had all of it made (`crates/hs-shop/tests/group.rs`). With
+whole device cores and their real records, two of which were told to go on apart and put
+together again (`tools/shop-sim/tests/shared.rs`), and with three simulated devices in
+Chrome, two of them switched off (`tools/shop-sim/farm.mjs`). Never on chips, and never
+with a real network's delays.
 
 ### What devices say
 
-`src/talk.rs` makes questions and answers out of packets that can be lost: a question
-is asked again until its answer is there, and is not carried out twice. The questions:
-
-| | | Answer |
-|---|---|---|
-| `00` | a request of the app | its answer |
-| `01` ‖ the machine | what there is for it | `00`, or a part, perhaps with the material it would need |
-| `02` ‖ token[4] ‖ machine[1] ‖ package[4] ‖ part[4] ‖ file[4] ‖ name | "I take this" | `01`, or `00`: too late |
-| `03` ‖ token[4] ‖ how[1] | how it came out: well, to be made again, or something went wrong | |
-
-Besides, every five seconds, and when something changes, a device says hello: its
-revision, the ranks of what it has, how its machines stand, and the tokens of what it
-has of others'. While somebody looks at it through another device's app, it also sends
-that device what its machines say twice a second.
+What need not be agreed on they tell each other (`src/talk.rs`), in packets that can be
+lost. Every five seconds, and when something changes, a device says hello: its machines,
+how they stand, and which part each asks for other material for, so that only one does.
+A request that the app has for another device is passed on, asked again until its answer
+is there, and not carried out twice. While somebody looks at a device through another
+one's app, it also sends that one what its machines say twice a second.
 
 ## Not built yet
 
 Weight left on a spool; several spools in one printer; printing with several
-filaments at once; queues kept on more than one device, so that one outlives its
-home (its files can be on several already); groups of more than sixteen.
+filaments at once; groups of more than sixteen.

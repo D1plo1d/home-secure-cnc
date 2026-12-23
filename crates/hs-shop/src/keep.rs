@@ -2,20 +2,23 @@
 
 //! The shop's memory across restarts, as bytes.
 
-use crate::group::{Lent, Outcome, Owed, RANK};
+use crate::agree::{Outcome, Place, Sheet, What};
+use crate::group::RANK;
 use crate::scan::root;
+use crate::share::COPY;
 use crate::shop::{Files, Keeps, Work};
 use crate::{
-    File, HERE, Job, Material, Member, Names, Needs, Package, Part, Queue, Shared, Shop, Station,
-    StationConfig, Which, Wish,
+    File, HERE, Job, Key, Material, Member, Names, Needs, Package, Part, Queue, Share, Shared,
+    Shop, Station, StationConfig, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
-/// middle a file reaches, and 4 no names of files among devices.
-const VERSION: u8 = 5;
+/// middle a file reaches, 4 no names of files among devices, and 5 not what is on its
+/// way to a group, which was not agreed on then.
+pub(crate) const VERSION: u8 = 6;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -51,6 +54,41 @@ impl Out {
     pub(crate) fn which(&mut self, value: Which) {
         self.member(value.device);
         self.u8(value.i);
+    }
+    pub(crate) fn key(&mut self, value: Key) {
+        self.member(value.home);
+        self.u32(value.no);
+    }
+    pub(crate) fn wish(&mut self, value: &Wish) {
+        self.text(&value.kind);
+        self.text(&value.colour);
+        self.u8(u8::from(value.station.is_some()));
+        value
+            .station
+            .into_iter()
+            .for_each(|which| self.which(which));
+    }
+    pub(crate) fn needs(&mut self, needs: &Needs) {
+        self.u8(u8::from(needs.kind == Kind::Mill));
+        self.text(&needs.model);
+        for value in needs.min.iter().chain(&needs.max).chain(&needs.heat) {
+            self.f32(*value);
+        }
+        self.f32(needs.reach);
+        self.u16(needs.layer);
+        self.u16(needs.nozzle);
+        self.material(&needs.material);
+        self.f32(needs.filament);
+        self.u32(needs.seconds);
+        self.f32(needs.spindle);
+        self.u8(needs.tools);
+    }
+    /// The machines that a file was sliced for, if it was.
+    pub(crate) fn only(&mut self, only: Option<Vec<Which>>) {
+        self.u8(u8::from(only.is_some()));
+        let only = only.unwrap_or_default();
+        self.u8(only.len() as u8);
+        only.iter().for_each(|which| self.which(*which));
     }
     pub(crate) fn job(&mut self, value: &Job) {
         self.member(value.home);
@@ -107,6 +145,64 @@ impl<'a> In<'a> {
             i: self.u8()?,
         })
     }
+    pub(crate) fn key(&mut self) -> Option<Key> {
+        Some(Key {
+            home: self.member()?,
+            no: self.u32()?,
+        })
+    }
+    pub(crate) fn wish(&mut self) -> Option<Wish> {
+        Some(Wish {
+            kind: self.text()?,
+            colour: self.text()?,
+            station: match self.u8()? {
+                0 => None,
+                _ => Some(self.which()?),
+            },
+        })
+    }
+    pub(crate) fn only(&mut self) -> Option<Option<Vec<Which>>> {
+        let some = self.u8()? != 0;
+        let only: Vec<Which> = (0..self.u8()?)
+            .map(|_| self.which())
+            .collect::<Option<_>>()?;
+        Some(some.then_some(only))
+    }
+    /// What a file needs, as that version kept it.
+    pub(crate) fn needs(&mut self, version: u8) -> Option<Needs> {
+        let kind = match self.u8()? {
+            0 => Kind::Printer,
+            _ => Kind::Mill,
+        };
+        let model = self.text()?;
+        let mut numbers = [0.0; 8];
+        for number in &mut numbers {
+            *number = self.f32()?;
+        }
+        let [a, b, c, d, e, f, g, h] = numbers;
+        Some(Needs {
+            kind,
+            model,
+            min: [a, b, c],
+            max: [d, e, f],
+            heat: [g, h],
+            reach: match version {
+                // It was not kept: as far as it can have been.
+                1..=3 => {
+                    let far = |i: usize| f64::from(numbers[i].abs().max(numbers[i + 3].abs()));
+                    root(far(0) * far(0) + far(1) * far(1)) as f32
+                }
+                _ => self.f32()?,
+            },
+            layer: self.u16()?,
+            nozzle: self.u16()?,
+            material: self.material()?,
+            filament: self.f32()?,
+            seconds: self.u32()?,
+            spindle: self.f32()?,
+            tools: self.u8()?,
+        })
+    }
     fn job(&mut self) -> Option<Job> {
         Some(Job {
             home: self.member()?,
@@ -128,46 +224,53 @@ impl<F: Files> Shop<F> {
     /// Everything worth keeping across a restart: what is loaded where, and the
     /// queue if its files last. The files themselves are [`Files`]' to keep.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let none = Queue::default();
-        let queue = match self.files.keeps() {
-            Keeps::ForNow => self.away.as_ref().unwrap_or(&none),
-            Keeps::Lasting | Keeps::Lost => &self.queue,
+        // What the group has is not kept here, but that it is on its way there is.
+        let (mut mine, mut given) = (Vec::new(), Vec::new());
+        let queue = match (&self.away, self.files.keeps()) {
+            (Some(away), _) => {
+                (mine, given) = (away.mine.clone(), away.given.clone());
+                &away.queue
+            }
+            (None, Keeps::ForNow) => &Queue::default(),
+            (None, Keeps::Lasting | Keeps::Lost) => {
+                mine.clone_from(&self.mine);
+                let sheets = &self.group.board.given;
+                given.extend(sheets.iter().map(|(key, sheet)| (*key, sheet.clone())));
+                &self.queue
+            }
         };
+        let own: Vec<&Package> = queue
+            .packages
+            .iter()
+            .filter(|package| package.share == Share::Own)
+            .collect();
+        let used = |id: u32, own: bool| {
+            let packages = queue.packages.iter();
+            let packages = packages.filter(|p| (p.share == Share::Own) == own);
+            let mut parts = packages.flat_map(|package| &package.parts);
+            parts.any(|part| part.files.contains(&id))
+        };
+        let (files, others): (Vec<&File>, _) = queue.files.iter().partition(|f| used(f.id, true));
+        let others = others
+            .into_iter()
+            .filter(|file| file.own && file.here && used(file.id, false));
+        mine.extend(others.filter_map(|file| Some((file.id, file.shared?))));
         let mut out = Out(Vec::new());
         out.u8(VERSION);
         out.u32(self.queue.next_id);
-        out.u16(queue.files.len() as u16);
-        for file in &queue.files {
-            let needs = &file.needs;
+        out.u8(self.next_no);
+        out.u16(files.len() as u16);
+        for file in files {
             out.u32(file.id);
             out.text(&file.name);
             out.u32(file.len);
-            out.u8(u8::from(needs.kind == Kind::Mill));
-            out.text(&needs.model);
-            for value in needs.min.iter().chain(&needs.max).chain(&needs.heat) {
-                out.f32(*value);
-            }
-            out.f32(needs.reach);
-            out.u16(needs.layer);
-            out.u16(needs.nozzle);
-            out.material(&needs.material);
-            out.f32(needs.filament);
-            out.u32(needs.seconds);
-            out.f32(needs.spindle);
-            out.u8(needs.tools);
-            out.u8(u8::from(file.only.is_some()));
-            let only = file.only.as_deref().unwrap_or_default();
-            out.u8(only.len() as u8);
-            only.iter().for_each(|which| out.which(*which));
-            out.u8(u8::from(file.from.is_some()));
-            let (from, number) = file.from.unwrap_or_default();
-            out.member(from);
-            out.u32(number);
+            out.needs(&file.needs);
+            out.only(file.only.clone());
             out.u8(u8::from(file.shared.is_some()));
             file.shared.iter().for_each(|s| out.0.extend_from_slice(s));
         }
-        out.u16(queue.packages.len() as u16);
-        for package in &queue.packages {
+        out.u16(own.len() as u16);
+        for package in own {
             out.u32(package.id);
             out.text(&package.name);
             out.u16(package.copies);
@@ -190,9 +293,20 @@ impl<F: Files> Shop<F> {
                 }
             }
         }
+        out.u16(mine.len() as u16);
+        for (id, shared) in &mine {
+            out.u32(*id);
+            out.0.extend_from_slice(shared);
+        }
+        out.u8(given.len() as u8);
+        for (key, sheet) in &given {
+            out.key(*key);
+            sheet.write(&mut out);
+        }
         out.u8(self.stations.len() as u8);
         for station in &self.stations {
             let config = &station.config;
+            out.u8(station.no);
             // Of one that was built in, only how it stands.
             out.long(&config.settings);
             if !config.settings.is_empty() {
@@ -226,21 +340,13 @@ impl<F: Files> Shop<F> {
             out.u32(*code as u32);
             out.material(material);
         }
-        let group = &self.group;
-        out.u8(group.lent.len() as u8);
-        for lent in &group.lent {
-            out.which(lent.to);
-            out.job(&Job {
-                token: lent.token,
-                ..lent.job
-            });
-            out.text(&lent.name);
-        }
-        out.u8(group.owed.len() as u8);
-        for owed in &group.owed {
-            out.member(owed.home);
-            out.u32(owed.token);
-            out.u8(owed.outcome as u8);
+        let owed: Vec<_> = self.group.board.owed().collect();
+        out.u8(owed.len() as u8);
+        for (key, part, token, outcome) in owed {
+            out.key(key);
+            out.u16(part);
+            out.u32(token);
+            out.u8(outcome as u8);
         }
         out.0
     }
@@ -257,13 +363,19 @@ impl<F: Files> Shop<F> {
     /// Nothing changes if the bytes make no sense.
     pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
         let mut bytes = In(bytes);
-        let Some((mut queue, stations, codes, lent, owed)) = read(&mut bytes) else {
+        let Some(kept) = read(&mut bytes) else {
             return false;
         };
-        let kept = !queue.packages.is_empty() || !lent.is_empty();
+        let (mut queue, mut mine, mut given) = (kept.queue, kept.mine, kept.given);
         if self.files.keeps() == Keeps::ForNow {
             let next_id = queue.next_id;
-            self.away = Some(queue).filter(|queue| !queue.packages.is_empty());
+            let away = Away {
+                queue,
+                mine: core::mem::take(&mut mine),
+                given: core::mem::take(&mut given),
+            };
+            let empty = away.queue.packages.is_empty() && away.mine.is_empty();
+            self.away = (!empty).then_some(away);
             queue = Queue {
                 next_id,
                 ..Queue::default()
@@ -271,9 +383,14 @@ impl<F: Files> Shop<F> {
         }
         let there = self.files.list();
         self.queue = queue;
+        self.next_no = kept.next_no.max(self.next_no);
         self.queue
             .files
             .retain(|file| there.contains(&(file.id, file.len)));
+        let copies = there.iter().map(|(id, _)| *id);
+        self.copies = copies.filter(|id| id & COPY != 0).collect();
+        mine.retain(|(id, _)| there.iter().any(|(there, _)| there == id));
+        self.mine = mine;
         let files = &self.queue.files;
         for package in &mut self.queue.packages {
             for part in &mut package.parts {
@@ -283,43 +400,54 @@ impl<F: Files> Shop<F> {
             package.parts.retain(|part| !part.files.is_empty());
         }
         self.queue.packages.retain(|p| !p.parts.is_empty());
-        self.codes = codes;
-        // What is made elsewhere goes on being made, if the queue is here.
-        let lent = if kept && self.away.is_none() {
-            lent
-        } else {
-            Vec::new()
-        };
-        for lent in lent {
-            if let Some(part) = self.queue.part(&lent.job) {
-                part.making += 1;
-                self.group.lent.push(lent);
-            }
+        self.codes = kept.codes;
+        for (key, sheet) in given {
+            self.group.board.given.insert(key, sheet);
+            self.refresh(key);
         }
-        self.group.owed = owed;
-        for (i, (config, loaded, resting, on_it, guest)) in stations.into_iter().enumerate() {
+        for (key, part, token, outcome) in kept.owed {
+            let what = What::End(token, outcome);
+            self.group.board.add(Place::Part(key, part), what);
+        }
+        for (i, station) in kept.stations.into_iter().enumerate() {
+            let (no, config, loaded, resting, on_it, guest) = station;
             if let Some(config) = config
                 && i == self.stations.len()
                 && i < self.most_machines
             {
-                self.stations.push(Station::new(config));
+                self.stations.push(Station::new(no, config));
             }
             let Some(station) = self.stations.get_mut(i) else {
                 break;
             };
+            station.no = no;
             station.loaded = loaded;
             station.resting = resting;
             let Some((job, ended)) = on_it else { continue };
             if job.home != HERE {
                 (station.work, station.guest) = (Work::Done(job, ended), Some(guest));
-            } else if let Some(part) = self.queue.part(&job) {
+                continue;
+            }
+            // An early one has the part's number.
+            let parts = self.queue.package_of(&job).map_or(&[][..], |p| &p.parts);
+            let at = match kept.version {
+                ..=5 => parts.iter().position(|part| part.id == job.part),
+                _ => Some(job.part as usize),
+            };
+            let job = Job {
+                part: at.unwrap_or(usize::MAX) as u32,
+                ..job
+            };
+            if let Some(part) = self.queue.part(&job) {
                 part.making += 1;
                 station.work = Work::Done(job, ended);
             }
         }
         self.tidy();
         for (id, _) in there {
-            if self.queue.file(id).is_none() {
+            // What nobody needs of what is the group's is only known once that is.
+            let mine = self.mine.iter().any(|(mine, _)| *mine == id);
+            if id & COPY == 0 && !mine && self.queue.file(id).is_none() {
                 self.files.remove(id);
             }
         }
@@ -337,18 +465,46 @@ impl<F: Files> Shop<F> {
     }
 }
 
-type Kept = (
+/// What is kept of a machine: its number, what it is, what is loaded, whether it
+/// rests, what is on it, and what that is called.
+type OfStation = (
+    u8,
     Option<StationConfig>,
     Option<Material>,
     bool,
     Option<(Job, Ended)>,
     Names,
 );
-type Codes = Vec<(u64, Material)>;
 
-type All = (Queue, Vec<Kept>, Codes, Vec<Lent>, Vec<Owed>);
+/// The queue of a card that is not in.
+#[derive(Clone, Debug)]
+pub(crate) struct Away {
+    pub(crate) queue: Queue,
+    /// Files that were added here and are in the group's queue.
+    mine: Vec<(u32, Shared)>,
+    /// What was on its way to the group.
+    given: Vec<(Key, Sheet)>,
+}
 
-fn read(bytes: &mut In<'_>) -> Option<All> {
+impl Away {
+    /// How many packages are waiting for it.
+    pub(crate) fn len(&self) -> usize {
+        self.queue.packages.len() + self.given.len()
+    }
+}
+
+struct Kept {
+    version: u8,
+    next_no: u8,
+    queue: Queue,
+    mine: Vec<(u32, Shared)>,
+    given: Vec<(Key, Sheet)>,
+    stations: Vec<OfStation>,
+    codes: Vec<(u64, Material)>,
+    owed: Vec<(Key, u16, u32, Outcome)>,
+}
+
+fn read(bytes: &mut In<'_>) -> Option<Kept> {
     let version = bytes.u8()?;
     if !(1..=VERSION).contains(&version) {
         return None;
@@ -357,44 +513,18 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
         next_id: bytes.u32()?,
         ..Queue::default()
     };
+    let mut next_no = match version {
+        ..=5 => 0,
+        _ => bytes.u8()?,
+    };
     for _ in 0..bytes.u16()? {
         let (id, name, len) = (bytes.u32()?, bytes.text()?, bytes.u32()?);
-        let kind = match bytes.u8()? {
-            0 => Kind::Printer,
-            _ => Kind::Mill,
-        };
-        let model = bytes.text()?;
-        let mut numbers = [0.0; 8];
-        for number in &mut numbers {
-            *number = bytes.f32()?;
-        }
-        let [a, b, c, d, e, f, g, h] = numbers;
+        let needs = bytes.needs(version)?;
         queue.files.push(File {
             id,
             name,
             len,
-            needs: Needs {
-                kind,
-                model,
-                min: [a, b, c],
-                max: [d, e, f],
-                heat: [g, h],
-                reach: match version {
-                    // It was not kept: as far as it can have been.
-                    1..=3 => {
-                        let far = |i: usize| f64::from(numbers[i].abs().max(numbers[i + 3].abs()));
-                        root(far(0) * far(0) + far(1) * far(1)) as f32
-                    }
-                    _ => bytes.f32()?,
-                },
-                layer: bytes.u16()?,
-                nozzle: bytes.u16()?,
-                material: bytes.material()?,
-                filament: bytes.f32()?,
-                seconds: bytes.u32()?,
-                spindle: bytes.f32()?,
-                tools: bytes.u8()?,
-            },
+            needs,
             only: match version {
                 1 => None,
                 2 => {
@@ -403,22 +533,18 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
                     let only = (0..32).filter(|i| only & (1 << i) != 0).map(Which::here);
                     some.then(|| only.collect())
                 }
-                _ => {
-                    let some = bytes.u8()? != 0;
-                    let only: Vec<Which> = (0..bytes.u8()?)
-                        .map(|_| bytes.which())
-                        .collect::<Option<_>>()?;
-                    some.then_some(only)
-                }
+                _ => bytes.only()?,
             },
-            from: match version {
-                1 | 2 => None,
-                _ => {
-                    let some = bytes.u8()? != 0;
-                    let from = (bytes.member()?, bytes.u32()?);
-                    some.then_some(from)
+            // One of another device's was only kept with the machine that made it.
+            own: match version {
+                3..=5 => {
+                    let copy = bytes.u8()? != 0;
+                    let _ = (bytes.member()?, bytes.u32()?);
+                    !copy
                 }
+                _ => true,
             },
+            here: true,
             shared: if version > 4 && bytes.u8()? != 0 {
                 Some(bytes.shared()?)
             } else {
@@ -437,6 +563,7 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
                 _ => bytes.u32()? as i32,
             },
             parts: Vec::new(),
+            share: Share::Own,
         };
         for _ in 0..bytes.u16()? {
             package.parts.push(Part {
@@ -467,8 +594,22 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
         }
         queue.packages.push(package);
     }
+    let (mut mine, mut given) = (Vec::new(), Vec::new());
+    if version > 5 {
+        for _ in 0..bytes.u16()? {
+            mine.push((bytes.u32()?, bytes.shared()?));
+        }
+        for _ in 0..bytes.u8()? {
+            given.push((bytes.key()?, Sheet::read(bytes)?));
+        }
+    }
     let mut stations = Vec::new();
-    for _ in 0..bytes.u8()? {
+    for i in 0..bytes.u8()? {
+        let no = match version {
+            ..=5 => i,
+            _ => bytes.u8()?,
+        };
+        next_no = next_no.max(no.saturating_add(1));
         let settings = match version {
             1 => String::new(),
             _ => bytes.long()?,
@@ -512,7 +653,7 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
             1 => Some((job, Ended::Cancelled)),
             _ => Some((job, Ended::Done)),
         };
-        stations.push((config, loaded, resting, on_it, names));
+        stations.push((no, config, loaded, resting, on_it, names));
     }
     let mut codes = Vec::new();
     if version > 1 {
@@ -521,19 +662,22 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
             codes.push((code, bytes.material()?));
         }
     }
-    let (mut lent, mut owed) = (Vec::new(), Vec::new());
-    if version > 2 {
+    // What was lent to other devices before queues were agreed on is not made there.
+    let mut owed = Vec::new();
+    if version > 5 {
         for _ in 0..bytes.u8()? {
-            let (to, job, name) = (bytes.which()?, bytes.job()?, bytes.text()?);
-            lent.push(Lent::new(to, job, name));
-        }
-        for _ in 0..bytes.u8()? {
-            owed.push(Owed {
-                home: bytes.member()?,
-                token: bytes.u32()?,
-                outcome: Outcome::read(bytes.u8()?),
-            });
+            let (key, part, token) = (bytes.key()?, bytes.u16()?, bytes.u32()?);
+            owed.push((key, part, token, Outcome::read(bytes.u8()?)));
         }
     }
-    Some((queue, stations, codes, lent, owed))
+    Some(Kept {
+        version,
+        next_no,
+        queue,
+        mine,
+        given,
+        stations,
+        codes,
+        owed,
+    })
 }

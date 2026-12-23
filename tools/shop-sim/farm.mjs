@@ -125,6 +125,42 @@ try {
   await pack("tile").getByText("All made").waitFor({ timeout: 20000 });
   await picture("from-another");
   step("the queue is the same from another printer's app");
+
+  // What is added on Bo's device does not need it any more.
+  await until("both are free", async () => (await shop()).stations.filter((s) => s.work.is === "clear").length === 2);
+  await send(print("hook", 60));
+  await pack("hook").getByRole("button", { name: /More about/ }).click();
+  await app.locator("#sheet").getByRole("button", { name: "More", exact: true }).first().click();
+  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
+  await until("both print again", async () => (await shop()).stations.filter((s) => s.work.is === "making").length === 2, 90);
+  await page.goto(origin + `/?room=${encodeURIComponent(origin)}`);
+  await page.click("#unlock");
+  await page.locator(".devices li .open", { hasText: "workshop" }).click();
+  await pack("hook").waitFor({ timeout: 30000 });
+  const kill = async (one) => { one.device.kill(); await new Promise((r) => one.device.once("exit", r)); };
+  await kill(running[1]);
+  await app.getByText("Bo cannot be reached").waitFor({ timeout: 60000 });
+  await pack("hook").getByRole("button", { name: "It is not being made" }).click({ timeout: 30000 });
+  await card("Ada").getByRole("button", { name: "It came out well" }).click({ timeout: 240000 });
+  await until("Ada prints the other", async () => {
+    const all = await shop(), hook = all.packages.find((p) => p.name === "hook");
+    return all.stations[0].work.is === "making" && hook.parts[0].made === 1 && hook.parts[0].making === 1;
+  });
+  step("the rest of the queue goes on without the device that it was added on");
+
+  // One of three is not enough to go by.
+  await kill(running[2]);
+  await app.getByText("Nothing new is started from the shared queue").waitFor({ timeout: 90000 });
+  await card("Ada").getByRole("button", { name: "It came out well" }).click({ timeout: 240000 });
+  await send(print("cup", 20));
+  await until("Ada prints what is its own", async () => (await shop()).stations[0].work.name === "cup");
+  await pack("cup").getByText("The others do not know of it yet.").waitFor({ timeout: 20000 });
+  await picture("apart");
+  await app.getByRole("button", { name: "Go on without them" }).click({ timeout: 100000 });
+  await page.getByRole("button", { name: /^Go on without/ }).waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1000);
+  await picture("apart-page");
+  step("cut off, it says so, makes only what is its own, and shows how to go on");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);
