@@ -34,8 +34,13 @@ fn prints(share: usize) {
     let mut kinds = [0; 4];
     let mut wrong = Vec::new();
     for (i, (name, settings)) in configs.iter().enumerate() {
-        let settings = Settings::read(settings["settings"].as_str().unwrap())
-            .unwrap_or_else(|why| panic!("{name}: {why:?}"));
+        // What a person has to say about each, as nobody else knows.
+        let mut text = String::from(settings["settings"].as_str().unwrap());
+        text += "[home_secure]\nfilament_path: 400\n";
+        if name.contains("cr30") {
+            text += "belt_clear: 250\n";
+        }
+        let settings = Settings::read(&text).unwrap_or_else(|why| panic!("{name}: {why:?}"));
         let profile = settings.profile;
         let limits = &profile.engine.limits;
         let round = matches!(profile.engine.machine.kinematics, Kinematics::Delta(_));
@@ -110,5 +115,5 @@ fn prints(share: usize) {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     // Deltas, probes, beds that are measured, and belts.
-    assert_eq!(kinds, [5, 27, 23, 1]);
+    assert_eq!(kinds, [6, 22, 21, 1]);
 }

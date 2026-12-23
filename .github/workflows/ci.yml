@@ -159,6 +159,8 @@ jobs:
           timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
       - name: Set it up as a phone would, from the QR code and by sound
         run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: No printer has a value that is made up
+        run: timeout 300 node tools/shop-sim/presets.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
       - name: Set up printers in the app, scan spools, and slice for each its own way
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Printers with a device each, and one queue

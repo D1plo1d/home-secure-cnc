@@ -73,8 +73,13 @@ mod tests {
         let all: serde_json::Value = serde_json::from_str(text).unwrap();
         let configs = all["configs"].as_object().unwrap();
         for (name, config) in configs {
-            let settings = config["settings"].as_str().unwrap();
-            let read = hs_cnc::Settings::read(settings);
+            let mut settings = std::string::String::from(config["settings"].as_str().unwrap());
+            // What a person has to say about each.
+            settings += "[home_secure]\nfilament_path: 400\n";
+            if name.contains("cr30") {
+                settings += "belt_clear: 250\n";
+            }
+            let read = hs_cnc::Settings::read(&settings);
             assert!(read.is_ok(), "{name}: {read:?}\n{settings}");
         }
         assert!(configs.len() > 50);

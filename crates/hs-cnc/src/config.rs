@@ -32,6 +32,11 @@ pub struct Settings {
     /// How far filament goes from where it is pushed in to the nozzle, in
     /// millimetres.
     pub path: f32,
+    /// How wide and deep the bed is, if the head gets further than that, in
+    /// millimetres. Both are the same for a round one.
+    pub bed: Option<[f32; 2]>,
+    /// Something about it has not been tried yet, so it is not to be given work.
+    pub unchecked: bool,
 }
 
 /// What is wrong with a machine's settings.
@@ -194,13 +199,11 @@ impl Settings {
         }; 3];
         let mut closes = [false; 4];
         let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
-        let clear = config.number_or(
-            "home_secure",
-            "belt_clear",
-            if endless { 250.0 } else { 0.0 },
-            0.0..=5000.0,
-        )?;
-        let belt = (clear > 0.0).then_some(clear);
+        let belt = match config.get("home_secure", "belt_clear") {
+            None if !endless => None,
+            // How long its belt is nobody can guess.
+            _ => Some(config.number("home_secure", "belt_clear", 1.0..=5000.0)?),
+        };
         let probe = probe(&config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
@@ -374,7 +377,12 @@ impl Settings {
                 true => 0.0,
                 false => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
             },
-            path: config.number_or("home_secure", "filament_path", 100.0, 0.0..=3000.0)?,
+            path: match mill {
+                true => 0.0,
+                false => config.number("home_secure", "filament_path", 0.0..=3000.0)?,
+            },
+            bed: config.pair("home_secure", "bed_size", true)?,
+            unchecked: config.get("home_secure", "unchecked").is_some(),
         })
     }
 
@@ -683,25 +691,26 @@ fn heater(
     let max_temp = config.number(section, "max_temp", 30.0..=500.0)?;
     let min_temp = config.number_or(section, "min_temp", 0.0, -50.0..=50.0)?;
     let verify = if bed { Verify::BED } else { Verify::NOZZLE };
-    let tuned = config.get(section, "control") == Some("pid");
-    let [kp, ki, kd] = if tuned {
-        [
-            config.number(section, "pid_kp", 0.0..=10_000.0)?,
-            config.number(section, "pid_ki", 0.0..=10_000.0)?,
-            config.number(section, "pid_kd", 0.0..=100_000.0)?,
-        ]
-    } else if bed {
-        // Only switched on and off until now: gentle ones that do for most beds.
-        [54.0, 0.77, 948.0]
-    } else {
-        return Err(wrong(section, "control", Why::Unsupported));
+    let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
+        Some("pid") => {
+            let kp = config.number(section, "pid_kp", 0.0..=10_000.0)?;
+            let ki = config.number(section, "pid_ki", 0.0..=10_000.0)?;
+            let kd = config.number(section, "pid_kd", 0.0..=100_000.0)?;
+            ([kp, ki, kd], None)
+        }
+        Some("watermark") => {
+            let delta = config.number_or(section, "max_delta", 2.0, 0.1..=20.0)?;
+            ([0.0; 3], Some(delta))
+        }
+        Some(_) => return Err(wrong(section, "control", Why::Unsupported)),
+        None => return Err(wrong(section, "control", Why::Missing)),
     };
     let pull_up = config.number_or(section, "pullup_resistor", 4700.0, 100.0..=100_000.0)?;
     let sensor =
         config
             .get(section, "sensor_type")
             .ok_or(wrong(section, "sensor_type", Why::Missing))?;
-    let sensor = Thermistor::named(sensor, f64::from(pull_up)).ok_or(wrong(
+    let sensor = thermistor(config, sensor, f64::from(pull_up)).ok_or(wrong(
         section,
         "sensor_type",
         Why::Unsupported,
@@ -713,9 +722,47 @@ fn heater(
         pid_kp: kp,
         pid_ki: ki,
         pid_kd: kd,
+        max_delta,
         verify,
     };
     Ok((Some(heater), sensor))
+}
+
+/// The thermistor of that name: one with a `[thermistor name]` of its own, or one
+/// that everybody knows.
+fn thermistor(config: &Config<'_>, name: &str, pull_up: f64) -> Option<Thermistor> {
+    let own = config.0.lines().filter_map(heading).find(|heading| {
+        heading
+            .strip_prefix("thermistor ")
+            .is_some_and(|of| of.trim() == name)
+    });
+    let Some(section) = own else {
+        return Thermistor::named(name, pull_up);
+    };
+    let number = |key: &str| -> Option<f64> {
+        let value: f64 = config.get(section, key)?.parse().ok()?;
+        value.is_finite().then_some(value)
+    };
+    let point = |t: &str, r: &str| {
+        let (t, r) = (number(t)?, number(r)?);
+        ((-50.0..=500.0).contains(&t) && r > 0.0).then_some((t, r))
+    };
+    let first = point("temperature1", "resistance1")?;
+    if config.get(section, "beta").is_some() {
+        let beta = number("beta").filter(|beta| *beta > 0.0)?;
+        return Some(Thermistor::beta(pull_up, first, beta));
+    }
+    let mut points = [
+        first,
+        point("temperature2", "resistance2")?,
+        point("temperature3", "resistance3")?,
+    ];
+    points.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    // The hotter it is, the less it resists.
+    points
+        .windows(2)
+        .all(|two| two[0].0 < two[1].0 && two[0].1 > two[1].1)
+        .then(|| Thermistor::three_points(pull_up, points))
 }
 
 impl Profile {
@@ -863,12 +910,12 @@ mod tests {
         let s = with(
             "[printer]",
             "[input_shaper]\nshaper_freq_x: 45\nshaper_freq_y: 38.5\nshaper_type: ei\n\
-             [safe_z_home]\nhome_xy_position: 110, 110\n[home_secure]\nfilament_path = 420\n[printer]",
+             [safe_z_home]\nhome_xy_position: 110, 110\n[printer]",
         )
         .unwrap();
         assert_eq!(s.profile.engine.machine.shapers[1], Shaper::ei(38.5, 0.1));
         assert_eq!(s.profile.home_z_over, Some([110.0, 110.0]));
-        assert_eq!(s.path, 420.0);
+        assert_eq!(s.path, 450.0);
         let s = with(
             "rotation_distance: 34.406",
             "rotation_distance: 22.6789511\ngear_ratio: 50:10",
@@ -890,13 +937,45 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.profile.engine.limits.accel, 1000.0);
-        // A bed that was only switched on and off.
+        // A bed that is only switched on and off.
         let s = with(
             "control: pid\n# tuned for stock hardware with 50",
             "control: watermark\n# tuned for stock hardware with 50",
         )
         .unwrap();
-        assert_eq!(s.profile.heaters[1].unwrap().pid_kp, 54.0);
+        let [nozzle, bed] = s.profile.heaters.map(|h| h.unwrap().max_delta);
+        assert_eq!((nozzle, bed), (None, Some(2.0)));
+    }
+
+    #[test]
+    fn nothing_is_made_up() {
+        // How far filament goes, and how a heater is controlled.
+        let wrong = with("filament_path", "#").unwrap_err();
+        assert_eq!((wrong.key, wrong.why), ("filament_path", Why::Missing));
+        let wrong = with("control: pid", "#").unwrap_err();
+        assert_eq!((wrong.key, wrong.why), ("control", Why::Missing));
+        let s = with(
+            "[home_secure]",
+            "[home_secure]\nbed_size: 220, 210\nunchecked: height",
+        )
+        .unwrap();
+        assert_eq!((s.bed, s.unchecked), (Some([220.0, 210.0]), true));
+    }
+
+    #[test]
+    fn a_thermistor_may_be_described() {
+        // The Kingroon KP3S's.
+        let own = "[thermistor Kingroon_B3950]\ntemperature1: 25.0\nresistance1: 103180.0\n\
+            temperature2: 150.0\nresistance2: 1366.2\ntemperature3: 250.0\nresistance3: 168.6\n\
+            [printer]";
+        let text = ENDER
+            .replace("EPCOS 100K B57560G104F", "Kingroon_B3950")
+            .replace("[printer]", own);
+        let sensor = Settings::read(&text).unwrap().sensors[0];
+        // Through 4.7 kohm it has this share of the supply at 150 degrees.
+        assert!((sensor.read(1366.2 / (4700.0 + 1366.2)) - 150.0).abs() < 0.1);
+        let wrong = Settings::read(&text.replace("resistance2: 1366.2", "resistance2: 0"));
+        assert_eq!(wrong.unwrap_err().why, Why::Unsupported);
     }
 
     #[test]

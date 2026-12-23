@@ -39,6 +39,9 @@ pub struct HeaterConfig {
     pub pid_ki: f32,
     /// Power taken off for each degree a second of rise, in 255ths.
     pub pid_kd: f32,
+    /// Instead of all that, all of the power until it is this much above its target,
+    /// °C, and none until it is as much below: Klipper's `control: watermark`.
+    pub max_delta: Option<f32>,
     /// How it is watched.
     pub verify: Verify,
 }
@@ -98,6 +101,8 @@ pub struct Heater {
     prev_temp: f32,
     prev_deriv: f32,
     prev_integ: f32,
+    /// Whether it is on, if it is only switched on and off.
+    heating: bool,
 
     /// Seconds until the next check.
     check_in: f32,
@@ -123,6 +128,7 @@ impl Heater {
             prev_temp: 0.0,
             prev_deriv: 0.0,
             prev_integ: 0.0,
+            heating: false,
             check_in: 0.0,
             last_target: 0.0,
             approaching: false,
@@ -161,6 +167,9 @@ impl Heater {
 
     /// Whether it has settled where it was asked to be, or is off.
     pub fn is_ready(&self) -> bool {
+        if let Some(delta) = self.config.max_delta {
+            return self.target == 0.0 || self.smoothed >= self.target - delta;
+        }
         self.target == 0.0
             || ((self.target - self.smoothed).abs() <= PID_SETTLE_DELTA
                 && self.prev_deriv.abs() <= PID_SETTLE_SLOPE)
@@ -187,7 +196,10 @@ impl Heater {
             self.smoothed = temp;
             self.prev_temp = temp;
         }
-        let power = self.pid(temp);
+        let power = match self.config.max_delta {
+            Some(delta) => self.switch(temp, delta),
+            None => self.pid(temp),
+        };
         self.smoothed += (temp - self.smoothed) * (HEAT_STEP / SMOOTH_TIME);
         self.check_in -= HEAT_STEP;
         if self.check_in <= 0.0 {
@@ -195,6 +207,22 @@ impl Heater {
             self.verify()?;
         }
         Ok(power)
+    }
+
+    fn switch(&mut self, temp: f32, delta: f32) -> f32 {
+        if self.heating && temp >= self.target + delta {
+            self.heating = false;
+        } else if !self.heating && temp <= self.target - delta {
+            self.heating = true;
+        }
+        if self.target <= 0.0 {
+            self.heating = false;
+        }
+        if self.heating {
+            self.config.max_power
+        } else {
+            0.0
+        }
     }
 
     fn pid(&mut self, temp: f32) -> f32 {
@@ -313,8 +341,37 @@ mod tests {
         pid_kp: 21.527,
         pid_ki: 1.063,
         pid_kd: 108.982,
+        max_delta: None,
         verify: Verify::NOZZLE,
     };
+
+    #[test]
+    fn may_only_be_switched_on_and_off() {
+        let mut heater = Heater::new(HeaterConfig {
+            max_delta: Some(2.0),
+            ..NOZZLE
+        });
+        let mut block = Block::new(5.0, 0.012);
+        assert_eq!(heater.step(Some(20.0)), Ok(0.0));
+        assert!(heater.set(200.0));
+        let (mut power, mut turned) = (0.0, 0);
+        let (mut low, mut high) = (f32::MAX, 0.0f32);
+        for step in 0..2000 {
+            let before = power;
+            let now = block.step(power, HEAT_STEP);
+            power = heater.step(Some(now)).unwrap();
+            assert!(power == 0.0 || power == 1.0);
+            turned += u32::from(before != power);
+            if step > 1000 {
+                (low, high) = (low.min(now), high.max(now));
+                assert!(heater.is_ready() || now < 199.0);
+            }
+        }
+        // It goes up and down around where it should be.
+        assert!(turned > 10 && low > 190.0 && high < 215.0, "{low} {high}");
+        assert!(heater.set(0.0));
+        assert_eq!(heater.step(Some(150.0)), Ok(0.0));
+    }
 
     #[test]
     fn gets_there_and_stays() {

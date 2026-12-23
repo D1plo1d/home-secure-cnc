@@ -4,50 +4,86 @@
 
     web/printers/update.py <a checkout of https://github.com/Klipper3d/klipper>
 
-Of each only what is about the machine is kept, as `hs_cnc::Settings` reads it. Of
+Of each only what is about the machine is kept, as `hs_cnc::Settings` reads it. `of`
+has the files for one of Cura's printers, by `name` if there are several it can be;
+`ask` has what a person has to say all the same, and `set` what is different on it. Of
 pins, only whether they work the other way round. `stalls` has the axes that find
 their end by hitting it, which needs a switch here.
 """
 import json, pathlib, re, subprocess, sys
 
-# Cura's name for a printer, and the file with Klipper's settings for it.
+# Cura's name for a printer, and the file that Klipper has for exactly that printer:
+# never one for its sister, however much alike they are. What is not known is asked for.
 SAME = """
-alfawise_u30 alfawise-u30-2018            anet3d_a8 anet-a8-2019                anet3d_a8_plus anet-a8-2019
+alfawise_u30 alfawise-u30-2018            anet3d_a8 anet-a8-2017                anet3d_a8_plus anet-a8-2019
 anet3d_e10 anet-e10-2018                  anet3d_e16 anet-e16-2019              anycubic_4max anycubic-4max-2018
-anycubic_i3_mega anycubic-i3-mega-2017    anycubic_i3_mega_s anycubic-i3-mega-2017  anycubic_kobra_go anycubic-kobra-go-2022
-anycubic_kobra_plus anycubic-kobra-plus-2022  anycubic_vyper anycubic-vyper-2021  artillery_genius artillery-genius-pro-2022
-artillery_sidewinder_x1 artillery-sidewinder-x2-2022  biqu_b1_abl biqu-b1-se-plus-2022  biqu_bx_abl biqu-bx-2021
-bq_hephestos bq-hephestos-2014            creality_cr10 creality-cr10s-2017     creality_cr10mini creality-cr10mini-2017
-creality_cr10smart creality-cr10-smart-pro-2022  creality_cr20 creality-cr20-2018  creality_cr6se creality-cr6se-2021
-creality_ender2 creality-ender2-2017      creality_ender3 creality-ender3-v2-2020  creality_ender3max creality-ender3max-2021
+anycubic_i3_mega anycubic-i3-mega-2017    anycubic_kobra_go anycubic-kobra-go-2022
+anycubic_kobra_plus anycubic-kobra-plus-2022  anycubic_vyper anycubic-vyper-2021
+biqu_bx_abl biqu-bx-2021                  bq_hephestos bq-hephestos-2014        creality_cr10 creality-cr10-2017
+creality_cr10mini creality-cr10mini-2017  creality_cr20 creality-cr20-2018      creality_cr6se creality-cr6se-2021
+creality_ender2 creality-ender2-2017      creality_ender3max creality-ender3max-2021
 creality_ender3pro creality-ender3pro-2020  creality_ender3s1 creality-ender3-s1-2021  creality_ender3s1plus creality-ender3-s1plus-2022
-creality_ender3s1pro creality-ender3-s1-2021  creality_ender3v2neo creality-ender3-v2-neo-2022  creality_ender5 creality-ender5pro-2020
+creality_ender3s1pro creality-ender3-s1-2021  creality_ender3v2neo creality-ender3-v2-neo-2022  creality_ender5 creality-ender5-2019
 creality_ender5plus creality-ender5plus-2019  creality_ender5s1 creality-ender5-s1-2023  creality_ender6 creality-ender6-2020
-creality_sermoond1 creality-sermoonD1-2021  creality_sermoonv1 creality-sermoonV1-2022  elegoo_neptune_2 elegoo-neptune2-2021
-elegoo_neptune_2s elegoo-neptune2-2021    elegoo_neptune_3pro elegoo-neptune3-pro-2023  eryone_er20 eryone-er20-2021
-eryone_thinker eryone-thinker-series-v2-2020  geeetech_A10T geeetech-A10T-A20T-2021  geeetech_A20T geeetech-A10T-A20T-2021
+creality_sermoond1 creality-sermoonD1-2021  elegoo_neptune_2 elegoo-neptune2-2021  elegoo_neptune_2s elegoo-neptune2-2021
+elegoo_neptune_3pro elegoo-neptune3-pro-2023  eryone_er20 eryone-er20-2021
+geeetech_A10 geeetech-A10T-A20T-2021      geeetech_A20 geeetech-A10T-A20T-2021
 kingroon_kp3s kingroon-kp3s-2020          longer_lk4pro longer-lk4-pro-2019     longer_lk4x longer-lk4x-2022
-makergear_m2 makergear-m2-2016            monoprice_select_mini_v1 monoprice-select-mini-v1-2016
-monoprice_select_mini_v2 monoprice-select-mini-v2-2018  ratrig_vminion ratrig-v-minion-2021  sovol_sv01 sovol-sv01-2020
-SV01 sovol-sv01-2020                      sovol_sv05 sovol-sv05-2022            sovol_sv06 sovol-sv06-2022
-sovol_sv06_plus sovol-sv06-plus-2023      tevo_tarantula_pro tevo-tarantula-pro-2020  tronxy_x5sa tronxy-x5sa-pro-2020
-tronxy_xy2pro tronxy-xy-2-Pro-2020        two_trees_sapphireplus twotrees-sapphire-plus-sp-5-v1.1-2021
-two_trees_sapphirepro twotrees-sapphire-pro-sp-3-2020
-wanhao_d9 wanhao-duplicator-9-2018    wanhao_i3 wanhao-duplicator-i3-v2.1-2017
+monoprice_select_mini_v1 monoprice-select-mini-v1-2016  monoprice_select_mini_v2 monoprice-select-mini-v2-2018
+ratrig_vminion ratrig-v-minion-2021       sovol_sv01 sovol-sv01-2020            SV01 sovol-sv01-2020
+sovol_sv05 sovol-sv05-2022                sovol_sv06 sovol-sv06-2022            sovol_sv06_plus sovol-sv06-plus-2023
+tevo_tarantula_pro tevo-tarantula-pro-2020  two_trees_sapphirepro twotrees-sapphire-pro-sp-3-2020
 anycubic_kossel_pulley anycubic-kossel-2016  anycubic_kossel_linear_plus anycubic-kossel-plus-2017
 flsun_q5 flsun-q5-2020                    flsun_qq_s flsun-qqs-2020             mp_mini_delta monoprice-mini-delta-2017
-mp_mini_delta_v2 monoprice-mini-delta-2017  creality_cr30 creality-cr30-2021
-wanhao_i3mini wanhao-duplicator-i3-mini-2017  wanhao_i3plus wanhao-duplicator-i3-plus-2017
+vertex_delta_k8800 velleman-k8800-2017    creality_cr30 creality-cr30-2021
+wanhao_i3mini wanhao-duplicator-i3-mini-2017
 """.split()
+# Where Cura has one name for several, a person says which of them it is. The others of
+# that name nobody has written down.
+WHICH = {
+    "creality_ender3": {"Ender-3 (2018)": "creality-ender3-2018", "Ender-3 V2": "creality-ender3-v2-2020"},
+    "creality_sermoonv1": {"Sermoon V1": "creality-sermoonV1-2022"},
+    "eryone_thinker": {"Thinker Series V2": "eryone-thinker-series-v2-2020"},
+    "makergear_m2": {"M2 with the V3A extruder (2012)": "makergear-m2-2012", "M2 with the V4 extruder (2016)": "makergear-m2-2016"},
+    "tronxy_x5sa": {"X5SA": "tronxy-x5sa-v6-2019", "X5SA Pro": "tronxy-x5sa-pro-2020"},
+    "tronxy_xy2pro": {"XY-2 Pro": "tronxy-xy-2-Pro-2020"},
+    "two_trees_sapphireplus": {"Sapphire Plus V1": "twotrees-sapphire-plus-sp-5-v1-2020", "Sapphire Plus V1.1": "twotrees-sapphire-plus-sp-5-v1.1-2021"},
+    "wanhao_d9": {"Duplicator 9 MK1": "wanhao-duplicator-9-2018"},
+    "wanhao_i3": {"Duplicator i3 v2.1": "wanhao-duplicator-i3-v2.1-2017"},
+    "wanhao_i3plus": {"Duplicator i3 Plus": "wanhao-duplicator-i3-plus-2017", "Duplicator i3 Plus Mark II": "wanhao-duplicator-i3-plus-mark2-2019"},
+}
+# What is not certain, so a person has to say. The files say themselves that everybody
+# has to measure some of it. For deltas the owner wants the arms to be exact: they were
+# compared with Marlin's settings (github.com/MarlinFirmware/Configurations, 1056533),
+# and those that differ are asked for.
+ASK = {
+    "anycubic_vyper": "extruder.rotation_distance",       # "has to be calibrated by everyone"
+    "creality_ender3max": "extruder.rotation_distance",   # "Calibrate"
+    "bq_hephestos": "extruder.rotation_distance",         # one that was measured on one printer
+    "creality_ender5": "stepper_z.rotation_distance",     # 8, or 4 "after late 2019"
+    "elegoo_neptune_2s": "extruder.rotation_distance",    # "23.809 as a base before calibration"
+    "geeetech_A10": "extruder.rotation_distance extruder.control heater_bed.control",  # "needs to be optimized", "recalibrate"
+    "geeetech_A20": "extruder.rotation_distance extruder.control heater_bed.control",
+    "anycubic_kossel_pulley": "stepper_a.arm_length printer.delta_radius",       # Marlin: 218 and 97, not 229.4 and 99.8
+    "anycubic_kossel_linear_plus": "stepper_a.arm_length printer.delta_radius",  # Marlin: 267 or 250, not 269
+    "flsun_qq_s": "printer.delta_radius printer.print_radius",                   # Marlin: 140.8 and 130, not 130 and 125
+    "vertex_delta_k8800": "printer.delta_radius",                                # Marlin works out another
+}
+# What a file says in a remark is different on one of the printers it is for.
+SET = {
+    "creality_ender3s1pro": {"extruder.max_temp": "300", "heater_bed.max_temp": "110"},
+    "geeetech_A20": {"stepper_x.position_max": "250", "stepper_y.position_max": "250", "stepper_z.position_max": "250"},
+}
 KEEP = {
     "stepper_": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin endstop_pin position_endstop position_min position_max homing_speed second_homing_speed homing_retract_dist homing_positive_dir arm_length angle",
-    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type pullup_resistor control pid_kp pid_ki pid_kd min_temp max_temp max_power pressure_advance",
-    "heater_bed": "sensor_type pullup_resistor control pid_kp pid_ki pid_kd min_temp max_temp max_power",
+    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power pressure_advance",
+    "heater_bed": "sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power",
     "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity delta_radius print_radius minimum_z_position",
     "probe": "pin x_offset y_offset z_offset speed",
     "bltouch": "x_offset y_offset z_offset speed",
     "bed_mesh": "mesh_min mesh_max probe_count mesh_radius round_probe_count fade_start fade_end",
     "safe_z_home": "home_xy_position",
+    "thermistor": "temperature1 resistance1 temperature2 resistance2 temperature3 resistance3 beta",
 }
 
 def short(path):
@@ -56,7 +92,7 @@ def short(path):
         line = re.split(r"\s*[#;]", line)[0].rstrip()
         if m := re.match(r"\[(.+?)\]", line):
             section = m[1] if not re.fullmatch(r"stepper_[^xyzabc].*|stepper_.\d", m[1]) else None
-            name = "stepper_" if section and section.startswith("stepper_") else section
+            name = "stepper_" if section and section.startswith("stepper_") else "thermistor" if section and section.startswith("thermistor ") else section
             keys = KEEP.get(name, "").split()
             if keys: out.setdefault(section, {})
         elif section and keys and (m := re.match(r"(\w+)\s*[:=]\s*(.+)", line)):
@@ -68,19 +104,24 @@ def short(path):
                 # It feels that its motor stalls. That needs a switch here.
                 elif "virtual_endstop" in value: stalls.append(section[-1].upper()); value = "^!"
                 else: value = "^!" if value.lstrip("^~").startswith("!") else "^"
-            # Its own thermistor, which its file describes as the usual one.
-            if value == "Kingroon_B3950": value = "Generic 3950"
             if value: out[section][key] = value
-    if "input" in out: del out["input"]
-    order = ["printer", *(f"stepper_{axis}" for axis in "xyzabc"), "extruder", "heater_bed", "probe", "bltouch", "bed_mesh", "safe_z_home"]
+    # What a clip-on probe is good for only somebody with one in their hand can say.
+    if out["printer"]["kinematics"] == "delta":
+        for section in ("probe", "bed_mesh"): out.pop(section, None)
+    order = ["printer", *(f"stepper_{axis}" for axis in "xyzabc"), "extruder", "heater_bed", "probe", "bltouch", "bed_mesh", "safe_z_home", *(s for s in out if s.startswith("thermistor "))]
     text = "".join(f"[{s}]\n" + "".join(f"{k}: {v}\n" for k, v in out[s].items()) for s in order if s in out)
     return text, stalls
 
 checkout = pathlib.Path(sys.argv[1])
 here = pathlib.Path(__file__).parent
-of = dict(zip(SAME[::2], SAME[1::2]))
+of = {id: [{"config": name}] for id, name in zip(SAME[::2], SAME[1::2])}
+of |= {id: [{"name": name, "config": config} for name, config in which.items()] for id, which in WHICH.items()}
+for id, ask in ASK.items():
+    for one in of[id]: one["ask"] = ask.split()
+for id, values in SET.items():
+    for one in of[id]: one["set"] = values
 configs = {}
-for name in sorted(set(of.values())):
+for name in sorted({one["config"] for which in of.values() for one in which}):
     text, stalls = short(checkout / "config" / f"printer-{name}.cfg")
     configs[name] = {"settings": text, **({"stalls": stalls} if stalls else {})}
 commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()

@@ -55,6 +55,10 @@ What the board needs:
   the thermistors' ground, and `half` to the middle of two equal resistors (1 kΩ,
   1%) between their supply and ground. If either is not about where it should be,
   the sensors count as broken and nothing heats.
+- **4.7 kΩ from each thermistor's pin to the supply**, as most printer boards have.
+  Another value reads wrong temperatures.
+- **Motor drivers with a step and a direction pin.** How many microsteps they are
+  set to is asked for in the app.
 - **A resistor to ground on each heater's gate**, as on any printer board. While
   the chip starts or restarts, its pins drive nothing.
 

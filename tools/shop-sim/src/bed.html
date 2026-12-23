@@ -26,8 +26,8 @@
     let box = beds.children[i];
     if (!box) {
       box = document.createElement("section");
-      box.innerHTML = `<h2></h2><canvas width="640" height="640"></canvas><small></small>${bed.mill ? "" : `<button>Filament</button> <button>Sensor</button>`}`;
-      box.querySelectorAll("button").forEach((b, k) => b.onclick = () => show(i, ["/filament", "/sensor"][k]));
+      box.innerHTML = `<h2></h2><canvas width="640" height="640"></canvas><small></small><button>Press its switches</button> ${bed.mill ? "" : `<button>Filament</button> <button>Sensor</button>`}`;
+      box.querySelectorAll("button").forEach((b, k) => b.onclick = () => show(i, ["/switches", "/filament", "/sensor"][k]));
       beds.append(box);
     }
     const [x0, y0] = bed.min, [x1, y1] = bed.max, canvas = box.querySelector("canvas"), pen = canvas.getContext("2d"), scale = 640 / (x1 - x0), style = getComputedStyle(document.documentElement);
@@ -36,7 +36,7 @@
     box.querySelector("h2").textContent = `${bed.name}: ${bed.state}`;
     box.querySelector("small").textContent = `at ${bed.at.map((v) => v.toFixed(2)).join(", ")} mm · ${bed.steps.reduce((n, s) => n + Math.abs(s), 0).toLocaleString()} steps · ${bed.bad} bad pulses`;
     const buttons = box.querySelectorAll("button");
-    if (buttons.length) { buttons[0].textContent = bed.filament ? "Run out of filament" : "Give it filament"; buttons[1].textContent = bed.sensor ? "Pull the sensor's wire" : "Plug the sensor in"; }
+    if (buttons.length > 1) { buttons[1].textContent = bed.filament ? "Run out of filament" : "Give it filament"; buttons[2].textContent = bed.sensor ? "Pull the sensor's wire" : "Plug the sensor in"; }
     pen.clearRect(0, 0, 640, canvas.height); pen.lineCap = "round"; pen.lineWidth = Math.max(1.5, 0.45 * scale); pen.strokeStyle = style.getPropertyValue("--spruce");
     let low = Infinity, high = -Infinity;
     for (let k = 4; k < bed.lines.length; k += 5) { low = Math.min(low, bed.lines[k]); high = Math.max(high, bed.lines[k]); }

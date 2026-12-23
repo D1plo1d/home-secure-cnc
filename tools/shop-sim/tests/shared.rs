@@ -76,6 +76,8 @@ impl Printer {
             slicing: String::new(),
             settings: String::new(),
             levels: false,
+            bed: None,
+            unchecked: false,
         };
         let mut shop = Shop::new(vec![config], Memory::new(1 << 20));
         shop.stations[0].loaded = Some(Material {

@@ -19,6 +19,8 @@ pid_kp: 21.5
 pid_ki: 1.06
 pid_kd: 109
 max_temp: 260
+[home_secure]
+filament_path: 100
 ";
 
 const SLINGER: &str = "
@@ -361,6 +363,8 @@ rotation_distance: 2.75
 microsteps: 16
 position_endstop: 0
 position_max: 20000000
+[home_secure]
+belt_clear: 250
 ";
 
 #[test]

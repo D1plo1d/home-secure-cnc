@@ -349,7 +349,7 @@ fn write_station(out: &mut Out, i: usize, station: &Station, group: &Group, asks
     out.u16(can.finest);
     out.u16(can.nozzle);
     out.f32(can.spindle);
-    out.u8(u8::from(station.resting));
+    out.u8(u8::from(station.resting || station.config.unchecked));
     for material in [
         station.loaded.as_ref(),
         station.guide.as_ref().and_then(|guide| guide.to.as_ref()),

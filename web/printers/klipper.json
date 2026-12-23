@@ -1,80 +1,417 @@
 {
  "from": "https://github.com/Klipper3d/klipper at f80637c298f8cfe7bf4c3fe57b5dbf7d40266e19, config/, GPL 3",
  "of": {
-  "alfawise_u30": "alfawise-u30-2018",
-  "anet3d_a8": "anet-a8-2019",
-  "anet3d_a8_plus": "anet-a8-2019",
-  "anet3d_e10": "anet-e10-2018",
-  "anet3d_e16": "anet-e16-2019",
-  "anycubic_4max": "anycubic-4max-2018",
-  "anycubic_i3_mega": "anycubic-i3-mega-2017",
-  "anycubic_i3_mega_s": "anycubic-i3-mega-2017",
-  "anycubic_kobra_go": "anycubic-kobra-go-2022",
-  "anycubic_kobra_plus": "anycubic-kobra-plus-2022",
-  "anycubic_vyper": "anycubic-vyper-2021",
-  "artillery_genius": "artillery-genius-pro-2022",
-  "artillery_sidewinder_x1": "artillery-sidewinder-x2-2022",
-  "biqu_b1_abl": "biqu-b1-se-plus-2022",
-  "biqu_bx_abl": "biqu-bx-2021",
-  "bq_hephestos": "bq-hephestos-2014",
-  "creality_cr10": "creality-cr10s-2017",
-  "creality_cr10mini": "creality-cr10mini-2017",
-  "creality_cr10smart": "creality-cr10-smart-pro-2022",
-  "creality_cr20": "creality-cr20-2018",
-  "creality_cr6se": "creality-cr6se-2021",
-  "creality_ender2": "creality-ender2-2017",
-  "creality_ender3": "creality-ender3-v2-2020",
-  "creality_ender3max": "creality-ender3max-2021",
-  "creality_ender3pro": "creality-ender3pro-2020",
-  "creality_ender3s1": "creality-ender3-s1-2021",
-  "creality_ender3s1plus": "creality-ender3-s1plus-2022",
-  "creality_ender3s1pro": "creality-ender3-s1-2021",
-  "creality_ender3v2neo": "creality-ender3-v2-neo-2022",
-  "creality_ender5": "creality-ender5pro-2020",
-  "creality_ender5plus": "creality-ender5plus-2019",
-  "creality_ender5s1": "creality-ender5-s1-2023",
-  "creality_ender6": "creality-ender6-2020",
-  "creality_sermoond1": "creality-sermoonD1-2021",
-  "creality_sermoonv1": "creality-sermoonV1-2022",
-  "elegoo_neptune_2": "elegoo-neptune2-2021",
-  "elegoo_neptune_2s": "elegoo-neptune2-2021",
-  "elegoo_neptune_3pro": "elegoo-neptune3-pro-2023",
-  "eryone_er20": "eryone-er20-2021",
-  "eryone_thinker": "eryone-thinker-series-v2-2020",
-  "geeetech_A10T": "geeetech-A10T-A20T-2021",
-  "geeetech_A20T": "geeetech-A10T-A20T-2021",
-  "kingroon_kp3s": "kingroon-kp3s-2020",
-  "longer_lk4pro": "longer-lk4-pro-2019",
-  "longer_lk4x": "longer-lk4x-2022",
-  "makergear_m2": "makergear-m2-2016",
-  "monoprice_select_mini_v1": "monoprice-select-mini-v1-2016",
-  "monoprice_select_mini_v2": "monoprice-select-mini-v2-2018",
-  "ratrig_vminion": "ratrig-v-minion-2021",
-  "sovol_sv01": "sovol-sv01-2020",
-  "SV01": "sovol-sv01-2020",
-  "sovol_sv05": "sovol-sv05-2022",
-  "sovol_sv06": "sovol-sv06-2022",
-  "sovol_sv06_plus": "sovol-sv06-plus-2023",
-  "tevo_tarantula_pro": "tevo-tarantula-pro-2020",
-  "tronxy_x5sa": "tronxy-x5sa-pro-2020",
-  "tronxy_xy2pro": "tronxy-xy-2-Pro-2020",
-  "two_trees_sapphireplus": "twotrees-sapphire-plus-sp-5-v1.1-2021",
-  "two_trees_sapphirepro": "twotrees-sapphire-pro-sp-3-2020",
-  "wanhao_d9": "wanhao-duplicator-9-2018",
-  "wanhao_i3": "wanhao-duplicator-i3-v2.1-2017",
-  "anycubic_kossel_pulley": "anycubic-kossel-2016",
-  "anycubic_kossel_linear_plus": "anycubic-kossel-plus-2017",
-  "flsun_q5": "flsun-q5-2020",
-  "flsun_qq_s": "flsun-qqs-2020",
-  "mp_mini_delta": "monoprice-mini-delta-2017",
-  "mp_mini_delta_v2": "monoprice-mini-delta-2017",
-  "creality_cr30": "creality-cr30-2021",
-  "wanhao_i3mini": "wanhao-duplicator-i3-mini-2017",
-  "wanhao_i3plus": "wanhao-duplicator-i3-plus-2017"
+  "alfawise_u30": [
+   {
+    "config": "alfawise-u30-2018"
+   }
+  ],
+  "anet3d_a8": [
+   {
+    "config": "anet-a8-2017"
+   }
+  ],
+  "anet3d_a8_plus": [
+   {
+    "config": "anet-a8-2019"
+   }
+  ],
+  "anet3d_e10": [
+   {
+    "config": "anet-e10-2018"
+   }
+  ],
+  "anet3d_e16": [
+   {
+    "config": "anet-e16-2019"
+   }
+  ],
+  "anycubic_4max": [
+   {
+    "config": "anycubic-4max-2018"
+   }
+  ],
+  "anycubic_i3_mega": [
+   {
+    "config": "anycubic-i3-mega-2017"
+   }
+  ],
+  "anycubic_kobra_go": [
+   {
+    "config": "anycubic-kobra-go-2022"
+   }
+  ],
+  "anycubic_kobra_plus": [
+   {
+    "config": "anycubic-kobra-plus-2022"
+   }
+  ],
+  "anycubic_vyper": [
+   {
+    "config": "anycubic-vyper-2021",
+    "ask": [
+     "extruder.rotation_distance"
+    ]
+   }
+  ],
+  "biqu_bx_abl": [
+   {
+    "config": "biqu-bx-2021"
+   }
+  ],
+  "bq_hephestos": [
+   {
+    "config": "bq-hephestos-2014",
+    "ask": [
+     "extruder.rotation_distance"
+    ]
+   }
+  ],
+  "creality_cr10": [
+   {
+    "config": "creality-cr10-2017"
+   }
+  ],
+  "creality_cr10mini": [
+   {
+    "config": "creality-cr10mini-2017"
+   }
+  ],
+  "creality_cr20": [
+   {
+    "config": "creality-cr20-2018"
+   }
+  ],
+  "creality_cr6se": [
+   {
+    "config": "creality-cr6se-2021"
+   }
+  ],
+  "creality_ender2": [
+   {
+    "config": "creality-ender2-2017"
+   }
+  ],
+  "creality_ender3max": [
+   {
+    "config": "creality-ender3max-2021",
+    "ask": [
+     "extruder.rotation_distance"
+    ]
+   }
+  ],
+  "creality_ender3pro": [
+   {
+    "config": "creality-ender3pro-2020"
+   }
+  ],
+  "creality_ender3s1": [
+   {
+    "config": "creality-ender3-s1-2021"
+   }
+  ],
+  "creality_ender3s1plus": [
+   {
+    "config": "creality-ender3-s1plus-2022"
+   }
+  ],
+  "creality_ender3s1pro": [
+   {
+    "config": "creality-ender3-s1-2021",
+    "set": {
+     "extruder.max_temp": "300",
+     "heater_bed.max_temp": "110"
+    }
+   }
+  ],
+  "creality_ender3v2neo": [
+   {
+    "config": "creality-ender3-v2-neo-2022"
+   }
+  ],
+  "creality_ender5": [
+   {
+    "config": "creality-ender5-2019",
+    "ask": [
+     "stepper_z.rotation_distance"
+    ]
+   }
+  ],
+  "creality_ender5plus": [
+   {
+    "config": "creality-ender5plus-2019"
+   }
+  ],
+  "creality_ender5s1": [
+   {
+    "config": "creality-ender5-s1-2023"
+   }
+  ],
+  "creality_ender6": [
+   {
+    "config": "creality-ender6-2020"
+   }
+  ],
+  "creality_sermoond1": [
+   {
+    "config": "creality-sermoonD1-2021"
+   }
+  ],
+  "elegoo_neptune_2": [
+   {
+    "config": "elegoo-neptune2-2021"
+   }
+  ],
+  "elegoo_neptune_2s": [
+   {
+    "config": "elegoo-neptune2-2021",
+    "ask": [
+     "extruder.rotation_distance"
+    ]
+   }
+  ],
+  "elegoo_neptune_3pro": [
+   {
+    "config": "elegoo-neptune3-pro-2023"
+   }
+  ],
+  "eryone_er20": [
+   {
+    "config": "eryone-er20-2021"
+   }
+  ],
+  "geeetech_A10": [
+   {
+    "config": "geeetech-A10T-A20T-2021",
+    "ask": [
+     "extruder.rotation_distance",
+     "extruder.control",
+     "heater_bed.control"
+    ]
+   }
+  ],
+  "geeetech_A20": [
+   {
+    "config": "geeetech-A10T-A20T-2021",
+    "ask": [
+     "extruder.rotation_distance",
+     "extruder.control",
+     "heater_bed.control"
+    ],
+    "set": {
+     "stepper_x.position_max": "250",
+     "stepper_y.position_max": "250",
+     "stepper_z.position_max": "250"
+    }
+   }
+  ],
+  "kingroon_kp3s": [
+   {
+    "config": "kingroon-kp3s-2020"
+   }
+  ],
+  "longer_lk4pro": [
+   {
+    "config": "longer-lk4-pro-2019"
+   }
+  ],
+  "longer_lk4x": [
+   {
+    "config": "longer-lk4x-2022"
+   }
+  ],
+  "monoprice_select_mini_v1": [
+   {
+    "config": "monoprice-select-mini-v1-2016"
+   }
+  ],
+  "monoprice_select_mini_v2": [
+   {
+    "config": "monoprice-select-mini-v2-2018"
+   }
+  ],
+  "ratrig_vminion": [
+   {
+    "config": "ratrig-v-minion-2021"
+   }
+  ],
+  "sovol_sv01": [
+   {
+    "config": "sovol-sv01-2020"
+   }
+  ],
+  "SV01": [
+   {
+    "config": "sovol-sv01-2020"
+   }
+  ],
+  "sovol_sv05": [
+   {
+    "config": "sovol-sv05-2022"
+   }
+  ],
+  "sovol_sv06": [
+   {
+    "config": "sovol-sv06-2022"
+   }
+  ],
+  "sovol_sv06_plus": [
+   {
+    "config": "sovol-sv06-plus-2023"
+   }
+  ],
+  "tevo_tarantula_pro": [
+   {
+    "config": "tevo-tarantula-pro-2020"
+   }
+  ],
+  "two_trees_sapphirepro": [
+   {
+    "config": "twotrees-sapphire-pro-sp-3-2020"
+   }
+  ],
+  "anycubic_kossel_pulley": [
+   {
+    "config": "anycubic-kossel-2016",
+    "ask": [
+     "stepper_a.arm_length",
+     "printer.delta_radius"
+    ]
+   }
+  ],
+  "anycubic_kossel_linear_plus": [
+   {
+    "config": "anycubic-kossel-plus-2017",
+    "ask": [
+     "stepper_a.arm_length",
+     "printer.delta_radius"
+    ]
+   }
+  ],
+  "flsun_q5": [
+   {
+    "config": "flsun-q5-2020"
+   }
+  ],
+  "flsun_qq_s": [
+   {
+    "config": "flsun-qqs-2020",
+    "ask": [
+     "printer.delta_radius",
+     "printer.print_radius"
+    ]
+   }
+  ],
+  "mp_mini_delta": [
+   {
+    "config": "monoprice-mini-delta-2017"
+   }
+  ],
+  "vertex_delta_k8800": [
+   {
+    "config": "velleman-k8800-2017",
+    "ask": [
+     "printer.delta_radius"
+    ]
+   }
+  ],
+  "creality_cr30": [
+   {
+    "config": "creality-cr30-2021"
+   }
+  ],
+  "wanhao_i3mini": [
+   {
+    "config": "wanhao-duplicator-i3-mini-2017"
+   }
+  ],
+  "creality_ender3": [
+   {
+    "name": "Ender-3 (2018)",
+    "config": "creality-ender3-2018"
+   },
+   {
+    "name": "Ender-3 V2",
+    "config": "creality-ender3-v2-2020"
+   }
+  ],
+  "creality_sermoonv1": [
+   {
+    "name": "Sermoon V1",
+    "config": "creality-sermoonV1-2022"
+   }
+  ],
+  "eryone_thinker": [
+   {
+    "name": "Thinker Series V2",
+    "config": "eryone-thinker-series-v2-2020"
+   }
+  ],
+  "makergear_m2": [
+   {
+    "name": "M2 with the V3A extruder (2012)",
+    "config": "makergear-m2-2012"
+   },
+   {
+    "name": "M2 with the V4 extruder (2016)",
+    "config": "makergear-m2-2016"
+   }
+  ],
+  "tronxy_x5sa": [
+   {
+    "name": "X5SA",
+    "config": "tronxy-x5sa-v6-2019"
+   },
+   {
+    "name": "X5SA Pro",
+    "config": "tronxy-x5sa-pro-2020"
+   }
+  ],
+  "tronxy_xy2pro": [
+   {
+    "name": "XY-2 Pro",
+    "config": "tronxy-xy-2-Pro-2020"
+   }
+  ],
+  "two_trees_sapphireplus": [
+   {
+    "name": "Sapphire Plus V1",
+    "config": "twotrees-sapphire-plus-sp-5-v1-2020"
+   },
+   {
+    "name": "Sapphire Plus V1.1",
+    "config": "twotrees-sapphire-plus-sp-5-v1.1-2021"
+   }
+  ],
+  "wanhao_d9": [
+   {
+    "name": "Duplicator 9 MK1",
+    "config": "wanhao-duplicator-9-2018"
+   }
+  ],
+  "wanhao_i3": [
+   {
+    "name": "Duplicator i3 v2.1",
+    "config": "wanhao-duplicator-i3-v2.1-2017"
+   }
+  ],
+  "wanhao_i3plus": [
+   {
+    "name": "Duplicator i3 Plus",
+    "config": "wanhao-duplicator-i3-plus-2017"
+   },
+   {
+    "name": "Duplicator i3 Plus Mark II",
+    "config": "wanhao-duplicator-i3-plus-mark2-2019"
+   }
+  ]
  },
  "configs": {
   "alfawise-u30-2018": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 230\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 222\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.0\nposition_max: 250\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 21.527\npid_ki: 1.063\npid_kd: 108.982\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 54.027\npid_ki: 0.770\npid_kd: 948.182\nmin_temp: 0\nmax_temp: 130\n"
+  },
+  "anet-a8-2017": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 1000\nmax_z_velocity: 20\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 32\nendstop_pin: ^!\nposition_endstop: -30\nposition_max: 220\nposition_min: -30\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 32\nendstop_pin: ^!\nposition_endstop: -8\nposition_min: -8\nposition_max: 220\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 240\nhoming_speed: 20\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.600\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 2.151492\npid_ki: 0.633897\npid_kd: 230.042965\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: ATC Semitec 104GT-2\ncontrol: watermark\nmin_temp: 0\nmax_temp: 130\n"
   },
   "anet-a8-2019": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 1000\nmax_z_velocity: 20\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 32\nendstop_pin: ^!\nposition_endstop: -30\nposition_max: 300\nposition_min: -30\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 32\nendstop_pin: ^!\nposition_endstop: -8\nposition_max: 300\nposition_min: -8\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 350\nposition_min: 0.5\nhoming_speed: 20\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.600\nnozzle_diameter: 0.400\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 2.151492\npid_ki: 0.633897\npid_kd: 230.042965\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: Generic 3950\ncontrol: watermark\nmin_temp: 0\nmax_temp: 100\n"
@@ -106,15 +443,6 @@
   "anycubic-vyper-2021": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 10\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_min: -3\nposition_endstop: -3\nposition_max: 245\nhoming_speed: 30.0\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 32\nendstop_pin: ^!\nposition_min: -17\nposition_endstop: -17\nposition_max: 245\nhoming_speed: 30.0\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 260\nposition_min: -3\nhoming_speed: 5.0\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 22.76500\ngear_ratio: 50:17\nfull_steps_per_rotation: 200\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 28.937\npid_ki: 1.295\npid_kd: 161.688\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 67.648\npid_ki: 1.044\npid_kd: 1095.893\nmin_temp: 0\nmax_temp: 110\n[probe]\npin: ^!\nz_offset: 0\n[bed_mesh]\nmesh_min: 15,15\nmesh_max: 230, 230\n[safe_z_home]\nhome_xy_position: -3,-17\n"
   },
-  "artillery-genius-pro-2022": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 500\nmax_accel: 4000\nmax_z_velocity: 50\nsquare_corner_velocity: 5.0\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 60\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 60\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 250\nposition_min: -5\n[extruder]\nmicrosteps: 16\nrotation_distance: 7.1910\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 250\ncontrol: pid\npid_kp: 23.223\npid_ki: 1.518\npid_kd: 88.826\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 130\ncontrol: pid\npid_kp: 23.223\npid_ki: 1.518\npid_kd: 88.826\n[bltouch]\nx_offset: 27.25\ny_offset: -12.8\nz_offset: 0.25\nspeed: 10\n[bed_mesh]\nmesh_min: 30, 20\nmesh_max: 210, 200\nprobe_count: 5,5\n[safe_z_home]\nhome_xy_position: 110,110\n"
-  },
-  "artillery-sidewinder-x2-2022": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 250\nmax_accel: 1500\nmax_z_velocity: 50\nmax_z_accel: 400\nsquare_corner_velocity: 5.0\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\nsecond_homing_speed: 10\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\nsecond_homing_speed: 10\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 410\nhoming_speed: 10\nsecond_homing_speed: 2\n[extruder]\nmicrosteps: 16\nrotation_distance: 20.925\ngear_ratio: 66:22\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 20.860\npid_ki: 1.131\npid_kd: 96.218\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 42.365\npid_ki: 0.545\npid_kd: 822.940\nmin_temp: 0\nmax_temp: 130\n[bltouch]\nx_offset: 27.25\ny_offset: -12.8\nz_offset: 1.0\n[bed_mesh]\nmesh_min: 27.25, 12.8\nmesh_max: 272.75, 287.2\nprobe_count: 5,5\nfade_end: 10\n[safe_z_home]\nhome_xy_position: 150,150\n"
-  },
-  "biqu-b1-se-plus-2022": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 200\nmax_accel: 1000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 310\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 310\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nhoming_speed: 10\nsecond_homing_speed: 1\nposition_min: -2\nposition_max: 340\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.2152\nnozzle_diameter: 0.400\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 54\npid_ki: 0.77\npid_kd: 900\nmin_temp: 0\nmax_temp: 110\n[probe]\npin: ^!\nz_offset: 0.0\nx_offset: 0.0\ny_offset: 0.0\nspeed: 10.0\n[bed_mesh]\nmesh_min: 20, 20\nmesh_max: 290, 290\nprobe_count: 7, 7\n[safe_z_home]\nhome_xy_position: 155,155\n"
-  },
   "biqu-bx-2021": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 200\nmax_accel: 1000\nmax_z_velocity: 10\nmax_z_accel: 1000\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nfull_steps_per_rotation: 400\nendstop_pin: ^!\nposition_endstop: -13\nposition_min: -13\nposition_max: 250\nhoming_speed: 30\nhoming_retract_dist: 0\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nfull_steps_per_rotation: 400\nendstop_pin: ^!\nposition_endstop: -7\nposition_min: -7\nposition_max: 250\nhoming_speed: 30\nhoming_retract_dist: 0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nfull_steps_per_rotation: 400\nendstop_pin: probe:z_virtual_endstop\nposition_min: -2\nposition_max: 250\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 24.031\ngear_ratio: 7:1\nfull_steps_per_rotation: 200\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 350\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 250\n[probe]\npin: ^\nx_offset: -30.1\ny_offset: 26.78\nz_offset: 0\nspeed: 5\n[bed_mesh]\nmesh_min: 10,19.78\nmesh_max: 219.9,230\nprobe_count: 4,4\n[safe_z_home]\nhome_xy_position: 125,125\n",
    "stalls": [
@@ -125,14 +453,11 @@
   "bq-hephestos-2014": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 3\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 215\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 210\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 0.8\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 3\n[extruder]\nmicrosteps: 16\nrotation_distance: 31.825\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 250\ncontrol: pid\npid_kp: 19.462\npid_ki: 0.713\npid_kd: 132.830\n"
   },
-  "creality-cr10-smart-pro-2022": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 500\nmax_accel: 2000\nsquare_corner_velocity: 5.0\nmax_z_velocity: 10\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nrotation_distance: 40\nmicrosteps: 16\nendstop_pin: ^\nposition_min: -5\nposition_endstop: -5\nposition_max: 305\nhoming_speed: 50\n[stepper_y]\nrotation_distance: 40\nmicrosteps: 16\nendstop_pin: ^\nposition_min: -2\nposition_endstop: -2\nposition_max: 302\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nrotation_distance: 8\nmicrosteps: 16\nendstop_pin: probe:z_virtual_endstop\nposition_min: -1.5\nposition_max: 400\nhoming_speed: 4\nsecond_homing_speed: 1\nhoming_retract_dist: 2.0\n[extruder]\ndir_pin: !\nrotation_distance: 7.640\nmicrosteps: 16\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.865\npid_ki: 1.292\npid_kd: 101.178\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 72.49\npid_ki: 0.844\npid_kd: 1542.189\nmin_temp: 0\nmax_temp: 120\n[bltouch]\nx_offset: -32.5\ny_offset: -40.6\nz_offset: 2.60\n[safe_z_home]\nhome_xy_position: 150,150\n"
+  "creality-cr10-2017": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 400\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.57\npid_ki: 1.72\npid_kd: 73.96\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 426.68\npid_ki: 78.92\npid_kd: 576.71\nmin_temp: 0\nmax_temp: 130\n"
   },
   "creality-cr10mini-2017": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 300\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.57\npid_ki: 1.72\npid_kd: 73.96\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 426.68\npid_ki: 78.92\npid_kd: 576.71\nmin_temp: 0\nmax_temp: 130\n"
-  },
-  "creality-cr10s-2017": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 400\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 690.34\npid_ki: 111.47\npid_kd: 1068.83\nmin_temp: 0\nmax_temp: 130\n"
   },
   "creality-cr20-2018": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 250\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 690.34\npid_ki: 111.47\npid_kd: 1068.83\nmin_temp: 0\nmax_temp: 130\n"
@@ -145,6 +470,9 @@
   },
   "creality-ender2-2017": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 1500\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 165\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 165\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 205\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.410\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 21.73\npid_ki: 1.54\npid_kd: 76.55\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 72.487\npid_ki: 2.279\npid_kd: 576.275\nmin_temp: 0\nmax_temp: 100\n"
+  },
+  "creality-ender3-2018": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 250\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 21.527\npid_ki: 1.063\npid_kd: 108.982\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 54.027\npid_ki: 0.770\npid_kd: 948.182\nmin_temp: 0\nmax_temp: 130\n"
   },
   "creality-ender3-s1-2021": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 2000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: -10\nposition_max: 235\nposition_min: -15\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: -8\nposition_max: 238\nposition_min: -13\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 270\nposition_min: -4\n[extruder]\nmicrosteps: 16\ngear_ratio: 42:12\nrotation_distance: 26.359\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 23.561\npid_ki: 1.208\npid_kd: 114.859\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 71.867\npid_ki: 1.536\npid_kd: 840.843\nmin_temp: 0\nmax_temp: 100\n[bltouch]\nx_offset: -31.8\ny_offset: -40.5\nz_offset: 0\n[bed_mesh]\nmesh_min: 10, 10\nmesh_max: 200, 194\nprobe_count: 4,4\n[safe_z_home]\nhome_xy_position: 147, 154\n"
@@ -164,14 +492,14 @@
   "creality-ender3pro-2020": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 250\n[extruder]\nmicrosteps: 16\nrotation_distance: 34.406\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 21.527\npid_ki: 1.063\npid_kd: 108.982\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 54.027\npid_ki: 0.770\npid_kd: 948.182\nmin_temp: 0\nmax_temp: 130\n"
   },
+  "creality-ender5-2019": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 235\nposition_max: 235\nhoming_speed: 30\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 235\nposition_max: 235\nhoming_speed: 30\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^\nposition_endstop: 0.0\nposition_max: 300\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 21.527\npid_ki: 1.063\npid_kd: 108.982\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 54.027\npid_ki: 0.770\npid_kd: 948.182\nmin_temp: 0\nmax_temp: 130\n"
+  },
   "creality-ender5-s1-2023": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 5000\nmax_z_velocity: 5\nmax_z_accel: 100\nsquare_corner_velocity: 5.0\n[stepper_x]\ndir_pin: !\nrotation_distance: 40\nmicrosteps: 16\nendstop_pin: ^!\nposition_endstop: 220\nposition_max: 222\nhoming_speed: 80\n[stepper_y]\ndir_pin: !\nrotation_distance: 40\nmicrosteps: 16\nendstop_pin: ^!\nposition_endstop: 220\nposition_max: 220\nhoming_speed: 80\n[stepper_z]\nrotation_distance: 8\nmicrosteps: 16\nendstop_pin: probe:z_virtual_endstop\nposition_max: 280\nhoming_speed: 20\nsecond_homing_speed: 1\nhoming_retract_dist: 2.0\n[extruder]\nrotation_distance: 7.5\nmicrosteps: 16\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 20.749\npid_ki: 1.064\npid_kd: 101.153\nmin_temp: 0\nmax_temp: 305\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 66.566\npid_ki: 0.958\npid_kd: 1155.761\nmin_temp: 0\nmax_temp: 110\n[bltouch]\nx_offset: -13\ny_offset: 27\nz_offset: 2.0\nspeed: 10\n[bed_mesh]\nmesh_min: 3,28\nmesh_max: 205,218\nprobe_count: 4,4\nfade_start: 1\nfade_end: 10\n[safe_z_home]\nhome_xy_position: 123,83\n"
   },
   "creality-ender5plus-2019": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 2500\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 350\nposition_max: 350\nhoming_speed: 100\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 350\nposition_max: 350\nhoming_speed: 100\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 4\nendstop_pin: probe:z_virtual_endstop\nposition_max: 400\nposition_min: 0\nhoming_speed: 10.0\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.683\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 690.34\npid_ki: 111.47\npid_kd: 1068.83\nmin_temp: 0\nmax_temp: 130\n[bltouch]\nx_offset: -45\ny_offset: 0\nz_offset: 0\nspeed: 3.0\n[bed_mesh]\nmesh_min: 50, 50\nmesh_max: 300, 300\nprobe_count: 3, 3\n[safe_z_home]\nhome_xy_position: 180, 180\n"
-  },
-  "creality-ender5pro-2020": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 220\nposition_max: 220\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 220\nposition_max: 220\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 4\nendstop_pin: ^\nposition_max: 300\nposition_endstop: 0.0\n[extruder]\nmicrosteps: 16\nrotation_distance: 32.342\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 24.831\npid_ki: 1.346\npid_kd: 114.532\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 66.429\npid_ki: 1.197\npid_kd: 921.707\nmin_temp: 0\nmax_temp: 135\n"
   },
   "creality-ender6-2020": {
    "settings": "[printer]\nkinematics: corexy\nmax_velocity: 500\nmax_accel: 2000\nmax_z_velocity: 10\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 260\nposition_max: 260\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nposition_endstop: 260\nposition_max: 260\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nposition_endstop: 0.0\nendstop_pin: ^\nposition_max: 400\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 22.857\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 26.949\npid_ki: 1.497\npid_kd: 121.269\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 327.11\npid_ki: 19.20\npid_kd: 1393.45\nmin_temp: 0\nmax_temp: 100\n"
@@ -199,16 +527,16 @@
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 1500\nmax_z_velocity: 5\nmax_z_accel: 150\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_min: -5\nposition_endstop: -5\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_min: -5\nposition_endstop: -5\nposition_max: 300\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nposition_max: 400\nhoming_speed: 5\nendstop_pin: ^!\nposition_endstop: 0\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.4\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 144\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 100.0\npid_ki: 5.023\npid_kd: 305.4\nmin_temp: 0\nmax_temp: 100\n"
   },
   "flsun-q5-2020": {
-   "settings": "[printer]\nkinematics: delta\nmax_velocity: 250\nmax_accel: 3000\nmax_z_velocity: 100\ndelta_radius: 107.5\nprint_radius: 100\n[stepper_a]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nhoming_speed: 20\nhoming_retract_dist: 5\nsecond_homing_speed: 2\nposition_endstop: 220\narm_length: 215\nangle: 210\n[stepper_b]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nangle: 330\n[stepper_c]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nangle: 90\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 22.17\ngear_ratio: 66:22\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 14.529\npid_ki: 0.557\npid_kd: 94.802\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 130\n[probe]\npin: ^!\nx_offset: 0\ny_offset: 0\nz_offset: 20.26\nspeed: 5.0\n"
+   "settings": "[printer]\nkinematics: delta\nmax_velocity: 250\nmax_accel: 3000\nmax_z_velocity: 100\ndelta_radius: 107.5\nprint_radius: 100\n[stepper_a]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nhoming_speed: 20\nhoming_retract_dist: 5\nsecond_homing_speed: 2\nposition_endstop: 220\narm_length: 215\nangle: 210\n[stepper_b]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nangle: 330\n[stepper_c]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^\nangle: 90\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 22.17\ngear_ratio: 66:22\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 14.529\npid_ki: 0.557\npid_kd: 94.802\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 130\n"
   },
   "flsun-qqs-2020": {
-   "settings": "[printer]\nkinematics: delta\nmax_velocity: 500\nmax_accel: 3000\nmax_z_velocity: 200\ndelta_radius: 130\nprint_radius: 125\n[stepper_a]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\nhoming_speed: 60\nposition_endstop: 370\narm_length: 280.0\n[stepper_b]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\n[stepper_c]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\n[extruder]\ndir_pin: !\nrotation_distance: 9\nmicrosteps: 16\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 14.529\npid_ki: 0.557\npid_kd: 94.802\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 150\n[probe]\npin: ^!\nx_offset: 0\ny_offset: 0\nz_offset: 18\n"
+   "settings": "[printer]\nkinematics: delta\nmax_velocity: 500\nmax_accel: 3000\nmax_z_velocity: 200\ndelta_radius: 130\nprint_radius: 125\n[stepper_a]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\nhoming_speed: 60\nposition_endstop: 370\narm_length: 280.0\n[stepper_b]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\n[stepper_c]\nrotation_distance: 32\nendstop_pin: ^\nmicrosteps: 16\n[extruder]\ndir_pin: !\nrotation_distance: 9\nmicrosteps: 16\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 14.529\npid_ki: 0.557\npid_kd: 94.802\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 150\n"
   },
   "geeetech-A10T-A20T-2021": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 200\nmax_accel: 1500\nmax_z_velocity: 20\nmax_z_accel: 500\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 40\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 40\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 230\nposition_min: -5\nhoming_speed: 20\n[extruder]\nmicrosteps: 16\nrotation_distance: 8\nnozzle_diameter: 0.4\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 250\ncontrol: pid\npid_kp: 54.722\npid_ki: 4.800\npid_kd: 155.958\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 120\ncontrol: pid\npid_kp: 70.936\npid_ki: 1.785\npid_kd: 704.924\n[safe_z_home]\nhome_xy_position: 100, 100\n"
   },
   "kingroon-kp3s-2020": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 250\nmax_accel: 2000\nmax_z_velocity: 25\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 180\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 180\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 32\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 180\n[extruder]\ndir_pin: !\nmicrosteps: 32\ngear_ratio: 3:1\nrotation_distance: 23.244\nnozzle_diameter: 0.400\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 27.057\npid_ki: 1.171\npid_kd: 156.254\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 61.779\npid_ki: 1.572\npid_kd: 606.980\nmin_temp: 0\nmax_temp: 130\n[safe_z_home]\nhome_xy_position: 90,90\n"
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 250\nmax_accel: 2000\nmax_z_velocity: 25\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 180\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 180\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 32\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 180\n[extruder]\ndir_pin: !\nmicrosteps: 32\ngear_ratio: 3:1\nrotation_distance: 23.244\nnozzle_diameter: 0.400\nsensor_type: Kingroon_B3950\ncontrol: pid\npid_kp: 27.057\npid_ki: 1.171\npid_kd: 156.254\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: Kingroon_B3950\ncontrol: pid\npid_kp: 61.779\npid_ki: 1.572\npid_kd: 606.980\nmin_temp: 0\nmax_temp: 130\n[safe_z_home]\nhome_xy_position: 90,90\n[thermistor Kingroon_B3950]\ntemperature1: 25.0\nresistance1: 103180.0\ntemperature2: 150.0\nresistance2: 1366.2\ntemperature3: 250.0\nresistance3: 168.6\n"
   },
   "longer-lk4-pro-2019": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 235\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 250\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.5576\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 130\n"
@@ -216,11 +544,14 @@
   "longer-lk4x-2022": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 4000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 265\nhoming_speed: 80\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 220\nhoming_speed: 80\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_min: -5\nposition_max: 250\n[extruder]\nmicrosteps: 16\nrotation_distance: 4.4504\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 25.011\npid_ki: 1.463\npid_kd: 106.922\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 69.370\npid_ki: 1.526\npid_kd: 788.215\nmin_temp: 0\nmax_temp: 110\n[bltouch]\nx_offset: -51\ny_offset: -8\nz_offset: 0\n[bed_mesh]\nmesh_min: 10, 10\nmesh_max: 210, 210\nprobe_count: 4, 4\n[safe_z_home]\nhome_xy_position: 161, 118\n"
   },
+  "makergear-m2-2012": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 500\nmax_accel: 3000\nmax_z_velocity: 25\nmax_z_accel: 30\n[stepper_x]\ndir_pin: !\nmicrosteps: 8\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0.0\nposition_max: 200\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 8\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0.0\nposition_max: 250\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 8\nrotation_distance: 8\nendstop_pin: ^!\nposition_min: 0.1\nposition_endstop: 0.7\nposition_max: 200\nhoming_retract_dist: 2.0\n[extruder]\nmicrosteps: 8\ngear_ratio: 57:11\nrotation_distance: 35.170\nnozzle_diameter: 0.350\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 7.0\npid_ki: 0.1\npid_kd: 12\nmin_temp: 0\nmax_temp: 210\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 100\n"
+  },
   "makergear-m2-2016": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 500\nmax_accel: 3000\nmax_z_velocity: 25\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 205\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 250\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_min: 0.1\nposition_endstop: 0.7\nposition_max: 200\nhoming_speed: 15\nhoming_retract_dist: 2.0\n[extruder]\nmicrosteps: 16\ngear_ratio: 57:11\nrotation_distance: 31.174\nnozzle_diameter: 0.350\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 26.137\npid_ki: 1.489\npid_kd: 114.675\nmin_temp: 0\nmax_temp: 275\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 90\n"
   },
   "monoprice-mini-delta-2017": {
-   "settings": "[printer]\nkinematics: delta\nmax_velocity: 150\nmax_accel: 1200\nmax_z_velocity: 100\nminimum_z_position: -10.0\ndelta_radius: 63.00\n[stepper_a]\nhoming_speed: 50\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\nposition_endstop: 125.00\narm_length: 120.8\n[stepper_b]\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\n[stepper_c]\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 65.984\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 300\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 51.249\npid_ki: 4.437\npid_kd: 147.983\nmin_temp: 0\nmax_temp: 130\n[probe]\npin: ^!\nx_offset: 0.0\ny_offset: 0.0\nz_offset: -0.1\nspeed: 5.0\n[bed_mesh]\nmesh_radius: 50\nround_probe_count: 5\nfade_start: 1.0\nfade_end: 0.0\n"
+   "settings": "[printer]\nkinematics: delta\nmax_velocity: 150\nmax_accel: 1200\nmax_z_velocity: 100\nminimum_z_position: -10.0\ndelta_radius: 63.00\n[stepper_a]\nhoming_speed: 50\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\nposition_endstop: 125.00\narm_length: 120.8\n[stepper_b]\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\n[stepper_c]\nmicrosteps: 16\nrotation_distance: 56\nendstop_pin: ^\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 65.984\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 300\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 51.249\npid_ki: 4.437\npid_kd: 147.983\nmin_temp: 0\nmax_temp: 130\n"
   },
   "monoprice-select-mini-v1-2016": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 150\nmax_accel: 800\nmax_z_velocity: 1.5\nmax_z_accel: 20\n[stepper_x]\nhoming_speed: 15\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.510\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 120\nposition_min: 0\n[stepper_y]\nhoming_speed: 15\nmicrosteps: 16\nrotation_distance: 34.510\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 120\nposition_min: 0\n[stepper_z]\nhoming_speed: 10\nmicrosteps: 16\nfull_steps_per_rotation: 48\nrotation_distance: 0.7\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 120\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 32.990\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 20.00\npid_ki: 0.02\npid_kd: 250.00\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 70.00\npid_ki: 1.50\npid_kd: 812.00\nmin_temp: 0\nmax_temp: 85\n"
@@ -257,14 +588,23 @@
   "tronxy-x5sa-pro-2020": {
    "settings": "[printer]\nkinematics: corexy\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 25\nmax_z_accel: 30\n[stepper_x]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: -1\nposition_min: -1\nposition_max: 350\nhoming_speed: 50\nhoming_retract_dist: 10\nsecond_homing_speed: 10.0\n[stepper_y]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 330\nhoming_retract_dist: 10\nhoming_speed: 50.0\nsecond_homing_speed: 10.0\n[stepper_z]\nmicrosteps: 32\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 400\nposition_min: -2\n[extruder]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 22.478\ngear_ratio: 66:22\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 18.831\npid_ki: 0.821\npid_kd: 108.044\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 130\ncontrol: pid\npid_kp: 73.932\npid_ki: 1.521\npid_kd: 898.279\n[probe]\nx_offset: -35\ny_offset: 0\npin: ^!\nspeed: 30\nz_offset: 1\n[bed_mesh]\nprobe_count: 5, 5\nmesh_min: 20, 20\nmesh_max: 310, 310\n[safe_z_home]\nhome_xy_position: 165, 165\n"
   },
+  "tronxy-x5sa-v6-2019": {
+   "settings": "[printer]\nkinematics: corexy\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 25\nmax_z_accel: 30\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 20\nendstop_pin: ^!\nposition_endstop: -1\nposition_min: -1\nposition_max: 350\nhoming_speed: 50\nhoming_retract_dist: 10\nsecond_homing_speed: 10.0\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 20\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 330\nhoming_retract_dist: 10\nhoming_speed: 50.0\nsecond_homing_speed: 10.0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 4\nendstop_pin: probe:z_virtual_endstop\nposition_max: 400\nposition_min: -2\n[extruder]\nmicrosteps: 16\nrotation_distance: 35.520\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 18.831\npid_ki: 0.821\npid_kd: 108.044\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\nmin_temp: 0\nmax_temp: 130\npid_kp: 73.932\npid_ki: 1.521\npid_kd: 898.279\n[probe]\nx_offset: -40\ny_offset: 0\npin: ^!\nspeed: 30\nz_offset: 2\n[bed_mesh]\nprobe_count: 5, 5\nmesh_min: 20, 20\nmesh_max: 310, 310\n[safe_z_home]\nhome_xy_position: 165, 165\n"
+  },
   "tronxy-xy-2-Pro-2020": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 150\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: -1\nposition_min: -1\nposition_max: 255\nhoming_speed: 50\nhoming_retract_dist: 10\nsecond_homing_speed: 10.0\n[stepper_y]\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 255\nhoming_retract_dist: 10\nhoming_speed: 50.0\nsecond_homing_speed: 10.0\n[stepper_z]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 260\nposition_min: -2\n[extruder]\nmicrosteps: 32\nrotation_distance: 33.805\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 18.831\npid_ki: 0.821\npid_kd: 108.044\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\nmin_temp: 0\nmax_temp: 130\npid_kp: 73.932\npid_ki: 1.521\npid_kd: 898.279\n[probe]\nx_offset: -50\ny_offset: -10\npin: ^!\nspeed: 30\nz_offset: 0.330\n[bed_mesh]\nprobe_count: 4,4\nmesh_min: 50,50\nmesh_max: 205,205\n[safe_z_home]\nhome_xy_position: 127,127\n"
+  },
+  "twotrees-sapphire-plus-sp-5-v1-2020": {
+   "settings": "[printer]\nkinematics: corexy\nmax_velocity: 250\nmax_accel: 4500\nmax_z_velocity: 15\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 300\nposition_max: 300\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 340\n[extruder]\ndir_pin: !\nmicrosteps: 16\ngear_ratio: 50:17\nrotation_distance: 23.52\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 250\ncontrol: pid\npid_kp: 17.48\npid_ki: 1.32\npid_kd: 57.81\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 130\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\n"
   },
   "twotrees-sapphire-plus-sp-5-v1.1-2021": {
    "settings": "[printer]\nkinematics: corexy\nmax_velocity: 250\nmax_accel: 4500\nmax_z_velocity: 15\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 300\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 300\nposition_max: 300\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 340\n[extruder]\ndir_pin: !\nmicrosteps: 32\ngear_ratio: 50:17\nrotation_distance: 23.52\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 250\ncontrol: pid\npid_kp: 17.48\npid_ki: 1.32\npid_kd: 57.81\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\nmin_temp: 0\nmax_temp: 130\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\n"
   },
   "twotrees-sapphire-pro-sp-3-2020": {
    "settings": "[printer]\nkinematics: corexy\nmax_velocity: 250\nmax_accel: 4500\nmax_z_velocity: 10\nmax_z_accel: 80\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 230\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 230\nposition_max: 230\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 2\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 230\n[extruder]\ndir_pin: !\nmicrosteps: 16\ngear_ratio: 50:17\nrotation_distance: 23.52\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 14.669\npid_ki: 0.572\npid_kd: 94.068\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 130\n"
+  },
+  "velleman-k8800-2017": {
+   "settings": "[printer]\nkinematics: delta\nmax_velocity: 250\nmax_accel: 4000\nmax_z_velocity: 250\ndelta_radius: 100\nprint_radius: 105.00\nminimum_z_position: -1\n[stepper_a]\nmicrosteps: 32\nrotation_distance: 55\nendstop_pin: ^!\nhoming_speed: 50\nposition_endstop: 295\narm_length: 207.0\n[stepper_b]\nmicrosteps: 32\nrotation_distance: 55\nendstop_pin: ^!\n[stepper_c]\nmicrosteps: 32\nrotation_distance: 55\nendstop_pin: ^!\n[extruder]\ndir_pin: !\nmicrosteps: 32\nrotation_distance: 42.4666\nnozzle_diameter: 0.3500\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 15.20\npid_ki: 1.75\npid_kd: 50.42\nmin_temp: 0\nmax_temp: 295\n"
   },
   "wanhao-duplicator-9-2018": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 3000\nmax_accel: 450\nmax_z_velocity: 225\nmax_z_accel: 30\nsquare_corner_velocity: 15.0\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 295\nhoming_speed: 30.0\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 290\nhoming_speed: 30.0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 370\nposition_min: -0.99\n[extruder]\nmicrosteps: 16\nrotation_distance: 31.936\nnozzle_diameter: 0.4\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 33.41\npid_ki: 1.47\npid_kd: 189.27\nmin_temp: 0\nmax_temp: 315\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 64.095903\npid_ki: 1.649830\npid_kd: 622.531455\nmin_temp: 0\nmax_temp: 120\n[probe]\npin: ^!\nx_offset: 27\ny_offset: 3\nz_offset: 1.4\nspeed: 5.0\n[bed_mesh]\nmesh_min: 27, 3\nmesh_max: 270, 290\nprobe_count: 5, 3\n"
@@ -274,6 +614,9 @@
   },
   "wanhao-duplicator-i3-plus-2017": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 800\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 30.0\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 30.0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 180\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.334\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 30.850721\npid_ki: .208175\npid_kd: 192.298728\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 64.095903\npid_ki: 1.649830\npid_kd: 622.531455\nmin_temp: 0\nmax_temp: 110\n"
+  },
+  "wanhao-duplicator-i3-plus-mark2-2019": {
+   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 800\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 30.0\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 30.0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: probe:z_virtual_endstop\nposition_max: 180\nposition_min: -0.5\n[extruder]\nmicrosteps: 16\nrotation_distance: 33.334\nnozzle_diameter: 0.300\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 20.982\npid_ki: 0.725\npid_kd: 151.861\nmin_temp: 0\nmax_temp: 260\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 110\n[probe]\npin: ^!\nz_offset: 1.0\n[bed_mesh]\nmesh_min: 20, 20\nmesh_max: 190, 130\nprobe_count: 4, 4\n"
   },
   "wanhao-duplicator-i3-v2.1-2017": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 200\nmax_accel: 1000\nmax_z_velocity: 2\nmax_z_accel: 100\n[stepper_x]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 40\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 40\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 180\nhoming_speed: 2\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 29.888\nnozzle_diameter: 0.400\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 18.214030\npid_ki: 0.616380\npid_kd: 134.556146\nmin_temp: 0\nmax_temp: 230\n[heater_bed]\nsensor_type: Generic 3950\ncontrol: pid\npid_kp: 71.321\npid_ki: 1.989\npid_kd: 639.210\nmin_temp: 0\nmax_temp: 70\n"
