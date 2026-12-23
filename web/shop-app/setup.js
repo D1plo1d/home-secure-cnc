@@ -675,10 +675,10 @@ globalThis.hsSetup = (() => {
     /** Turning one motor to measure it: first ever so little, then as far as is safe by what was seen. */
     function measuringOf(k, live) {
       const [, name, way] = axes()[k], e = k === 3, z = k === 2 && !isBelt(made.config), delta = isDelta(made.config), corexy = made.config.printer.kinematics === "corexy";
-      const g = gauge, still = live.state === "idle" && !live.moving, off = still ? "" : "disabled", acts = (html) => `<div class="actions" style="margin-top:.6rem">${html}</div>`;
-      const halt = live.moving ? acts(button("halt", "Stop", "", "main")) : "";
+      const g = gauge, turns = live.moving || Date.now() < (g?.until || 0), still = live.state === "idle" && !turns, off = still ? "" : "disabled", acts = (html) => `<div class="actions" style="margin-top:.6rem">${html}</div>`;
+      const halt = turns ? acts(button("halt", "Stop", "", "main")) : "";
       if (g?.at === "start") return `<p>${e ? "Put filament in until the wheels hold it." : delta ? "Push all three carriages up by hand, to about 5 cm under their switches." : !hasSwitch(k) && z ? "Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top." : z ? "Turn the screw by hand until the nozzle is a few centimetres above the bed. It moves a little first, to see which way." : "It moves a little first, to see which way. Push it 2 cm away if it stands right at one of its ends."}</p>${acts(button("little", e ? "It holds it. Turn a little" : hasSwitch(k) ? "Turn a little" : "It is there. Turn a little", off, "main"))}`;
-      if (g?.at === "little") return `<p>${live.moving ? "It turns…" : e ? "Did the filament move, by about 5 mm or more?" : `Did ${delta ? "the left carriage" : name} move, by about 5 mm or more?`}</p>${halt || acts(`${button("seen", "Yes")}${Math.abs(g.turns) < (z || e ? 8 : 1) ? button("more", "Less, or not at all") : button("seen", "Only a little") + button("none", "It does not move")}`)}`;
+      if (g?.at === "little") return `<p>${turns ? "It turns…" : e ? "Did the filament move, by about 5 mm or more?" : `Did ${delta ? "the left carriage" : name} move, by about 5 mm or more?`}</p>${halt || acts(`${button("seen", "Yes")}${Math.abs(g.turns) < (z || e ? 8 : 1) ? button("more", "Less, or not at all") : button("seen", "Only a little") + button("none", "It does not move")}`)}`;
       if (g?.at === "way") {
         const ways = hasSwitch(k) ? [["right", "Towards its switch"], ["wrong", "Away from it"], ...(corexy && k === 0 ? [["askew", "Forwards or back"]] : [])] : e ? [["right", "In, towards the nozzle"], ["wrong", "Out"]] : isBelt(made.config) ? [["right", "Forward"], ["wrong", "Back"]] : [["right", "Up, or the bed down"], ["wrong", "Down, or the bed up"]];
         return `<p>Which way did it go, the last time?${hasSwitch(k) ? " Look where the switch is: it is about to go there." : ""}</p>${acts(ways.map(([id, text]) => button(id, text)).join(""))}`;
@@ -686,7 +686,7 @@ globalThis.hsSetup = (() => {
       if (g?.at === "rough") return `<p>About how far did it go, the last time?</p>${typed("su-rough", "Roughly, in mm")}${acts(button("rough", "Go on", "", "main"))}`;
       if (g?.at === "find") return `<p>${live.moving || g.looks ? `It goes to its switch, slowly. ${z && !isHigh(k) ? "Tap Stop if the nozzle touches the bed before that." : "Tap Stop if it goes the wrong way."}` : "Now it goes to its switch, slowly, and stops there. From there the whole way back is free."}</p>${g.looks ? acts(button("halt", "Stop", "", "main")) : acts(button("find", "Go to its switch", off, "main") + button("other", "It goes the other way"))}`;
       if (g?.at === "from") return `<p>${e ? `Mark the filament about 12 cm above where it goes in, and measure how far that is. It goes in by about ${g.go} mm.` : `Measure from something that stays where it is to ${delta ? "the left carriage" : z ? "the head, or the bed if that moves" : "what moves"}, as exactly as you can. It goes about ${g.go} mm ${hasSwitch(k) ? "away from its switch" : z ? "up, or the bed down" : "back"}.`}</p>${typed("su-from", "How far it is now, in mm")}${acts(button("long", "Move it", off, "main"))}`;
-      if (g?.at === "to") return `<p>${live.moving ? "It moves…" : `Measure ${e ? "to the mark" : "from the same place"} again.`}</p>${halt || `${typed("su-to", "How far it is now, in mm")}${acts(button("done", "That is it", "", "main"))}`}`;
+      if (g?.at === "to") return `<p>${turns ? "It moves…" : `Measure ${e ? "to the mark" : "from the same place"} again.`}</p>${halt || `${typed("su-to", "How far it is now, in mm")}${acts(button("done", "That is it", "", "main"))}`}`;
       if (g?.at === "result") return `<p>It goes ${g.far} mm in one turn${g.just ? `, which is what ${g.just} makes` : ""}.${g.like ? ` That is close to ${g.like[0]} mm, which is what ${g.like[1]} makes. Is that what it has?` : ""}</p>${acts(`${g.like ? button("like", `Yes, ${g.like[0]} mm`, "", "main") + button("keep", `No, ${g.far} mm`) : button("keep", "Use it", "", "main")}${button("start", "Measure again")}`)}`;
       return "";
     }
@@ -778,22 +778,26 @@ globalThis.hsSetup = (() => {
     }
     /** Waits until an axis has found its switch, and backs off so that what is loose in its belt or screw does not count. */
     async function looking(g) {
+      // Somebody may stop it and send it off again before this has noticed.
+      const run = g.run = (g.run || 0) + 1, mine = () => !over && gauge === g && g.looks && g.run === run;
       const live = () => shop.stations[i].live, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // What the device says next is about this.
       await wait(700);
-      while (live().moving && !over && gauge === g) await wait(100);
-      if (over || gauge !== g || !g.looks) return;
+      while (live().moving && mine()) await wait(100);
+      if (!mine()) return;
       if (live().state !== "idle") { g.looks = false; return; }
       if (live().found !== g.k) throw new Error("It stopped before it found its switch. Did it go the right way, and is the switch's plug where it belongs?");
       await atRest(() => command(i, 18, g.k).f32(-g.toward * Math.min(1, Math.max(0.05, 5 / g.rough))).f32(Math.min(0.25, 4 / g.rough)).ask());
       await wait(700);
-      while (live().moving && !over) await wait(100);
-      if (gauge === g && g.looks) { Object.assign(g, { looks: false, at: "from" }); shown = ""; draw(); }
+      while (live().moving && mine()) await wait(100);
+      if (mine()) { Object.assign(g, { looks: false, at: "from" }); shown = ""; draw(); }
     }
     /** One step on in measuring a motor. */
     async function gaugeOn(what) {
       const g = gauge, { k } = g, e = k === 3, z = k === 2 && !isBelt(made.config), delta = isDelta(made.config), live = () => shop.stations[i].live;
-      const turn = (turns, speed) => atRest(() => command(i, 18, k).f32(turns).f32(speed).ask()), num = (id, low, high, says) => { const v = number(id); if (!(v >= low && v <= high)) throw new Error(says); return v; };
+      // It takes a moment until the device says that it moves.
+      const turn = async (turns, speed) => { await atRest(() => command(i, 18, k).f32(turns).f32(speed).ask()); g.until = Date.now() + 600; setTimeout(draw, 650); };
+      const num = (id, low, high, says) => { const v = number(id); if (!(v >= low && v <= high)) throw new Error(says); return v; };
       problem = "";
       if (what === "halt") { g.looks = false; await command(i, 18, k).f32(0).f32(0).ask(); return; }
       if (what === "start") { gauge = g.toward ? { ...g, at: "find" } : { k, at: "start" }; return; }
@@ -820,7 +824,7 @@ globalThis.hsSetup = (() => {
         const far = (delta ? 100 : sizeOf(made.config)[k] * 1.2 + 30) / g.rough * 1.5, most = k === 2 ? 400 : 40;
         g.looks = true;
         await atRest(() => command(i, 20, k).f32(g.toward * Math.min(most, far)).f32(Math.min(1, (z ? 4 : 10) / g.rough)).ask());
-        looking(g).catch((error) => { problem = error.message; g.looks = false; shown = ""; draw(); });
+        looking(g).catch((error) => { if (gauge !== g) return; problem = error.message; g.looks = false; shown = ""; draw(); });
         return;
       }
       if (what === "long") {

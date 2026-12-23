@@ -22,7 +22,15 @@ const live = () => app.locator("body").evaluate(() => shop.stations[0].live);
 const bed = async () => (await fetch(`http://localhost:${port}/bed/0`)).json();
 /** Where something is, by eye: to half a millimetre. */
 const ruler = async (k) => { const b = await bed(); return Math.round((k === 3 ? 200 - b.fed : 500 + (delta ? b.carriages : b.at)[k]) * 2) / 2; };
-const rests = async () => { await new Promise((r) => setTimeout(r, 250)); while ((await live()).moving) await new Promise((r) => setTimeout(r, 60)); await new Promise((r) => setTimeout(r, 150)); };
+/** Until it says that it rests, and whoever looks sees that too. */
+const rests = async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(400);
+  for (let was = "", same = 0; same < 4; ) {
+    const { at, carriages, fed } = await bed(), now = JSON.stringify([at, carriages, fed]);
+    same = now === was && !(await live()).moving ? same + 1 : 0; was = now; await wait(100);
+  }
+};
 const gauge = async (what) => { await app.locator(`[data-gauge="${what}"]:enabled`).click({ timeout: 30000 }); };
 /** Where X and Y have been, in all of it, and how often a motor went as far as its switch. */
 let lowest = 0, highest = 0, found = 0;
@@ -37,6 +45,9 @@ async function home() {
   }
   check((await live()).homed, "it has found its place"); await rests();
 }
+
+/** The hand on the switches is pressing them for a while. */
+async function letsGo() { await new Promise((r) => setTimeout(r, 500)); while ((await live()).pressed.some(Boolean)) await new Promise((r) => setTimeout(r, 100)); }
 
 /** Measures motor `k` as a person would, by what is on the screen. */
 async function measure(k, { shots = false, high = false, finds = k < 3 } = {}) {
@@ -117,7 +128,7 @@ try {
   const refused = await app.locator("body").evaluate(async () => { const out = []; for (const go of [() => command(0, 5, 7), () => command(0, 14, 0).f32(10), () => command(0, 6).f32(5).f32(0).f32(0).f32(10), () => command(0, 7).f32(5).f32(5)]) out.push(await go().ask().then(() => "done", (e) => e.message)); return out; });
   check(refused.every((why) => why === "not measured"), `the device refuses to move it any other way (${refused})`);
 
-  await fetch(`http://localhost:${port}/bed/0/switches`);
+  await fetch(`http://localhost:${port}/bed/0/switches`); await letsGo();
   await app.locator('[data-measured="0"]').waitFor();
   await picture("motors");
   await measure(0, { shots: true });
@@ -204,7 +215,7 @@ try {
     await basicsOf({ ...asks, ...more, heated: false });
     await button("Set it up").click();
     await setup().getByText("Check Printer").waitFor();
-    await fetch(`http://localhost:${port}/bed/0/switches`);
+    await fetch(`http://localhost:${port}/bed/0/switches`); await letsGo();
     await measure(0, { high: true });
     if (how === "corexy") await measure(2, { high: true });
     // The others are seen to go the right way.
