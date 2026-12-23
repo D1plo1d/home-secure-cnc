@@ -117,7 +117,7 @@ jobs:
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          home-safe/firmware/partitions/8mb.csv 60
+          firmware/partitions/8mb.csv 60
 
   workshop:
     name: A workshop in Chrome

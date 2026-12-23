@@ -84,8 +84,8 @@ mod tests {
         assert!(knows("custom") && !knows("custo") && !knows(""));
     }
 
-    /// The firmware has an app slot of 2.5 MB, and most of it is spoken for. CI
-    /// checks that all of it fits; this says early what has grown.
+    /// It is part of the printer's firmware. CI checks that all of that fits; this
+    /// says early what has grown.
     #[test]
     fn is_small() {
         let size: usize = PARTS.iter().chain(PRINTERS).map(|(_, b)| b.len()).sum();

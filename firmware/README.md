@@ -71,8 +71,9 @@ What the board needs:
 ## The slicer
 
 The app slices models in the browser, and gets the slicer from here
-(`docs/shop.md`, "From a model"). It takes about 600 kB of the 2.5 MB app slot,
-which is then nearly full. `CURA` in `src/board.rs` is Cura's name for the printer
+(`docs/shop.md`, "From a model"). It takes about 600 kB, for which the printer
+has a partition table of its own with larger app slots (`partitions/8mb.csv`): flash
+with that one, not with Home Secure's. `CURA` in `src/board.rs` is Cura's name for the printer
 and `HS_PRINTERS` in `.cargo/config.toml` puts its settings in.
 
 ## Not there yet

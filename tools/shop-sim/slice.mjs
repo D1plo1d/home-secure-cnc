@@ -97,7 +97,7 @@ try {
   await button("Slice").waitFor({ timeout: 60000 });
   await group("Colour").getByRole("button", { name: "green" }).click();
   const view = await app.locator("#prep-view").boundingBox();
-  const middle = async () => { const panel = await app.locator("#prep-panel").boundingBox(); return [view.width / 2, (panel.y - view.y) / 2 + 20]; };
+  const middle = async () => { const panel = await app.locator("#prep-panel").boundingBox(); return panel.y > 100 ? [view.width / 2, (panel.y - view.y) / 2 + 20] : [panel.x / 2, view.height / 2]; };
   // The view glides into place first.
   await page.waitForTimeout(600);
   await page.mouse.click(...await middle());

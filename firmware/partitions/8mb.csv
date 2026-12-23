@@ -1,0 +1,14 @@
+# The printer's partitions on 8 MB of flash.
+#
+# Two app slots for updates over the air, each 3 MB: Home Secure's own table has
+# 2.5 MB, which is not enough with the slicer in the app. `hs` is the storage of
+# home-safe/firmware/src/storage.rs, which uses the first 264 of its 496 sectors.
+# Changing this later means flashing over USB.
+#
+# Name,   Type, SubType,   Offset,   Size,     Flags
+nvs,      data, nvs,       0x9000,   0x4000,
+otadata,  data, ota,       0xd000,   0x2000,
+phy_init, data, phy,       0xf000,   0x1000,
+ota_0,    app,  ota_0,     0x10000,  0x300000,
+ota_1,    app,  ota_1,     0x310000, 0x300000,
+hs,       data, undefined, 0x610000, 0x1f0000, encrypted
