@@ -31,7 +31,7 @@ fn main() {
     }
     let page = serde_json::to_string(&read("prepare.html")).expect("text");
     script += &format!(
-        "const PAGE = {page};\n{}\nreturn {{ prepare }};\n}})();\n",
+        "const PAGE = {page};\n{}\nreturn {{ prepare, profile }};\n}})();\n",
         read("prepare.js")
     );
     fs::write(out.join("app.js.gz"), gzip(script.as_bytes())).expect("room");

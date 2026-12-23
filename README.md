@@ -10,8 +10,12 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 - **The shop**: a queue shared by several machines, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card
   ([`docs/shop.md`](docs/shop.md)).
+- **Setting up a printer** from the app: pick the model out of 617, or paste its
+  Klipper `printer.cfg`, then try each motor and switch
+  ([`docs/setup.md`](docs/setup.md)).
 - **Slicing in the app**: drop in a model, look at the layers, print it. The slicer
-  is Cura, running in your browser, and comes from the printer itself.
+  is Cura, running in your browser, and comes from the printer itself. Each printer
+  has a slicing profile, and a model is sliced for every one that could make it.
 
 **Simulation only so far.** There is firmware for the ESP32-S31
 ([`firmware/README.md`](firmware/README.md)), and it builds, but nobody has put it
@@ -25,12 +29,15 @@ git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
 ./try-it.sh fast
 ```
 
-This runs a workshop of two printers and a router on your computer. The device
+This runs a printer on your computer, for you to set up as any model. The device
 core, the encryption, the app, the queue and the motion are the real ones; the
-machines are not there, and are moved by their step pulses alone. Drop in a model
+machine is not there, and is moved by its step pulses alone. Drop in a model
 (STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made.
 
-`./try-it.sh fast phone` draws a QR code to scan, and the workshop is then set up
+`./try-it.sh fast workshop` is two printers and a router on one device, which a
+computer has the power for and the printer's chip has not.
+
+`./try-it.sh fast phone` draws a QR code to scan, and the printer is then set up
 and used from your phone. The phone plays music that the computer has to hear, so
 it needs a microphone, and both have to be on the same network.
 
@@ -44,6 +51,7 @@ it needs a microphone, and both have to be on the same network.
 | `web/shop-app` | the app, served by the device |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
+| `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
 | `home-safe` | Home Secure, as a submodule |
@@ -69,12 +77,15 @@ they use. The app says where that is, at the bottom of its first page. If you
 change this and let others use it, set `HS_SOURCE` to where yours is when you
 build it.
 
-Two parts keep the licences they came with, and may be combined with the rest:
+Three parts keep the licences they came with, and may be combined with the rest:
 
 - `crates/hs-cnc/src/heat.rs` and `sense.rs` follow Klipper's code and are under
   version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
+- The lists are other people's work: `web/printers/klipper.json` has settings from
+  Klipper's examples (GPL 3), and `web/filament` has filaments from two databases
+  under the MIT licence ([details](web/filament/LICENSES.md)).
 
 Whoever ships a machine with this in it, changed or not, owes its owner the
 source and the means to install their own version. Home Secure itself is under

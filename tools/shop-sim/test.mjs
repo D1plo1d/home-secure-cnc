@@ -62,7 +62,7 @@ try {
   await sheet.getByRole("button", { name: "Load blue PLA" }).click();
   await sheet.getByText("Getting ready for blue PLA").waitFor();
   await picture("warming");
-  await sheet.getByRole("button", { name: "It is in" }).click({ timeout: 60000 });
+  await sheet.getByRole("button", { name: "It is in", exact: true }).click({ timeout: 60000 });
   await sheet.getByRole("button", { name: "It is clean" }).waitFor({ timeout: 60000 });
   await picture("clean");
   await sheet.getByRole("button", { name: "It is clean" }).click();
@@ -93,9 +93,9 @@ try {
   await picture("waiting");
   await press("Bo", "Change the filament");
   await sheet.getByRole("button", { name: "Load blue PLA" }).click();
-  await sheet.getByRole("button", { name: "It is in" }).waitFor({ timeout: 60000 });
+  await sheet.getByRole("button", { name: "It is in", exact: true }).waitFor({ timeout: 60000 });
   await fetch(`http://localhost:${port}/bed/1/filament`);
-  await sheet.getByRole("button", { name: "It is in" }).click();
+  await sheet.getByRole("button", { name: "It is in", exact: true }).click();
   await sheet.getByRole("button", { name: "It is clean" }).click({ timeout: 60000 });
   await card("Bo").getByText(/^Printing|is done/).first().waitFor({ timeout: 60000 });
   step("filament that runs out is replaced, and the print goes on by itself");

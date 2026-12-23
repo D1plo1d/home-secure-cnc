@@ -49,12 +49,19 @@ const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 // ------------------------------------------------------------- the state
 
 let shop = null;       // Everything, as the device last told it.
-let looking = false;
+let looking = false, lost = 0; // How often in a row the device was not reached.
 async function look() {
   if (looking) return;
   looking = true;
-  try { shop = json(await ask(0).ask()); draw(); $("files").accept = accept(); } catch (e) { toast(`Could not reach the device: ${e.message}`); }
+  try { shop = json(await ask(0).ask()); lost = 0; } catch (e) {
+    // It may only be busy, or the network slow. Whoever has a list on the screen is told after a while.
+    lost += 1;
+    if (lost > 2 || shop) toast(`Could not reach the device: ${e.message}`);
+    if (lost < 8) setTimeout(look, Math.min(250 * 2 ** lost, 5000));
+  }
   looking = false;
+  if (lost) return;
+  draw(); $("files").accept = accept();
 }
 
 addEventListener("message", (e) => {
@@ -89,12 +96,15 @@ function duration(seconds) {
 }
 const COLOURS = { "#ffffff": "white", "#1a1a1a": "black", "#8d9299": "grey", "#c8372d": "red", "#e8782a": "orange", "#ecc531": "yellow", "#3f9b57": "green", "#2f6fc4": "blue", "#7a4fb3": "purple", "#e58fb1": "pink", "#8a5a34": "brown", "#cfe3ea": "clear" };
 const KINDS = ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC"];
-// The nearest colour that has a name.
+// The nearest colour that has a name. One with hardly any colour in it is black,
+// grey or white, however close brown may be.
 function colourName(hex) {
   const parts = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return "";
   const mine = parts(hex);
   const far = (other) => parts(other).reduce((sum, v, i) => sum + (v - mine[i]) ** 2, 0);
+  const bright = Math.max(...mine), plain = bright - Math.min(...mine) < 24;
+  if (plain && !COLOURS[hex.toLowerCase()]) return bright < 90 ? "black" : bright > 215 ? "white" : "grey";
   return COLOURS[Object.keys(COLOURS).sort((a, b) => far(a) - far(b))[0]];
 }
 const colourOf = (hex) => /^#[0-9a-f]{6}$/i.test(hex || "") ? hex : "transparent";
@@ -104,7 +114,7 @@ const material = (m) => `<span class="chip">${m.colour ? `<i class="dot" style="
 const NEVER = {
   kind: "No machine here can make this kind of file", model: "Made for another model of machine", elsewhere: "Its machine cannot make it",
   size: "Too big for any machine here", nozzle: "Needs another nozzle", layer: "Its layers are too thin for any machine here",
-  heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle",
+  heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle", sliced: "Sliced for a printer that is not here. Add the model again",
 };
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
@@ -113,7 +123,7 @@ const TROUBLE = {
 };
 const REFUSAL = {
   busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
-  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", cannot: "This machine cannot do that",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that",
 };
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which];
@@ -241,10 +251,34 @@ function packageCard(pack, place) {
 }
 
 const last = {};
-// Puts HTML somewhere if it has changed, so that nothing moves under a finger.
+// Makes what is in `old` like what is in `now`, and leaves alone what is so already.
+// A button never turns into one that does something else: it is another one then.
+const does = (e) => JSON.stringify({ ...e.dataset });
+function become(old, now) {
+  const from = [...old.childNodes], to = [...now.childNodes];
+  to.forEach((want, k) => {
+    const have = from[k];
+    if (!have) old.append(want);
+    else if (have.isEqualNode(want)) return;
+    else if (have.nodeName !== want.nodeName || have.id !== want.id || (have.nodeName === "BUTTON" && does(have) !== does(want))) have.replaceWith(want);
+    else if (have.nodeType !== Node.ELEMENT_NODE) have.data = want.data;
+    else {
+      for (const { name } of [...have.attributes]) if (!want.hasAttribute(name)) have.removeAttribute(name);
+      for (const { name, value } of want.attributes) if (have.getAttribute(name) !== value) have.setAttribute(name, value);
+      become(have, want);
+    }
+  });
+  for (const extra of from.slice(to.length)) extra.remove();
+}
+// Puts HTML somewhere if it has changed. What stays the same is not replaced, so
+// that a finger on a button still presses it.
 function put(id, html) {
   if (last[id] === html) return false;
-  last[id] = html; $(id).innerHTML = html; return true;
+  last[id] = html;
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  become($(id), page.content);
+  return true;
 }
 
 // What there is to say about where the files are kept.
@@ -257,8 +291,27 @@ function cardNotice() {
   return "";
 }
 
+// Another machine, if the device can drive one more.
+function moreMachines() {
+  const { stations, most } = shop, count = stations.length;
+  if (!count) return `<div class="card" style="text-align:center;padding:2rem 1rem"><h3 class="big">What does this device drive?</h3><p class="muted">Say which printer it is, and what is sliced here will suit it.</p><div class="actions"><button class="main" data-act="setup">Set up a printer</button></div></div>`;
+  if (count < most) return `<button class="side" style="width:100%" data-act="setup">Add a machine</button>`;
+  return stations.some((s) => s.own) ? `<p class="muted small" style="padding:0 .2rem">${most === 1 ? "This device has just enough power for one machine" : `This device drives ${most} machines at most`}. The next one needs a device of its own.</p>` : "";
+}
+
+// While a finger is on something, nothing is drawn: a button that is replaced
+// under it would not be pressed. What came meanwhile is drawn when it lifts.
+let held = false, waiting = false;
+addEventListener("pointerdown", () => { held = true; }, true);
+for (const over of ["pointerup", "pointercancel"]) {
+  // The press itself comes a moment after the finger has lifted.
+  addEventListener(over, () => setTimeout(() => { held = false; if (waiting) draw(); }, 60), true);
+}
+
 function draw() {
   if (!shop) return;
+  waiting = held;
+  if (held) return;
   const cards = shop.stations.map(stationCard);
   // What only counts up is updated in place.
   const still = (html) => html.replace(/(<p[^>]*data-(live|left)="\d+">)[\s\S]*?<\/p>/g, "$1").replace(/(data-bar="\d+" style=")[^"]*/g, "$1");
@@ -272,11 +325,14 @@ function draw() {
     see(station, i);
   });
   put("card", cardNotice());
+  put("more", moreMachines());
+  $("add").parentElement.hidden = !shop.stations.length;
   const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
-  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") ? "" : `<p class="empty">Nothing to make yet. ${shop.slicer ? "Add a model (STL, OBJ or 3MF), or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
+  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${shop.slicer ? "Add a model (STL, OBJ or 3MF), or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
     + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : "")
     + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
+  globalThis.hsSetup?.redraw?.();
 }
 
 // ------------------------------------------------- a look at what is made
@@ -376,7 +432,7 @@ function open(drawing) {
     put("sheet", html);
   };
   const fresh = !sheet;
-  sheet = render; following = false; last.sheet = null;
+  sheet = render; following = false; last.sheet = null; $("sheet").innerHTML = "";
   document.activeElement?.blur?.();
   render();
   if (!sheet) return;
@@ -392,6 +448,12 @@ function close() {
 const heading = (title, leave = "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
 const stepper = (value, act, more = "") => `<span class="stepper"><button data-act="${act}" data-by="-1" ${more} aria-label="Fewer">−</button><output>${value}</output><button data-act="${act}" data-by="1" ${more} aria-label="More">+</button></span>`;
 
+let leaving = null; // The machine that somebody has asked once to take away.
+function changesIn(slicing) {
+  let count = 0;
+  try { count = Object.keys(JSON.parse(slicing || "{}").changes || {}).length; } catch { /* None that can be read. */ }
+  return count ? `Cura's own, with ${many(count, "change")}` : "Cura's own for this printer";
+}
 let reach = 10; // How far a tap on the pad moves, mm.
 function stationSheet(i) {
   const station = shop.stations[i], { live } = station, mill = station.kind === "mill";
@@ -408,12 +470,49 @@ function stationSheet(i) {
       ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button><button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button></div>
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
+    ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
+      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">Name, size, nozzle, motors and heaters</p></button>
+      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
+      <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
 }
 
 // Changing the filament: one step on the screen at a time. The machine takes
 // some by itself; for the others the person says when.
 let choice = { kind: "PLA", colour: "" };
+let scanned = null; // What the last barcode said: { code, found, busy, problem }.
+async function scan(photo) {
+  scanned = { busy: true }; sheet?.();
+  try {
+    const reader = await script("scan.js", "hsScan");
+    const code = await reader.read(photo);
+    if (!code) scanned = { problem: "No barcode to be seen. Fill the picture with it, in good light and without glare." };
+    else {
+      // What somebody has said of it here comes before what a table says.
+      const [high, low] = [Math.floor(Number(code) / 2 ** 32), Number(code) >>> 0];
+      let found = await ask(0x10).u32(high).u32(low).ask().then(json).catch(() => null);
+      if (!found) { if (!reader.isOpen()) reader.open(JSON.parse(await slicerText("filaments.json"))); found = reader.look(code); }
+      scanned = { code, high, low, found };
+      if (found) choice = { kind: found.kind, colour: found.colour };
+    }
+  } catch (e) { scanned = { problem: `That picture could not be read: ${e.message}` }; }
+  sheet?.();
+}
+// Remembers what a barcode is that no table knows, or says something else of.
+async function learn() {
+  const { code, found, high, low } = scanned || {};
+  scanned = null;
+  if (code && !(found && found.kind === choice.kind && found.colour === choice.colour)) await ask(0x10).u32(high).u32(low).material(choice).ask().catch(() => {});
+}
+function scanLine() {
+  const { busy, problem, code, found } = scanned || {};
+  const button = `<label class="side" style="display:flex;align-items:center;justify-content:center" tabindex="0">${scanned && !busy ? "Scan again" : "Scan the barcode on the spool"}<input type="file" id="scan" accept="image/*" capture="environment" hidden></label>`;
+  if (busy) return `<p class="muted" style="margin:.8rem 0">Reading the barcode…</p>`;
+  const say = problem ? `<p class="small danger">${esc(problem)}</p>`
+    : found ? `<h3>${esc([found.brand, found.name].filter(Boolean).join(" ") || materialName(found))}</h3><p class="small">${material(found)}${found.thick ? `<br><span class="danger">It is 2.85 mm thick. Most printers, and the slicer here, take 1.75 mm.</span>` : ""}</p>`
+    : code ? `<h3>A new one</h3><p class="small">No list has ${esc(code)}. Say below what it is, and it will be known here from now on.</p>` : "";
+  return `${say ? `<div class="needs" style="margin:.6rem 0">${say}</div>` : ""}<div class="actions" style="margin:.4rem 0 1rem">${button}</div>${found?.brand ? `<p class="small muted" style="margin:-.6rem 0 1rem">Filament data from the Open Filament Database and OpenPrintTag</p>` : ""}`;
+}
 let following = false; // The open sheet has shown a change that was going on.
 function materialSheet(i) {
   const station = shop.stations[i], { guide, live } = station;
@@ -424,8 +523,8 @@ function materialSheet(i) {
   }
   following = !!guide;
   if (!guide) {
-    return `${heading("What are you loading?", "Cancel")}<div class="kinds">${KINDS.map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
-      <p class="small muted">Colour</p><div class="kinds">${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
+    return `${heading("What are you loading?", "Cancel")}${shop.slicer ? scanLine() : ""}<div class="kinds">${[...new Set([...KINDS, choice.kind])].map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
+      <p class="small muted">Colour</p><div class="kinds">${Object.entries({ ...(choice.colour && !COLOURS[choice.colour] ? { [choice.colour]: colourName(choice.colour) } : {}), ...COLOURS }).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
       <div class="actions"><button class="main" data-act="load" data-i="${i}">Load ${esc(materialName(choice))}</button></div>
       <div class="actions"><button class="side" data-act="loaded" data-i="${i}">It is in there already</button>${station.loaded ? `<button class="side" data-act="unload" data-i="${i}">Only take out the ${esc(materialName(station.loaded))}</button>` : ""}</div>`;
   }
@@ -471,8 +570,10 @@ const accept = () => (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,mod
 
 // Puts a file on the device in pieces, and gives its number there. `going`
 // says whether it is still wanted.
-async function putFile(name, bytes, said, going) {
-  const id = u32(await ask(1).u32(bytes.length).text(name).ask());
+async function putFile(name, bytes, said, going, stations = []) {
+  const request = ask(1).u32(bytes.length).text(name);
+  if (stations.length) request.u32(stations.reduce((bits, i) => bits | (1 << i), 0) >>> 0);
+  const id = u32(await request.ask());
   const piece = 12 * 1024;
   for (let at = 0; at < bytes.length; at += piece) {
     if (!going()) return id;
@@ -517,21 +618,54 @@ function slicerFile(name, said = () => {}) {
   }
   return slicerFiles.get(name);
 }
+const slicerText = async (name) => new Response(new Blob([await slicerFile(name)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+// One of the scripts that the device only gives out when they are needed.
+async function script(name, global) {
+  if (globalThis[global]) return globalThis[global];
+  const code = document.createElement("script");
+  code.textContent = await slicerText(name);
+  document.head.append(code);
+  return globalThis[global];
+}
+// Every printer that Cura knows. What several have in common is only there once.
+let book = null;
+function printerBook() {
+  return book ||= (async () => {
+    const { t, p } = JSON.parse(await slicerText("printers.json")), known = new Map();
+    const whole = (v) => (Array.isArray(v) ? v.map(whole) : v && typeof v === "object" ? Object.fromEntries(v.d.map((n) => [t[n][0], whole(t[n][1])])) : v);
+    const list = Object.entries(p).map(([id, { d }]) => { const of = (key) => t[d.find((n) => t[n][0] === key)]?.[1]; return [id, of("name"), of("manufacturer") || "Others"]; });
+    return { list, get: (id) => { if (p[id] && !known.has(id)) known.set(id, whole(p[id])); return known.get(id); } };
+  })().catch((e) => { book = null; throw e; });
+}
+const slicerHost = () => ({
+  get: slicerFile, shop: () => shop, colour: colourName,
+  printer: async (id) => { const all = (await printerBook()).get(id); return all && JSON.stringify(all); },
+});
+
+// How models are sliced for one printer, whatever they are.
+async function profile(i) {
+  close();
+  toast("Fetching the slicer…");
+  const slicer = await script("app.js", "hsSlicer");
+  $("toast").classList.remove("on");
+  slicer.profile({ ...slicerHost(), closed: () => {}, save: async (slicing) => {
+    const settings = await ask(0x0f, i).ask(), s = shop.stations[i], request = ask(0x0d, i).text(s.name).text(s.model).text(s.cura);
+    for (const bytes of [new TextEncoder().encode(slicing), settings]) { request.u16(bytes.length); request.out.push(...bytes); }
+    await request.ask(); await look();
+  } }, i);
+}
+
 async function prepare(models) {
   if (preparing) return (await preparing)?.add(models);
   preparing = (async () => {
-    const bytes = await slicerFile("app.js");
-    if (!globalThis.hsSlicer) {
-      const script = document.createElement("script");
-      script.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-      document.head.append(script);
-    }
+    await script("app.js", "hsSlicer");
     close();
     return globalThis.hsSlicer.prepare({
-      accept: MODELS + ",model/stl,model/obj,model/3mf,application/octet-stream", get: slicerFile, shop: () => shop, colour: colourName,
-      send: async (name, bytes, said, going) => {
+      ...slicerHost(),
+      accept: MODELS + ",model/stl,model/obj,model/3mf,application/octet-stream",
+      send: async (name, bytes, said, going, stations) => {
         try {
-          const id = await putFile(name, bytes, said, going);
+          const id = await putFile(name, bytes, said, going, stations);
           if (going()) await ask(3).u32(id).ask();
           return id;
         } catch (e) {
@@ -622,7 +756,10 @@ function toast(text, undo) {
 const command = (i, ...bytes) => ask(8, i, ...bytes);
 const ACTS = {
   close: () => { if (sheet && adding) return; close(); },
-  open: (d) => open(() => stationSheet(+d.i)),
+  open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
+  setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
+  slicing: (d) => profile(+d.i),
+  unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask(0x0e, d.i).ask(); await look(); },
   pause: (d) => command(d.i, 0).ask(), resume: (d) => command(d.i, 1).ask(),
   cancel: (d) => { close(); return command(d.i, 2).ask(); },
   stop: (d) => { close(); return command(d.i, 3).ask(); }, "clear-stop": (d) => command(d.i, 4).ask(),
@@ -637,10 +774,10 @@ const ACTS = {
   clear: (d) => ask(7, d.i, d.good).ask(),
   rest: (d) => ask(9, d.i, 5, shop.stations[d.i].resting ? 0 : 1).ask(),
   guide: (d) => open(() => materialSheet(+d.i)),
-  material: (d) => { const s = shop.stations[d.i]; if (s.loaded) choice = { ...s.loaded }; open(() => materialSheet(+d.i)); },
+  material: (d) => { scanned = null; const s = shop.stations[d.i]; if (s.loaded) choice = { ...s.loaded }; open(() => materialSheet(+d.i)); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
-  load: (d) => ask(9, d.i, 0).material(choice).ask(), loaded: (d) => { close(); return ask(9, d.i, 4).material(choice).ask(); }, unload: (d) => ask(9, d.i, 0).material(null).ask(),
-  "load-wanted": (d) => { const w = shop.stations[d.i].wants; choice = { ...w.material }; if (!w.material.colour) return open(() => materialSheet(+d.i)); return ask(9, d.i, 0).material(choice).ask().then(() => open(() => materialSheet(+d.i))); },
+  load: async (d) => { await learn(); return ask(9, d.i, 0).material(choice).ask(); }, loaded: async (d) => { close(); await learn(); return ask(9, d.i, 4).material(choice).ask(); }, unload: (d) => ask(9, d.i, 0).material(null).ask(),
+  "load-wanted": (d) => { scanned = null; const w = shop.stations[d.i].wants; choice = { ...w.material }; if (!w.material.colour) return open(() => materialSheet(+d.i)); return ask(9, d.i, 0).material(choice).ask().then(() => open(() => materialSheet(+d.i))); },
   "guide-next": async (d) => { await ask(9, d.i, 1).ask(); await look(); },
   "guide-more": (d) => ask(9, d.i, 2).ask(), "guide-stop": (d) => { close(); return ask(9, d.i, 3).ask(); },
   package: (d) => open(() => packageSheet(+d.id)),
@@ -658,21 +795,21 @@ const ACTS = {
   "pack-copies": (d) => { adding.copies = Math.max(1, adding.copies + +d.by); sheet?.(); },
   "file-copies": (d) => { const f = adding.files[d.k]; f.copies = Math.max(1, f.copies + +d.by); sheet?.(); },
 };
-const LOCAL = new Set(["close", "open", "reach", "guide", "material", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["setup", "slicing", "scan-forget", "close", "open", "reach", "guide", "material", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");
   if (!button || button.disabled) return;
   const { act } = button.dataset;
   try {
-    await ACTS[act](button.dataset);
+    await ACTS[act]({ ...button.dataset });
     if (!LOCAL.has(act)) await look();
   } catch (error) {
     toast(error instanceof Refused ? REFUSAL[error.message] || `The machine says: ${error.message}` : `Could not reach the device: ${error.message}`);
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "pack-name" && adding) adding.name = e.target.value; });
-document.addEventListener("change", (e) => { if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
+document.addEventListener("change", (e) => { if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") ACTS.close();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }

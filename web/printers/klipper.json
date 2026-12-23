@@ -47,7 +47,6 @@
   "longer_lk4pro": "longer-lk4-pro-2019",
   "longer_lk4x": "longer-lk4x-2022",
   "makergear_m2": "makergear-m2-2016",
-  "modix_v3_big60": "modix-big60-2020",
   "monoprice_select_mini_v1": "monoprice-select-mini-v1-2016",
   "monoprice_select_mini_v2": "monoprice-select-mini-v2-2018",
   "ratrig_vminion": "ratrig-v-minion-2021",
@@ -61,8 +60,6 @@
   "tronxy_xy2pro": "tronxy-xy-2-Pro-2020",
   "two_trees_sapphireplus": "twotrees-sapphire-plus-sp-5-v1.1-2021",
   "two_trees_sapphirepro": "twotrees-sapphire-pro-sp-3-2020",
-  "wanhao_d6": "wanhao-duplicator-6-2016",
-  "wanhao_d6_plus": "wanhao-duplicator-6-2016",
   "wanhao_d9": "wanhao-duplicator-9-2018",
   "wanhao_i3": "wanhao-duplicator-i3-v2.1-2017",
   "wanhao_i3mini": "wanhao-duplicator-i3-mini-2017",
@@ -206,10 +203,6 @@
   "makergear-m2-2016": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 500\nmax_accel: 3000\nmax_z_velocity: 25\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 205\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 36\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 250\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_min: 0.1\nposition_endstop: 0.7\nposition_max: 200\nhoming_speed: 15\n[extruder]\nmicrosteps: 16\ngear_ratio: 57:11\nrotation_distance: 31.174\nnozzle_diameter: 0.350\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 26.137\npid_ki: 1.489\npid_kd: 114.675\nmin_temp: 0\nmax_temp: 275\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: watermark\nmin_temp: 0\nmax_temp: 90\n"
   },
-  "modix-big60-2020": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 160\nmax_accel: 1000\nmax_z_velocity: 6\nmax_z_accel: 120\n[stepper_x]\nmicrosteps: 256\nrotation_distance: 32\nendstop_pin: ^\nposition_endstop: 0\nposition_min: 0\nposition_max: 600\nhoming_speed: 50\nsecond_homing_speed: 2\n[stepper_y]\ndir_pin: !\nmicrosteps: 256\nrotation_distance: 32\nendstop_pin: ^\nposition_endstop: 600\nposition_min: 0\nposition_max: 600\nhoming_speed: 50\nsecond_homing_speed: 2\nhoming_positive_dir: True\n[stepper_z]\ndir_pin: !\nmicrosteps: 256\nrotation_distance: 1.6000\nposition_min: -5\nposition_max: 660\nhoming_speed: 2.5\nsecond_homing_speed: 1\nposition_endstop: 0\n[extruder]\nmicrosteps: 256\nrotation_distance: 22.9344\ngear_ratio: 66:22\nnozzle_diameter: 0.400\nsensor_type: MAX31865\ncontrol: pid\npid_kp: 22.2\npid_ki: 1.08\npid_kd: 114\nmin_temp: 0\nmax_temp: 400\n",
-   "probe": true
-  },
   "monoprice-select-mini-v1-2016": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 150\nmax_accel: 800\nmax_z_velocity: 1.5\nmax_z_accel: 20\n[stepper_x]\nhoming_speed: 15\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 34.510\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 120\nposition_min: 0\n[stepper_y]\nhoming_speed: 15\nmicrosteps: 16\nrotation_distance: 34.510\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 120\nposition_min: 0\n[stepper_z]\nhoming_speed: 10\nmicrosteps: 16\nfull_steps_per_rotation: 48\nrotation_distance: 0.7\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 120\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 32.990\nnozzle_diameter: 0.400\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 20.00\npid_ki: 0.02\npid_kd: 250.00\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 70.00\npid_ki: 1.50\npid_kd: 812.00\nmin_temp: 0\nmax_temp: 85\n"
   },
@@ -251,9 +244,6 @@
   },
   "twotrees-sapphire-pro-sp-3-2020": {
    "settings": "[printer]\nkinematics: corexy\nmax_velocity: 250\nmax_accel: 4500\nmax_z_velocity: 10\nmax_z_accel: 80\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 230\nhoming_speed: 50\n[stepper_y]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 230\nposition_max: 230\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 2\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 230\n[extruder]\ndir_pin: !\nmicrosteps: 16\ngear_ratio: 50:17\nrotation_distance: 23.52\nnozzle_diameter: 0.400\nsensor_type: ATC Semitec 104GT-2\ncontrol: pid\npid_kp: 14.669\npid_ki: 0.572\npid_kd: 94.068\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 325.10\npid_ki: 63.35\npid_kd: 417.10\nmin_temp: 0\nmax_temp: 130\n"
-  },
-  "wanhao-duplicator-6-2016": {
-   "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 300\nmax_accel: 3000\nmax_z_velocity: 5\nmax_z_accel: 100\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 200\nhoming_speed: 50\n[stepper_z]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 8\nendstop_pin: ^!\nposition_endstop: 0.5\nposition_max: 175\nhoming_speed: 25\n[extruder]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 33.291\nnozzle_diameter: 0.400\nsensor_type: PT100 INA826\ncontrol: pid\npid_kp: 26.571\npid_ki: 0.927\npid_kd: 190.318\nmin_temp: 0\nmax_temp: 250\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 59.593\npid_ki: 3.01\npid_kd: 294.985\nmin_temp: 0\nmax_temp: 110\n"
   },
   "wanhao-duplicator-9-2018": {
    "settings": "[printer]\nkinematics: cartesian\nmax_velocity: 3000\nmax_accel: 450\nmax_z_velocity: 225\nmax_z_accel: 30\nsquare_corner_velocity: 15.0\n[stepper_x]\ndir_pin: !\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 295\nhoming_speed: 30.0\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\nendstop_pin: ^!\nposition_endstop: 0\nposition_max: 290\nhoming_speed: 30.0\n[stepper_z]\nmicrosteps: 16\nrotation_distance: 8\nposition_max: 370\nposition_min: -0.99\nposition_endstop: 0\n[extruder]\nmicrosteps: 16\nrotation_distance: 31.936\nnozzle_diameter: 0.4\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 33.41\npid_ki: 1.47\npid_kd: 189.27\nmin_temp: 0\nmax_temp: 315\n[heater_bed]\nsensor_type: EPCOS 100K B57560G104F\ncontrol: pid\npid_kp: 64.095903\npid_ki: 1.649830\npid_kd: 622.531455\nmin_temp: 0\nmax_temp: 120\n",

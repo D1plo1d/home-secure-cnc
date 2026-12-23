@@ -124,8 +124,13 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
 }
 
 const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
-/// Anything longer than this is no machine for a workshop, in millimetres.
-const FAR: f32 = 3000.0;
+/// As far as the planner reckons, in millimetres.
+const FAR: f32 = 1000.0;
+/// As fast as the planner goes, in mm/s. Settings may say more, and often do.
+const FASTEST: f32 = 1000.0;
+/// The most steps a second a motor is asked for. A pulse and the gap after it take
+/// two microseconds at least.
+const MOST_STEPS: f32 = 200_000.0;
 
 impl Settings {
     /// Reads a `printer.cfg`, or the part of it that matters here.
@@ -167,9 +172,11 @@ impl Settings {
             (home[i], closes[i]) = switch(&config, axis, min[i], max[i])?;
         }
 
-        let speed = config.number("printer", "max_velocity", 1.0..=2000.0)?;
+        let speed = config
+            .number("printer", "max_velocity", 1.0..=100_000.0)?
+            .min(FASTEST);
         let accel = config.number("printer", "max_accel", 1.0..=100_000.0)?;
-        let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=2000.0)?;
+        let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
         let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
         let e = "extruder";
         let engine = EngineConfig {
@@ -180,13 +187,10 @@ impl Settings {
                     shaper(&config, "shaper_freq_x", "shaper_type_x")?,
                     shaper(&config, "shaper_freq_y", "shaper_type_y")?,
                 ],
-                pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=5.0)?,
-                pressure_smooth: config.number_or(
-                    e,
-                    "pressure_advance_smooth_time",
-                    0.04,
-                    0.0..=0.2,
-                )?,
+                pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
+                pressure_smooth: config
+                    .number_or(e, "pressure_advance_smooth_time", 0.04, 0.0..=0.2)?
+                    .min(0.05),
             },
             limits: Limits {
                 speed,
@@ -209,12 +213,9 @@ impl Settings {
                     5.0,
                     0.0..=100.0,
                 )?,
-                cruise_ratio: config.number_or(
-                    "printer",
-                    "minimum_cruise_ratio",
-                    0.5,
-                    0.0..=0.99,
-                )?,
+                cruise_ratio: config
+                    .number_or("printer", "minimum_cruise_ratio", 0.5, 0.0..=0.99)?
+                    .min(0.95),
                 extruder_jump: config.number_or(
                     e,
                     "instantaneous_corner_velocity",
@@ -227,6 +228,10 @@ impl Settings {
             start: 0.25,
             patience: 0.1,
         };
+        let mut engine = engine;
+        for (speed, motor) in engine.limits.axis_speed.iter_mut().zip(&steppers) {
+            *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
+        }
         let start = [0, 1, 2].map(|i| 0.0f32.clamp(min[i], max[i]));
         if Engine::<4>::new(&engine, start).is_none() {
             return Err(wrong("printer", "max_velocity", Why::Clash));
@@ -303,7 +308,7 @@ fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<Stepp
         }
         steps * parts * gears / turn
     };
-    if !(0.5..=50_000.0).contains(&steps_per_mm) {
+    if !(0.5..=4000.0).contains(&steps_per_mm) {
         return Err(wrong(section, "rotation_distance", Why::Number));
     }
     Ok(motor(

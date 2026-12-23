@@ -27,13 +27,13 @@ creality_sermoond1 creality-sermoonD1-2021  creality_sermoonv1 creality-sermoonV
 elegoo_neptune_2s elegoo-neptune2-2021    elegoo_neptune_3pro elegoo-neptune3-pro-2023  eryone_er20 eryone-er20-2021
 eryone_thinker eryone-thinker-series-v2-2020  geeetech_A10T geeetech-A10T-A20T-2021  geeetech_A20T geeetech-A10T-A20T-2021
 kingroon_kp3s kingroon-kp3s-2020          longer_lk4pro longer-lk4-pro-2019     longer_lk4x longer-lk4x-2022
-makergear_m2 makergear-m2-2016            modix_v3_big60 modix-big60-2020       monoprice_select_mini_v1 monoprice-select-mini-v1-2016
+makergear_m2 makergear-m2-2016            monoprice_select_mini_v1 monoprice-select-mini-v1-2016
 monoprice_select_mini_v2 monoprice-select-mini-v2-2018  ratrig_vminion ratrig-v-minion-2021  sovol_sv01 sovol-sv01-2020
 SV01 sovol-sv01-2020                      sovol_sv05 sovol-sv05-2022            sovol_sv06 sovol-sv06-2022
 sovol_sv06_plus sovol-sv06-plus-2023      tevo_tarantula_pro tevo-tarantula-pro-2020  tronxy_x5sa tronxy-x5sa-pro-2020
 tronxy_xy2pro tronxy-xy-2-Pro-2020        two_trees_sapphireplus twotrees-sapphire-plus-sp-5-v1.1-2021
-two_trees_sapphirepro twotrees-sapphire-pro-sp-3-2020  wanhao_d6 wanhao-duplicator-6-2016
-wanhao_d6_plus wanhao-duplicator-6-2016   wanhao_d9 wanhao-duplicator-9-2018    wanhao_i3 wanhao-duplicator-i3-v2.1-2017
+two_trees_sapphirepro twotrees-sapphire-pro-sp-3-2020
+wanhao_d9 wanhao-duplicator-9-2018    wanhao_i3 wanhao-duplicator-i3-v2.1-2017
 wanhao_i3mini wanhao-duplicator-i3-mini-2017  wanhao_i3plus wanhao-duplicator-i3-plus-2017
 """.split()
 KEEP = {

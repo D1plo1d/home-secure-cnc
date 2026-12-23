@@ -34,7 +34,7 @@ export const dir = mkdtempSync(join(tmpdir(), "shop-"));
 export async function start(port = 0, more = []) {
   const device = spawn(simulator, ["--site", dist, "--state", join(dir, "device.txt"), "--http-port", String(port), ...more], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, SHOP_MACHINES: process.env.SHOP_MACHINES || "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, "shop") },
+    env: { ...process.env, SHOP_MACHINES: process.env.SHOP_MACHINES ?? "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, "shop") },
   });
   let said = "";
   device.stderr.on("data", (chunk) => { said += chunk; });
@@ -72,7 +72,7 @@ export async function visit(running, wrong, address, prepare) {
   await page.fill("#name", "workshop");
   await page.click("#send");
   const app = page.frameLocator("#app");
-  await app.locator("#stations .card").first().waitFor({ timeout: address ? 60000 : 30000 });
+  await app.locator("#stations .card, #more .card").first().waitFor({ timeout: address ? 60000 : 30000 });
   return { browser, page, app };
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });

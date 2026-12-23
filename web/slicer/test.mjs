@@ -10,7 +10,8 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const [dir, pictures] = process.argv.slice(2), name = process.env.BROWSER || "webkit";
 function loadPlaywright() {
@@ -22,10 +23,10 @@ function loadPlaywright() {
 const check = (condition, what) => { if (!condition) throw new Error(`failed: ${what}`); };
 
 const printer = (called, model, cura, size) => ({
-  name: called, kind: "printer", model, cura, size, min: [0, 0, 0], nozzle: 400, finest: 80, heat: [290, 110], resting: false, loaded: { kind: "PETG", colour: "#2f6fc4" }, work: { is: "clear" },
-  live: { state: "idle", heat: [22, 22], want: [0, 0], homed: true, pos: [0, 0, 0], zero: [0, 0, 0], at: 0, len: 0, speed: 1, layer: 0, job: false },
+  name: called, kind: "printer", model, cura, size, min: [0, 0, 0], nozzle: 400, finest: 80, heat: [290, 110], slicing: "", own: true, way: 100, resting: false, loaded: { kind: "PETG", colour: "#2f6fc4" }, work: { is: "clear" },
+  live: { state: "idle", heat: [22, 22], want: [0, 0], homed: true, pos: [0, 0, 0], zero: [0, 0, 0], at: 0, len: 0, speed: 1, layer: 0, job: false, pressed: 0 },
 });
-const shop = { rev: 1, slicer: true, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
+const shop = { rev: 1, slicer: true, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 function device(request) {
   const r = Buffer.from(request), text = (at) => r.subarray(at + 1, at + 1 + r[at]).toString();
@@ -37,6 +38,7 @@ function device(request) {
     case 2: r.copy(files[r.readUInt32BE(2) - 1].bytes, r.readUInt32BE(6), 10); return done();
     case 3: return done(Buffer.from("{}"));
     case 4: packages.push(r); return done(u32(1));
+    case 16: return done(); // no barcode was ever learned
     case 11: { const all = readFileSync(join(dir, text(6))), at = r.readUInt32BE(2); return done(u32(all.length), all.subarray(at, at + 32768)); }
   }
   return [1];
@@ -94,6 +96,11 @@ try {
     check(metres > 0.2 && metres < 0.75, `${model}: ${metres} m of filament is about right`);
   }
   console.log(`ok  ${name}: it slices for both kinds of printer, and all of the G-code arrives`);
+  await app.getByRole("button", { name: "More about Ada" }).click();
+  await app.locator("#sheet").getByRole("button", { name: "Change", exact: true }).click();
+  await app.locator("#scan").setInputFiles(join(dirname(fileURLToPath(import.meta.url)), "../../tools/shop-sim/pictures/spool-known.jpg"));
+  await app.locator("#sheet").getByText("Prusament PLA Prusa Galaxy Black").waitFor({ timeout: 30000 });
+  console.log(`ok  ${name}: a photo of a spool's barcode says what is on it`);
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

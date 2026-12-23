@@ -44,9 +44,9 @@ firmware/build.sh
 ## Heaters
 
 They are controlled and checked as Klipper does ([`docs/machine.md`](../docs/machine.md)),
-and as safe as that, which is the measure for now. The settings in `src/board.rs`
-have Klipper's names and units: copy `pid_kp`, `max_temp` and the rest from the
-machine's `printer.cfg`. They are an Ender 3 V2's until then.
+and as safe as that, which is the measure for now. The app asks which
+printer it is and has the settings of many; a `printer.cfg` can be pasted in
+([`docs/setup.md`](../docs/setup.md)). Until then nothing moves or heats.
 
 What the board needs:
 
@@ -71,10 +71,10 @@ What the board needs:
 ## The slicer
 
 The app slices models in the browser, and gets the slicer from here
-(`docs/shop.md`, "From a model"). It takes about 600 kB, for which the printer
+(`docs/shop.md`, "From a model"). With all of Cura's printers and the list
+of filaments it takes about 900 kB, for which the printer
 has a partition table of its own with larger app slots (`partitions/8mb.csv`): flash
-with that one, not with Home Secure's. `CURA` in `src/board.rs` is Cura's name for the printer
-and `HS_PRINTERS` in `.cargo/config.toml` puts its settings in.
+with that one, not with Home Secure's.
 
 ## The SD card
 
@@ -100,7 +100,7 @@ without a gap while a large file is sent.
 
 - Each printer has its own queue. One queue over several printers works in the
   simulation, where one device has them all.
-- Only the pins say what the board is. Everything about the machine is in
-  `src/board.rs`, not in the app.
+- The board drives one machine. Its pins are in `src/board.rs`, everything else
+  about the machine is set up in the app.
 - It takes updates signed with Home Secure's development key, as every Home
   Secure device does for now.

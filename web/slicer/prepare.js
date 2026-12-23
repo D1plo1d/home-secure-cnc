@@ -8,7 +8,9 @@
 
 const MODEL = /\.(stl|obj|3mf)$/i;
 // The slicer's name for each kind of filament.
-const FILAMENTS = { PLA: "pla", PETG: "petg", ABS: "abs", ASA: "asa", TPU: "tpu", PA: "nylon", PC: "pc" };
+const FILAMENTS = { PLA: "pla", PETG: "petg", ABS: "abs", ASA: "asa", TPU: "tpu", PA: "nylon", PC: "pc", PET: "petg", PCTG: "petg", TPE: "tpu", TPC: "tpu", PEBA: "tpu", CPE: "cpe", HIPS: "hips", PP: "pp", PVA: "pva", BVOH: "bvoh" };
+// Those that are always offered; the others when they are loaded.
+const USUAL = ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC"];
 const STRENGTHS = [[10, "Light"], [20, "Normal"], [40, "Strong"], [100, "Solid"]];
 
 // ------------------------------------------------------------ the slicer
@@ -59,15 +61,20 @@ class Slicer {
 
 // ----------------------------------------------------------- the machines
 
+/** What is always different for a machine: its slicing profile, as the device keeps it. */
+function profileOf(station) {
+  try { const { quality = null, changes = {} } = JSON.parse(station.slicing || "{}"); return { quality, changes }; } catch { return { quality: null, changes: {} }; }
+}
+
 /** Machines that the same G-code will do for. */
 function groupsOf(stations) {
   const groups = new Map();
   stations.forEach((s, i) => {
     if (s.kind !== "printer" || !s.cura) return;
-    const key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min]);
+    const own = profileOf(s), key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min, s.heat, own]);
     if (!groups.has(key)) {
       const [w, d, h] = s.size;
-      groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, size: s.size, stations: [],
+      groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, hot: s.heat, size: s.size, own, stations: [],
         bed: { x: [-w / 2, w / 2], y: [-d / 2, d / 2], z: h, belt: 0, round: false } });
     }
     groups.get(key).stations.push(i);
@@ -103,7 +110,7 @@ function prepare(host) {
   let stage = "loading", loaded = 0, trouble = "", since = 0, sent = 0, over = false;
   let engine = null, view, scene, tools, settings, core;
   let groups = groupsOf(host.shop().stations), group = groups[0], only = null; // `only`: one machine, by its number
-  let about = null, heights = [], results = [], copies = 1;
+  let about = null, heights = [], results = [], left = [], copies = 1; // `left`: kinds of machine that cannot, and why.
   const want = { kind: "PLA", colour: "", quality: null, changes: {} };
   const models = new Map(); // Our number -> { name, data, id: the slicer's number }
   let nextModel = 1;
@@ -145,16 +152,17 @@ function prepare(host) {
   };
   /** Gets the slicer ready for a kind of machine. */
   async function setUp(g, more = {}) {
-    g.definition ??= await files.text(`printer/${g.cura}`).catch(() => { throw new Error("The settings for this printer are not on the device."); });
+    g.definition ??= await host.printer(g.cura);
+    if (!g.definition) throw new Error("The slicer does not know this printer.");
     await engine.call("printer", g.definition);
     await engine.call("changes", fixed(g));
     let d = await engine.call("describe");
     const variant = d.variants.find(([v]) => parseFloat(v) === g.nozzle)?.[0];
     await engine.call("choose", { material: filament(d.exclude_materials) || "", ...(variant ? { variant } : {}) });
     d = await engine.call("describe");
-    const quality = d.qualities.some(([q]) => q === want.quality) ? want.quality : d.choice.quality;
+    const quality = [want.quality, g.own.quality].find((wanted) => d.qualities.some(([q]) => q === wanted)) ?? d.choice.quality;
     await engine.call("choose", { quality });
-    await engine.call("changes", { ...usual(g), ...fixed(g), ...want.changes, ...more });
+    await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more });
     return engine.call("describe");
   }
   async function describe(whole = false) {
@@ -173,7 +181,7 @@ function prepare(host) {
       if (!want.quality) {
         // The usual one, or the nearest that this printer does.
         const aim = group.nozzle / 2;
-        want.quality = heights.length ? heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q : about.choice.quality;
+        want.quality = heights.some((h) => h.q === group.own.quality) ? group.own.quality : heights.length ? heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q : about.choice.quality;
       }
       about = await setUp(group);
     }
@@ -253,7 +261,7 @@ function prepare(host) {
       if (beds === 1) break;
     }
     if (best === group && about) return;
-    if (group?.nozzle !== best.nozzle) want.quality = null;
+    if (group?.nozzle !== best.nozzle || group?.own.quality !== best.own.quality) want.quality = null;
     group = best;
     view.bed = group.bed;
     if (all.length > 1) arrange();
@@ -380,14 +388,24 @@ function prepare(host) {
       const able = only === null ? groups.filter((g) => g === group || plates.every((p) => holds(g, p))) : [group];
       const layer = value("layer_height");
       results = [];
+      left = [];
+      const more = (g) => (g === shown ? {} : { layer_height: layer }), shown = group, fit = [];
+      for (const g of able) {
+        // One that does not get hot enough, or prints nothing this thin, takes no part.
+        const told = await setUp(g, more(g)), of = (key) => told.settings.find((x) => x.key === key).value;
+        const cold = Math.max(of("material_print_temperature"), of("material_print_temperature_layer_0")) > g.hot[0] || (g.heated && of("material_bed_temperature_layer_0") > g.hot[1]);
+        if (cold || of("layer_height") < g.finest - 1e-6) left.push([g, cold ? `does not get hot enough for ${want.kind}` : "does no layers this thin"]); else fit.push(g);
+      }
+      if (!fit.length) throw new Error(`${host.shop().stations[only ?? group.stations[0]].name} ${left.at(-1)[1]}.`);
+      if (!fit.includes(group)) { group = fit[0]; view.bed = group.bed; }
       // The one shown comes last, so that the slicer is left as the screen says.
-      for (const g of [...able.filter((g) => g !== group), group]) {
-        const more = g === group ? {} : { layer_height: layer }, told = await setUp(g, more);
-        const skirt = told.settings.find((x) => x.key === "adhesion_type").value === "skirt", of = (key) => told.settings.find((x) => x.key === key).value;
+      for (const g of [...fit.filter((g) => g !== group), group]) {
+        const told = await setUp(g, more(g));
+        const of = (key) => told.settings.find((x) => x.key === key).value, skirt = of("adhesion_type") === "skirt";
         // As wide as it can get, with the lines that are added to use up the first plastic.
         const wide = skirt ? of("skirt_gap") + (of("skirt_line_count") + 6) * of("skirt_brim_line_width") : 0;
         for (const [i, objects] of plates.entries()) {
-          if (skirt) await engine.call("changes", { ...usual(g), ...fixed(g), ...want.changes, ...more, ...(outside(g, objects, wide).length ? { adhesion_type: "none" } : {}) });
+          if (skirt) await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more(g), ...(outside(g, objects, wide).length ? { adhesion_type: "none" } : {}) });
           const made = await engine.call("slice", objects.map((o) => [models.get(o.model).id, [...o.turn, ...o.at]]));
           made.gcode = await engine.call("gcode");
           if (g !== group) delete made.path;
@@ -440,7 +458,7 @@ function prepare(host) {
       const parts = plates.map((_, i) => ({ name: plates.length > 1 ? `Bed ${i + 1} of ${plates.length}` : name, copies: 1, files: [], wish: { kind: want.kind, colour: want.colour, station: only } }));
       for (const r of results) {
         const title = `${name}${plates.length > 1 ? ` ${r.plate + 1}` : ""}${r.group.model ? ` ${r.group.model}` : ""}.gcode`;
-        parts[r.plate].files.push(await host.send(title, r.gcode, (some) => { sent = (before + some * r.gcode.length) / total; bar(); }, () => !over));
+        parts[r.plate].files.push(await host.send(title, r.gcode, (some) => { sent = (before + some * r.gcode.length) / total; bar(); }, () => !over, only === null ? r.group.stations : [only]));
         before += r.gcode.length;
       }
       if (over) return;
@@ -481,7 +499,7 @@ function prepare(host) {
 
   function edits() {
     const loadedKinds = printers().filter((s) => s.loaded).map((s) => s.loaded);
-    const kinds = [...new Set([...loadedKinds.map((m) => m.kind).filter((k) => FILAMENTS[k]), want.kind, ...Object.keys(FILAMENTS)])];
+    const kinds = [...new Set([...loadedKinds.map((m) => m.kind).filter((k) => FILAMENTS[k]), want.kind, ...USUAL])];
     const colours = [...new Set([...loadedKinds.filter((m) => m.kind === want.kind && m.colour).map((m) => m.colour), ...(want.colour ? [want.colour] : [])])];
     const set = (f) => () => inTurn(async () => { f(); edit(); await describe(); });
     const infill = value("infill_sparse_density"), support = value("support_enable") === true, changed = Object.keys(want.changes).filter((k) => !["infill_sparse_density", "support_enable"].includes(k)).length;
@@ -504,13 +522,14 @@ function prepare(host) {
   function summary() {
     const mine = results.filter((r) => r.group === group), sum = (k) => mine.reduce((n, r) => n + r[k], 0);
     const grams = sum("grams"), layers = Math.max(...mine.map((r) => r.layers));
-    const ids = [...new Set(results.map((r) => r.group))].flatMap((g) => g.stations).sort((a, b) => a - b), who = ids.map((i) => host.shop().stations[i].name);
+    const ids = only !== null ? [only] : [...new Set(results.map((r) => r.group))].flatMap((g) => g.stations).sort((a, b) => a - b), who = ids.map((i) => host.shop().stations[i].name);
     const notes = [...new Set(mine.flatMap((r) => r.warnings))];
     const step = (by) => () => { copies = Math.max(1, copies + by); draw(); };
     return [
       el("p", { class: "huge figures" }, duration(sum("time") * copies)),
       el("p", { class: "muted figures" }, `${plain(grams * copies, grams < 10 ? 1 : 0)} g of ${want.kind} · ${layers.toLocaleString()} ${layers === 1 ? "layer" : "layers"}`),
       el("p", { class: "muted small", style: "margin-top:.3rem" }, who.length > 1 ? `On ${who.slice(0, -1).join(", ")} or ${who.at(-1)}, whichever is free first` : `On ${who[0]}`),
+      ...left.map(([g, why]) => el("p", { class: "muted small" }, `Not on ${g.stations.map((i) => host.shop().stations[i].name).join(" or ")}: it ${why}`)),
       el("div", { class: "row", style: "margin-top:.7rem" }, el("div", { class: "grow" }, "How many"),
         el("span", { class: "stepper" }, el("button", { onclick: step(-1), ariaLabel: "Fewer" }, "−"), el("output", {}, String(copies)), el("button", { onclick: step(1), ariaLabel: "More" }, "+"))),
       ...notes.map((n) => el("p", { class: "small danger", style: "margin-top:.4rem" }, n)),
@@ -606,4 +625,83 @@ function prepare(host) {
   if (!groups.length) { stage = "broken"; trouble = "None of the printers here says what it is, so there is nothing to slice for. G-code from a slicer still works."; }
   draw();
   return { add, close };
+}
+
+/**
+ * Opens the slicing profile of one machine: what is always different when
+ * something is sliced for it. `host`: as for `prepare`, and `save(text)` gives the
+ * profile to the device.
+ */
+async function profile(host, i) {
+  const station = host.shop().stations[i], [group] = groupsOf([station]), own = profileOf(station);
+  const root = el("div", { id: "prepare" });
+  root.innerHTML = PAGE;
+  root.append(el("div", { id: "own" }));
+  root.querySelectorAll("#prep-view, #prep-top, #tools, #scrub, #prep-panel").forEach((e) => { e.hidden = true; });
+  document.body.append(root);
+  const page = $("own");
+  page.style.cssText = "position:absolute;inset:0;overflow:auto;background:var(--ground)";
+  let engine = null, about = null, trouble = "", heights = [], turn = Promise.resolve(), over = false;
+  const close = () => { over = true; engine?.end(); root.remove(); host.closed(); };
+  const settings = new Settings((key, v) => { turn = turn.then(async () => {
+    if (key === null) own.changes = {}; else if (v === undefined) delete own.changes[key]; else own.changes[key] = v;
+    await tell();
+  }).catch(fail); });
+  const fail = (e) => { if (!over) { trouble = e.message; draw(); } };
+  async function tell() {
+    await engine.call("changes", { ...usual(group), ...own.changes, ...fixed(group) });
+    about = await engine.call("describe");
+    for (const s of about.settings) if (!(s.key in own.changes)) delete s.original;
+    // One that it does not have, or that is as Cura has it anyway.
+    settings.show(about);
+    draw();
+  }
+  function draw() {
+    if (over) return;
+    const button = (label, act, main) => el("button", { class: main ? "main" : "side", onclick: act }, label);
+    const named = about ? Object.entries(own.changes).map(([key, v]) => [key, v, about.settings.find((s) => s.key === key)]).filter(([, , s]) => s) : [];
+    const say = (s, v) => (s.options ? s.options.find(([k]) => k === v)?.[1] ?? v : v === true ? "On" : v === false ? "Off" : `${typeof v === "number" ? plain(v) : v}${s.unit ? ` ${s.unit}` : ""}`);
+    page.replaceChildren(el("div", { style: "max-width:34rem;margin:0 auto;padding:calc(1rem + env(safe-area-inset-top)) 1rem 2rem" },
+      el("div", { class: "row" }, el("h3", { class: "big grow", style: "margin:0" }, `Slicing for ${station.name}`), button("Cancel", close)),
+      el("p", { class: "muted" }, `Everything that is sliced for it starts from here: Cura's own settings for ${station.cura === "custom" ? "any printer" : `the ${station.model}`} with a ${group.nozzle} mm nozzle, and your changes.`),
+      trouble ? el("p", { class: "danger", style: "margin-top:.8rem" }, trouble) : null,
+      ...(about ? [
+        el("h2", {}, "Layers"),
+        el("div", { class: "kinds", role: "group" }, ...heights.map((h) => {
+          const b = el("button", { onclick: () => { turn = turn.then(async () => { own.quality = h.q; await engine.call("choose", { quality: h.q }); await tell(); }).catch(fail); } }, `${plain(h.height, 2)} mm`);
+          b.setAttribute("aria-pressed", h.q === about.choice.quality);
+          return b;
+        })),
+        el("h2", {}, "Your changes"),
+        named.length ? el("div", { class: "group" }, ...named.map(([key, v, s]) => el("div", { class: "row" }, el("div", { class: "grow" }, s.label, el("p", { class: "muted small" }, say(s, v))), button("Undo", () => settings.change(key, undefined)))))
+          : el("p", { class: "muted" }, "None yet."),
+        el("div", { class: "actions" }, button("Change a setting", () => settings.open()), button("Save", async () => {
+          try { await turn; await host.save(JSON.stringify({ ...(own.quality ? { quality: own.quality } : {}), changes: own.changes })); close(); toast("Saved. What is in the queue already stays as it was sliced"); } catch (e) { fail(e); }
+        }, true)),
+      ] : trouble ? [] : [el("p", { class: "muted", style: "margin-top:1rem" }, "Fetching the slicer…")])));
+  }
+  $("settings-close").onclick = () => $("settings").close();
+  draw();
+  try {
+    files ??= await fetchAll(host.get);
+    engine = await new Slicer().start();
+    const definition = await host.printer(group.cura);
+    if (!definition) throw new Error("The slicer does not know this printer.");
+    await engine.call("printer", definition);
+    await engine.call("changes", fixed(group));
+    about = await engine.call("describe");
+    const variant = about.variants.find(([v]) => parseFloat(v) === group.nozzle)?.[0];
+    if (variant) await engine.call("choose", { variant });
+    about = await engine.call("describe");
+    for (const [q] of about.qualities) {
+      await engine.call("choose", { quality: q });
+      const height = (await engine.call("describe")).settings.find((s) => s.key === "layer_height").value;
+      if (height >= group.finest - 1e-6 && height <= group.nozzle * 0.81 && !heights.some((h) => h.height === height)) heights.push({ q, height });
+    }
+    heights.sort((a, b) => a.height - b.height);
+    const aim = group.nozzle / 2;
+    const quality = about.qualities.some(([q]) => q === own.quality) ? own.quality : heights.length ? heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q : about.choice.quality;
+    await engine.call("choose", { quality });
+    await tell();
+  } catch (e) { fail(e); }
 }
