@@ -16,7 +16,8 @@ impl Material {
     /// How hot the nozzle and the bed should be for it, °C.
     pub fn heat(&self) -> [f32; 2] {
         // By the start of the name, so that `PLA+` and `PA-CF` are known too.
-        const KNOWN: [(&str, [f32; 2]); 9] = [
+        const KNOWN: [(&str, [f32; 2]); 16] = [
+            ("PCTG", [260.0, 80.0]),
             ("PETG", [240.0, 80.0]),
             ("PET", [240.0, 80.0]),
             ("PLA", [210.0, 60.0]),
@@ -26,6 +27,12 @@ impl Material {
             ("PC", [280.0, 110.0]),
             ("PA", [265.0, 90.0]),
             ("PVA", [210.0, 60.0]),
+            ("PVB", [215.0, 75.0]),
+            ("PP", [230.0, 90.0]),
+            ("CPE", [255.0, 80.0]),
+            ("HIPS", [240.0, 100.0]),
+            ("TP", [230.0, 45.0]),
+            ("PEBA", [235.0, 45.0]),
         ];
         KNOWN
             .iter()
@@ -115,6 +122,8 @@ pub enum Never {
     Heat,
     /// Its spindle does not turn that fast.
     Spindle,
+    /// It was sliced for other machines.
+    Sliced,
 }
 
 /// Whether a machine can make something.

@@ -30,8 +30,9 @@ mod shop;
 
 pub use guide::{Guide, Step};
 pub use needs::{Can, Fit, Material, Needs, Never, Wish, fit};
-pub use queue::{File, Job, Package, Part, Queue};
+pub use queue::{File, Job, Package, Part, Queue, Stations};
 pub use scan::Scanner;
 pub use shop::{
-    Drive, Files, Keeps, Memory, NotTaken, Shop, Slicer, Station, StationConfig, Store, Work,
+    Drive, Files, Keeps, LONGEST, Memory, NotSetUp, NotTaken, Shop, Slicer, Station, StationConfig,
+    Store, Work,
 };

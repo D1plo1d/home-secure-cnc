@@ -155,6 +155,8 @@ jobs:
           timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
       - name: Set it up as a phone would, from the QR code and by sound
         run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Set up printers in the app, scan spools, and slice for each its own way
+        run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out
         run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The slicer in Safari's engine

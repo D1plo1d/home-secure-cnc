@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Puts the slicer together as the files a device serves: one script, the
-//! engine, and the settings of the printers at hand.
+//! Puts together what a device serves on request: the slicer as one script and its
+//! engine, the settings of printers, and what barcodes are on.
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -14,7 +16,6 @@ const MODULES: [&str; 6] = ["dom", "view", "scene", "tools", "settings", "core"]
 fn main() {
     let from = Path::new("../../web/slicer");
     println!("cargo:rerun-if-changed={}", from.display());
-    println!("cargo:rerun-if-env-changed=HS_PRINTERS");
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
     let read = |name: &str| fs::read_to_string(from.join(name)).expect(name);
 
@@ -30,7 +31,7 @@ fn main() {
     }
     let page = serde_json::to_string(&read("prepare.html")).expect("text");
     script += &format!(
-        "const PAGE = {page};\n{}\nreturn {{ prepare }};\n}})();\n",
+        "const PAGE = {page};\n{}\nreturn {{ prepare, profile }};\n}})();\n",
         read("prepare.js")
     );
     fs::write(out.join("app.js.gz"), gzip(script.as_bytes())).expect("room");
@@ -43,33 +44,73 @@ fn main() {
         fs::copy(from.join("cura").join(name), out.join(name)).expect(name);
     }
 
-    // The printers asked for, by Cura's names for them.
-    let wanted = env::var("HS_PRINTERS").unwrap_or_else(|_| "creality_ender3,custom".into());
+    // Every printer that Cura knows. Most of what is said of one is said of others
+    // too, so each saying is kept once: `t` has pairs of a name and a value, and an
+    // object is the numbers of its pairs, `{"d": [..]}`.
     let mut text = String::new();
     GzDecoder::new(fs::File::open(from.join("cura/printers.json.gz")).expect("the printers"))
         .read_to_string(&mut text)
         .expect("the printers");
-    let all: serde_json::Value = serde_json::from_str(&text).expect("the printers");
-    let mut list = String::from("&[\n");
-    let mut names = String::from("&[");
-    for id in wanted.split(',').map(str::trim) {
-        let printer = all
-            .get(id)
-            .unwrap_or_else(|| panic!("HS_PRINTERS: Cura has no {id}"));
-        let file = format!("{id}.json.gz");
-        fs::write(out.join(&file), gzip(printer.to_string().as_bytes())).expect("room");
-        list += &format!("(\"{id}\", include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{file}\"))),\n");
-        names += &format!("\"{id}\", ");
-    }
+    let all: Map<String, Value> = serde_json::from_str(&text).expect("the printers");
+    let mut table = Table::default();
+    let printers: Map<String, Value> = all
+        .into_iter()
+        .map(|(id, printer)| (id, table.shorten(printer)))
+        .collect();
+    let printers = json!({ "t": table.pairs, "p": printers });
     fs::write(
-        out.join("printers.rs"),
-        format!(
-            "/// The slicer's settings for each printer, by Cura's name for it.\n\
-             pub static PRINTERS: &[(&str, &[u8])] = {list}];\n\
-             /// Cura's names for them.\npub const NAMES: &[&str] = {names}];\n"
-        ),
+        out.join("printers.json.gz"),
+        gzip(printers.to_string().as_bytes()),
     )
     .expect("room");
+
+    // What the app fetches to set a printer up, and to read a spool's barcode.
+    let web = Path::new("../../web");
+    for (name, path) in [
+        ("setup.js", "shop-app/setup.js"),
+        ("scan.js", "shop-app/scan.js"),
+        ("klipper.json", "printers/klipper.json"),
+    ] {
+        let path = web.join(path);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let mut text = fs::read_to_string(&path).expect(name);
+        if name.ends_with(".json") {
+            let value: Value = serde_json::from_str(&text).expect(name);
+            text = value.to_string();
+        }
+        fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
+    }
+    let filaments = web.join("filament/filaments.json.gz");
+    println!("cargo:rerun-if-changed={}", filaments.display());
+    fs::copy(filaments, out.join("filaments.json.gz")).expect("the filaments");
+}
+
+#[derive(Default)]
+struct Table {
+    pairs: Vec<Value>,
+    known: HashMap<String, usize>,
+}
+
+impl Table {
+    fn shorten(&mut self, value: Value) -> Value {
+        match value {
+            Value::Object(object) => {
+                let pairs = object.into_iter().map(|(name, value)| {
+                    let key = json!([name, value]).to_string();
+                    if let Some(at) = self.known.get(&key) {
+                        return *at;
+                    }
+                    let value = self.shorten(value);
+                    self.pairs.push(json!([name, value]));
+                    self.known.insert(key, self.pairs.len() - 1);
+                    self.pairs.len() - 1
+                });
+                json!({ "d": pairs.collect::<Vec<_>>() })
+            }
+            Value::Array(list) => list.into_iter().map(|v| self.shorten(v)).collect(),
+            other => other,
+        }
+    }
 }
 
 fn gzip(bytes: &[u8]) -> Vec<u8> {

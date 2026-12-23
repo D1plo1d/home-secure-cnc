@@ -18,7 +18,6 @@ mod link;
 mod motion;
 
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
@@ -59,9 +58,10 @@ impl Files for Card {
     }
 }
 
-/// The shop of this one printer.
+/// The shop of the one machine that this chip drives.
 fn shop(files: Store<Card>) -> Shop<Store<Card>> {
-    let mut shop = Shop::new(vec![board::station()], files);
+    let mut shop = Shop::new(Vec::new(), files);
+    shop.set_most_machines(board::MACHINES);
     shop.set_slicer(hs_slicer::part);
     // What `hs_device::Machine::keep` has room for.
     shop.set_most_kept(16_000);

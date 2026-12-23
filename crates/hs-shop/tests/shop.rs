@@ -2,10 +2,10 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Kind, Reason, Refusal, State, Status};
+use hs_cnc::{Command, Kind, Reason, Refusal, Settings, State, Status};
 use hs_shop::{
-    Can, Drive, Files, Fit, Keeps, Material, Memory, Never, NotTaken, Package, Part, Shop,
-    StationConfig, Step, Store, Wish, Work,
+    Can, Drive, Files, Fit, Keeps, Material, Memory, Never, NotSetUp, NotTaken, Package, Part,
+    Shop, StationConfig, Stations, Step, Store, Wish, Work,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::cell::RefCell;
@@ -27,6 +27,12 @@ impl Drive for Rig {
     }
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
         self.0.controller.feed(at, bytes)
+    }
+    fn set_up(&mut self, settings: &Settings) -> bool {
+        let ms = self.0.ms;
+        self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
+        (self.0.fed, self.0.ms) = (true, ms);
+        true
     }
 }
 
@@ -109,6 +115,7 @@ impl Files for Card {
 struct Works {
     shop: Shop<Store<Card>>,
     rigs: Vec<Rig>,
+    card: Option<Card>,
 }
 
 fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
@@ -126,6 +133,8 @@ fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         },
         cura: String::new(),
         way: 80.0,
+        slicing: String::new(),
+        settings: String::new(),
     }
 }
 
@@ -164,6 +173,7 @@ impl Works {
         Self {
             shop: Shop::new(stations, files),
             rigs,
+            card: None,
         }
     }
 
@@ -194,7 +204,7 @@ impl Works {
     }
 
     fn file(&mut self, name: &str, text: &str) -> u32 {
-        let id = self.shop.begin_file(name, text.len() as u32).unwrap();
+        let id = self.shop.begin_file(name, text.len() as u32, None).unwrap();
         for (i, piece) in text.as_bytes().chunks(100).enumerate() {
             self.shop.piece(id, i as u32 * 100, piece).unwrap();
         }
@@ -510,7 +520,7 @@ fn requests_cannot_break_it() {
         let len = roll() as usize % 24;
         let mut request: Vec<u8> = (0..len).map(|_| (roll() % 6) as u8).collect();
         if let Some(op) = request.first_mut() {
-            *op = (roll() % 13) as u8;
+            *op = (roll() % 17) as u8;
         }
         let answer = works.with(|shop, drives| shop.request(&request, drives));
         assert!(!answer.is_empty());
@@ -539,7 +549,7 @@ fn a_restart_with_the_card_in_and_without_it() {
     let before = works.shop.to_bytes();
     // Taken away, but not kept yet when the power goes.
     let loose = works.file("loose.gcode", &gcode("PLA", 0.2, 10));
-    let half = works.shop.begin_file("half.gcode", 1000).unwrap();
+    let half = works.shop.begin_file("half.gcode", 1000, None).unwrap();
     assert_eq!(card.ids(), [ring, clip, gone, loose, half]);
     let queue = works.shop.queue.clone();
 
@@ -560,7 +570,7 @@ fn a_restart_with_the_card_in_and_without_it() {
     assert!(shop.queue.packages.is_empty() && shop.queue.files.is_empty());
     assert_eq!(shop.stations[0].loaded, works.shop.stations[0].loaded);
     assert_eq!(shop.stations[0].work, Work::Unknown);
-    let other = shop.begin_file("other.gcode", 3).unwrap();
+    let other = shop.begin_file("other.gcode", 3, None).unwrap();
     assert!(other > gone, "no number is used twice");
     shop.piece(other, 0, b"G28").unwrap();
     shop.end_file(other).unwrap();
@@ -613,12 +623,15 @@ fn a_card_taken_out_in_the_middle_of_a_print() {
     works.until(200, "it prints", |w| {
         w.rigs[0].0.controller.status().at > 900
     });
-    let half = works.shop.begin_file("half.gcode", 1000).unwrap();
+    let half = works.shop.begin_file("half.gcode", 1000, None).unwrap();
     works.shop.piece(half, 0, b"G28\n").unwrap();
 
     card.0.borrow_mut().2 = false;
     assert_eq!(works.shop.piece(half, 4, b"M84\n"), Err(NotTaken::CardLost));
-    assert_eq!(works.shop.begin_file("no", 9), Err(NotTaken::CardLost));
+    assert_eq!(
+        works.shop.begin_file("no", 9, None),
+        Err(NotTaken::CardLost)
+    );
     let revision = works.shop.revision();
     works.step();
     assert_ne!(works.shop.revision(), revision, "the app hears of it");
@@ -649,7 +662,7 @@ fn a_card_taken_out_in_the_middle_of_a_print() {
 fn a_full_card_and_a_full_queue() {
     let card = Card::new(1000);
     let mut works = Works::with_files(vec![printer("Ada", 250.0, 100)], Store::Card(card.clone()));
-    let id = works.shop.begin_file("large.gcode", 3000).unwrap();
+    let id = works.shop.begin_file("large.gcode", 3000, None).unwrap();
     works.shop.piece(id, 0, &[b'\n'; 900]).unwrap();
     assert_eq!(works.shop.piece(id, 0, b"G28"), Err(NotTaken::OutOfOrder));
     assert_eq!(
@@ -664,7 +677,7 @@ fn a_full_card_and_a_full_queue() {
     let long = "ü".repeat(120);
     let mut full = 0;
     for i in 0..400 {
-        let asked = works.shop.begin_file(&long, 3).and_then(|id| {
+        let asked = works.shop.begin_file(&long, 3, None).and_then(|id| {
             works.shop.piece(id, 0, b"G28")?;
             works.shop.end_file(id).unwrap();
             let parts = (0..i % 5 + 1).map(|_| part(&long, 1, &[id; 9])).collect();
@@ -689,5 +702,241 @@ fn a_full_card_and_a_full_queue() {
         let first = works.shop.queue.packages[0].id;
         assert!(works.shop.remove(first));
     }
-    works.shop.begin_file("small", 3).unwrap();
+    works.shop.begin_file("small", 3, None).unwrap();
+}
+
+const ENDER: &str = include_str!("../../hs-cnc/tests/ender3-v2.cfg");
+
+fn described(name: &str, slicing: &str, settings: &str) -> (StationConfig, Settings) {
+    let words = ["Creality Ender-3", "creality_ender3", slicing, settings].map(String::from);
+    let [model, cura, slicing, settings] = words;
+    StationConfig::read(name.into(), model, cura, slicing, settings).unwrap()
+}
+
+/// A device with nothing set up on it, which can drive `most` machines.
+fn bare(most: usize, files: Store<Card>) -> Works {
+    let mut works = Works::with_files(vec![printer("", 1.0, 1); most], files);
+    works.shop = Shop::new(Vec::new(), works.shop_files());
+    works.shop.set_most_machines(most);
+    works
+}
+
+impl Works {
+    /// Files like those it has: the card's, or as much memory.
+    fn shop_files(&self) -> Store<Card> {
+        match &self.card {
+            Some(card) => Store::Card(card.clone()),
+            None => Store::Memory(Memory::new(1 << 20)),
+        }
+    }
+
+    fn set_up(
+        &mut self,
+        i: Option<usize>,
+        machine: (StationConfig, Settings),
+    ) -> Result<usize, NotSetUp> {
+        self.with(|shop, drives| shop.set_up_machine(i, machine, drives))
+    }
+}
+
+#[test]
+fn a_chip_that_drives_one_machine_takes_no_second() {
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.step();
+    assert_eq!(works.shop.stations.len(), 0);
+    let ender = || described("Ada", "", ENDER);
+    assert_eq!(works.set_up(None, ender()), Ok(0));
+    assert_eq!(works.shop.stations[0].config.can.max, [235.0, 235.0, 250.0]);
+    assert_eq!(works.set_up(None, ender()), Err(NotSetUp::Full));
+    assert_eq!(works.set_up(Some(1), ender()), Err(NotSetUp::Full));
+    assert_eq!(works.set_up(Some(7), ender()), Err(NotSetUp::Nothing));
+
+    // It prints.
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let ring = works.file("ring.gcode", &gcode("PLA", 0.2, 40));
+    let ring = package("Ring", 1, vec![part("ring", 1, &[ring])]);
+    works.shop.add(ring).unwrap();
+    works.until(100, "it starts", |w| {
+        matches!(w.shop.stations[0].work, Work::Making(_))
+    });
+    // Its settings stay as they are meanwhile, but for its name and how things
+    // are sliced for it.
+    let larger = ENDER.replace("position_max: 235", "position_max: 300");
+    let large = || described("Ada", "", &larger);
+    assert_eq!(works.set_up(Some(0), large()), Err(NotSetUp::Busy));
+    let removed = works.with(|shop, drives| shop.remove_machine(0, drives));
+    assert_eq!(removed, Err(NotSetUp::Busy));
+    assert_eq!(works.set_up(Some(0), described("Bea", "{}", ENDER)), Ok(0));
+    assert_eq!(works.shop.stations[0].config.name, "Bea");
+    assert!(matches!(works.shop.stations[0].work, Work::Making(_)));
+    works.until(200, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    works.shop.clear(0, true);
+    works.until(20, "it rests", |w| !w.rigs[0].0.controller.status().moving);
+    assert_eq!(works.set_up(Some(0), large()), Ok(0));
+    assert_eq!(works.shop.stations[0].config.can.max[0], 300.0);
+
+    // Another one takes its place once it is gone.
+    works
+        .with(|shop, drives| shop.remove_machine(0, drives))
+        .unwrap();
+    assert!(works.shop.stations.is_empty());
+    works.step();
+    assert_eq!(works.set_up(None, ender()), Ok(0));
+}
+
+#[test]
+fn what_was_sliced_for_some_is_made_by_no_others() {
+    let card = Card::new(1 << 20);
+    let mut works = bare(3, Store::Card(card.clone()));
+    works.card = Some(card.clone());
+    works.shop = Shop::new(Vec::new(), works.shop_files());
+    works.shop.set_most_machines(3);
+    for name in ["Ada", "Bo", "Cy"] {
+        works
+            .set_up(None, described(name, "{\"wall_line_count\":4}", ENDER))
+            .unwrap();
+    }
+    let text = gcode("PLA", 0.2, 40);
+    let mut file = |only| {
+        let id = works
+            .shop
+            .begin_file("ring", text.len() as u32, Some(Stations(only)))
+            .unwrap();
+        works.shop.piece(id, 0, text.as_bytes()).unwrap();
+        works.shop.end_file(id).unwrap();
+        id
+    };
+    let (first, last) = (file(0b001), file(0b110));
+    works
+        .shop
+        .add(package("Ring", 2, vec![part("ring", 1, &[first, last])]))
+        .unwrap();
+    works
+        .shop
+        .add(package("Lone", 1, vec![part("lone", 1, &[first])]))
+        .unwrap();
+    works.shop.learn_code(
+        4_006_381_333_931,
+        Material {
+            kind: "PETG".into(),
+            colour: "#0000ff".into(),
+        },
+    );
+    // Two of them can start, each from its own.
+    for i in [1, 2] {
+        works.load(i, "PLA", "#ffffff");
+        works.shop.clear(i, true);
+    }
+    works.until(100, "both start", |w| {
+        [1, 2]
+            .iter()
+            .all(|i| matches!(w.shop.stations[*i].work, Work::Making(job) if job.file == last))
+    });
+    works.until(200, "both are done", |w| {
+        [1, 2]
+            .iter()
+            .all(|i| matches!(w.shop.stations[*i].work, Work::Done(..)))
+    });
+    works.shop.clear(1, true);
+    works.shop.clear(2, true);
+    for _ in 0..100 {
+        works.step();
+    }
+    assert_eq!(
+        works.shop.stations[1].work,
+        Work::Clear,
+        "nothing here is for it"
+    );
+
+    // All of it is still so after a restart.
+    let kept = works.shop.to_bytes();
+    works.shop = Shop::new(Vec::new(), Store::Card(card.restart()));
+    works.shop.set_most_machines(3);
+    let empty = works.shop.to_bytes();
+    for cut in 0..kept.len() {
+        assert!(!works.shop.restore_bytes(&kept[..cut]));
+    }
+    assert_eq!(works.shop.to_bytes(), empty);
+    assert!(works.shop.restore_bytes(&kept));
+    let names: Vec<_> = works
+        .shop
+        .stations
+        .iter()
+        .map(|s| s.config.name.as_str())
+        .collect();
+    assert_eq!(names, ["Ada", "Bo", "Cy"]);
+    assert_eq!(
+        works.shop.stations[2].config.slicing,
+        "{\"wall_line_count\":4}"
+    );
+    assert_eq!(works.shop.stations[2].config.can.max, [235.0, 235.0, 250.0]);
+    assert_eq!(works.shop.code(4_006_381_333_931).unwrap().kind, "PETG");
+    assert_eq!(works.shop.code(1), None);
+    works.step();
+
+    // With the first one gone, the others move up, and what is for them with
+    // them. What was only for the first is for nobody.
+    works.until(20, "they rest", |w| {
+        w.rigs.iter().all(|r| !r.0.controller.status().moving)
+    });
+    works
+        .with(|shop, drives| shop.remove_machine(0, drives))
+        .unwrap();
+    let only: Vec<_> = works.shop.queue.files.iter().map(|f| f.only).collect();
+    assert_eq!(only, [Some(Stations(0)), Some(Stations(0b011))]);
+    let lone = works.shop.queue.packages.last().unwrap().parts[0].clone();
+    assert_eq!(works.shop.best_fit(&lone), Fit::Never(Never::Sliced));
+
+    // No more machines than the device can drive, whatever was kept.
+    let mut small = Shop::new(Vec::new(), Store::Card(card));
+    small.set_most_machines(1);
+    assert!(small.restore_bytes(&kept));
+    assert_eq!(small.stations.len(), 1);
+}
+
+#[test]
+fn setting_up_as_the_app_asks_for_it() {
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.shop.set_most_kept(16_000);
+    let ask = |i: u8, settings: &str| {
+        let mut request = vec![0x0d, i];
+        for word in ["Ada", "Creality Ender-3", "creality_ender3"] {
+            request.push(word.len() as u8);
+            request.extend_from_slice(word.as_bytes());
+        }
+        for text in ["{}", settings] {
+            request.extend_from_slice(&(text.len() as u16).to_be_bytes());
+            request.extend_from_slice(text.as_bytes());
+        }
+        request
+    };
+    let mut say = |request: &[u8]| works.with(|shop, drives| shop.request(request, drives));
+    let wrong = say(&ask(
+        255,
+        &ENDER.replace("microsteps: 16\nrotation_distance: 8", ""),
+    ));
+    assert_eq!(wrong, b"\x00\x01stepper_z|rotation_distance|missing");
+    assert_eq!(say(&ask(255, ENDER)), [0, 0, 0]);
+    assert_eq!(say(&ask(255, ENDER)), b"\x02one more");
+    assert_eq!(&say(&[0x0f, 0])[1..], ENDER.as_bytes());
+    let all = String::from_utf8(say(&[0])).unwrap();
+    for word in [
+        "\"most\":1",
+        "\"slicing\":\"{}\"",
+        "\"own\":true",
+        "\"pressed\":[0,0,0]",
+    ] {
+        assert!(all.contains(word), "{word} in {all}");
+    }
+    // Which way does it turn?
+    let mut nudge = vec![0x08, 0, 14, 2];
+    nudge.extend_from_slice(&10f32.to_be_bytes());
+    assert_eq!(say(&nudge), [0]);
+    assert_eq!(say(&nudge), b"\x02busy");
+    works.until(10, "it has moved", |w| {
+        (w.rigs[0].0.motors.position()[2] - 10.0).abs() < 0.01
+    });
 }

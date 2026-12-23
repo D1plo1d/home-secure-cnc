@@ -10,7 +10,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Command, Refusal, Status};
+use hs_cnc::{Command, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -23,6 +23,8 @@ const ANSWER: Duration = Duration::from_millis(20);
 
 struct Post {
     command: Option<Command>,
+    /// The machine that it is to be from now on.
+    settings: Option<Settings>,
     answer: Option<Result<(), Refusal>>,
     status: Option<Status>,
     wants: Option<(u32, usize)>,
@@ -40,6 +42,7 @@ impl Link {
     pub const fn new() -> Self {
         Self(Mutex::new(RefCell::new(Post {
             command: None,
+            settings: None,
             answer: None,
             status: None,
             wants: None,
@@ -58,6 +61,11 @@ impl Link {
     /// The command waiting, if any.
     pub fn command(&self) -> Option<Command> {
         self.with(|post| post.command.take())
+    }
+
+    /// The machine that it is to be from now on, if that has changed.
+    pub fn settings(&self) -> Option<Settings> {
+        self.with(|post| post.settings.take())
     }
 
     /// Answers a command, with how things stand after it.
@@ -116,6 +124,19 @@ impl Remote {
             self.status = status;
         }
     }
+
+    /// Waits for the other core to answer.
+    fn answer(&mut self, longest: Duration) -> Option<Result<(), Refusal>> {
+        let asked = Instant::now();
+        while asked.elapsed() < longest {
+            if let Some(answer) = self.link.with(|post| post.answer.take()) {
+                self.look();
+                return Some(answer);
+            }
+            core::hint::spin_loop();
+        }
+        None
+    }
 }
 
 impl Drive for Remote {
@@ -133,16 +154,20 @@ impl Drive for Remote {
                 post.wants = None;
             }
         });
-        let asked = Instant::now();
-        while asked.elapsed() < ANSWER {
-            if let Some(answer) = self.link.with(|post| post.answer.take()) {
-                self.look();
-                return answer;
-            }
-            core::hint::spin_loop();
-        }
+        let answer = self.answer(ANSWER);
         self.link.with(|post| post.command = None);
-        Err(Refusal::Busy)
+        answer.unwrap_or(Err(Refusal::Busy))
+    }
+
+    fn set_up(&mut self, settings: &Settings) -> bool {
+        self.link.with(|post| {
+            post.answer = None;
+            post.settings = Some(*settings);
+        });
+        // Putting a controller together takes longer than a command.
+        let answer = self.answer(ANSWER * 4);
+        self.link.with(|post| post.settings = None);
+        answer == Some(Ok(()))
     }
 
     fn wants(&self) -> Option<(u32, usize)> {

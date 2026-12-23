@@ -83,6 +83,7 @@ name = "hs-slicer"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "hs-cnc",
  "hs-shop-app",
  "serde_json",
 ]

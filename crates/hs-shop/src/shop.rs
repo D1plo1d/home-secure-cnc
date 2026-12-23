@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{Can, File, Fit, Guide, Job, Material, Never, Package, Queue, Scanner, Step, fit};
+use crate::{
+    Can, File, Fit, Guide, Job, Material, Never, Package, Queue, Scanner, Stations, Step, fit,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Command, Ended, Kind, Refusal, State, Status};
+use hs_cnc::{Command, Ended, Kind, Refusal, Settings, State, Status, Wrong};
 
 /// A machine, however it is reached.
 pub trait Drive {
@@ -15,6 +17,10 @@ pub trait Drive {
     fn wants(&self) -> Option<(u32, usize)>;
     /// Gives it bytes of its job. Returns how many it took.
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize;
+    /// Makes it another machine. False if it cannot be, or not now.
+    fn set_up(&mut self, _settings: &Settings) -> bool {
+        false
+    }
 }
 
 /// Where the files are.
@@ -183,6 +189,66 @@ pub struct StationConfig {
     /// How far filament goes from where it is pushed in to the nozzle, in
     /// millimetres.
     pub way: f32,
+    /// How its models are sliced, for the app: what a person changed of Cura's
+    /// own settings for it. The shop only keeps it.
+    pub slicing: String,
+    /// What the machine is, as [`Settings`] reads it. Nothing for one that was
+    /// built in.
+    pub settings: String,
+}
+
+/// The longest settings of a machine, and the longest slicing profile, in bytes.
+pub const LONGEST: usize = 3000;
+/// The thinnest layer a printer is trusted with, in micrometres.
+const FINEST: u16 = 80;
+
+impl StationConfig {
+    /// A machine that a person describes: its name, its model in the slicer's
+    /// words, Cura's name for it, its slicing profile and its settings.
+    pub fn read(
+        name: String,
+        model: String,
+        cura: String,
+        slicing: String,
+        settings: String,
+    ) -> Result<(Self, Settings), Wrong> {
+        let read = Settings::read(&settings)?;
+        let limits = &read.profile.engine.limits;
+        let can = Can {
+            kind: read.profile.kind,
+            model,
+            min: limits.min,
+            max: limits.max,
+            finest: FINEST,
+            nozzle: (read.nozzle * 1000.0) as u16,
+            heat: read.profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
+            spindle: read.profile.spindle,
+        };
+        let config = Self {
+            name,
+            can,
+            cura,
+            way: read.path,
+            slicing,
+            settings,
+        };
+        Ok((config, read))
+    }
+}
+
+/// Why a machine was not added or changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotSetUp {
+    /// This device drives as many as it can.
+    Full,
+    /// Not while the machine is doing something.
+    Busy,
+    /// There is no such machine, or no such thing can be done to it.
+    Nothing,
+    /// There is too much in the queue for its settings to be kept as well.
+    NoRoom,
+    /// Its settings make no sense.
+    Wrong(Wrong),
 }
 
 /// What a machine's bed or table is taken up with.
@@ -215,6 +281,22 @@ pub struct Station {
     pub wants: Option<(Job, Material)>,
     /// Not to be given anything to do.
     pub resting: bool,
+    /// Whether whatever drives it knows its settings.
+    pub(crate) installed: bool,
+}
+
+impl Station {
+    pub(crate) fn new(config: StationConfig) -> Self {
+        Self {
+            installed: config.settings.is_empty(),
+            config,
+            loaded: None,
+            work: Work::Unknown,
+            guide: None,
+            wants: None,
+            resting: false,
+        }
+    }
 }
 
 /// A file on its way in.
@@ -224,6 +306,7 @@ struct Upload {
     name: String,
     len: u32,
     got: u32,
+    only: Option<Stations>,
     scanner: Scanner,
 }
 
@@ -232,6 +315,8 @@ const UPLOADS: usize = 4;
 /// How much less than all that can be kept the queue may take before it takes in
 /// nothing more: room for what changes about the machines and what is there.
 const SPARE: usize = 1500;
+/// Barcodes remembered.
+const CODES: usize = 60;
 /// Packages taken away that can still be had back.
 const REMOVED: usize = 3;
 
@@ -259,6 +344,10 @@ pub struct Shop<F> {
     /// Finished files not in a package yet.
     loose: Vec<u32>,
     pub(crate) removed: Vec<(usize, Package)>,
+    /// The most machines this device can drive.
+    pub(crate) most_machines: usize,
+    /// Barcodes of spools that a person has said what they are, the oldest first.
+    pub(crate) codes: Vec<(u64, Material)>,
     /// Goes up whenever anything but the machines' live state changes.
     pub(crate) revision: u32,
     pub(crate) said: Vec<u32>,
@@ -284,21 +373,19 @@ impl<F: Files> Shop<F> {
         self.most == usize::MAX || self.to_bytes().len() + more + SPARE <= self.most
     }
 
+    /// How many machines this device can drive: no more than that can be added.
+    /// Without it, no more than it was made with.
+    pub fn set_most_machines(&mut self, count: usize) {
+        self.most_machines = count.min(32);
+    }
+
     /// A shop with these machines and nothing to do.
     pub fn new(stations: Vec<StationConfig>, files: F) -> Self {
         let count = stations.len();
         Self {
-            stations: stations
-                .into_iter()
-                .map(|config| Station {
-                    config,
-                    loaded: None,
-                    work: Work::Unknown,
-                    guide: None,
-                    wants: None,
-                    resting: false,
-                })
-                .collect(),
+            most_machines: count,
+            codes: Vec::new(),
+            stations: stations.into_iter().map(Station::new).collect(),
             queue: Queue::default(),
             keeps: files.keeps(),
             files,
@@ -334,8 +421,13 @@ impl<F: Files> Shop<F> {
 
     // ---- Files ----
 
-    /// Starts taking a file in.
-    pub fn begin_file(&mut self, name: &str, len: u32) -> Result<u32, NotTaken> {
+    /// Starts taking a file in. `only`: the machines it was sliced for.
+    pub fn begin_file(
+        &mut self,
+        name: &str,
+        len: u32,
+        only: Option<Stations>,
+    ) -> Result<u32, NotTaken> {
         if len == 0 {
             return Err(NotTaken::Incomplete);
         }
@@ -357,6 +449,7 @@ impl<F: Files> Shop<F> {
             name: name.into(),
             len,
             got: 0,
+            only,
             scanner: Scanner::new(),
         });
         Ok(id)
@@ -404,6 +497,7 @@ impl<F: Files> Shop<F> {
             name: upload.name,
             len: upload.len,
             needs: upload.scanner.finish(),
+            only: upload.only,
         });
         self.changed();
         self.queue.files.last()
@@ -498,13 +592,17 @@ impl<F: Files> Shop<F> {
         let s = &self.stations[station];
         let mut best = (Fit::Never(Never::Kind), 0);
         for file in part.files.iter().filter_map(|id| self.queue.file(*id)) {
-            let fit = fit(
-                &file.needs,
-                &part.wish,
-                station as u8,
-                &s.config.can,
-                s.loaded.as_ref(),
-            );
+            let fit = if file.only.is_some_and(|only| !only.has(station)) {
+                Fit::Never(Never::Sliced)
+            } else {
+                fit(
+                    &file.needs,
+                    &part.wish,
+                    station as u8,
+                    &s.config.can,
+                    s.loaded.as_ref(),
+                )
+            };
             let rank = |fit: &Fit| match fit {
                 Fit::Ready => 3,
                 Fit::Load(_) => 2,
@@ -544,6 +642,7 @@ impl<F: Files> Shop<F> {
             self.changed();
         }
         for (i, drive) in drives.iter_mut().enumerate().take(self.stations.len()) {
+            self.install(i, *drive);
             self.serve(i, *drive);
         }
         for i in 0..drives.len().min(self.stations.len()) {
@@ -595,10 +694,134 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Tells whatever drives a machine what it is, if it does not know yet.
+    fn install(&mut self, i: usize, drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        if !station.installed
+            && let Ok(settings) = Settings::read(&station.config.settings)
+            && drive.set_up(&settings)
+        {
+            station.installed = true;
+        }
+    }
+
+    /// Adds a machine, or changes one if `i` is its number. Says its number.
+    pub fn set_up_machine(
+        &mut self,
+        i: Option<usize>,
+        (config, settings): (StationConfig, Settings),
+        drives: &mut [&mut dyn Drive],
+    ) -> Result<usize, NotSetUp> {
+        let i = i.unwrap_or(self.stations.len());
+        let new = i == self.stations.len();
+        if new && (i >= self.most_machines || i >= drives.len()) {
+            return Err(NotSetUp::Full);
+        }
+        let before = match self.stations.get(i) {
+            Some(station) if station.config.settings.is_empty() => return Err(NotSetUp::Nothing),
+            Some(station) => {
+                let config = &station.config;
+                config.settings.len() + config.slicing.len() + config.name.len()
+            }
+            None if new => 0,
+            None => return Err(NotSetUp::Nothing),
+        };
+        let now = config.settings.len() + config.slicing.len() + config.name.len();
+        if !self.has_room((now + 100).saturating_sub(before)) {
+            return Err(NotSetUp::NoRoom);
+        }
+        // Its name and how things are sliced for it can change at any time.
+        if new || self.stations[i].config.settings != config.settings {
+            if !new && self.is_at_work(i, &*drives[i]) {
+                return Err(NotSetUp::Busy);
+            }
+            if !drives[i].set_up(&settings) {
+                return Err(NotSetUp::Busy);
+            }
+        }
+        if new {
+            let mut station = Station::new(config);
+            station.installed = true;
+            self.stations.push(station);
+        } else {
+            self.stations[i].config = config;
+            self.stations[i].installed = true;
+        }
+        self.changed();
+        Ok(i)
+    }
+
+    /// Whether something would be disturbed if a machine's settings changed.
+    fn is_at_work(&self, i: usize, drive: &dyn Drive) -> bool {
+        let station = &self.stations[i];
+        let status = drive.status();
+        matches!(station.work, Work::Making(_) | Work::SetUp(_))
+            || station.guide.is_some()
+            || !matches!(status.state, State::Idle | State::Stopped(_))
+            || status.moving
+    }
+
+    /// Takes a machine away. Those after it move up by one number.
+    pub fn remove_machine(
+        &mut self,
+        i: usize,
+        drives: &mut [&mut dyn Drive],
+    ) -> Result<(), NotSetUp> {
+        match self.stations.get(i) {
+            Some(station) if !station.config.settings.is_empty() => {}
+            _ => return Err(NotSetUp::Nothing),
+        }
+        // The others change places, so they have to be at rest too.
+        if (i..self.stations.len()).any(|k| self.is_at_work(k, &*drives[k])) {
+            return Err(NotSetUp::Busy);
+        }
+        let _ = self.clear(i, false);
+        self.stations.remove(i);
+        for station in &mut self.stations[i..] {
+            station.installed = false;
+        }
+        let packages = self.queue.packages.iter_mut();
+        for part in packages.flat_map(|package| &mut package.parts) {
+            part.wish.station = match part.wish.station {
+                Some(one) if usize::from(one) == i => None,
+                Some(one) if usize::from(one) > i => Some(one - 1),
+                other => other,
+            };
+        }
+        for file in &mut self.queue.files {
+            file.only = file.only.map(|only| only.without(i));
+        }
+        // What is on its way in may be meant for machines by their old numbers.
+        for upload in self.uploads.drain(..) {
+            self.files.remove(upload.id);
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// What a person has said that a spool with this barcode is.
+    pub fn code(&self, code: u64) -> Option<&Material> {
+        let known = self.codes.iter().find(|(known, _)| *known == code);
+        known.map(|(_, material)| material)
+    }
+
+    /// Remembers what a spool with this barcode is, for the next one.
+    pub fn learn_code(&mut self, code: u64, material: Material) {
+        self.codes.retain(|(known, _)| *known != code);
+        if self.codes.len() == CODES {
+            self.codes.remove(0);
+        }
+        if self.has_room(30 + material.kind.len()) {
+            self.codes.push((code, material));
+        }
+        self.changed();
+    }
+
     fn is_free(&self, i: usize, drive: &dyn Drive) -> bool {
         let station = &self.stations[i];
         let status = drive.status();
         station.work == Work::Clear
+            && station.installed
             && !station.resting
             && station.guide.is_none()
             && status.state == State::Idle
@@ -619,6 +842,7 @@ impl<F: Files> Shop<F> {
                 part.files
                     .iter()
                     .filter_map(|id| self.queue.file(*id))
+                    .filter(|file| file.only.is_none_or(|only| only.has(j)))
                     .any(|file| {
                         fit(&file.needs, &part.wish, j as u8, &other.config.can, to) == Fit::Ready
                     })

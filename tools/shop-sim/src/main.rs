@@ -9,8 +9,10 @@
 //! The command line is `device-sim`'s. What is about the workshop comes from the
 //! environment:
 //!
-//! - `SHOP_MACHINES`: which machines, of `ada`, `bo` and `router`, with commas.
-//!   `ada` alone unless given.
+//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo` and
+//!   `router`, with commas. None unless given: they are set up in the app.
+//! - `SHOP_MOST`: how many machines it can drive: one, as a printer's chip, or as
+//!   many as there are from the start.
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
 //! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs.
 //!   Without it there is no card, and they are forgotten.
@@ -21,7 +23,7 @@ mod card;
 
 use bed::Bed;
 use card::Card;
-use hs_cnc::{Command, Kind, Refusal, State, Status};
+use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
 use hs_shop::{Can, Drive, Memory, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
@@ -48,6 +50,21 @@ impl Drive for Rig {
     }
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
         self.machine.controller.feed(at, bytes)
+    }
+    fn set_up(&mut self, settings: &Settings) -> bool {
+        let [x, y, z] = settings.profile.engine.limits.max.map(f64::from);
+        let mut machine = Machine::new(
+            settings.profile,
+            [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
+        );
+        machine.fed = true;
+        machine.ms = self.machine.ms;
+        if settings.profile.kind == Kind::Mill {
+            machine.plate = -40.0;
+        }
+        self.machine = machine;
+        self.bed = Bed::default();
+        true
     }
 }
 
@@ -111,7 +128,7 @@ impl World {
             return Some(("application/json", format!("{}", !was).into_bytes()));
         }
         let i: usize = first.parse().ok()?;
-        let count = self.rigs.len();
+        let count = self.shop.stations.len();
         let rig = self.rigs.get_mut(i)?;
         match parts.next() {
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
@@ -119,7 +136,7 @@ impl World {
             _ => {}
         }
         // A new spool, once it is pushed in.
-        let station = &self.shop.stations[i];
+        let station = self.shop.stations.get(i)?;
         let live = rig.machine.controller.status();
         let json = rig.bed.json(
             &station.config.name,
@@ -184,6 +201,8 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         },
         cura: cura.into(),
         way: 120.0,
+        slicing: String::new(),
+        settings: String::new(),
     };
     let mut machine = Machine::new(profile, start);
     machine.fed = true;
@@ -196,7 +215,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
 
 fn main() {
     let setting = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let names = setting("SHOP_MACHINES").unwrap_or_else(|| "ada".into());
+    let names = setting("SHOP_MACHINES").unwrap_or_default();
     let speed: f64 =
         setting("SHOP_SPEED").map_or(1.0, |s| s.parse().expect("SHOP_SPEED: a number"));
     let dir = setting("SHOP_DIR").map(PathBuf::from);
@@ -205,6 +224,7 @@ fn main() {
     }
     let (configs, machines): (Vec<_>, Vec<_>) = names
         .split(',')
+        .filter(|name| !name.trim().is_empty())
         .map(|name| station(name.trim()).expect("SHOP_MACHINES: ada, bo and router"))
         .unzip();
     let files = match &dir {
@@ -218,7 +238,11 @@ fn main() {
         Store::Card(card) => Some(card.slot()),
         Store::Memory(_) => None,
     };
+    let most = setting("SHOP_MOST").map_or(configs.len().max(1), |n| {
+        n.parse().expect("SHOP_MOST: a number")
+    });
     let mut shop = Shop::new(configs, files);
+    shop.set_most_machines(most);
     shop.set_slicer(hs_slicer::part);
     shop.set_most_kept(16_000);
     if let Some(dir) = &dir
@@ -236,6 +260,11 @@ fn main() {
         slot,
         rigs: machines
             .into_iter()
+            // Those that nobody has said anything about yet.
+            .chain(std::iter::repeat_with(|| {
+                Machine::new(Profile::nothing(), [5.0; 3])
+            }))
+            .take(most)
             .map(|machine| Rig {
                 machine,
                 bed: Bed::default(),

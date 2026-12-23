@@ -21,11 +21,10 @@ use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_rtos::CurrentThreadHandle;
-use hs_cnc::{Controller, Inputs, Outputs, Scale, TICK_MS, Thermistor};
+use hs_cnc::{Controller, Inputs, Outputs, Profile, Refusal, Scale, State, TICK_MS, Thermistor};
 use hs_motion::SLOT_HZ;
 use static_cell::StaticCell;
 
-use crate::board::{profile, thermistors};
 use crate::link::{Link, PIECE};
 
 /// Pulse words rendered at a time: a millisecond.
@@ -157,6 +156,19 @@ impl Powers {
     }
 }
 
+/// Makes the controller another machine's. On its own, for the stack that it
+/// takes.
+#[inline(never)]
+fn renew(controller: &mut Controller<128>, profile: &Profile, delay: f32) -> bool {
+    match Controller::new(profile, delay) {
+        Some(new) => {
+            *controller = new;
+            true
+        }
+        None => false,
+    }
+}
+
 fn run(parts: MotionParts, link: &'static Link) {
     // The scheduler puts the radio's tasks on whichever core is doing less. It is
     // never this one.
@@ -181,7 +193,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         bed: adc.enable_pin(parts.bed_sensor, Attenuation::_11dB),
         ground: adc.enable_pin(parts.ground, Attenuation::_11dB),
         half: adc.enable_pin(parts.half, Attenuation::_11dB),
-        thermistors: thermistors(),
+        thermistors: [Thermistor::epcos(); 2],
         sums: [Some(0.0); 4],
         taken: 0,
         last: Instant::now(),
@@ -215,8 +227,11 @@ fn run(parts: MotionParts, link: &'static Link) {
     };
 
     let delay = (AHEAD * CHUNK) as f32 / SLOT_HZ as f32;
+    // No machine, and so no heat, until somebody has said what this drives.
     let mut controller =
-        Controller::<128>::new(&profile(), delay).expect("the profile makes sense");
+        Controller::<128>::new(&Profile::nothing(), delay).expect("tested in hs-cnc");
+    // Whether each switch connects its pin to ground when it is pressed.
+    let mut closes = [true; 3];
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
     // Once there is a first reading.
@@ -241,14 +256,14 @@ fn run(parts: MotionParts, link: &'static Link) {
         }
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
-            let pressed = [0, 1, 2, 3].map(|i| switches[i].is_low());
+            let low = [0, 1, 2, 3].map(|i| switches[i].is_low());
             controller.render(
                 &mut words,
                 Inputs {
-                    home: [pressed[0], pressed[1], pressed[2]],
+                    home: [0, 1, 2].map(|i| low[i] == closes[i]),
                     probe: false,
                     // Closed while there is filament.
-                    no_filament: !pressed[3],
+                    no_filament: !low[3],
                 },
             );
             let mut done = 0;
@@ -266,6 +281,26 @@ fn run(parts: MotionParts, link: &'static Link) {
                 done += took;
             }
             powers.tend();
+        }
+        if let Some(settings) = link.settings() {
+            // Only from rest, when every pulse is out and nothing is hot on
+            // purpose for a job.
+            let status = controller.status();
+            let resting = matches!(status.state, State::Idle | State::Stopped(_));
+            let answer = if resting && !status.moving && !status.job {
+                match renew(&mut controller, &settings.profile, delay) {
+                    true => {
+                        powers.wanted = Outputs::default();
+                        sensors.thermistors = settings.sensors;
+                        closes = settings.closes;
+                        Ok(())
+                    }
+                    false => Err(Refusal::CannotDo),
+                }
+            } else {
+                Err(Refusal::Busy)
+            };
+            link.answer(answer, controller.status());
         }
         if let Some(command) = link.command() {
             let answer = controller.command(command);

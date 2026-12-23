@@ -4,11 +4,16 @@
 
 use crate::json::Json;
 use crate::keep::In;
-use crate::shop::{Drive, Files, Keeps, NotTaken, Work};
-use crate::{Fit, Job, Material, Needs, Never, Package, Part, Shop, Station, Step, Wish};
+use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
+use crate::{
+    Fit, Job, Material, Needs, Never, Package, Part, Shop, Station, StationConfig, Stations, Step,
+    Wish,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble};
+use hs_cnc::{
+    Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why, Wrong,
+};
 
 const DONE: u8 = 0;
 const NOT_UNDERSTOOD: u8 = 1;
@@ -52,7 +57,9 @@ impl<F: Files> Shop<F> {
             0x01 => {
                 let len = r.u32()?;
                 let name = r.text()?;
-                Some(match self.begin_file(&name, len) {
+                // The machines it was sliced for, if it was.
+                let only = r.u32().filter(|only| *only != 0).map(Stations);
+                Some(match self.begin_file(&name, len, only) {
                     Ok(id) => Ok(id.to_be_bytes().to_vec()),
                     Err(why) => Err(not_taken(why)),
                 })
@@ -206,6 +213,52 @@ impl<F: Files> Shop<F> {
                 })
             }
             0x0c => no(self.forget_away(), "gone"),
+            0x0d => {
+                let i = Some(usize::from(r.u8()?)).filter(|i| *i != usize::from(u8::MAX));
+                let (name, model, cura) = (r.text()?, r.text()?, r.text()?);
+                let (slicing, settings) = (r.long()?, r.long()?);
+                if name.trim().is_empty() || settings.is_empty() {
+                    return None;
+                }
+                let machine = match StationConfig::read(name, model, cura, slicing, settings) {
+                    Ok(machine) => machine,
+                    Err(why) => return Some(Ok(write_wrong(why))),
+                };
+                Some(match self.set_up_machine(i, machine, drives) {
+                    Ok(i) => Ok(alloc::vec![0, i as u8]),
+                    Err(NotSetUp::Wrong(why)) => Ok(write_wrong(why)),
+                    Err(why) => Err(not_set_up(why)),
+                })
+            }
+            0x0e => {
+                let i = usize::from(r.u8()?);
+                Some(
+                    self.remove_machine(i, drives)
+                        .map_or_else(|why| Err(not_set_up(why)), done),
+                )
+            }
+            0x0f => {
+                let station = self.stations.get(usize::from(r.u8()?))?;
+                Some(Ok(station.config.settings.as_bytes().to_vec()))
+            }
+            0x10 => {
+                let code = u64::from(r.u32()?) << 32 | u64::from(r.u32()?);
+                match r.0.is_empty() {
+                    true => Some(match self.code(code) {
+                        Some(material) => {
+                            let mut json = Json::new();
+                            json.object("", |j| write_material(j, material));
+                            Ok(json.end().into_bytes())
+                        }
+                        None => Err("gone"),
+                    }),
+                    false => {
+                        let material = r.material()?;
+                        self.learn_code(code, material);
+                        Some(Ok(Vec::new()))
+                    }
+                }
+            }
             _ => None,
         }
     }
@@ -213,8 +266,10 @@ impl<F: Files> Shop<F> {
     /// Something for every browser to hear now, if anything: how one of the
     /// machines stands, and which revision everything else is at.
     pub fn event(&mut self, drives: &[&mut dyn Drive]) -> Option<Vec<u8>> {
-        for _ in 0..drives.len() {
-            let i = self.next_event % drives.len();
+        self.said.resize(drives.len(), 0);
+        let count = drives.len().min(self.stations.len());
+        for _ in 0..count {
+            let i = self.next_event % count;
             self.next_event = i + 1;
             let due = self.now.wrapping_sub(self.said[i]) >= EVENT_EVERY;
             if due {
@@ -236,6 +291,7 @@ impl<F: Files> Shop<F> {
         json.object("", |j| {
             j.count("rev", self.revision);
             j.yes("slicer", self.slicer.is_some());
+            j.count("most", self.most_machines as u32);
             j.text(
                 "card",
                 match self.files.keeps() {
@@ -284,6 +340,9 @@ impl<F: Files> Shop<F> {
         j.count("nozzle", can.nozzle.into());
         j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
         j.text("cura", &station.config.cura);
+        j.text("slicing", &station.config.slicing);
+        j.yes("own", !station.config.settings.is_empty());
+        j.number("way", station.config.way);
         j.count("finest", can.finest.into());
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
@@ -398,6 +457,7 @@ impl<F: Files> Shop<F> {
                         Never::Layer => "layer",
                         Never::Heat => "heat",
                         Never::Spindle => "spindle",
+                        Never::Sliced => "sliced",
                     },
                 );
             }
@@ -413,6 +473,31 @@ fn not_taken(why: NotTaken) -> &'static str {
         NotTaken::CardLost => "no card",
         NotTaken::Incomplete => "incomplete",
     }
+}
+
+fn not_set_up(why: NotSetUp) -> &'static str {
+    match why {
+        NotSetUp::Full => "one more",
+        NotSetUp::Busy => "busy",
+        NotSetUp::Nothing | NotSetUp::Wrong(_) => "nothing",
+        NotSetUp::NoRoom => "queue full",
+    }
+}
+
+/// What is wrong with a machine's settings, for the app to put into words.
+fn write_wrong(wrong: Wrong) -> Vec<u8> {
+    let why = match wrong.why {
+        Why::Missing => "missing",
+        Why::Number => "number",
+        Why::Unsupported => "unsupported",
+        Why::NoSwitch => "no switch",
+        Why::Clash => "clash",
+    };
+    let mut out = alloc::vec![1];
+    for word in [wrong.section, "|", wrong.key, "|", why] {
+        out.extend_from_slice(word.as_bytes());
+    }
+    out
 }
 
 fn done(_: ()) -> Answer {
@@ -550,6 +635,12 @@ fn write_live(j: &mut Json, status: &Status) {
     j.number("speed", status.speed);
     j.yes("homed", status.homed == [true; 3]);
     j.yes("moving", status.moving);
+    j.list("pressed", |j| {
+        status
+            .pressed
+            .iter()
+            .for_each(|on| j.count("", u32::from(*on)));
+    });
     j.list("pos", |j| {
         status.position.iter().for_each(|p| j.number("", *p))
     });
@@ -612,6 +703,7 @@ fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
         11 => Command::Zero(read_axes(r)?),
         12 => Command::TouchOff(r.f32()?),
         13 => return Some(None),
+        14 => Command::Nudge(usize::from(r.u8()?), r.f32()?),
         _ => return None,
     }))
 }

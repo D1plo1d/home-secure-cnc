@@ -25,8 +25,14 @@ and there is no other server to trust. Models never leave the browser.
 - Each machine says which of Cura's printers it is (`StationConfig::cura`), or
   `custom` for one that Cura does not know. Its size, nozzle, bed and model are
   what the machine says, whatever Cura thinks. Filament is 1.75 mm.
-- It is sliced once for each kind of machine that could make it, and those files
-  go into one part, so the queue still picks the first free machine.
+- Each printer has a **slicing profile** (`StationConfig::slicing`): the layers it
+  usually prints, and whatever a person changed of Cura's settings for it. It is
+  changed in the printer's menu, under "Slicing profile". What is chosen for one
+  print goes on top.
+- It is sliced once for every printer that could make it. Printers that would get
+  the same G-code share one file. The files go into one part, each with the
+  machines it was sliced for, so the queue still picks the first free machine, and
+  each makes its own. A printer that cannot make it is left out, with the reason.
 - Models that do not fit together are spread over several beds, each a part of one
   package. Which kind of machine they are laid out for is the one that needs the
   fewest beds.
@@ -102,7 +108,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Request | | Answer |
 |---|---|---|
 | Everything | `00` | JSON |
-| New file | `01` ‖ length[4] ‖ name | number[4] |
+| New file | `01` ‖ length[4] ‖ name ‖ perhaps the machines it was sliced for[4], a bit each | number[4] |
 | Piece | `02` ‖ file[4] ‖ at[4] ‖ bytes | |
 | All there | `03` ‖ file[4] | what it needs, JSON |
 | Add a package | `04` ‖ copies[2] ‖ name ‖ count[1] ‖ parts | number[4] |
@@ -114,6 +120,10 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
 | The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of a file compressed with gzip (`hs_slicer::part`) |
 | Give up the queue on a card that is not in | `0c` | |
+| Set up a machine | `0d` ‖ machine[1] (`ff` for a new one) ‖ name ‖ model ‖ Cura's name ‖ profile ‖ settings, the last two with a length[2] | `00` ‖ machine[1], or `01` ‖ section, key and why, with bars between |
+| Take a machine away | `0e` ‖ machine[1] | |
+| A machine's settings | `0f` ‖ machine[1] | text |
+| What a barcode is on | `10` ‖ code[8] ‖ perhaps a material, to remember | the material, or nothing |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
 machine[1] (`ff` for any); a material is kind ‖ colour. Texts have their length[1]
@@ -139,4 +149,4 @@ missing is:
 ## Not built yet
 
 The above; weight left on a spool; several spools in one printer; printing with
-several filaments at once; remembering a person's slicing settings.
+several filaments at once.

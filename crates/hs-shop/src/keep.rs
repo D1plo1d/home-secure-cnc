@@ -3,12 +3,14 @@
 //! The shop's memory across restarts, as bytes.
 
 use crate::shop::{Files, Keeps, Work};
-use crate::{File, Job, Material, Needs, Package, Part, Queue, Shop, Wish};
+use crate::{
+    File, Job, Material, Needs, Package, Part, Queue, Shop, Station, StationConfig, Stations, Wish,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 struct Out(Vec<u8>);
 
@@ -29,6 +31,10 @@ impl Out {
         let end = value.floor_char_boundary(255);
         self.u8(end as u8);
         self.0.extend_from_slice(&value.as_bytes()[..end]);
+    }
+    fn long(&mut self, value: &str) {
+        self.u16(value.len() as u16);
+        self.0.extend_from_slice(value.as_bytes());
     }
     fn material(&mut self, value: &Material) {
         self.text(&value.kind);
@@ -64,6 +70,12 @@ impl<'a> In<'a> {
                 .ok()?
                 .into(),
         )
+    }
+    /// A text of up to [`LONGEST`](crate::LONGEST) bytes.
+    pub(crate) fn long(&mut self) -> Option<String> {
+        let len = usize::from(self.u16()?);
+        let bytes = self.take(len).filter(|_| len <= crate::LONGEST)?;
+        Some(core::str::from_utf8(bytes).ok()?.into())
     }
     pub(crate) fn material(&mut self) -> Option<Material> {
         Some(Material {
@@ -103,6 +115,8 @@ impl<F: Files> Shop<F> {
             out.u32(needs.seconds);
             out.f32(needs.spindle);
             out.u8(needs.tools);
+            out.u8(u8::from(file.only.is_some()));
+            out.u32(file.only.unwrap_or_default().0);
         }
         out.u16(queue.packages.len() as u16);
         for package in &queue.packages {
@@ -128,6 +142,15 @@ impl<F: Files> Shop<F> {
         }
         out.u8(self.stations.len() as u8);
         for station in &self.stations {
+            let config = &station.config;
+            // Of one that was built in, only how it stands.
+            out.long(&config.settings);
+            if !config.settings.is_empty() {
+                out.text(&config.name);
+                out.text(&config.can.model);
+                out.text(&config.cura);
+                out.long(&config.slicing);
+            }
             out.u8(u8::from(station.loaded.is_some()));
             out.material(&station.loaded.clone().unwrap_or_default());
             out.u8(u8::from(station.resting));
@@ -141,10 +164,17 @@ impl<F: Files> Shop<F> {
             let job = on_it.map_or([0; 3], |(job, _)| [job.package, job.part, job.file]);
             job.iter().for_each(|id| out.u32(*id));
         }
+        out.u8(self.codes.len() as u8);
+        for (code, material) in &self.codes {
+            out.u32((code >> 32) as u32);
+            out.u32(*code as u32);
+            out.material(material);
+        }
         out.0
     }
 
-    /// Takes back what [`Self::to_bytes`] gave, for the same machines. Call it
+    /// Takes back what [`Self::to_bytes`] gave: machines that people set up, and how
+    /// those that were built in stand. Call it
     /// before anything else, if there is anything to take back: it also clears
     /// away files that nothing in the queue uses. What was in the queue with a file
     /// that is gone is left out.
@@ -155,7 +185,7 @@ impl<F: Files> Shop<F> {
     /// Nothing changes if the bytes make no sense.
     pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
         let mut bytes = In(bytes);
-        let Some((mut queue, stations)) = read(&mut bytes) else {
+        let Some((mut queue, stations, codes)) = read(&mut bytes) else {
             return false;
         };
         if self.files.keeps() == Keeps::ForNow {
@@ -180,7 +210,17 @@ impl<F: Files> Shop<F> {
             package.parts.retain(|part| !part.files.is_empty());
         }
         self.queue.packages.retain(|p| !p.parts.is_empty());
-        for (station, (loaded, resting, on_it)) in self.stations.iter_mut().zip(stations) {
+        self.codes = codes;
+        for (i, (config, loaded, resting, on_it)) in stations.into_iter().enumerate() {
+            if let Some(config) = config
+                && i == self.stations.len()
+                && i < self.most_machines
+            {
+                self.stations.push(Station::new(config));
+            }
+            let Some(station) = self.stations.get_mut(i) else {
+                break;
+            };
             station.loaded = loaded;
             station.resting = resting;
             if let Some((job, ended)) = on_it
@@ -210,10 +250,18 @@ impl<F: Files> Shop<F> {
     }
 }
 
-type Kept = (Option<Material>, bool, Option<(Job, Ended)>);
+type Kept = (
+    Option<StationConfig>,
+    Option<Material>,
+    bool,
+    Option<(Job, Ended)>,
+);
+type Codes = Vec<(u64, Material)>;
 
-fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>)> {
-    if bytes.u8()? != VERSION {
+fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
+    // The first version had no machines that people set up.
+    let version = bytes.u8()?;
+    if !(1..=VERSION).contains(&version) {
         return None;
     }
     let mut queue = Queue {
@@ -250,6 +298,14 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>)> {
                 spindle: bytes.f32()?,
                 tools: bytes.u8()?,
             },
+            only: match version {
+                1 => None,
+                _ => {
+                    let some = bytes.u8()? != 0;
+                    let only = Stations(bytes.u32()?);
+                    some.then_some(only)
+                }
+            },
         });
     }
     for _ in 0..bytes.u16()? {
@@ -282,6 +338,21 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>)> {
     }
     let mut stations = Vec::new();
     for _ in 0..bytes.u8()? {
+        let settings = match version {
+            1 => String::new(),
+            _ => bytes.long()?,
+        };
+        let config = if settings.is_empty() {
+            None
+        } else {
+            let (name, model, cura) = (bytes.text()?, bytes.text()?, bytes.text()?);
+            let slicing = bytes.long()?;
+            Some(
+                StationConfig::read(name, model, cura, slicing, settings)
+                    .ok()?
+                    .0,
+            )
+        };
         let has = bytes.u8()? != 0;
         let material = bytes.material()?;
         let loaded = has.then_some(material);
@@ -297,7 +368,14 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>)> {
             1 => Some((job, Ended::Cancelled)),
             _ => Some((job, Ended::Done)),
         };
-        stations.push((loaded, resting, on_it));
+        stations.push((config, loaded, resting, on_it));
     }
-    Some((queue, stations))
+    let mut codes = Vec::new();
+    if version > 1 {
+        for _ in 0..bytes.u8()? {
+            let code = u64::from(bytes.u32()?) << 32 | u64::from(bytes.u32()?);
+            codes.push((code, bytes.material()?));
+        }
+    }
+    Some((queue, stations, codes))
 }
