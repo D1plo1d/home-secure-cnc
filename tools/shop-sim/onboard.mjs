@@ -85,14 +85,15 @@ try {
   await picture("details");
   // What nobody has written down is not guessed, and it does not go on without.
   await button("Set it up").click();
-  await setup().getByText("Still missing: microsteps; filament from the extruder").waitFor();
+  await setup().getByText("Still missing: microsteps.").waitFor();
   check((await shop()).stations.length === 0, "nothing is set up with something missing");
   await picture("missing");
+  await app.locator("[data-typing]").click();
   await app.locator("#su-path").fill("far");
   await button("Set it up").click();
   await setup().getByText("that has to be a number from 1 to 3000").waitFor();
   await app.locator("#su-path").fill("");
-  check((await answer(app, { microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is two things");
+  check((await answer(app, { microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is one thing, and one that can be measured");
   // Something that makes no sense is said in words.
   await setup().getByText("All settings, or a printer.cfg").click();
   const settings = app.locator("#su-config"), good = await settings.inputValue();
@@ -107,6 +108,7 @@ try {
 
   // The motors: one is right, one turns the other way, one goes too far.
   const move = async (k) => { await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 }); };
+  await app.locator('[data-step="motors"]').click();
   await move(0);
   await app.locator('[data-right="0"]').click({ timeout: 20000 });
   await move(1);

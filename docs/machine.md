@@ -101,6 +101,6 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 
 ## Not built yet
 
-Tool length tables, `G54` to `G59`, tuning by itself (`PID_CALIBRATE`,
-`DELTA_CALIBRATE`, resonance, pressure advance), several nozzles, several motors for
+Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
+resonance, pressure advance), several nozzles, several motors for
 Z.

@@ -123,6 +123,7 @@ try {
 
   await add("a10m", "Geeetech A10M", "Flo");
   check((await app.locator('[data-set="how"][aria-pressed="true"]').innerText()) === "A motor for each axis", "Marlin has how it moves");
+  await app.locator("[data-typing]").click();
   await setup().getByText(/Marlin has 80 steps per mm there/).waitFor();
   await picture("from-marlin");
   const left = await answer(app, {

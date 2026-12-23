@@ -8,7 +8,10 @@
 //! connects to ground when it is pressed. Two sections are not Klipper's:
 //! `[spindle]` with `max_speed`, which makes it a mill, and `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
-//! that Z moves, and goes on by so many millimetres when something is done.
+//! that Z moves, and goes on by so many millimetres when something is done. In
+//! `unmeasured` it has what a person is still going to measure with the machine, and
+//! that may be missing: `turn-x`, `turn-y`, `turn-z`, `turn-a` for a delta's towers,
+//! `turn-e`, `end-x`, `end-y`, `path`.
 
 use crate::{BedArea, HeaterConfig, HomeConfig, Kind, Probe, Profile, Thermistor, Verify};
 use hs_motion::{
@@ -35,8 +38,11 @@ pub struct Settings {
     /// How wide and deep the bed is, if the head gets further than that, in
     /// millimetres. Both are the same for a round one.
     pub bed: Option<[f32; 2]>,
-    /// Something about it has not been tried yet, so it is not to be given work.
+    /// Something about it has not been tried or measured yet, so it is not to be given
+    /// work.
     pub unchecked: bool,
+    /// A person is still going to measure something of it with the machine.
+    pub unmeasured: bool,
 }
 
 /// What is wrong with a machine's settings.
@@ -140,6 +146,14 @@ impl<'a> Config<'a> {
     }
 }
 
+impl Config<'_> {
+    /// Whether a person is still going to measure this.
+    fn is_unmeasured(&self, what: &str) -> bool {
+        self.get("home_secure", "unmeasured")
+            .is_some_and(|all| all.split_ascii_whitespace().any(|one| one == what))
+    }
+}
+
 fn heading(line: &str) -> Option<&str> {
     let (name, _) = line.strip_prefix('[')?.split_once(']')?;
     Some(name.trim())
@@ -165,6 +179,11 @@ const FASTEST: f32 = 1000.0;
 /// The most steps a second a motor is asked for. A pulse and the gap after it take
 /// two microseconds at least.
 const MOST_STEPS: f32 = 200_000.0;
+/// What the engine is told that a motor of which nobody knows it moves in one turn, in
+/// millimetres. It is made more if that would be too many steps to count.
+const TURN: f32 = 40.0;
+/// How fast such a motor turns at most, in turns a second, and how fast it gets there.
+const TURNS: (f32, f32) = (1.0, 4.0);
 
 impl Settings {
     /// Reads a `printer.cfg`, or the part of it that matters here.
@@ -331,6 +350,14 @@ impl Settings {
             patience: 0.1,
         };
         let mut engine = engine;
+        let is_unmeasured = config.get("home_secure", "unmeasured").is_some();
+        let unmeasured = unmeasured(config, kinematics)?;
+        for (i, turn) in unmeasured.into_iter().enumerate() {
+            if let Some(turn) = turn {
+                engine.limits.axis_speed[i] = turn * TURNS.0;
+                engine.limits.axis_accel[i] = turn * TURNS.1;
+            }
+        }
         for (speed, motor) in engine.limits.axis_speed.iter_mut().zip(&steppers) {
             *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
         }
@@ -370,6 +397,7 @@ impl Settings {
                     true => config.number("spindle", "max_speed", 1.0..=100_000.0)?,
                     false => 0.0,
                 },
+                unmeasured,
             },
             sensors,
             closes: [false; 4],
@@ -379,10 +407,12 @@ impl Settings {
             },
             path: match mill {
                 true => 0.0,
+                false if config.is_unmeasured("path") => 0.0,
                 false => config.number("home_secure", "filament_path", 0.0..=3000.0)?,
             },
             bed: config.pair("home_secure", "bed_size", true)?,
-            unchecked: config.get("home_secure", "unchecked").is_some(),
+            unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
+            unmeasured: is_unmeasured,
         })
     }
 
@@ -578,26 +608,71 @@ fn is_reversed(pin: Option<&str>) -> bool {
     pin.is_some_and(|pin| pin.trim_start_matches(['^', '~']).starts_with('!'))
 }
 
+/// What a person still has to measure of X, Y, Z and the filament, by the motor's
+/// section.
+fn measures(section: &str) -> &'static str {
+    match section {
+        "stepper_x" => "turn-x",
+        "stepper_y" => "turn-y",
+        "stepper_z" => "turn-z",
+        "extruder" => "turn-e",
+        // A delta's are all the same.
+        _ => "turn-a",
+    }
+}
+
+/// How far the engine reckons that one turn of each motor goes, if nobody has measured
+/// it.
+fn unmeasured(config: &Config<'_>, kinematics: Kinematics) -> Result<[Option<f32>; 4], Wrong> {
+    let sections = match kinematics {
+        Kinematics::Delta(_) => TOWERS,
+        _ => AXES,
+    };
+    let mut out = [None; 4];
+    for (out, section) in out.iter_mut().zip(sections.into_iter().chain(["extruder"])) {
+        if config.has(section) && config.is_unmeasured(measures(section)) {
+            *out = Some(turn(steps_in_a_turn(config, section)?));
+        }
+    }
+    // Both motors of a CoreXY move the head together: that goes for both or for none.
+    if matches!(kinematics, Kinematics::CoreXy) && out[0].is_some() != out[1].is_some() {
+        return Err(wrong("home_secure", "unmeasured", Why::Clash));
+    }
+    Ok(out)
+}
+
+fn turn(steps: f32) -> f32 {
+    TURN.max(steps / 2500.0)
+}
+
+/// How many steps a motor makes until what it drives has gone round once.
+fn steps_in_a_turn(config: &Config<'_>, section: &'static str) -> Result<f32, Wrong> {
+    let steps = config.number_or(section, "full_steps_per_rotation", 200.0, 20.0..=1000.0)?;
+    let parts = config.number(section, "microsteps", 1.0..=256.0)?;
+    let mut gears = 1.0;
+    for pair in config.get(section, "gear_ratio").unwrap_or("").split(',') {
+        if pair.trim().is_empty() {
+            continue;
+        }
+        let ratio = pair.split_once(':').and_then(|(a, b)| {
+            let (a, b): (f32, f32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+            Some(a / b).filter(|ratio| (0.01..=1000.0).contains(ratio))
+        });
+        gears *= ratio.ok_or(wrong(section, "gear_ratio", Why::Number))?;
+    }
+    Ok(steps * parts * gears)
+}
+
 fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<StepperConfig, Wrong> {
-    // Klipper's name for it before 2021.
-    let steps_per_mm = if config.get(section, "step_distance").is_some() {
+    let steps_per_mm = if config.is_unmeasured(measures(section)) {
+        let steps = steps_in_a_turn(config, section)?;
+        steps / turn(steps)
+    } else if config.get(section, "step_distance").is_some() {
+        // Klipper's name for it before 2021.
         1.0 / config.number(section, "step_distance", 1e-5..=1.0)?
     } else {
         let turn = config.number(section, "rotation_distance", 0.01..=1000.0)?;
-        let steps = config.number_or(section, "full_steps_per_rotation", 200.0, 20.0..=1000.0)?;
-        let parts = config.number(section, "microsteps", 1.0..=256.0)?;
-        let mut gears = 1.0;
-        for pair in config.get(section, "gear_ratio").unwrap_or("").split(',') {
-            if pair.trim().is_empty() {
-                continue;
-            }
-            let ratio = pair.split_once(':').and_then(|(a, b)| {
-                let (a, b): (f32, f32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
-                Some(a / b).filter(|ratio| (0.01..=1000.0).contains(ratio))
-            });
-            gears *= ratio.ok_or(wrong(section, "gear_ratio", Why::Number))?;
-        }
-        steps * parts * gears / turn
+        steps_in_a_turn(config, section)? / turn
     };
     if !(0.5..=4000.0).contains(&steps_per_mm) {
         return Err(wrong(section, "rotation_distance", Why::Number));
@@ -620,12 +695,28 @@ fn switch(
     if pin.is_some_and(|pin| pin.contains("virtual_endstop")) {
         return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
     }
-    let at = config.number(axis, "position_endstop", -FAR..=FAR)?;
+    let end = config.get(axis, "homing_positive_dir");
+    let what = if axis == "stepper_x" {
+        "end-x"
+    } else {
+        "end-y"
+    };
+    let at = if axis != "stepper_z" && config.is_unmeasured(what) {
+        // Which end it is at has to be known all the same. As if it were right at the
+        // edge of the bed, until somebody has measured.
+        match end {
+            Some(yes) if yes.eq_ignore_ascii_case("true") => max,
+            Some(_) => min,
+            None => return Err(wrong(axis, "homing_positive_dir", Why::Missing)),
+        }
+    } else {
+        config.number(axis, "position_endstop", -FAR..=FAR)?
+    };
     if !(min..=max).contains(&at) {
         return Err(wrong(axis, "position_endstop", Why::Clash));
     }
     let quarter = (max - min) / 4.0;
-    let at_max = match config.get(axis, "homing_positive_dir") {
+    let at_max = match end {
         Some(yes) => yes.eq_ignore_ascii_case("true"),
         None if at <= min + quarter => false,
         None if at >= max - quarter => true,
@@ -790,6 +881,63 @@ mod tests {
 
     /// Klipper's for the Ender 3 V2, with a few comments.
     const ENDER: &str = include_str!("../tests/ender3-v2.cfg");
+
+    #[test]
+    fn what_is_still_to_be_measured_may_be_missing() {
+        let without: String = ENDER
+            .lines()
+            .filter(|line| !line.starts_with("rotation_distance"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let read = |more: &str| Settings::read(&format!("{without}\n[home_secure]\n{more}\n"));
+        assert_eq!(
+            read("filament_path: 400").unwrap_err().key,
+            "rotation_distance"
+        );
+        let s = read("unmeasured: turn-x turn-y turn-z turn-e path").unwrap();
+        assert!(s.unmeasured && s.unchecked && s.path == 0.0);
+        assert_eq!(s.profile.unmeasured, [Some(40.0); 4]);
+        // Two hundred steps of 16 parts.
+        let steps = s.profile.engine.machine.steppers.map(|m| m.steps_per_mm);
+        assert_eq!(steps, [80.0; 4]);
+        // One that is not said to be is missing still.
+        let wrong = read("filament_path: 400\nunmeasured: turn-x turn-y turn-z").unwrap_err();
+        assert_eq!(
+            (wrong.section, wrong.key),
+            ("extruder", "rotation_distance")
+        );
+        let wrong =
+            read("filament_path: 400\nunmeasured: turn-x turn-y turn-z turn-e").map(|s| s.path);
+        assert_eq!(wrong, Ok(400.0));
+
+        // Where the switches are may be measured, but not at which end.
+        let ends = |more: &str| {
+            let text = ENDER.replace("position_endstop: 0\n", &format!("{more}\n"));
+            Settings::read(&format!(
+                "{text}\n[home_secure]\nfilament_path: 400\nunmeasured: end-x end-y"
+            ))
+        };
+        assert_eq!(ends("").unwrap_err().key, "homing_positive_dir");
+        let s = ends("homing_positive_dir: true").unwrap();
+        let (home, max) = (s.profile.home, s.profile.engine.limits.max);
+        assert!(home[0].at_max && home[0].at == max[0] && home[1].at == max[1]);
+        let s = ends("homing_positive_dir: false").unwrap();
+        let (home, min) = (s.profile.home, s.profile.engine.limits.min);
+        assert!(!home[0].at_max && home[0].at == min[0]);
+    }
+
+    #[test]
+    fn both_motors_of_a_corexy_are_measured_or_none() {
+        let text = ENDER.replace("cartesian", "corexy");
+        let read = |more: &str| {
+            Settings::read(&format!(
+                "{text}\n[home_secure]\nfilament_path: 1\nunmeasured: {more}"
+            ))
+        };
+        assert_eq!(read("turn-x").unwrap_err().why, Why::Clash);
+        let s = read("turn-x turn-y").unwrap();
+        assert_eq!(s.profile.unmeasured, [Some(40.0), Some(40.0), None, None]);
+    }
 
     #[test]
     fn reads_a_printers_own_settings() {

@@ -87,4 +87,8 @@ pub struct Profile {
     pub retract: f32,
     /// Fastest the spindle turns, in turns a minute. Zero for none.
     pub spindle: f32,
+    /// For X, Y, Z and the filament, if nobody has measured yet how far one turn of its
+    /// motor goes: the millimetres that `engine` has for one, which are not true. It
+    /// only turns to be measured then.
+    pub unmeasured: [Option<f32>; 4],
 }

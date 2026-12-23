@@ -210,7 +210,7 @@ const TROUBLE = {
 };
 const REFUSAL = {
   away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
-  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
 };
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;

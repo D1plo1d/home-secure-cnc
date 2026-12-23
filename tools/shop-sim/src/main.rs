@@ -17,6 +17,9 @@
 //! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs.
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
+//! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
+//!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
+//! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
 
 mod bed;
 mod card;
@@ -40,6 +43,22 @@ struct Rig {
     making: bool,
     /// Since when somebody has had a hand on its switches.
     hand: Option<Instant>,
+    /// Steps a millimetre that its motors really make, once it was set up without
+    /// anybody knowing.
+    steps: Option<[f32; 4]>,
+    /// Where its head was left, if somebody has pushed it there.
+    start: Option<[f64; 3]>,
+}
+
+/// Numbers with commas in between, from the environment.
+fn numbers<const N: usize>(name: &str) -> Option<[f32; N]> {
+    let all: Vec<f32> = std::env::var(name)
+        .ok()
+        .filter(|text| !text.is_empty())?
+        .split(',')
+        .map(|n| n.trim().parse().expect("a number"))
+        .collect();
+    all.try_into().ok()
 }
 
 impl Drive for Rig {
@@ -63,7 +82,36 @@ impl Drive for Rig {
             (_, Some(_)) => [x * 0.4, y * 0.3, 0.0],
             _ => [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
         };
+        let motors = profile.engine.machine.steppers.map(|m| m.steps_per_mm);
+        if self.steps.is_none()
+            && let Some(turns) = numbers::<4>("SHOP_TURNS")
+            && profile.unmeasured != [None; 4]
+        {
+            let steps = |i: usize| match profile.unmeasured[i] {
+                Some(turn) => motors[i] * turn / turns[i],
+                None => motors[i],
+            };
+            self.steps = Some([0, 1, 2, 3].map(steps));
+            // Somebody has pushed it to the middle.
+            self.start = Some([x * 0.5, y * 0.5, z * 0.5]);
+        }
+        // It stays where it is when it is told more about itself.
+        let start = match (self.steps, self.start.take()) {
+            (Some(_), Some(start)) => start,
+            (Some(_), None) => {
+                let [x, y, z, _] = self.machine.position();
+                [x, y, z]
+            }
+            _ => start,
+        };
         let mut machine = Machine::new(profile, start);
+        if let Some(steps) = self.steps {
+            machine.really(steps);
+            machine.blocks = self.machine.blocks;
+            if let Some(ends) = numbers::<2>("SHOP_ENDS") {
+                machine.ends[..2].copy_from_slice(&ends.map(f64::from));
+            }
+        }
         if profile.bed.is_some() {
             machine.bed = uneven;
         }
@@ -282,6 +330,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         levels: false,
         bed: None,
         unchecked: false,
+        unmeasured: false,
         slicing: String::new(),
         settings: String::new(),
     };
@@ -360,6 +409,8 @@ fn main() {
                 bed: Bed::default(),
                 making: false,
                 hand: None,
+                steps: None,
+                start: None,
             })
             .collect(),
         dir,

@@ -8,12 +8,12 @@ The app asks.
 1. **Which one.** 617 of Cura's printers by name, any other printer, or a CNC
    mill. If Cura has one name for several, which of them exactly.
 2. **What is not known about it.** Everything that nobody has written down for
-   exactly that printer is asked for, and it is not set up without. Below that is
-   what is known, to change what is different, and all of the settings as text. A
+   exactly that printer is asked for, and it is not set up without, unless the
+   printer can help to measure it (below). Below that is what is known, to change what is different, and all of the settings as text. A
    whole `printer.cfg` can be pasted in.
-3. **Try it.** The temperatures it reads; each switch, pressed by hand; each motor,
-   10 mm at a time. If a motor goes the other way or another distance, one tap or
-   the measured distance puts the settings right. Then it homes.
+3. **Try it**, one step at a time. The temperatures it reads; each switch, pressed by
+   hand; each motor, 10 mm at a time. If a motor goes the other way or another
+   distance, one tap or the measured distance puts the settings right. Then it homes.
 4. **How high the nozzle is.** With a sheet of paper on the bed, a person brings the
    nozzle down until the paper just drags. That is zero from then on, whether Z is
    found with a switch, a probe or a delta's three switches.
@@ -23,6 +23,45 @@ make: `unchecked` in its settings has what is left, and the device goes by it.
 
 All of it can be done again later from the machine's menu, and the settings of a
 machine that is at work do not change under it.
+
+## Measured with the printer
+
+What nobody knows of a printer and the printer can help to find out is not asked for
+before, but measured on that screen. The app says what to do, has it move or heat, and
+asks what the ruler says. Whoever knows a value can say it instead.
+
+| What | How |
+|---|---|
+| How far each motor moves it | It turns by an eighth, and then to and fro, each time twice as far, until somebody sees it move by 5 mm. Then it goes a few centimetres, measured with a ruler before and after. If that is close to a belt or a screw as they are made, the app asks whether it is one. |
+| Where the switches of X and Y are | It homes, and a person measures from the nozzle to the edge of the bed. Nothing moves for that. |
+| How its heaters behave | Klipper's `PID_CALIBRATE`: `Command::Tune`. |
+| How much filament goes in | As with the other motors, with the nozzle hot. |
+| How far it is to the nozzle | Filament goes in slowly until somebody sees it come out. |
+
+**How big the bed is, is never found out by moving the head**: a person who steers it
+to the edge can run it into the frame (the owner, 2026-12-23). The app says to look it
+up at the maker. For the same reason, while it is not known how far a motor moves:
+
+- the device refuses everything but `Command::Turn`: homing, moving by hand, jobs;
+- a motor turns slowly, at most once a second, and comes to rest at any switch;
+- X and Y go back and forth near the middle, by 60 mm or a quarter of the bed at most,
+  and Z goes up, away from the bed, by 30 mm at most;
+- a person has pushed the head to the middle first, and has a button to stop it.
+
+There is no switch at the other end of an axis, so the device alone cannot know that it
+gets there: that a person pushes the head to the middle first does matter.
+
+The settings have what is still to be measured in `unmeasured`: `turn-x`, `turn-y`,
+`turn-z`, `turn-a` (a delta's towers), `turn-e`, `end-x`, `end-y`, `path`, `tune-nozzle`
+and `tune-bed`. The setting itself is missing then, and nothing stands in for it: until
+all of it is there the printer gets nothing to make.
+
+The arms of a delta, how far a probe is from the nozzle, what kind of sensors there are
+and how fast or hot it may get are still asked for.
+
+`tools/shop-sim/measure.mjs` has a person with a ruler measure a printer whose motors
+turn the other way round and whose switches are not at the edge, and a CoreXY and a
+delta.
 
 ## Nothing is made up
 
@@ -47,8 +86,8 @@ sensors are mostly its default, which may only mean that nobody looked.
 
 Steps per mm say how far an axis goes in a turn only with the microsteps of the board
 that they are for. Marlin has those when it tells the drivers itself, for 5 printers.
-For the others the app asks what the old board made, for X and Y and for Z, and works out
-the rest. Whoever does not know leaves it and measures. Steps that fit no belt or screw
+For the others somebody can say what the old board made, for X and Y and for Z, and the
+rest is worked out. Whoever does not know measures. Steps that fit no belt or screw
 as they are made (78.82) are somebody's own measurement, and left out. So are those that
 Marlin's settings for one printer do not agree on.
 
@@ -62,13 +101,15 @@ Left empty, and asked for:
 - the microsteps, which are the motor drivers', and those are new;
 - how far filament goes from the extruder to the nozzle, which none of them has.
 
+Of those the printer helps to measure what it can.
+
 Which way a motor turns, which way round a switch works and how high the nozzle is
 are never taken from anywhere: a person tries them (steps 3 and 4). How fast it
 homes and how finely it measures a bed are Klipper's defaults or the app's choice,
 and not about the machine.
 
 `tools/shop-sim/presets.mjs` chooses every printer on the real screen and fails if a
-value has no source or is missing without being asked for.
+value has no source, or is missing without being asked for or measured.
 
 ## The settings
 
@@ -87,12 +128,11 @@ works the other way round.
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[input_shaper]`, `[safe_z_home]` | as in Klipper |
 | `[spindle]` | `max_speed`: this is a mill |
-| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet |
+| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
 | `[thermistor name]` | a sensor of its own, as in Klipper |
 
 Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
-switches them on and off, as Klipper does. Klipper's `PID_CALIBRATE`, which finds
-the numbers, is not here yet. `pullup_resistor` is the board's: 4.7 kΩ.
+switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
 finding an end by stalling the motor against it, sensors that need an amplifier,

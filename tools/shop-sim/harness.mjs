@@ -82,16 +82,25 @@ export async function fillIn(page, name) {
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 
-/** Answers everything that the setup screen still needs: `answers` by what it asks, and nothing else may be asked. */
+/**
+ * Answers everything that the setup screen still needs: `answers` by what it asks, and
+ * nothing else may be asked. What the printer would help to measure is said too if it is
+ * among them. Returns what was asked.
+ */
 export async function answer(app, answers) {
   const asked = [];
+  if (await app.locator("[data-typing]").count()) await app.locator("[data-typing]").click();
   for (let n = 0; n < 60; n += 1) {
-    const next = await app.locator("#su-needs").evaluate((needs) => {
-      for (const at of needs.querySelectorAll('[id^="su-"]')) {
-        if (at.matches("input, select") ? !at.value : !at.querySelector('[aria-pressed="true"]')) return { id: at.id.slice(3), kind: at.tagName };
+    const next = await app.locator("#setup").evaluate((root, given) => {
+      for (const at of root.querySelectorAll('#su-needs [id^="su-"], #su-later [id^="su-"]')) {
+        const id = at.id.slice(3);
+        if (at.closest("#su-later") && !given.includes(id)) continue;
+        // Whoever says where a switch is says by that at which end.
+        if (id.startsWith("side-") && given.includes(id.replace("side", "end"))) continue;
+        if (at.matches("input, select") ? !at.value : !at.querySelector('[aria-pressed="true"]')) return { id, kind: at.tagName };
       }
       return null;
-    });
+    }, Object.keys(answers));
     if (!next) return asked;
     if (!(next.id in answers)) throw new Error(`failed: it asks for ${next.id}, which was not expected`);
     asked.push(next.id);
@@ -144,5 +153,5 @@ export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], p
     for (let k = 0; k < 30 && (now.moving || now.pos[2] > up + by / 2); k += 1) { await new Promise((r) => setTimeout(r, 60)); now = await live(); }
   }
   await app.locator('[data-paper="set"]:enabled').click();
-  await app.locator("#setup").getByText("Nozzle over the bed").waitFor({ timeout: 20000 });
+  await app.locator('[data-step="height"] .ok').waitFor({ timeout: 20000 });
 }

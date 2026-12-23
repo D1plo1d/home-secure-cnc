@@ -10,6 +10,8 @@ const FED: usize = 8192;
 const LINE: usize = 160;
 /// The furthest a motor turns to show which way it does, in millimetres.
 const NUDGE: f32 = 20.0;
+/// The most turns to measure one by, and the most in a second.
+const TURNS: (f32, f32) = (20.0, 1.0);
 /// Changes that can wait for the head to get there.
 const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
@@ -149,6 +151,13 @@ pub enum Command {
     /// Move X, Y, Z or the filament by this much, in millimetres, slowly, whether
     /// or not the machine knows where it is: to see which way a motor turns.
     Nudge(usize, f32),
+    /// Turns the motor of X, Y, Z or the filament by this many turns, at this many a
+    /// second, for a person to measure how far that goes: only while nobody knows. It
+    /// comes to rest where a switch is pressed on the way. By nothing, it does so now.
+    Turn(usize, f32, f32),
+    /// Finds out the PID settings of a heater at this temperature, °C. See
+    /// [`Status::tuned`].
+    Tune(usize, f32),
     /// Moves Z a little, by up to a millimetre, also to a few below the bed: to find
     /// out where the nozzle touches it.
     Trim(f32),
@@ -175,6 +184,8 @@ pub enum Refusal {
     OutOfBounds,
     /// The machine has no such thing.
     CannotDo,
+    /// Nobody has measured yet how far its motors move it.
+    Unmeasured,
 }
 
 /// What the machine's switches say.
@@ -250,6 +261,12 @@ pub struct Status {
     pub felt: bool,
     /// The bed's lowest and highest place, in millimetres, once it is measured.
     pub bed: Option<[f32; 2]>,
+    /// How many turns the last [`Command::Turn`] has made so far.
+    pub turned: f32,
+    /// Which heaters are finding out their settings.
+    pub tuning: [bool; 2],
+    /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
+    pub tuned: [Option<[f32; 3]>; 2],
 }
 
 /// What to do once every move queued is done.
@@ -283,6 +300,19 @@ enum Hold {
     Heat(usize),
     HeatWithin(usize, f32, f32),
     Probe,
+}
+
+/// A motor that turns to be measured.
+#[derive(Clone, Copy, Debug)]
+struct Turning {
+    /// X, Y, Z or the filament.
+    axis: usize,
+    /// What the engine has for one turn, in millimetres.
+    turn: f32,
+    /// Where it began, as the engine has it.
+    from: f32,
+    /// The switches that were pressed then, or not since.
+    pressed: [bool; 3],
 }
 
 /// What closes when it is there.
@@ -435,6 +465,7 @@ pub struct Controller<const N: usize> {
     /// Where the probe's pin was last told to be, and when.
     pin: Option<(bool, u32)>,
     seek: Option<Seek>,
+    turning: Option<Turning>,
     /// The thickness of the plate being touched, when that is what for.
     touch_off: Option<f32>,
     /// What the home switches said last.
@@ -503,6 +534,7 @@ impl<const N: usize> Controller<N> {
             apart: false,
             pin: None,
             seek: None,
+            turning: None,
             touch_off: None,
             pressed: [false; 3],
             felt: false,
@@ -562,6 +594,11 @@ impl<const N: usize> Controller<N> {
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
             bed: self.engine.mesh().map(Mesh::range),
+            turned: self
+                .turning
+                .map_or(0.0, |t| (self.engine.position()[t.axis] - t.from) / t.turn),
+            tuning: self.heaters.map(|h| h.is_some_and(|h| h.is_tuning())),
+            tuned: self.heaters.map(|h| h.and_then(|h| h.tuned())),
         }
     }
 
@@ -594,6 +631,7 @@ impl<const N: usize> Controller<N> {
         if let State::Stopped(_) = self.state {
             return Err(Refusal::Busy);
         }
+        self.is_measured(command)?;
         match command {
             Command::Start(len) => {
                 if self.state != State::Idle || !self.engine.is_done() {
@@ -694,6 +732,18 @@ impl<const N: usize> Controller<N> {
                 self.engine.go();
                 self.since = self.now;
                 Ok(())
+            }
+            Command::Turn(axis, turns, speed) => self.turn(axis, turns, speed),
+            Command::Tune(which, to) => {
+                if self.state != State::Idle || self.job {
+                    return Err(Refusal::Busy);
+                }
+                let heater = self.heaters.get_mut(which).and_then(Option::as_mut);
+                self.since = self.now;
+                match heater.ok_or(Refusal::CannotDo)?.tune(to) {
+                    true => Ok(()),
+                    false => Err(Refusal::TooHot),
+                }
             }
             Command::Trim(by) => {
                 if !self.is_free() || !self.engine.is_done() {
@@ -825,6 +875,81 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Refuses what takes knowing how far a turn of the motors goes, while nobody does.
+    fn is_measured(&self, command: Command) -> Result<(), Refusal> {
+        let [head @ .., filament] = self.profile.unmeasured.map(|turn| turn.is_some());
+        let head = head.contains(&true);
+        let unknown = match command {
+            Command::Start(_) => head || filament,
+            Command::Extrude(..) | Command::Nudge(3, _) => filament,
+            Command::Home(_)
+            | Command::Jog(..)
+            | Command::Nudge(..)
+            | Command::Trim(_)
+            | Command::TouchOff(_)
+            | Command::Level
+            | Command::Advance(_) => head,
+            _ => false,
+        };
+        match unknown {
+            true => Err(Refusal::Unmeasured),
+            false => Ok(()),
+        }
+    }
+
+    fn turn(&mut self, axis: usize, turns: f32, speed: f32) -> Result<(), Refusal> {
+        if turns == 0.0 {
+            if self.turning.is_none() || !self.is_free() {
+                return Err(Refusal::Nothing);
+            }
+            self.stop_turning();
+            return Ok(());
+        }
+        if self.state != State::Idle || self.job || !self.engine.is_done() {
+            return Err(Refusal::Busy);
+        }
+        let turn = self.profile.unmeasured.get(axis).copied().flatten();
+        let turn = turn.ok_or(Refusal::CannotDo)?;
+        if !(fabsf(turns) <= TURNS.0 && speed > 0.0) {
+            return Err(Refusal::CannotDo);
+        }
+        if axis < 3 && self.is_delta() {
+            self.part();
+        }
+        let by = turns * turn;
+        let mut to = self.engine.end();
+        if axis < 3 {
+            to[axis] += by;
+        }
+        self.turning = Some(Turning {
+            axis,
+            turn,
+            from: self.engine.position()[axis],
+            pressed: self.pressed,
+        });
+        self.engine
+            .push_anywhere(Move {
+                to,
+                extrude: if axis == 3 { by } else { 0.0 },
+                speed: speed.min(TURNS.1) * turn,
+                mark: 0,
+            })
+            .map_err(|_| Refusal::CannotDo)?;
+        self.engine.go();
+        self.since = self.now;
+        Ok(())
+    }
+
+    /// Comes to rest, at a motor's own pace.
+    fn stop_turning(&mut self) {
+        if let Some(turning) = self.turning
+            && !self.engine.is_done()
+        {
+            self.engine
+                .brake(self.profile.engine.limits.axis_accel[turning.axis]);
+        }
+    }
+
     /// Whether a person may move the machine by hand.
     fn is_free(&self) -> bool {
         self.state == State::Idle
@@ -861,6 +986,7 @@ impl<const N: usize> Controller<N> {
         self.homing = None;
         self.leveling = None;
         self.seek = None;
+        self.turning = None;
         self.touch_off = None;
         // In, whatever it was at.
         self.pin = self.pin.map(|_| (false, self.now));
@@ -2171,6 +2297,15 @@ impl<const N: usize> Controller<N> {
     pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
         self.pressed = inputs.home;
         self.felt = inputs.probe;
+        // Where the ends are nobody knows yet, but this is one.
+        if let Some(turning) = &mut self.turning
+            && turning.axis < 3
+        {
+            let before = core::mem::replace(&mut turning.pressed, inputs.home);
+            if (0..3).any(|i| inputs.home[i] && !before[i]) {
+                self.stop_turning();
+            }
+        }
         if let Some(seek) = &mut self.seek
             && seek.hit.is_none()
         {
@@ -2200,9 +2335,9 @@ impl<const N: usize> Controller<N> {
         self.engine.render(out);
     }
 
-    /// Whether it is looking for a switch.
+    /// Whether it is looking for a switch, or stops if there is one.
     pub fn is_seeking(&self) -> bool {
-        self.seek.is_some()
+        self.seek.is_some() || (self.turning.is_some() && !self.engine.is_done())
     }
 
     /// To be called ten times a second ([`TICK_MS`]) with the time in
@@ -2223,6 +2358,9 @@ impl<const N: usize> Controller<N> {
             if heater.is_none_or(|h| h.target() == 0.0) {
                 *power = 0.0;
             }
+        }
+        if self.heaters.iter().flatten().any(Heater::is_tuning) {
+            self.since = now;
         }
         if now.wrapping_sub(self.since) >= IDLE_HOT {
             match self.state {

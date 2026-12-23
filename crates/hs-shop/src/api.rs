@@ -182,6 +182,9 @@ impl<F: Files> Shop<F> {
                 match what {
                     0 => {
                         let to = Some(r.material()?).filter(|m| !m.kind.is_empty());
+                        if self.stations.get(i)?.config.unmeasured {
+                            return Some(Err("not measured"));
+                        }
                         no(self.change_material(i, to, drive), "busy")
                     }
                     1 => no(self.guide_done(i, drive), "not now"),
@@ -478,6 +481,9 @@ impl<F: Files> Shop<F> {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
         }
         j.yes("unchecked", station.config.unchecked);
+        if station.config.unmeasured {
+            j.yes("unmeasured", true);
+        }
         j.count("nozzle", can.nozzle.into());
         j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
         j.text("cura", &station.config.cura);
@@ -689,6 +695,7 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::TooHot => "too hot",
         Refusal::OutOfBounds => "out of bounds",
         Refusal::CannotDo => "cannot",
+        Refusal::Unmeasured => "not measured",
     })
 }
 
@@ -830,6 +837,21 @@ fn write_live(j: &mut Json, status: &Status) {
     if let Some(bed) = status.bed {
         j.list("bed", |j| bed.iter().for_each(|h| j.number("", *h)));
     }
+    if status.turned != 0.0 {
+        // In thousandths of a turn.
+        j.whole("turned", (status.turned * 1000.0) as i32);
+    }
+    if let Some(which) = status.tuning.iter().position(|tuning| *tuning) {
+        j.count("tuning", which as u32);
+    }
+    if status.tuned != [None; 2] {
+        j.list("tuned", |j| {
+            for tuned in status.tuned {
+                let words = tuned.map(|[p, i, d]| alloc::format!("{p:.3} {i:.3} {d:.3}"));
+                j.text("", words.as_deref().unwrap_or(""));
+            }
+        });
+    }
 }
 
 fn read_axes(r: &mut In<'_>) -> Option<[bool; 3]> {
@@ -858,6 +880,8 @@ fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
         15 => Command::Trim(r.f32()?),
         16 => Command::Level,
         17 => Command::Advance(r.f32()?),
+        18 => Command::Turn(usize::from(r.u8()?), r.f32()?, r.f32()?),
+        19 => Command::Tune(usize::from(r.u8()?), r.f32()?),
         _ => return None,
     }))
 }

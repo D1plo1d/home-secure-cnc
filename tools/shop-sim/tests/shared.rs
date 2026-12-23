@@ -118,6 +118,7 @@ impl Printer {
             levels: false,
             bed: None,
             unchecked: false,
+            unmeasured: false,
         };
         let mut shop = Shop::new(vec![config], Memory::new(1 << 20));
         shop.stations[0].loaded = Some(Material {

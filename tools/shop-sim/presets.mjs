@@ -3,7 +3,7 @@
 // Nothing about a printer is made up. Every printer that the app knows is chosen on
 // the real screen: each value that is filled in has to be in Klipper's settings for
 // exactly that one, or in Marlin's or Cura's for it, and everything else has to be
-// asked for.
+// asked for, or be on the list of what the printer helps to measure.
 //
 //   node tools/shop-sim/presets.mjs <bootstrap dist dir> <shop-sim binary>
 
@@ -34,6 +34,7 @@ try {
     const seen = (more) => out.push({
       ...more, title: root.querySelector(".big").textContent, settings: document.getElementById("su-config").value, problem: document.getElementById("su-problem").textContent,
       asks: [...root.querySelectorAll('#su-needs [id^="su-"]')].filter((at) => (at.matches("input, select") ? !at.value : !at.querySelector('[aria-pressed="true"]'))).map((at) => at.id.slice(3)),
+      measures: (document.getElementById("su-later")?.dataset.words || "").split(" ").filter(Boolean),
     });
     for (const [id] of (await printerBook()).list) {
       await tap({ model: id });
@@ -47,6 +48,7 @@ try {
         const mine = files[id]?.[+k || 0]?.marlin;
         if (mine && k !== "none") {
           await tap({ model: id }); if (k !== "") await tap({ which: k });
+          await tap({ typing: "" });
           for (const [set, v] of [["feels", "switch"], ["steps", "400"], ["fine-xy", "32"], ["fine-z", "8"]]) if (root.querySelector(`[data-set="${set}"]`)) await tap({ set, v });
           seen({ id, which: k, how: mine.moves, said: true });
         }
@@ -57,13 +59,13 @@ try {
   check(all.length > 1500, `every printer was looked at (${all.length})`);
 
   const wrong = [], known = new Set(), few = [], some = new Set(), left = [];
-  for (const { id, which, how, said, settings, asks, problem } of all) {
+  for (const { id, which, how, said, settings, asks, measures, problem } of all) {
     const has = flat(settings), files = klipper.of[id] || [], entry = which === "none" ? undefined : files[Number(which) || 0], file = entry?.config && entry, marlin = entry?.marlin, bad = (what) => wrong.push(`${id} ${which} ${how}: ${what}`);
     const [w, d, h] = ["machine_width", "machine_depth", "machine_height"].map((k) => says(id, k));
     if (problem) bad(problem);
     if (id === "custom") { if (!how && Object.keys(has).length) bad(`has ${JSON.stringify(has)}`); continue; }
     // Marlin's steps per mm are for the board that was in it.
-    const turn = Object.fromEntries(said && marlin.steps ? ["x", "y", "z"].map((a, k) => [`stepper_${a}.rotation_distance`, marlin.steps[k] && +(400 * (marlin.microsteps || (k < 2 ? 32 : 8)) / marlin.steps[k]).toFixed(4)]) : []);
+    const turn = Object.fromEntries((said || marlin?.microsteps) && marlin.steps && (!how || how === marlin.moves) ? ["x", "y", "z"].map((a, k) => [`stepper_${a}.rotation_distance`, marlin.steps[k] && +((said ? 400 : 200) * (marlin.microsteps || (k < 2 ? 32 : 8)) / marlin.steps[k]).toFixed(4)]) : []);
     if (said) for (const [key, v] of Object.entries(turn)) if (v && Number(has[key]) !== v) bad(`${key} is ${has[key]} and not ${v}`);
     if (said && marlin.ends?.[2] && has["stepper_z.homing_positive_dir"] !== String(marlin.ends[2] > 0)) bad("Z does not look for the end that Marlin has");
     const from = file ? { ...flat(klipper.configs[file.config].settings), ...(file.set || {}) } : {};
@@ -80,6 +82,7 @@ try {
         "extruder.full_steps_per_rotation": said, "stepper_x.full_steps_per_rotation": said, "stepper_y.full_steps_per_rotation": said, "stepper_z.full_steps_per_rotation": said,
         "stepper_a.full_steps_per_rotation": said, "stepper_b.full_steps_per_rotation": said, "stepper_c.full_steps_per_rotation": said,
         "stepper_x.rotation_distance": Number(v) === turn[key], "stepper_y.rotation_distance": Number(v) === turn[key], "stepper_z.rotation_distance": Number(v) === turn[key],
+        "stepper_x.homing_positive_dir": v === String(marlin?.ends?.[0] > 0), "stepper_y.homing_positive_dir": v === String(marlin?.ends?.[1] > 0),
         "stepper_z.homing_positive_dir": said && !!marlin.ends?.[2], "printer.print_radius": Number(v) >= w / 2,
         "home_secure.bed_size": v === String(w) || v.startsWith(`${w}, `),
       }[key];
@@ -88,18 +91,21 @@ try {
       if (!sourced && !tried) bad(`${key} is made up: ${v}`);
     }
     // Whatever it needs is there or asked for.
-    const there = (key, ...ids) => { if (!(key in has) && !ids.some((id) => asks.includes(id))) bad(`${key} is neither there nor asked for`); };
+    const helps = measures.map((word) => ({ "tune-nozzle": "control-nozzle", "tune-bed": "control-bed" })[word] || word);
+    if (measures.some((word) => /^size|bed|^arm|^radius/.test(word) && word !== "tune-bed")) bad(`offers to measure ${measures}`);
+    const there = (key, ...ids) => { if (!(key in has) && !ids.some((id) => asks.includes(id) || helps.includes(id))) bad(`${key} is neither there nor asked for`); };
     if (!file && !how && !marlin?.moves) { if (!asks.includes("how")) bad("does not ask how it moves"); continue; }
     const delta = has["printer.kinematics"] === "delta", belt = asks.includes("clear");
     for (const s of delta ? ["stepper_a"] : ["stepper_x", "stepper_y", "stepper_z"]) there(`${s}.rotation_distance`, `turn-${s.at(-1)}`);
     there("extruder.rotation_distance", "turn-e"); there("extruder.nozzle_diameter", "nozzle"); there("extruder.sensor_type", "sensor-nozzle"); there("extruder.max_temp", "max-nozzle"); there("extruder.control", "control-nozzle");
     there("home_secure.filament_path", "path"); there("printer.max_velocity", "speed"); there("printer.max_accel", "accel");
     if (!asks.includes("microsteps")) bad("does not ask for microsteps");
-    if (!file && !said && !asks.includes("steps")) bad("does not ask for the steps of its motors");
     if (delta) { there("stepper_a.arm_length", "arm"); there("printer.delta_radius", "radius"); there("printer.print_radius", "size0"); there("stepper_a.position_endstop", "size2"); } else {
       there("stepper_x.position_max", "size0"); there("stepper_y.position_max", "size1"); there("stepper_z.position_max", "size2"); there("printer.max_z_velocity", "speed-z");
       if (!asks.includes("size0")) there("stepper_x.position_endstop", "end-x");
       if (!asks.includes("size1")) there("stepper_y.position_endstop", "end-y");
+      // It has to be known at which end a switch is before anybody lets it look.
+      for (const a of ["x", "y"]) if (measures.includes(`end-${a}`)) there(`stepper_${a}.homing_positive_dir`, `side-${a}`);
       if (!belt && !has["stepper_z.endstop_pin"]) there("stepper_z.endstop_pin", "feels");
     }
     if (has["heater_bed.sensor_type"] === undefined && Object.keys(from).some((k) => k.startsWith("heater_bed."))) there("heater_bed.sensor_type", "sensor-bed");
