@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{BED, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
 use hs_motion::{AXES, E, Engine, Move, Refused};

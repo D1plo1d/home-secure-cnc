@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Puts the slicer together as the files a device serves: one script, the
 //! engine, and the settings of the printers at hand.

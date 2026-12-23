@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The whole workshop in a real Chrome: set it up as a new device, load it, send
 // it files, and watch it make them.

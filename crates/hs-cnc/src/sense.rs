@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2016-2019  Kevin O'Connor <kevin@koconnor.net>
 //
 // The thermistors are Klipper's, from klippy/extras/thermistor.py and

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [env]
 # The printers whose settings the slicer gets, by Cura's names, with commas: see
 # `CURA` in src/board.rs. Each is about 3 kB.

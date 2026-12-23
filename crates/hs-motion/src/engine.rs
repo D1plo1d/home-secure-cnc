@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::plan::{Limits, Move, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};

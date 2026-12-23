@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Brings the slicer in `web/slicer/cura` up to date.
 #
 #   web/slicer/update.sh <a checkout of D1plo1d/cura-wasm that has been built>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // From a model to the queue: where it stands, what it is made of, how fine and
 // how strong, then slicing, a look at the layers, and off it goes. Everything

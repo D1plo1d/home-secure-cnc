@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Enough G-code to print a sliced file: `G0`, `G1`, `G28`, `G90` to `G92`,
 //! `M82` and `M83`. Everything else is passed over.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // From a model to a printed part, in a real Chrome: drop STL files in, slice them
 // in the browser, look at the layers, and let the simulated printers make them.

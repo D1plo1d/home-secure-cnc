@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-shop"
 description = "A workshop of 3D printers and CNC machines: what files need, packages of parts, loaded materials, and which machine makes what next."

@@ -55,14 +55,21 @@ node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/
 Copyright (C) 2026 Rob Gilson and contributors.
 
 This is free software, and is meant to stay so: you can redistribute it and/or
-modify it under the terms of the [GNU General Public License](LICENSE) as
+modify it under the terms of the [GNU Affero General Public License](LICENSE) as
 published by the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version. It comes with no warranty.
 
-The slicer in `web/slicer/cura` is a port of UltiMaker Cura and keeps its
-licences, the AGPL 3 and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)). With
-it in, whoever uses the app over a network has to be offered the source of all of
-it.
+Whoever uses the app over a network has to be offered the source of the version
+they use. The app says where that is, at the bottom of its first page. If you
+change this and let others use it, set `HS_SOURCE` to where yours is when you
+build it.
+
+Two parts keep the licences they came with, and may be combined with the rest:
+
+- `crates/hs-cnc/src/heat.rs` and `sense.rs` follow Klipper's code and are under
+  version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
+- The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
+  and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
 
 Whoever ships a machine with this in it, changed or not, owes its owner the
 source and the means to install their own version. Home Secure itself is under
