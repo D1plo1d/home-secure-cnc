@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
 use esp_hal::time::Instant;
+use hs_device::{Fetch, FetchProblem, FileId, FileKey};
 use hs_firmware::{Product, run};
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
@@ -79,6 +80,7 @@ struct Printer {
     drive: Remote,
     /// The revision of the shop kept last.
     kept: u32,
+    random: Option<fn(&mut [u8])>,
 }
 
 impl hs_device::Machine for Printer {
@@ -116,6 +118,9 @@ impl hs_device::Machine for Printer {
     fn files(&mut self, files: Option<Box<dyn hs_device::Files>>) {
         if let Some(files) = files {
             self.shop = shop(Store::Card(Card(files)));
+            if let Some(random) = self.random {
+                hs_shop_device::share(&mut self.shop, random);
+            }
         }
     }
 
@@ -131,6 +136,27 @@ impl hs_device::Machine for Printer {
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.hear(now(), from, message, drives);
+    }
+
+    fn random(&mut self, random: fn(&mut [u8])) {
+        self.random = Some(random);
+        hs_shop_device::share(&mut self.shop, random);
+    }
+
+    fn fetch(&mut self) -> Option<Fetch> {
+        hs_shop_device::fetch(&self.shop)
+    }
+
+    fn fetched(&mut self, id: &FileId, at: u32, bytes: &[u8]) -> bool {
+        hs_shop_device::fetched(&mut self.shop, id, at, bytes)
+    }
+
+    fn fetch_over(&mut self, id: &FileId, how: Result<(), FetchProblem>) {
+        hs_shop_device::fetch_over(&mut self.shop, id, how);
+    }
+
+    fn give(&mut self, id: &FileId, at: u32, out: &mut [u8]) -> Option<(FileKey, usize)> {
+        hs_shop_device::give(&mut self.shop, id, at, out)
     }
 
     fn busy(&self) -> bool {
@@ -159,6 +185,7 @@ async fn main(spawner: Spawner) -> ! {
                 shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),
                 drive,
                 kept: 0,
+                random: None,
             }) as Box<dyn hs_device::Machine>)
         },
     };

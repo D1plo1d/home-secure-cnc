@@ -18,10 +18,15 @@ hs-shelf = { path = "../../home-safe/crates/hs-shelf", features = ["card"] }
 hs-cnc = { path = "../../crates/hs-cnc" }
 hs-shop = { path = "../../crates/hs-shop" }
 hs-shop-app = { path = "../../crates/hs-shop-app" }
+hs-shop-device = { path = "../../crates/hs-shop-device" }
 hs-slicer = { path = "../../crates/hs-slicer" }
 motion-sim = { path = "../motion-sim" }
 fatfs = "0.3.6"
 getrandom = "0.4"
+
+[dev-dependencies]
+hs-card = { path = "../../home-safe/crates/hs-card", features = ["sign"] }
+hs-provision = { path = "../../home-safe/crates/hs-provision" }
 
 [features]
 audio = ["device-sim/audio"]

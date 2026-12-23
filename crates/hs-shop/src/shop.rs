@@ -2,9 +2,10 @@
 
 use crate::group::{Candidate, Group, Outcome, Seat};
 use crate::{
-    Can, File, Fit, Guide, HERE, Job, Material, Names, Never, Package, Queue, Scanner, Step, Which,
-    fit,
+    Can, File, Fit, Guide, HERE, Job, Material, Names, Naming, Never, Package, Queue, Scanner,
+    Shared, Step, Which, fit,
 };
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Command, Ended, Kind, Refusal, Settings, State, Status, Wrong};
@@ -334,7 +335,7 @@ impl View<'_> {
 }
 
 /// A file on its way in.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct Upload {
     pub(crate) id: u32,
     name: String,
@@ -342,6 +343,9 @@ pub(crate) struct Upload {
     pub(crate) got: u32,
     only: Option<Vec<Which>>,
     scanner: Scanner,
+    /// Finds out its name, or it has one: it comes from another device.
+    naming: Option<Box<dyn Naming>>,
+    shared: Option<Shared>,
 }
 
 /// The most files that can be on their way in at once.
@@ -356,6 +360,12 @@ const REMOVED: usize = 3;
 
 /// Finds a file of the slicer by its name.
 pub type Slicer = fn(&str) -> Option<&'static [u8]>;
+
+/// Starts finding out what devices are to call a file, given 32 random bytes.
+pub type NameFile = fn([u8; 32]) -> Box<dyn Naming>;
+
+/// Fills bytes at random.
+pub type Random = fn(&mut [u8]);
 
 /// Machines, files and what there is to make.
 #[derive(Debug)]
@@ -374,6 +384,8 @@ pub struct Shop<F> {
     most: usize,
     /// Gives a file of the slicer by its name. See [`Self::set_slicer`].
     pub(crate) slicer: Option<Slicer>,
+    /// See [`Self::set_naming`].
+    naming: Option<(NameFile, Random)>,
     pub(crate) uploads: Vec<Upload>,
     /// Finished files not in a package yet.
     pub(crate) loose: Vec<u32>,
@@ -396,6 +408,12 @@ impl<F: Files> Shop<F> {
     /// app asks for its files by name, as `hs_slicer::part` has them.
     pub fn set_slicer(&mut self, slicer: Slicer) {
         self.slicer = Some(slicer);
+    }
+
+    /// Lets other devices have files that are added here, and so make what is in the
+    /// queue: how to find out what to call one, and where random bytes come from.
+    pub fn set_naming(&mut self, naming: NameFile, random: Random) {
+        self.naming = Some((naming, random));
     }
 
     /// How much can be kept, if not without end: from then on [`Self::to_bytes`]
@@ -428,6 +446,7 @@ impl<F: Files> Shop<F> {
             away: None,
             most: usize::MAX,
             slicer: None,
+            naming: None,
             uploads: Vec::new(),
             loose: Vec::new(),
             removed: Vec::new(),
@@ -465,12 +484,28 @@ impl<F: Files> Shop<F> {
         len: u32,
         only: Option<Vec<Which>>,
     ) -> Result<u32, NotTaken> {
+        let naming = self.naming.map(|(name, random)| {
+            let mut key = [0; 32];
+            random(&mut key);
+            name(key)
+        });
+        self.take_in(name, len, only, naming, None)
+    }
+
+    pub(crate) fn take_in(
+        &mut self,
+        name: &str,
+        len: u32,
+        only: Option<Vec<Which>>,
+        naming: Option<Box<dyn Naming>>,
+        shared: Option<Shared>,
+    ) -> Result<u32, NotTaken> {
         if len == 0 {
             return Err(NotTaken::Incomplete);
         }
         // What is kept about a file is less than this and its name.
         let only_bytes = only.as_ref().map_or(0, |only| 9 * only.len());
-        if !self.has_room(160 + name.len() + only_bytes) {
+        if !self.has_room(230 + name.len() + only_bytes) {
             return Err(NotTaken::QueueFull);
         }
         if self.uploads.len() == UPLOADS {
@@ -489,6 +524,8 @@ impl<F: Files> Shop<F> {
             got: 0,
             only,
             scanner: Scanner::new(),
+            naming,
+            shared,
         });
         Ok(id)
     }
@@ -518,8 +555,32 @@ impl<F: Files> Shop<F> {
             return Err(self.no_room());
         }
         upload.scanner.feed(bytes);
+        if let Some(naming) = &mut upload.naming {
+            naming.feed(bytes);
+        }
         upload.got += bytes.len() as u32;
         Ok(())
+    }
+
+    /// Takes a file in from the start again. Whether it can.
+    pub(crate) fn start_over(&mut self, id: u32) -> bool {
+        let Some(upload) = self.uploads.iter_mut().find(|u| u.id == id) else {
+            return false;
+        };
+        (upload.got, upload.scanner) = (0, Scanner::new());
+        self.files.remove(id);
+        self.files.create(id, upload.len)
+    }
+
+    /// Reads bytes of a file for another device, which asks for it by the start of
+    /// what devices call it ([`Shared`]). The key to it, and how many bytes.
+    pub fn give(&mut self, id: &[u8; 32], at: u32, out: &mut [u8]) -> Option<([u8; 32], usize)> {
+        let (file, shared) = self.queue.files.iter().find_map(|file| {
+            let shared = file.shared.filter(|shared| shared[..32] == *id)?;
+            Some((file.id, shared))
+        })?;
+        let key = shared[32..64].try_into().expect("32 bytes");
+        Some((key, self.files.read(file, at, out)))
     }
 
     /// A file is all there: finds out what it needs. `None` if it is not.
@@ -537,6 +598,7 @@ impl<F: Files> Shop<F> {
             needs: upload.scanner.finish(),
             only: upload.only,
             from: None,
+            shared: upload.naming.map(Naming::finish).or(upload.shared),
         });
         self.changed();
         self.queue.files.last()
@@ -705,6 +767,7 @@ impl<F: Files> Shop<F> {
                     },
                     len: file.len,
                     file_name: file.name.clone(),
+                    shared: file.shared,
                     names: Names {
                         package: package.name.clone(),
                         part: part.name.clone(),

@@ -147,8 +147,10 @@ jobs:
         working-directory: tools/shop-sim
         run: |
           cargo fmt --check
-          cargo clippy --release --locked -- -D warnings
+          (cd ../../crates/hs-shop-device && cargo fmt --check)
+          cargo clippy --release --locked --all-targets -- -D warnings
           cargo build --release --locked
+          cargo test --release --locked
       - name: Set it up, send it files, and watch it make them
         run: |
           npm install --no-save --no-audit --no-fund playwright-core

@@ -1827,6 +1827,7 @@ dependencies = [
  "hs-motion",
  "hs-shop",
  "hs-shop-app",
+ "hs-shop-device",
  "hs-slicer",
  "static_cell",
 ]
@@ -1882,6 +1883,14 @@ dependencies = [
 [[package]]
 name = "hs-shop-app"
 version = "0.0.0"
+
+[[package]]
+name = "hs-shop-device"
+version = "0.0.0"
+dependencies = [
+ "hs-device",
+ "hs-shop",
+]
 
 [[package]]
 name = "hs-slicer"

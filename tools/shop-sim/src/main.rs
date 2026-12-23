@@ -24,6 +24,7 @@ mod card;
 use bed::Bed;
 use card::Card;
 use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
+use hs_device::{Fetch, FetchProblem, FileId, FileKey};
 use hs_shop::{Can, Drive, Memory, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
@@ -180,6 +181,29 @@ impl hs_device::Machine for Workshop {
         let mut world = self.0.lock().expect("no panics");
         let now = world.started.elapsed().as_millis() as u32;
         world.with(|shop, drives| shop.hear(now, from, message, drives));
+    }
+
+    fn random(&mut self, random: fn(&mut [u8])) {
+        hs_shop_device::share(&mut self.0.lock().expect("no panics").shop, random);
+    }
+
+    fn fetch(&mut self) -> Option<Fetch> {
+        hs_shop_device::fetch(&self.0.lock().expect("no panics").shop)
+    }
+
+    fn fetched(&mut self, id: &FileId, at: u32, bytes: &[u8]) -> bool {
+        let mut world = self.0.lock().expect("no panics");
+        hs_shop_device::fetched(&mut world.shop, id, at, bytes)
+    }
+
+    fn fetch_over(&mut self, id: &FileId, how: Result<(), FetchProblem>) {
+        let mut world = self.0.lock().expect("no panics");
+        hs_shop_device::fetch_over(&mut world.shop, id, how);
+    }
+
+    fn give(&mut self, id: &FileId, at: u32, out: &mut [u8]) -> Option<(FileKey, usize)> {
+        let mut world = self.0.lock().expect("no panics");
+        hs_shop_device::give(&mut world.shop, id, at, out)
     }
 
     fn busy(&self) -> bool {

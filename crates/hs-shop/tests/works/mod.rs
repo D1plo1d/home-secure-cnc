@@ -6,7 +6,8 @@
 
 use hs_cnc::{Command, Kind, Refusal, Settings, Status};
 use hs_shop::{
-    Can, Drive, Files, Keeps, Material, Memory, Package, Part, Shop, StationConfig, Store, Wish,
+    Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shared, Shop, StationConfig,
+    Store, Wish,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::cell::RefCell;
@@ -171,8 +172,19 @@ impl Works {
                 Rig(machine)
             })
             .collect();
+        let mut shop = Shop::new(stations, files);
+        shop.set_naming(
+            |key| {
+                Box::new(Name {
+                    key,
+                    len: 0,
+                    hash: 7,
+                })
+            },
+            |key| key.fill(3),
+        );
         Self {
-            shop: Shop::new(stations, files),
+            shop,
             rigs,
             card: None,
         }
@@ -254,5 +266,29 @@ pub fn package(name: &str, copies: u16, parts: Vec<Part>) -> Package {
         parts,
         held: false,
         rank: 0,
+    }
+}
+
+/// Names files in some way that differs for each, as `hs_device::FileNaming` does.
+#[derive(Debug)]
+struct Name {
+    key: [u8; 32],
+    len: u32,
+    hash: u64,
+}
+
+impl Naming for Name {
+    fn feed(&mut self, bytes: &[u8]) {
+        self.len += bytes.len() as u32;
+        for byte in bytes {
+            self.hash = (self.hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    fn finish(self: Box<Self>) -> Shared {
+        let mut name = [0; 68];
+        name[..8].copy_from_slice(&self.hash.to_be_bytes());
+        name[32..64].copy_from_slice(&self.key);
+        name[64..].copy_from_slice(&self.len.to_be_bytes());
+        name
     }
 }

@@ -885,6 +885,14 @@ name = "hs-shop-app"
 version = "0.0.0"
 
 [[package]]
+name = "hs-shop-device"
+version = "0.0.0"
+dependencies = [
+ "hs-device",
+ "hs-shop",
+]
+
+[[package]]
 name = "hs-sim"
 version = "0.0.0"
 dependencies = [
@@ -1624,12 +1632,15 @@ dependencies = [
  "device-sim",
  "fatfs",
  "getrandom",
+ "hs-card",
  "hs-cnc",
  "hs-crypto",
  "hs-device",
+ "hs-provision",
  "hs-shelf",
  "hs-shop",
  "hs-shop-app",
+ "hs-shop-device",
  "hs-slicer",
  "motion-sim",
 ]

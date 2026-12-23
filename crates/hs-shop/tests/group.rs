@@ -3,7 +3,7 @@
 //! Several devices that share a queue, over a network that loses packets.
 
 use hs_cnc::Ended;
-use hs_shop::{Fit, Keeps, Member, Memory, Shop, Store, Which, Wish, Work};
+use hs_shop::{Fit, Keeps, Member, Memory, Shared, Shop, Store, Which, Wish, Work};
 
 mod works;
 use works::*;
@@ -18,6 +18,9 @@ struct Yard {
     lose: u32,
     dice: u32,
     sent: Vec<usize>,
+    /// What `hs_device` does: the file that each is getting, how much of it has
+    /// come, and since when nothing has.
+    getting: Vec<Option<(Shared, u32, u32)>>,
 }
 
 fn id(i: usize) -> Member {
@@ -34,6 +37,7 @@ impl Yard {
             lose: 0,
             dice: 7,
             sent: vec![0; count],
+            getting: vec![None; count],
         };
         (0..count).for_each(|i| yard.introduce(i));
         yard
@@ -85,6 +89,7 @@ impl Yard {
         self.now += 10;
         for i in 0..self.devices.len() {
             self.devices[i].step();
+            self.bring(i);
             while let Some((to, packet)) = self.devices[i].shop.say(self.now) {
                 assert!(packet.len() <= 1100, "{} bytes", packet.len());
                 self.sent[i] += 1;
@@ -100,6 +105,38 @@ impl Yard {
                 let now = self.now;
                 self.devices[k].with(|shop, drives| shop.hear(now, id(i), &packet, drives));
             }
+        }
+    }
+
+    /// Moves files as `hs_device` does: from any that has it, checked, and given up
+    /// after a while without any.
+    fn bring(&mut self, i: usize) {
+        let wanted = self.devices[i].shop.wanted();
+        let same = |g: &(Shared, u32, u32)| wanted.is_some_and(|(shared, _)| shared == g.0);
+        if !self.getting[i].as_ref().is_some_and(same) {
+            self.getting[i] = wanted.map(|(shared, _)| (shared, 0, self.now));
+        }
+        let Some((shared, at, since)) = self.getting[i] else {
+            return;
+        };
+        let id: [u8; 32] = shared[..32].try_into().unwrap();
+        let mut bytes = [0; 2048];
+        let given = (0..self.devices.len())
+            .filter(|k| *k != i && self.up[*k] && self.up[i])
+            .find_map(|k| self.devices[k].shop.give(&id, at, &mut bytes));
+        match given {
+            Some((key, count)) if count > 0 => {
+                assert_eq!(key, shared[32..64]);
+                let end = at + count as u32;
+                if self.devices[i].shop.arrived(&id, at, &bytes[..count]) {
+                    self.getting[i] = Some((shared, end, self.now));
+                    if end == u32::from_be_bytes(shared[64..].try_into().unwrap()) {
+                        self.devices[i].shop.arrival_over(&id, true);
+                    }
+                }
+            }
+            _ if self.now - since > 20_000 => self.devices[i].shop.arrival_over(&id, false),
+            _ => {}
         }
     }
 

@@ -5,15 +5,16 @@
 use crate::group::{Lent, Outcome, Owed, RANK};
 use crate::shop::{Files, Keeps, Work};
 use crate::{
-    File, HERE, Job, Material, Member, Names, Needs, Package, Part, Queue, Shop, Station,
+    File, HERE, Job, Material, Member, Names, Needs, Package, Part, Queue, Shared, Shop, Station,
     StationConfig, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
-/// 1 had no machines that people set up, and 2 no other devices.
-const VERSION: u8 = 3;
+/// 1 had no machines that people set up, 2 no other devices, and 3 no names of files
+/// among devices.
+const VERSION: u8 = 4;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -96,6 +97,9 @@ impl<'a> In<'a> {
     pub(crate) fn member(&mut self) -> Option<Member> {
         self.take(8)?.try_into().ok()
     }
+    pub(crate) fn shared(&mut self) -> Option<Shared> {
+        self.take(68)?.try_into().ok()
+    }
     pub(crate) fn which(&mut self) -> Option<Which> {
         Some(Which {
             device: self.member()?,
@@ -157,6 +161,8 @@ impl<F: Files> Shop<F> {
             let (from, number) = file.from.unwrap_or_default();
             out.member(from);
             out.u32(number);
+            out.u8(u8::from(file.shared.is_some()));
+            file.shared.iter().for_each(|s| out.0.extend_from_slice(s));
         }
         out.u16(queue.packages.len() as u16);
         for package in &queue.packages {
@@ -402,6 +408,11 @@ fn read(bytes: &mut In<'_>) -> Option<All> {
                     let from = (bytes.member()?, bytes.u32()?);
                     some.then_some(from)
                 }
+            },
+            shared: if version > 3 && bytes.u8()? != 0 {
+                Some(bytes.shared()?)
+            } else {
+                None
             },
         });
     }
