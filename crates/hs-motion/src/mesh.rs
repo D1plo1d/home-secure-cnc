@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/// The most places in a row at which a bed is measured.
+pub const MESH: usize = 9;
+
+/// How high the bed is at each place of a grid, for the head to follow.
+///
+/// The head follows it whole near the bed, and less and less further up, so that
+/// what is on top comes out flat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mesh {
+    /// Where the first place is, X and Y, in millimetres.
+    min: [f32; 2],
+    /// Places for each millimetre.
+    per_mm: [f32; 2],
+    count: [usize; 2],
+    /// By Y, then X.
+    height: [[f32; MESH]; MESH],
+    /// Up to where it is followed whole, and from where on not at all.
+    fade: [f32; 2],
+}
+
+impl Mesh {
+    /// A bed measured at `count` places from `min` to `max`. `None` if that makes
+    /// no sense: it takes two places each way, and no more than [`MESH`]. `fade`:
+    /// how high it is followed whole, and from where on not at all; the same twice
+    /// for all the way up.
+    pub fn new(
+        min: [f32; 2],
+        max: [f32; 2],
+        count: [usize; 2],
+        height: [[f32; MESH]; MESH],
+        fade: [f32; 2],
+    ) -> Option<Self> {
+        let sound = (0..2).all(|i| max[i] - min[i] >= 1.0 && (2..=MESH).contains(&count[i]))
+            && height.iter().flatten().all(|h| libm::fabsf(*h) <= 10.0)
+            && fade[1] >= fade[0];
+        sound.then(|| Self {
+            min,
+            per_mm: [0, 1].map(|i| (count[i] - 1) as f32 / (max[i] - min[i])),
+            count,
+            height,
+            fade,
+        })
+    }
+
+    /// How high the bed is at a place: worked out from the four around it, and
+    /// beyond the edge as at the edge.
+    pub fn at(&self, x: f32, y: f32) -> f32 {
+        let place = |value: f32, i: usize| {
+            let last = self.count[i] - 1;
+            let along = ((value - self.min[i]) * self.per_mm[i]).clamp(0.0, last as f32);
+            let cell = (along as usize).min(last - 1);
+            (cell, along - cell as f32)
+        };
+        let ((i, u), (k, v)) = (place(x, 0), place(y, 1));
+        let row = |k: usize| self.height[k][i] * (1.0 - u) + self.height[k][i + 1] * u;
+        row(k) * (1.0 - v) + row(k + 1) * v
+    }
+
+    /// How much to add to the height `z` there.
+    pub(crate) fn add(&self, x: f32, y: f32, z: f32) -> f32 {
+        let [whole, none] = self.fade;
+        let share = if whole == none || z <= whole {
+            1.0
+        } else if z >= none {
+            return 0.0;
+        } else {
+            (none - z) / (none - whole)
+        };
+        self.at(x, y) * share
+    }
+
+    /// The lowest and the highest place.
+    pub fn range(&self) -> [f32; 2] {
+        let all = self.height[..self.count[1]]
+            .iter()
+            .flat_map(|row| &row[..self.count[0]]);
+        all.fold([f32::MAX, f32::MIN], |[low, high], h| {
+            [low.min(*h), high.max(*h)]
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn between_places_it_is_in_between() {
+        let mut height = [[0.0; MESH]; MESH];
+        for (k, row) in height.iter_mut().enumerate() {
+            for (i, h) in row.iter_mut().enumerate() {
+                *h = 0.1 * i as f32 - 0.05 * k as f32;
+            }
+        }
+        let mesh = Mesh::new([10.0, 20.0], [90.0, 100.0], [5, 3], height, [1.0, 11.0]).unwrap();
+        // 20 mm apart one way and 40 the other.
+        assert!((mesh.at(30.0, 60.0) - 0.05).abs() < 1e-5);
+        assert!((mesh.at(40.0, 40.0) - (0.15 - 0.025)).abs() < 1e-5);
+        assert_eq!(mesh.at(-50.0, 0.0), 0.0);
+        assert!((mesh.at(200.0, 200.0) - 0.3).abs() < 1e-5);
+        assert_eq!(mesh.add(30.0, 20.0, 0.2), mesh.at(30.0, 20.0));
+        assert!((mesh.add(30.0, 20.0, 6.0) - 0.05).abs() < 1e-5);
+        assert_eq!(mesh.add(30.0, 20.0, 12.0), 0.0);
+        let [low, high] = mesh.range();
+        assert!((low + 0.1).abs() < 1e-6 && (high - 0.4).abs() < 1e-6);
+        assert!(Mesh::new([0.0; 2], [0.0; 2], [5, 5], height, [1.0; 2]).is_none());
+        assert!(Mesh::new([0.0; 2], [9.0; 2], [1, 5], height, [1.0; 2]).is_none());
+    }
+}

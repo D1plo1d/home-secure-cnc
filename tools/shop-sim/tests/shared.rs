@@ -15,7 +15,9 @@ use hs_crypto::identity::Fingerprint;
 use hs_device::app::{ADDRESS_IPV4, OP_FLEET, OP_ROSTER, STATUS_OK};
 use hs_device::{Device, Fetch, FetchProblem, FileId, FileKey, Instant, Network, State};
 use hs_provision::{Hostname, Ssid, WifiSecret};
-use hs_shop::{Can, Drive, Material, Memory, Package, Part, Shop, StationConfig, Wish, Work};
+use hs_shop::{
+    Can, Drive, Material, Memory, Package, Part, Shape, Shop, StationConfig, Wish, Work,
+};
 use motion_sim::machine::{Machine, printer_profile};
 
 const UNIX: u64 = 1_765_000_000;
@@ -63,6 +65,7 @@ impl Printer {
                 model: String::new(),
                 min: [0.0; 3],
                 max: [250.0; 3],
+                shape: Shape::Square,
                 finest: 100,
                 nozzle: 400,
                 heat: [290.0, 110.0],
@@ -72,6 +75,7 @@ impl Printer {
             way: 80.0,
             slicing: String::new(),
             settings: String::new(),
+            levels: false,
         };
         let mut shop = Shop::new(vec![config], Memory::new(1 << 20));
         shop.stations[0].loaded = Some(Material {

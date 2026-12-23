@@ -6,15 +6,18 @@ use crate::{
     AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
     UNITS_PER_MM, units,
 };
+use crate::{Delta, Mesh, millimetres};
 
 /// How the motors move the head.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kinematics {
     /// A motor for each axis.
     Cartesian,
     /// The first two motors turn a belt each: X is half their sum, Y half
     /// their difference.
     CoreXy,
+    /// The motors move three carriages up and down, from which the head hangs.
+    Delta(Delta),
 }
 
 /// The machine, as the renderer needs to know it.
@@ -52,6 +55,11 @@ const PER_SAMPLE: usize = 16;
 #[derive(Clone, Debug)]
 pub struct Renderer {
     kinematics: Kinematics,
+    /// X, Y and Z are where the motors are, and not the head: while a machine whose
+    /// motors move the head together finds its place.
+    apart: bool,
+    /// The bed, if it is known not to be flat.
+    mesh: Option<Mesh>,
     segment: Option<Segment>,
     ticks: u32,
     position: [i64; AXES],
@@ -106,8 +114,15 @@ impl Renderer {
             }
             used |= pin;
         }
+        if let Kinematics::Delta(delta) = &config.kinematics
+            && !delta.is_sound()
+        {
+            return None;
+        }
         let mut renderer = Self {
             kinematics: config.kinematics,
+            apart: false,
+            mesh: None,
             segment: None,
             ticks: 0,
             position,
@@ -136,13 +151,42 @@ impl Renderer {
             axis.reset(position);
         }
         self.extruder.reset(position[E]);
-        for (stepper, position) in self
-            .steppers
-            .iter_mut()
-            .zip(motors(self.kinematics, position))
-        {
+        for (stepper, position) in self.steppers.iter_mut().zip(motors(
+            self.kinematics,
+            self.apart,
+            self.mesh.as_ref(),
+            position,
+        )) {
             stepper.reset(position);
         }
+    }
+
+    /// Has X, Y and Z stand for the first three motors, or for the head again. The
+    /// machine has to rest; say where it is afterwards.
+    pub(crate) fn set_apart(&mut self, apart: bool) {
+        self.apart = apart;
+    }
+
+    /// Follows a bed that is not flat, or no longer does. The machine has to rest;
+    /// say where it is afterwards.
+    pub(crate) fn set_mesh(&mut self, mesh: Option<Mesh>) {
+        self.mesh = mesh;
+    }
+
+    /// The bed that is being followed.
+    pub(crate) fn mesh(&self) -> Option<&Mesh> {
+        self.mesh.as_ref()
+    }
+
+    /// Where the motors are for the plan's place, in millimetres.
+    pub(crate) fn motors(&self) -> [f32; AXES] {
+        motors(
+            self.kinematics,
+            self.apart,
+            self.mesh.as_ref(),
+            self.position,
+        )
+        .map(millimetres)
     }
 
     /// Whether every pulse of the plan so far is out.
@@ -241,11 +285,12 @@ impl Renderer {
 
         out.fill(0);
         let mut overrun = false;
-        for (stepper, position) in self
-            .steppers
-            .iter_mut()
-            .zip(motors(self.kinematics, position))
-        {
+        for (stepper, position) in self.steppers.iter_mut().zip(motors(
+            self.kinematics,
+            self.apart,
+            self.mesh.as_ref(),
+            position,
+        )) {
             overrun |= stepper.follow(position, out);
         }
         self.faults.overrun += u32::from(overrun);
@@ -292,9 +337,25 @@ impl Renderer {
 }
 
 /// Where the motors have to be for the axes to be at `position`.
-fn motors(kinematics: Kinematics, position: [i64; AXES]) -> [i64; AXES] {
-    let [x, y, z, e] = position;
+fn motors(
+    kinematics: Kinematics,
+    apart: bool,
+    mesh: Option<&Mesh>,
+    position: [i64; AXES],
+) -> [i64; AXES] {
+    if apart {
+        return position;
+    }
+    let [x, y, mut z, e] = position;
+    if let Some(mesh) = mesh {
+        z += units(mesh.add(millimetres(x), millimetres(y), millimetres(z)));
+    }
+    let position = [x, y, z, e];
     match kinematics {
+        Kinematics::Delta(delta) => {
+            let [a, b, c] = delta.rise(millimetres(x), millimetres(y)).map(units);
+            [z + a, z + b, z + c, e]
+        }
         Kinematics::Cartesian => position,
         Kinematics::CoreXy => [x + y, x - y, z, e],
     }

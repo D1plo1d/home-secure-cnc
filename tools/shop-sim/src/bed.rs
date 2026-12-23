@@ -22,8 +22,15 @@ impl Bed {
         self.lines.clear();
     }
 
-    pub fn watch(&mut self, machine: &Machine) {
-        let at = machine.position();
+    /// `belt`: whether it is one, whose head goes up a frame that leans back by half a
+    /// right angle over what is made already. What is kept is then as it lies on the
+    /// belt.
+    pub fn watch(&mut self, machine: &Machine, belt: bool) {
+        let mut at = machine.position();
+        if belt {
+            let up = at[1] * std::f64::consts::FRAC_1_SQRT_2;
+            (at[1], at[2]) = (at[2] - up, up);
+        }
         let from = *self.from.get_or_insert(at);
         let gone = (at[0] - from[0]).hypot(at[1] - from[1]);
         let making = machine.is_mill() && at[2] < machine.zero() || at[3] > from[3] + 1e-4;

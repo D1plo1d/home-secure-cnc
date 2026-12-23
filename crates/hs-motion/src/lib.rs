@@ -21,15 +21,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod delta;
 mod engine;
 mod filter;
+mod mesh;
 mod plan;
 mod render;
 mod segment;
 mod shaper;
 mod stepper;
 
+pub use delta::{Delta, Round};
 pub use engine::{Engine, EngineConfig};
+pub use mesh::{MESH, Mesh};
 pub use plan::{Limits, Move, Planner, Refused};
 pub use render::{Faults, Kinematics, MachineConfig, Renderer};
 pub use segment::Segment;

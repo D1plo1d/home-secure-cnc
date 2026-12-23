@@ -105,6 +105,7 @@ try {
   // All of them, each once.
   for (let i = 0; i < 1200; i += 1) {
     const all = await shop();
+    if (process.env.WATCH) { const now = JSON.stringify([all.packages.map((p) => [p.id, p.made, p.copies, p.parts[0].made, p.parts[0].making, p.parts[0].lent]), all.stations.map((s) => [s.name, s.work.is, s.work.package, s.live?.state])]); if (now !== globalThis.was) console.log(`WATCH ${i} ${globalThis.was = now}`); }
     if (all.packages[0].made) break;
     for (const name of ["Ada", "Bo"]) {
       const good = card(name).getByRole("button", { name: "It came out well" });
@@ -113,7 +114,7 @@ try {
     await page.waitForTimeout(250);
   }
   const done = (await shop()).packages[0];
-  check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${JSON.stringify(done.parts[0])})`);
+  check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${done.made}, copies ${done.copies}, ${JSON.stringify(done.parts[0])}, ${JSON.stringify((await shop()).stations.map((s) => [s.name, s.work, s.live?.state, s.live?.moving, s.resting, s.loaded]))}, ${JSON.stringify((await shop()).group).slice(0, 1500)})`);
   step("four are ordered, and four are made");
 
   // From Bo's own app the queue is the same.

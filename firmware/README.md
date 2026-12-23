@@ -96,6 +96,16 @@ printer is switched on ([more](../docs/shop.md#where-files-are-kept)).
 To try first: does it start at all (400 kHz, then 20 MHz), and does a print go on
 without a gap while a large file is sent.
 
+## A probe
+
+What feels the bed goes on GPIO45, with the chip's own resistor to 3.3 V, whether or
+not Z has a switch as well. Many probes put out more than 3.3 V: those need two
+resistors in between. A BLTouch's control wire goes on GPIO46: a pulse of 650 µs has
+it put its pin out, and one of 1,475 µs take it in, as Klipper does.
+
+To try first, far above the bed: does the pin go out and in when it homes, and does
+touching it with a finger stop Z.
+
 ## Not there yet
 
 - The board drives one machine. Its pins are in `src/board.rs`, everything else

@@ -5,7 +5,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 
 - **Motion** planned and stepped on the chip: look-ahead, input shaping, pressure
   advance ([`docs/motion.md`](docs/motion.md)).
-- **The machine**: G-code, heaters that stop when something is wrong, homing,
+- **The machine**: a motor for each axis, CoreXY, deltas and belts; G-code, heaters
+  that stop when something is wrong, homing with switches or a probe, uneven beds,
   pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
 - **The shop**: one queue for several machines, also when each has a chip of its own, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card

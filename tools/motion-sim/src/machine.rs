@@ -6,10 +6,10 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Block, Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Outputs, Profile, State,
-    TICK_MS, Verify,
+    Block, Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Outputs, Probe, Profile,
+    State, TICK_MS, Verify,
 };
-use hs_motion::{Limits, SLOTS_PER_SAMPLE};
+use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
 
 /// Milliseconds the pins are behind the controller, as with a DMA buffer.
@@ -43,6 +43,9 @@ pub fn printer_profile() -> Profile {
             home(0.0, 8.0, 2.0),
         ],
         home_z_over: Some([125.0, 125.0]),
+        probe: None,
+        bed: None,
+        belt: None,
         heaters: [
             Some(HeaterConfig {
                 min_temp: 0.0,
@@ -96,6 +99,7 @@ pub fn mill_profile() -> Profile {
         extruder_jump: 1.0,
         min: [0.0, 0.0, -80.0],
         max: [300.0, 200.0, 0.0],
+        round: None,
     };
     profile
 }
@@ -115,6 +119,14 @@ pub struct Machine {
     pub outputs: Outputs,
     /// How high what the probe touches is, in the machine.
     pub plate: f64,
+    /// How high the bed is at each place, for a probe to feel.
+    pub bed: fn(f64, f64) -> f64,
+    /// Whether the probe's pin is out, when it was told to be last, and how long the
+    /// touch it felt still shows.
+    pin: (bool, bool, u32),
+    /// Milliseconds in which the pin was out while the head went across.
+    pub dragged: u32,
+    before: [f64; 2],
     /// Whether the switches work.
     pub switches: bool,
     /// Whether the filament has run out.
@@ -139,12 +151,20 @@ impl Machine {
         Self {
             controller: Controller::new(&profile, BEHIND as f32 / 1000.0)
                 .expect("the profile makes sense"),
-            motors: Printer::new(profile.engine.machine),
+            motors: {
+                let mut motors = Printer::new(profile.engine.machine);
+                motors.hang(start);
+                motors
+            },
             profile,
             start,
             blocks: [Block::new(5.0, 0.012), Block::new(1.2, 0.006)],
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
+            bed: |_, _| 0.0,
+            pin: (false, false, 0),
+            dragged: 0,
+            before: [start[0], start[1]],
             switches: true,
             no_filament: false,
             sensor: true,
@@ -188,6 +208,34 @@ impl Machine {
             .expect("the machine is free");
     }
 
+    /// Whether the probe feels the bed, with the head at `at`.
+    fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
+        let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
+        let touches = at[2] - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
+        if !probe.pin {
+            return touches;
+        }
+        let (mut out, told, mut shows) = self.pin;
+        let tell = self.outputs.probe_out == Some(true);
+        // Told once, it comes out once.
+        if tell && !told {
+            out = true;
+        }
+        if self.outputs.probe_out == Some(false) {
+            out = false;
+        }
+        let across = (0..2).any(|i| (at[i] - self.before[i]).abs() > 0.002);
+        self.before = [at[0], at[1]];
+        self.dragged += u32::from(out && across);
+        shows = shows.saturating_sub(1);
+        if out && touches {
+            // It snaps in, and says so for a moment.
+            (out, shows) = (false, 10);
+        }
+        self.pin = (out, tell, shows);
+        shows > 0
+    }
+
     /// Goes on by a millisecond.
     pub fn step(&mut self) {
         let at = self.position();
@@ -196,14 +244,25 @@ impl Machine {
             no_filament: self.no_filament,
             ..Inputs::default()
         };
+        let delta = matches!(self.profile.engine.machine.kinematics, Kinematics::Delta(_));
+        let carriages = self.motors.carriages();
         for i in 0..3 {
             let home = self.profile.home[i];
+            let at = if delta { carriages[i] } else { at[i] };
             let there = if home.at_max {
-                at[i] >= f64::from(home.at)
+                at >= f64::from(home.at)
             } else {
-                at[i] <= f64::from(home.at)
+                at <= f64::from(home.at)
             };
             inputs.home[i] = self.switches && there;
+        }
+        if let Some(probe) = self.profile.probe {
+            let felt = self.switches && self.feel(probe, at);
+            if probe.homes {
+                inputs.home[2] = felt;
+            } else {
+                inputs.probe |= felt;
+            }
         }
         if self.ms.is_multiple_of(TICK_MS) {
             let powers = self.outputs.heat;

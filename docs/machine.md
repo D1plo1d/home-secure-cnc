@@ -56,6 +56,22 @@ The pins run some milliseconds behind the plan, so the place where the switch
 closed is worked out from how far behind they are. In simulation, homing from
 anywhere agrees to 0.04 mm.
 
+- With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
+  only while it feels, never while the head goes across.
+- A **delta**'s three carriages go up together until the first closes its switch;
+  then each looks for its own, and goes no further than it can have hung below the
+  others.
+- A **belt** has no home. Each job begins where the belt is.
+
+## A bed that is not flat
+
+`G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 9 × 9.
+Where the probe does not get to, the nearest place counts. Pulses are worked out
+every 100 µs, and the height of the bed under the nozzle is added there, so long
+lines follow it as well as short ones. It is followed whole up to `fade_start`, and
+no more from `fade_end` on. With `[bed_mesh]` a printer does this by itself before
+its first print.
+
 ## Pausing
 
 A pause slows down along the path, as soon as the machine can, even in the
@@ -67,6 +83,10 @@ Heat and fan change when the head gets to that place in the file, not when the
 line is read, which can be 128 moves earlier.
 
 ## G-code
+
+What a slicer has a printer do before and after a print often counts on Marlin,
+which stops at the edge. So a printer's move that lays nothing down goes no further
+than it can. A move that does lay something down outside ends the job.
 
 Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 `G4`, `G10 L20`, `G20`, `G21`, `G28`, `G38.2`, `G53`, `G90` to `G92`, `M0`, `M1`,
@@ -81,5 +101,6 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 
 ## Not built yet
 
-Bed levelling, tool length tables, `G54` to `G59`, delta machines, tuning by
-itself (`PID_CALIBRATE`, resonance, pressure advance), several nozzles.
+Tool length tables, `G54` to `G59`, tuning by itself (`PID_CALIBRATE`,
+`DELTA_CALIBRATE`, resonance, pressure advance), several nozzles, several motors for
+Z.

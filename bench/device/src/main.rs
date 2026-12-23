@@ -7,8 +7,8 @@
 
 use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Verify};
 use hs_motion::{
-    EngineConfig, Kinematics, Limits, MachineConfig, Move, Planner, Renderer, SLOTS_PER_SAMPLE,
-    Segment, Shaper, StepperConfig,
+    Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh, Move, Planner,
+    Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
 };
 
 const AT: [f32; 3] = [125.0, 125.0, 0.0];
@@ -44,6 +44,7 @@ const LIMITS: Limits = Limits {
     extruder_jump: 5.0,
     min: [0.0; 3],
     max: [250.0; 3],
+    round: None,
 };
 
 /// Mean and worst of some counts.
@@ -147,6 +148,64 @@ fn run(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     report("idle", "render 100 us", &idle);
 }
 
+/// Three arms over a bed that is not flat: the most to work out for each sample.
+/// Planning is in it too.
+fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
+    let mut machine = machine();
+    let delta = Delta::new(130.0, [280.0, 280.2, 279.9], [210.0, 330.0, 90.0]);
+    machine.kinematics = Kinematics::Delta(delta);
+    machine.steppers[2] = StepperConfig {
+        step_bit: 4,
+        dir_bit: 5,
+        ..machine.steppers[0]
+    };
+    let mut limits = LIMITS;
+    (limits.min, limits.max) = ([-120.0, -120.0, 0.0], [120.0, 120.0, 370.0]);
+    limits.axis_speed[2] = 200.0;
+    limits.round = Some(Round::new(&delta, 130.0, 120.0, [620.0; 3]));
+    let config = EngineConfig {
+        machine,
+        limits,
+        start: 0.25,
+        patience: 0.1,
+    };
+    let mut height = [[0.0; MESH]; MESH];
+    for (k, row) in height.iter_mut().enumerate() {
+        for (i, h) in row.iter_mut().enumerate() {
+            *h = 0.01 * ((i * 7 + k * 5) % 9) as f32;
+        }
+    }
+    for (name, pattern, count) in [
+        ("delta fast", fast as Pattern, 12),
+        ("delta fine", fine as Pattern, 3000),
+    ] {
+        let mut engine = Engine::<128>::new(&config, [0.0; 3]).unwrap();
+        engine.set_mesh(Mesh::new(
+            [-100.0; 2],
+            [100.0; 2],
+            [MESH; 2],
+            height,
+            [1.0, 10.0],
+        ));
+        let mut out = [0u16; SLOTS_PER_SAMPLE];
+        let mut render = Tally::default();
+        let mut queued = 0;
+        while queued < count || !engine.is_done() {
+            while queued < count && !engine.is_full() {
+                let mut next = pattern(queued);
+                next.to = [next.to[0] - AT[0], next.to[1] - AT[1], 0.2];
+                engine.push(next).unwrap();
+                queued += 1;
+            }
+            let start = now();
+            engine.render(&mut out);
+            render.add(now() - start);
+        }
+        assert!(engine.faults() == Default::default());
+        report(name, "plan and render 100 us", &render);
+    }
+}
+
 /// A whole machine printing a circle in fine pieces, as fast as it can: what the
 /// core with the motors does between two pulse buffers.
 fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
@@ -177,6 +236,9 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         home_order: [0, 1, 2],
         home: [home; 3],
         home_z_over: None,
+        probe: None,
+        bed: None,
+        belt: None,
         heaters: [heater; 2],
         coldest: 170.0,
         lift: 10.0,
@@ -330,6 +392,7 @@ mod bare_metal {
             );
         };
         super::run(instructions, report);
+        super::delta(instructions, report);
         super::job(instructions, report);
         let _ = writeln!(
             Console,
@@ -357,5 +420,6 @@ fn main() {
         println!("{name}, {what}: {} ns on average", tally.sum / tally.times);
     };
     run(now, report);
+    delta(now, report);
     job(now, report);
 }

@@ -15,8 +15,9 @@ use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pul
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080};
 use esp_hal::peripherals::{
-    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, TIMG1,
+    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, RMT, RMT_CH0, TIMG1,
 };
+use esp_hal::rmt::{PulseCode, Rmt, RmtConfig, TxChannel, TxConfig};
 use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
@@ -48,6 +49,13 @@ const ALONE: Duration = Duration::from_secs(5);
 /// Readings that make one, a millisecond apart, as Klipper takes them.
 const SAMPLES: u16 = 8;
 
+/// What tells a BLTouch to put its pin out, and to take it in: a pulse this long, in
+/// microseconds, fifty times a second. Klipper's.
+const PIN_OUT: u16 = 650;
+const PIN_IN: u16 = 1475;
+/// How long it is told so. The machine stands still meanwhile, for longer than this.
+const TELL_PIN: Duration = Duration::from_millis(400);
+
 /// What the motion uses of the chip.
 pub struct MotionParts {
     pub bus: LCD_CAM<'static>,
@@ -55,6 +63,10 @@ pub struct MotionParts {
     pub pulses: [AnyPin<'static>; 8],
     pub enable: AnyPin<'static>,
     pub switches: [AnyPin<'static>; 4],
+    pub probe: AnyPin<'static>,
+    pub probe_pin: AnyPin<'static>,
+    pub servo: RMT<'static>,
+    pub servo_channel: RMT_CH0<'static>,
     pub heaters: [AnyPin<'static>; 2],
     pub fan: AnyPin<'static>,
     pub nozzle_fan: AnyPin<'static>,
@@ -156,6 +168,34 @@ impl Powers {
     }
 }
 
+/// The control wire of a BLTouch, which listens as a model's servo does.
+struct Pin<'a> {
+    wire: TxChannel<'a, Blocking>,
+    out: Option<bool>,
+    since: Instant,
+    last: Instant,
+}
+
+impl Pin<'_> {
+    /// To be called every millisecond or so. The few pulses that it takes to be heard
+    /// hold everything up for a millisecond and a half each, which there is time for
+    /// with the machine at rest.
+    fn tend(&mut self, wanted: Option<bool>) {
+        if self.out != wanted {
+            (self.out, self.since) = (wanted, Instant::now());
+        }
+        let Some(out) = wanted else { return };
+        if self.since.elapsed() > TELL_PIN || self.last.elapsed() < Duration::from_millis(20) {
+            return;
+        }
+        self.last = Instant::now();
+        let long = if out { PIN_OUT } else { PIN_IN };
+        let pulse = PulseCode::new_clamped(Level::High, long, Level::Low, 1);
+        // One that fails is one of twenty.
+        let _ = self.wire.transmit(&[pulse, PulseCode::end_marker()]);
+    }
+}
+
 /// Makes the controller another machine's. On its own, for the stack that it
 /// takes.
 #[inline(never)]
@@ -186,6 +226,20 @@ fn run(parts: MotionParts, link: &'static Link) {
     let switches = parts
         .switches
         .map(|pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up)));
+
+    let probe = Input::new(parts.probe, InputConfig::default().with_pull(Pull::Up));
+    let rmt = Rmt::new(parts.servo, RmtConfig::default()).ok();
+    // Counts microseconds.
+    let config = TxConfig::default().with_tick_rate(Rate::from_mhz(1));
+    let mut pin = rmt
+        .as_ref()
+        .and_then(|rmt| rmt.tx_channel(parts.servo_channel, config).ok())
+        .map(|wire| Pin {
+            wire: wire.with_pin(parts.probe_pin),
+            out: None,
+            since: Instant::now(),
+            last: Instant::now(),
+        });
 
     let mut adc = AdcConfig::new();
     let mut sensors = Sensors {
@@ -230,8 +284,10 @@ fn run(parts: MotionParts, link: &'static Link) {
     // No machine, and so no heat, until somebody has said what this drives.
     let mut controller =
         Controller::<128>::new(&Profile::nothing(), delay).expect("tested in hs-cnc");
-    // Whether each switch connects its pin to ground when it is pressed.
-    let mut closes = [true; 3];
+    // Whether each switch, and a probe that is not Z's, connects its pin to ground
+    // when it is pressed; and whether the probe is Z's switch.
+    let mut closes = [true; 4];
+    let mut probe_is_z = false;
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
     // Once there is a first reading.
@@ -257,11 +313,13 @@ fn run(parts: MotionParts, link: &'static Link) {
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
             let low = [0, 1, 2, 3].map(|i| switches[i].is_low());
+            let felt = probe.is_low();
+            let z = if probe_is_z { felt } else { low[2] };
             controller.render(
                 &mut words,
                 Inputs {
-                    home: [0, 1, 2].map(|i| low[i] == closes[i]),
-                    probe: false,
+                    home: [low[0] == closes[0], low[1] == closes[1], z == closes[2]],
+                    probe: felt == closes[3],
                     // Closed while there is filament.
                     no_filament: !low[3],
                 },
@@ -293,6 +351,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                         powers.wanted = Outputs::default();
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
+                        probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
                         Ok(())
                     }
                     false => Err(Refusal::CannotDo),
@@ -332,6 +391,9 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
         }
         powers.tend();
+        if let Some(pin) = &mut pin {
+            pin.tend(powers.wanted.probe_out);
+        }
         link.say(controller.status(), controller.wants());
     }
 }

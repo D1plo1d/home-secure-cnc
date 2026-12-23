@@ -32,7 +32,7 @@ mod talk;
 
 pub use group::Names;
 pub use guide::{Guide, Step};
-pub use needs::{Can, Fit, Material, Needs, Never, Wish, fit};
+pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
 pub use queue::{File, HERE, Job, Member, Naming, Package, Part, Queue, Shared, Which};
 pub use scan::Scanner;
 pub use shop::{

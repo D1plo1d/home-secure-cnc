@@ -84,7 +84,7 @@ try {
   // Something that makes no sense is said in words.
   await setup().getByText("Motors, heaters and switches").click();
   const settings = app.locator("#su-config"), good = await settings.inputValue();
-  await settings.fill(good.replace("kinematics: cartesian", "kinematics: delta"));
+  await settings.fill(good.replace("kinematics: cartesian", "kinematics: polar"));
   await button("Set it up").click();
   await setup().getByText("not supported yet").waitFor();
   await picture("wrong");

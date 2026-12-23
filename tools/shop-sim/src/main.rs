@@ -25,7 +25,7 @@ use bed::Bed;
 use card::Card;
 use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
 use hs_device::{Fetch, FetchProblem, FileId, FileKey};
-use hs_shop::{Can, Drive, Memory, Shop, StationConfig, Store, Work};
+use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::fs;
 use std::path::PathBuf;
@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 struct Rig {
     machine: Machine,
     bed: Bed,
+    making: bool,
 }
 
 impl Drive for Rig {
@@ -53,11 +54,17 @@ impl Drive for Rig {
         self.machine.controller.feed(at, bytes)
     }
     fn set_up(&mut self, settings: &Settings) -> bool {
-        let [x, y, z] = settings.profile.engine.limits.max.map(f64::from);
-        let mut machine = Machine::new(
-            settings.profile,
-            [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
-        );
+        let profile = settings.profile;
+        let [x, y, z] = profile.engine.limits.max.map(f64::from);
+        let start = match (profile.engine.limits.round, profile.belt) {
+            (Some(_), _) => [x * 0.2, y * -0.3, z * 0.4],
+            (_, Some(_)) => [x * 0.4, y * 0.3, 0.0],
+            _ => [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
+        };
+        let mut machine = Machine::new(profile, start);
+        if profile.bed.is_some() {
+            machine.bed = uneven;
+        }
         machine.fed = true;
         machine.ms = self.machine.ms;
         if settings.profile.kind == Kind::Mill {
@@ -67,6 +74,11 @@ impl Drive for Rig {
         self.bed = Bed::default();
         true
     }
+}
+
+/// A bed that gives a probe something to do.
+fn uneven(x: f64, y: f64) -> f64 {
+    0.08 * (x / 45.0).sin() + 0.1 * (y / 60.0).cos()
 }
 
 struct World {
@@ -89,13 +101,17 @@ impl World {
     /// Goes on by so many milliseconds of the machines' time.
     fn run(&mut self, ms: u32) {
         for (rig, station) in self.rigs.iter_mut().zip(&self.shop.stations) {
+            let belt = matches!(station.config.can.shape, Shape::Belt(_));
             for _ in 0..ms {
                 rig.machine.step();
-                rig.bed.watch(&rig.machine);
+                rig.bed.watch(&rig.machine, belt);
             }
-            if station.work == Work::Clear {
+            // What a belt has taken away can still be looked at, until the next.
+            let making = matches!(station.work, Work::Making(_));
+            if station.work == Work::Clear && !belt || making && !rig.making {
                 rig.bed.clear();
             }
+            rig.making = making;
         }
         let now = self.rigs[0].machine.ms;
         self.with(|shop, drives| shop.tick(now, drives));
@@ -237,6 +253,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
             model: model.into(),
             min: limits.min,
             max: limits.max,
+            shape: Shape::Square,
             finest: 80,
             nozzle: 400,
             heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
@@ -244,6 +261,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         },
         cura: cura.into(),
         way: 120.0,
+        levels: false,
         slicing: String::new(),
         settings: String::new(),
     };
@@ -312,6 +330,7 @@ fn main() {
             .map(|machine| Rig {
                 machine,
                 bed: Bed::default(),
+                making: false,
             })
             .collect(),
         dir,

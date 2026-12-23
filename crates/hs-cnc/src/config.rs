@@ -7,10 +7,14 @@
 //! only its `!` counts: a motor that turns the other way round, or a switch that
 //! connects to ground when it is pressed. Two sections are not Klipper's:
 //! `[spindle]` with `max_speed`, which makes it a mill, and `[home_secure]` with
-//! `filament_path`, in millimetres.
+//! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
+//! that Z moves, and goes on by so many millimetres when something is done.
 
-use crate::{HeaterConfig, HomeConfig, Kind, Profile, Thermistor, Verify};
-use hs_motion::{Engine, EngineConfig, Kinematics, Limits, MachineConfig, Shaper, StepperConfig};
+use crate::{BedArea, HeaterConfig, HomeConfig, Kind, Probe, Profile, Thermistor, Verify};
+use hs_motion::{
+    Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, Shaper,
+    StepperConfig,
+};
 
 /// A machine's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,8 +24,9 @@ pub struct Settings {
     /// The sensors of the nozzle and the bed.
     pub sensors: [Thermistor; 2],
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
-    /// pressed, and not when it is let go.
-    pub closes: [bool; 3],
+    /// pressed, and not when it is let go; then the same of a probe that is not Z's
+    /// switch.
+    pub closes: [bool; 4],
     /// Width of the nozzle, in millimetres. Zero for a mill.
     pub nozzle: f32,
     /// How far filament goes from where it is pushed in to the nozzle, in
@@ -108,6 +113,26 @@ impl<'a> Config<'a> {
         }
         self.number_or(section, key, 0.0, range)
     }
+
+    /// Two numbers with a comma in between; one alone is both if `alone`.
+    fn pair(
+        &self,
+        section: &'static str,
+        key: &'static str,
+        alone: bool,
+    ) -> Result<Option<[f32; 2]>, Wrong> {
+        let Some(value) = self.get(section, key) else {
+            return Ok(None);
+        };
+        let number = |text: &str| text.trim().parse::<f32>().ok().filter(|v| v.is_finite());
+        let both = match value.split_once(',') {
+            Some((a, b)) => number(a).zip(number(b)),
+            None if alone => number(value).map(|one| (one, one)),
+            None => None,
+        };
+        both.map(|(a, b)| Some([a, b]))
+            .ok_or(wrong(section, key, Why::Number))
+    }
 }
 
 fn heading(line: &str) -> Option<&str> {
@@ -124,6 +149,10 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
 }
 
 const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
+const TOWERS: [&str; 3] = ["stepper_a", "stepper_b", "stepper_c"];
+/// How far a belt goes in one job, in millimetres; and a position that a belt has in
+/// Klipper's settings, and nothing else.
+const BELT: (f32, f32) = (15_000.0, 10_000.0);
 /// As far as the planner reckons, in millimetres.
 const FAR: f32 = 1000.0;
 /// As fast as the planner goes, in mm/s. Settings may say more, and often do.
@@ -140,6 +169,7 @@ impl Settings {
         let kinematics = match config.get("printer", "kinematics") {
             Some("cartesian") => Kinematics::Cartesian,
             Some("corexy") => Kinematics::CoreXy,
+            Some("delta") => return Self::delta(&config),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
@@ -162,16 +192,84 @@ impl Settings {
             slow: 2.0,
             back_off: 4.0,
         }; 3];
-        let mut closes = [false; 3];
+        let mut closes = [false; 4];
+        let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
+        let clear = config.number_or(
+            "home_secure",
+            "belt_clear",
+            if endless { 250.0 } else { 0.0 },
+            0.0..=5000.0,
+        )?;
+        let belt = (clear > 0.0).then_some(clear);
+        let probe = probe(&config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
+            if i == 2 && belt.is_some() {
+                (min[2], max[2]) = (-50.0, BELT.0);
+                continue;
+            }
             min[i] = config.number_or(axis, "position_min", 0.0, -FAR..=FAR)?;
             max[i] = config.number(axis, "position_max", -FAR..=FAR)?;
             if max[i] - min[i] < 10.0 {
                 return Err(wrong(axis, "position_max", Why::Clash));
             }
-            (home[i], closes[i]) = switch(&config, axis, min[i], max[i])?;
+            (home[i], closes[i]) = match probe {
+                Some((probe, closes)) if i == 2 && probe.homes => {
+                    let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
+                    let home = HomeConfig {
+                        at_max: false,
+                        at: probe.height,
+                        fast,
+                        slow: probe.speed.min(fast),
+                        back_off: 3.0,
+                    };
+                    (home, closes)
+                }
+                _ => switch(&config, axis, min[i], max[i])?,
+            };
+        }
+        if let Some((probe, on)) = probe
+            && !probe.homes
+        {
+            closes[3] = on;
         }
 
+        let mut all = Self::others(&config, kinematics, steppers, min, max)?;
+        let profile = &mut all.profile;
+        profile.home = home;
+        // A head that goes up to find its place does so before it goes across
+        // anything.
+        if home[2].at_max {
+            profile.home_order = [2, 0, 1];
+        }
+        profile.home_z_over = match home_z_over(&config, min, max)? {
+            // A probe has to be over the bed.
+            None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
+                [0, 1].map(|i| {
+                    let middle = (min[i] + max[i]) / 2.0 - probe.offset[i];
+                    middle.clamp(min[i], max[i])
+                })
+            }),
+            place => place,
+        };
+        if let Some((probe, _)) = probe {
+            profile.bed = bed(&config, &probe, min, max)?;
+            profile.probe = Some(probe);
+        }
+        profile.belt = belt;
+        all.closes = closes;
+        Ok(all)
+    }
+
+    /// What is the same however the head moves: speeds, heaters and the rest. How it
+    /// finds its place is for the caller to fill in.
+    fn others(
+        config: &Config<'_>,
+        kinematics: Kinematics,
+        steppers: [StepperConfig; 4],
+        min: [f32; 3],
+        max: [f32; 3],
+    ) -> Result<Self, Wrong> {
+        let mill = config.has("spindle");
         let speed = config
             .number("printer", "max_velocity", 1.0..=100_000.0)?
             .min(FASTEST);
@@ -184,8 +282,8 @@ impl Settings {
                 kinematics,
                 steppers,
                 shapers: [
-                    shaper(&config, "shaper_freq_x", "shaper_type_x")?,
-                    shaper(&config, "shaper_freq_y", "shaper_type_y")?,
+                    shaper(config, "shaper_freq_x", "shaper_type_x")?,
+                    shaper(config, "shaper_freq_y", "shaper_type_y")?,
                 ],
                 pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
                 pressure_smooth: config
@@ -224,6 +322,7 @@ impl Settings {
                 )?,
                 min,
                 max,
+                round: None,
             },
             start: 0.25,
             patience: 0.1,
@@ -239,20 +338,27 @@ impl Settings {
 
         let (mut heaters, mut sensors) = ([None; 2], [Thermistor::epcos(); 2]);
         if !mill {
-            (heaters[0], sensors[0]) = heater(&config, e)?;
+            (heaters[0], sensors[0]) = heater(config, e)?;
             if config.has("heater_bed") {
-                (heaters[1], sensors[1]) = heater(&config, "heater_bed")?;
+                (heaters[1], sensors[1]) = heater(config, "heater_bed")?;
             }
         }
         Ok(Self {
             profile: Profile {
                 kind: if mill { Kind::Mill } else { Kind::Printer },
                 engine,
-                // A head that goes up to find its place does so before it goes
-                // across anything.
-                home_order: if home[2].at_max { [2, 0, 1] } else { [0, 1, 2] },
-                home,
-                home_z_over: home_z_over(&config, min, max)?,
+                home_order: [0, 1, 2],
+                home: [HomeConfig {
+                    at_max: false,
+                    at: 0.0,
+                    fast: 5.0,
+                    slow: 2.0,
+                    back_off: 4.0,
+                }; 3],
+                home_z_over: None,
+                probe: None,
+                bed: None,
+                belt: None,
                 heaters,
                 coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
                 lift: 10.0,
@@ -263,7 +369,7 @@ impl Settings {
                 },
             },
             sensors,
-            closes,
+            closes: [false; 4],
             nozzle: match mill {
                 true => 0.0,
                 false => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
@@ -271,6 +377,183 @@ impl Settings {
             path: config.number_or("home_secure", "filament_path", 100.0, 0.0..=3000.0)?,
         })
     }
+
+    /// A printer whose head hangs from three carriages: Klipper's
+    /// `kinematics/delta.py`.
+    fn delta(config: &Config<'_>) -> Result<Self, Wrong> {
+        let p = "printer";
+        let radius = config.number(p, "delta_radius", 20.0..=FAR)?;
+        let [a, b, c] = TOWERS;
+        let mut arms = [0.0; 3];
+        let mut ends = [0.0; 3];
+        let mut angles = [210.0, 330.0, 90.0];
+        let mut home = [None; 3];
+        let mut closes = [false; 4];
+        for (i, tower) in TOWERS.into_iter().enumerate() {
+            // Those of the first count for the others, unless they say otherwise.
+            arms[i] = match i {
+                0 => config.number(a, "arm_length", 20.0..=2000.0)?,
+                _ => config.number_or(tower, "arm_length", arms[0], 20.0..=2000.0)?,
+            };
+            ends[i] = match i {
+                0 => config.number(a, "position_endstop", 10.0..=FAR)?,
+                _ => config.number_or(tower, "position_endstop", ends[0], 10.0..=FAR)?,
+            };
+            angles[i] = config.number_or(tower, "angle", angles[i], -360.0..=720.0)?;
+            let pin = config.get(tower, "endstop_pin");
+            if pin.is_some_and(|pin| pin.contains("virtual_endstop")) {
+                return Err(wrong(tower, "endstop_pin", Why::NoSwitch));
+            }
+            closes[i] = is_reversed(pin);
+        }
+        let delta = Delta::new(radius, arms, angles);
+        let rise = [0, 1, 2].map(|i| {
+            let (arm, r) = (arms[i], radius);
+            libm::sqrtf((arm * arm - r * r).max(0.0))
+        });
+        if rise.iter().any(|rise| *rise < 10.0) {
+            return Err(wrong(a, "arm_length", Why::Clash));
+        }
+        let tops = [0, 1, 2].map(|i| ends[i] + rise[i]);
+        for (i, home) in home.iter_mut().enumerate() {
+            let fast = config.number_or(a, "homing_speed", 5.0, 0.1..=500.0)?;
+            *home = Some(HomeConfig {
+                at_max: true,
+                at: tops[i],
+                fast,
+                // Klipper has half of it. But here where the switches close is how
+                // high the nozzle is.
+                slow: config.number_or(
+                    a,
+                    "second_homing_speed",
+                    (fast / 2.0).min(10.0),
+                    0.05..=500.0,
+                )?,
+                back_off: config
+                    .number_or(a, "homing_retract_dist", 5.0, 0.0..=20.0)?
+                    .max(1.0),
+            });
+        }
+        let reach = config.number_or(p, "print_radius", radius, 10.0..=FAR)?;
+        let round = Round::new(&delta, radius, reach, tops);
+        let low = config.number_or(p, "minimum_z_position", 0.0, -20.0..=20.0)?;
+        let high = ends.into_iter().fold(f32::MAX, f32::min);
+        let (min, max) = (
+            [-round.reach, -round.reach, low],
+            [round.reach, round.reach, high],
+        );
+        let steppers = [
+            stepper(config, a, 0)?,
+            stepper(config, b, 1)?,
+            stepper(config, c, 2)?,
+            stepper(config, "extruder", 3)?,
+        ];
+        // Everything that is not about how it moves is as with any other printer.
+        let mut all = Self::others(config, Kinematics::Delta(delta), steppers, min, max)?;
+        let profile = &mut all.profile;
+        profile.engine.limits.round = Some(round);
+        for (to, home) in profile.home.iter_mut().zip(home.into_iter().flatten()) {
+            *to = home;
+        }
+        profile.home_order = [0, 1, 2];
+        if let Some((probe, on)) = probe(config)? {
+            // The carriages' switches are at the top: the probe is only for the bed.
+            let probe = Probe {
+                homes: false,
+                ..probe
+            };
+            closes[3] = on;
+            profile.probe = Some(probe);
+            profile.bed = bed(config, &probe, min, max)?;
+        }
+        all.closes = closes;
+        if Engine::<4>::new(&profile.engine, [0.0, 0.0, low.max(0.0)]).is_none() {
+            return Err(wrong(p, "delta_radius", Why::Clash));
+        }
+        Ok(all)
+    }
+}
+
+/// What feels the bed, if anything, and whether its pin is connected to ground when
+/// it does.
+fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
+    let homes = config
+        .get("stepper_z", "endstop_pin")
+        .is_some_and(|pin| pin.contains("z_virtual_endstop"));
+    let (section, pin, key) = if config.has("bltouch") {
+        ("bltouch", true, "sensor_pin")
+    } else if config.has("probe") {
+        ("probe", false, "pin")
+    } else if homes {
+        return Err(wrong("probe", "z_offset", Why::Missing));
+    } else {
+        return Ok(None);
+    };
+    let probe = Probe {
+        offset: [
+            config.number_or(section, "x_offset", 0.0, -200.0..=200.0)?,
+            config.number_or(section, "y_offset", 0.0, -200.0..=200.0)?,
+        ],
+        height: config.number(section, "z_offset", -5.0..=40.0)?,
+        speed: config
+            .number_or(section, "speed", 5.0, 0.1..=100.0)?
+            .min(10.0),
+        pin,
+        homes,
+    };
+    Ok(Some((probe, is_reversed(config.get(section, key)))))
+}
+
+/// Where to measure the bed, if it is to be.
+fn bed(
+    config: &Config<'_>,
+    probe: &Probe,
+    low: [f32; 3],
+    high: [f32; 3],
+) -> Result<Option<BedArea>, Wrong> {
+    let section = "bed_mesh";
+    if !config.has(section) {
+        return Ok(None);
+    }
+    let round = config.number_or(section, "mesh_radius", 0.0, 0.0..=FAR)?;
+    let (min, max, count) = if round > 0.0 {
+        let count = config.number_or(section, "round_probe_count", 5.0, 3.0..=99.0)?;
+        ([-round; 2], [round; 2], [count; 2])
+    } else {
+        let missing = |key| wrong(section, key, Why::Missing);
+        (
+            config
+                .pair(section, "mesh_min", false)?
+                .ok_or(missing("mesh_min"))?,
+            config
+                .pair(section, "mesh_max", false)?
+                .ok_or(missing("mesh_max"))?,
+            config
+                .pair(section, "probe_count", true)?
+                .unwrap_or([3.0; 2]),
+        )
+    };
+    // Only where the probe gets to.
+    let (mut from, mut to) = (min, max);
+    for i in 0..2 {
+        from[i] = min[i].max(low[i] + probe.offset[i]);
+        to[i] = max[i].min(high[i] + probe.offset[i]);
+        if to[i] - from[i] < 10.0 {
+            return Err(wrong(section, "mesh_max", Why::Clash));
+        }
+    }
+    if count.iter().any(|count| *count < 2.0) {
+        return Err(wrong(section, "probe_count", Why::Number));
+    }
+    // Klipper's 0 is to follow it all the way up.
+    let whole = config.number_or(section, "fade_start", 1.0, 0.0..=100.0)?;
+    let none = config.number_or(section, "fade_end", 0.0, 0.0..=1000.0)?;
+    Ok(Some(BedArea {
+        min: from,
+        max: to,
+        count: count.map(|count| (count as usize).min(MESH)),
+        fade: [whole, none.max(whole)],
+    }))
 }
 
 fn motor(axis: u8, steps_per_mm: f32, reversed: bool) -> StepperConfig {
@@ -481,7 +764,7 @@ mod tests {
         assert_eq!((bed.max_temp, bed.verify), (130.0, Verify::BED));
         assert_eq!(s.sensors, [Thermistor::epcos(); 2]);
         assert_eq!(s.profile.home[0].fast, 50.0);
-        assert_eq!((s.nozzle, s.closes), (0.4, [false; 3]));
+        assert_eq!((s.nozzle, s.closes), (0.4, [false; 4]));
         assert_eq!(s.profile.kind, Kind::Printer);
     }
 
@@ -495,7 +778,7 @@ mod tests {
         let wrongs = [
             (
                 "kinematics: cartesian",
-                "kinematics: delta",
+                "kinematics: polar",
                 "printer",
                 "kinematics",
                 Why::Unsupported,
@@ -524,9 +807,9 @@ mod tests {
             (
                 "endstop_pin: ^PA7",
                 "endstop_pin: probe:z_virtual_endstop",
-                "stepper_z",
-                "endstop_pin",
-                Why::NoSwitch,
+                "probe",
+                "z_offset",
+                Why::Missing,
             ),
             (
                 "position_max: 250",
