@@ -439,12 +439,12 @@ fn a_job_is_there_though_the_printer_that_it_was_given_to_is_off() {
     // Two share a queue; two more devices of the same owner have a card, one of them
     // with nothing to do with that queue.
     let mut workshop = Workshop::new(4, 3);
-    for i in 2..4 {
+    for device in &mut workshop.devices[2..] {
         let room = DepotRoom {
             bytes: 100 << 20,
             files: 100,
         };
-        workshop.devices[i].set_depot(Box::<Card>::default(), room);
+        device.set_depot(Box::<Card>::default(), room);
     }
     let gcode = bracket();
     {
