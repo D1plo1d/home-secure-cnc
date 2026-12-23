@@ -117,7 +117,7 @@ jobs:
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          home-safe/firmware/partitions/8mb.csv
+          firmware/partitions/8mb.csv 60
 
   workshop:
     name: A workshop in Chrome
@@ -153,3 +153,14 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright-core
           timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
+      - name: Slice models in the browser, print them, and measure what comes out
+        run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: The slicer in Safari's engine
+        run: |
+          cargo run --release --locked -p hs-slicer --example files -- target/slicer
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps webkit
+          BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: shots, if-no-files-found: ignore }

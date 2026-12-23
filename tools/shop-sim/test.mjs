@@ -9,48 +9,10 @@
 // core and its encryption, the app, the queue, the planner and the pulses. What
 // is not: the room, the Wi-Fi, and the machines, which the pulses alone move.
 
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { check, dir, file, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
-const [dist, simulator, pictures] = process.argv.slice(2);
-if (!dist || !simulator) {
-  console.error("usage: test.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]");
-  process.exit(2);
-}
-function loadPlaywright() {
-  for (const base of [import.meta.url, "file:///opt/npm-tools/node_modules/", "file:///usr/lib/node_modules/"]) {
-    for (const name of ["playwright-core", "playwright"]) {
-      try { return createRequire(base)(name); } catch {}
-    }
-  }
-  throw new Error("Playwright not found: npm i playwright-core");
-}
-const { chromium } = loadPlaywright();
-const check = (condition, what) => { if (!condition) throw new Error(`failed: ${what}`); };
-const step = (name) => console.log(`ok  ${name}`);
-if (pictures) mkdirSync(pictures, { recursive: true });
-let shots = 0;
-const picture = async (name) => { if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); } };
-
-const dir = mkdtempSync(join(tmpdir(), "shop-"));
-async function start(port = 0) {
-  const device = spawn(simulator, ["--site", dist, "--state", join(dir, "device.txt"), "--http-port", String(port)], {
-    stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, SHOP_MACHINES: "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, "shop") },
-  });
-  let said = "";
-  device.stderr.on("data", (chunk) => { said += chunk; });
-  const manifest = await new Promise((resolve, reject) => {
-    createInterface({ input: device.stdout }).once("line", (line) => resolve(JSON.parse(line)));
-    device.once("exit", (code) => reject(new Error(`the simulator stopped (${code}): ${said}`)));
-  });
-  await new Promise((r) => setTimeout(r, 200));
-  return { device, manifest, said: () => said };
-}
+const picture = (name) => shoot(page, name);
 
 // Rings of a small vase, as a slicer would write them.
 function vase(kind, radius, layers, colour = "#ffffff") {
@@ -69,30 +31,13 @@ function vase(kind, radius, layers, colour = "#ffffff") {
   return out.join("\n") + "\n";
 }
 const plate = "G21 G90\nT1 M6\nM3 S12000\nG0 Z5\nG0 X10 Y0\nG1 Z-1 F300\nG2 X10 Y0 I-10 J0 F1200\nG0 Z5\nG0 X20 Y-15\nG1 Z-1 F300\nG1 Y15 F1200\nG1 X-20\nG1 Y-15\nG1 X20\nG0 Z5\nM5\nM30\n";
-const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
-let running, page, failed = false;
+let running, browser, page, failed = false;
 try {
   running = await start();
   const port = running.manifest.control_port;
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light" });
-  page = await context.newPage();
-  page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); failed = true; });
-  page.on("console", (m) => { if (m.type() === "error") console.log(`    console: ${m.text()}`); });
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
-  await page.goto(running.said().match(/^\s+(http:\/\/localhost:\S+)$/m)[1]);
-  await page.click("#passkey");
-  await page.waitForSelector("#backupCode");
-  await page.check("#savedCode");
-  await page.click("#saved");
-  await page.fill("#network", "Any Network");
-  await page.fill("#password", "any password");
-  await page.fill("#name", "workshop");
-  await page.click("#send");
-  let app = page.frameLocator("#app");
+  let app;
+  ({ browser, page, app } = await visit(running, () => { failed = true; }));
   const card = (name) => app.locator("#stations .card", { hasText: name }).first();
   const press = (name, label) => card(name).getByRole("button", { name: label }).click();
   await card("Router").waitFor({ timeout: 30000 });
@@ -243,7 +188,7 @@ try {
   if (page) await page.screenshot({ path: join(pictures || dir, "failure.png") }).catch(() => {});
   if (running) console.log(running.said().split("\n").slice(-6).join("\n"));
 } finally {
-  await browser.close();
+  await browser?.close();
   running?.device.kill();
 }
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,117 @@
+<style>
+  /* Where a model is made ready. In the colours of the page around it; the
+     names that Cura's own modules use are given the same look here. */
+  #prepare { position: fixed; inset: 0; z-index: 2; background: linear-gradient(var(--sunk), var(--ground)); --soft: var(--muted); --go: var(--spruce); --well: var(--sunk); --warn: var(--brick); }
+  #prepare > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+  #prepare > canvas:active { cursor: grabbing; }
+  #prepare svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #prep-top { position: absolute; top: calc(.75rem + env(safe-area-inset-top)); left: .75rem; right: .75rem; display: flex; justify-content: space-between; align-items: start; gap: .6rem; pointer-events: none; }
+  #prep-top > * { pointer-events: auto; background: var(--surface); }
+  #prep-top .round { width: 2.9rem; height: 2.9rem; border-radius: 50%; display: grid; place-items: center; }
+  #beds { display: flex; flex-wrap: wrap; border-radius: .9rem; padding: .2rem; }
+  #beds button { min-height: 2.5rem; padding: 0 .85rem; border-radius: .75rem; font-weight: 600; color: var(--muted); }
+  #beds button[aria-pressed=true] { background: var(--sunk); color: var(--ink); }
+
+  #prep-panel { position: absolute; inset: auto 0 0; background: var(--surface); border-radius: 1.4rem 1.4rem 0 0; max-height: 60dvh; display: flex; flex-direction: column; padding: 1rem 1rem calc(.8rem + env(safe-area-inset-bottom)); }
+  #prep-body { overflow: hidden auto; overscroll-behavior: contain; min-height: 0; }
+  #prep-body h3 + p { margin-top: .1rem; }
+  .choose { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); align-items: center; gap: .2rem .5rem; margin-top: .55rem; }
+  .choose > span { color: var(--muted); font-size: .92rem; }
+  .choose .kinds { margin: 0; flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+  .choose .kinds::-webkit-scrollbar { display: none; }
+  .choose .kinds button { flex: none; min-height: 2.6rem; padding: .35rem .8rem; }
+  .choose .kinds .colour { width: 2.6rem; padding: 0; }
+  .choose > p { grid-column: 2; }
+  #prep-actions { display: flex; flex-wrap: wrap; gap: .6rem; padding-top: .8rem; flex: none; }
+  #prep-actions .main { flex: 1; }
+  #prep-actions .side { flex: none; }
+  #prep-actions > p { flex-basis: 100%; }
+  body:has(#prepare) .toast { bottom: auto; top: calc(4.3rem + env(safe-area-inset-top)); }
+  .huge { font-size: 2rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; }
+  #prep-wait { height: .45rem; border-radius: 1rem; background: var(--sunk); overflow: hidden; margin-top: .9rem; }
+  #prep-wait > i { display: block; height: 100%; width: 0; background: var(--spruce); border-radius: inherit; }
+  #prep-wait.unknown > i { width: 35%; animation: prep-wait 1.4s ease-in-out infinite alternate; }
+  @keyframes prep-wait { to { margin-left: 65%; } }
+  @media (prefers-reduced-motion: reduce) { #prep-wait.unknown > i { animation: none; width: 100%; opacity: .4; } }
+
+  #scrub { position: absolute; left: 0; top: calc(4.4rem + env(safe-area-inset-top)); bottom: calc(var(--under, 0px) + 1rem); width: 5.5rem; touch-action: none; }
+  #core { width: 100%; height: 100%; display: block; cursor: ns-resize; touch-action: none; color: var(--ink); }
+  #scrub-label { position: absolute; left: 100%; margin-left: .25rem; translate: 0 -50%; background: var(--ink); color: var(--ground); border-radius: .5rem; padding: .3rem .55rem; font-weight: 600; font-size: .85rem; white-space: nowrap; pointer-events: none; }
+
+  #tools { position: absolute; left: 0; right: 0; bottom: calc(var(--under, 0px) + .6rem); display: grid; justify-items: center; gap: .5rem; pointer-events: none; padding: 0 .5rem; }
+  #tool-row, #tool-panel { background: var(--surface); border-radius: 1rem; pointer-events: auto; max-width: 100%; }
+  #tool-row { display: flex; padding: .25rem; }
+  #tool-row button { display: grid; justify-items: center; gap: .1rem; font-size: .78rem; font-weight: 600; min-width: min(3.7rem, 18vw); padding: .5rem .1rem .35rem; border-radius: .8rem; }
+  #tool-row button[aria-pressed=true] { background: var(--sunk); color: var(--spruce); }
+  #tool-panel { padding: .7rem .9rem; display: grid; gap: .5rem; width: min(21rem, 100%); }
+  #tool-panel .line { display: grid; grid-template-columns: 1.2rem 1fr auto 1fr; align-items: center; gap: .5rem; }
+  #tool-panel .line button { background: var(--sunk); border-radius: .6rem; min-height: 2.6rem; font-weight: 600; }
+  #tool-panel input { width: 5.2rem; }
+  #tool-panel .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+  #tool-panel .sizes label, #tool-panel .scale { display: grid; gap: .15rem; color: var(--muted); font-size: .88rem; }
+  #tool-panel .sizes input { width: 100%; }
+  #tool-panel .scale { grid-template-columns: 1fr auto auto; align-items: center; gap: .5rem; }
+  #tool-panel > .quiet, #tool-panel > .main { justify-self: stretch; }
+  .quiet { background: var(--sunk); min-height: 2.6rem; padding: 0 1rem; border-radius: .7rem; font-weight: 600; }
+  .field, #find-setting { font: inherit; color: inherit; background: var(--sunk); border: 0; border-radius: .6rem; min-height: 2.6rem; padding: 0 .65rem; text-align: right; width: 6.5rem; }
+
+  #settings { border: 0; padding: 0 1rem; background: var(--ground); color: var(--ink); border-radius: 1.4rem 1.4rem 0 0; width: 100%; max-width: 34rem; margin: auto auto 0; height: calc(100dvh - 1.5rem); max-height: none; flex-direction: column; }
+  #settings[open] { display: flex; }
+  #settings::backdrop { background: rgb(0 0 0 / .4); }
+  #settings header { display: flex; align-items: center; gap: .6rem; padding: 1rem 0 .7rem; }
+  #settings header h3 { flex: 1; }
+  #find-setting { width: 100%; text-align: left; flex: none; min-height: 2.9rem; }
+  #setting-list { overflow: auto; flex: 1; min-height: 0; margin: .5rem -1rem 0; padding: 0 1rem calc(1.4rem + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  #setting-list summary { list-style: none; display: flex; align-items: center; min-height: 3.1rem; font-weight: 650; border-bottom: 1px solid var(--line); cursor: pointer; position: sticky; top: 0; background: var(--ground); z-index: 1; }
+  #setting-list summary::-webkit-details-marker { display: none; }
+  #setting-list summary::after { content: ""; width: .5rem; height: .5rem; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; margin: -.25rem .4rem 0 auto; }
+  #setting-list details[open] > summary::after { rotate: 225deg; margin-top: .25rem; }
+  .setting { border-bottom: 1px solid var(--line); padding: .35rem 0; }
+  .setting .line { display: flex; align-items: center; gap: .5rem; min-height: 2.7rem; }
+  .setting .label { flex: 1; line-height: 1.25; text-align: left; }
+  .setting.off .label { color: var(--muted); } .setting.off .line > :not(.label) { opacity: .45; }
+  .setting .unit { color: var(--muted); min-width: 2.1rem; font-size: .88rem; }
+  .setting select.field { width: auto; max-width: 11rem; text-align: left; }
+  .setting textarea { width: 100%; min-height: 8rem; text-align: left; padding: .6rem; font: .8rem/1.45 ui-monospace, Menlo, monospace; resize: vertical; }
+  .setting .about { color: var(--muted); font-size: .88rem; padding-bottom: .5rem; }
+  .setting .undo { color: var(--spruce); font-weight: 600; font-size: .88rem; min-height: 2.3rem; padding: 0 .25rem; }
+  .setting .bad { color: var(--brick); font-size: .85rem; }
+  .setting input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--spruce); }
+  .none { color: var(--muted); padding: 1.5rem 0; }
+
+  @media (min-width: 860px) {
+    #prep-panel { inset: 0 0 0 auto; width: 23rem; border-radius: 0; max-height: none; padding: 1.4rem; }
+    #prep-body { flex: 1; }
+    #prep-top { right: 23.75rem; } #tools { right: 23rem; bottom: 1.2rem; } #scrub { bottom: 1.2rem; width: 7rem; }
+    .choose .kinds { flex-wrap: wrap; }
+    #settings { margin: 0 0 0 auto; width: 30rem; height: 100dvh; border-radius: 0; }
+  }
+</style>
+<canvas id="prep-view" aria-label="The bed, in three dimensions"></canvas>
+<div id="prep-top">
+  <button class="round" id="prep-close" aria-label="Leave this"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <div id="beds" role="group" aria-label="Beds" hidden></div>
+  <button class="round" id="prep-fit" aria-label="Show all of it"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+<div id="tools" role="toolbar" aria-label="Model" hidden>
+  <div id="tool-panel" hidden></div>
+  <div id="tool-row">
+    <button data-tool="turn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M18 2.5v4h-4"/></svg>Turn</button>
+    <button data-tool="size"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M13 4h7v7M11 20H4v-7"/></svg>Size</button>
+    <button data-do="flat"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 15l7-11 6 4-5 9"/></svg>Lay flat</button>
+    <button data-do="copy"><svg viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg>Copy</button>
+    <button data-do="remove"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>Remove</button>
+  </div>
+</div>
+<div id="scrub" hidden>
+  <canvas id="core" role="slider" tabindex="0" aria-label="Layer shown" aria-orientation="vertical"></canvas>
+  <output id="scrub-label"></output>
+</div>
+<section id="prep-panel" aria-label="How to print it"><div id="prep-body"></div><div id="prep-actions"></div></section>
+<input id="prep-file" type="file" multiple hidden>
+<dialog id="settings" aria-label="More settings">
+  <header><h3 class="big" style="margin:0">Settings</h3><span id="changed" class="muted small"></span><button id="reset-all" class="quiet" hidden>Reset</button><button class="side" id="settings-close">Done</button></header>
+  <input type="search" id="find-setting" placeholder="Search settings" autocomplete="off" aria-label="Search settings">
+  <div id="setting-list"></div>
+  <p class="muted" style="font-size:.78rem;padding:.5rem 0 calc(.6rem + env(safe-area-inset-bottom))">A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm</p>
+</dialog>

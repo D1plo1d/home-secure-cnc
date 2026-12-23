@@ -68,7 +68,18 @@ What the board needs:
 5. Motors, with the belts off. Then heaters, watching that the temperature in the
    app is that of the nozzle.
 
+## The slicer
+
+The app slices models in the browser, and gets the slicer from here
+(`docs/shop.md`, "From a model"). It takes about 600 kB, for which the printer
+has a partition table of its own with larger app slots (`partitions/8mb.csv`): flash
+with that one, not with Home Secure's. `CURA` in `src/board.rs` is Cura's name for the printer
+and `HS_PRINTERS` in `.cargo/config.toml` puts its settings in.
+
 ## Not there yet
+
+- Files of up to 8 MB fit in external RAM, all together. A large or finely sliced
+  model can be more than that; the app then says so before it sends anything.
 
 - Files are kept in external RAM, so they and the queue are gone after a
   restart; what is loaded is remembered. They belong on the SD card

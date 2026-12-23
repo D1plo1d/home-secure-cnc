@@ -9,6 +9,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
 - **The shop**: a queue shared by several machines, whole assemblies, loaded
   materials, and a hand through changing them ([`docs/shop.md`](docs/shop.md)).
+- **Slicing in the app**: drop in a model, look at the layers, print it. The slicer
+  is Cura, running in your browser, and comes from the printer itself.
 
 **Simulation only so far.** There is firmware for the ESP32-S31
 ([`firmware/README.md`](firmware/README.md)), and it builds, but nobody has put it
@@ -24,8 +26,8 @@ git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
 
 This runs a workshop of two printers and a router on your computer. The device
 core, the encryption, the app, the queue and the motion are the real ones; the
-machines are not there, and are moved by their step pulses alone. Drop in G-code
-from your slicer. `/bed` shows what the pulses made.
+machines are not there, and are moved by their step pulses alone. Drop in a model
+(STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made.
 
 ## What is where
 
@@ -35,6 +37,7 @@ from your slicer. `/bed` shows what the pulses made.
 | `crates/hs-cnc` | one machine |
 | `crates/hs-shop` | several, and what they make |
 | `web/shop-app` | the app, served by the device |
+| `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
@@ -55,6 +58,11 @@ This is free software, and is meant to stay so: you can redistribute it and/or
 modify it under the terms of the [GNU General Public License](LICENSE) as
 published by the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version. It comes with no warranty.
+
+The slicer in `web/slicer/cura` is a port of UltiMaker Cura and keeps its
+licences, the AGPL 3 and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)). With
+it in, whoever uses the app over a network has to be offered the source of all of
+it.
 
 Whoever ships a machine with this in it, changed or not, owes its owner the
 source and the means to install their own version. Home Secure itself is under

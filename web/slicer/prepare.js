@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// From a model to the queue: where it stands, what it is made of, how fine and
+// how strong, then slicing, a look at the layers, and off it goes. Everything
+// happens in the browser; only the G-code goes to the device.
+//
+// `crates/hs-slicer/build.rs` puts this behind Cura's modules in one script.
+
+const MODEL = /\.(stl|obj|3mf)$/i;
+// The slicer's name for each kind of filament.
+const FILAMENTS = { PLA: "pla", PETG: "petg", ABS: "abs", ASA: "asa", TPU: "tpu", PA: "nylon", PC: "pc" };
+const STRENGTHS = [[10, "Light"], [20, "Normal"], [40, "Strong"], [100, "Solid"]];
+
+// ------------------------------------------------------------ the slicer
+
+const unpack = (bytes, type) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: { "Content-Type": type } });
+
+/** What every slicer is started from, fetched once: `get(name)` gives the bytes. */
+let files = null;
+async function fetchAll(get) {
+  const text = async (name) => (await unpack(await get(name), "text/plain")).text();
+  const [glue, module, base, materials] = await Promise.all([
+    text("worker.js"), get("cura.wasm").then((b) => unpack(b, "application/wasm").arrayBuffer()).then((b) => WebAssembly.compile(b)), text("base.json"), text("materials.json"),
+  ]);
+  return { address: URL.createObjectURL(new Blob([glue], { type: "text/javascript" })), module, base, materials, list: JSON.parse(materials), text };
+}
+
+/** One slicer, in a worker of its own. It has one core: a frame like this one gets no shared memory. */
+class Slicer {
+  calls = new Map(); next = 1; dead = false;
+  async start() {
+    this.worker = new Worker(files.address);
+    this.worker.onmessage = ({ data: { id, value, error, crash } }) => {
+      this.dead ||= !!crash;
+      const call = this.calls.get(id);
+      this.calls.delete(id);
+      if (error === undefined) call?.ok(value); else call?.no(new Error(error));
+    };
+    this.worker.onerror = (e) => this.end(e.message || "The slicer could not start.");
+    await this.call("load", { threaded: false, module: files.module });
+    await this.call("open", { base: files.base, materials: files.materials });
+    return this;
+  }
+  call(name, args) {
+    return new Promise((ok, no) => {
+      if (this.dead) return no(new Error("Stopped."));
+      const id = this.next++;
+      this.calls.set(id, { ok, no });
+      this.worker.postMessage({ id, name, args });
+    });
+  }
+  end(why = "Stopped.") {
+    this.dead = true;
+    this.worker?.terminate();
+    for (const call of this.calls.values()) call.no(new Error(why));
+    this.calls.clear();
+  }
+}
+
+// ----------------------------------------------------------- the machines
+
+/** Machines that the same G-code will do for. */
+function groupsOf(stations) {
+  const groups = new Map();
+  stations.forEach((s, i) => {
+    if (s.kind !== "printer" || !s.cura) return;
+    const key = JSON.stringify([s.cura, s.model, s.nozzle, s.size, s.min]);
+    if (!groups.has(key)) {
+      const [w, d, h] = s.size;
+      groups.set(key, { cura: s.cura, model: s.model, nozzle: s.nozzle / 1000, finest: s.finest / 1000, heated: s.heat[1] > 0, size: s.size, stations: [],
+        bed: { x: [-w / 2, w / 2], y: [-d / 2, d / 2], z: h, belt: 0, round: false } });
+    }
+    groups.get(key).stations.push(i);
+  });
+  // What stands on the smallest bed stands on all of them.
+  return [...groups.values()].sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1]);
+}
+
+/** What the machine settles, whatever a person changes. */
+const fixed = (group) => ({
+  machine_name: group.model, machine_width: group.size[0], machine_depth: group.size[1], machine_nozzle_size: group.nozzle, machine_heated_bed: group.heated,
+  // Cura's printer for "any other" takes thick filament, which would come out as less than half.
+  material_diameter: 1.75,
+});
+
+/** What suits a printer that Cura does not know better than Cura's own choice: a brim on everything is a nuisance. */
+const usual = (group) => (group.cura === "custom" ? { adhesion_type: "skirt" } : {});
+
+// ------------------------------------------------------------- the screen
+
+/**
+ * Opens the screen with some models.
+ * `host`: `get(name)` fetches a file of the slicer, `shop()` tells how things
+ * are, `send(files, said)` puts G-code on the device and gives its numbers,
+ * `queue(package)` adds to the queue, and `closed()` hears that it is over.
+ * Answers with `{ add(files), close() }`.
+ */
+function prepare(host) {
+  const root = el("div", { id: "prepare" });
+  root.innerHTML = PAGE;
+  document.body.append(root);
+
+  let stage = "loading", loaded = 0, trouble = "", since = 0, sent = 0, over = false;
+  let engine = null, view, scene, tools, settings, core;
+  let groups = groupsOf(host.shop().stations), group = groups[0], only = null; // `only`: one machine, by its number
+  let about = null, heights = [], results = [], copies = 1;
+  const want = { kind: "PLA", colour: "", quality: null, changes: {} };
+  const models = new Map(); // Our number -> { name, data, id: the slicer's number }
+  let nextModel = 1;
+  let plates = [[]], plate = 0;
+
+  const printers = () => host.shop().stations.filter((s) => s.kind === "printer");
+  // What somebody has just put on is the likeliest to be wanted.
+  const on = printers().filter((s) => s.cura && s.loaded && FILAMENTS[s.loaded.kind]);
+  const idle = on.find((s) => s.live.state === "idle") || on[0];
+  if (idle) want.kind = idle.loaded.kind;
+
+  // One thing after the other, each seeing what the one before did.
+  let turn = Promise.resolve();
+  const inTurn = (f) => (turn = turn.then(f).catch((e) => { if (!over && e.message !== "Stopped.") say(e.message); }));
+  const say = (text) => { trouble = text || ""; draw(); };
+
+  // ---- the slicer and its settings
+
+  async function ready() {
+    if (!files) {
+      let known = 0, got = 0;
+      const get = (name) => host.get(name, (all, some, first) => {
+        if (first) known += all;
+        got += some;
+        loaded = Math.min(1, got / Math.max(known, 600e3));
+        bar();
+      });
+      files = await fetchAll(get);
+    }
+    if (engine && !engine.dead) return engine;
+    engine = await new Slicer().start();
+    for (const model of models.values()) model.id = (await engine.call("add", { name: model.name, data: model.data.slice(0) })).id;
+    if (group) await setUp(group);
+    return engine;
+  }
+  const filament = (exclude) => {
+    const out = new Set(exclude), name = `generic_${FILAMENTS[want.kind] || "pla"}`;
+    return [name, `${name}_175`, "generic_pla", "generic_pla_175"].find((id) => !out.has(id) && files.list.some((m) => m.id === id));
+  };
+  /** Gets the slicer ready for a kind of machine. */
+  async function setUp(g, more = {}) {
+    g.definition ??= await files.text(`printer/${g.cura}`).catch(() => { throw new Error("The settings for this printer are not on the device."); });
+    await engine.call("printer", g.definition);
+    await engine.call("changes", fixed(g));
+    let d = await engine.call("describe");
+    const variant = d.variants.find(([v]) => parseFloat(v) === g.nozzle)?.[0];
+    await engine.call("choose", { material: filament(d.exclude_materials) || "", ...(variant ? { variant } : {}) });
+    d = await engine.call("describe");
+    const quality = d.qualities.some(([q]) => q === want.quality) ? want.quality : d.choice.quality;
+    await engine.call("choose", { quality });
+    await engine.call("changes", { ...usual(g), ...fixed(g), ...want.changes, ...more });
+    return engine.call("describe");
+  }
+  async function describe(whole = false) {
+    await ready();
+    about = await setUp(group);
+    if (whole || !heights.length) {
+      // How thick each quality's layers are, which says more than its name.
+      heights = [];
+      for (const [q, name] of about.qualities) {
+        await engine.call("choose", { quality: q });
+        const d = await engine.call("describe");
+        const height = d.settings.find((s) => s.key === "layer_height");
+        heights.push({ q, name: name.replace(/ quality$/i, ""), height: height?.original !== undefined && "layer_height" in want.changes ? height.original : height?.value });
+      }
+      heights = heights.filter((h, i) => h.height >= group.finest - 1e-6 && h.height <= group.nozzle * 0.81 && heights.findIndex((o) => o.height === h.height) === i).sort((a, b) => a.height - b.height);
+      if (!want.quality) {
+        // The usual one, or the nearest that this printer does.
+        const aim = group.nozzle / 2;
+        want.quality = heights.length ? heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q : about.choice.quality;
+      }
+      about = await setUp(group);
+    }
+    // What the machine settles is not a person's change.
+    for (const s of about.settings) if (!(s.key in want.changes)) delete s.original;
+    settings.show(about);
+    view.bed = group.bed;
+    view.steep = Math.sin((value("support_angle") ?? 50) * Math.PI / 180) + 0.001;
+    view.color = colour();
+    view.draw();
+    draw();
+  }
+  const value = (key) => about?.settings.find((s) => s.key === key)?.value;
+  const colour = () => want.colour || (printers().find((s) => s.loaded?.kind === want.kind && s.loaded.colour)?.loaded.colour) || "#d9a441";
+  const change = (key, v) => inTurn(async () => {
+    if (key === null) want.changes = {}; else if (v === undefined) delete want.changes[key]; else want.changes[key] = v;
+    edit();
+    await describe();
+  });
+
+  // ---- models on beds
+
+  const show = (i) => {
+    plate = i;
+    scene.objects = view.objects = plates[i];
+    if (!plates[i].includes(view.selected)) pick(null);
+  };
+  /** How far what holds the models down reaches beyond them. A skirt holds nothing, and is left out where it has no room. */
+  const margin = () => {
+    const type = value("adhesion_type");
+    return type === "brim" ? value("brim_width") : type === "raft" ? value("raft_margin") : 0;
+  };
+  /** Which of some models are not within reach of a kind of machine. `more`: room to leave around them. */
+  const outside = (g, objects, more = margin()) => {
+    const [was, before] = [view.bed, scene.objects], { x, y } = g.bed;
+    view.bed = { ...g.bed, x: [x[0] + more, x[1] - more], y: [y[0] + more, y[1] - more] }; scene.objects = objects;
+    const out = scene.outside();
+    view.bed = was; scene.objects = before;
+    return out;
+  };
+  const holds = (g, objects) => !outside(g, objects).length;
+  const size = (o) => [0, 1, 2].map((i) => o.reach[1][i] - o.reach[0][i]);
+  const alone = (g, o) => { const more = 2 * margin(); return size(o).every((v, i) => v + (i < 2 ? more : 0) <= g.size[i] + 0.05); };
+  const everything = () => plates.flat();
+  /** Lays models out in rows on a kind of machine's beds, the deepest first, and moves each bed's lot to the middle. */
+  function pack(g, objects) {
+    const [w, d] = g.size.map((v) => v - 2 * margin() + 0.05), beds = [];
+    for (const o of [...objects].sort((a, b) => size(b)[1] - size(a)[1] || size(b)[0] - size(a)[0])) {
+      const [ow, od] = size(o);
+      let row = beds.flatMap((b) => b.rows).find((r) => r.end + ow <= w);
+      if (!row) {
+        let bed = beds.find((b) => b.end + od <= d);
+        if (!bed) beds.push(bed = { rows: [], end: 0 });
+        bed.rows.push(row = { y: bed.end, end: 0, on: [] });
+        bed.end += od + GAP;
+      }
+      row.on.push([o, row.end + ow / 2, row.y + od / 2]);
+      row.end += ow + GAP;
+    }
+    return beds.length ? beds.map(({ rows, end }) => rows.flatMap((r) => r.on.map(([o, x, y]) => {
+      scene.move(o, x - (r.end - GAP) / 2, y - (end - GAP) / 2);
+      return o;
+    }))) : [[]];
+  }
+  /**
+   * The kind of machine to lay things out for: each model has to fit, on as few beds as can be, and of those the
+   * smallest, as what stands on it stands on the others too.
+   */
+  async function chooseGroup() {
+    const able = only === null ? groups : groups.filter((g) => g.stations.includes(only)), all = everything();
+    const fits = (g) => all.every((o) => alone(g, o));
+    if (about && able.includes(group) && fits(group) && plates.length === 1 && holds(group, plates[0])) return;
+    let best = able.at(-1), fewest = Infinity;
+    for (const g of able.filter(fits)) {
+      const beds = pack(g, all.map((o) => ({ ...o }))).length;
+      if (beds < fewest) { best = g; fewest = beds; }
+      if (beds === 1) break;
+    }
+    if (best === group && about) return;
+    if (group?.nozzle !== best.nozzle) want.quality = null;
+    group = best;
+    view.bed = group.bed;
+    if (all.length > 1) arrange();
+    await describe(true);
+  }
+  /** Moves what does not fit to other beds, and leaves the rest where it was put. */
+  function spread() {
+    for (const [i, on] of [...plates].entries()) {
+      show(i);
+      const out = outside(group, on).filter((o) => alone(group, o));
+      if (on.length === 1 && out.length) { scene.move(out[0], 0, 0); continue; }
+      if (!out.length) continue;
+      plates[i] = on.filter((o) => !out.includes(o));
+      for (const o of out) {
+        const free = plates.some((other) => {
+          scene.objects = other;
+          scene.move(o, ...scene.room(o));
+          other.push(o);
+          if (!outside(group, other).includes(o)) return true;
+          other.pop();
+          return false;
+        });
+        if (!free) { scene.move(o, 0, 0); plates.push([o]); }
+      }
+    }
+    // Where people put things matters less than a bed that need not be emptied once more.
+    if (plates.length > 1 && everything().every((o) => alone(group, o)) && pack(group, everything().map((o) => ({ ...o }))).length < plates.filter((p) => p.length).length) plates = pack(group, everything());
+    settle();
+  }
+  function arrange() { plates = pack(group, everything()); settle(); }
+  /** After things have changed beds: no empty ones, and the one with what is picked in view. */
+  function settle() {
+    plates = plates.filter((p) => p.length);
+    if (!plates.length) plates = [[]];
+    const at = plates.findIndex((p) => p.includes(view.selected));
+    show(at >= 0 ? at : Math.min(plate, plates.length - 1));
+  }
+  async function add(list) {
+    const good = [...list].filter((f) => MODEL.test(f.name));
+    if (!good.length || over) return;
+    if (stage === "working") return toast("Not while it is slicing");
+    const buffers = good.map((f) => f.arrayBuffer());
+    inTurn(async () => {
+      trouble = "";
+      try { await ready(); } catch (e) { stage = "broken"; throw new Error(`The slicer could not be fetched. ${e.message}`); }
+      if (stage === "loading") stage = "edit";
+      edit();
+      let last = null;
+      for (const [i, file] of good.entries()) {
+        const data = await buffers[i], name = file.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim();
+        try {
+          const { id, triangles } = await engine.call("add", { name: file.name, data: data.slice(0) });
+          if (!triangles.length) throw new Error("It has no surfaces in it.");
+          const key = nextModel++;
+          models.set(key, { name: file.name, data, id });
+          view.addModel(key, triangles);
+          last = scene.add(key, name);
+        } catch (e) {
+          if (engine.dead) throw new Error(`${file.name} is too much for this browser's memory.`);
+          trouble = `${file.name} could not be opened. ${e.message}`;
+        }
+      }
+      await chooseGroup();
+      spread();
+      // One model lies there to be looked at; its tools show at a tap.
+      if (last && everything().length > 1) show(plates.findIndex((p) => p.includes(last)));
+      view.frame();
+      draw();
+    });
+  }
+  function remove(o) {
+    for (const p of plates) if (p.includes(o)) p.splice(p.indexOf(o), 1);
+    if (!everything().some((p) => p.model === o.model)) {
+      const model = models.get(o.model);
+      models.delete(o.model);
+      view.removeModel(o.model);
+      inTurn(() => engine.call("remove", model.id));
+    }
+    pick(null);
+    if (!everything().length) return close();
+    trouble = "";
+    inTurn(async () => { await chooseGroup(); spread(); view.draw(); draw(); });
+  }
+  function pick(o) { view.selected = o; tools.update(); view.draw(); }
+
+  /** Square millimetres that would be printed on air. */
+  function hanging() {
+    let area = 0;
+    for (const o of plates[plate]) {
+      const t = view.models.get(o.model).triangles, m = o.turn;
+      for (let i = 0; i < t.length; i += 9) {
+        const p = [0, 3, 6].map((k) => [0, 3, 6].map((r) => m[r] * t[i + k] + m[r + 1] * t[i + k + 1] + m[r + 2] * t[i + k + 2]));
+        const n = cross(sub(p[1], p[0]), sub(p[2], p[0])), twice = hypot(...n);
+        if (twice && n[2] / twice < -view.steep && (p[0][2] + p[1][2] + p[2][2]) / 3 + o.at[2] > 0.3) area += twice / 2;
+      }
+    }
+    return area;
+  }
+
+  // ---- slicing
+
+  const names = () => {
+    const all = [...new Set(everything().map((o) => o.name))];
+    return `${all[0]}${all.length > 1 ? ` and ${all.length - 1} more` : ""}`;
+  };
+  async function slice() {
+    const big = everything().find((o) => !alone(group, o));
+    if (big) return say(`${big.name} is too big for ${only === null ? "any printer here" : host.shop().stations[only].name}. Turn it, or make it smaller under Size.`);
+    const off = plates.findIndex((p) => !holds(group, p));
+    if (off >= 0) {
+      const [o] = outside(group, plates[off]);
+      show(off); pick(o);
+      return say(`${o.name} ${outside(group, [o], 0).length ? "is" : "with its brim or raft would be"} over the edge of the bed. Move it further in.`);
+    }
+    pick(null);
+    trouble = "";
+    stage = "working";
+    since = performance.now();
+    draw();
+    const ticking = setInterval(bar, 250);
+    try {
+      await turn;
+      await ready();
+      const able = only === null ? groups.filter((g) => g === group || plates.every((p) => holds(g, p))) : [group];
+      const layer = value("layer_height");
+      results = [];
+      // The one shown comes last, so that the slicer is left as the screen says.
+      for (const g of [...able.filter((g) => g !== group), group]) {
+        const more = g === group ? {} : { layer_height: layer }, told = await setUp(g, more);
+        const skirt = told.settings.find((x) => x.key === "adhesion_type").value === "skirt", of = (key) => told.settings.find((x) => x.key === key).value;
+        // As wide as it can get, with the lines that are added to use up the first plastic.
+        const wide = skirt ? of("skirt_gap") + (of("skirt_line_count") + 6) * of("skirt_brim_line_width") : 0;
+        for (const [i, objects] of plates.entries()) {
+          if (skirt) await engine.call("changes", { ...usual(g), ...fixed(g), ...want.changes, ...more, ...(outside(g, objects, wide).length ? { adhesion_type: "none" } : {}) });
+          const made = await engine.call("slice", objects.map((o) => [models.get(o.model).id, [...o.turn, ...o.at]]));
+          made.gcode = await engine.call("gcode");
+          if (g !== group) delete made.path;
+          made.height = told.settings.find((s) => s.key === "layer_height").value;
+          results.push({ group: g, plate: i, ...made });
+        }
+      }
+      stage = "done";
+      look(plate);
+      view.frame();
+    } catch (e) {
+      if (over) return;
+      stage = "edit";
+      if (e.message !== "Stopped.") trouble = engine?.dead ? "The slicer ran out of memory. Try fewer or simpler models." : e.message;
+    } finally {
+      clearInterval(ticking);
+      if (!over) draw();
+    }
+  }
+  /** Shows the layers of a bed. */
+  function look(i) {
+    show(i);
+    const made = results.find((r) => r.group === group && r.plate === i);
+    view.setPath(made.path, made.pathLayers, made.height);
+    $("scrub").hidden = false;
+    room();
+    core.load(made.path, made.pathLayers, made.height);
+  }
+  /** Back to the models: what was sliced no longer holds. */
+  function edit() {
+    if (stage !== "done") return;
+    stage = "edit";
+    results = [];
+    view.setPath(null);
+    $("scrub").hidden = true;
+  }
+  function stop() {
+    // With one core it cannot be told, only ended. It starts again when needed.
+    engine?.end();
+    inTurn(ready);
+  }
+
+  async function make() {
+    stage = "sending";
+    sent = 0;
+    draw();
+    const name = names(), total = results.reduce((n, r) => n + r.gcode.length, 0);
+    let before = 0;
+    try {
+      const parts = plates.map((_, i) => ({ name: plates.length > 1 ? `Bed ${i + 1} of ${plates.length}` : name, copies: 1, files: [], wish: { kind: want.kind, colour: want.colour, station: only } }));
+      for (const r of results) {
+        const title = `${name}${plates.length > 1 ? ` ${r.plate + 1}` : ""}${r.group.model ? ` ${r.group.model}` : ""}.gcode`;
+        parts[r.plate].files.push(await host.send(title, r.gcode, (some) => { sent = (before + some * r.gcode.length) / total; bar(); }, () => !over));
+        before += r.gcode.length;
+      }
+      if (over) return;
+      await host.queue({ name, copies, parts });
+      close();
+      toast(`${name} is in the queue`);
+    } catch (e) {
+      if (over) return;
+      stage = "done";
+      say(e.message);
+    }
+  }
+
+  // ---- what is on the screen
+
+  const scrolled = new Map(); // How far each row of choices is scrolled, as they are drawn again and again.
+  const chips = (label, list, chosen, act, note) => {
+    const row = el("div", { class: "kinds", role: "group", ariaLabel: label, onscroll: () => scrolled.set(label, row.scrollLeft) }, ...list.map(([v, name, look]) => {
+      const b = el("button", { onclick: () => act(v), ...(look || {}) }, name);
+      b.setAttribute("aria-pressed", v === chosen);
+      return b;
+    }));
+    return el("div", { class: "choose" }, el("span", {}, label), row, note ? el("p", { class: "small muted" }, note) : null);
+  };
+  const button = (label, act, main) => el("button", { class: main ? "main" : "side", onclick: act }, label);
+
+  function bar() {
+    const wait = $("prep-wait");
+    if (!wait) return;
+    if (stage === "loading") wait.firstChild.style.width = `${loaded * 100}%`;
+    if (stage === "sending") wait.firstChild.style.width = `${sent * 100}%`;
+    if (stage === "working") $("prep-time").textContent = `${Math.floor((performance.now() - since) / 1000)} s`;
+  }
+  const waiting = (title, text, unknown) => {
+    const wait = el("div", { id: "prep-wait", class: unknown ? "unknown" : "" }, el("i"));
+    return [el("h3", {}, title), el("p", { class: "muted small figures", id: "prep-time" }, text), wait];
+  };
+
+  function edits() {
+    const loadedKinds = printers().filter((s) => s.loaded).map((s) => s.loaded);
+    const kinds = [...new Set([...loadedKinds.map((m) => m.kind).filter((k) => FILAMENTS[k]), want.kind, ...Object.keys(FILAMENTS)])];
+    const colours = [...new Set([...loadedKinds.filter((m) => m.kind === want.kind && m.colour).map((m) => m.colour), ...(want.colour ? [want.colour] : [])])];
+    const set = (f) => () => inTurn(async () => { f(); edit(); await describe(); });
+    const infill = value("infill_sparse_density"), support = value("support_enable") === true, changed = Object.keys(want.changes).filter((k) => !["infill_sparse_density", "support_enable"].includes(k)).length;
+    const air = support ? 0 : hanging();
+    const thick = value("layer_height"), chosen = heights.find((h) => Math.abs(h.height - thick) < 1e-6)?.q;
+    const lone = everything().length === 1 ? everything()[0] : null;
+    const able = host.shop().stations.map((s, i) => [i, s]).filter(([, s]) => s.kind === "printer" && s.cura);
+    return [
+      el("h3", {}, names()),
+      el("p", { class: "muted small figures" }, lone ? `${[0, 1, 2].map((i) => plain(lone.high[i] - lone.low[i], 1)).join(" × ")} mm` : `${everything().length} models${plates.length > 1 ? ` on ${plates.length} beds` : ""}`),
+      chips("Filament", kinds.map((k) => [k, k]), want.kind, (k) => set(() => { want.kind = k; want.colour = ""; })()),
+      colours.length ? chips("Colour", [["", "Any"], ...colours.map((c) => [c, "", { class: "colour", style: `background:${c}`, ariaLabel: host.colour(c) }])], want.colour, (c) => { want.colour = c; view.color = colour(); view.draw(); edit(); draw(); }) : null,
+      heights.length ? chips("Layers", heights.map((h) => [h.q, `${plain(h.height, 2)} mm`, { title: h.name }]), chosen, (q) => set(() => { want.quality = q; delete want.changes.layer_height; })(), chosen === heights[0].q && heights.length > 1 ? "Finest, and slowest" : null) : null,
+      chips("Strength", STRENGTHS, infill, (v) => change("infill_sparse_density", v)),
+      chips("Supports", [[false, "None"], [true, "Where it hangs"]], support, (v) => change("support_enable", v), air > 25 ? "The striped sides would be printed on air. Turn it, or add supports." : null),
+      able.length > 1 ? chips("Printer", [[null, "First free"], ...able.map(([i, s]) => [i, s.name])], only, (i) => { only = i; inTurn(async () => { edit(); await chooseGroup(); arrange(); view.frame(); draw(); }); }) : null,
+      el("div", { class: "actions" }, button(changed ? `More settings, ${changed} changed` : "More settings", () => settings.open()), everything().length > 1 ? button("Tidy up", () => { edit(); arrange(); view.frame(); draw(); }) : null),
+    ];
+  }
+  function summary() {
+    const mine = results.filter((r) => r.group === group), sum = (k) => mine.reduce((n, r) => n + r[k], 0);
+    const grams = sum("grams"), layers = Math.max(...mine.map((r) => r.layers));
+    const ids = [...new Set(results.map((r) => r.group))].flatMap((g) => g.stations).sort((a, b) => a - b), who = ids.map((i) => host.shop().stations[i].name);
+    const notes = [...new Set(mine.flatMap((r) => r.warnings))];
+    const step = (by) => () => { copies = Math.max(1, copies + by); draw(); };
+    return [
+      el("p", { class: "huge figures" }, duration(sum("time") * copies)),
+      el("p", { class: "muted figures" }, `${plain(grams * copies, grams < 10 ? 1 : 0)} g of ${want.kind} · ${layers.toLocaleString()} ${layers === 1 ? "layer" : "layers"}`),
+      el("p", { class: "muted small", style: "margin-top:.3rem" }, who.length > 1 ? `On ${who.slice(0, -1).join(", ")} or ${who.at(-1)}, whichever is free first` : `On ${who[0]}`),
+      el("div", { class: "row", style: "margin-top:.7rem" }, el("div", { class: "grow" }, "How many"),
+        el("span", { class: "stepper" }, el("button", { onclick: step(-1), ariaLabel: "Fewer" }, "−"), el("output", {}, String(copies)), el("button", { onclick: step(1), ariaLabel: "More" }, "+"))),
+      ...notes.map((n) => el("p", { class: "small danger", style: "margin-top:.4rem" }, n)),
+    ];
+  }
+  function draw() {
+    if (over) return;
+    const put = (content, ...buttons) => {
+      const at = $("prep-body").scrollTop;
+      $("prep-body").replaceChildren(...content.filter(Boolean));
+      $("prep-body").scrollTop = at;
+      for (const row of $("prep-body").querySelectorAll(".kinds")) {
+        const on = row.querySelector("[aria-pressed=true]"), before = scrolled.get(row.ariaLabel);
+        // At first, what is chosen is in the middle; from then on it stays as it was put.
+        row.scrollLeft = before ?? (on ? on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 : 0);
+      }
+      // What is wrong is said where it cannot be scrolled out of sight.
+      $("prep-actions").replaceChildren(...(trouble ? [el("p", { class: "danger", role: "alert" }, trouble)] : []), ...buttons);
+    };
+    if (stage === "loading") put([...waiting("Getting the slicer", "It comes from your printer, once each time you open this page.", false)]);
+    else if (stage === "broken") put([el("h3", {}, "No slicer")], button("Close", close, true));
+    else if (stage === "working") put(waiting("Slicing", "0 s", true), button("Stop", stop));
+    else if (stage === "sending") put(waiting("Sending it to the printer", "", false));
+    else if (stage === "done") put(summary(), button("Change it", () => { edit(); view.frame(); draw(); }), button("Print it", make, true));
+    else if (!about) put([trouble ? el("h3", {}, "That did not work") : el("h3", {}, "Opening it")], ...(trouble ? [button("Close", close, true)] : []));
+    else put(edits(), button("Add a model", () => $("prep-file").click()), button("Slice", slice, true));
+    bar();
+    $("beds").hidden = plates.length < 2;
+    $("beds").replaceChildren(...plates.map((_, i) => {
+      const b = el("button", { onclick: () => { if (stage === "done") look(i); else show(i); view.frame(); draw(); } }, `Bed ${i + 1}`);
+      b.setAttribute("aria-pressed", i === plate);
+      return b;
+    }));
+    room();
+  }
+  const wide = matchMedia("(min-width: 860px)");
+  function room() {
+    if (over) return;
+    const panel = $("prep-panel").getBoundingClientRect(), under = wide.matches ? 0 : panel.height;
+    root.style.setProperty("--under", `${under}px`);
+    const left = stage === "done" ? (wide.matches ? 100 : 56) : 0;
+    view.inset = wide.matches ? { left, right: panel.width, bottom: 0 } : { left, right: 0, bottom: under + ($("tools").hidden ? 0 : 70) };
+    view.draw();
+  }
+
+  function close() {
+    if (over) return;
+    over = true;
+    engine?.end();
+    removeEventListener("resize", room);
+    document.removeEventListener("keydown", keys);
+    root.remove();
+    host.closed();
+  }
+  function keys(e) {
+    if (e.target.closest?.("input, textarea, select, dialog[open]") || !view.selected || stage !== "edit") return;
+    if (e.key === "Delete" || e.key === "Backspace") remove(view.selected);
+    if (e.key === "Escape") pick(null);
+  }
+
+  // ---- and begin
+
+  view = new View($("prep-view"));
+  scene = new Scene(view);
+  scene.objects = view.objects = plates[0];
+  if (group) view.bed = group.bed;
+  settings = new Settings(change);
+  core = new Core((l) => { view.layer = l; view.draw(); });
+  tools = new Tools({
+    view, scene, remove, pick,
+    changed: (all) => {
+      trouble = "";
+      if (all) spread();
+      inTurn(async () => { await chooseGroup(); if (all) { spread(); view.frame(); } draw(); });
+    },
+  });
+  view.onPick = (hit) => {
+    if (stage !== "edit") return;
+    if (tools.flat) { if (hit) { tools.lay(hit); pick(hit.object); } return; }
+    pick(hit?.object || null);
+    room();
+  };
+  view.onMove = (o, x, y) => { if (stage !== "edit") return; if (view.selected !== o) pick(o); scene.move(o, x, y); };
+  view.onMoved = () => say("");
+  view.frame(true);
+  $("prep-close").onclick = close;
+  $("prep-fit").onclick = () => view.frame();
+  $("prep-file").accept = host.accept;
+  // The page around this one hears of every file that is picked, and hands models on to `add`.
+  $("settings-close").onclick = () => $("settings").close();
+  addEventListener("resize", room);
+  document.addEventListener("keydown", keys);
+  if (!groups.length) { stage = "broken"; trouble = "None of the printers here says what it is, so there is nothing to slice for. G-code from a slicer still works."; }
+  draw();
+  return { add, close };
+}

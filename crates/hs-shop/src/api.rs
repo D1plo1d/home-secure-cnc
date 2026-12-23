@@ -183,6 +183,19 @@ impl<F: Files> Shop<F> {
                 bytes.truncate(count);
                 Some(Ok(bytes))
             }
+            0x0b => {
+                let at = r.u32()? as usize;
+                let name = r.text()?;
+                Some(match self.slicer.and_then(|slicer| slicer(&name)) {
+                    Some(file) => {
+                        let rest = file.get(at..).unwrap_or_default();
+                        let mut out = Vec::from((file.len() as u32).to_be_bytes());
+                        out.extend_from_slice(&rest[..rest.len().min(READ)]);
+                        Ok(out)
+                    }
+                    None => Err("gone"),
+                })
+            }
             _ => None,
         }
     }
@@ -212,6 +225,7 @@ impl<F: Files> Shop<F> {
         let mut json = Json::new();
         json.object("", |j| {
             j.count("rev", self.revision);
+            j.yes("slicer", self.slicer.is_some());
             j.list("stations", |j| {
                 for (station, drive) in self.stations.iter().zip(drives.iter()) {
                     j.object("", |j| self.write_station(j, station, &drive.status()));
@@ -246,6 +260,8 @@ impl<F: Files> Shop<F> {
         });
         j.list("min", |j| can.min.iter().for_each(|v| j.number("", *v)));
         j.count("nozzle", can.nozzle.into());
+        j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
+        j.text("cura", &station.config.cura);
         j.count("finest", can.finest.into());
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
