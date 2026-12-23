@@ -2,255 +2,14 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Kind, Reason, Refusal, Settings, State, Status};
+use hs_cnc::{Command, Reason, Refusal, Settings, State};
 use hs_shop::{
-    Can, Drive, Files, Fit, Keeps, Material, Memory, Never, NotSetUp, NotTaken, Package, Part,
-    Shop, StationConfig, Stations, Step, Store, Wish, Work,
+    Drive, Files, Fit, Material, Memory, Never, NotSetUp, NotTaken, Shop, StationConfig, Step,
+    Store, Which, Work,
 };
-use motion_sim::machine::{Machine, mill_profile, printer_profile};
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
 
-/// A machine as the shop sees it.
-struct Rig(Machine);
-
-impl Drive for Rig {
-    fn status(&self) -> Status {
-        self.0.controller.status()
-    }
-    fn command(&mut self, command: Command) -> Result<(), Refusal> {
-        self.0.controller.command(command)
-    }
-    fn wants(&self) -> Option<(u32, usize)> {
-        self.0.controller.wants()
-    }
-    fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
-        self.0.controller.feed(at, bytes)
-    }
-    fn set_up(&mut self, settings: &Settings) -> bool {
-        let ms = self.0.ms;
-        self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
-        (self.0.fed, self.0.ms) = (true, ms);
-        true
-    }
-}
-
-/// A card that is not there either: its files, how much more fits, and whether it
-/// is in.
-#[derive(Clone)]
-struct Card(Rc<RefCell<(Written, usize, bool)>>);
-
-/// The files' lengths, and what is written of them.
-type Written = BTreeMap<u32, (u32, Vec<u8>)>;
-
-impl Card {
-    fn new(room: usize) -> Self {
-        Self(Rc::new(RefCell::new((BTreeMap::new(), room, true))))
-    }
-    /// What is not whole by the time that the power goes is gone.
-    fn restart(&self) -> Self {
-        let whole = |_: &u32, file: &mut (u32, Vec<u8>)| file.0 as usize == file.1.len();
-        self.0.borrow_mut().0.retain(whole);
-        self.clone()
-    }
-    fn ids(&self) -> Vec<u32> {
-        self.0.borrow().0.keys().copied().collect()
-    }
-}
-
-impl Files for Card {
-    fn create(&mut self, id: u32, len: u32) -> bool {
-        let mut card = self.0.borrow_mut();
-        if card.2 {
-            card.0.insert(id, (len, Vec::new()));
-        }
-        card.2
-    }
-    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
-        let mut card = self.0.borrow_mut();
-        let (files, room, true) = &mut *card else {
-            return false;
-        };
-        let file = &mut files.get_mut(&id).unwrap().1;
-        assert_eq!(file.len(), at as usize);
-        if *room < bytes.len() {
-            return false;
-        }
-        *room -= bytes.len();
-        file.extend_from_slice(bytes);
-        true
-    }
-    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
-        let card = self.0.borrow();
-        let Some((_, file)) = card.0.get(&id).filter(|_| card.2) else {
-            return 0;
-        };
-        let rest = file.get(at as usize..).unwrap_or_default();
-        let count = rest.len().min(out.len());
-        out[..count].copy_from_slice(&rest[..count]);
-        count
-    }
-    fn remove(&mut self, id: u32) {
-        let mut card = self.0.borrow_mut();
-        if card.2
-            && let Some((_, file)) = card.0.remove(&id)
-        {
-            card.1 += file.len();
-        }
-    }
-    fn list(&self) -> Vec<(u32, u32)> {
-        let card = self.0.borrow();
-        let whole = card.0.iter().filter(|(_, f)| f.0 as usize == f.1.len());
-        whole.map(|(id, file)| (*id, file.0)).collect()
-    }
-    fn keeps(&self) -> Keeps {
-        match self.0.borrow().2 {
-            true => Keeps::Lasting,
-            false => Keeps::Lost,
-        }
-    }
-}
-
-struct Works {
-    shop: Shop<Store<Card>>,
-    rigs: Vec<Rig>,
-    card: Option<Card>,
-}
-
-fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
-    StationConfig {
-        name: name.into(),
-        can: Can {
-            kind: Kind::Printer,
-            model: String::new(),
-            min: [0.0; 3],
-            max: [max; 3],
-            finest,
-            nozzle: 400,
-            heat: [290.0, 110.0],
-            spindle: 0.0,
-        },
-        cura: String::new(),
-        way: 80.0,
-        slicing: String::new(),
-        settings: String::new(),
-    }
-}
-
-fn mill() -> StationConfig {
-    let mut mill = printer("Router", 200.0, 0);
-    mill.can.kind = Kind::Mill;
-    mill.can.spindle = 24_000.0;
-    mill
-}
-
-impl Works {
-    fn new(stations: Vec<StationConfig>) -> Self {
-        Self::with_files(stations, Store::Memory(Memory::new(1 << 20)))
-    }
-
-    fn with_files(stations: Vec<StationConfig>, files: Store<Card>) -> Self {
-        let rigs = stations
-            .iter()
-            .map(|s| {
-                let profile = match s.can.kind {
-                    Kind::Printer => printer_profile(),
-                    Kind::Mill => mill_profile(),
-                };
-                let mut machine = Machine::new(
-                    profile,
-                    [
-                        30.0,
-                        20.0,
-                        if s.can.kind == Kind::Mill { -5.0 } else { 5.0 },
-                    ],
-                );
-                machine.fed = true;
-                Rig(machine)
-            })
-            .collect();
-        Self {
-            shop: Shop::new(stations, files),
-            rigs,
-            card: None,
-        }
-    }
-
-    fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Store<Card>>, &mut [&mut dyn Drive]) -> R) -> R {
-        let mut drives: Vec<&mut dyn Drive> =
-            self.rigs.iter_mut().map(|r| r as &mut dyn Drive).collect();
-        f(&mut self.shop, &mut drives)
-    }
-
-    fn step(&mut self) {
-        for _ in 0..10 {
-            self.rigs.iter_mut().for_each(|r| r.0.step());
-        }
-        let now = self.rigs[0].0.ms;
-        self.with(|shop, drives| shop.tick(now, drives));
-    }
-
-    fn until(&mut self, seconds: u32, what: &str, done: impl Fn(&Self) -> bool) {
-        // Heating up takes a minute or three.
-        for _ in 0..(seconds + 300) * 100 {
-            if done(self) {
-                return;
-            }
-            self.step();
-        }
-        let works: Vec<_> = self.shop.stations.iter().map(|s| s.work).collect();
-        panic!("never: {what}; {works:?}");
-    }
-
-    fn file(&mut self, name: &str, text: &str) -> u32 {
-        let id = self.shop.begin_file(name, text.len() as u32, None).unwrap();
-        for (i, piece) in text.as_bytes().chunks(100).enumerate() {
-            self.shop.piece(id, i as u32 * 100, piece).unwrap();
-        }
-        self.shop.end_file(id).unwrap();
-        id
-    }
-
-    fn load(&mut self, i: usize, kind: &str, colour: &str) {
-        self.shop.stations[i].loaded = Some(Material {
-            kind: kind.into(),
-            colour: colour.into(),
-        });
-    }
-}
-
-/// A small thing to print, `size` mm wide.
-fn gcode(material: &str, layer: f32, size: u32) -> String {
-    format!(
-        "; filament_type = {material}\n; layer_height = {layer}\n; nozzle_diameter = 0.4\n\
-         G28\nM83\nM109 S200\nG1 Z0.2 F600\nG1 X10 Y10 F9000\nG1 X{size} E1 F6000\n\
-         G1 Y{size} E1\nG1 X10 E1\nG1 Y10 E1\nG1 Z10\n"
-    )
-}
-
-fn part(name: &str, copies: u16, files: &[u32]) -> Part {
-    Part {
-        id: 0,
-        name: name.into(),
-        copies,
-        files: files.to_vec(),
-        wish: Wish::default(),
-        made: 0,
-        making: 0,
-        held: false,
-    }
-}
-
-fn package(name: &str, copies: u16, parts: Vec<Part>) -> Package {
-    Package {
-        id: 0,
-        name: name.into(),
-        copies,
-        parts,
-        held: false,
-    }
-}
+mod works;
+use works::*;
 
 #[test]
 fn whole_lamps_come_off_two_printers_one_after_the_other() {
@@ -800,16 +559,20 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
             .unwrap();
     }
     let text = gcode("PLA", 0.2, 40);
-    let mut file = |only| {
+    let mut file = |only: &[usize]| {
         let id = works
             .shop
-            .begin_file("ring", text.len() as u32, Some(Stations(only)))
+            .begin_file(
+                "ring",
+                text.len() as u32,
+                Some(only.iter().map(|i| Which::here(*i)).collect()),
+            )
             .unwrap();
         works.shop.piece(id, 0, text.as_bytes()).unwrap();
         works.shop.end_file(id).unwrap();
         id
     };
-    let (first, last) = (file(0b001), file(0b110));
+    let (first, last) = (file(&[0]), file(&[1, 2]));
     works
         .shop
         .add(package("Ring", 2, vec![part("ring", 1, &[first, last])]))
@@ -885,8 +648,15 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
     works
         .with(|shop, drives| shop.remove_machine(0, drives))
         .unwrap();
-    let only: Vec<_> = works.shop.queue.files.iter().map(|f| f.only).collect();
-    assert_eq!(only, [Some(Stations(0)), Some(Stations(0b011))]);
+    let only: Vec<_> = works
+        .shop
+        .queue
+        .files
+        .iter()
+        .map(|f| f.only.clone())
+        .collect();
+    let both = vec![Which::here(0), Which::here(1)];
+    assert_eq!(only, [Some(vec![]), Some(both)]);
     let lone = works.shop.queue.packages.last().unwrap().parts[0].clone();
     assert_eq!(works.shop.best_fit(&lone), Fit::Never(Never::Sliced));
 

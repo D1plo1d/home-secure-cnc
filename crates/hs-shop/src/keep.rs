@@ -2,43 +2,59 @@
 
 //! The shop's memory across restarts, as bytes.
 
+use crate::group::{Lent, Outcome, Owed, RANK};
 use crate::shop::{Files, Keeps, Work};
 use crate::{
-    File, Job, Material, Needs, Package, Part, Queue, Shop, Station, StationConfig, Stations, Wish,
+    File, HERE, Job, Material, Member, Names, Needs, Package, Part, Queue, Shop, Station,
+    StationConfig, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
-const VERSION: u8 = 2;
+/// 1 had no machines that people set up, and 2 no other devices.
+const VERSION: u8 = 3;
 
-struct Out(Vec<u8>);
+pub(crate) struct Out(pub(crate) Vec<u8>);
 
 impl Out {
-    fn u8(&mut self, value: u8) {
+    pub(crate) fn u8(&mut self, value: u8) {
         self.0.push(value);
     }
-    fn u16(&mut self, value: u16) {
+    pub(crate) fn u16(&mut self, value: u16) {
         self.0.extend_from_slice(&value.to_be_bytes());
     }
-    fn u32(&mut self, value: u32) {
+    pub(crate) fn u32(&mut self, value: u32) {
         self.0.extend_from_slice(&value.to_be_bytes());
     }
-    fn f32(&mut self, value: f32) {
+    pub(crate) fn f32(&mut self, value: f32) {
         self.u32(value.to_bits());
     }
-    fn text(&mut self, value: &str) {
+    pub(crate) fn text(&mut self, value: &str) {
         let end = value.floor_char_boundary(255);
         self.u8(end as u8);
         self.0.extend_from_slice(&value.as_bytes()[..end]);
     }
-    fn long(&mut self, value: &str) {
+    pub(crate) fn long(&mut self, value: &str) {
         self.u16(value.len() as u16);
         self.0.extend_from_slice(value.as_bytes());
     }
-    fn material(&mut self, value: &Material) {
+    pub(crate) fn material(&mut self, value: &Material) {
         self.text(&value.kind);
         self.text(&value.colour);
+    }
+    pub(crate) fn member(&mut self, value: Member) {
+        self.0.extend_from_slice(&value);
+    }
+    pub(crate) fn which(&mut self, value: Which) {
+        self.member(value.device);
+        self.u8(value.i);
+    }
+    pub(crate) fn job(&mut self, value: &Job) {
+        self.member(value.home);
+        for number in [value.token, value.package, value.part, value.file] {
+            self.u32(number);
+        }
     }
 }
 
@@ -76,6 +92,24 @@ impl<'a> In<'a> {
         let len = usize::from(self.u16()?);
         let bytes = self.take(len).filter(|_| len <= crate::LONGEST)?;
         Some(core::str::from_utf8(bytes).ok()?.into())
+    }
+    pub(crate) fn member(&mut self) -> Option<Member> {
+        self.take(8)?.try_into().ok()
+    }
+    pub(crate) fn which(&mut self) -> Option<Which> {
+        Some(Which {
+            device: self.member()?,
+            i: self.u8()?,
+        })
+    }
+    fn job(&mut self) -> Option<Job> {
+        Some(Job {
+            home: self.member()?,
+            token: self.u32()?,
+            package: self.u32()?,
+            part: self.u32()?,
+            file: self.u32()?,
+        })
     }
     pub(crate) fn material(&mut self) -> Option<Material> {
         Some(Material {
@@ -116,7 +150,13 @@ impl<F: Files> Shop<F> {
             out.f32(needs.spindle);
             out.u8(needs.tools);
             out.u8(u8::from(file.only.is_some()));
-            out.u32(file.only.unwrap_or_default().0);
+            let only = file.only.as_deref().unwrap_or_default();
+            out.u8(only.len() as u8);
+            only.iter().for_each(|which| out.which(*which));
+            out.u8(u8::from(file.from.is_some()));
+            let (from, number) = file.from.unwrap_or_default();
+            out.member(from);
+            out.u32(number);
         }
         out.u16(queue.packages.len() as u16);
         for package in &queue.packages {
@@ -124,6 +164,7 @@ impl<F: Files> Shop<F> {
             out.text(&package.name);
             out.u16(package.copies);
             out.u8(u8::from(package.held));
+            out.u32(package.rank as u32);
             out.u16(package.parts.len() as u16);
             for part in &package.parts {
                 out.u32(part.id);
@@ -133,7 +174,8 @@ impl<F: Files> Shop<F> {
                 out.u8(u8::from(part.held));
                 out.text(&part.wish.kind);
                 out.text(&part.wish.colour);
-                out.u8(part.wish.station.unwrap_or(u8::MAX));
+                out.u8(u8::from(part.wish.station.is_some()));
+                out.which(part.wish.station.unwrap_or(Which::here(0)));
                 out.u8(part.files.len() as u8);
                 for file in &part.files {
                     out.u32(*file);
@@ -155,20 +197,42 @@ impl<F: Files> Shop<F> {
             out.material(&station.loaded.clone().unwrap_or_default());
             out.u8(u8::from(station.resting));
             let on_it = match station.work {
-                Work::Unknown | Work::Clear => None,
+                // A file that was on its way starts again, with whoever has it.
+                Work::Unknown | Work::Clear | Work::Fetching(_) => None,
                 // Whatever was being made is not any more.
                 Work::SetUp(job) | Work::Making(job) => Some((job, false)),
                 Work::Done(job, ended) => Some((job, ended == Ended::Done)),
             };
             out.u8(on_it.map_or(0, |(_, done)| 1 + u8::from(done)));
-            let job = on_it.map_or([0; 3], |(job, _)| [job.package, job.part, job.file]);
-            job.iter().for_each(|id| out.u32(*id));
+            if let Some((job, _)) = on_it {
+                out.job(&job);
+                let names = station.guest.clone().unwrap_or_default();
+                out.text(&names.package);
+                out.text(&names.part);
+                out.u32(names.seconds);
+            }
         }
         out.u8(self.codes.len() as u8);
         for (code, material) in &self.codes {
             out.u32((code >> 32) as u32);
             out.u32(*code as u32);
             out.material(material);
+        }
+        let group = &self.group;
+        out.u8(group.lent.len() as u8);
+        for lent in &group.lent {
+            out.which(lent.to);
+            out.job(&Job {
+                token: lent.token,
+                ..lent.job
+            });
+            out.text(&lent.name);
+        }
+        out.u8(group.owed.len() as u8);
+        for owed in &group.owed {
+            out.member(owed.home);
+            out.u32(owed.token);
+            out.u8(owed.outcome as u8);
         }
         out.0
     }
@@ -185,9 +249,10 @@ impl<F: Files> Shop<F> {
     /// Nothing changes if the bytes make no sense.
     pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
         let mut bytes = In(bytes);
-        let Some((mut queue, stations, codes)) = read(&mut bytes) else {
+        let Some((mut queue, stations, codes, lent, owed)) = read(&mut bytes) else {
             return false;
         };
+        let kept = !queue.packages.is_empty() || !lent.is_empty();
         if self.files.keeps() == Keeps::ForNow {
             let next_id = queue.next_id;
             self.away = Some(queue).filter(|queue| !queue.packages.is_empty());
@@ -211,7 +276,20 @@ impl<F: Files> Shop<F> {
         }
         self.queue.packages.retain(|p| !p.parts.is_empty());
         self.codes = codes;
-        for (i, (config, loaded, resting, on_it)) in stations.into_iter().enumerate() {
+        // What is made elsewhere goes on being made, if the queue is here.
+        let lent = if kept && self.away.is_none() {
+            lent
+        } else {
+            Vec::new()
+        };
+        for lent in lent {
+            if let Some(part) = self.queue.part(&lent.job) {
+                part.making += 1;
+                self.group.lent.push(lent);
+            }
+        }
+        self.group.owed = owed;
+        for (i, (config, loaded, resting, on_it, guest)) in stations.into_iter().enumerate() {
             if let Some(config) = config
                 && i == self.stations.len()
                 && i < self.most_machines
@@ -223,9 +301,10 @@ impl<F: Files> Shop<F> {
             };
             station.loaded = loaded;
             station.resting = resting;
-            if let Some((job, ended)) = on_it
-                && let Some(part) = self.queue.part(&job)
-            {
+            let Some((job, ended)) = on_it else { continue };
+            if job.home != HERE {
+                (station.work, station.guest) = (Work::Done(job, ended), Some(guest));
+            } else if let Some(part) = self.queue.part(&job) {
                 part.making += 1;
                 station.work = Work::Done(job, ended);
             }
@@ -255,11 +334,13 @@ type Kept = (
     Option<Material>,
     bool,
     Option<(Job, Ended)>,
+    Names,
 );
 type Codes = Vec<(u64, Material)>;
 
-fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
-    // The first version had no machines that people set up.
+type All = (Queue, Vec<Kept>, Codes, Vec<Lent>, Vec<Owed>);
+
+fn read(bytes: &mut In<'_>) -> Option<All> {
     let version = bytes.u8()?;
     if !(1..=VERSION).contains(&version) {
         return None;
@@ -300,10 +381,26 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
             },
             only: match version {
                 1 => None,
+                2 => {
+                    let some = bytes.u8()? != 0;
+                    let only = bytes.u32()?;
+                    let only = (0..32).filter(|i| only & (1 << i) != 0).map(Which::here);
+                    some.then(|| only.collect())
+                }
                 _ => {
                     let some = bytes.u8()? != 0;
-                    let only = Stations(bytes.u32()?);
+                    let only: Vec<Which> = (0..bytes.u8()?)
+                        .map(|_| bytes.which())
+                        .collect::<Option<_>>()?;
                     some.then_some(only)
+                }
+            },
+            from: match version {
+                1 | 2 => None,
+                _ => {
+                    let some = bytes.u8()? != 0;
+                    let from = (bytes.member()?, bytes.u32()?);
+                    some.then_some(from)
                 }
             },
         });
@@ -314,6 +411,10 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
             name: bytes.text()?,
             copies: bytes.u16()?,
             held: bytes.u8()? != 0,
+            rank: match version {
+                1 | 2 => queue.packages.len() as i32 * RANK,
+                _ => bytes.u32()? as i32,
+            },
             parts: Vec::new(),
         };
         for _ in 0..bytes.u16()? {
@@ -327,7 +428,16 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
                 wish: Wish {
                     kind: bytes.text()?,
                     colour: bytes.text()?,
-                    station: Some(bytes.u8()?).filter(|s| *s != u8::MAX),
+                    station: match version {
+                        1 | 2 => Some(bytes.u8()?)
+                            .filter(|s| *s != u8::MAX)
+                            .map(|s| Which::here(usize::from(s))),
+                        _ => {
+                            let some = bytes.u8()? != 0;
+                            let which = bytes.which()?;
+                            some.then_some(which)
+                        }
+                    },
                 },
                 files: (0..bytes.u8()?)
                     .map(|_| bytes.u32())
@@ -358,17 +468,30 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
         let loaded = has.then_some(material);
         let resting = bytes.u8()? != 0;
         let on_it = bytes.u8()?;
-        let job = Job {
-            package: bytes.u32()?,
-            part: bytes.u32()?,
-            file: bytes.u32()?,
+        let mut names = Names::default();
+        let mut job = Job {
+            home: HERE,
+            token: 0,
+            package: 0,
+            part: 0,
+            file: 0,
         };
+        if version < 3 {
+            (job.package, job.part, job.file) = (bytes.u32()?, bytes.u32()?, bytes.u32()?);
+        } else if on_it != 0 {
+            job = bytes.job()?;
+            names = Names {
+                package: bytes.text()?,
+                part: bytes.text()?,
+                seconds: bytes.u32()?,
+            };
+        }
         let on_it = match on_it {
             0 => None,
             1 => Some((job, Ended::Cancelled)),
             _ => Some((job, Ended::Done)),
         };
-        stations.push((config, loaded, resting, on_it));
+        stations.push((config, loaded, resting, on_it, names));
     }
     let mut codes = Vec::new();
     if version > 1 {
@@ -377,5 +500,19 @@ fn read(bytes: &mut In<'_>) -> Option<(Queue, Vec<Kept>, Codes)> {
             codes.push((code, bytes.material()?));
         }
     }
-    Some((queue, stations, codes))
+    let (mut lent, mut owed) = (Vec::new(), Vec::new());
+    if version > 2 {
+        for _ in 0..bytes.u8()? {
+            let (to, job, name) = (bytes.which()?, bytes.job()?, bytes.text()?);
+            lent.push(Lent::new(to, job, name));
+        }
+        for _ in 0..bytes.u8()? {
+            owed.push(Owed {
+                home: bytes.member()?,
+                token: bytes.u32()?,
+                outcome: Outcome::read(bytes.u8()?),
+            });
+        }
+    }
+    Some((queue, stations, codes, lent, owed))
 }

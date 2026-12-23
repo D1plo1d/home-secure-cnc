@@ -199,7 +199,8 @@ globalThis.hsSetup = (() => {
       const request = ask(0x0d, i ?? 255).text(made.name).text(made.model).text(made.cura);
       const answer = await long(long(request, made.slicing), settings).ask();
       if (answer[0]) throw new Error(wrong(new TextDecoder().decode(answer.slice(1))));
-      i = answer[1];
+      // This device's machines are numbered first.
+      i ??= answer[1];
       await look();
     }
 
@@ -258,7 +259,7 @@ globalThis.hsSetup = (() => {
       const opened = body.querySelector("details")?.open;
       // While it is being checked only what differs changes, under a finger too. The
       // other screen starts anew, with what was typed taken in.
-      if (shown && screen === "check") { const page = document.createElement("template"); page.innerHTML = html; become(body, page.content); }
+      if (shown && screen === "check") refit(body, html);
       else body.innerHTML = html;
       shown = html;
       if (opened && screen === "details") body.querySelector("details").open = true;
@@ -266,19 +267,20 @@ globalThis.hsSetup = (() => {
     function close() {
       over = true; root.remove(); setup.redraw = null; look();
     }
+    /** Does something as soon as the motors rest: people see which way it goes before it is there. */
+    async function atRest(f) {
+      for (let n = 0; ; n += 1) {
+        try { return await f(); } catch (error) {
+          if (!(error instanceof Refused && error.message === "busy" && n < 40)) throw error;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+    }
     /** Something was changed on the last screen: the device has to know, or else it was not. */
     async function change(f) {
       const before = structuredClone(made.config), was = { ...moved };
       problem = ""; f();
-      // People see which way it goes before it is there, and settings only change
-      // at rest.
-      for (let n = 0; ; n += 1) {
-        try { return await save(); } catch (error) {
-          if (error instanceof Refused && error.message === "busy" && n < 40) { await new Promise((r) => setTimeout(r, 250)); continue; }
-          made.config = before; Object.assign(moved, was);
-          throw error;
-        }
-      }
+      try { await atRest(save); } catch (error) { made.config = before; Object.assign(moved, was); throw error; }
     }
     root.addEventListener("click", async (e) => {
       const b = e.target.closest("button"); if (!b || b.disabled) return;
@@ -302,7 +304,7 @@ globalThis.hsSetup = (() => {
           if (old) { toast(before === JSON.stringify(made.config) ? "Saved" : "Saved. Check its motors and switches if you changed them"); return close(); }
           return go("check");
         }
-        if (d.nudge) { await command(i, 14, +d.nudge).f32(10).ask(); moved[d.nudge] = "asked"; }
+        if (d.nudge) { problem = ""; await atRest(() => command(i, 14, +d.nudge).f32(10).ask()); moved[d.nudge] = "asked"; }
         if (d.right) moved[d.right] = "ok";
         if (d.turn) await change(() => { const s = made.config[d.turn]; if (s.dir_pin) delete s.dir_pin; else s.dir_pin = "!"; moved[AXES.findIndex(([n]) => n === d.turn)] = ""; });
         if (d.flip) await change(() => { const s = made.config[d.flip]; s.endstop_pin = s.endstop_pin === "^!" ? "^" : "^!"; const k = AXES.findIndex(([n]) => n === d.flip); seen.on[k] = seen.off[k] = false; });
@@ -313,7 +315,7 @@ globalThis.hsSetup = (() => {
           measuring = null; shown = "";
           await change(() => { s.rotation_distance = +(s.rotation_distance * v / 10).toFixed(4); moved[d.far] = ""; });
         }
-        if ("home" in d) await command(i, 5, 7).ask();
+        if ("home" in d) await atRest(() => command(i, 5, 7).ask());
         if ("clear" in d) await command(i, 4).ask();
       } catch (error) { problem = error instanceof Refused ? REFUSAL[error.message] || error.message : error.message; }
       shown = ""; draw();

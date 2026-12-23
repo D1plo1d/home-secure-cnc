@@ -31,10 +31,11 @@ let shots = 0;
 export const picture = async (page, name) => { if (pictures) { await page.waitForTimeout(400); await page.screenshot({ path: join(pictures, `${String(++shots).padStart(2, "0")}-${name}.png`) }); } };
 
 export const dir = mkdtempSync(join(tmpdir(), "shop-"));
-export async function start(port = 0, more = []) {
-  const device = spawn(simulator, ["--site", dist, "--state", join(dir, "device.txt"), "--http-port", String(port), ...more], {
+/** Starts a device. `called` and `env` are for one of several. */
+export async function start(port = 0, more = [], called = "", env = {}) {
+  const device = spawn(simulator, ["--site", dist, "--state", join(dir, `${called}device.txt`), "--http-port", String(port), ...more], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, SHOP_MACHINES: process.env.SHOP_MACHINES ?? "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, "shop") },
+    env: { ...process.env, SHOP_MACHINES: process.env.SHOP_MACHINES ?? "ada,bo,router", SHOP_SPEED: process.env.SHOP_SPEED || "15", SHOP_DIR: join(dir, `${called}shop`), ...env },
   });
   let said = "";
   device.stderr.on("data", (chunk) => { said += chunk; });
@@ -67,12 +68,16 @@ export async function visit(running, wrong, address, prepare) {
   await page.waitForSelector("#backupCode");
   await page.check("#savedCode");
   await page.click("#saved");
-  await page.fill("#network", "Any Network");
-  await page.fill("#password", "any password");
-  await page.fill("#name", "workshop");
-  await page.click("#send");
+  await fillIn(page, "workshop");
   const app = page.frameLocator("#app");
   await app.locator("#stations .card, #more .card").first().waitFor({ timeout: address ? 60000 : 30000 });
   return { browser, page, app };
+}
+/** Fills in the network for a device that is being set up. */
+export async function fillIn(page, name) {
+  await page.fill("#network", "Any Network");
+  await page.fill("#password", "any password");
+  await page.fill("#name", name);
+  await page.click("#send");
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });

@@ -2,12 +2,13 @@
 
 //! What the web app asks of the shop. See `docs/shop.md`.
 
+use crate::group::hex;
 use crate::json::Json;
 use crate::keep::In;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::{
-    Fit, Job, Material, Needs, Never, Package, Part, Shop, Station, StationConfig, Stations, Step,
-    Wish,
+    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shop, Station, StationConfig,
+    Step, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -58,7 +59,14 @@ impl<F: Files> Shop<F> {
                 let len = r.u32()?;
                 let name = r.text()?;
                 // The machines it was sliced for, if it was.
-                let only = r.u32().filter(|only| *only != 0).map(Stations);
+                let only = match r.u8() {
+                    None | Some(0) => None,
+                    Some(count) => Some(
+                        (0..count)
+                            .map(|_| self.read_which(r))
+                            .collect::<Option<Vec<_>>>()?,
+                    ),
+                };
                 Some(match self.begin_file(&name, len, only) {
                     Ok(id) => Ok(id.to_be_bytes().to_vec()),
                     Err(why) => Err(not_taken(why)),
@@ -83,7 +91,7 @@ impl<F: Files> Shop<F> {
                 })
             }
             0x04 => {
-                let package = read_package(r)?;
+                let package = self.read_package(r)?;
                 Some(match self.add(package) {
                     Ok(id) => Ok(id.to_be_bytes().to_vec()),
                     Err(why) => Err(not_taken(why)),
@@ -96,10 +104,7 @@ impl<F: Files> Shop<F> {
                     1 => return no(self.restore(id), "gone"),
                     2 => {
                         let to = usize::from(r.u16()?);
-                        let packages = &mut self.queue.packages;
-                        let from = packages.iter().position(|p| p.id == id)?;
-                        let package = packages.remove(from);
-                        packages.insert(to.min(packages.len()), package);
+                        self.move_package(id, to)?;
                     }
                     3 => {
                         let copies = r.u16()?.max(1);
@@ -118,6 +123,8 @@ impl<F: Files> Shop<F> {
                 let (package, id) = (r.u32()?, r.u32()?);
                 let what = r.u8()?;
                 let job = Job {
+                    home: HERE,
+                    token: 0,
                     package,
                     part: id,
                     file: 0,
@@ -128,7 +135,7 @@ impl<F: Files> Shop<F> {
                     0 => part.held = false,
                     1 => part.copies = r.u16()?.max(1),
                     2 => {
-                        let wish = read_wish(r)?;
+                        let wish = self.read_wish(r)?;
                         if !self.has_room(wish.kind.len() + wish.colour.len()) {
                             return Some(Err(not_taken(NotTaken::QueueFull)));
                         }
@@ -136,6 +143,8 @@ impl<F: Files> Shop<F> {
                     }
                     // One more, as one of those made was no good after all.
                     3 => part.made = part.made.saturating_sub(1),
+                    // It is not being made on a device that is gone.
+                    4 => return no(self.forget_lent(id), "not now"),
                     _ => return None,
                 }
                 self.changed();
@@ -259,13 +268,104 @@ impl<F: Files> Shop<F> {
                     }
                 }
             }
+            // For another device of the group: a number to ask for the answer with.
+            0x11 => {
+                let to = r.member()?;
+                Some(match self.pass_on(to, r.0) {
+                    Some(ticket) => Ok(ticket.to_be_bytes().to_vec()),
+                    None => Err("away"),
+                })
+            }
+            0x12 => {
+                let ticket = r.u32()?;
+                Some(match self.passed_on(ticket) {
+                    None => Err("gone"),
+                    Some(None) => Err("not yet"),
+                    Some(Some(answer)) if answer.is_empty() => Err("away"),
+                    Some(Some(answer)) => Ok(answer),
+                })
+            }
             _ => None,
         }
+    }
+
+    /// Puts a package in another place: 0 is before everything of every device.
+    fn move_package(&mut self, id: u32, to: usize) -> Option<()> {
+        let first = self.rank_at(false);
+        let packages = &mut self.queue.packages;
+        let from = packages.iter().position(|p| p.id == id)?;
+        let mut package = packages.remove(from);
+        let to = to.min(packages.len());
+        package.rank = match (
+            to.checked_sub(1).map(|i| packages[i].rank),
+            packages.get(to),
+        ) {
+            (None, _) => first,
+            // Between two, or just behind if there is nothing between them: then
+            // the order here decides.
+            (Some(before), Some(after)) => before + (after.rank - before) / 2,
+            (Some(before), None) => before.saturating_add(1),
+        };
+        packages.insert(to, package);
+        Some(())
+    }
+
+    /// A machine, by the name its device has for the app.
+    fn read_which(&self, r: &mut In<'_>) -> Option<Which> {
+        let which = r.which()?;
+        Some(Which {
+            device: self.group.relative(which.device),
+            ..which
+        })
+    }
+
+    fn read_wish(&self, r: &mut In<'_>) -> Option<Wish> {
+        let material = r.material()?;
+        Some(Wish {
+            kind: material.kind,
+            colour: material.colour,
+            station: match r.u8()? {
+                0 => None,
+                _ => Some(self.read_which(r)?),
+            },
+        })
+    }
+
+    fn read_package(&self, r: &mut In<'_>) -> Option<Package> {
+        let mut package = Package {
+            id: 0,
+            copies: r.u16()?,
+            name: r.text()?,
+            parts: Vec::new(),
+            held: false,
+            rank: 0,
+        };
+        for _ in 0..r.u8()? {
+            package.parts.push(Part {
+                id: 0,
+                copies: r.u16()?,
+                name: r.text()?,
+                wish: self.read_wish(r)?,
+                files: (0..r.u8()?).map(|_| r.u32()).collect::<Option<_>>()?,
+                made: 0,
+                making: 0,
+                held: false,
+            });
+        }
+        Some(package)
+    }
+
+    /// What the app compares to see whether it has to look again.
+    fn seen(&self) -> u32 {
+        self.revision.wrapping_add(self.group.view)
     }
 
     /// Something for every browser to hear now, if anything: how one of the
     /// machines stands, and which revision everything else is at.
     pub fn event(&mut self, drives: &[&mut dyn Drive]) -> Option<Vec<u8>> {
+        if let Some(event) = self.others_event() {
+            return Some(event);
+        }
         self.said.resize(drives.len(), 0);
         let count = drives.len().min(self.stations.len());
         for _ in 0..count {
@@ -276,11 +376,13 @@ impl<F: Files> Shop<F> {
                 self.said[i] = self.now;
                 let mut json = Json::new();
                 json.object("", |j| {
-                    j.count("rev", self.revision);
+                    j.count("rev", self.seen());
                     j.count("i", i as u32);
                     j.object("live", |j| write_live(j, &drives[i].status()));
                 });
-                return Some(json.end().into_bytes());
+                let event = json.end();
+                self.show_others(&event);
+                return Some(event.into_bytes());
             }
         }
         None
@@ -289,7 +391,8 @@ impl<F: Files> Shop<F> {
     fn everything(&mut self, drives: &mut [&mut dyn Drive]) -> String {
         let mut json = Json::new();
         json.object("", |j| {
-            j.count("rev", self.revision);
+            j.count("rev", self.seen());
+            self.write_group(j);
             j.yes("slicer", self.slicer.is_some());
             j.count("most", self.most_machines as u32);
             j.text(
@@ -305,8 +408,8 @@ impl<F: Files> Shop<F> {
                 j.count("away", away.packages.len() as u32);
             }
             j.list("stations", |j| {
-                for (station, drive) in self.stations.iter().zip(drives.iter()) {
-                    j.object("", |j| self.write_station(j, station, &drive.status()));
+                for (i, drive) in drives.iter().enumerate().take(self.stations.len()) {
+                    j.object("", |j| self.write_station(j, i, &drive.status()));
                 }
             });
             j.list("packages", |j| {
@@ -328,7 +431,30 @@ impl<F: Files> Shop<F> {
         json.end()
     }
 
-    fn write_station(&self, j: &mut Json, station: &Station, status: &Status) {
+    /// Who shares the queue, if anybody does.
+    fn write_group(&self, j: &mut Json) {
+        if self.group.others.is_empty() {
+            return;
+        }
+        j.object("group", |j| {
+            j.text("me", &hex(self.group.me));
+            j.list("others", |j| {
+                for other in &self.group.others {
+                    j.object("", |j| {
+                        j.text("id", &hex(other.id));
+                        j.yes("up", self.group.is_present(other));
+                        // What it was called when it was last heard from.
+                        j.list("names", |j| {
+                            other.stations.iter().for_each(|s| j.text("", &s.name));
+                        });
+                    });
+                }
+            });
+        });
+    }
+
+    fn write_station(&self, j: &mut Json, i: usize, status: &Status) {
+        let station: &Station = &self.stations[i];
         let can = &station.config.can;
         j.text("name", &station.config.name);
         j.text("kind", kind(can.kind));
@@ -352,6 +478,13 @@ impl<F: Files> Shop<F> {
             let (is, job) = match station.work {
                 Work::Unknown => ("unknown", None),
                 Work::Clear => ("clear", None),
+                Work::Fetching(job) => {
+                    if let Some((got, len)) = self.fetch_stands(i) {
+                        j.count("got", got);
+                        j.count("len", len);
+                    }
+                    ("fetching", Some(job))
+                }
                 Work::SetUp(job) => ("setup", Some(job)),
                 Work::Making(job) => ("making", Some(job)),
                 Work::Done(job, ended) => {
@@ -361,7 +494,7 @@ impl<F: Files> Shop<F> {
             };
             j.text("is", is);
             if let Some(job) = job {
-                self.write_job(j, &job);
+                self.write_job(j, &job, station.guest.as_ref());
             }
         });
         if let Some(guide) = &station.guide {
@@ -386,17 +519,33 @@ impl<F: Files> Shop<F> {
         }
         if let Some((job, material)) = &station.wants {
             j.object("wants", |j| {
-                self.write_job(j, job);
+                let offers = &station.seat.offers;
+                let named = offers
+                    .iter()
+                    .filter_map(|offer| offer.what.as_ref())
+                    .find(|what| what.job == *job)
+                    .map(|what| &what.names);
+                self.write_job(j, job, named);
                 j.object("material", |j| write_material(j, material));
             });
         }
         j.object("live", |j| write_live(j, status));
     }
 
-    fn write_job(&self, j: &mut Json, job: &Job) {
+    /// `names`: what another device's is called.
+    fn write_job(&self, j: &mut Json, job: &Job, names: Option<&Names>) {
         j.count("package", job.package);
         j.count("part", job.part);
         j.count("file", job.file);
+        if job.home != HERE {
+            j.text("home", &hex(job.home));
+            if let Some(names) = names {
+                j.text("packageName", &names.package);
+                j.text("name", &names.part);
+                j.count("seconds", names.seconds);
+            }
+            return;
+        }
         let package = self.queue.packages.iter().find(|p| p.id == job.package);
         if let Some(package) = package {
             j.text("packageName", &package.name);
@@ -413,6 +562,7 @@ impl<F: Files> Shop<F> {
         j.count("id", package.id);
         j.text("name", &package.name);
         j.count("copies", package.copies.into());
+        j.whole("rank", package.rank);
         j.count("whole", package.whole().into());
         j.yes("made", package.is_made());
         j.yes("held", package.held);
@@ -434,8 +584,19 @@ impl<F: Files> Shop<F> {
         j.object("wish", |j| {
             j.text("kind", &part.wish.kind);
             j.text("colour", &part.wish.colour);
-            if let Some(station) = part.wish.station {
-                j.count("station", station.into());
+            if let Some(which) = part.wish.station {
+                j.text("device", &hex(self.group.absolute(which.device)));
+                j.count("station", which.i.into());
+            }
+        });
+        // Machines of other devices that make it.
+        j.list("lent", |j| {
+            let lent = self.group.lent.iter();
+            for lent in lent.filter(|lent| lent.job.part == part.id) {
+                j.object("", |j| {
+                    j.text("name", &lent.name);
+                    j.yes("up", self.group.is_there(lent.to.device));
+                });
             }
         });
         match self.best_fit(part) {
@@ -647,38 +808,6 @@ fn write_live(j: &mut Json, status: &Status) {
     j.list("zero", |j| {
         status.zero.iter().for_each(|p| j.number("", *p))
     });
-}
-
-fn read_wish(r: &mut In<'_>) -> Option<Wish> {
-    let material = r.material()?;
-    Some(Wish {
-        kind: material.kind,
-        colour: material.colour,
-        station: Some(r.u8()?).filter(|s| *s != u8::MAX),
-    })
-}
-
-fn read_package(r: &mut In<'_>) -> Option<Package> {
-    let mut package = Package {
-        id: 0,
-        copies: r.u16()?,
-        name: r.text()?,
-        parts: Vec::new(),
-        held: false,
-    };
-    for _ in 0..r.u8()? {
-        package.parts.push(Part {
-            id: 0,
-            copies: r.u16()?,
-            name: r.text()?,
-            wish: read_wish(r)?,
-            files: (0..r.u8()?).map(|_| r.u32()).collect::<Option<_>>()?,
-            made: 0,
-            making: 0,
-            held: false,
-        });
-    }
-    Some(package)
 }
 
 fn read_axes(r: &mut In<'_>) -> Option<[bool; 3]> {

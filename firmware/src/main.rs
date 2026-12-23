@@ -68,6 +68,11 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
     shop
 }
 
+/// Milliseconds since it was switched on.
+fn now() -> u32 {
+    Instant::now().duration_since_epoch().as_millis() as u32
+}
+
 /// The printer, as the device core sees it.
 struct Printer {
     shop: Shop<Store<Card>>,
@@ -87,7 +92,7 @@ impl hs_device::Machine for Printer {
     /// queue goes on.
     fn event(&mut self) -> Option<Vec<u8>> {
         self.drive.look();
-        let now = Instant::now().duration_since_epoch().as_millis() as u32;
+        let now = now();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.tick(now, drives);
         self.shop.event(drives)
@@ -112,6 +117,20 @@ impl hs_device::Machine for Printer {
         if let Some(files) = files {
             self.shop = shop(Store::Card(Card(files)));
         }
+    }
+
+    fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
+        self.shop.set_group(cell.me, &cell.others, random);
+    }
+
+    fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
+        self.shop.say(now())
+    }
+
+    fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
+        self.drive.look();
+        let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
+        self.shop.hear(now(), from, message, drives);
     }
 
     fn busy(&self) -> bool {

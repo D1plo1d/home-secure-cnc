@@ -7,7 +7,7 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   advance ([`docs/motion.md`](docs/motion.md)).
 - **The machine**: G-code, heaters that stop when something is wrong, homing,
   pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
-- **The shop**: a queue shared by several machines, whole assemblies, loaded
+- **The shop**: one queue for several machines, also when each has a chip of its own, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card
   ([`docs/shop.md`](docs/shop.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
@@ -36,6 +36,9 @@ machine is not there, and is moved by its step pulses alone. Drop in a model
 
 `./try-it.sh fast workshop` is two printers and a router on one device, which a
 computer has the power for and the printer's chip has not.
+
+`./try-it.sh fast second` in another terminal is another printer with a device of its
+own: set it up as well, and have the two share a queue.
 
 `./try-it.sh fast phone` draws a QR code to scan, and the printer is then set up
 and used from your phone. The phone plays music that the computer has to hear, so

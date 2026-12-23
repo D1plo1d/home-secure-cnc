@@ -98,8 +98,6 @@ without a gap while a large file is sent.
 
 ## Not there yet
 
-- Each printer has its own queue. One queue over several printers works in the
-  simulation, where one device has them all.
 - The board drives one machine. Its pins are in `src/board.rs`, everything else
   about the machine is set up in the app.
 - It takes updates signed with Home Secure's development key, as every Home

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::Which;
 use alloc::string::String;
 use hs_cnc::Kind;
 
@@ -78,8 +79,8 @@ pub struct Wish {
     pub kind: String,
     /// This colour; nothing for any.
     pub colour: String,
-    /// Only on this machine, by its number.
-    pub station: Option<u8>,
+    /// Only on this machine.
+    pub station: Option<Which>,
 }
 
 /// What a machine can do.
@@ -137,9 +138,15 @@ pub enum Fit {
     Never(Never),
 }
 
-/// Whether the machine numbered `station` can make what a file needs, with
+/// Whether the machine `station` can make what a file needs, with
 /// `loaded` on it.
-pub fn fit(needs: &Needs, wish: &Wish, station: u8, can: &Can, loaded: Option<&Material>) -> Fit {
+pub fn fit(
+    needs: &Needs,
+    wish: &Wish,
+    station: Which,
+    can: &Can,
+    loaded: Option<&Material>,
+) -> Fit {
     if let Some(why) = never(needs, wish, station, can) {
         return Fit::Never(why);
     }
@@ -170,7 +177,7 @@ pub fn fit(needs: &Needs, wish: &Wish, station: u8, can: &Can, loaded: Option<&M
     }
 }
 
-fn never(needs: &Needs, wish: &Wish, station: u8, can: &Can) -> Option<Never> {
+fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never> {
     if needs.kind != can.kind {
         return Some(Never::Kind);
     }
