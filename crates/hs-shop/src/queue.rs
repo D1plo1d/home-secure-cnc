@@ -20,6 +20,22 @@ pub struct File {
     pub only: Option<Vec<Which>>,
     /// The device it was copied from and its number there, if it was.
     pub from: Option<(Member, u32)>,
+    /// What devices call it. `None`: only this one can have it.
+    pub shared: Option<Shared>,
+}
+
+/// What a file is called among devices, and the key to it: `hs_device::FileRef` as
+/// bytes. Whoever has this can get the file and read it, so it is told to nobody
+/// but the devices of the group. The first 32 bytes are what it is asked for by, the
+/// next 32 the key.
+pub type Shared = [u8; 68];
+
+/// Finds out what a file is to be called, while it goes by.
+pub trait Naming: core::fmt::Debug + Send {
+    /// The next bytes of it.
+    fn feed(&mut self, bytes: &[u8]);
+    /// That was all.
+    fn finish(self: alloc::boxed::Box<Self>) -> Shared;
 }
 
 /// A device of the group: the first eight bytes of its identity.

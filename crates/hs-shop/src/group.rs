@@ -16,7 +16,7 @@ use crate::keep::{In, Out};
 use crate::queue::{HERE, Job, Member, Which};
 use crate::shop::{Drive, Files, Keeps, Shop, Station, View, Work};
 use crate::talk::{Heard, Talk};
-use crate::{Can, Fit, Material, Shape};
+use crate::{Can, Fit, Material, Shape, Shared};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -30,8 +30,7 @@ const EVENT: u8 = 4;
 const PASSED_ON: u8 = 0;
 const WHAT_FOR: u8 = 1;
 const TAKE: u8 = 2;
-const READ: u8 = 3;
-const ENDED: u8 = 4;
+const ENDED: u8 = 3;
 
 /// Milliseconds between looking whether there is anything to say.
 const LOOK_EVERY: u32 = 20;
@@ -43,12 +42,8 @@ const GONE: u32 = 16_000;
 const OFFER_FOR: u32 = 15_000;
 /// How long a part may be out with a device that does not know of it.
 const UNKNOWN_FOR: u32 = 20_000;
-/// How long a file may not come on before it is given up.
-const FETCH_FOR: u32 = 30_000;
 /// How long to leave a device alone whose file did not work out.
 const AVOID_FOR: u32 = 60_000;
-/// Bytes of a file asked for at once, and how many such questions at a time.
-const BLOCK: (u32, usize) = (4096, 4);
 /// How long the app's look at another device lasts.
 const WATCH_FOR: u32 = 60_000;
 /// Between two packages in the order.
@@ -75,6 +70,8 @@ pub(crate) struct Candidate {
     pub(crate) job: Job,
     pub(crate) len: u32,
     pub(crate) file_name: String,
+    /// What devices call the file.
+    pub(crate) shared: Option<Shared>,
     pub(crate) names: Names,
 }
 
@@ -89,17 +86,12 @@ pub(crate) struct Offer {
     pub(crate) what: Option<Candidate>,
 }
 
-/// A file on its way here from another device.
+/// A file on its way here from other devices, which `hs_device` sees to.
 #[derive(Clone, Debug)]
 struct Fetch {
     /// Its number at its home.
     file: u32,
-    /// Up to where it has been asked for.
-    asked: u32,
-    /// Pieces that came before those in front of them.
-    early: Vec<(u32, Vec<u8>)>,
-    /// When it last came on.
-    since: u32,
+    shared: Shared,
 }
 
 /// What a machine has to do with other devices' queues.
@@ -136,8 +128,6 @@ enum About {
     WhatFor(u32),
     /// Taking it.
     Take(u32, u32),
-    /// A piece of a file for a machine.
-    Read(u32, u32, u32),
     /// Saying how something came out.
     Ended(u32),
 }
@@ -478,7 +468,6 @@ impl<F: Files> Shop<F> {
         self.report();
         for i in 0..self.stations.len() {
             self.look_round(i);
-            self.fetch_on(i);
         }
         self.group.talk.poll()
     }
@@ -651,13 +640,6 @@ impl<F: Files> Shop<F> {
             }
             Some(WHAT_FOR) => self.what_for(from, &mut r),
             Some(TAKE) => self.lend(from, &mut r),
-            Some(READ) => (|| {
-                let (file, at, len) = (r.u32()?, r.u32()?, r.u16()?);
-                let mut bytes = alloc::vec![0; usize::from(len).min(BLOCK.0 as usize)];
-                let count = self.files.read(file, at, &mut bytes);
-                bytes.truncate(count);
-                Some(bytes)
-            })(),
             Some(ENDED) => (|| {
                 let token = r.u32()?;
                 let outcome = Outcome::read(r.u8()?);
@@ -698,7 +680,11 @@ impl<F: Files> Shop<F> {
         };
         self.group.prompted.retain(|(to, _, _)| *to != which);
         let mut out = Out(Vec::new());
-        let Some(found) = found else {
+        // One that was added before files had names is this device's alone.
+        let Some((found, shared)) = found.and_then(|found| {
+            let shared = found.shared?;
+            Some((found, shared))
+        }) else {
             out.u8(0);
             return Some(out.0);
         };
@@ -711,6 +697,7 @@ impl<F: Files> Shop<F> {
         out.text(&found.names.package);
         out.text(&found.names.part);
         out.u32(found.names.seconds);
+        out.0.extend_from_slice(&shared);
         if let Fit::Load(material) = &found.fit {
             out.material(material);
             let now = self.group.now;
@@ -834,17 +821,6 @@ impl<F: Files> Shop<F> {
                     Some(_) => {}
                     // It may have it down as taken.
                     None => self.settle(&job, Outcome::Again),
-                }
-            }
-            About::Read(seat, token, at) => {
-                if let Some(i) = self.seat(seat)
-                    && let Work::Fetching(job) = self.stations[i].work
-                    && job.token == token
-                {
-                    match answer {
-                        Some(bytes) if !bytes.is_empty() => self.fetched(i, job, at, bytes),
-                        _ => self.give_back(i, job),
-                    }
                 }
             }
             About::Ended(token) => {
@@ -987,48 +963,76 @@ impl<F: Files> Shop<F> {
         }
         // Its number here, once there is one.
         station.work = Work::Fetching(job);
-        let id = match self.begin_file(&taken.file_name, taken.len, None) {
-            Ok(id) => id,
-            Err(_) => return self.give_back(i, job),
+        let Some(shared) = taken.shared else {
+            return self.give_back(i, job);
+        };
+        let begun = self.take_in(&taken.file_name, taken.len, None, None, Some(shared));
+        let Ok(id) = begun else {
+            return self.give_back(i, job);
         };
         let station = &mut self.stations[i];
         station.work = Work::Fetching(Job { file: id, ..job });
         station.seat.fetch = Some(Fetch {
             file: job.file,
-            asked: 0,
-            early: Vec::new(),
-            since: self.group.now,
+            shared,
         });
         self.changed();
     }
 
-    /// Asks for the next pieces of a file.
-    fn fetch_on(&mut self, i: usize) {
-        let (now, no) = (self.group.now, self.stations[i].seat.no);
-        let Work::Fetching(job) = self.stations[i].work else {
+    /// The file to get now, if any: what devices call it, and who should have it.
+    /// The same one until [`Self::arrival_over`]. Others of the group may have it
+    /// too.
+    pub fn wanted(&self) -> Option<(Shared, Member)> {
+        self.stations.iter().find_map(|station| {
+            let Work::Fetching(job) = station.work else {
+                return None;
+            };
+            let fetch = station.seat.fetch.as_ref()?;
+            Some((fetch.shared, job.home))
+        })
+    }
+
+    /// Which machine waits for a file.
+    fn waiting_for(&self, id: &[u8; 32]) -> Option<(usize, Job)> {
+        self.stations.iter().enumerate().find_map(|(i, station)| {
+            let Work::Fetching(job) = station.work else {
+                return None;
+            };
+            let fetch = station.seat.fetch.as_ref()?;
+            (fetch.shared[..32] == *id).then_some((i, job))
+        })
+    }
+
+    /// The next bytes of the file that is wanted. From the start again if what there
+    /// was is wrong. Whether it is still wanted.
+    pub fn arrived(&mut self, id: &[u8; 32], at: u32, bytes: &[u8]) -> bool {
+        let Some((i, job)) = self.waiting_for(id) else {
+            return false;
+        };
+        let again = at == 0 && self.fetch_stands(i).is_some_and(|(got, _)| got > 0);
+        if again && !self.start_over(job.file) || self.piece(job.file, at, bytes).is_err() {
+            self.give_back(i, job);
+            return false;
+        }
+        true
+    }
+
+    /// The file that was wanted is all there and what it should be; or nobody that
+    /// can be reached has it.
+    pub fn arrival_over(&mut self, id: &[u8; 32], whole: bool) {
+        let Some((i, job)) = self.waiting_for(id) else {
             return;
         };
-        let Some((got, len)) = self.fetch_stands(i) else {
-            return;
-        };
-        let Some(fetch) = &mut self.stations[i].seat.fetch else {
-            return;
-        };
-        if now.wrapping_sub(fetch.since) >= FETCH_FOR {
+        let from = self.stations[i].seat.fetch.take().map(|fetch| fetch.file);
+        if !whole || self.end_file(job.file).is_none() {
             return self.give_back(i, job);
         }
-        while fetch.asked < len
-            && fetch.asked - got < BLOCK.0 * BLOCK.1 as u32
-            && self.group.talk.is_quiet()
-        {
-            let mut out = Out(alloc::vec![READ]);
-            out.u32(fetch.file);
-            out.u32(fetch.asked);
-            out.u16(BLOCK.0.min(len - fetch.asked) as u16);
-            let about = About::Read(no, job.token, fetch.asked);
-            self.group.talk.ask(now, job.home, about, out.0);
-            fetch.asked += BLOCK.0.min(len - fetch.asked);
+        self.loose.retain(|id| *id != job.file);
+        if let Some(file) = self.queue.files.iter_mut().find(|file| file.id == job.file) {
+            file.from = from.map(|from| (job.home, from));
         }
+        self.group.copy = Some(job.file);
+        self.changed();
     }
 
     /// How much of a machine's file is here, and how much there is.
@@ -1038,42 +1042,6 @@ impl<F: Files> Shop<F> {
         };
         let upload = self.uploads.iter().find(|upload| upload.id == job.file)?;
         Some((upload.got, upload.len))
-    }
-
-    fn fetched(&mut self, i: usize, job: Job, at: u32, bytes: Vec<u8>) {
-        let now = self.group.now;
-        let Some(fetch) = &mut self.stations[i].seat.fetch else {
-            return;
-        };
-        fetch.since = now;
-        let from = fetch.file;
-        fetch.early.push((at, bytes));
-        // Those that are next, in order.
-        while let Some((got, _)) = self.fetch_stands(i) {
-            let Some(fetch) = &mut self.stations[i].seat.fetch else {
-                return;
-            };
-            let Some(next) = fetch.early.iter().position(|(at, _)| *at == got) else {
-                break;
-            };
-            let (at, bytes) = fetch.early.swap_remove(next);
-            if self.piece(job.file, at, &bytes).is_err() {
-                return self.give_back(i, job);
-            }
-        }
-        if self.fetch_stands(i).is_some_and(|(got, len)| got < len) {
-            return;
-        }
-        self.stations[i].seat.fetch = None;
-        if self.end_file(job.file).is_none() {
-            return self.give_back(i, job);
-        }
-        self.loose.retain(|id| *id != job.file);
-        if let Some(file) = self.queue.files.iter_mut().find(|file| file.id == job.file) {
-            file.from = Some((job.home, from));
-        }
-        self.group.copy = Some(job.file);
-        self.changed();
     }
 
     /// Gives a part back that did not get as far as being begun.
@@ -1186,6 +1154,7 @@ fn read_candidate(home: Member, answer: &[u8]) -> Option<Candidate> {
             part: r.text()?,
             seconds: r.u32()?,
         },
+        shared: Some(r.shared()?),
         fit: if r.0.is_empty() {
             Fit::Ready
         } else {

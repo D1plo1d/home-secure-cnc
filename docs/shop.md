@@ -64,7 +64,7 @@ to be formatted as FAT32 first.
 A device looks for a card only when it starts. What is loaded in each machine is
 always kept. After a restart, files that nothing in the queue uses are removed.
 
-What can be kept of a queue is 16,000 bytes, about a hundred files; past that the
+What can be kept of a queue is 16,000 bytes, about seventy files; past that the
 app says that the queue is full.
 
 ## Packages
@@ -161,6 +161,12 @@ What makes it one queue:
   "Make it first" in front of everything.
 - What it takes it copies first, whole, onto its own card. From then on it does not
   need the home, and a printer that loses the network goes on printing.
+- The file comes from its home or from any other device of the group that has it
+  ([how](https://github.com/D1plo1d/home-safe/blob/main/docs/protocols/files.md)). Each
+  file has a name of 68 bytes among devices, made while it is added
+  (`Shop::set_naming`), with the key to it inside. An offer says it, so only the
+  group's devices can get the file and read it, and what arrives is checked against
+  it. `crates/hs-shop-device` is what joins the shop to Home Secure for this.
 - When a person has taken it off and said how it came out, the home is told, again
   and again until it answers, also after a restart.
 
@@ -170,14 +176,15 @@ What makes it one queue:
 | it is back | it says how things came out |
 | it never comes back | a person says "It is not being made", and the part is open again |
 | it forgot (its power went before it had kept anything) | its home notices within half a minute, and the part is open again |
-| the home goes away while its file is copied | after half a minute the machine gives it back and does something else |
+| the home goes away while its file is copied | the rest comes from another device that has it; if there is none, after about half a minute the machine gives it back and does something else |
 | there is no room for the file | it gives it back, and leaves that home alone for a minute |
 
 The app talks to one device, and through it to the others (`11` and `12` below), and
 shows all of them as one shop (`together` in `app.js`).
 
 Tested with up to three devices and one packet in five to eight lost
-(`crates/hs-shop/tests/group.rs`), and with three simulated devices in Chrome
+(`crates/hs-shop/tests/group.rs`), with four device cores, one of them outside the
+group (`tools/shop-sim/tests/shared.rs`), and with three simulated devices in Chrome
 (`tools/shop-sim/farm.mjs`). Never on chips, and never with a real network's delays.
 
 ### What devices say
@@ -190,8 +197,7 @@ is asked again until its answer is there, and is not carried out twice. The ques
 | `00` | a request of the app | its answer |
 | `01` ‖ the machine | what there is for it | `00`, or a part, perhaps with the material it would need |
 | `02` ‖ token[4] ‖ machine[1] ‖ package[4] ‖ part[4] ‖ file[4] ‖ name | "I take this" | `01`, or `00`: too late |
-| `03` ‖ file[4] ‖ at[4] ‖ length[2] | a piece of a file | its bytes |
-| `04` ‖ token[4] ‖ how[1] | how it came out: well, to be made again, or something went wrong | |
+| `03` ‖ token[4] ‖ how[1] | how it came out: well, to be made again, or something went wrong | |
 
 Besides, every five seconds, and when something changes, a device says hello: its
 revision, the ranks of what it has, how its machines stand, and the tokens of what it
@@ -201,5 +207,5 @@ that device what its machines say twice a second.
 ## Not built yet
 
 Weight left on a spool; several spools in one printer; printing with several
-filaments at once; files kept on more than one device, so that a queue outlives its
-home; groups of more than sixteen.
+filaments at once; queues kept on more than one device, so that one outlives its
+home (its files can be on several already); groups of more than sixteen.

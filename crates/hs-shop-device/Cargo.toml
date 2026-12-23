@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "hs-shop-device"
+description = "Between a workshop and its Home Secure device: job files that printers of a group get from each other."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.91"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Part of whatever uses it (`firmware`, `tools/shop-sim`): the rest of the shop
+# does without Home Secure.
+
+[dependencies]
+hs-device = { path = "../../home-safe/crates/hs-device", default-features = false, features = ["files"] }
+hs-shop = { path = "../hs-shop" }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"

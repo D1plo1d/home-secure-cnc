@@ -106,11 +106,6 @@ impl<T> Talk<T> {
         self.out.pop_front()
     }
 
-    /// Whether little is waiting to be sent, so that more may be asked for.
-    pub(crate) fn is_quiet(&self) -> bool {
-        self.out.len() < 16
-    }
-
     pub(crate) fn ask(&mut self, now: u32, to: Member, about: T, question: Vec<u8>) {
         self.next = self.next.wrapping_add(1);
         send(&mut self.out, to, QUESTION, self.next, &question);

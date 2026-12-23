@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Printers that each have a device of their own, in one group: a job given to one
+//! of them is made by the others, which get its file from any that has it. The
+//! devices, the shops with their queue and the printers' controllers are the real
+//! ones; the network and the machines are not there.
+
+use std::cell::{Cell, RefCell};
+use std::net::SocketAddr;
+use std::rc::Rc;
+
+use hs_card::{Card, FleetKey, Roster};
+use hs_cnc::{Command, Kind, Refusal, Status};
+use hs_crypto::identity::Fingerprint;
+use hs_device::app::{ADDRESS_IPV4, OP_FLEET, OP_ROSTER, STATUS_OK};
+use hs_device::{Device, Fetch, FetchProblem, FileId, FileKey, Instant, Network, State};
+use hs_provision::{Hostname, Ssid, WifiSecret};
+use hs_shop::{
+    Can, Drive, Material, Memory, Package, Part, Shape, Shop, StationConfig, Wish, Work,
+};
+use motion_sim::machine::{Machine, printer_profile};
+
+const UNIX: u64 = 1_765_000_000;
+
+fn entropy(dest: &mut [u8]) {
+    thread_local!(static DRAWN: Cell<u64> = const { Cell::new(1) });
+    for byte in dest {
+        let n = DRAWN.get().wrapping_mul(6_364_136_223_846_793_005);
+        DRAWN.set(n.wrapping_add(1_442_695_040_888_963_407));
+        *byte = (DRAWN.get() >> 33) as u8;
+    }
+}
+
+struct Rig(Machine);
+
+impl Drive for Rig {
+    fn status(&self) -> Status {
+        self.0.controller.status()
+    }
+    fn command(&mut self, command: Command) -> Result<(), Refusal> {
+        self.0.controller.command(command)
+    }
+    fn wants(&self) -> Option<(u32, usize)> {
+        self.0.controller.wants()
+    }
+    fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
+        self.0.controller.feed(at, bytes)
+    }
+}
+
+/// One printer: its shop, and what moves.
+struct Printer {
+    shop: Shop<Memory>,
+    rig: Rig,
+}
+
+impl Printer {
+    fn new(name: &str) -> Self {
+        let mut machine = Machine::new(printer_profile(), [30.0, 20.0, 5.0]);
+        machine.fed = true;
+        let config = StationConfig {
+            name: name.into(),
+            can: Can {
+                kind: Kind::Printer,
+                model: String::new(),
+                min: [0.0; 3],
+                max: [250.0; 3],
+                shape: Shape::Square,
+                finest: 100,
+                nozzle: 400,
+                heat: [290.0, 110.0],
+                spindle: 0.0,
+            },
+            cura: String::new(),
+            way: 80.0,
+            slicing: String::new(),
+            settings: String::new(),
+            levels: false,
+        };
+        let mut shop = Shop::new(vec![config], Memory::new(1 << 20));
+        shop.stations[0].loaded = Some(Material {
+            kind: "PLA".into(),
+            colour: "#ffffff".into(),
+        });
+        Self {
+            shop,
+            rig: Rig(machine),
+        }
+    }
+
+    /// Takes a file from the app.
+    fn upload(&mut self, name: &str, bytes: &[u8]) -> u32 {
+        let len = bytes.len() as u32;
+        let id = self.shop.begin_file(name, len, None).unwrap();
+        for (i, piece) in bytes.chunks(1000).enumerate() {
+            self.shop.piece(id, i as u32 * 1000, piece).unwrap();
+        }
+        self.shop.end_file(id).unwrap();
+        id
+    }
+
+    /// Ten milliseconds.
+    fn step(&mut self) {
+        for _ in 0..10 {
+            self.rig.0.step();
+        }
+        self.shop.tick(self.rig.0.ms, &mut [&mut self.rig]);
+    }
+}
+
+#[derive(Clone)]
+struct Shared(Rc<RefCell<Printer>>);
+
+impl hs_device::Machine for Shared {
+    fn request(&mut self, _owner: bool, _request: &[u8]) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
+        let shop = &mut self.0.borrow_mut().shop;
+        shop.set_group(cell.me, &cell.others, random);
+    }
+
+    fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
+        let Printer { shop, rig } = &mut *self.0.borrow_mut();
+        shop.say(rig.0.ms)
+    }
+
+    fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
+        let Printer { shop, rig } = &mut *self.0.borrow_mut();
+        shop.hear(rig.0.ms, from, message, &mut [rig]);
+    }
+
+    fn random(&mut self, random: fn(&mut [u8])) {
+        hs_shop_device::share(&mut self.0.borrow_mut().shop, random);
+    }
+
+    fn fetch(&mut self) -> Option<Fetch> {
+        hs_shop_device::fetch(&self.0.borrow().shop)
+    }
+
+    fn fetched(&mut self, id: &FileId, at: u32, bytes: &[u8]) -> bool {
+        hs_shop_device::fetched(&mut self.0.borrow_mut().shop, id, at, bytes)
+    }
+
+    fn fetch_over(&mut self, id: &FileId, how: Result<(), FetchProblem>) {
+        hs_shop_device::fetch_over(&mut self.0.borrow_mut().shop, id, how);
+    }
+
+    fn give(&mut self, id: &FileId, at: u32, out: &mut [u8]) -> Option<(FileKey, usize)> {
+        hs_shop_device::give(&mut self.0.borrow_mut().shop, id, at, out)
+    }
+}
+
+struct Workshop {
+    now: Instant,
+    devices: Vec<Device<SocketAddr>>,
+    printers: Vec<Shared>,
+    on: Vec<bool>,
+    /// All that went over the network.
+    air: Vec<u8>,
+}
+
+fn address(i: usize) -> SocketAddr {
+    SocketAddr::from(([192, 168, 1, 21 + i as u8], 443))
+}
+
+impl Workshop {
+    /// Printers of one owner, of which the first `members` are a group.
+    fn new(count: usize, members: usize) -> Self {
+        let now = Instant::from_micros(5_000_000);
+        let printers: Vec<_> = (0..count)
+            .map(|i| Shared(Rc::new(RefCell::new(Printer::new(&format!("Printer {i}"))))))
+            .collect();
+        let mut devices: Vec<_> = (0..count)
+            .map(|i| {
+                let state = State {
+                    network: Some(Network {
+                        ssid: Ssid::new(b"Attic").unwrap(),
+                        secret: WifiSecret::new(b"correct horse").unwrap(),
+                        hostname: Hostname::new("printer").unwrap(),
+                    }),
+                    users: vec![Fingerprint([5; 32])],
+                    ..State::default()
+                };
+                let root = [i as u8 + 1; 32];
+                let mut device = Device::new(&root, Some(&state.to_bytes()), b"", entropy, 1);
+                device.set_unix_time(now, UNIX);
+                device.set_machine(Box::new(printers[i].clone()));
+                device.network_joined(now, [192, 168, 1, 21 + i as u8], 443);
+                device
+            })
+            .collect();
+        let owner = FleetKey::from_seed(&[42; 32]);
+        let codes: Vec<_> = devices
+            .iter()
+            .map(|device| {
+                let code = device.pairing_code();
+                (code.identity, code.transport.0)
+            })
+            .collect();
+        for (i, device) in devices.iter_mut().enumerate() {
+            let cell = u16::from(i < members);
+            let mut request = vec![OP_FLEET];
+            request.extend_from_slice(owner.public().as_bytes());
+            request.extend_from_slice(&owner.sign_card(&Card {
+                identity: codes[i].0,
+                transport: codes[i].1,
+                signer: device.signer(),
+                cell,
+                issued: UNIX * 1000,
+            }));
+            let other = usize::from(i == 0);
+            request.extend_from_slice(&codes[other].0.0);
+            request.extend_from_slice(&codes[other].1);
+            request.push(ADDRESS_IPV4);
+            request.extend_from_slice(&443u16.to_be_bytes());
+            request.extend_from_slice(&[4, 192, 168, 1, 21 + other as u8]);
+            assert_eq!(device.request(&request), [STATUS_OK]);
+            if i < members {
+                let mut request = vec![OP_ROSTER];
+                request.extend_from_slice(&owner.sign_roster(&Roster {
+                    cell,
+                    serial: 1,
+                    members: codes[..members].iter().map(|code| code.0).collect(),
+                }));
+                assert_eq!(device.request(&request), [STATUS_OK]);
+            }
+        }
+        let mut workshop = Self {
+            now,
+            on: vec![true; count],
+            devices,
+            printers,
+            air: Vec::new(),
+        };
+        workshop.run(90, "", |_| false);
+        workshop
+    }
+
+    /// Runs until `done`, or for so many seconds if there is nothing to wait
+    /// for.
+    fn run(&mut self, seconds: u64, what: &str, done: impl Fn(&Self) -> bool) {
+        for _ in 0..seconds * 100 {
+            if done(self) {
+                return;
+            }
+            self.step();
+        }
+        assert!(what.is_empty(), "never: {what}");
+    }
+
+    /// Ten milliseconds.
+    fn step(&mut self) {
+        let now = self.now;
+        for (i, device) in self.devices.iter_mut().enumerate() {
+            if self.on[i] && device.poll_timeout().is_some_and(|due| due <= now) {
+                device.handle_timeout(now);
+            }
+        }
+        let mut moved = true;
+        while core::mem::take(&mut moved) {
+            for i in (0..self.devices.len())
+                .filter(|i| self.on[*i])
+                .collect::<Vec<_>>()
+            {
+                while self.devices[i].poll_action().is_some() {}
+                let mut buf = [0; 1500];
+                while let Some((n, to)) = self.devices[i].poll_udp(now, &mut buf) {
+                    self.air.extend_from_slice(&buf[..n]);
+                    let there = (0..self.devices.len()).find(|j| address(*j) == to);
+                    if let Some(j) = there.filter(|j| self.on[*j]) {
+                        self.devices[j].handle_udp(now, address(i), &mut buf[..n]);
+                        moved = true;
+                    }
+                }
+            }
+        }
+        for (printer, on) in self.printers.iter().zip(&self.on) {
+            if *on {
+                printer.0.borrow_mut().step();
+            }
+        }
+        self.now = Instant::from_micros(now.as_micros() + 10_000);
+    }
+
+    fn printer(&self, i: usize) -> std::cell::RefMut<'_, Printer> {
+        self.printers[i].0.borrow_mut()
+    }
+
+    fn work(&self, i: usize) -> Work {
+        self.printers[i].0.borrow().shop.stations[0].work
+    }
+}
+
+fn package(file: u32) -> Package {
+    let part = Part {
+        id: 0,
+        name: "Bracket".into(),
+        copies: 2,
+        files: vec![file],
+        wish: Wish::default(),
+        made: 0,
+        making: 0,
+        held: false,
+    };
+    Package {
+        id: 0,
+        name: "Bracket".into(),
+        copies: 1,
+        parts: vec![part],
+        held: false,
+        rank: 0,
+    }
+}
+
+#[test]
+fn a_job_given_to_one_printer_is_made_by_the_others_wherever_its_file_is() {
+    // The first three share a queue; the fourth is the same owner's, on its own.
+    let mut workshop = Workshop::new(4, 3);
+    let mut gcode = String::from(
+        "; filament_type = PLA\n; layer_height = 0.2\n; nozzle_diameter = 0.4\n\
+         G28\nM83\nM109 S200\nG1 Z0.2 F600\nG1 X10 Y10 F9000\nG1 X40 E1 F6000\n\
+         G1 Y40 E1\nG1 X10 E1\nG1 Y10 E1\nG1 Z10\n",
+    );
+    for i in 0..5000 {
+        gcode.push_str(&format!("; note {i} for whoever reads this\n"));
+    }
+    workshop.air.clear();
+    let shared = {
+        let mut first = workshop.printer(0);
+        let file = first.upload("bracket.gcode", gcode.as_bytes());
+        first.shop.add(package(file)).unwrap();
+        first.shop.queue.files[0].shared.unwrap()
+    };
+
+    // The first has something on its bed, so the second makes one.
+    workshop.printer(1).shop.clear(0, true);
+    workshop.run(60, "the second makes one", |w| {
+        matches!(w.work(1), Work::Making(_))
+    });
+
+    // Then the third is free. Once it has the job, the first is switched off: the
+    // file comes from the second.
+    workshop.printer(2).shop.clear(0, true);
+    workshop.run(60, "the third has the other", |w| {
+        matches!(w.work(2), Work::Fetching(_)) && w.printer(2).shop.wanted().is_some()
+    });
+    workshop.on[0] = false;
+    workshop.run(60, "the third makes it", |w| {
+        matches!(w.work(2), Work::Making(_))
+    });
+    let copy = workshop.printer(2).shop.queue.files[0].clone();
+    assert_eq!(
+        (&copy.name[..], copy.len),
+        ("bracket.gcode", gcode.len() as u32)
+    );
+    workshop.run(600, "both are made", |w| {
+        (1..3).all(|i| matches!(w.work(i), Work::Done(..)))
+    });
+    for i in 1..3 {
+        assert!(workshop.printer(i).shop.clear(0, true));
+    }
+
+    // Nobody else had any of it, and nothing of it could be read on the way.
+    workshop.printer(3).shop.clear(0, true);
+    workshop.run(20, "", |_| false);
+    assert!(workshop.printer(3).shop.queue.files.is_empty());
+    let shows = |text: &[u8]| workshop.air.windows(text.len()).any(|w| w == text);
+    assert!(!shows(b"for whoever") && !shows(b"bracket") && !shows(&shared[32..64]));
+
+    // The first hears of both when it is back.
+    workshop.on[0] = true;
+    workshop.run(120, "the first knows", |w| {
+        w.printer(0).shop.queue.packages[0].is_made()
+    });
+}
