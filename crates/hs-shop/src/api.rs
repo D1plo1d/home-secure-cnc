@@ -253,6 +253,14 @@ impl<F: Files> Shop<F> {
                     7 => no(self.start_anyway(i), "not now"),
                     8 => no(self.carry_on(i, drive), "not now"),
                     9 => no(self.off_seen(i, r.u8()? != 0), "not now"),
+                    0x0b => {
+                        let by_hand = r.u8()? != 0;
+                        let station = self.stations.get_mut(i)?;
+                        (station.by_hand, station.go) = (by_hand, false);
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
+                    0x0c => no(self.go(i), "not now"),
                     0x0a => {
                         let (to, station) = (r.f32()?, self.stations.get_mut(i)?);
                         if !(0.0..=station.config.can.heat[1]).contains(&to) {
@@ -661,6 +669,10 @@ impl<F: Files> Shop<F> {
             }
         }
         j.yes("swaps", station.swaps);
+        j.yes("hand", station.by_hand);
+        if let Some(job) = &station.next {
+            j.object("next", |j| self.write_job(j, job, None));
+        }
         j.number("rests", station.bed_rests);
         j.object("work", |j| {
             let (is, job) = match station.work {

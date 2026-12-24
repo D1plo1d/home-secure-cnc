@@ -18,8 +18,8 @@ use hs_cnc::{Ended, Kind};
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
 /// middle a file reaches, 4 no names of files among devices, 5 not what is on its way
 /// to a group, which was not agreed on then, 6 no rolls of filament, 7 no bed that rests,
-/// and 8 no labels.
-pub(crate) const VERSION: u8 = 9;
+/// 8 no labels, and 9 no machines that a person starts.
+pub(crate) const VERSION: u8 = 10;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -380,6 +380,7 @@ impl<F: Files> Shop<F> {
             out.0.extend_from_slice(&station.off.unwrap_or_default());
             out.u8(u8::from(station.swaps));
             out.f32(station.bed_rests);
+            out.u8(u8::from(station.by_hand));
         }
         out.0.extend_from_slice(&self.label.unwrap_or_default());
         out.0
@@ -447,7 +448,7 @@ impl<F: Files> Shop<F> {
         }
         for (i, station) in kept.stations.into_iter().enumerate() {
             let (no, config, loaded, resting, on_it, guest) = station;
-            let (roll, off, swaps, bed_rests) = kept.on.get(i).copied().unwrap_or_default();
+            let more = kept.on.get(i).copied().unwrap_or_default();
             if let Some(config) = config
                 && i == self.stations.len()
                 && i < self.most_machines
@@ -460,9 +461,9 @@ impl<F: Files> Shop<F> {
             station.no = no;
             station.loaded = loaded;
             let known = |id: &RollId| self.rolls.iter().any(|roll| roll.id == *id);
-            station.roll = roll.filter(known).filter(|_| station.loaded.is_some());
-            (station.off, station.swaps) = (off.filter(known), swaps);
-            station.bed_rests = bed_rests;
+            station.roll = more.roll.filter(known).filter(|_| station.loaded.is_some());
+            (station.off, station.swaps) = (more.off.filter(known), more.swaps);
+            (station.bed_rests, station.by_hand) = (more.bed_rests, more.by_hand);
             station.resting = resting;
             let Some((job, ended)) = on_it else { continue };
             if job.home != HERE {
@@ -534,6 +535,16 @@ impl Away {
     }
 }
 
+/// What a person has set up on a machine besides what it is.
+#[derive(Clone, Copy, Default)]
+struct More {
+    roll: Option<RollId>,
+    off: Option<RollId>,
+    swaps: bool,
+    bed_rests: f32,
+    by_hand: bool,
+}
+
 struct Kept {
     version: u8,
     next_no: u8,
@@ -545,9 +556,8 @@ struct Kept {
     owed: Vec<(Key, u16, u32, Outcome)>,
     rolls: Vec<Roll>,
     label: Option<[u8; 2]>,
-    /// Of each machine: the roll on it, the one that somebody has pulled out, whether
-    /// rolls are swapped in the middle of a print, and how hot the bed rests.
-    on: Vec<(Option<RollId>, Option<RollId>, bool, f32)>,
+    /// What else there is to each machine.
+    on: Vec<More>,
 }
 
 fn read(bytes: &mut In<'_>) -> Option<Kept> {
@@ -734,9 +744,13 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
             });
         }
         for _ in &stations {
-            let (roll, off, swaps) = (bytes.roll()?, bytes.roll()?, bytes.u8()? != 0);
-            let rests = if version > 7 { bytes.f32()? } else { 0.0 };
-            on.push((roll, off, swaps, rests));
+            on.push(More {
+                roll: bytes.roll()?,
+                off: bytes.roll()?,
+                swaps: bytes.u8()? != 0,
+                bed_rests: if version > 7 { bytes.f32()? } else { 0.0 },
+                by_hand: version > 9 && bytes.u8()? != 0,
+            });
         }
     }
     let label = match version > 8 {

@@ -174,6 +174,27 @@ try {
   await sheet.locator(".roll", { hasText: "red PLA" }).waitFor();
   await picture("all");
   step("a roll that somebody pulls out keeps what is on it");
+  await tap(sheet, "Done");
+
+  // Every print waits for a person, if they want that.
+  await tap(card("Bo"), "It came out well");
+  await filament(1);
+  await tap(card("Bo"), "Say what it is");
+  await sheet.locator(".roll", { hasText: "red PLA" }).click();
+  await tap(sheet, "It is in there already");
+  await about("Bo");
+  await tap(sheet, "When I press Print");
+  await sheet.getByText("Every print waits for you").waitFor();
+  await picture("by-hand");
+  await tap(sheet, "Done");
+  await app.locator("#files").setInputFiles([file("cup.gcode", tube())]);
+  await sheet.getByRole("button", { name: /^Make/ }).click({ timeout: 30000 });
+  await card("Bo").getByText("Next: cup").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(3000);
+  await picture("next");
+  await tap(card("Bo"), "Print");
+  await card("Bo").getByText("Printing", { exact: false }).waitFor({ timeout: 90000 });
+  step("a printer can wait for somebody to press Print");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

@@ -163,7 +163,15 @@ try {
   await app.locator("body").evaluate(() => new Promise((r) => { const wait = () => (shop.stations.slice(0, 3).every((s) => s.work.is === "making") ? r() : setTimeout(wait, 100)); wait(); }));
   step("one model is sliced for a round bed, a belt and a square bed, and each has its own");
 
-  // The belt takes it away by itself.
+  // The belt takes it away by itself, unless somebody would rather.
+  await card("Bea").getByRole("button", { name: /More about/ }).click();
+  await app.locator("#sheet").getByText("Each print goes off the end of the belt").waitFor();
+  await picture("belt-alone");
+  await app.locator("#sheet").getByRole("button", { name: "When I press Print" }).click();
+  await app.locator("#sheet").getByText("Each print stays on the belt").waitFor();
+  await app.locator("#sheet").getByRole("button", { name: "By itself", exact: true }).click();
+  await app.locator("#sheet").getByText("Each print goes off the end of the belt").waitFor();
+  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
   await app.locator("body").evaluate(() => new Promise((r) => { const wait = () => (shop.stations[1].work.is === "clear" ? r() : setTimeout(wait, 100)); wait(); }));
   await card("Dee").getByRole("button", { name: "It came out well" }).waitFor({ timeout: 300000 });
   await card("Cora").getByRole("button", { name: "It came out well" }).waitFor({ timeout: 300000 });
