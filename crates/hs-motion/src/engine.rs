@@ -110,6 +110,12 @@ impl<const N: usize> Engine<N> {
         self.renderer.position().map(millimetres)
     }
 
+    /// The same in the engine's own units, which tell also after a long time whether
+    /// something moves: see [`millimetres`].
+    pub fn place(&self) -> [i64; AXES] {
+        self.renderer.position()
+    }
+
     /// Queues a move that may end outside the machine, for finding out where
     /// the machine is.
     pub fn push_anywhere(&mut self, wanted: Move) -> Result<(), Refused> {

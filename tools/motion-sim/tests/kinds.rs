@@ -310,6 +310,21 @@ fn a_delta_stays_where_its_arms_reach() {
     assert_eq!(m.controller.status().ended, Some(Ended::Done));
     sound(&m);
 
+    // Where there is room it waits at the front edge.
+    let mut m = machine(&format!("{DELTA}{HOT}"), [0.0, 0.0, 200.0]);
+    m.start(&square(0.0, 30.0, 0.3));
+    assert!(m.until(400, |m| m.controller.status().used > 1.0));
+    m.controller.command(Command::Pause).unwrap();
+    assert!(m.until(60, |m| matches!(
+        m.controller.status().state,
+        State::Waiting(_)
+    )));
+    near(&m, [0.0, -109.25, 10.3], 0.1);
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(600));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+    sound(&m);
+
     // One carriage alone, to see which way it goes; after that it homes again.
     m.controller.command(Command::Nudge(1, 10.0)).unwrap();
     let before = m.motors.carriages();
@@ -406,6 +421,7 @@ fn a_belt_goes_on_and_on() {
         State::Waiting(_)
     )));
     let at = m.controller.status().position;
+    assert!(at[0] > 200.0 || at[0] < 2.0, "next to the part: {at:?}");
     m.run(100);
     m.controller.command(Command::Resume).unwrap();
     assert!(m.finish(900), "paused at {at:?}");

@@ -67,6 +67,7 @@ try {
     await sheet.getByRole("button", { name: "Change", exact: true }).click();
     const white = sheet.getByRole("button", { name: "white", exact: true });
     if ((await white.getAttribute("aria-pressed")) !== "true") await white.click();
+    await sheet.getByRole("button", { name: "1 kg", exact: true }).click();
     await sheet.getByRole("button", { name: "It is in there already" }).click();
     await card(name).getByText("white PLA").waitFor({ timeout: 20000 });
   }
@@ -119,6 +120,37 @@ try {
   const done = (await shop()).packages[0];
   check(done.made && done.parts[0].made === 4 && done.parts[0].making === 0, `four are made (${done.copies} asked for: ${JSON.stringify(done.parts[0])})`);
   step("four are ordered, and four are made");
+
+  // Ada's roll goes to Bo, whose device has never heard of it.
+  {
+    const sheet = app.locator("#sheet"), tap = (name) => sheet.getByRole("button", { name, exact: true }).click({ timeout: 90000 });
+    const change = async (name) => { await card(name).getByRole("button", { name: /More about/ }).click(); await tap("Change"); };
+    const { id, left } = (await shop()).stations[0].roll;
+    check(left < 335000 && left > 330000, `what Ada printed is counted (${left} mm left)`);
+    await change("Ada");
+    await tap("Only take out the white PLA");
+    check((await sheet.locator(".tag.large").innerText({ timeout: 90000 })).trim() === id, "it has its name written on it");
+    await tap("Done");
+    await card("Ada").getByText("nothing loaded").waitFor({ timeout: 20000 });
+    await change("Bo");
+    await sheet.locator("#roll-id").fill(id);
+    await sheet.getByRole("button", { name: `Load ${id}` }).waitFor({ timeout: 20000 });
+    await tap("It is in there already");
+    await until("Bo has Ada's roll", async () => (await its("Bo")).stations[0].roll?.id === id);
+    const now = (await its("Bo")).stations[0].roll.left;
+    check(now > left && now < left + 300, `with what was left on it (${now} mm)`);
+    await card("Bo").getByRole("button", { name: /More about/ }).click();
+    await sheet.getByRole("button", { name: /^Rolls of filament/ }).click();
+    await sheet.locator(".roll", { hasText: id }).waitFor();
+    check(await sheet.locator(".roll", { hasText: id }).count() === 1, "and it is known once");
+    await tap("Done");
+    await change("Ada");
+    // Still chosen from before.
+    await sheet.getByRole("button", { name: "white", exact: true, pressed: true }).waitFor();
+    await tap("It is in there already");
+    await card("Ada").getByText("white PLA").waitFor({ timeout: 20000 });
+  }
+  step("a roll that moves to another device's printer is known there by its name");
 
   // From Bo's own app the queue is the same.
   await page.goto(origin + `/?room=${encodeURIComponent(origin)}`);

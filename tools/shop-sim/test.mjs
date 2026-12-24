@@ -93,6 +93,7 @@ try {
   await picture("waiting");
   await press("Bo", "Change the filament");
   await sheet.getByRole("button", { name: "Load blue PLA" }).click();
+  await sheet.getByRole("button", { name: "It is empty" }).click({ timeout: 60000 });
   await sheet.getByRole("button", { name: "It is in", exact: true }).waitFor({ timeout: 60000 });
   await fetch(`http://localhost:${port}/bed/1/filament`);
   await sheet.getByRole("button", { name: "It is in", exact: true }).click();

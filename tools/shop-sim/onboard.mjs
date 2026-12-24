@@ -101,7 +101,7 @@ try {
   await button("Set it up").click();
   await setup().getByText("not supported yet").waitFor();
   await picture("wrong");
-  await settings.fill(`# My own\n[mcu]\nserial: /dev/x\n${good.replace("[extruder]", "[extruder]\nstep_pin: PB4\n")}`);
+  await settings.fill(`# My own\n[mcu]\nserial: /dev/x\n${good.replace("[extruder]", "[extruder]\nstep_pin: PB4\n")}\n[filament_switch_sensor runout]\npause_on_runout: False\nswitch_pin: !PC5\n`);
   await button("Set it up").click();
   await setup().getByText("Check Ada").waitFor();
   step("a printer is found by its name, its settings are Klipper's, and what makes no sense is said in words");
@@ -127,6 +127,12 @@ try {
   check((await shop()).stations[0].unchecked === true, "the device knows");
   await picture("not-tried");
   await card("Ada").getByRole("button", { name: "Go on" }).click();
+  // The filament's switch is one of those to try.
+  await setup().getByText("There is filament", { exact: true }).waitFor();
+  await fetch(`http://localhost:${port}/bed/0/filament`);
+  await setup().getByText("There is none", { exact: true }).waitFor({ timeout: 20000 });
+  await picture("switches");
+  await fetch(`http://localhost:${port}/bed/0/filament`);
   await tryOut(app, port, 0);
   await button("It works").click();
   check(!(await shop()).stations[0].unchecked, "and that it was");
@@ -134,6 +140,7 @@ try {
   const kept = await app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
   check(/\[stepper_z\][^[]*rotation_distance: 16\n/.test(kept), `the distance it moved is taken in (${kept})`);
   check(/\[stepper_y\][^[]*dir_pin: !/.test(kept) && !/\[stepper_x\][^[]*dir_pin/.test(kept), "and the way it turned");
+  check(/\[filament_switch_sensor filament\]\nswitch_pin: \^!\n/.test(kept), "there is a switch for the filament");
   check(!/step_pin|mcu|unchecked/.test(kept), "and nothing that is the board's");
   step("its motors and switches have to be tried, and what is wrong with them is put right");
 
@@ -159,6 +166,8 @@ try {
   await sheet().getByRole("button", { name: "Change", exact: true }).click();
   await app.locator("#scan").setInputFiles(photo("spool-known.jpg"));
   await sheet().getByText("Prusament PLA Prusa Galaxy Black").waitFor({ timeout: 30000 });
+  // The table knows how much is on it, and what the roll weighs without.
+  await sheet().getByRole("button", { name: "All 1 kg" }).waitFor();
   await picture("scanned");
   await app.locator("#scan").setInputFiles(photo("spool-new.jpg"));
   await sheet().getByText("A new one").waitFor({ timeout: 30000 });
@@ -246,7 +255,7 @@ try {
   // The open sheet follows the temperatures, twice a second. A finger that is on a
   // button meanwhile still presses it.
   await card("Ada").getByRole("button", { name: /More about/ }).click();
-  const rest = sheet().getByRole("switch");
+  const rest = sheet().getByRole("switch", { name: "Rest" });
   await rest.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(500);
   const spot = await rest.boundingBox();

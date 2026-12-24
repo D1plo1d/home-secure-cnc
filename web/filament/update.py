@@ -9,7 +9,10 @@ https://github.com/OpenFilamentCollective/open-filament-database, both under the
 MIT licence (LICENSES.md). Needs PyYAML and zopfli.
 
 The table is in columns, sorted by barcode, as that is smallest: each barcode as
-its distance from the one before, in base 36.
+its distance from the one before, in base 36. `grams` is what is on a full roll, `empty`
+what the roll weighs without it, and `dense` its density in g/cm³, each as a list of
+values and the number of one for each barcode; 0 where neither says. `usual` has the
+density that most of a kind have, for those of which nobody has said.
 """
 import collections, json, os, pathlib, re, subprocess, sys
 import yaml, zopfli.gzip
@@ -43,17 +46,22 @@ for root, _, files in os.walk(second / "data"):
     shade = colour.get("color_hex") or ""
     shade = shade[0] if isinstance(shade, list) else shade
     brand = json.loads((root.parents[2] / "brand.json").read_text()).get("name", nice(brand)) if (root.parents[2] / "brand.json").exists() else nice(brand)
-    line = json.loads((root.parent / "filament.json").read_text()).get("name", nice(line))
+    about = json.loads((root.parent / "filament.json").read_text())
+    line = about.get("name", nice(line))
     for size in json.loads((root / "sizes.json").read_text()):
         if (code := barcode(size.get("gtin"))) and (k := kind(plastic)):
-            rows[code] = (k, shade, brand, f"{line} {colour.get('name', '')}".strip(), size.get("diameter"))
+            rows[code] = (k, shade, brand, f"{line} {colour.get('name', '')}".strip(), size.get("diameter"),
+                          size.get("filament_weight") or 0, size.get("empty_spool_weight") or 0, about.get("density") or 0)
 brands = {b["slug"]: b["name"] for b in map(load, (first / "data/brands").glob("*.yaml"))}
 materials = {m["slug"]: m for m in map(load, (first / "data/materials").glob("**/*.yaml"))}
 for package in map(load, (first / "data/material-packages").glob("**/*.yaml")):
     code, m = barcode(package.get("gtin")), materials.get((package.get("material") or {}).get("slug"))
     if code and m and (k := kind(m.get("type") or m.get("abbreviation"))):
         slug = (m.get("brand") or {}).get("slug", "")
-        rows[code] = (k, (m.get("primary_color") or {}).get("color_rgba") or "", brands.get(slug, nice(slug)), m["name"], package.get("filament_diameter"))
+        # What one does not say the other may.
+        grams, empty, dense = rows.get(code, (0,) * 8)[5:]
+        rows[code] = (k, (m.get("primary_color") or {}).get("color_rgba") or "", brands.get(slug, nice(slug)), m["name"], package.get("filament_diameter"),
+                      package.get("nominal_netto_full_weight") or grams, empty, (m.get("properties") or {}).get("density") or dense)
 
 codes = sorted(rows)
 def base36(n):
@@ -70,6 +78,13 @@ kinds, kind_of = column(0)
 makers, maker_of = column(2)
 hexes = [(rows[c][1].lstrip("#").lower() + "------")[:6] for c in codes]
 names = [re.sub(rf"^{re.escape(rows[c][2])}\s+", "", rows[c][3], flags=re.I).replace("\n", " ").strip()[:60] for c in codes]
+def values(i, sound):
+    all, which = column(i)
+    return {"all": [v if sound(v) else 0 for v in all], "of": " ".join(map(base36, which))}
+usual = {}
+for k in kinds:
+    dense = collections.Counter(r[7] for r in rows.values() if r[0] == k and r[7])
+    if dense: usual[k] = dense.most_common(1)[0][0]
 commit = lambda p: subprocess.run(["git", "-C", p, "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 table = {
     "from": f"OpenPrintTag {commit(first)}, Open Filament Database {commit(second)}",
@@ -78,6 +93,8 @@ table = {
     "colour": "".join(hexes),
     "brands": makers, "brand": " ".join(map(base36, maker_of)),
     "names": "\n".join(names),
+    "grams": values(5, lambda v: 10 <= v <= 50000), "empty": values(6, lambda v: 10 <= v <= 5000),
+    "dense": values(7, lambda v: 0.5 <= v <= 4), "usual": usual,
     "thick": "".join("1" if (rows[c][4] or 1.75) > 2 else "0" for c in codes),
 }
 data = json.dumps(table, separators=(",", ":"), ensure_ascii=False).encode()

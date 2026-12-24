@@ -171,17 +171,23 @@ globalThis.hsScan = (() => {
   function open(all) {
     let code = 0;
     table = { all, codes: all.codes.split(" ").map((step) => (code += parseInt(step, 36))), brand: all.brand.split(" "), names: all.names.split("\n") };
+    for (const what of ["grams", "empty", "dense"]) table[what] = all[what].of.split(" ");
   }
-  /** What a barcode is on: `{ kind, colour, brand, name, thick }`, or null. */
+  /** What a metre weighs in grams, by its density in g/cm³ and how thick it is in millimetres. */
+  const weight = (dense, thick) => dense * Math.PI / 4 * thick ** 2;
+  /** What a barcode is on: `{ kind, colour, brand, name, thick, grams, empty, weight }`, or null.
+      `grams` is on a full roll, `empty` is what the roll weighs without, 0 if nobody says. */
   function look(code) {
     const wanted = Number(code), { all, codes } = table;
     let low = 0, high = codes.length - 1;
     while (low < high) { const middle = (low + high) >> 1; if (codes[middle] < wanted) low = middle + 1; else high = middle; }
     if (codes[low] !== wanted) return null;
     const colour = all.colour.slice(6 * low, 6 * low + 6);
+    const value = (what) => all[what].all[parseInt(table[what][low], 36)], kind = all.kinds[all.kind.charCodeAt(low) - 65], thick = all.thick[low] === "1";
     return {
-      kind: all.kinds[all.kind.charCodeAt(low) - 65], colour: /^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : "",
-      brand: all.brands[parseInt(table.brand[low], 36)], name: table.names[low], thick: all.thick[low] === "1",
+      kind, grams: value("grams"), empty: value("empty"), weight: weight(value("dense") || all.usual[kind] || 0, thick ? 2.85 : 1.75),
+      colour: /^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : "",
+      brand: all.brands[parseInt(table.brand[low], 36)], name: table.names[low], thick,
     };
   }
   return { read, find, isWhole, open, look, isOpen: () => !!table };

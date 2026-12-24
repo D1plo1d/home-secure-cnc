@@ -12,7 +12,8 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "filament_switch_sensor filament", "home_secure"];
+  const FILAMENT = "filament_switch_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|filament_diameter|max_extrude_cross_section|max_extrude_only_distance|smooth_time|extruder_type)$/;
@@ -22,10 +23,12 @@ globalThis.hsSetup = (() => {
     // What Klipper found out itself it keeps at the end, behind a mark.
     for (const line of text.replace(/^#\*# ?/gm, "").split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
-      if (head) { const name = head[1].trim(); section = SECTIONS.includes(name) || isSensor(name) ? (out[name] ||= {}) : null; continue; }
+      // Klipper's people give it any name.
+      if (head) { const name = head[1].trim().replace(/^filament_switch_sensor\s.*/, FILAMENT); section = SECTIONS.includes(name) || isSensor(name) ? (out[name] ||= {}) : null; continue; }
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
+      if (section === out[FILAMENT]) { if (key === "switch_pin") section.switch_pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (section === out.probe && key === "pin") { section.pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (DROP.test(key) || !value) continue;
       // Of a pin only whether it works the other way round: the rest is the board's.
@@ -426,6 +429,7 @@ globalThis.hsSetup = (() => {
       const nozzle = c.extruder.nozzle_diameter, widths = [...new Set([...made.nozzles, ...(known(nozzle) ? [Number(nozzle)] : [])])].sort((a, b) => a - b);
       add("The nozzle", "nozzle", "Width of the nozzle, in mm", { always: true, pick: widths.map((n) => [n, n]), get: () => (known(nozzle) ? Number(nozzle) : ""), set: (v) => { c.extruder.nozzle_diameter = v; } });
       number("The nozzle", "path", "Filament from the extruder's wheels to the tip of the nozzle, in mm", ["home_secure.filament_path"], 1, 3000, { always: true, help: "The length of the tube and the hot end. It is pushed in and pulled out by that much." });
+      add("The filament", "sees", "A switch that feels whether there is any", { always: true, pick: [["no", "None"], ["yes", "It has one"]], get: () => (c[FILAMENT] ? "yes" : "no"), set: (v) => { if (v === "yes") { c[FILAMENT] ||= { switch_pin: "^!" }; made.unsure.add("switches"); } else delete c[FILAMENT]; }, help: "With one, a print waits for another roll when the filament runs out. Without, it goes by how much has been used. One with a wheel that turns cannot be used yet." });
       const hot = (part, s, id, what) => {
         const own = Object.keys(c).filter(isSensor).map((name) => name.slice(11).trim()), now = c[s].sensor_type;
         pick(part, `sensor-${id}`, "Temperature sensor", [`${s}.sensor_type`], [...new Set([...own, ...(known(now) ? [now] : []), ...SENSORS])].map((v) => [v, v]), { help: "The part's name, from its manual or maker. A wrong one reads wrong temperatures." });
@@ -611,6 +615,7 @@ globalThis.hsSetup = (() => {
         out.push([section, `${name} switch`, live.pressed[k], k]);
       });
       if (feels === "probe" && !out.some(([s]) => s === "probe")) out.push(["probe", "Probe", !!live.felt, 3]);
+      if (c[FILAMENT]) out.push([FILAMENT, "Filament switch", !!live.filament, 4]);
       return out;
     }
     // Setting how high the nozzle is: "down" while somebody lowers it onto paper.
@@ -666,9 +671,9 @@ globalThis.hsSetup = (() => {
       const feels = feeler(made.config), open = made.unsure, tick = `<span class="ok">✓</span>`;
       const rows = switches(live).map(([section, name, on, k]) => {
         const both = seen.on[k] && seen.off[k] || !open.has("switches"), probe = section === "probe";
-        return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">${probe ? (on ? "Feels something" : "Feels nothing") : on ? "Pressed" : "Not pressed"}</p></div>${both ? tick : ""}<button class="side" data-flip="${section}">Wrong way round</button></div>`;
+        return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">${probe ? (on ? "Feels something" : "Feels nothing") : section === FILAMENT ? (on ? "There is filament" : "There is none") : on ? "Pressed" : "Not pressed"}</p></div>${both ? tick : ""}<button class="side" data-flip="${section}">Wrong way round</button></div>`;
       }).join("");
-      return `${feels === "probe" ? `<p class="small muted">Hold what the bed is made of under the probe, or push it.</p>` : feels ? `<p class="small muted">The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.</p>` : ""}<div class="rows">${rows}</div>`;
+      return `${feels === "probe" ? `<p class="small muted">Hold what the bed is made of under the probe, or push it.</p>` : feels ? `<p class="small muted">The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.</p>` : ""}${made.config[FILAMENT] ? `<p class="small muted">Push a piece of filament into its switch, and pull it out again.</p>` : ""}<div class="rows">${rows}</div>`;
     }
     const button = (what, text, more = "", kind = "side") => `<button class="${kind}" data-gauge="${what}" ${more}>${text}</button>`;
     const typed = (id, label, unit = "mm") => `<label style="display:block;margin-top:.6rem"><span>${label}</span><input type="text" inputmode="decimal" id="${id}" autocomplete="off" placeholder="${unit}"></label>`;
@@ -1020,7 +1025,7 @@ globalThis.hsSetup = (() => {
             if (d.feed === "out") { if (!(far >= 5)) throw new Error("That was too short. Pull it back and try again"); await change(() => { made.config.home_secure.filament_path = far; made.todo.delete("path"); }); hot = 0; }
           }
         }
-        if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : "endstop_pin"; s[key] = s[key] === "^!" ? "^" : "^!"; seen.on = []; seen.off = []; });
+        if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = s[key] === "^!" ? "^" : "^!"; seen.on = []; seen.off = []; });
         if (d.lower) await atRest(() => (Math.abs(d.lower) > 1 ? command(i, 6).f32(0).f32(0).f32(+d.lower).f32(40) : command(i, 15).f32(+d.lower)).ask());
         if (d.paper === "start") { problem = ""; await overBed(shop.stations[i]); paper = "down"; }
         if (d.paper === "stop") paper = "";

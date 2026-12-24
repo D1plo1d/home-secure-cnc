@@ -74,10 +74,19 @@ its first print.
 
 ## Pausing
 
-A pause slows down along the path, as soon as the machine can, even in the
-middle of a move. Then a printer pulls back some filament and lifts; a mill lifts
-all the way and stops its spindle. Carrying on undoes that, and goes on from the
-very place. Filament pushed through meanwhile, to change it, changes nothing.
+A pause slows down along the path. A mill does so at once, lifts all the way and stops
+its spindle.
+
+A printer first goes on to where the file goes from one place to another and lays nothing
+down, so that the print has no mark of the pause. It waits for that for 2 s, or for 10 mm of filament
+after a switch has seen the end of a roll; then it stops where it is. It pulls the
+filament back as far as the file itself does between two lines, lifts, and goes to the
+corner furthest from what it has laid down, where it can drip. It stays above
+the print if something that is made already may be in the way.
+
+Carrying on undoes that, and goes on from the very place. New filament that was pushed
+through meanwhile is pulled back by the same amount, counting what the file had pulled
+back already, so that nothing comes out until the file asks for it.
 
 Heat and fan change when the head gets to that place in the file, not when the
 line is read, which can be 128 moves earlier.

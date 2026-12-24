@@ -163,6 +163,8 @@ jobs:
         run: timeout 300 node tools/shop-sim/presets.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
       - name: Set up printers in the app, scan spools, and slice for each its own way
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Rolls of filament that are counted, known again, and run out
+        run: timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Printers with a device each, and one queue
         run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe

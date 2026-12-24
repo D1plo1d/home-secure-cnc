@@ -67,6 +67,9 @@ pub(crate) struct OtherStation {
     pub(crate) name: String,
     can: Can,
     loaded: Option<Material>,
+    /// How much of it there is, if that is known, and whether it matters.
+    left: Option<f32>,
+    swaps: bool,
     resting: bool,
     /// The material being put on.
     changing: Option<Material>,
@@ -186,6 +189,9 @@ impl Group {
                     },
                     can: &s.can,
                     loaded: s.loaded.as_ref(),
+                    left: s.left,
+                    swaps: s.swaps,
+                    anyway: None,
                     resting: s.resting,
                     changing: s.changing.as_ref(),
                     asks: s.asks,
@@ -200,7 +206,7 @@ impl Group {
     }
 }
 
-fn write_station(out: &mut Out, station: &Station) {
+fn write_station(out: &mut Out, station: &Station, left: Option<f32>) {
     let can = &station.config.can;
     out.u8(station.no);
     out.text(&station.config.name);
@@ -237,6 +243,8 @@ fn write_station(out: &mut Out, station: &Station) {
         out.key(crate::share::key_of(job));
         out.u32(job.part);
     }
+    out.f32(left.unwrap_or(-1.0));
+    out.u8(u8::from(station.swaps));
 }
 
 fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
@@ -278,11 +286,15 @@ fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
         0 => None,
         _ => Some((r.key()?, r.u32()?)),
     };
+    // One that is not up to date does not say.
+    let left = r.f32().filter(|left| *left >= 0.0);
     Some(OtherStation {
         i,
         name,
         can,
         loaded,
+        left,
+        swaps: r.u8().is_some_and(|swaps| swaps != 0),
         resting,
         changing,
         asks,
@@ -394,7 +406,7 @@ impl<F: Files> Shop<F> {
         let mut hellos: Vec<Vec<u8>> = Vec::new();
         for station in &self.stations {
             let mut out = Out(head.0.clone());
-            write_station(&mut out, station);
+            write_station(&mut out, station, self.left_on(station));
             hellos.push(out.0);
         }
         if hellos.is_empty() {

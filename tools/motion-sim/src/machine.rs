@@ -72,6 +72,7 @@ pub fn printer_profile() -> Profile {
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
+        sees_filament: true,
         unmeasured: [None; 4],
     }
 }
@@ -80,6 +81,7 @@ pub fn printer_profile() -> Profile {
 pub fn mill_profile() -> Profile {
     let mut profile = printer_profile();
     profile.kind = Kind::Mill;
+    profile.sees_filament = false;
     profile.heaters = [None; 2];
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;

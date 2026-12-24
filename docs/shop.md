@@ -133,6 +133,38 @@ is clean. The machine does what it can by itself. The same way serves in the
 middle of a print, when filament runs out or a file asks for a change; the print
 then goes on by itself.
 
+## Rolls of filament
+
+A barcode says how much is on a full roll: all 13,616 in the list do, and 1,750 also what
+the roll weighs without, for a scale. For others a person says it, or does not, and then
+nothing is counted. Weight becomes length by the density that the maker gives, or else by
+what most of that plastic have.
+
+What the motor pushes comes off the roll, whatever it is for: prints, loading, cleaning
+the nozzle. What it pulls back out goes on again. It is written down every 5 m of
+filament and at every change, so a power cut costs 15 g of the count at most.
+
+**A name to write on it.** A roll that comes off gets four letters and digits, none of
+which looks like another. Typed in when it goes back on, or picked from the list, it is
+the same roll with the same amount left. That works on any printer of the group: the app
+finds the device that knows it and hands it on. Each device knows 40; of more than that the
+one not used for longest is forgotten.
+
+**Too little for a print.** The machine asks for another roll before it begins, and makes
+something smaller meanwhile, or leaves it to a machine that has enough. A person can say
+to start all the same, once or, with "Change rolls in a print", always: then the print
+waits for the next roll when this one is empty. The last 3 m (9 g) are not counted on, as
+no roll has exactly what its label says.
+
+**When it runs out.** With a switch that feels filament (`docs/setup.md`), that says so
+before the end is in the machine. Without one the print waits when 3 m are left by the
+count. Either way it goes on to where the file lays nothing down, if there is one soon
+enough, and waits next to the print (`docs/machine.md`, "Pausing"). An empty roll is
+forgotten; if the switch or the count was wrong, the print can carry on with what is in.
+
+Somebody may also just pull the filament out. A printer with a switch notices, and says
+what to write on that roll.
+
 ## Requests
 
 The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
@@ -148,7 +180,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more, `04` it is not being made on a device that is gone | |
 | Bed is clear | `07` ‖ machine[1] ‖ came out well[1] | |
 | Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
-| Material | `09` ‖ machine[1] ‖ `00` ‖ material: load, `01` done my part, `02` more, `03` leave it, `04` ‖ material: in there already, `05` ‖ resting[1] | |
+| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out | for `00` and `04` the roll's name[4] |
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
 | The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of `slicer.pack`, or of a file compressed with gzip (`hs_slicer::part`) |
 | Give it the slicer | `13` ‖ at[4] ‖ bytes, in order | `02` ‖ `not it` at the end if it is another |
@@ -158,10 +190,11 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | A machine's settings | `0f` ‖ machine[1] | text |
 | Ask another device | `11` ‖ device[8] ‖ a request | a number[4] to ask for the answer with |
 | Its answer | `12` ‖ number[4] | the answer whole, or `02` ‖ `not yet` |
-| What a barcode is on | `10` ‖ code[8] ‖ perhaps a material, to remember | the material, or nothing |
+| Rolls | `14` ‖ `00` all, `01` ‖ name[4]: forget it, `02` ‖ name[4] ‖ mm (f32): that is left | JSON for `00` |
+| What a barcode is on | `10` ‖ code[8] ‖ perhaps a material ‖ size, to remember | the material and size, or nothing |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
-`00`, or `01` ‖ machine; a machine is device[8] ‖ its own number[1] (`no`, not its place); a material is kind ‖ colour. Texts have their length[1]
+`00`, or `01` ‖ machine; a roll is nothing, `01` ‖ its name[4], or `02` ‖ its name or zeros[4] ‖ what it is called ‖ size ‖ what is left in mm (f32, below 0 if nobody knows); a size is a full roll in mm (f32) ‖ g per m (f32); a machine is device[8] ‖ its own number[1] (`no`, not its place); a material is kind ‖ colour. Texts have their length[1]
 in front; numbers are big endian. The answer starts with `00` done, `01` not
 understood, or `02` ‖ why not, in words for programs. Twice a second each machine
 says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev` changes, the app
@@ -250,5 +283,5 @@ one's app, it also sends that one what its machines say twice a second.
 
 ## Not built yet
 
-Weight left on a spool; several spools in one printer; printing with several
+Several spools in one printer; printing with several
 filaments at once; groups of more than sixteen.

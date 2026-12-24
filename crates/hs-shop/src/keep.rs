@@ -8,8 +8,8 @@ use crate::scan::root;
 use crate::share::COPY;
 use crate::shop::{Files, Keeps, Work};
 use crate::{
-    File, HERE, Job, Key, Material, Member, Names, Needs, Package, Part, Queue, Share, Shared,
-    Shop, Station, StationConfig, Which, Wish,
+    File, HERE, Job, Key, Material, Member, Names, Needs, Package, Part, Queue, Roll, RollId,
+    Share, Shared, Shop, Size, Station, StationConfig, Which, Wish,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -17,8 +17,8 @@ use hs_cnc::{Ended, Kind};
 
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
 /// middle a file reaches, 4 no names of files among devices, and 5 not what is on its
-/// way to a group, which was not agreed on then.
-pub(crate) const VERSION: u8 = 6;
+/// way to a group, which was not agreed on then, and 6 no rolls of filament.
+pub(crate) const VERSION: u8 = 7;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -47,6 +47,10 @@ impl Out {
     pub(crate) fn material(&mut self, value: &Material) {
         self.text(&value.kind);
         self.text(&value.colour);
+    }
+    pub(crate) fn size(&mut self, value: Size) {
+        self.f32(value.full);
+        self.f32(value.weight);
     }
     pub(crate) fn member(&mut self, value: Member) {
         self.0.extend_from_slice(&value);
@@ -212,6 +216,17 @@ impl<'a> In<'a> {
             file: self.u32()?,
         })
     }
+    pub(crate) fn size(&mut self) -> Option<Size> {
+        Some(Size {
+            full: self.f32()?,
+            weight: self.f32()?,
+        })
+    }
+    /// A roll's name: `Some(None)` for none.
+    pub(crate) fn roll(&mut self) -> Option<Option<RollId>> {
+        let id: RollId = self.take(4)?.try_into().ok()?;
+        Some(Some(id).filter(|id| *id != RollId::default()))
+    }
     pub(crate) fn material(&mut self) -> Option<Material> {
         Some(Material {
             kind: self.text()?.to_ascii_uppercase(),
@@ -335,10 +350,11 @@ impl<F: Files> Shop<F> {
             }
         }
         out.u8(self.codes.len() as u8);
-        for (code, material) in &self.codes {
+        for (code, material, size) in &self.codes {
             out.u32((code >> 32) as u32);
             out.u32(*code as u32);
             out.material(material);
+            out.size(*size);
         }
         let owed: Vec<_> = self.group.board.owed().collect();
         out.u8(owed.len() as u8);
@@ -347,6 +363,21 @@ impl<F: Files> Shop<F> {
             out.u16(part);
             out.u32(token);
             out.u8(outcome as u8);
+        }
+        out.u8(self.rolls.len() as u8);
+        for roll in &self.rolls {
+            out.0.extend_from_slice(&roll.id);
+            out.material(&roll.material);
+            out.text(&roll.name);
+            out.size(roll.size);
+            out.f32(roll.left.unwrap_or(-1.0));
+            out.u8(u8::from(roll.told));
+        }
+        for station in &self.stations {
+            // One that is halfway on is not on.
+            out.0.extend_from_slice(&station.roll.unwrap_or_default());
+            out.0.extend_from_slice(&station.off.unwrap_or_default());
+            out.u8(u8::from(station.swaps));
         }
         out.0
     }
@@ -401,6 +432,7 @@ impl<F: Files> Shop<F> {
         }
         self.queue.packages.retain(|p| !p.parts.is_empty());
         self.codes = kept.codes;
+        self.rolls = kept.rolls;
         for (key, sheet) in given {
             self.group.board.given.insert(key, sheet);
             self.refresh(key);
@@ -411,6 +443,7 @@ impl<F: Files> Shop<F> {
         }
         for (i, station) in kept.stations.into_iter().enumerate() {
             let (no, config, loaded, resting, on_it, guest) = station;
+            let (roll, off, swaps) = kept.on.get(i).copied().unwrap_or_default();
             if let Some(config) = config
                 && i == self.stations.len()
                 && i < self.most_machines
@@ -422,6 +455,9 @@ impl<F: Files> Shop<F> {
             };
             station.no = no;
             station.loaded = loaded;
+            let known = |id: &RollId| self.rolls.iter().any(|roll| roll.id == *id);
+            station.roll = roll.filter(known).filter(|_| station.loaded.is_some());
+            (station.off, station.swaps) = (off.filter(known), swaps);
             station.resting = resting;
             let Some((job, ended)) = on_it else { continue };
             if job.home != HERE {
@@ -500,8 +536,12 @@ struct Kept {
     mine: Vec<(u32, Shared)>,
     given: Vec<(Key, Sheet)>,
     stations: Vec<OfStation>,
-    codes: Vec<(u64, Material)>,
+    codes: Vec<(u64, Material, Size)>,
     owed: Vec<(Key, u16, u32, Outcome)>,
+    rolls: Vec<Roll>,
+    /// Of each machine: the roll on it, the one that somebody has pulled out, and whether
+    /// rolls are swapped in the middle of a print.
+    on: Vec<(Option<RollId>, Option<RollId>, bool)>,
 }
 
 fn read(bytes: &mut In<'_>) -> Option<Kept> {
@@ -659,7 +699,12 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
     if version > 1 {
         for _ in 0..bytes.u8()? {
             let code = u64::from(bytes.u32()?) << 32 | u64::from(bytes.u32()?);
-            codes.push((code, bytes.material()?));
+            let material = bytes.material()?;
+            let size = match version {
+                ..=6 => Size::default(),
+                _ => bytes.size()?,
+            };
+            codes.push((code, material, size));
         }
     }
     // What was lent to other devices before queues were agreed on is not made there.
@@ -668,6 +713,22 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
         for _ in 0..bytes.u8()? {
             let (key, part, token) = (bytes.key()?, bytes.u16()?, bytes.u32()?);
             owed.push((key, part, token, Outcome::read(bytes.u8()?)));
+        }
+    }
+    let (mut rolls, mut on) = (Vec::new(), Vec::new());
+    if version > 6 {
+        for _ in 0..bytes.u8()? {
+            rolls.push(Roll {
+                id: bytes.roll()??,
+                material: bytes.material()?,
+                name: bytes.text()?,
+                size: bytes.size()?,
+                left: Some(bytes.f32()?).filter(|left| *left >= 0.0),
+                told: bytes.u8()? != 0,
+            });
+        }
+        for _ in &stations {
+            on.push((bytes.roll()?, bytes.roll()?, bytes.u8()? != 0));
         }
     }
     Some(Kept {
@@ -679,5 +740,7 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
         stations,
         codes,
         owed,
+        rolls,
+        on,
     })
 }
