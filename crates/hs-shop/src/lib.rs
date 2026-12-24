@@ -35,6 +35,7 @@ mod slicer;
 mod talk;
 
 pub use agree::{Change, Decision, Version, merge};
+pub use api::refusal;
 pub use group::Names;
 pub use guide::{Guide, Step};
 pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
@@ -45,4 +46,4 @@ pub use shop::{
     Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Station,
     StationConfig, Store, Work,
 };
-pub use slicer::Slicer;
+pub use slicer::{Release, Slicer};

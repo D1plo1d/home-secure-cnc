@@ -146,7 +146,7 @@ async function look() {
   }
   looking = false;
   if (lost) return;
-  draw(); $("files").accept = accept();
+  draw(); $("files").accept = accept(); tellBench();
   if (again) { again = false; look(); }
 }
 setInterval(() => { if (shop?.group) look(); }, FRESH / 2);
@@ -589,10 +589,12 @@ const stepper = (value, act, more = "") => `<span class="stepper"><button data-a
 
 let leaving = null; // The machine that somebody has asked once to take away.
 function changesIn(slicing) {
+  const [by, text] = profileBy(slicing), name = shop.pack?.name || "Cura";
   let count = 0;
-  try { count = Object.keys(JSON.parse(slicing || "{}").changes || {}).length; } catch { /* None that can be read. */ }
-  return count ? `Cura's own, with ${many(count, "change")}` : "Cura's own for this printer";
+  try { count = by === "Cura" ? Object.keys(JSON.parse(text || "{}").changes || {}).length : 0; } catch { /* None that can be read. */ }
+  return text && by !== name ? `Made in ${esc(by)}, which is not the slicer here now` : count ? `Cura's own, with ${many(count, "change")}` : text && by !== "Cura" ? "Changed for this printer" : `${esc(name)}'s own for this printer`;
 }
+const slicerLine = () => { const { pack } = shop; return !pack?.here ? "None yet" : `${esc(slicerName(pack))}${pack.next ? `. ${esc(slicerName(pack.next))} ${pack.next.coming ? "is on its way" : "is there for it"}` : ""}`; };
 const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.map((v, k) => Math.round(s.kind === "mill" ? v : v + Math.min(0, s.min[k]))).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 function stationSheet(i) {
@@ -619,6 +621,7 @@ function stationSheet(i) {
       ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button><button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button></div>
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
+    ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">Name, size, nozzle, motors and heaters</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
@@ -884,9 +887,8 @@ async function putPackage({ name, copies, parts }) {
   await request.ask();
 }
 
-// Models go through the slicer first. It is large, so the device only gives it
-// out once there is a model.
-let preparing = null; // The screen where a model is made ready, while it is open.
+// Models go through a slicer first. It and the other large files are only fetched once
+// they are needed.
 const slicerFiles = new Map();
 // Two pieces at a time in all: the device is small, and only takes so much at once.
 const lanes = [Promise.resolve(), Promise.resolve()];
@@ -911,20 +913,26 @@ function slicerFile(name, said = () => {}) {
   }
   return slicerFiles.get(name);
 }
-/** What the slicer starts from, in pieces as it comes, so that it is unpacked meanwhile. `said(all, some)` hears of each. */
-async function* slicerPack(said = () => {}) {
-  const [all, first] = await slicerPiece("slicer.pack", 0), size = first.length, rest = [];
+/** What the slicer is, in pieces as they come: `[of how many bytes, some]`. The browser keeps it, so it only comes from the printer when that has another one. */
+async function* slicerPack(sha) {
+  const had = await askPage({ kept: sha }).catch(() => null);
+  // A page from before this answers with a word.
+  if (had?.length > 1000) { yield [had.length, had]; return; }
+  const [all, first] = await slicerPiece("slicer.pack", 0), size = first.length, rest = [], whole = new Uint8Array(all);
   if (!size) throw new Error("The printer's SD card cannot be read");
-  said(all, size);
-  yield first;
+  whole.set(first);
+  yield [all, first];
   for (let at = size; at < all; at += size) {
-    const piece = slicerPiece("slicer.pack", at).then(([, bytes]) => { said(all, bytes.length); return bytes; });
+    const piece = slicerPiece("slicer.pack", at).then(([, bytes]) => { whole.set(bytes, at); return bytes; });
     piece.catch(() => {});
     rest.push(piece);
   }
-  for (const piece of rest) yield await piece;
+  for (const piece of rest) yield [all, await piece];
+  keepPack(whole);
 }
-const slicerText = async (name) => new Response(new Blob([await slicerFile(name)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+const keepPack = (bytes) => askPage({ keep: bytes }).catch(() => {});
+const unzipped = async (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+const slicerText = async (name) => unzipped(await slicerFile(name));
 // One of the scripts that the device only gives out when they are needed.
 async function script(name, global) {
   if (globalThis[global]) return globalThis[global];
@@ -943,70 +951,124 @@ function printerBook() {
     return { list, get: (id) => { if (p[id] && !known.has(id)) known.set(id, whole(p[id])); return known.get(id); } };
   })().catch((e) => { book = null; throw e; });
 }
-const slicerHost = () => ({
-  pack: slicerPack, shop: () => shop, colour: colourName,
-  printer: async (id) => { const all = (await printerBook()).get(id); return all && JSON.stringify(all); },
-});
 
-// The slicer is not part of what a printer is made with, but a file on its SD card. It
-// comes from the owner's other printers by itself. The first one is given it here, and
-// takes only the right one.
-const SLICER_FROM = "SLICER_FROM"; // The build fills this in.
-let getting = null; // What is to be done once it is there, and how far it is.
-/** Whether it is there. If not, asks for it, and does `then` once it is. */
+// ---- which slicer
+//
+// A slicer is not part of what a printer is made with, but a file on its SD card that can be
+// newer: docs/slicer.md. It comes from the owner's other printers by itself, or is given to
+// it here. The printer looks at who has signed it, and whether this app can do with it.
+
+const SLICER_FROM = "SLICER_FROM"; // Where there may be a newer one. The build fills this in.
+let getting = null; // The sheet about it: what is to be done once it is there, and how far it is.
+const slicerName = (s) => `${s.name} ${s.version}`;
+/** Whether there is one. If not, asks for it, and does `then` once it is there. */
 function hasSlicer(then) {
-  if (!shop.pack || shop.pack.here) return true;
-  getting = { then, part: null, wrong: "" };
-  open(slicerSheet);
-  waitForSlicer(getting);
+  if (shop.pack?.here) return true;
+  aboutSlicer(then);
   return false;
 }
+function aboutSlicer(then = null) {
+  const mine = getting = { then, part: null, wrong: "", doubt: null, there: null, had: shop.pack?.here ? shop.pack.sha : "" };
+  open(slicerSheet);
+  watchSlicer(mine);
+  if (shop.pack?.here && SLICER_FROM) lookForSlicer(mine);
+}
 /** It may come from another printer meanwhile. */
-async function waitForSlicer(mine) {
+async function watchSlicer(mine) {
   while (getting === mine && sheet) {
-    await new Promise((r) => setTimeout(r, 1000));
-    if (getting !== mine || mine.part !== null) continue;
+    await pause(1000);
+    if (getting !== mine || mine.part !== null || !(shop.pack?.next || !shop.pack?.here)) continue;
     await look().catch(() => {});
-    if (shop.pack.here) { getting = null; close(); return mine.then(); }
+    if (mine.then && shop.pack?.here && getting === mine) return slicerCame(mine);
     sheet?.();
   }
+}
+function slicerCame(mine) {
+  if (!mine.then) { mine.there = null; sheet?.(); return; }
+  getting = null; close();
+  mine.then();
 }
 function slicerSheet() {
   if (!getting) return null;
-  const { part, wrong } = getting, { pack } = shop, coming = part === null && pack.coming, size = `${(pack.len / 1e6).toFixed(1)} MB`;
-  return `${heading("This printer has no slicer yet", "Close")}
-    <p>The slicer makes a model into something to print. It is ${size}, and this printer keeps it ${shop.card === "in" ? "on its SD card" : "until it is switched off, as it has no SD card"}. Your other printers get it from this one by themselves.</p>
-    ${part !== null || coming ? `<p class="small muted" style="margin-top:1rem">${coming ? "It is coming from another printer" : "One moment"}</p><div class="bar"><i style="width:${Math.round(100 * (coming ? pack.got / pack.len : part))}%"></i></div>` : `${wrong ? `<p class="danger" role="alert" style="margin-top:1rem">${esc(wrong)}</p>` : ""}
-    <div class="actions" style="margin-top:1rem">${SLICER_FROM ? `<button class="main" data-act="slicer-get">Get it from ${esc(new URL(SLICER_FROM).hostname.replace("raw.githubusercontent.com", "GitHub"))}</button>` : ""}<button class="side" data-act="slicer-file">Choose the file</button></div>
-    <p class="small muted" style="margin-top:.75rem">The file is slicer.pack, in web/slicer/cura of this printer's source.</p>`}`;
+  const { part, wrong, doubt, there } = getting, { pack } = shop, here = pack?.here, next = pack?.next, coming = part === null && next?.coming;
+  const size = pack ? `${(pack.len / 1e6).toFixed(1)} MB` : "", kept = shop.card === "in" ? "on its SD card" : "until it is switched off, as it has no SD card";
+  const from = SLICER_FROM && new URL(SLICER_FROM).hostname.replace("raw.githubusercontent.com", "GitHub");
+  const bar = part !== null || coming ? `<p class="small muted" style="margin-top:1rem">${coming ? `${esc(slicerName(next))} is coming from another printer` : "One moment"}</p><div class="bar"><i style="width:${Math.round(100 * (coming ? next.got / next.len : part))}%"></i></div>` : "";
+  const trouble = wrong ? `<p class="danger" role="alert" style="margin-top:1rem">${esc(wrong)}</p>` : "";
+  const other = there?.name && !there.newest ? `<button class="main" data-act="slicer-get">${there.name === pack?.name ? "Update to" : "Change to"} ${esc(slicerName(there))}</button>` : "";
+  const buttons = doubt ? `<div class="needs bad"><p>${esc(slicerName(doubt.info))}</p><p class="small" style="margin-top:.3rem">${doubt.why === "not newer" ? `This would take the place of ${esc(slicerName(pack))}, and is not a newer version of it.` : "It is not signed by whoever makes this printer's software. It could send anything to your printers that a file you add could. Use it only if you trust where it is from."}</p></div>
+      <div class="actions" style="margin-top:1rem"><button class="main" data-act="slicer-anyway">Use it</button><button class="side" data-act="slicer-leave">Leave it</button></div>`
+    : `<div class="actions" style="margin-top:1rem">${here ? other : from ? `<button class="main" data-act="slicer-get">Get it from ${esc(from)}</button>` : ""}<button class="side" data-act="slicer-file">Choose a file</button></div>
+      <p class="small muted" style="margin-top:.75rem">${here ? "A file can be another slicer too." : `The file is cura.slicer, in web/slicer/releases/${shop.interfaces[1]} of this printer's source.`}</p>`;
+  if (!here) return `${heading("This printer has no slicer yet", "Close")}
+    <p>The slicer makes a model into something to print.${size ? ` It is ${size}, and this printer keeps it ${kept}.` : ""} Your other printers get it from this one by themselves.</p>${bar || trouble + buttons}`;
+  const news = there === null ? "" : there === "looking" ? "Looking for a newer one…" : there.newest ? "There is no newer one." : there.name ? "" : there;
+  return `${heading("The slicer")}<p class="big">${esc(slicerName(pack))}</p>
+    <p class="muted">It is ${size}. This printer keeps it ${kept}, and your browser keeps it too, so that it only comes from the printer when that has another one.</p>
+    ${news && !doubt ? `<p style="margin-top:.8rem">${esc(news)}</p>` : ""}${bar || trouble + buttons}`;
 }
-/** Gives the printer the slicer, which `from` has. */
-async function giveSlicer(from) {
+const joined = (list) => { const out = new Uint8Array(list.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of list) { out.set(b, at); at += b.length; } return out; };
+/** A file for printers: length[2] ‖ record ‖ signature ‖ the slicer. What the record says, for whoever looks at it. */
+function readSlicer(file) {
+  try {
+    const v = new DataView(file.buffer, file.byteOffset), end = 2 + v.getUint16(0), text = (at) => new TextDecoder("utf-8", { fatal: true }).decode(file.subarray(at + 1, at + 1 + file[at]));
+    if (file[2] !== 1 || file.length < end) return null;
+    const name = text(109);
+    return { interface: v.getUint16(3), serial: v.getUint32(5), name, version: text(110 + file[109]), record: file.subarray(2, end), pack: file.subarray(end) };
+  } catch { return null; }
+}
+/** The newest slicer that this printer can do with, from where they are published. `head`: only what it is. */
+async function fetchSlicer(head) {
+  const [low, high] = shop.interfaces;
+  for (let v = high; v >= low; v -= 1) {
+    const answer = await fetch(`${SLICER_FROM}${v}/cura.slicer`, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
+    if (!answer) break;
+    if (!answer.ok) continue;
+    if (!head) return new Uint8Array(await answer.arrayBuffer());
+    const reader = answer.body.getReader(), parts = [];
+    for (let got = 0; got < 4096;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; }
+    reader.cancel().catch(() => {});
+    return joined(parts);
+  }
+  throw new Error(head ? "Whether there is a newer one could not be found out just now." : "It is not to be had there just now. Choose the file instead");
+}
+async function lookForSlicer(mine) {
+  mine.there = "looking"; sheet?.();
+  try {
+    const { name, version, serial } = readSlicer(await fetchSlicer(true)) || {}, { pack } = shop;
+    mine.there = name ? { name, version, newest: name === pack.name && serial <= pack.serial } : "Whether there is a newer one could not be found out just now.";
+  } catch (e) { mine.there = e.message; }
+  if (getting === mine) sheet?.();
+}
+/** Gives the printer the slicer, which `from` has. `approved`: a person has said that this one it shall be. */
+async function giveSlicer(from, approved = false) {
   const mine = getting;
   if (!mine || mine.part !== null) return;
-  mine.part = 0; mine.wrong = ""; sheet?.();
+  Object.assign(mine, { part: 0, wrong: "", doubt: null }); sheet?.();
+  let file, info;
   try {
-    const bytes = await from(), piece = 12 * 1024;
-    if (bytes.length !== shop.pack.len) throw new Error("This is not the slicer that this printer was made for");
-    for (let at = 0; at < bytes.length; at += piece) {
+    file = await from(); info = readSlicer(file);
+    if (!info) throw new Error("This is not a slicer for a printer");
+    const { record, pack } = info, piece = 12 * 1024;
+    const [wanted] = await ask(0x13, 0, approved ? 1 : 0).ask(record);
+    for (let at = 0; wanted && at < pack.length; at += piece) {
       if (getting !== mine) return;
-      await ask(0x13).u32(at).ask(bytes.subarray(at, at + piece));
-      mine.part = Math.min(1, (at + piece) / bytes.length); sheet?.();
+      await ask(0x13, 1).u32(at).ask(pack.subarray(at, at + piece));
+      mine.part = Math.min(1, (at + piece) / pack.length); sheet?.();
     }
+    // The browser need not get it from the printer again.
+    keepPack(pack.slice());
     await look();
-    getting = null; close();
-    mine.then();
+    mine.part = null;
+    slicerCame(mine);
   } catch (e) {
     mine.part = null;
-    mine.wrong = e instanceof Refused ? { "not it": "This is not the slicer that this printer was made for", "no room": "There is no room for it on this printer" }[e.message] || REFUSAL[e.message] || e.message : e.message;
+    const why = e instanceof Refused ? e.message : "";
+    if (info && ["not signed", "not newer"].includes(why)) mine.doubt = { why, info, file };
+    else mine.wrong = { "not it": "The file is damaged", "no room": "There is no room for it on this printer", owner: "Only the owner of this printer can have it use a slicer that is not signed", interface: `This slicer is made for ${info?.interface > shop.interfaces[1] ? "newer" : "older"} printer software than this printer has` }[why] || REFUSAL[why] || e.message;
     sheet?.();
   }
 }
-const fetchSlicer = async () => {
-  const answer = await fetch(SLICER_FROM, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
-  if (!answer?.ok) throw new Error("It is not to be had there just now. Choose the file instead");
-  return new Uint8Array(await answer.arrayBuffer());
-};
 function chooseSlicer() {
   const input = document.createElement("input");
   input.type = "file"; input.id = "slicer-file"; input.hidden = true;
@@ -1016,44 +1078,123 @@ function chooseSlicer() {
   input.click();
 }
 
-// How models are sliced for one printer, whatever they are.
-async function profile(i) {
-  if (!hasSlicer(() => profile(i))) return;
+// ---- the slicer at work
+//
+// It is a page of its own, in a frame that reaches neither the network nor anything here but
+// what is said through one port: docs/slicer.md. The frame stays when it is done with, as it
+// takes a moment to unpack.
+
+const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
+let bench = null; // The frame, which slicer is in it, and what it is open for.
+function newBench() {
+  bench?.element.remove();
+  const { sha, name } = shop.pack, element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
+  const mine = bench = { sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
+  Object.assign(element, { id: "slicer", title: name, hidden: true });
+  element.setAttribute("sandbox", "allow-scripts");
+  port.onmessage = ({ data }) => hear(mine, data).catch(() => {});
+  mine.ready = (async () => {
+    const pieces = slicerPack(sha);
+    let front = new Uint8Array(0), all = 0;
+    const until = async (size) => {
+      while (front.length < size()) {
+        const { done, value } = await pieces.next();
+        if (done) throw new Error("Some of it is missing");
+        all = value[0]; front = joined([front, value[1]]);
+      }
+    };
+    // length[4] ‖ the page, by gzip ‖ what it goes on from, in its own way
+    await until(() => 4);
+    await until(() => 4 + u32(front));
+    const end = 4 + u32(front);
+    element.srcdoc = FENCE + await unzipped(front.subarray(4, end));
+    const loaded = new Promise((ok) => { element.onload = ok; });
+    $("toast").before(element);
+    await loaded;
+    element.contentWindow.postMessage({ homeSecureSlicer: 1 }, "*", [port2]);
+    const hand = (bytes) => port.postMessage({ pack: bytes, size: all - end });
+    hand(front.slice(end));
+    (async () => { for await (const [, bytes] of pieces) hand(bytes); hand(null); })()
+      .catch((e) => { mine.spoilt = true; port.postMessage({ failed: e.message }); });
+  })();
+  mine.ready.catch(() => { if (bench === mine) bench = null; element.remove(); });
+  return mine;
+}
+// What a slicer hears of each machine, and in what words, is part of the interface.
+const machines = (by) => shop.stations.map((s) => ({
+  name: s.name, kind: s.kind, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
+  idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
+  profile: profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
+}));
+// Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
+function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
+function tellBench() { if (bench?.open) bench.port.postMessage({ machines: machines(bench.name) }); }
+async function openBench(open, more = {}, move = []) {
   close();
-  toast("Fetching the slicer…");
-  const slicer = await script("app.js", "hsSlicer");
+  const mine = bench?.sha === shop.pack.sha && !bench.spoilt ? bench : newBench();
+  if (!mine.open) toast("Fetching the slicer…");
+  try { await mine.ready; } catch (e) { return toast(`The slicer could not be fetched: ${e.message}`); }
   $("toast").classList.remove("on");
-  slicer.profile({ ...slicerHost(), closed: () => {}, save: async (slicing) => {
-    const settings = await ask(0x0f, i).ask(), s = shop.stations[i], request = ask(0x0d, i).text(s.name).text(s.model).text(s.cura);
-    for (const bytes of [new TextEncoder().encode(slicing), settings]) { request.u16(bytes.length); request.out.push(...bytes); }
-    await request.ask(); await look();
-  } }, i);
+  if (mine.open) { mine.port.postMessage(more, move); return; }
+  mine.open = { ...open, heard: false }; mine.sent.clear();
+  const run = ++mine.run;
+  mine.element.hidden = false;
+  mine.port.postMessage({ ...open, ...more, machines: machines(mine.name) }, move);
+  mine.element.focus();
+  // One that shows nothing cannot be left by its own button either.
+  setTimeout(() => {
+    if (mine.run !== run || !mine.open || mine.open.heard) return;
+    leaveBench(mine); mine.element.remove(); bench = null;
+    toast(`${mine.name} does not answer`);
+  }, 20000);
+}
+function leaveBench(mine) { mine.open = null; mine.run += 1; mine.element.hidden = true; }
+async function hear(mine, m) {
+  if (!mine.open) return;
+  if (m.opened) mine.open.heard = true;
+  if (m.closed) { leaveBench(mine); if (m.say) toast(String(m.say).slice(0, 200)); return; }
+  if (!m.ask) return;
+  const run = mine.run, answer = (what) => { if (mine.run === run) mine.port.postMessage({ answer: m.ask, ...what }); };
+  try { answer({ value: await serve(mine, m, () => mine.run === run) }); } catch (e) { answer({ error: e instanceof Refused ? REFUSAL[e.message] || e.message : e.message }); }
+}
+async function serve(mine, m, going) {
+  const text = (v) => String(v ?? ""), known = (i) => { if (!shop.stations[i]) throw new Error("There is no such machine"); return i; };
+  if (m.send) {
+    const { name, data, machines: on = [] } = m.send;
+    if (!(data instanceof Uint8Array)) throw new Error("That is not a file");
+    try {
+      const id = await putFile(text(name), data, (part) => mine.port.postMessage({ sent: m.ask, part }), going, on.map(known));
+      if (going()) await ask(3).u32(id).ask();
+      mine.sent.add(id);
+      return id;
+    } catch (e) {
+      if (e instanceof Refused && e.message === "no room") throw new Error(`There is no room for this on the device: it is ${(data.length / 1e6).toFixed(1)} MB. Thicker layers make it smaller.`);
+      throw e;
+    }
+  }
+  if (m.queue) {
+    const parts = m.queue.parts.map((p) => {
+      if (!p.files.every((id) => mine.sent.has(id))) throw new Error("There is no such file");
+      return { name: text(p.name), copies: p.copies, files: p.files, wish: { kind: text(p.wish?.kind), colour: text(p.wish?.colour), station: p.wish?.machine == null ? null : known(p.wish.machine) } };
+    });
+    await putPackage({ name: text(m.queue.name), copies: m.queue.copies, parts });
+    return look();
+  }
+  if (typeof m.keep === "string" && mine.open.machine !== undefined) {
+    const i = mine.open.machine, settings = await ask(0x0f, i).ask(), s = shop.stations[i], request = ask(0x0d, i).text(s.name).text(s.model).text(s.cura);
+    for (const bytes of [new TextEncoder().encode(m.keep && `${mine.name}\n${m.keep}`), settings]) { request.u16(bytes.length); request.out.push(...bytes); }
+    await request.ask();
+    return look();
+  }
+  throw new Error("The app does not know what that is");
 }
 
-async function prepare(models) {
-  if (preparing) return (await preparing)?.add(models);
-  if (!hasSlicer(() => prepare(models))) return;
-  preparing = (async () => {
-    await script("app.js", "hsSlicer");
-    close();
-    return globalThis.hsSlicer.prepare({
-      ...slicerHost(),
-      accept: MODELS + ",model/stl,model/obj,model/3mf,application/octet-stream",
-      send: async (name, bytes, said, going, stations) => {
-        try {
-          const id = await putFile(name, bytes, said, going, stations);
-          if (going()) await ask(3).u32(id).ask();
-          return id;
-        } catch (e) {
-          if (e instanceof Refused && e.message === "no room") throw new Error(`There is no room for this on the device: it is ${(bytes.length / 1e6).toFixed(1)} MB. Thicker layers make it smaller.`);
-          throw e instanceof Refused ? new Error(REFUSAL[e.message] || e.message) : e;
-        }
-      },
-      queue: async (pack) => { await putPackage(pack); await look(); },
-      closed: () => { preparing = null; },
-    });
-  })();
-  try { (await preparing).add(models); } catch (e) { preparing = null; document.getElementById("prepare")?.remove(); console.error(e); toast(`The slicer could not be fetched: ${e.message}`); }
+/** How models are sliced for one printer, whatever they are. */
+function profile(i) { if (hasSlicer(() => profile(i))) return openBench({ open: "profile", machine: i }); }
+async function prepare(files) {
+  if (!hasSlicer(() => prepare(files))) return;
+  const models = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  return openBench({ open: "models" }, { models }, models.map((m) => m.data.buffer));
 }
 
 let adding = null;
@@ -1135,7 +1276,8 @@ const ACTS = {
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
   setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
   slicing: (d) => profile(+d.i),
-  "slicer-get": () => giveSlicer(fetchSlicer), "slicer-file": chooseSlicer,
+  slicer: () => aboutSlicer(), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
+  "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
   unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask(0x0e, d.i).ask(); await look(); },
   pause: (d) => command(d.i, 0).ask(), resume: (d) => command(d.i, 1).ask(),
   cancel: (d) => { close(); return command(d.i, 2).ask(); },
@@ -1196,7 +1338,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to).ask(); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["setup", "slicing", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

@@ -8,7 +8,7 @@ use crate::json::Json;
 use crate::keep::In;
 use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
-use crate::slicer::PACK;
+use crate::slicer::{PACK, Release};
 use crate::{
     Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Shape,
     Share, Shop, Station, StationConfig, Step, Which, Wish, roll_name,
@@ -40,10 +40,7 @@ impl<F: Files> Shop<F> {
                 out.push(DONE);
                 out.extend_from_slice(&result);
             }
-            Some(Err(why)) => {
-                out.push(REFUSED);
-                out.extend_from_slice(why.as_bytes());
-            }
+            Some(Err(why)) => out = refusal(why),
             None => out.push(NOT_UNDERSTOOD),
         }
         out
@@ -371,10 +368,18 @@ impl<F: Files> Shop<F> {
                     Some(Some(answer)) => Ok(answer),
                 })
             }
-            0x13 => {
-                let at = r.u32()?;
-                Some(self.give_pack(at, r.0).map(|()| Vec::new()))
-            }
+            0x13 => match r.u8()? {
+                0 => {
+                    let approved = r.u8()? == 1;
+                    let wanted = self.offer_slicer(r.0, approved);
+                    Some(wanted.map(|wanted| alloc::vec![u8::from(wanted)]))
+                }
+                1 => {
+                    let at = r.u32()?;
+                    Some(self.give_pack(at, r.0).map(|()| Vec::new()))
+                }
+                _ => None,
+            },
             0x14 => match r.u8()? {
                 0 => {
                     let mut json = Json::new();
@@ -547,18 +552,32 @@ impl<F: Files> Shop<F> {
         json.object("", |j| {
             j.count("rev", self.seen());
             self.write_group(j);
-            j.yes("slicer", self.slicer.is_some());
+            if let Some(slicer) = self.slicer {
+                j.yes("slicer", true);
+                let (low, high) = slicer.interfaces;
+                j.list("interfaces", |j| {
+                    j.count("", low.into());
+                    j.count("", high.into());
+                });
+            }
             if let Some(label) = self.label {
                 j.list("label", |j| {
                     label.iter().for_each(|mm| j.count("", (*mm).into()))
                 });
             }
-            if let Some((got, len)) = self.pack_stands() {
+            let (here, wanted) = (self.release_here(), self.release_wanted());
+            if let Some(release) = here.or(wanted) {
                 j.object("pack", |j| {
-                    j.yes("here", self.pack_here().is_some());
-                    j.yes("coming", self.pack_comes());
-                    j.count("got", got);
-                    j.count("len", len);
+                    j.yes("here", here.is_some());
+                    write_release(j, release);
+                    if let Some(wanted) = wanted {
+                        let (got, coming) = self.pack_stands();
+                        j.object("next", |j| {
+                            write_release(j, wanted);
+                            j.yes("coming", coming);
+                            j.count("got", got);
+                        });
+                    }
                 });
             }
             j.count("most", self.most_machines as u32);
@@ -605,7 +624,7 @@ impl<F: Files> Shop<F> {
             return;
         }
         j.object("group", |j| {
-            j.text("me", &hex(self.group.me));
+            j.text("me", &hex(&self.group.me));
             // Without that nothing that is shared is begun or changed.
             j.yes("decides", self.group.board.decides());
             if self.group.full.is_some() {
@@ -614,7 +633,7 @@ impl<F: Files> Shop<F> {
             j.list("others", |j| {
                 for other in &self.group.others {
                     j.object("", |j| {
-                        j.text("id", &hex(other.id));
+                        j.text("id", &hex(&other.id));
                         j.yes("up", self.group.is_present(other));
                         // Home Secure notices later, and can go on without it then.
                         j.yes("linked", other.up);
@@ -741,7 +760,7 @@ impl<F: Files> Shop<F> {
     fn write_job(&self, j: &mut Json, job: &Job, names: Option<&Names>) {
         j.count("file", job.file);
         if job.home != HERE && job.home != self.group.me {
-            j.text("home", &hex(job.home));
+            j.text("home", &hex(&job.home));
         }
         let mut names = names.cloned();
         if let Some(package) = self.queue.package_of(job) {
@@ -768,7 +787,7 @@ impl<F: Files> Shop<F> {
         j.yes("held", package.held);
         // Nobody but this device has it, or nobody knows, or the group has.
         let (home, no) = package.called();
-        let home = hex(self.group.absolute(home));
+        let home = hex(&self.group.absolute(home));
         j.text("key", &alloc::format!("{home}-{no:010}"));
         j.text(
             "share",
@@ -797,7 +816,7 @@ impl<F: Files> Shop<F> {
             j.text("kind", &part.wish.kind);
             j.text("colour", &part.wish.colour);
             if let Some(which) = part.wish.station {
-                j.text("device", &hex(self.group.absolute(which.device)));
+                j.text("device", &hex(&self.group.absolute(which.device)));
                 j.count("station", which.i.into());
             }
         });
@@ -911,6 +930,22 @@ fn write_roll(j: &mut Json, roll: &Roll) {
     if let Some(left) = roll.left {
         j.number("left", left);
     }
+}
+
+/// What the app hears when it may not have what it asks for.
+pub fn refusal(why: &str) -> Vec<u8> {
+    let mut out = alloc::vec![REFUSED];
+    out.extend_from_slice(why.as_bytes());
+    out
+}
+
+fn write_release(j: &mut Json, release: &Release) {
+    j.text("name", &release.name);
+    j.text("version", &release.version);
+    j.count("serial", release.serial);
+    j.count("interface", release.interface.into());
+    j.text("sha", &hex(&release.sha));
+    j.count("len", crate::share::length(&release.pack));
 }
 
 fn write_needs(j: &mut Json, needs: &Needs) {

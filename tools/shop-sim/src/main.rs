@@ -240,7 +240,10 @@ impl World {
 struct Workshop(Arc<Mutex<World>>);
 
 impl hs_device::Machine for Workshop {
-    fn request(&mut self, _owner: bool, request: &[u8]) -> Vec<u8> {
+    fn request(&mut self, owner: bool, request: &[u8]) -> Vec<u8> {
+        if !hs_shop_device::may(owner, request) {
+            return hs_shop::refusal("owner");
+        }
         let mut world = self.0.lock().expect("no panics");
         world.with(|shop, drives| shop.request(request, drives))
     }
@@ -436,7 +439,9 @@ fn main() {
     shop.set_most_machines(most);
     shop.set_slicer(hs_shop::Slicer {
         part: hs_slicer::part,
-        pack: hs_slicer::PACK,
+        interfaces: hs_slicer::INTERFACES,
+        signed: hs_shop_device::signed,
+        first: hs_slicer::RELEASE,
     });
     shop.set_most_kept(16_000);
     if let Some(dir) = &dir

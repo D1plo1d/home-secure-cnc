@@ -848,7 +848,7 @@ impl<F: Files> Shop<F> {
         true
     }
 
-    fn forget_copy(&mut self, id: u32) {
+    pub(crate) fn forget_copy(&mut self, id: u32) {
         self.files.remove(id);
         self.copies.retain(|copy| *copy != id);
         if let Some(file) = self.queue.files.iter_mut().find(|file| file.id == id) {
@@ -995,7 +995,8 @@ impl<F: Files> Shop<F> {
         }
         match what {
             Kind::List(key) => self.refresh(key),
-            _ => self.news(),
+            Kind::Slicer => self.pack_came(),
+            Kind::Job => self.news(),
         }
     }
 
@@ -1006,7 +1007,10 @@ impl<F: Files> Shop<F> {
         self.files.remove(coming.id);
         let pause = match coming.what {
             // The app may bring it any time.
-            Kind::Slicer => LOOK_AGAIN,
+            Kind::Slicer => {
+                self.heard = false;
+                LOOK_AGAIN
+            }
             _ => MISSING_FOR,
         };
         let until = self.group.now.wrapping_add(pause);
@@ -1045,8 +1049,7 @@ impl<F: Files> Shop<F> {
     pub fn own_files(&self) -> impl Iterator<Item = &Shared> {
         let files = self.queue.files.iter();
         let lists = self.group.board.lists().map(|(_, list)| list);
-        let slicer = self.slicer.as_ref().map(|slicer| &slicer.pack);
-        let slicer = slicer.filter(|_| self.pack_here().is_some());
+        let slicer = self.release_here().map(|release| &release.pack);
         let files = files.filter_map(|file| file.shared.as_ref());
         files.chain(lists).chain(slicer)
     }
@@ -1088,9 +1091,9 @@ impl<F: Files> Shop<F> {
         if hidden || self.group.coming.is_some() {
             return;
         }
-        let slicer = self.slicer.map(|slicer| number_of(&slicer.pack));
+        let slicers: Vec<u32> = self.packs().map(number_of).collect();
         let known = |id: u32| {
-            slicer == Some(id)
+            slicers.contains(&id)
                 || lists.iter().any(|(_, list)| *list == id)
                 || self.queue.file(id).is_some()
         };
@@ -1115,6 +1118,11 @@ impl Group {
     pub(crate) fn pack_got(&self, pack: &Shared) -> u32 {
         let coming = self.coming.as_ref().filter(|c| c.shared == *pack);
         coming.map_or(0, |coming| coming.got)
+    }
+
+    /// Somebody has it, so there is no need to wait before asking for it again.
+    pub(crate) fn ask_again(&mut self, pack: &Shared) {
+        self.missing.retain(|(missing, _)| missing != pack);
     }
 
     /// Does not go on getting it from them: the app brings it.

@@ -13,8 +13,9 @@
 use crate::agree::Board;
 use crate::keep::{In, Out};
 use crate::queue::{HERE, Job, Key, Member, Which};
-use crate::share::{Coming, number_of};
+use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
+use crate::slicer::Release;
 use crate::talk::{Heard, Talk};
 use crate::{Can, Material, Shape, Shared};
 use alloc::collections::VecDeque;
@@ -369,7 +370,7 @@ impl<F: Files> Shop<F> {
             }
             Some((&EVENT, event)) if event.first() == Some(&b'{') => {
                 let mut said = Vec::from(&b"{\"from\":\""[..]);
-                said.extend_from_slice(hex(from).as_bytes());
+                said.extend_from_slice(hex(&from).as_bytes());
                 said.extend_from_slice(b"\",");
                 said.extend_from_slice(&event[1..]);
                 if self.group.events.len() >= 16 {
@@ -406,7 +407,10 @@ impl<F: Files> Shop<F> {
         head.u8(self.stations.len() as u8);
         self.stations.iter().for_each(|station| head.u8(station.no));
         // And which slicer is here, for those that have none.
-        head.u32(self.pack_here().map_or(0, |pack| number_of(&pack)));
+        let release = self.release_here().map(Release::to_bytes);
+        let release = release.unwrap_or_default();
+        head.u8(release.len() as u8);
+        head.0.extend_from_slice(&release);
         let mut hellos: Vec<Vec<u8>> = Vec::new();
         for station in &self.stations {
             let mut out = Out(head.0.clone());
@@ -434,10 +438,9 @@ impl<F: Files> Shop<F> {
         let revision = r.u32()?;
         let count = r.u8()?;
         let there = r.take(count.into())?;
-        let pack = r.u32()?;
-        if let Some(wanted) = self.pack_wanted().filter(|p| number_of(p) == pack) {
-            // No need to wait before asking again.
-            self.group.missing.retain(|(missing, _)| *missing != wanted);
+        let len = r.u8()?;
+        if let Some((release, _)) = Release::read(r.take(len.into())?) {
+            self.hear_of(release);
         }
         let station = if r.0.is_empty() {
             None
@@ -477,8 +480,9 @@ impl<F: Files> Shop<F> {
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
         let mut r = In(question);
-        // Not further than that.
-        if r.u8() != Some(PASSED_ON) || matches!(r.0.first(), Some(&(0x11 | 0x12)) | None) {
+        // Not further than that, and who asks is not known here to be the owner, who alone
+        // may give a device any slicer.
+        if r.u8() != Some(PASSED_ON) || matches!(r.0.first(), Some(&(0x11..=0x13)) | None) {
             return Vec::new();
         }
         if r.0[0] == 0 {
@@ -564,10 +568,11 @@ impl<F: Files> Shop<F> {
     }
 }
 
-/// A device's name in letters, for the app.
-pub(crate) fn hex(id: Member) -> String {
+/// Bytes in letters, for the app.
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let digit = |n: u8| char::from_digit(n.into(), 16).unwrap_or('0');
-    id.iter()
+    bytes
+        .iter()
         .flat_map(|byte| [digit(byte >> 4), digit(byte & 15)])
         .collect()
 }

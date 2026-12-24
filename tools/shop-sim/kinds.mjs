@@ -19,8 +19,10 @@ function box(w, d, h, name) {
 }
 
 let running, browser, page, app, failed = false;
+const slicer = () => app.frameLocator("#slicer");
 const picture = (name) => shoot(page, name);
 const button = (name) => app.getByRole("button", { name });
+const its = (name) => slicer().getByRole("button", { name });
 const card = (name) => app.locator("#stations .card", { hasText: name }).first();
 const setup = () => app.locator("#setup"), sheet = () => app.locator("#sheet");
 const shop = () => app.locator("body").evaluate(() => shop);
@@ -33,10 +35,10 @@ async function add(search, model, name) {
 }
 async function slice(file) {
   await app.locator("#files").setInputFiles([file]);
-  await button("Slice").click({ timeout: 90000 });
-  await button("Print it").waitFor({ timeout: 180000 });
+  await its("Slice").click({ timeout: 90000 });
+  await its("Print it").waitFor({ timeout: 180000 });
 }
-const put = async () => { await button("Print it").click(); await app.locator("#prepare").waitFor({ state: "detached", timeout: 60000 }); };
+const put = async () => { await its("Print it").click(); await slicer().locator("#prepare").waitFor({ state: "detached", timeout: 60000 }); };
 
 try {
   Object.assign(process.env, { SHOP_MACHINES: "", SHOP_MOST: "5" });
@@ -155,10 +157,10 @@ try {
     await card(name).getByText("white PLA").waitFor();
   }
   await slice(box(24, 16, 4, "clip.stl"));
-  await app.getByText("On Dee, Bea, Cora, Eve or Flo, whichever is free first").waitFor();
+  await slicer().getByText("On Dee, Bea, Cora, Eve or Flo, whichever is free first").waitFor();
   await picture("for-all");
-  await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
-  await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
+  await slicer().locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
+  await slicer().locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
   await put();
   await app.locator("body").evaluate(() => new Promise((r) => { const wait = () => (shop.stations.slice(0, 3).every((s) => s.work.is === "making") ? r() : setTimeout(wait, 100)); wait(); }));
   step("one model is sliced for a round bed, a belt and a square bed, and each has its own");
@@ -198,17 +200,17 @@ try {
   // ---- what only some have room for
 
   await slice(box(190, 190, 0.4, "tile.stl"));
-  const who = await app.locator("#prepare").getByText(/^On .*(first|Cora)/).innerText();
+  const who = await slicer().locator("#prepare").getByText(/^On .*(first|Cora)/).innerText();
   check(!who.includes("Dee") && who.includes("Cora"), `a square whose corners are over the edge is not for the round bed (${who})`);
   await picture("not-round");
   // Only for the belt, it is seen lying on it.
-  await button("Change it").click();
-  await app.locator("#prepare").getByRole("button", { name: "Bea", exact: true }).click();
+  await its("Change it").click();
+  await slicer().locator("#prepare").getByRole("button", { name: "Bea", exact: true }).click();
   await picture("on-the-belt");
-  await button("Slice").click({ timeout: 60000 });
-  await app.locator("#prepare").getByText("On Bea", { exact: true }).waitFor({ timeout: 120000 });
+  await its("Slice").click({ timeout: 60000 });
+  await slicer().locator("#prepare").getByText("On Bea", { exact: true }).waitFor({ timeout: 120000 });
   await picture("belt-layers");
-  await app.locator("#prep-close").click();
+  await slicer().locator("#prep-close").click();
   step("what has corners over the edge of the round bed is not sliced for it");
 } catch (error) {
   failed = true;

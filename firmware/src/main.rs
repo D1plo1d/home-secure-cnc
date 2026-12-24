@@ -67,7 +67,9 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
     shop.set_most_machines(board::MACHINES);
     shop.set_slicer(hs_shop::Slicer {
         part: hs_slicer::part,
-        pack: hs_slicer::PACK,
+        interfaces: hs_slicer::INTERFACES,
+        signed: hs_shop_device::signed,
+        first: hs_slicer::RELEASE,
     });
     // What `hs_device::Machine::keep` has room for.
     shop.set_most_kept(16_000);
@@ -90,7 +92,10 @@ struct Printer {
 }
 
 impl hs_device::Machine for Printer {
-    fn request(&mut self, _owner: bool, request: &[u8]) -> Vec<u8> {
+    fn request(&mut self, owner: bool, request: &[u8]) -> Vec<u8> {
+        if !hs_shop_device::may(owner, request) {
+            return hs_shop::refusal("owner");
+        }
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.request(request, drives)

@@ -19,6 +19,7 @@ use alloc::vec::Vec;
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Standing, Version,
 };
+use hs_mldsa::VerifyingKey;
 use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
@@ -55,6 +56,25 @@ pub fn name_of_pack(bytes: &[u8]) -> Shared {
     let mut naming = FileNaming::new(key, bytes.len() as u32);
     naming.feed(bytes);
     naming.finish().to_bytes()
+}
+
+/// The key that signs releases, of the firmware and of slicers: the project's, from
+/// `HS_RELEASE_KEY`, or else the development key, which is no secret.
+static RELEASE_KEY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/release-key.bin"));
+
+/// What a slicer's release is signed for.
+pub const SLICER: &[u8] = b"home-secure-cnc/slicer/v1";
+
+/// Whether whoever makes this firmware has signed a slicer's release: for
+/// `hs_shop::Slicer`.
+pub fn signed(release: &[u8], signature: &[u8]) -> bool {
+    VerifyingKey::from_bytes(RELEASE_KEY).is_some_and(|key| key.verify(release, SLICER, signature))
+}
+
+/// Whether somebody may ask for that. Only the owner may have a slicer that nobody has
+/// signed: `docs/slicer.md`.
+pub fn may(owner: bool, request: &[u8]) -> bool {
+    owner || !request.starts_with(&[0x13, 0, 1])
 }
 
 /// For `Machine::fetch`.

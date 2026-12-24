@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Undoes LZMA, which makes the slicer a quarter smaller than gzip does. No browser
-// has it built in; `web/slicer/update.sh` packs, and says what was measured.
+// has it built in; `web/slicer/pack.py` packs, and says what was measured.
 //
 //   packed = 9 × (5 × pb + lp) + lc[1] ‖ length[4, the lowest byte first] ‖ LZMA, as `xz --format=raw`
 

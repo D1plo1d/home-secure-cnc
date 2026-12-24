@@ -26,7 +26,7 @@ const printer = (called, model, cura, size) => ({
   name: called, kind: "printer", model, cura, size, min: [0, 0, 0], nozzle: 400, finest: 80, heat: [290, 110], slicing: "", own: true, way: 100, resting: false, loaded: { kind: "PETG", colour: "#2f6fc4" }, work: { is: "clear" },
   live: { state: "idle", heat: [22, 22], want: [0, 0], homed: true, pos: [0, 0, 0], zero: [0, 0, 0], at: 0, len: 0, speed: 1, layer: 0, job: false, pressed: 0 },
 });
-const shop = { rev: 1, slicer: true, pack: { here: true }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
+const shop = { rev: 1, slicer: true, interfaces: [1, 1], pack: { here: true, name: "Cura", version: "5", serial: 1, interface: 1, sha: "00".repeat(32), len: 9e5 }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 function device(request) {
   const r = Buffer.from(request), text = (at) => r.subarray(at + 1, at + 1 + r[at]).toString();
@@ -60,6 +60,8 @@ const page = `<!doctype html><meta name="viewport" content="width=device-width">
   const frame = document.getElementById("app");
   addEventListener("message", async (e) => {
     if (e.source !== frame.contentWindow || e.data?.homeSecure !== 1 || !e.data.id) return;
+    // Nothing is kept here.
+    if (!e.data.request) return frame.contentWindow.postMessage({ homeSecure: 1, id: e.data.id, response: null }, "*");
     frame.contentWindow.postMessage({ homeSecure: 1, id: e.data.id, response: new Uint8Array(await device([...e.data.request])) }, "*");
   });
   fetch("app.html").then((r) => r.text()).then((html) => { frame.srcdoc = html; });
@@ -75,7 +77,7 @@ try {
   tab.on("console", (m) => { if (m.type() === "error") console.log(`    console: ${m.text()}`); });
   await tab.exposeFunction("device", device);
   await tab.goto(`http://127.0.0.1:${server.address().port}/`);
-  const app = tab.frameLocator("#app"), prep = app.locator("#prepare"), button = (label) => prep.locator("#prep-actions").getByRole("button", { name: label });
+  const app = tab.frameLocator("#app"), prep = app.frameLocator("#slicer").locator("#prepare"), button = (label) => prep.locator("#prep-actions").getByRole("button", { name: label });
   await app.getByText(/Source: github.com\/\S+, version [0-9a-f]{12}/).waitFor({ timeout: 30000 });
   await app.getByText("Ready").first().waitFor({ timeout: 30000 });
   await app.locator("#files").setInputFiles({ name: "block.stl", mimeType: "model/stl", buffer: cube(20, 15, 6) });
