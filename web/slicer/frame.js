@@ -5,7 +5,8 @@
 // and everything goes through that.
 
 addEventListener("message", function begin(e) {
-  if (e.source !== parent || e.data?.homeSecureSlicer !== 1) return;
+  // The app says which version of the interface it has. Nothing newer than the first is used here.
+  if (e.source !== parent || !/^1\./.test(e.data?.homeSecureSlicer)) return;
   removeEventListener("message", begin);
   const [port] = e.ports, waiting = new Map(), pieces = [];
   let next = 1, machines = [], screen = null, broken = "", all = 0, more = () => {};

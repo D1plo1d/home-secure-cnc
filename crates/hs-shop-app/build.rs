@@ -28,8 +28,8 @@ fn main() {
     fs::write(Path::new(&out).join("app.html"), page).expect("room for the app");
 }
 
-/// Where a browser finds the newest slicer for each version of the interface, as
-/// `<version>/cura.slicer`: `HS_SLICER`, or this repository on GitHub, or nowhere for an app
+/// Where a browser finds the newest slicer for each interface that one has needed, as
+/// `<major>.<minor>/cura.slicer`: `HS_SLICER`, or this repository on GitHub, or nowhere for an app
 /// whose source is elsewhere.
 fn slicer() -> String {
     println!("cargo:rerun-if-env-changed=HS_SLICER");

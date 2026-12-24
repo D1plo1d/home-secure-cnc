@@ -20,8 +20,8 @@ use hs_device::{
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Material, Memory, Package, Part, Release, Shape, Share, Shop, StationConfig, Wish,
-    Work,
+    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop, StationConfig,
+    Version, Wish, Work,
 };
 use motion_sim::machine::{Machine, printer_profile};
 
@@ -652,7 +652,7 @@ fn of_two_one_goes_on_by_itself_and_told_to_both_do_and_are_one_again() {
 }
 
 /// A slicer that is not one, and its release: signed if the signature begins with 1.
-fn slicer(name: &str, interface: u16, serial: u32, len: u32) -> (Vec<u8>, Release) {
+fn slicer(name: &str, interface: Interface, serial: u32, len: u32) -> (Vec<u8>, Release) {
     let bytes: Vec<u8> = (0..len).map(|i| (i * i / 7 + serial) as u8).collect();
     let release = Release {
         interface,
@@ -678,7 +678,7 @@ fn give(workshop: &mut Workshop, i: usize, bytes: &[u8]) -> Result<(), &'static 
 #[test]
 fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     // The release that is in the source is of the slicer beside it, and signed.
-    let whole = include_bytes!("../../../web/slicer/releases/1/cura.slicer");
+    let whole = include_bytes!("../../../web/slicer/releases/1.0/cura.slicer");
     let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
     let (record, signature) = whole[2..2 + len].split_at(len - 2420);
     let (real, read) = Release::read(record).expect("it can be read");
@@ -690,16 +690,17 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     assert!(!hs_shop_device::may(false, &[0x13, 0, 1, 1]));
     assert!(hs_shop_device::may(true, &[0x13, 0, 1, 1]));
     assert!(hs_shop_device::may(false, &[0x13, 0, 0, 1]));
-    assert!((hs_slicer::INTERFACES.0..=hs_slicer::INTERFACES.1).contains(&real.interface));
+    let mut has = hs_slicer::INTERFACES.iter();
+    assert!(has.any(|has| hs_shop::runs(*has, real.interface)));
 
-    let (bytes, first) = slicer("Cura", 2, 5, 200_000);
+    let (bytes, first) = slicer("Cura", (2, 0, 3), 5, 200_000);
     static FIRST: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     // The first two share a queue, the third is on its own.
     let mut workshop = Workshop::new(3, 2);
     for i in 0..3 {
         workshop.printer(i).shop.set_slicer(hs_shop::Slicer {
             part: |_| None,
-            interfaces: (2, 3),
+            interfaces: &[(2, 4, 1), (3, 1, 0)],
             signed: |_, signature| signature[0] == 1,
             first: FIRST.get_or_init(|| first.to_bytes()),
         });
@@ -712,7 +713,7 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     };
     workshop.run(30, "", |_| false);
     assert!((0..3).all(|i| !has(&workshop, i, "5.0")));
-    assert!(state(&workshop, 0).contains("\"interfaces\":[2,3]"));
+    assert!(state(&workshop, 0).contains("\"interfaces\":[\"2.4.1\",\"3.1.0\"]"));
     {
         let shop = &mut workshop.printer(0).shop;
         // One that is not it, or not in order, is not taken.
@@ -742,17 +743,25 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
 
     // A newer one: signed, and for an interface that the firmware knows. The old one is
     // used until it is there.
-    let (newer, next) = slicer("Cura", 3, 6, 150_000);
+    let (newer, next) = slicer("Cura", (3, 1, 0), 6, 150_000);
     {
         let shop = &mut workshop.printer(1).shop;
         let offer = |shop: &mut Shop<_>, release: &Release, signed, approved| {
             shop.offer_slicer(&offered(release, signed), approved)
         };
         let of = |interface, serial| slicer("Cura", interface, serial, 99).1;
-        assert_eq!(offer(shop, &of(4, 7), true, true), Err("interface"));
-        assert_eq!(offer(shop, &of(1, 7), true, true), Err("interface"));
-        assert_eq!(offer(shop, &of(3, 7), false, false), Err("not signed"));
-        assert_eq!(offer(shop, &of(3, 4), true, false), Err("not newer"));
+        // Another major version, or more than the app has of its own: not even for the owner.
+        for needs in [(1, 9, 0), (4, 0, 0), (2, 5, 0), (2, 4, 2), (3, 1, 1)] {
+            assert_eq!(offer(shop, &of(needs, 7), true, true), Err("interface"));
+        }
+        // As much as the app has, or less.
+        for needs in [(2, 4, 1), (2, 4, 0), (2, 3, 9), (3, 0, 0), (3, 1, 0)] {
+            assert_eq!(offer(shop, &of(needs, 7), false, false), Err("not signed"));
+        }
+        assert_eq!(
+            offer(shop, &of((3, 0, 0), 4), true, false),
+            Err("not newer")
+        );
         assert_eq!(offer(shop, &first, true, false), Ok(false));
         assert_eq!(offer(shop, &next, true, false), Ok(true));
     }
@@ -769,7 +778,7 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     workshop.run(60, "the first has it once more", |w| has(w, 0, "6.0"));
 
     // Another slicer, which nobody has signed, if a person says so.
-    let (other, release) = slicer("Blocks", 2, 1, 5000);
+    let (other, release) = slicer("Blocks", (2, 0, 0), 1, 5000);
     let offer = |w: &Workshop, approved| {
         let offer = offered(&release, false);
         w.printer(0).shop.offer_slicer(&offer, approved)

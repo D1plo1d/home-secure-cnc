@@ -29,9 +29,10 @@ const PARTS: [(&str, &[u8]); 5] = [
     part!("filaments.json"),
 ];
 
-/// The versions of the interface between the app and a slicer that this app speaks: the
-/// lowest and the highest.
-pub const INTERFACES: (u16, u16) = (1, 1);
+/// The interfaces between the app and a slicer that this app has, by semantic version: of
+/// each major version that it still speaks, the newest that it knows. `docs/slicer.md` says
+/// when to raise which number.
+pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 0, 0)];
 
 /// The release of the slicer that this was made with, for `hs_shop::Slicer`.
 pub static RELEASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/release"));
@@ -51,6 +52,16 @@ pub fn part(name: &str) -> Option<&'static [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_interface_that_is_written_down_is_the_one_that_the_app_has() {
+        extern crate std;
+        let (major, minor, patch) = INTERFACES[INTERFACES.len() - 1];
+        let heading = std::format!("\n## The interface, version {major}.{minor}.{patch}\n");
+        assert!(include_str!("../../../docs/slicer.md").contains(&heading));
+        // One for each major version, the newest last.
+        assert!(INTERFACES.windows(2).all(|two| two[0].0 < two[1].0));
+    }
 
     #[test]
     fn has_what_the_app_asks_for() {

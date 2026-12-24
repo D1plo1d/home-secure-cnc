@@ -552,12 +552,10 @@ impl<F: Files> Shop<F> {
         json.object("", |j| {
             j.count("rev", self.seen());
             self.write_group(j);
-            if let Some(slicer) = self.slicer {
+            if self.slicer.is_some() {
                 j.yes("slicer", true);
-                let (low, high) = slicer.interfaces;
                 j.list("interfaces", |j| {
-                    j.count("", low.into());
-                    j.count("", high.into());
+                    self.interfaces().for_each(|version| j.text("", &version));
                 });
             }
             if let Some(label) = self.label {
@@ -943,7 +941,7 @@ fn write_release(j: &mut Json, release: &Release) {
     j.text("name", &release.name);
     j.text("version", &release.version);
     j.count("serial", release.serial);
-    j.count("interface", release.interface.into());
+    j.text("interface", &release.needs());
     j.text("sha", &hex(&release.sha));
     j.count("len", crate::share::length(&release.pack));
 }

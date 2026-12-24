@@ -54,8 +54,8 @@ try {
   // A new printer has no slicer, and takes the right one from wherever the app has it.
   await sheet.getByText("This printer has no slicer yet").waitFor();
   await picture("no-slicer");
-  const feed = "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/1/cura.slicer", cors = { "Access-Control-Allow-Origin": "*" };
-  const release = readFileSync(join(import.meta.dirname, "../../web/slicer/releases/1/cura.slicer")), wrong = Buffer.from(release);
+  const feed = "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/1.0/cura.slicer", cors = { "Access-Control-Allow-Origin": "*" };
+  const release = readFileSync(join(import.meta.dirname, "../../web/slicer/releases/1.0/cura.slicer")), wrong = Buffer.from(release);
   wrong[5000] ^= 1;
   await page.route("https://raw.githubusercontent.com/**", (r) => r.fulfill({ status: 404, headers: cors }));
   await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
@@ -190,7 +190,7 @@ try {
   step("the slicer comes from the printer once, and then from the browser");
 
   // A newer one is published, signed by the same people: the printer's firmware stays as it is.
-  const tool = (serial, version, pack, to, called = "Cura", of = 1) => {
+  const tool = (serial, version, pack, to, called = "Cura", of = "1.0.0") => {
     writeFileSync(join(dir, "pack"), pack);
     execFileSync("cargo", ["run", "--quiet", "--release", "--manifest-path", join(import.meta.dirname, "../../crates/hs-shop-device/Cargo.toml"), "--example", "release", "--", of, serial, called, version, join(dir, "pack"), join(dir, to)].map(String));
     return readFileSync(join(dir, to));
@@ -215,6 +215,28 @@ try {
   check(await opened("the newer one") === 0, "it was kept on its way to the printer");
   step("a newer slicer is taken without newer firmware");
 
+  // As semantic versions have it: docs/slicer.md, "Which slicers run". What is published for an
+  // interface that this one does not have is passed over for the newest that it can do with.
+  const front3 = "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/";
+  await page.route(`${front3}*/cura.slicer`, (r) => r.fulfill({ status: 404, headers: cors }));
+  for (const [place, needs] of [["1.3", "1.3.1"], ["1.2", "1.2.7"], ["1.0", "1.0.0"]]) {
+    const body = tool(901, `for ${needs}`, Buffer.from("not opened"), `for-${needs}.slicer`, "Cura", needs);
+    await page.route(`${front3}${place}/cura.slicer`, (r) => r.fulfill({ body, headers: cors }));
+  }
+  const semantic = await inner().evaluate(async () => {
+    const was = shop.interfaces, runs = {}, found = {};
+    for (const has of [["1.0.0"], ["1.3.0"], ["1.3.0", "2.1.0"]]) {
+      shop.interfaces = has;
+      runs[has] = ["0.9.0", "1.0.0", "1.0.1", "1.1.0", "1.2.9", "1.3.0", "1.3.1", "1.10.0", "2.0.0", "2.1.0", "2.2.0", "3.0.0"].filter((needs) => interfaceFor(needs)).join(" ");
+      found[has] = [readSlicer(await fetchSlicer(true)).version, readSlicer(await fetchSlicer(false)).version].join();
+    }
+    shop.interfaces = was;
+    return { runs, found };
+  });
+  check(JSON.stringify(semantic.runs) === JSON.stringify({ "1.0.0": "1.0.0", "1.3.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.3.0", "1.3.0,2.1.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.3.0 2.0.0 2.1.0" }), JSON.stringify(semantic.runs));
+  check(JSON.stringify(semantic.found) === JSON.stringify({ "1.0.0": "for 1.0.0,for 1.0.0", "1.3.0": "for 1.2.7,for 1.2.7", "1.3.0,2.1.0": "for 1.2.7,for 1.2.7" }), JSON.stringify(semantic.found));
+  step("slicers run by the rules of semantic versions, and the newest that does is found");
+
   // Any other slicer that speaks as docs/slicer.md says. This one makes a line of whatever it is given.
   const page2 = gzipSync(`<title>Lines</title><style>body { font: 1.2rem sans-serif; padding: 2rem }</style><h1>Lines</h1><p id="what"></p><button id="print">Print</button><button id="leave">Leave</button><script>
     addEventListener("message", (e) => {
@@ -225,7 +247,7 @@ try {
         if (data.pack) rest += new TextDecoder().decode(data.pack);
         if (data.answer) waiting[data.answer][data.error ? 1 : 0](data.error || data.value);
         if (data.open) { machines = data.machines; port.postMessage({ opened: true }); }
-        if (data.models) { name = data.models[0].name; $("what").textContent = name + " for " + machines.map((m) => m.name).join(" and ") + ", " + rest; }
+        if (data.models) { name = data.models[0].name; $("what").textContent = name + " for " + machines.map((m) => m.name).join(" and ") + ", " + rest + ", by " + e.data.homeSecureSlicer; }
       };
       $("leave").onclick = () => port.postMessage({ closed: true });
       $("print").onclick = async () => {
@@ -241,8 +263,8 @@ try {
   const other = tool(1, "0.1", Buffer.concat([front, page2, Buffer.from("and what else there is in the file")]), "lines.slicer", "Lines");
   other[200] ^= 1; // Nobody has signed that.
   await about();
-  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", 2));
-  await sheet.getByText("made for newer printer software").waitFor();
+  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.1.0"));
+  await sheet.getByText("needs newer printer software: version 1.1.0 of the slicer interface, and this printer has 1.0.0").waitFor();
   await choose(other);
   await sheet.getByText("It is not signed by whoever makes this printer's software").waitFor();
   await picture("slicer-unsigned");
@@ -250,7 +272,7 @@ try {
   await sheet.locator(".big", { hasText: "Lines 0.1" }).waitFor({ timeout: 30000 });
   await sheet.getByRole("button", { name: "Done" }).click();
   await app.locator("#files").setInputFiles(hook);
-  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file").waitFor({ timeout: 30000 });
+  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.0.0").waitFor({ timeout: 30000 });
   await picture("another-slicer");
   await slicer.getByRole("button", { name: "Print" }).click();
   await app.locator("#toast").getByText("The net is shut, the app is shut, There is no such file").waitFor({ timeout: 30000 });

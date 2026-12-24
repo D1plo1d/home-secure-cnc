@@ -77,7 +77,7 @@ What the board needs:
 The app slices models in the browser, and gets the slicer from here
 ([`docs/slicer.md`](../docs/slicer.md)). It is not in the image: the app gives it to the
 first printer, which keeps it on its SD card and passes it on. The app fetches it from
-GitHub for that, or takes `web/slicer/releases/1/cura.slicer` if there is no internet. It
+GitHub for that, or takes `web/slicer/releases/1.0/cura.slicer` if there is no internet. It
 is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that it has
 to be signed with, as for the firmware.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Puts Cura together as one file for printers: `releases/1/cura.slicer`.
+"""Puts Cura together as one file for printers: `releases/1.0/cura.slicer`.
 
     web/slicer/pack.py release [<cura-wasm's web/dist>]   after any change to it
     web/slicer/pack.py check                              whether it is of what is here
@@ -31,8 +31,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-INTERFACE = 1
-FILE = HERE / "releases" / str(INTERFACE) / "cura.slicer"
+# The oldest version of the interface that this can do with: `docs/slicer.md`. When it needs a
+# newer one the file goes to another directory, and the last one that needed less stays.
+INTERFACE = "1.0.0"
+FILE = HERE / "releases" / INTERFACE.rpartition(".")[0] / "cura.slicer"
 SIGNATURE = 2420
 # Cura's own modules, in the order they need each other.
 MODULES = ["dom", "view", "scene", "tools", "settings", "core"]
@@ -115,9 +117,9 @@ def read(file):
     """The serial, the version, the page and the blocks of a release."""
     size, = struct.unpack(">H", file[:2])
     record, pack = file[2 : 2 + size], file[2 + size :]
-    _, interface, serial = struct.unpack(">BHI", record[:7])
-    assert interface == INTERFACE and record[7:39] == hashlib.sha256(pack).digest()
-    at = 107
+    form, *_, serial = struct.unpack(">BHHHI", record[:11])
+    assert form == 2 and record[11:43] == hashlib.sha256(pack).digest()
+    at = 111
     texts = []
     for _ in range(2):
         texts.append(record[at + 1 : at + 1 + record[at]].decode())
@@ -165,14 +167,16 @@ def main():
     # Cura's version, and which of our releases of it: CURA in SOURCE.md says the first.
     cura = re.search(r"UltiMaker Cura ([\d.]+)", (HERE / "cura/SOURCE.md").read_text())[1].rstrip(".")
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    # One more than what was last committed, however often it is made anew before that.
-    last = subprocess.run(["git", "show", f"HEAD:./{FILE.name}"], cwd=FILE.parent, capture_output=True)
-    serial = 1 + (read(last.stdout)[0] if last.returncode == 0 else 0)
+    # One more than the last that was committed, for whichever interface, however often it is
+    # made anew before that.
+    git = lambda *what: subprocess.run(["git", *what], cwd=HERE, capture_output=True, check=True).stdout
+    committed = git("ls-tree", "-r", "--name-only", "HEAD", "releases").decode().split()
+    serial = 1 + max((read(git("show", f"HEAD:./{name}"))[0] for name in committed), default=0)
     with tempfile.TemporaryDirectory() as at:
         whole = Path(at) / "pack"
         whole.write_bytes(pack)
         tool = ["cargo", "run", "--quiet", "--release", "--manifest-path", ROOT / "crates/hs-shop-device/Cargo.toml", "--example", "release", "--"]
-        subprocess.run([*tool, str(INTERFACE), str(serial), "Cura", f"{cura}, release {serial}", whole, FILE], check=True, env=os.environ)
+        subprocess.run([*tool, INTERFACE, str(serial), "Cura", f"{cura}, release {serial}", whole, FILE], check=True, env=os.environ)
     print(f"{FILE.relative_to(ROOT)}: release {serial}, {FILE.stat().st_size} bytes, the page {len(front)}")
 
 
