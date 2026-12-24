@@ -286,6 +286,20 @@ group too, with what is being made of it.
 | the group's records are full (8 kB: about fifty packages with one part each) | the app says so. Removing what is made gives room |
 | a device leaves the group | the queue stays with the others |
 
+**Which of two printers goes on.** With two there is no "more than half" when one is
+gone, so one of them, by default whichever came to it first, may go on alone. The owner
+can choose which on the page "Work together", under "Advanced". This is rarely needed:
+
+- It matters only while the two cannot reach each other, or one is off. That one goes on
+  with the shared queue; the other ends what it is making and begins nothing shared.
+- While both are in touch it changes nothing. Neither is faster, gets more to make, or is
+  the only one that packages can be added on.
+- Pick the one that is more often on, or that is watched. If the one picked is the one
+  that is off, the other waits, until it is back or the owner says that it is to go on.
+- It can be changed only while both are on and in touch. If one is gone already, the owner
+  has the other go on instead, on the same page.
+- With three or more there is nothing to choose: whichever are more than half go on.
+
 A machine keeps its number when others of its device are taken away, and no other gets
 it: what was sliced for one is never made by another that took its place.
 
