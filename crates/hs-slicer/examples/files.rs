@@ -11,7 +11,6 @@ fn main() {
     fs::create_dir_all(dir).expect("a directory");
     fs::write(dir.join("app.html"), hs_shop_app::APP).expect("room");
     for name in [
-        "app.js",
         "printers.json",
         "setup.js",
         "scan.js",

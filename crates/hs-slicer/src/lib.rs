@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The slicer for the web app of a workshop, as files for a device to serve:
-//! Cura, ported to WebAssembly in <https://github.com/D1plo1d/cura-wasm>, and the
-//! screen where a model is prepared (`web/slicer`).
+//! What the web app of a workshop gets from its device when it needs it: every printer that
+//! Cura knows and Klipper's settings for some of them (`web/printers`), to set a printer up
+//! with, and the table that says which filament a barcode is on (`web/filament`).
 //!
-//! So are the settings of every printer that Cura knows, and Klipper's for some of
-//! them (`web/printers`), to set a printer up with; and the table that says which
-//! filament a barcode is on (`web/filament`).
-//!
-//! That is 0.4 MB, so the app fetches each only when it is needed. What the slicer itself
-//! starts from is larger, and one file (`web/slicer/cura/slicer.pack`), which a device
-//! keeps on its card, or gets from another ([`PACK`]). It is not in the firmware.
+//! The slicer itself is not in here, but only which one a firmware was made with
+//! ([`RELEASE`]). It is a file that devices get from the app or from each other, and that
+//! can be newer than the firmware: `docs/slicer.md`. It is Cura, ported to WebAssembly in
+//! <https://github.com/D1plo1d/cura-wasm>, with a screen of its own (`web/slicer`).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -24,8 +21,7 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 6] = [
-    part!("app.js"),
+const PARTS: [(&str, &[u8]); 5] = [
     part!("printers.json"),
     part!("setup.js"),
     part!("scan.js"),
@@ -33,12 +29,16 @@ const PARTS: [(&str, &[u8]); 6] = [
     part!("filaments.json"),
 ];
 
-/// What devices call the slicer: the reference of a file in Home Secure's DHT.
-pub const PACK: [u8; 68] = include!(concat!(env!("OUT_DIR"), "/pack.rs"));
+/// The versions of the interface between the app and a slicer that this app speaks: the
+/// lowest and the highest.
+pub const INTERFACES: (u16, u16) = (1, 1);
+
+/// The release of the slicer that this was made with, for `hs_shop::Slicer`.
+pub static RELEASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/release"));
 
 /// The slicer itself, for those that give it to a device.
 #[cfg(feature = "pack")]
-pub static PACK_BYTES: &[u8] = include_bytes!("../../../web/slicer/cura/slicer.pack");
+pub static PACK_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pack"));
 
 /// One of the files, compressed with gzip, by its name.
 pub fn part(name: &str) -> Option<&'static [u8]> {
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn is_small() {
         let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
-        assert!(size < 450_000, "{size}");
+        assert!(size < 420_000, "{size}");
     }
 
     /// Every one of Klipper's settings that is offered is one that the firmware

@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 hs-device = { path = "../../home-safe/crates/hs-device", default-features = false, features = ["files"] }
 hs-crypto = { path = "../../home-safe/crates/hs-crypto", default-features = false }
+hs-mldsa = { path = "../../home-safe/crates/hs-mldsa", default-features = false }
 hs-shop = { path = "../hs-shop" }
 
 [lints.rust]

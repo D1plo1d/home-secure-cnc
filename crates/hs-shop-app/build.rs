@@ -28,19 +28,18 @@ fn main() {
     fs::write(Path::new(&out).join("app.html"), page).expect("room for the app");
 }
 
-/// Where a browser can get the slicer of this very version for a printer that has none:
-/// `HS_SLICER`, or this repository on GitHub, or nowhere for one that is changed.
+/// Where a browser finds the newest slicer for each version of the interface, as
+/// `<version>/cura.slicer`: `HS_SLICER`, or this repository on GitHub, or nowhere for an app
+/// whose source is elsewhere.
 fn slicer() -> String {
     println!("cargo:rerun-if-env-changed=HS_SLICER");
     if let Ok(at) = env::var("HS_SLICER") {
         return at;
     }
-    match (env::var("HS_SOURCE"), commit("HEAD")) {
-        (Err(_), Some(commit)) => format!(
-            "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/{commit}/web/slicer/cura/slicer.pack"
-        ),
-        _ => String::new(),
+    if env::var("HS_SOURCE").is_ok() {
+        return String::new();
     }
+    "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/".into()
 }
 
 fn commit(what: &str) -> Option<String> {

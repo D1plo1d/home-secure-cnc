@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Puts together what a device serves on request: the slicer's screen as one script, the settings of printers, and what barcodes are on.
+//! Puts together what a device serves on request: the settings of printers, and what
+//! barcodes are on.
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde_json::{Map, Value, json};
@@ -9,8 +10,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-/// Cura's own modules, in the order they need each other.
-const MODULES: [&str; 6] = ["dom", "view", "scene", "tools", "settings", "core"];
+/// Bytes in a signature: ML-DSA-44.
+const SIGNATURE: usize = 2420;
 
 include!("../../web/slim.rs");
 
@@ -19,32 +20,12 @@ fn main() {
     let from = Path::new("../../web/slicer");
     println!("cargo:rerun-if-changed={}", from.display());
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
-    let read = |name: &str| fs::read_to_string(from.join(name)).expect(name);
-
-    // One script for a frame that has no address to load modules from.
-    let mut script = String::from("globalThis.hsSlicer = (() => {\n\"use strict\";\n");
-    for module in MODULES {
-        for line in read(&format!("cura/{module}.js")).lines() {
-            if !(line.starts_with("import ") && line.ends_with(';')) {
-                script += line.strip_prefix("export ").unwrap_or(line);
-                script.push('\n');
-            }
-        }
-    }
-    let page = serde_json::to_string(&read("prepare.html")).expect("text");
-    script += &format!(
-        "const PAGE = {page};\n{}\n{}\nreturn {{ prepare, profile }};\n}})();\n",
-        read("unpack.js"),
-        read("prepare.js")
-    );
-    fs::write(out.join("app.js.gz"), gzip(slim(&script).as_bytes())).expect("room");
-    // What devices call the large one, which is not in here.
-    let name = read("cura/slicer.ref");
-    let name: Vec<u8> = (0..name.trim().len() / 2)
-        .map(|i| u8::from_str_radix(&name[2 * i..2 * i + 2], 16).expect("hex"))
-        .collect();
-    assert_eq!(name.len(), 68);
-    fs::write(out.join("pack.rs"), format!("{name:?}")).expect("room");
+    // The slicer as it is released: length[2] ‖ record ‖ signature ‖ the slicer itself. This
+    // firmware knows which one it was made with, and does not have it in it.
+    let whole = fs::read(from.join("releases/1/cura.slicer")).expect("the slicer");
+    let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
+    fs::write(out.join("release"), &whole[2..2 + len - SIGNATURE]).expect("room");
+    fs::write(out.join("pack"), &whole[2 + len..]).expect("room");
 
     // Every printer that Cura knows. Most of what is said of one is said of others
     // too, so each saying is kept once: `t` has pairs of a name and a value, and an

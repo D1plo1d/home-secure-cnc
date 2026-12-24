@@ -7,6 +7,7 @@ use crate::group::RANK;
 use crate::scan::root;
 use crate::share::COPY;
 use crate::shop::{Files, Keeps, Work};
+use crate::slicer::Release;
 use crate::{
     File, HERE, Job, Key, Material, Member, Names, Needs, Package, Part, Queue, Roll, RollId,
     Share, Shared, Shop, Size, Station, StationConfig, Which, Wish,
@@ -18,8 +19,8 @@ use hs_cnc::{Ended, Kind};
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
 /// middle a file reaches, 4 no names of files among devices, 5 not what is on its way
 /// to a group, which was not agreed on then, 6 no rolls of filament, 7 no bed that rests,
-/// 8 no labels, and 9 no machines that a person starts.
-pub(crate) const VERSION: u8 = 10;
+/// 8 no labels, 9 no machines that a person starts, and 10 no slicers that change.
+pub(crate) const VERSION: u8 = 11;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -383,6 +384,11 @@ impl<F: Files> Shop<F> {
             out.u8(u8::from(station.by_hand));
         }
         out.0.extend_from_slice(&self.label.unwrap_or_default());
+        // One that is not here is asked for anew.
+        let release = self.release_here().map(Release::to_bytes);
+        let release = release.unwrap_or_default();
+        out.u8(release.len() as u8);
+        out.0.extend_from_slice(&release);
         out.0
     }
 
@@ -438,6 +444,7 @@ impl<F: Files> Shop<F> {
         self.codes = kept.codes;
         self.rolls = kept.rolls;
         self.label = kept.label;
+        self.restore_release(kept.release);
         for (key, sheet) in given {
             self.group.board.given.insert(key, sheet);
             self.refresh(key);
@@ -556,6 +563,7 @@ struct Kept {
     owed: Vec<(Key, u16, u32, Outcome)>,
     rolls: Vec<Roll>,
     label: Option<[u8; 2]>,
+    release: Option<Release>,
     /// What else there is to each machine.
     on: Vec<More>,
 }
@@ -757,6 +765,13 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
         true => Some([bytes.u8()?, bytes.u8()?]).filter(|label| *label != [0; 2]),
         false => None,
     };
+    let release = match version > 10 {
+        true => {
+            let len = bytes.u8()?;
+            Release::read(bytes.take(len.into())?).map(|(release, _)| release)
+        }
+        false => None,
+    };
     Some(Kept {
         version,
         next_no,
@@ -768,6 +783,7 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
         owed,
         rolls,
         label,
+        release,
         on,
     })
 }

@@ -22,8 +22,10 @@ function box(w, d, h) {
 }
 
 let running, browser, page, app, failed = false;
+const slicer = () => app.frameLocator("#slicer");
 const picture = (name) => shoot(page, name);
 const button = (name) => app.getByRole("button", { name });
+const its = (name) => slicer().getByRole("button", { name });
 const card = (name) => app.locator("#stations .card", { hasText: name }).first();
 const setup = () => app.locator("#setup"), sheet = () => app.locator("#sheet");
 // What the app was told last.
@@ -37,23 +39,23 @@ async function add(search, model, name) {
 async function profile(name, change) {
   await card(name).getByRole("button", { name: /More about/ }).click();
   await sheet().getByRole("button", { name: /Slicing profile/ }).click();
-  await button("Change a setting").click({ timeout: 60000 });
-  await app.locator("#find-setting").fill("wall line count");
-  const field = app.getByRole("textbox", { name: "Wall Line Count", exact: true });
+  await its("Change a setting").click({ timeout: 60000 });
+  await slicer().locator("#find-setting").fill("wall line count");
+  const field = slicer().getByRole("textbox", { name: "Wall Line Count", exact: true });
   await field.fill(String(change));
   await field.press("Enter");
-  await app.locator("#settings-close").click();
-  await app.locator("#own").getByText("Wall Line Count").waitFor();
+  await slicer().locator("#settings-close").click();
+  await slicer().locator("#own").getByText("Wall Line Count").waitFor();
   await picture(`profile-${name}`);
-  await app.locator("#own").getByRole("button", { name: "Save" }).click();
-  await app.locator("#own").waitFor({ state: "detached" });
+  await slicer().locator("#own").getByRole("button", { name: "Save" }).click();
+  await slicer().locator("#own").waitFor({ state: "detached" });
 }
 async function slice() {
   await app.locator("#files").setInputFiles([box(16, 12, 2)]);
-  await button("Slice").click({ timeout: 90000 });
-  await button(/^(Print|Make|Cut)/).waitFor({ timeout: 120000 });
+  await its("Slice").click({ timeout: 90000 });
+  await its(/^(Print|Make|Cut)/).waitFor({ timeout: 120000 });
 }
-const put = async () => { await button(/^(Print|Make|Cut)/).click(); await app.locator("#prepare").waitFor({ state: "detached", timeout: 60000 }); };
+const put = async () => { await its(/^(Print|Make|Cut)/).click(); await slicer().locator("#prepare").waitFor({ state: "detached", timeout: 60000 }); };
 // A file as the device has it.
 const text = (id) => app.locator("body").evaluate(async (_, id) => {
   let out = "";
@@ -174,7 +176,7 @@ try {
 
   await card("Ada").getByRole("button", { name: "It is empty" }).click();
   await profile("Ada", 5);
-  check(JSON.parse((await shop()).stations[0].slicing).changes.wall_line_count === 5, "the profile is on the device");
+  check(JSON.parse((await shop()).stations[0].slicing.replace(/^Cura\n/, "")).changes.wall_line_count === 5, "the profile is on the device");
   step("it has a slicing profile of its own");
 
   // What is on a spool.
@@ -254,10 +256,10 @@ try {
     await card(name).getByText("white PLA").waitFor();
   }
   await slice();
-  await app.getByText("On Ada, Bea or Cy, whichever is free first").waitFor();
+  await slicer().getByText("On Ada, Bea or Cy, whichever is free first").waitFor();
   await picture("for-all");
-  await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
-  await app.locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
+  await slicer().locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
+  await slicer().locator("#prepare").getByRole("button", { name: "More", exact: true }).click();
   await put();
   await app.locator("body").evaluate(() => new Promise((r) => { const wait = () => (shop.stations.every((s) => s.work.is === "making") ? r() : setTimeout(wait, 100)); wait(); }));
   const all = await shop(), work = all.stations.map((s) => s.work.file);
