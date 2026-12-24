@@ -10,6 +10,10 @@ license = "AGPL-3.0-or-later AND LGPL-3.0-only"
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The slicer itself too.
+pack = []
+
 [build-dependencies]
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # In the order they were written.
@@ -22,3 +26,7 @@ serde_json = "1"
 
 [lints]
 workspace = true
+
+[[example]]
+name = "files"
+required-features = ["pack"]

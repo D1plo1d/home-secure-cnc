@@ -65,7 +65,10 @@ impl Files for Card {
 fn shop(files: Store<Card>) -> Shop<Store<Card>> {
     let mut shop = Shop::new(Vec::new(), files);
     shop.set_most_machines(board::MACHINES);
-    shop.set_slicer(hs_slicer::part);
+    shop.set_slicer(hs_shop::Slicer {
+        part: hs_slicer::part,
+        pack: hs_slicer::PACK,
+    });
     // What `hs_device::Machine::keep` has room for.
     shop.set_most_kept(16_000);
     shop

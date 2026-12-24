@@ -164,7 +164,7 @@ jobs:
       - name: Set up printers in the app, scan spools, and slice for each its own way
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Printers with a device each, and one queue
-        run: timeout 600 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+        run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
@@ -173,7 +173,7 @@ jobs:
         run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The slicer in Safari's engine
         run: |
-          cargo run --release --locked -p hs-slicer --example files -- target/slicer
+          cargo run --release --locked -p hs-slicer --features pack --example files -- target/slicer
           npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps webkit
           BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Puts together what a device serves on request: the slicer as one script and its
-//! engine, the settings of printers, and what barcodes are on.
+//! Puts together what a device serves on request: the slicer's screen as one script, the settings of printers, and what barcodes are on.
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde_json::{Map, Value, json};
@@ -34,18 +33,18 @@ fn main() {
     }
     let page = serde_json::to_string(&read("prepare.html")).expect("text");
     script += &format!(
-        "const PAGE = {page};\n{}\nreturn {{ prepare, profile }};\n}})();\n",
+        "const PAGE = {page};\n{}\n{}\nreturn {{ prepare, profile }};\n}})();\n",
+        read("unpack.js"),
         read("prepare.js")
     );
     fs::write(out.join("app.js.gz"), gzip(slim(&script).as_bytes())).expect("room");
-    fs::write(
-        out.join("worker.js.gz"),
-        gzip(slim(&read("cura/worker.js")).as_bytes()),
-    )
-    .expect("room");
-    for name in ["cura.wasm.gz", "base.json.gz", "materials.json.gz"] {
-        fs::copy(from.join("cura").join(name), out.join(name)).expect(name);
-    }
+    // What devices call the large one, which is not in here.
+    let name = read("cura/slicer.ref");
+    let name: Vec<u8> = (0..name.trim().len() / 2)
+        .map(|i| u8::from_str_radix(&name[2 * i..2 * i + 2], 16).expect("hex"))
+        .collect();
+    assert_eq!(name.len(), 68);
+    fs::write(out.join("pack.rs"), format!("{name:?}")).expect("room");
 
     // Every printer that Cura knows. Most of what is said of one is said of others
     // too, so each saying is kept once: `t` has pairs of a name and a value, and an

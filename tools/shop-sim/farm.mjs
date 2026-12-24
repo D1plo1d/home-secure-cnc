@@ -14,7 +14,8 @@ const button = (name) => app.getByRole("button", { name });
 const card = (name) => app.locator("#stations .card", { hasText: name }).first();
 const pack = (name) => app.locator(".package", { hasText: name }).first();
 const shop = () => app.locator("body").evaluate(() => shop);
-const boot = (called, port = 0) => start(port, [], called, { SHOP_MACHINES: called, SHOP_MOST: "1", SHOP_SPEED: "15" });
+const its = (name) => app.locator("body").evaluate((_, name) => [...states.values()].map((s) => s.state).find((s) => s.stations[0].name === name), name);
+const boot = (called, port = 0, slicer = "") => start(port, [], called, { SHOP_MACHINES: called, SHOP_MOST: "1", SHOP_SPEED: "15", SHOP_SLICER: slicer });
 async function until(what, test, seconds = 60) {
   for (let i = 0; i < seconds * 4; i += 1) { if (await test()) return; await page.waitForTimeout(250); }
   throw new Error(`never: ${what}; ${JSON.stringify((await shop()).stations.map((s) => [s.name, s.work, s.live.state]))}`);
@@ -31,7 +32,7 @@ async function send(what) {
 }
 
 try {
-  for (const called of ["ada", "bo", "router"]) running.push(await boot(called));
+  for (const called of ["ada", "bo", "router"]) running.push(await boot(called, 0, called === "ada" ? "" : "none"));
   const [first] = running, origin = `http://localhost:${first.manifest.control_port}`;
   ({ browser, page, app } = await visit(first, () => { failed = true; }));
   const link = ({ manifest }) => `${origin}/?room=${encodeURIComponent(`http://127.0.0.1:${manifest.control_port}`)}&at=127.0.0.1:${manifest.udp_port}#${manifest.pairing}`;
@@ -69,6 +70,8 @@ try {
     await sheet.getByRole("button", { name: "It is in there already" }).click();
     await card(name).getByText("white PLA").waitFor({ timeout: 20000 });
   }
+  await until("Bo has the slicer from Ada", async () => (await its("Bo")).pack.here, 60);
+  step("a printer without a slicer gets it from another");
   await send(print("tile", 60));
   await pack("tile").getByRole("button", { name: /More about/ }).click();
   for (let i = 0; i < 3; i += 1) await app.locator("#sheet").getByRole("button", { name: "More", exact: true }).first().click();
@@ -95,11 +98,12 @@ try {
   await app.getByText("Bo cannot be reached").waitFor({ timeout: 60000 });
   await pack("tile").getByText("Bo had begun on it").waitFor({ timeout: 20000 });
   await picture("gone");
-  running[1] = await boot("bo", port);
+  running[1] = await boot("bo", port, "none");
   await card("Bo").getByText("tile is not finished").waitFor({ timeout: 90000 });
   await card("Bo").getByRole("button", { name: "It is empty" }).click();
   await pack("tile").getByRole("button", { name: "Try again" }).click({ timeout: 30000 });
   await until("Bo prints again", async () => (await shop()).stations.find((s) => s.name === "Bo")?.work.is === "making");
+  check((await its("Bo")).pack.here, "the slicer is on Bo's card still");
   step("a device that goes away is said to be, and one that comes back goes on");
 
   // All of them, each once.

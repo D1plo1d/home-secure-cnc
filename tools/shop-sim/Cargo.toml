@@ -19,7 +19,7 @@ hs-cnc = { path = "../../crates/hs-cnc" }
 hs-shop = { path = "../../crates/hs-shop" }
 hs-shop-app = { path = "../../crates/hs-shop-app" }
 hs-shop-device = { path = "../../crates/hs-shop-device" }
-hs-slicer = { path = "../../crates/hs-slicer" }
+hs-slicer = { path = "../../crates/hs-slicer", features = ["pack"] }
 motion-sim = { path = "../motion-sim" }
 fatfs = "0.3.6"
 getrandom = "0.4"

@@ -2,3 +2,5 @@ target/
 **/*.rs.bk
 node_modules/
 __pycache__/
+# Its own tools and tests only.
+/crates/hs-shop-device/Cargo.lock

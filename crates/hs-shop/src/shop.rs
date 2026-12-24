@@ -4,6 +4,7 @@ use crate::agree::{Outcome, What};
 use crate::group::{Group, Seat};
 use crate::keep::Away;
 use crate::share::key_of;
+use crate::slicer::{Giving, Slicer};
 use crate::{
     Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, Package, Queue, Scanner,
     Shape, Share, Shared, Step, Which, fit,
@@ -413,9 +414,6 @@ const CODES: usize = 60;
 /// Packages taken away that can still be had back.
 const REMOVED: usize = 3;
 
-/// Finds a file of the slicer by its name.
-pub type Slicer = fn(&str) -> Option<&'static [u8]>;
-
 /// Starts finding out what devices are to call a file, given 32 random bytes and the
 /// file's length.
 pub type NameFile = fn([u8; 32], u32) -> Box<dyn Naming>;
@@ -438,8 +436,10 @@ pub struct Shop<F> {
     pub(crate) away: Option<Away>,
     /// How many bytes [`Self::to_bytes`] may give.
     most: usize,
-    /// Gives a file of the slicer by its name. See [`Self::set_slicer`].
+    /// See [`Self::set_slicer`].
     pub(crate) slicer: Option<Slicer>,
+    /// The slicer, while the app brings it.
+    pub(crate) giving: Option<Giving>,
     /// See [`Self::set_naming`].
     pub(crate) naming: Option<(NameFile, Random)>,
     /// The numbers of what is here that is not this device's own: copies of what
@@ -469,12 +469,6 @@ pub struct Shop<F> {
 }
 
 impl<F: Files> Shop<F> {
-    /// Gives the app a slicer, so that it takes models as well as G-code. The
-    /// app asks for its files by name, as `hs_slicer::part` has them.
-    pub fn set_slicer(&mut self, slicer: Slicer) {
-        self.slicer = Some(slicer);
-    }
-
     /// Lets other devices have files that are added here, and so make what is in the
     /// queue: how to find out what to call one, and where random bytes come from.
     pub fn set_naming(&mut self, naming: NameFile, random: Random) {
@@ -515,6 +509,7 @@ impl<F: Files> Shop<F> {
             away: None,
             most: usize::MAX,
             slicer: None,
+            giving: None,
             naming: None,
             copies: Vec::new(),
             mine: Vec::new(),

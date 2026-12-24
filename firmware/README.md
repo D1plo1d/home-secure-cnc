@@ -75,10 +75,12 @@ What the board needs:
 ## The slicer
 
 The app slices models in the browser, and gets the slicer from here
-(`docs/shop.md`, "From a model"). With all of Cura's printers and the list
-of filaments it takes about 900 kB, for which the printer
-has a partition table of its own with larger app slots (`partitions/8mb.csv`): flash
-with that one, not with Home Secure's.
+(`docs/shop.md`, "Where the slicer is"). It is not in the image: the app gives it to the
+first printer, which keeps it on its SD card and passes it on. Have
+`web/slicer/cura/slicer.pack` at hand for that while this repository is private.
+
+The printer has a partition table of its own with larger app slots
+(`partitions/8mb.csv`): flash with that one, not with Home Secure's.
 
 ## The SD card
 

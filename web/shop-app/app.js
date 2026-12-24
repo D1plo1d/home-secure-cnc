@@ -741,6 +741,19 @@ function slicerFile(name, said = () => {}) {
   }
   return slicerFiles.get(name);
 }
+/** What the slicer starts from, in pieces as it comes, so that it is unpacked meanwhile. `said(all, some)` hears of each. */
+async function* slicerPack(said = () => {}) {
+  const [all, first] = await slicerPiece("slicer.pack", 0), size = first.length, rest = [];
+  if (!size) throw new Error("The printer's SD card cannot be read");
+  said(all, size);
+  yield first;
+  for (let at = size; at < all; at += size) {
+    const piece = slicerPiece("slicer.pack", at).then(([, bytes]) => { said(all, bytes.length); return bytes; });
+    piece.catch(() => {});
+    rest.push(piece);
+  }
+  for (const piece of rest) yield await piece;
+}
 const slicerText = async (name) => new Response(new Blob([await slicerFile(name)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 // One of the scripts that the device only gives out when they are needed.
 async function script(name, global) {
@@ -761,12 +774,81 @@ function printerBook() {
   })().catch((e) => { book = null; throw e; });
 }
 const slicerHost = () => ({
-  get: slicerFile, shop: () => shop, colour: colourName,
+  pack: slicerPack, shop: () => shop, colour: colourName,
   printer: async (id) => { const all = (await printerBook()).get(id); return all && JSON.stringify(all); },
 });
 
+// The slicer is not part of what a printer is made with, but a file on its SD card. It
+// comes from the owner's other printers by itself. The first one is given it here, and
+// takes only the right one.
+const SLICER_FROM = "SLICER_FROM"; // The build fills this in.
+let getting = null; // What is to be done once it is there, and how far it is.
+/** Whether it is there. If not, asks for it, and does `then` once it is. */
+function hasSlicer(then) {
+  if (!shop.pack || shop.pack.here) return true;
+  getting = { then, part: null, wrong: "" };
+  open(slicerSheet);
+  waitForSlicer(getting);
+  return false;
+}
+/** It may come from another printer meanwhile. */
+async function waitForSlicer(mine) {
+  while (getting === mine && sheet) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (getting !== mine || mine.part !== null) continue;
+    await look().catch(() => {});
+    if (shop.pack.here) { getting = null; close(); return mine.then(); }
+    sheet?.();
+  }
+}
+function slicerSheet() {
+  if (!getting) return null;
+  const { part, wrong } = getting, { pack } = shop, coming = part === null && pack.coming, size = `${(pack.len / 1e6).toFixed(1)} MB`;
+  return `${heading("This printer has no slicer yet", "Close")}
+    <p>The slicer makes a model into something to print. It is ${size}, and this printer keeps it ${shop.card === "in" ? "on its SD card" : "until it is switched off, as it has no SD card"}. Your other printers get it from this one by themselves.</p>
+    ${part !== null || coming ? `<p class="small muted" style="margin-top:1rem">${coming ? "It is coming from another printer" : "One moment"}</p><div class="bar"><i style="width:${Math.round(100 * (coming ? pack.got / pack.len : part))}%"></i></div>` : `${wrong ? `<p class="danger" role="alert" style="margin-top:1rem">${esc(wrong)}</p>` : ""}
+    <div class="actions" style="margin-top:1rem">${SLICER_FROM ? `<button class="main" data-act="slicer-get">Get it from ${esc(new URL(SLICER_FROM).hostname.replace("raw.githubusercontent.com", "GitHub"))}</button>` : ""}<button class="side" data-act="slicer-file">Choose the file</button></div>
+    <p class="small muted" style="margin-top:.75rem">The file is slicer.pack, in web/slicer/cura of this printer's source.</p>`}`;
+}
+/** Gives the printer the slicer, which `from` has. */
+async function giveSlicer(from) {
+  const mine = getting;
+  if (!mine || mine.part !== null) return;
+  mine.part = 0; mine.wrong = ""; sheet?.();
+  try {
+    const bytes = await from(), piece = 12 * 1024;
+    if (bytes.length !== shop.pack.len) throw new Error("This is not the slicer that this printer was made for");
+    for (let at = 0; at < bytes.length; at += piece) {
+      if (getting !== mine) return;
+      await ask(0x13).u32(at).ask(bytes.subarray(at, at + piece));
+      mine.part = Math.min(1, (at + piece) / bytes.length); sheet?.();
+    }
+    await look();
+    getting = null; close();
+    mine.then();
+  } catch (e) {
+    mine.part = null;
+    mine.wrong = e instanceof Refused ? { "not it": "This is not the slicer that this printer was made for", "no room": "There is no room for it on this printer" }[e.message] || REFUSAL[e.message] || e.message : e.message;
+    sheet?.();
+  }
+}
+const fetchSlicer = async () => {
+  const answer = await fetch(SLICER_FROM, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
+  if (!answer?.ok) throw new Error("It is not to be had there just now. Choose the file instead");
+  return new Uint8Array(await answer.arrayBuffer());
+};
+function chooseSlicer() {
+  const input = document.createElement("input");
+  input.type = "file"; input.id = "slicer-file"; input.hidden = true;
+  input.onchange = (e) => { e.stopPropagation(); const file = input.files[0]; input.remove(); if (file) giveSlicer(async () => new Uint8Array(await file.arrayBuffer())); };
+  document.getElementById("slicer-file")?.remove();
+  document.body.append(input);
+  input.click();
+}
+
 // How models are sliced for one printer, whatever they are.
 async function profile(i) {
+  if (!hasSlicer(() => profile(i))) return;
   close();
   toast("Fetching the slicer…");
   const slicer = await script("app.js", "hsSlicer");
@@ -780,6 +862,7 @@ async function profile(i) {
 
 async function prepare(models) {
   if (preparing) return (await preparing)?.add(models);
+  if (!hasSlicer(() => prepare(models))) return;
   preparing = (async () => {
     await script("app.js", "hsSlicer");
     close();
@@ -882,6 +965,7 @@ const ACTS = {
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
   setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
   slicing: (d) => profile(+d.i),
+  "slicer-get": () => giveSlicer(fetchSlicer), "slicer-file": chooseSlicer,
   unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask(0x0e, d.i).ask(); await look(); },
   pause: (d) => command(d.i, 0).ask(), resume: (d) => command(d.i, 1).ask(),
   cancel: (d) => { close(); return command(d.i, 2).ask(); },

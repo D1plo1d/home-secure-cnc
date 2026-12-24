@@ -8,7 +8,9 @@
 //! them (`web/printers`), to set a printer up with; and the table that says which
 //! filament a barcode is on (`web/filament`).
 //!
-//! In all it is about a megabyte, so the app fetches each only when it is needed.
+//! That is 0.4 MB, so the app fetches each only when it is needed. What the slicer itself
+//! starts from is larger, and one file (`web/slicer/cura/slicer.pack`), which a device
+//! keeps on its card, or gets from another ([`PACK`]). It is not in the firmware.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -22,18 +24,21 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 10] = [
+const PARTS: [(&str, &[u8]); 6] = [
     part!("app.js"),
-    part!("worker.js"),
-    part!("cura.wasm"),
-    part!("base.json"),
-    part!("materials.json"),
     part!("printers.json"),
     part!("setup.js"),
     part!("scan.js"),
     part!("klipper.json"),
     part!("filaments.json"),
 ];
+
+/// What devices call the slicer: the reference of a file in Home Secure's DHT.
+pub const PACK: [u8; 68] = include!(concat!(env!("OUT_DIR"), "/pack.rs"));
+
+/// The slicer itself, for those that give it to a device.
+#[cfg(feature = "pack")]
+pub static PACK_BYTES: &[u8] = include_bytes!("../../../web/slicer/cura/slicer.pack");
 
 /// One of the files, compressed with gzip, by its name.
 pub fn part(name: &str) -> Option<&'static [u8]> {
@@ -61,7 +66,7 @@ mod tests {
     #[test]
     fn is_small() {
         let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
-        assert!(size < 1_000_000, "{size}");
+        assert!(size < 450_000, "{size}");
     }
 
     /// Every one of Klipper's settings that is offered is one that the firmware
