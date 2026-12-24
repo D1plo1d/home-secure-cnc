@@ -3,7 +3,8 @@
 //! The whole machine, on a frame that is not there.
 
 use hs_cnc::{
-    BED, Command, Ended, Fault, HeatFault, NOZZLE, Outputs, Reason, Refusal, State, Trouble,
+    BED, Command, Ended, Fault, FilamentSensor, HeatFault, NOZZLE, Outputs, Reason, Refusal, State,
+    Trouble,
 };
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 
@@ -230,6 +231,50 @@ fn a_new_roll_leaves_no_mark_on_the_print() {
     assert_eq!(machine.controller.status().ended, Some(Ended::Done));
     let more = machine.position()[3] - whole.position()[3];
     assert!((more - 58.0).abs() < 0.02, "{more}");
+    sound(&machine);
+}
+
+#[test]
+fn a_wheel_notices_filament_that_does_not_move() {
+    let mut profile = printer_profile();
+    profile.sensor = FilamentSensor::Wheel(7.0);
+    // Back and forth, with the filament pulled back in between as slicers do.
+    let mut job = String::from("M109 S210\nG28\nM83\nG1 Z0.3 F600\nG1 X20 Y100 F9000\n");
+    for i in 0..10 {
+        job += &format!(
+            "G1 X{} E8 F3000\nG1 E-2 F2400\nG1 Y{} F9000\nG1 E2 F2400\n",
+            if i % 2 == 0 { 200 } else { 20 },
+            100 + i
+        );
+    }
+    let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+    machine.start(&job);
+    assert!(machine.until(300, |m| m.controller.status().used > 30.0));
+    let status = machine.controller.status();
+    assert_eq!(status.state, State::Running);
+    assert_eq!(status.filament, None);
+    assert!(status.wheel.unwrap() > 9, "{status:?}");
+    // It hangs on its roll.
+    machine.no_filament = true;
+    let before = status.used;
+    assert!(machine.until(20, |m| {
+        m.controller.status().state == State::Waiting(Reason::Stuck)
+    }));
+    let used = machine.controller.status().used - before;
+    assert!(used < 7.5, "{used}");
+    // It is let go again, and is watched as before.
+    machine.no_filament = false;
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.until(300, |m| m.controller.status().used > 60.0));
+    machine.no_filament = true;
+    assert!(machine.until(20, |m| {
+        m.controller.status().state == State::Waiting(Reason::Stuck)
+    }));
+    // The wheel is broken.
+    machine.controller.command(Command::NotWatched).unwrap();
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.finish(120));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
     sound(&machine);
 }
 

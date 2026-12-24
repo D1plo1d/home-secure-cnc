@@ -118,6 +118,10 @@ One that is pressed while there is filament goes on GPIO39, to ground. The setup
 whether there is one, and has it tried with a piece of filament; "Wrong way round" is for
 one that opens instead. Without one leave the pin alone.
 
+A sensor whose wheel is turned by the filament goes on the same pin: its signal has to
+go between ground and 3.3 V, or be open. Which way round does not matter. One with both a
+switch and a wheel uses its wheel.
+
 To try first: with a short piece of filament, does the print stop before the end is
 in the wheels, and does the unloading push it back out.
 

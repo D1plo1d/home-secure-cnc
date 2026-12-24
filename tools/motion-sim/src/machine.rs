@@ -6,8 +6,8 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Block, Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Outputs, Probe, Profile,
-    State, TICK_MS, Verify,
+    Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
+    Probe, Profile, State, TICK_MS, Verify,
 };
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -72,7 +72,7 @@ pub fn printer_profile() -> Profile {
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
-        sees_filament: true,
+        sensor: FilamentSensor::Switch,
         unmeasured: [None; 4],
     }
 }
@@ -81,7 +81,7 @@ pub fn printer_profile() -> Profile {
 pub fn mill_profile() -> Profile {
     let mut profile = printer_profile();
     profile.kind = Kind::Mill;
-    profile.sees_filament = false;
+    profile.sensor = FilamentSensor::None;
     profile.heaters = [None; 2];
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;
@@ -139,8 +139,11 @@ pub struct Machine {
     /// Whether somebody presses all of the switches by hand, and a probe without a
     /// pin.
     pub hand: bool,
-    /// Whether the filament has run out.
+    /// Whether the filament has run out, or does not move.
     pub no_filament: bool,
+    /// How much filament has gone by, for a wheel that it turns, in millimetres.
+    pub went_by: f64,
+    fed_before: f64,
     /// Whether the nozzle's sensor is plugged in.
     pub sensor: bool,
     /// Whether somebody else gives it the bytes of its job.
@@ -179,6 +182,8 @@ impl Machine {
             switches: true,
             hand: false,
             no_filament: false,
+            went_by: 0.0,
+            fed_before: 0.0,
             sensor: true,
             fed: false,
             job: Vec::new(),
@@ -263,9 +268,15 @@ impl Machine {
     /// Goes on by a millisecond.
     pub fn step(&mut self) {
         let at = self.position();
+        if !self.no_filament {
+            self.went_by += (at[3] - self.fed_before).abs();
+        }
+        self.fed_before = at[3];
         let mut inputs = Inputs {
             probe: at[2] <= self.plate,
             no_filament: self.no_filament,
+            // The pin changes every 3 mm, as those that can be bought do.
+            wheel: self.went_by % 6.0 >= 3.0,
             ..Inputs::default()
         };
         let delta = matches!(self.profile.engine.machine.kinematics, Kinematics::Delta(_));

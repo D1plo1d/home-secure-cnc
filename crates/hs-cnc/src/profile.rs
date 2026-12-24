@@ -55,6 +55,19 @@ pub struct BedArea {
     pub fade: [f32; 2],
 }
 
+/// What says whether there is filament.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FilamentSensor {
+    /// Nothing does.
+    #[default]
+    None,
+    /// A switch that is pressed while there is some: Klipper's `[filament_switch_sensor]`.
+    Switch,
+    /// A wheel that filament turns as it goes by, and whose pin changes at least once in so
+    /// many millimetres of it: Klipper's `[filament_motion_sensor]`.
+    Wheel(f32),
+}
+
 /// Everything about one model of machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
@@ -87,8 +100,8 @@ pub struct Profile {
     pub retract: f32,
     /// Fastest the spindle turns, in turns a minute. Zero for none.
     pub spindle: f32,
-    /// A switch says whether there is filament.
-    pub sees_filament: bool,
+    /// What says whether there is filament.
+    pub sensor: FilamentSensor,
     /// For X, Y, Z and the filament, if nobody has measured yet how far one turn of its
     /// motor goes: the millimetres that `engine` has for one, which are not true. It
     /// only turns to be measured then.

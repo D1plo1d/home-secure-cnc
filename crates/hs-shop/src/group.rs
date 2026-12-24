@@ -70,6 +70,7 @@ pub(crate) struct OtherStation {
     /// How much of it there is, if that is known, and whether it matters.
     left: Option<f32>,
     swaps: bool,
+    by_hand: bool,
     resting: bool,
     /// The material being put on.
     changing: Option<Material>,
@@ -191,6 +192,7 @@ impl Group {
                     loaded: s.loaded.as_ref(),
                     left: s.left,
                     swaps: s.swaps,
+                    by_hand: s.by_hand,
                     anyway: None,
                     resting: s.resting,
                     changing: s.changing.as_ref(),
@@ -244,7 +246,8 @@ fn write_station(out: &mut Out, station: &Station, left: Option<f32>) {
         out.u32(job.part);
     }
     out.f32(left.unwrap_or(-1.0));
-    out.u8(u8::from(station.swaps));
+    out.u8(u8::from(station.swaps || station.is_alone()));
+    out.u8(u8::from(station.by_hand));
 }
 
 fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
@@ -295,6 +298,7 @@ fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
         loaded,
         left,
         swaps: r.u8().is_some_and(|swaps| swaps != 0),
+        by_hand: r.u8().is_some_and(|by_hand| by_hand != 0),
         resting,
         changing,
         asks,

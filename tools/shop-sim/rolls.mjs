@@ -50,6 +50,16 @@ try {
   await card("Ada").getByText("white PLA").waitFor();
   await about("Ada");
   await sheet.getByText("about 1 kg left").first().waitFor();
+
+  // Whoever has a label printer says how large its labels are.
+  await tap(sheet, "Rolls of filament", { exact: false });
+  await tap(sheet, "Labels", { exact: false });
+  check(await sheet.locator("img").count() === 0, "there are no labels at first");
+  await tap(sheet, "50 × 30");
+  await sheet.locator("img").waitFor();
+  await picture("label-size");
+  await tap(sheet, "Done");
+  await about("Ada");
   await tap(sheet, "Change");
   await tap(sheet, "Only take out the white PLA");
   const tag = sheet.locator(".tag.large");
@@ -57,13 +67,24 @@ try {
   const letters = (await tag.innerText()).trim();
   check(/^[CDFHJKMNPRTWXY3479]{4}$/.test(letters), `it has a short name (${letters})`);
   await picture("label");
+  await page.evaluate(() => { window.printed = 0; window.print = () => { window.printed += 1; }; });
+  await tap(sheet, "Print a label");
+  await page.waitForFunction(() => window.printed === 1, null, { timeout: 10000 });
+  const [saved] = await Promise.all([page.waitForEvent("download"), tap(sheet, "Label as a picture")]);
+  check(saved.suggestedFilename() === `Roll ${letters}.png`, `a label can be had as a picture (${saved.suggestedFilename()})`);
+  const label = join(dir, "label.png");
+  await saved.saveAs(label);
   await filament(0);
   await tap(sheet, "Done");
   await card("Ada").getByText("nothing loaded").waitFor();
   step("a roll that comes off is given a name to write on it");
 
   // On the other printer, by that name.
+  // Its label says it as well.
   await tap(card("Bo"), "Say what it is");
+  await sheet.locator("#scan").setInputFiles(label);
+  await sheet.getByRole("button", { name: `Load ${letters}` }).waitFor({ timeout: 20000 });
+  await tap(sheet, "It is another");
   await sheet.locator("#roll-id").fill(letters.toLowerCase());
   await sheet.getByRole("button", { name: `Load ${letters}` }).waitFor();
   await picture("known");
@@ -74,6 +95,21 @@ try {
   await about("Bo");
   await sheet.getByText(letters).first().waitFor();
   step("typed in on another printer, it is known again");
+
+  // The bed stays warm for a print that waits.
+  await sheet.getByText("Goes off after 10 minutes").waitFor();
+  const rests = sheet.getByRole("spinbutton", { name: "Bed while a print waits, °C" });
+  const set = sheet.locator('[data-act="rests"]');
+  await rests.fill("400"); await set.click();
+  await app.getByText("That is hotter than allowed").waitFor();
+  await rests.fill("45"); await set.click();
+  await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  await picture("rests");
+  await tap(sheet, "Let it go off");
+  await sheet.getByText("Goes off after 10 minutes").waitFor();
+  await rests.fill("45"); await set.click();
+  await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  step("a person says how warm the bed stays while a print waits for filament");
 
   // Somebody has weighed it.
   await tap(sheet, "Rolls of filament", { exact: false });
@@ -101,6 +137,7 @@ try {
   // It runs out.
   await filament(1);
   await card("Bo").getByText("The filament has run out").waitFor({ timeout: 60000 });
+  await card("Bo").getByText("the bed rests at 45 °C").waitFor();
   const { at, min, max } = await bed(1);
   check(Math.hypot(at[0] - 80, at[1] - 80) > 60, `the nozzle waits next to the print (${at.map(Math.round)})`);
   check(at[0] < min[0] + 3 || at[0] > max[0] - 3, "in a corner");
@@ -137,6 +174,27 @@ try {
   await sheet.locator(".roll", { hasText: "red PLA" }).waitFor();
   await picture("all");
   step("a roll that somebody pulls out keeps what is on it");
+  await tap(sheet, "Done");
+
+  // Every print waits for a person, if they want that.
+  await tap(card("Bo"), "It came out well");
+  await filament(1);
+  await tap(card("Bo"), "Say what it is");
+  await sheet.locator(".roll", { hasText: "red PLA" }).click();
+  await tap(sheet, "It is in there already");
+  await about("Bo");
+  await tap(sheet, "When I press Print");
+  await sheet.getByText("Every print waits for you").waitFor();
+  await picture("by-hand");
+  await tap(sheet, "Done");
+  await app.locator("#files").setInputFiles([file("cup.gcode", tube())]);
+  await sheet.getByRole("button", { name: /^Make/ }).click({ timeout: 30000 });
+  await card("Bo").getByText("Next: cup").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(3000);
+  await picture("next");
+  await tap(card("Bo"), "Print");
+  await card("Bo").getByText("Printing", { exact: false }).waitFor({ timeout: 90000 });
+  step("a printer can wait for somebody to press Print");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

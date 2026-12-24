@@ -332,6 +332,15 @@ pub struct Station {
     /// A person puts another roll on in the middle of a print, so one that will not do for
     /// all of it does not have to come off before.
     pub swaps: bool,
+    /// How hot the bed stays while a print waits for filament and the heaters have gone
+    /// off, °C. Zero for not at all.
+    pub bed_rests: f32,
+    /// A person starts every job, and nothing goes off a belt before they have seen it.
+    pub by_hand: bool,
+    /// They have just done so.
+    pub(crate) go: bool,
+    /// What it would start with then.
+    pub next: Option<Job>,
     /// The file to begin with although there is too little on the roll.
     pub(crate) anyway: Option<u32>,
     /// The roll whose filament somebody has pulled out without a word.
@@ -358,6 +367,12 @@ pub struct Station {
 }
 
 impl Station {
+    /// Whether nobody is there to see to it: what is done goes off the belt, and the next
+    /// begins. So there is no sense in asking for another roll before one is empty.
+    pub(crate) fn is_alone(&self) -> bool {
+        matches!(self.config.can.shape, Shape::Belt(_)) && !self.by_hand
+    }
+
     pub(crate) fn new(no: u8, config: StationConfig) -> Self {
         Self {
             no,
@@ -366,6 +381,10 @@ impl Station {
             loaded: None,
             roll: None,
             swaps: false,
+            bed_rests: 0.0,
+            by_hand: false,
+            go: false,
+            next: None,
             anyway: None,
             off: None,
             out: false,
@@ -390,6 +409,8 @@ pub(crate) struct View<'a> {
     /// How much of it there is, in millimetres, if that is known, and whether it matters.
     pub(crate) left: Option<f32>,
     pub(crate) swaps: bool,
+    /// A person starts each of its jobs.
+    pub(crate) by_hand: bool,
     /// The file that is to be made whatever is left.
     pub(crate) anyway: Option<u32>,
     pub(crate) resting: bool,
@@ -508,6 +529,9 @@ pub struct Shop<F> {
     pub(crate) codes: Vec<(u64, Material, Size)>,
     /// Rolls of filament, the one not used for longest first.
     pub(crate) rolls: Vec<Roll>,
+    /// How large the labels are that somebody prints for rolls, in millimetres, if anybody
+    /// does.
+    pub label: Option<[u8; 2]>,
     /// Goes up whenever anything but the machines' live state changes.
     pub(crate) revision: u32,
     pub(crate) said: Vec<u32>,
@@ -548,6 +572,7 @@ impl<F: Files> Shop<F> {
             most_machines: count,
             codes: Vec::new(),
             rolls: Vec::new(),
+            label: None,
             stations: (0..)
                 .zip(stations)
                 .map(|(no, s)| Station::new(no, s))
@@ -792,7 +817,8 @@ impl<F: Files> Shop<F> {
             can: &s.config.can,
             loaded: s.loaded.as_ref(),
             left: self.left_on(s),
-            swaps: s.swaps,
+            swaps: s.swaps || s.is_alone(),
+            by_hand: s.by_hand,
             anyway: s.anyway,
             resting: s.resting || s.config.unchecked,
             changing: s.guide.as_ref().and_then(|guide| guide.to.as_ref()),
@@ -866,7 +892,8 @@ impl<F: Files> Shop<F> {
             can: &station.config.can,
             loaded: station.loaded.as_ref(),
             left: self.left_on(station),
-            swaps: station.swaps,
+            swaps: station.swaps || station.is_alone(),
+            by_hand: station.by_hand,
             anyway: station.anyway,
             resting: false,
             changing: None,
@@ -960,10 +987,23 @@ impl<F: Files> Shop<F> {
         } else if was != out {
             self.changed();
         }
-        // Without a switch the count has to do.
+        if let State::Waiting(why) = status.state {
+            let station = &self.stations[i];
+            let for_filament = matches!(
+                why,
+                Reason::RanOut | Reason::Stuck | Reason::Low | Reason::Filament
+            ) || station.guide.is_some()
+                || self.has_none(i, drive);
+            let rests = if for_filament { station.bed_rests } else { 0.0 };
+            if status.bed_rests != rests {
+                let _ = drive.command(Command::BedRests(rests));
+            }
+        }
+        // Without anything that feels it the count has to do.
         if making
             && status.state == State::Running
             && status.filament.is_none()
+            && status.wheel.is_none()
             && self
                 .left_on(&self.stations[i])
                 .is_some_and(|left| left <= END)
@@ -999,7 +1039,7 @@ impl<F: Files> Shop<F> {
                 self.changed();
                 // A belt carries away what it made and has room for the next.
                 // What went wrong a person has to look at.
-                if ended == Ended::Done && self.sweep(i, drive) {
+                if ended == Ended::Done && !self.stations[i].by_hand && self.sweep(i, drive) {
                     self.clear(i, true);
                 }
             }
@@ -1030,8 +1070,8 @@ impl<F: Files> Shop<F> {
         let left = self.roll(old).and_then(|roll| roll.left);
         if let Some(guide) = &mut self.stations[i].guide {
             guide.old = Some(old);
-            guide.spent =
-                state == State::Waiting(Reason::RanOut) || left.is_some_and(|left| left <= END);
+            guide.spent = matches!(state, State::Waiting(Reason::RanOut | Reason::Stuck))
+                || left.is_some_and(|left| left <= END);
         }
     }
 
@@ -1222,7 +1262,9 @@ impl<F: Files> Shop<F> {
             if own && other.which.device != HERE {
                 continue;
             }
-            if self.fit_part(&other, part).0 == Fit::Ready && !other.resting {
+            // One that waits for a person all the same does not help one that does not.
+            let begins = !other.resting && (view.by_hand || !other.by_hand);
+            if self.fit_part(&other, part).0 == Fit::Ready && begins {
                 return true;
             }
             let changing = other.changing.is_some_and(|to| {
@@ -1246,7 +1288,10 @@ impl<F: Files> Shop<F> {
         if let Work::Fetching(job) = self.stations[i].work {
             return self.go_on(i, job, drives[i]);
         }
-        let mut wants = None;
+        if self.stations[i].work != Work::Clear {
+            self.stations[i].go = false;
+        }
+        let (mut wants, mut next) = (None, None);
         if self.keeps == Keeps::Lost || !self.is_free(i, &*drives[i]) {
             // Whatever it asked for is for others.
             self.unclaim(i);
@@ -1258,6 +1303,13 @@ impl<F: Files> Shop<F> {
                     job,
                     ..
                 }) if !waits => wants = Some((job, material)),
+                Some(Candidate {
+                    fit: Fit::Ready,
+                    job,
+                    ..
+                }) if self.stations[i].by_hand && !self.stations[i].go && !waits => {
+                    next = Some(job)
+                }
                 Some(Candidate {
                     fit: Fit::Ready,
                     job,
@@ -1279,11 +1331,14 @@ impl<F: Files> Shop<F> {
                     _ if !waits => self.claim(i, job),
                     _ => {}
                 },
+                // Whatever they started it for is made elsewhere, or gone.
+                None if !waits => self.stations[i].go = false,
                 _ => {}
             }
         }
-        if self.stations[i].wants != wants {
-            self.stations[i].wants = wants;
+        let station = &mut self.stations[i];
+        if station.wants != wants || station.next != next {
+            (station.wants, station.next) = (wants, next);
             self.changed();
         }
     }
@@ -1451,17 +1506,28 @@ impl<F: Files> Shop<F> {
             return false;
         };
         station.anyway = Some(job.file);
+        // They have pressed a button for it.
+        station.go = true;
         true
     }
 
-    /// Carries on with a print although its switch says that there is no filament, or the
-    /// count that there is hardly any.
+    /// A person has a machine start on its next job, if they start them all.
+    pub fn go(&mut self, i: usize) -> bool {
+        let Some(station) = self.stations.get_mut(i) else {
+            return false;
+        };
+        station.go = station.next.is_some();
+        station.go
+    }
+
+    /// Carries on with a print although its switch says that there is no filament or its
+    /// wheel that it does not move, or the count that there is hardly any.
     pub fn carry_on(&mut self, i: usize, drive: &mut dyn Drive) -> bool {
         let Some(station) = self.stations.get(i).filter(|s| s.guide.is_none()) else {
             return false;
         };
         match (drive.status().state, station.roll) {
-            (State::Waiting(Reason::RanOut), _) => {
+            (State::Waiting(Reason::RanOut | Reason::Stuck), _) => {
                 let _ = drive.command(Command::NotWatched);
             }
             (State::Waiting(Reason::Low), Some(roll)) => {

@@ -29,7 +29,11 @@ Klipper's names, units and defaults, so a `printer.cfg` can be copied from.
 - Filament is not pushed through a nozzle below `min_extrude_temp` (170 °C).
 - Nobody can ask for more than `max_temp`.
 - After 10 minutes with nothing to do, also in a pause, the heaters go off. A
-  paused print heats up again before it goes on.
+  paused print heats up again before it goes on. While a print waits for filament the
+  bed can rest at a temperature that a person has set for the printer (0 at first: it
+  goes off as well), so that the print does not come loose. That has no end, and is
+  never hotter than the print had it. It warms up again as soon as somebody starts to
+  change the filament.
 - The nozzle's own fan runs while the nozzle is on or above 50 °C.
 
 ## What stops the machine
@@ -79,7 +83,8 @@ its spindle.
 
 A printer first goes on to where the file goes from one place to another and lays nothing
 down, so that the print has no mark of the pause. It waits for that for 2 s, or for 10 mm of filament
-after a switch has seen the end of a roll; then it stops where it is. It pulls the
+after a switch has seen the end of a roll; then it stops where it is. If a wheel says that
+the filament does not move, it stops at once, as nothing comes out any more. It pulls the
 filament back as far as the file itself does between two lines, lifts, and goes to the
 corner furthest from what it has laid down, where it can drip. It stays above
 the print if something that is made already may be in the way.

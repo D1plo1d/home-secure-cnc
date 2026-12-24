@@ -220,7 +220,7 @@ const TROUBLE = {
   "no touch": "the probe touched nothing",
 };
 const REFUSAL = {
-  "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
+  "old page": "The page around this app is from before labels. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
 };
 function stopped(live, station) {
@@ -265,6 +265,8 @@ function doing(station) {
 }
 
 // What a machine needs of a person now, if anything: one thing at a time.
+// What becomes of the bed while a print waits for filament.
+const bedWaits = ({ rests }) => ` After 10 minutes the nozzle goes off, and the bed ${rests ? `rests at ${Math.round(rests)} °C` : "with it"}.`;
 function asks(station, i) {
   const { live, work, wants } = station, bed = station.kind === "mill" ? "table" : "bed";
   const act = (what, label, more = "", main = true) => `<button class="${main ? "main" : "side"}" data-act="${what}" data-i="${i}" ${more}>${label}</button>`;
@@ -275,15 +277,16 @@ function asks(station, i) {
   }
   if (station.unchecked) return box("Not tried yet", "Somebody has to see that its motors and switches are right. It gets nothing to make before.", act("setup", "Go on", 'data-at="check"'));
   if (station.guide) return box("Changing the material", "", act("guide", "Go on"));
-  if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + act("off", "The roll is empty", 'data-empty="1"', false));
+  if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + labelButtons(station.off) + act("off", "The roll is empty", 'data-empty="1"', false));
   if (live.state === "waiting") {
     const change = act("material", "Change the filament");
-    if (station.kind === "printer" && !["ran out", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", "The print waits for it, with the nozzle out of the way.", change);
+    if (station.kind === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
     const on = (main) => act("resume", "Carry on", "", main);
     return {
-      "ran out": () => box("The filament has run out", "The print waits, with the nozzle out of the way.", change + act("carry-on", "It has not: carry on", "", false)),
-      low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.`, change + act("carry-on", "There is more on it: carry on", "", false)),
-      filament: () => box("Time for another filament", "The print asks for a change here.", change + on(false)),
+      stuck: () => box("The filament does not move", `It has run out, hangs on its roll, or cannot get through the nozzle. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("resume", "It is free again: carry on", "", false) + act("carry-on", "Do not watch it in this print", "", false)),
+      "ran out": () => box("The filament has run out", `The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "It has not: carry on", "", false)),
+      low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "There is more on it: carry on", "", false)),
+      filament: () => box("Time for another filament", `The print asks for a change here.${bedWaits(station)}`, change + on(false)),
       tool: () => box(`Put in tool ${live.tool}`, "Touch it off on the plate, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       program: () => box("The file asks you to have a look", "", on(true)),
       asked: () => box("Paused", "", on(true) + act("cancel", "Give up", "", false)),
@@ -305,6 +308,7 @@ function asks(station, i) {
     return box("Not enough on the roll", `${esc(wants.name || "The next part")} takes about ${amount(need, on?.weight)}, and the ${material(station.loaded)}${on ? ` (${esc(on.id)}) has ${leftWords(on)}` : ""}. The last ${amount(LAST, on?.weight)} of a roll are not relied on. Put on another roll, or start with this one: when it is empty the print waits for the next.`, act("load-wanted", "Put on another roll") + act("anyway", "Start with this one", "", false));
   }
   if (wants) return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it.`, act("load-wanted", "Change the filament"));
+  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`].filter(Boolean).join(" "), act("go", station.kind === "mill" ? "Set it up" : "Print"));
   if (live.filament && !station.loaded && live.state === "idle") return box("There is filament in it", "Say what it is, and it can print with it.", act("material", "Say what it is"));
   return "";
 }
@@ -600,7 +604,12 @@ function stationSheet(i) {
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
   return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (mill ? "CNC machine" : "3D printer"))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}${live.roll === undefined || !station.roll ? "" : ` · about ${amount(live.roll, station.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
-      <div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>
+      <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
+        <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
+      ${station.belt && !station.hand ? "" : `<div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>`}
+      <div><p>Bed while a print waits for filament</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes, and heats up again before the print goes on.` : "Goes off after 10 minutes. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
+        <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
+        ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
     ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]} · Z ${place[2]}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
@@ -642,7 +651,40 @@ const rollRow = (roll, act, more = "") => `<button class="row roll" data-act="${
 const findRoll = (d) => rolls.find((r) => r.id === d.roll && r.device === d.device);
 function rollsSheet() {
   return `${heading("Rolls of filament")}<p class="small muted">What is on each is counted as it is used. Write its letters on a roll when you take it off, and it is known again.</p>
-    ${rolls.length ? `<div class="group">${rolls.map((r) => rollRow(r, "roll")).join("")}</div>` : `<p class="empty">None yet. A roll is known from when it is put on.</p>`}`;
+    ${rolls.length ? `<div class="group">${rolls.map((r) => rollRow(r, "roll")).join("")}</div>` : `<p class="empty">None yet. A roll is known from when it is put on.</p>`}
+    <div class="group"><button style="width:100%;text-align:left" data-act="labels">Labels<p class="muted small">${shop.label ? `${shop.label.join(" × ")} mm` : "For those with a label printer"}</p></button></div>`;
+}
+// Labels for rolls. Somebody with a printer for them says how large they are, and is
+// offered one from then on.
+const SIZES = [[62, 29], [57, 32], [50, 30], [40, 30], [89, 28]];
+let drawn = null; // The label that is shown, as a picture.
+/** The label of a roll as a PNG. */
+async function labelOf(roll, [w, h] = shop.label) {
+  const { label } = await script("scan.js", "hsScan");
+  const canvas = label({ id: roll.id, lines: [materialName(roll), roll.name, roll.full ? amount(roll.full, roll.weight) : ""] }, w, h);
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), address: canvas.toDataURL() };
+}
+const labelButtons = (roll) => (shop.label && roll ? ["print", "save"].map((how) => `<button class="side" data-act="label" data-how="${how}" data-roll="${esc(roll.id)}" data-device="${roll.device ?? "?"}">${how === "print" ? "Print a label" : "Label as a picture"}</button>`).join("") : "");
+async function putLabel({ how, roll: id, device }) {
+  // One that is just coming off is known to its machine first.
+  const near = shop.stations.flatMap((s) => [s.guide?.old, s.off, s.roll]).find((r) => r?.id === id), roll = findRoll({ roll: id, device }) || near;
+  if (!roll) return;
+  const [width, height] = shop.label, { bytes } = await labelOf(roll);
+  const answer = await askPage({ picture: bytes, name: `Roll ${id}`, width, height, how });
+  // One that does not know this asks the device about nothing.
+  if (answer?.length) throw new Refused("old page");
+}
+function labelSheet() {
+  const now = shop.label, custom = now && !SIZES.some(([w, h]) => w === now[0] && h === now[1]);
+  const size = (w, h, words) => `<button data-act="label-size" data-w="${w}" data-h="${h}" aria-pressed="${w === (now?.[0] || 0) && h === (now?.[1] || 0)}">${words}</button>`;
+  const example = rolls[0] || { id: "K7QM", kind: "PLA", colour: "#c8372d", name: "", full: 0 };
+  if (now && drawn?.of !== `${now} ${example.id}`) { drawn = { of: `${now} ${example.id}` }; labelOf(example).then(({ address }) => { drawn.address = address; sheet?.(); }).catch(() => {}); }
+  return `${heading("Labels for rolls")}<p class="small muted">For a label printer. When a roll comes off, you are offered one with its letters, what it is, and bars to scan instead of typing.</p>
+    <p class="small muted" style="margin-top:.8rem">How large are they, in mm?</p><div class="kinds">${size(0, 0, "No labels")}${SIZES.map(([w, h]) => size(w, h, `${w} × ${h}`)).join("")}${custom ? size(...now, now.join(" × ")) : ""}</div>
+    <div class="row">${["width", "height"].map((what) => `<label class="field grow"><span>Another ${what}</span><input type="number" inputmode="numeric" id="label-${what}" min="10" max="200"></label>`).join("")}<button class="side" data-act="label-other">Set</button></div>
+    ${now && drawn?.address ? `<img src="${drawn.address}" alt="A label for ${esc(example.id)}" style="width:100%;border:1px solid var(--line);border-radius:.4rem">` : ""}
+    ${now && rolls[0] ? `<div class="actions">${labelButtons(rolls[0])}</div>` : ""}`;
 }
 let forgettingRoll = false;
 function rollSheet(d) {
@@ -650,6 +692,7 @@ function rollSheet(d) {
   if (!roll) return rollsSheet();
   return `${heading(`${material(roll)} <span class="tag">${esc(roll.id)}</span>`)}<p class="small muted">${[roll.name && esc(roll.name), roll.full ? `${amount(roll.full, roll.weight)} when full` : "", leftWords(roll) || "Nobody has said how much is left", roll.on ? "on a printer now" : ""].filter(Boolean).join(" · ")}</p>
     ${roll.weight ? `<label class="field"><span>What is left on it, in grams, if you know better</span><input type="number" inputmode="numeric" id="roll-grams" min="0" max="50000"></label><div class="actions"><button class="main" data-act="roll-left" data-roll="${esc(roll.id)}" data-device="${roll.device}">Save</button></div>` : ""}
+    ${shop.label ? `<div class="actions">${labelButtons(roll)}</div>` : ""}
     ${roll.on ? "" : `<div class="actions"><button class="side danger" data-act="roll-forget" data-roll="${esc(roll.id)}" data-device="${roll.device}">${forgettingRoll ? "Yes, forget it" : "Forget it"}</button></div>`}`;
 }
 
@@ -670,6 +713,15 @@ async function scan(photo) {
     const code = await reader.read(photo);
     if (!code) scanned = { problem: "No barcode to be seen. Fill the picture with it, in good light and without glare." };
     else {
+      const ours = reader.rollOf(code);
+      if (ours) {
+        // One of our own labels.
+        await getRolls();
+        const roll = rolls.find((r) => r.id === ours && !r.on);
+        scanned = roll ? null : { problem: `No roll is known by ${ours}, or it is on a printer.` };
+        if (roll) choice.roll = roll;
+        return sheet?.();
+      }
       // What somebody has said of it here comes before what a table says.
       const [high, low] = [Math.floor(Number(code) / 2 ** 32), Number(code) >>> 0];
       let found = await ask(0x10).u32(high).u32(low).ask().then(json).catch(() => null);
@@ -717,7 +769,7 @@ async function learn() {
 }
 function scanLine() {
   const { busy, problem, code, found } = scanned || {};
-  const button = `<label class="side" style="display:flex;align-items:center;justify-content:center" tabindex="0">${scanned && !busy ? "Scan again" : "Scan the barcode on the spool"}<input type="file" id="scan" accept="image/*" capture="environment" hidden></label>`;
+  const button = `<label class="side" style="display:flex;align-items:center;justify-content:center" tabindex="0">${scanned && !busy ? "Scan again" : shop.label ? "Scan the barcode or its label" : "Scan the barcode on the spool"}<input type="file" id="scan" accept="image/*" capture="environment" hidden></label>`;
   if (busy) return `<p class="muted" style="margin:.8rem 0">Reading the barcode…</p>`;
   const say = problem ? `<p class="small danger">${esc(problem)}</p>`
     : found ? `<h3>${esc([found.brand, found.name].filter(Boolean).join(" ") || materialName(found))}</h3><p class="small">${material(found)}${found.grams ? ` · ${amount(1000 * found.grams, 1)}` : ""}${found.thick ? `<br><span class="danger">It is 2.85 mm thick. Most printers, and the slicer here, take 1.75 mm.</span>` : ""}</p>`
@@ -774,7 +826,7 @@ function materialSheet(i) {
     look: ["Is it coming out clean?", `It should be ${to} all through, with nothing of the last one.${live.state === "waiting" ? " Then pull off what hangs from the nozzle: it goes straight back to the print." : ""}`, ["next", "It is clean"]],
   }[guide.step];
   return `<div class="steps">${steps.map((_, k) => `<i class="${k <= reached ? "on" : ""}"></i>`).join("")}</div><p class="big">${title}</p><div class="muted">${text}</div>
-    <div class="actions">${guide.step === "take-away" && taken ? taken : buttons ? `<button class="main" data-act="guide-${buttons[0]}" data-i="${i}">${buttons[1]}</button>` : ""}${guide.step === "look" ? `<button class="side" data-act="guide-more" data-i="${i}">Push more through</button>` : ""}<button class="side" data-act="guide-stop" data-i="${i}">Leave it</button></div>`;
+    <div class="actions">${guide.step === "take-away" && taken ? taken : buttons ? `<button class="main" data-act="guide-${buttons[0]}" data-i="${i}">${buttons[1]}</button>` : ""}${guide.step === "look" ? `<button class="side" data-act="guide-more" data-i="${i}">Push more through</button>` : ""}${guide.step === "take-away" && tag ? labelButtons(old) : ""}<button class="side" data-act="guide-stop" data-i="${i}">Leave it</button></div>`;
 }
 
 function packageSheet(id) {
@@ -1102,11 +1154,17 @@ const ACTS = {
   rest: (d) => ask(9, d.i, 5, shop.stations[d.i].resting ? 0 : 1).ask(),
   guide: (d) => open(() => materialSheet(+d.i)),
   material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  label: putLabel, labels: () => { drawn = null; getRolls().catch(() => {}); open(labelSheet); },
+  "label-size": (d) => ask(0x14, 3, d.w, d.h).ask(),
+  "label-other": async () => { const [w, h] = ["width", "height"].map((what) => Math.round(typedGrams(`label-${what}`) || 0)); if (!w || !h) return; if (![w, h].every((v) => v >= 10 && v <= 200)) return toast("Labels are from 10 to 200 mm"); document.activeElement?.blur?.(); await ask(0x14, 3, w, h).ask(); },
   size: (d) => { const size = d.size === "other" ? "other" : +d.size; choice.size = choice.size === size ? null : size; sheet?.(); },
   "roll-pick": (d) => { choice.roll = findRoll(d); scanned = null; sheet?.(); }, "roll-none": () => { choice.roll = null; if ($("roll-id")) $("roll-id").value = ""; sheet?.(); },
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
   "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, 2, (r) => r.f32(grams / roll.weight * 1000)); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
   "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), 1); await getRolls(); open(rollsSheet); },
+  rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return ask(9, d.i, 10).f32(to).ask().then(() => { field.value = ""; }); },
+  "rests-off": (d) => ask(9, d.i, 10).f32(0).ask(),
+  hand: (d) => ask(9, d.i, 11, d.hand).ask(), go: (d) => ask(9, d.i, 12).ask(),
   swaps: (d) => ask(9, d.i, 6, shop.stations[d.i].swaps ? 0 : 1).ask(), anyway: (d) => ask(9, d.i, 7).ask(), "carry-on": (d) => ask(9, d.i, 8).ask(),
   off: (d) => ask(9, d.i, 9, d.empty).ask(), "guide-keep": () => { keeps = true; sheet?.(); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
@@ -1138,7 +1196,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to).ask(); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["setup", "slicing", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["setup", "slicing", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

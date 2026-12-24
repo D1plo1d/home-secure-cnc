@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{BED, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
+use crate::{BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
 use hs_motion::{AXES, E, Engine, Kinematics, MESH, Mesh, Move, Refused, millimetres, units};
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
@@ -22,7 +22,7 @@ const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
 const ARC_ERROR: f32 = 0.005;
 /// Heaters nobody uses are turned off after this long, in milliseconds, also in
-/// a pause: Klipper's `[idle_timeout]`.
+/// a pause: Klipper's `[idle_timeout]`. The bed may rest instead: [`Command::BedRests`].
 const IDLE_HOT: u32 = 10 * 60_000;
 /// Milliseconds between two calls of [`Controller::tick`].
 pub const TICK_MS: u32 = 100;
@@ -91,6 +91,9 @@ pub enum Reason {
     Filament,
     /// The filament has run out.
     RanOut,
+    /// The filament does not move although the motor pushes it: it has run out, is held by
+    /// its roll, or cannot get through the nozzle.
+    Stuck,
     /// Hardly any filament is left: [`Command::Low`].
     Low,
     /// The job wants this tool.
@@ -152,6 +155,9 @@ pub enum Command {
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
+    /// How hot the bed stays, °C, when the heaters go off in a pause; never hotter than
+    /// the job had it. Zero, as after every pause, has it go off as well.
+    BedRests(f32),
     /// Take no notice of the filament's switch until the next job.
     NotWatched,
     /// Carry on.
@@ -234,6 +240,8 @@ pub struct Inputs {
     pub probe: bool,
     /// Whether the filament has run out.
     pub no_filament: bool,
+    /// The pin of a wheel that filament turns, whichever way round.
+    pub wheel: bool,
 }
 
 /// What to do with everything that is not a motor.
@@ -277,6 +285,8 @@ pub struct Status {
     /// What they will be again when the job goes on, if they are off as it has waited for
     /// long, °C. Zero if not.
     pub heat_again: [f32; 2],
+    /// See [`Command::BedRests`].
+    pub bed_rests: f32,
     /// Whether it is waiting for a heater.
     pub heating: bool,
     /// The fan, from 0 to 1.
@@ -298,6 +308,8 @@ pub struct Status {
     pub fed: f32,
     /// Whether there is filament, if a switch says so.
     pub filament: Option<bool>,
+    /// How often a wheel that filament turns has said that it moves, if there is one.
+    pub wheel: Option<u32>,
     /// Whether anything moves.
     pub moving: bool,
     /// Whether the switches of X, Y and Z are pressed.
@@ -557,6 +569,9 @@ pub struct Controller<const N: usize> {
     seen: bool,
     gone: u8,
     watched: bool,
+    /// The wheel's pin, how often it has changed, and how far the filament was meant to be
+    /// then.
+    wheel: (bool, u32, i64),
     /// Why it is to come to a pause at a good place.
     due: Option<Due>,
     /// Where the motors were meant to be last, how far the filament has been, and how far
@@ -582,6 +597,8 @@ pub struct Controller<const N: usize> {
     parked: bool,
     /// What to heat the nozzle and bed to again after a long pause.
     reheat: [f32; 2],
+    /// How hot the bed stays meanwhile.
+    bed_rests: f32,
     spindle_before: f32,
 }
 
@@ -640,6 +657,7 @@ impl<const N: usize> Controller<N> {
             seen: true,
             gone: 0,
             watched: true,
+            wheel: (false, 0, 0),
             due: None,
             was: [0; AXES],
             furthest: 0,
@@ -655,6 +673,7 @@ impl<const N: usize> Controller<N> {
             aside: None,
             parked: false,
             reheat: [0.0; 2],
+            bed_rests: 0.0,
             spindle_before: 0.0,
         };
         if new.is_delta() {
@@ -684,6 +703,7 @@ impl<const N: usize> Controller<N> {
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
             heat_again: self.reheat,
+            bed_rests: self.bed_rests,
             heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
@@ -694,7 +714,9 @@ impl<const N: usize> Controller<N> {
             zero: self.zero,
             used: e - self.used_before,
             fed: e,
-            filament: self.profile.sees_filament.then_some(self.gone < GONE_FOR),
+            filament: (self.profile.sensor == FilamentSensor::Switch)
+                .then_some(self.gone < GONE_FOR),
+            wheel: matches!(self.profile.sensor, FilamentSensor::Wheel(_)).then_some(self.wheel.1),
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
@@ -779,8 +801,21 @@ impl<const N: usize> Controller<N> {
                 self.watched = false;
                 Ok(())
             }
+            Command::BedRests(to) => {
+                if !matches!(self.state, State::Waiting(_)) || !(0.0..=1000.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.bed_rests = to;
+                // It may be resting already, or be off.
+                let before = self.reheat[BED];
+                if before > 0.0 {
+                    let _ = self.heat(BED, to.min(before));
+                }
+                Ok(())
+            }
             Command::Resume => match self.state {
                 State::Waiting(_) => {
+                    self.bed_rests = 0.0;
                     for which in [NOZZLE, BED] {
                         let to = core::mem::take(&mut self.reheat[which]);
                         if to > 0.0 {
@@ -960,6 +995,13 @@ impl<const N: usize> Controller<N> {
                 self.since = self.now;
                 if let Some(reheat) = self.reheat.get_mut(which) {
                     *reheat = 0.0;
+                }
+                // Somebody is there and about to go on, and a bed takes its time.
+                if which == NOZZLE && to > 0.0 && matches!(self.state, State::Waiting(_)) {
+                    let bed = core::mem::take(&mut self.reheat[BED]);
+                    if bed > 0.0 {
+                        let _ = self.heat(BED, bed);
+                    }
                 }
                 match self.heat(which, to) {
                     Ok(()) => Ok(()),
@@ -1221,6 +1263,7 @@ impl<const N: usize> Controller<N> {
             heater.set(0.0);
         }
         self.reheat = [0.0; 2];
+        self.bed_rests = 0.0;
         self.fan = 0.0;
         self.changes_waiting = 0;
         self.spindle = 0.0;
@@ -1281,6 +1324,13 @@ impl<const N: usize> Controller<N> {
         if back <= PULLS {
             self.pull = self.pull.max(back);
         }
+        if let FilamentSensor::Wheel(every) = self.profile.sensor
+            && self.watched
+            && millimetres(at[E] - self.wheel.2) > every
+        {
+            // Nothing comes out any more, so there is nothing to wait for.
+            return self.pause(Reason::Stuck);
+        }
         let Some(due) = self.due.filter(|_| self.hold != Some(Hold::Probe)) else {
             return;
         };
@@ -1321,6 +1371,7 @@ impl<const N: usize> Controller<N> {
         self.watched = true;
         self.was = self.engine.place();
         self.furthest = self.was[E];
+        self.wheel.2 = self.was[E];
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.len = len;
@@ -1533,6 +1584,7 @@ impl<const N: usize> Controller<N> {
         // Filament that went in or out meanwhile does not count.
         self.was = self.engine.place();
         self.furthest = self.was[E] + units(self.back[1]);
+        self.wheel.2 = self.furthest;
         self.state = State::Running;
         true
     }
@@ -2681,6 +2733,10 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.seen |= !inputs.no_filament;
+        if self.wheel.0 != inputs.wheel {
+            let turns = self.wheel.1.wrapping_add(1);
+            self.wheel = (inputs.wheel, turns, self.engine.place()[E]);
+        }
         if self.state == State::Running && self.profile.kind == Kind::Printer {
             self.follow();
         }
@@ -2707,7 +2763,7 @@ impl<const N: usize> Controller<N> {
             false => self.gone.saturating_add(1),
         };
         if self.gone >= GONE_FOR
-            && self.profile.sees_filament
+            && self.profile.sensor == FilamentSensor::Switch
             && self.watched
             && self.state == State::Running
         {
@@ -2740,12 +2796,16 @@ impl<const N: usize> Controller<N> {
                     }
                 }
                 State::Waiting(_) => {
-                    for (heater, reheat) in self.heaters.iter_mut().zip(&mut self.reheat) {
+                    let rests = [0.0, self.bed_rests];
+                    for ((heater, reheat), rest) in
+                        self.heaters.iter_mut().zip(&mut self.reheat).zip(rests)
+                    {
+                        // What rests already is no hotter than that.
                         if let Some(heater) = heater
-                            && heater.target() > 0.0
+                            && heater.target() > rest
                         {
                             *reheat = heater.target();
-                            heater.set(0.0);
+                            heater.set(rest);
                         }
                     }
                 }
