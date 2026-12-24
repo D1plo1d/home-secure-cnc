@@ -4,8 +4,8 @@
 
 use hs_cnc::{Command, Ended, Reason, Refusal, Settings, State};
 use hs_shop::{
-    Drive, Files, Fit, Material, Memory, Never, NotSetUp, NotTaken, Shape, Shop, StationConfig,
-    Step, Store, Which, Work,
+    Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken, RollId, Shape,
+    Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
 };
 
 mod works;
@@ -223,6 +223,10 @@ fn filament_that_runs_out_is_replaced_in_the_middle_of_a_print() {
     let white = works.shop.stations[0].loaded.clone();
     assert!(works.with(|shop, d| shop.change_material(0, white, d[0])));
     let step = |w: &Works| w.shop.stations[0].guide.as_ref().map(|g| g.step);
+    works.until(60, "the piece that is left is out", |w| {
+        step(w) == Some(Step::TakeAway)
+    });
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
     works.until(60, "ready for the new spool", |w| {
         step(w) == Some(Step::PushIn)
     });
@@ -238,6 +242,252 @@ fn filament_that_runs_out_is_replaced_in_the_middle_of_a_print() {
         (at[0] - 10.0).abs() < 0.05 && (at[2] - 10.0).abs() < 0.05,
         "{at:?}"
     );
+}
+
+fn red(works: &mut Works, left: Option<f32>) -> RollId {
+    let material = Material {
+        kind: "PLA".into(),
+        colour: "#c8372d".into(),
+    };
+    let new = NewRoll {
+        name: "Prusament Lipstick Red".into(),
+        size: Size {
+            full: 335_000.0,
+            weight: 2.98,
+        },
+        left,
+        id: None,
+    };
+    works.shop.add_roll(material, new)
+}
+
+fn step_of(works: &Works) -> Option<Step> {
+    works.shop.stations[0].guide.as_ref().map(|g| g.step)
+}
+
+/// A person does their part of a change, step by step, until it is over.
+fn walk(works: &mut Works, empty: bool) {
+    while step_of(works).is_some() {
+        works.until(200, "its turn is a person's", |w| {
+            matches!(step_of(w), Some(Step::TakeAway | Step::PushIn | Step::Look))
+        });
+        let done = match step_of(works) {
+            Some(Step::TakeAway) => works.with(|shop, d| shop.taken_away(0, empty, d[0])),
+            at => {
+                if at == Some(Step::PushIn) {
+                    works.rigs[0].0.no_filament = false;
+                }
+                works.with(|shop, d| shop.guide_done(0, d[0]))
+            }
+        };
+        assert!(done);
+    }
+}
+
+fn left(works: &Works, id: RollId) -> f32 {
+    works.shop.roll(id).unwrap().left.unwrap()
+}
+
+#[test]
+fn a_roll_is_known_again_by_its_name() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let id = red(&mut works, Some(100_000.0));
+    assert_eq!(id.len(), 4);
+    assert_eq!(
+        roll_id(&String::from_utf8(id.to_vec()).unwrap().to_lowercase()),
+        Some(id)
+    );
+    assert!(works.shop.is_loaded(0, Some(id)));
+    let ring = works.file("ring", &gcode("PLA", 0.2, 200));
+    works
+        .shop
+        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]))
+        .unwrap();
+    works.shop.clear(0, true);
+    works.until(200, "the ring is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    let used = works.rigs[0].0.position()[3] as f32;
+    assert!(used > 3.0);
+    assert!((left(&works, id) - (100_000.0 - used)).abs() < 0.1);
+    works.shop.clear(0, true);
+
+    // It comes off for no reason. What was in the machine is on it again.
+    assert!(works.with(|shop, d| shop.change_roll(0, None, d[0])));
+    works.until(200, "it is out", |w| step_of(w) == Some(Step::TakeAway));
+    let guide = works.shop.stations[0].guide.clone().unwrap();
+    assert_eq!((guide.old, guide.spent), (Some(id), false));
+    assert!((left(&works, id) - (100_000.0 - used + 92.0)).abs() < 0.2);
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
+    assert!(works.shop.stations[0].roll.is_none() && works.shop.stations[0].loaded.is_none());
+
+    // The power goes, and somebody comes back with it.
+    let kept = works.shop.to_bytes();
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    assert!(works.shop.restore_bytes(&kept));
+    let before = left(&works, id);
+    assert!((before - (100_000.0 - used + 92.0)).abs() < 0.2);
+    assert_eq!(works.shop.roll(id).unwrap().name, "Prusament Lipstick Red");
+    assert!(works.with(|shop, d| shop.change_roll(0, Some(id), d[0])));
+    walk(&mut works, false);
+    let station = &works.shop.stations[0];
+    assert_eq!(station.roll, Some(id));
+    assert_eq!(station.loaded.as_ref().unwrap().colour, "#c8372d");
+    let pushed = before - left(&works, id);
+    assert!((pushed - 140.0).abs() < 0.2, "through and clean: {pushed}");
+    // Again after a restart, with the roll on.
+    let kept = works.shop.to_bytes();
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    assert!(works.shop.restore_bytes(&kept));
+    assert_eq!(works.shop.stations[0].roll, Some(id));
+
+    // Pulled out by hand, without a word.
+    works.until(1, "it looks", |w| w.rigs[0].0.ms > 500);
+    works.rigs[0].0.no_filament = true;
+    works.until(1, "it is noticed", |w| {
+        w.shop.stations[0].off == Some(id) && w.shop.stations[0].loaded.is_none()
+    });
+    assert!(works.shop.off_seen(0, false) && works.shop.roll(id).is_some());
+}
+
+#[test]
+fn asks_for_another_roll_before_a_print_that_needs_more() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let id = red(&mut works, Some(END + 3.0));
+    assert!(works.shop.is_loaded(0, Some(id)));
+    // It takes 4 mm.
+    let ring = works.file("ring", &gcode("PLA", 0.2, 200));
+    let dot =
+        "; filament_type = PLA\nG28\nM83\nM109 S200\nG1 Z0.2 F600\nG1 X10 Y10 F9000\nG1 X12 E1\n";
+    let dot = works.file("dot", dot);
+    let add = |works: &mut Works, name: &str, file| {
+        works
+            .shop
+            .add(package(name, 1, vec![part(name, 1, &[file])]))
+            .unwrap()
+    };
+    let first = add(&mut works, "Ring", ring);
+    works.shop.clear(0, true);
+    works.step();
+    let state = |works: &mut Works| {
+        let all = works.with(|shop, d| shop.request(&[0], d));
+        String::from_utf8(all[1..].to_vec()).unwrap()
+    };
+    assert_eq!(works.shop.stations[0].work, Work::Clear);
+    let (_, wanted) = works.shop.stations[0].wants.clone().unwrap();
+    assert_eq!(wanted.kind, "PLA");
+    let all = state(&mut works);
+    assert!(all.contains(r#""need":4,"short":true"#), "{all}");
+
+    // Something smaller can be made meanwhile.
+    add(&mut works, "Dot", dot);
+    works.until(200, "the dot is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    works.shop.clear(0, true);
+    works.step();
+    works.step();
+    assert!(works.shop.stations[0].wants.is_some());
+
+    // A person says to begin all the same, once.
+    assert!(works.shop.start_anyway(0));
+    works.until(200, "the ring is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    works.shop.clear(0, true);
+    works.shop.remove(first);
+    add(&mut works, "Another", ring);
+    works.step();
+    works.step();
+    assert!(works.shop.stations[0].wants.is_some());
+    // Or always.
+    let swaps = works.with(|shop, d| shop.request(&[9, 0, 6, 1], d));
+    assert_eq!(swaps, [0]);
+    works.step();
+    works.step();
+    assert!(matches!(works.shop.stations[0].work, Work::Making(_)));
+
+    // But not with nothing at all.
+    works.until(200, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    works.rigs[0].0.no_filament = true;
+    for _ in 0..50 {
+        works.step();
+    }
+    works.shop.clear(0, true);
+    add(&mut works, "More", ring);
+    works.step();
+    works.step();
+    assert!(works.shop.stations[0].wants.is_some());
+    assert_eq!(works.shop.stations[0].off, Some(id));
+}
+
+#[test]
+fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let (old, new) = (red(&mut works, Some(50_000.0)), red(&mut works, None));
+    assert!(works.shop.is_loaded(0, Some(old)));
+    let ring = works.file("ring", &gcode("PLA", 0.2, 200));
+    works
+        .shop
+        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]))
+        .unwrap();
+    works.shop.clear(0, true);
+    works.until(120, "it prints", |w| w.rigs[0].status().used > 1.0);
+    works.rigs[0].0.no_filament = true;
+    works.until(20, "it stops", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::RanOut)
+    });
+    let go_on = works.with(|shop, d| shop.request(&[8, 0, 1], d));
+    assert_eq!(&go_on[1..], b"no filament");
+    // It takes a person so long to come that the heaters are off.
+    for _ in 0..12 * 60 * 100 {
+        works.step();
+    }
+    assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
+    // The roll that is on cannot be put on.
+    assert!(!works.with(|shop, d| shop.change_roll(0, Some(old), d[0])));
+    assert!(works.with(|shop, d| shop.change_roll(0, Some(new), d[0])));
+    works.until(200, "the piece that was left is out", |w| {
+        step_of(w) == Some(Step::TakeAway)
+    });
+    assert!(works.shop.stations[0].guide.as_ref().unwrap().spent);
+    walk(&mut works, true);
+    assert!(works.shop.roll(old).is_none(), "nothing is on it");
+    assert_eq!(works.shop.stations[0].roll, Some(new));
+    works.until(200, "the ring is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert_eq!(works.shop.roll(new).unwrap().left, None);
+    assert_eq!(works.rigs[0].0.motors.bad_pulses, 0);
+}
+
+#[test]
+fn without_a_switch_the_count_says_when_a_roll_is_empty() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let mut profile = motion_sim::machine::printer_profile();
+    profile.sees_filament = false;
+    works.rigs[0].0 = motion_sim::machine::Machine::new(profile, [30.0, 20.0, 5.0]);
+    works.rigs[0].0.fed = true;
+    let id = red(&mut works, Some(END + 1.0));
+    assert!(works.shop.is_loaded(0, Some(id)));
+    let ring = works.file("ring", &gcode("PLA", 0.2, 200));
+    works
+        .shop
+        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]))
+        .unwrap();
+    works.shop.stations[0].swaps = true;
+    works.shop.clear(0, true);
+    works.until(120, "it stops", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::Low)
+    });
+    // There is more on it than anybody thought.
+    assert!(works.with(|shop, d| shop.carry_on(0, d[0])));
+    assert_eq!(works.shop.roll(id).unwrap().left, None);
+    works.until(120, "the ring is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
 }
 
 #[test]
@@ -587,6 +837,10 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
             kind: "PETG".into(),
             colour: "#0000ff".into(),
         },
+        Size {
+            full: 335_000.0,
+            weight: 2.98,
+        },
     );
     // Two of them can start, each from its own.
     for i in [1, 2] {
@@ -636,7 +890,7 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
         "{\"wall_line_count\":4}"
     );
     assert_eq!(works.shop.stations[2].config.can.max, [235.0, 235.0, 250.0]);
-    assert_eq!(works.shop.code(4_006_381_333_931).unwrap().kind, "PETG");
+    assert_eq!(works.shop.code(4_006_381_333_931).unwrap().0.kind, "PETG");
     assert_eq!(works.shop.code(1), None);
     works.step();
 

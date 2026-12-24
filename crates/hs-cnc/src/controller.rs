@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{BED, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
-use hs_motion::{AXES, E, Engine, Kinematics, MESH, Mesh, Move, Refused};
+use hs_motion::{AXES, E, Engine, Kinematics, MESH, Mesh, Move, Refused, millimetres, units};
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
 /// Bytes of the job kept at hand.
@@ -32,6 +32,23 @@ const _: () = assert!(HEAT_STEP == 0.3 && LOOK_EVERY * TICK_MS == 300);
 /// The nozzle's own fan runs while the nozzle is on or hotter than this, °C:
 /// Klipper's `[heater_fan]`.
 const FAN_ABOVE: f32 = 50.0;
+/// How many [`TICK_MS`] in a row the filament has to be gone to count as run out: a
+/// switch bounces.
+const GONE_FOR: u8 = 3;
+/// How much filament there still is for the print once the switch has seen its end, in
+/// millimetres: less than from any switch to the wheels that push it.
+const TAIL: f32 = 10.0;
+/// The furthest a job pulls filament back between two lines, in millimetres. More is to
+/// take it out.
+const PULLS: f32 = 15.0;
+/// How far the head goes between two looks at least when it goes anywhere, in the
+/// engine's units: a third of a micrometre.
+const GOES: u64 = 350;
+/// How fast filament is pulled back, in mm/s.
+const PULL_SPEED: f32 = 35.0;
+/// How far from the ends of X and Y the head waits, in millimetres, so that it does not
+/// lean on a switch.
+const FROM_END: f32 = 1.0;
 /// How long a spindle takes to come up to speed, in milliseconds.
 const SPIN_UP: u32 = 3_000;
 /// How long a probe's pin takes to go out or in, in milliseconds: Klipper's
@@ -74,6 +91,8 @@ pub enum Reason {
     Filament,
     /// The filament has run out.
     RanOut,
+    /// Hardly any filament is left: [`Command::Low`].
+    Low,
     /// The job wants this tool.
     Tool(u16),
 }
@@ -128,6 +147,13 @@ pub enum Command {
     Start(u32),
     /// Stop along the path and get out of the way.
     Pause,
+    /// Hardly any filament is left: come to a pause as soon as the job lays none down.
+    Low,
+    /// In a pause, pull the filament back again after some was pushed through, so that
+    /// none comes out until the job goes on.
+    PullBack,
+    /// Take no notice of the filament's switch until the next job.
+    NotWatched,
     /// Carry on.
     Resume,
     /// Give the job up.
@@ -248,6 +274,9 @@ pub struct Status {
     pub heat: [f32; 2],
     /// What they should be, °C.
     pub heat_target: [f32; 2],
+    /// What they will be again when the job goes on, if they are off as it has waited for
+    /// long, °C. Zero if not.
+    pub heat_again: [f32; 2],
     /// Whether it is waiting for a heater.
     pub heating: bool,
     /// The fan, from 0 to 1.
@@ -264,6 +293,11 @@ pub struct Status {
     pub zero: [f32; 3],
     /// Filament used, in millimetres.
     pub used: f32,
+    /// Filament that has gone in since it was switched on, less what came out again, in
+    /// millimetres, whatever for.
+    pub fed: f32,
+    /// Whether there is filament, if a switch says so.
+    pub filament: Option<bool>,
     /// Whether anything moves.
     pub moving: bool,
     /// Whether the switches of X, Y and Z are pressed.
@@ -281,6 +315,16 @@ pub struct Status {
     pub tuning: [bool; 2],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
     pub tuned: [Option<[f32; 3]>; 2],
+}
+
+/// A pause that waits for the head to come to where nothing is laid down, so that the
+/// print has no mark of it.
+#[derive(Clone, Copy, Debug)]
+struct Due {
+    reason: Reason,
+    since: u32,
+    /// How far the filament was then.
+    fed: i64,
 }
 
 /// What to do once every move queued is done.
@@ -508,6 +552,23 @@ pub struct Controller<const N: usize> {
     layer: u32,
     minutes_left: Option<u16>,
     used_before: f32,
+    /// Whether the filament's switch has seen any since the last tick, for how many
+    /// ticks it has not, and whether that matters to this job.
+    seen: bool,
+    gone: u8,
+    watched: bool,
+    /// Why it is to come to a pause at a good place.
+    due: Option<Due>,
+    /// Where the motors were meant to be last, how far the filament has been, and how far
+    /// back the job has pulled it at most.
+    was: [i64; AXES],
+    furthest: i64,
+    pull: f32,
+    /// In a pause: how far back the filament is, and how far it was as the job had it, in
+    /// millimetres.
+    back: [f32; 2],
+    /// Where the job has laid anything down: the lowest and highest X, Y and Z.
+    laid: Option<[[f32; 3]; 2]>,
 
     fan: f32,
     changes: [(u32, Change); CHANGES],
@@ -576,6 +637,15 @@ impl<const N: usize> Controller<N> {
             layer: 0,
             minutes_left: None,
             used_before: 0.0,
+            seen: true,
+            gone: 0,
+            watched: true,
+            due: None,
+            was: [0; AXES],
+            furthest: 0,
+            pull: 0.0,
+            back: [0.0; 2],
+            laid: None,
             fan: 0.0,
             changes: [(0, Change::Fan(0.0)); CHANGES],
             changes_waiting: 0,
@@ -613,6 +683,7 @@ impl<const N: usize> Controller<N> {
             minutes_left: self.minutes_left,
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
+            heat_again: self.reheat,
             heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
@@ -622,6 +693,8 @@ impl<const N: usize> Controller<N> {
             position: [x, y, z],
             zero: self.zero,
             used: e - self.used_before,
+            fed: e,
+            filament: self.profile.sees_filament.then_some(self.gone < GONE_FOR),
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
@@ -678,12 +751,34 @@ impl<const N: usize> Controller<N> {
                 Ok(())
             }
             Command::Pause => match self.state {
+                State::Running if self.profile.kind == Kind::Printer => {
+                    self.pause_soon(Reason::Asked);
+                    Ok(())
+                }
                 State::Running => {
                     self.pause(Reason::Asked);
                     Ok(())
                 }
                 _ => Err(Refusal::Busy),
             },
+            Command::Low => match self.state {
+                State::Running if self.profile.kind == Kind::Printer => {
+                    self.pause_soon(Reason::Low);
+                    Ok(())
+                }
+                _ => Err(Refusal::Busy),
+            },
+            Command::PullBack => match self.state {
+                State::Waiting(_) if self.aside.is_some() => {
+                    self.pull_back();
+                    Ok(())
+                }
+                _ => Err(Refusal::Nothing),
+            },
+            Command::NotWatched => {
+                self.watched = false;
+                Ok(())
+            }
             Command::Resume => match self.state {
                 State::Waiting(_) => {
                     for which in [NOZZLE, BED] {
@@ -835,9 +930,14 @@ impl<const N: usize> Controller<N> {
                 if !(fabsf(by) <= 1000.0 && speed > 0.0) {
                     return Err(Refusal::CannotDo);
                 }
+                // What a pause pulled back comes first.
+                let more = match self.state {
+                    State::Waiting(_) if by > 0.0 => core::mem::take(&mut self.back[0]),
+                    _ => 0.0,
+                };
                 let wanted = |to| Move {
                     to,
-                    extrude: by,
+                    extrude: by + more,
                     speed,
                     mark: 0,
                 };
@@ -1128,6 +1228,7 @@ impl<const N: usize> Controller<N> {
     }
 
     fn forget(&mut self) {
+        self.due = None;
         self.hold = None;
         self.arc = None;
         self.fed_from = self.fed_to;
@@ -1149,16 +1250,77 @@ impl<const N: usize> Controller<N> {
     }
 
     fn pause(&mut self, reason: Reason) {
+        self.due = None;
         self.engine.hold();
         self.reason = reason;
         self.parked = false;
         self.state = State::Pausing;
     }
 
+    /// Comes to a pause once the head goes from one place to another, or has to wait for
+    /// anything: not in the middle of a line, if there is time.
+    fn pause_soon(&mut self, reason: Reason) {
+        let before = self.due.map(|due| due.reason);
+        if before.is_none() || (before == Some(Reason::Low) && reason != Reason::Low) {
+            self.due = Some(Due {
+                reason,
+                since: self.now,
+                fed: self.engine.place()[E],
+            });
+        }
+    }
+
+    /// Follows what a job does with the filament, and pauses it if that is due and this
+    /// is the place.
+    fn follow(&mut self) {
+        let at = self.engine.place();
+        let before = core::mem::replace(&mut self.was, at);
+        self.furthest = self.furthest.max(at[E]);
+        let back = millimetres(self.furthest - at[E]);
+        if back <= PULLS {
+            self.pull = self.pull.max(back);
+        }
+        let Some(due) = self.due.filter(|_| self.hold != Some(Hold::Probe)) else {
+            return;
+        };
+        // Not where a line ends, too slowly for its filament to show.
+        let goes = (0..3).any(|i| at[i].abs_diff(before[i]) >= GOES);
+        let waited = self.now.wrapping_sub(due.since);
+        let enough = match due.reason {
+            Reason::RanOut => millimetres(at[E] - due.fed) >= TAIL,
+            Reason::Low => waited >= 60_000,
+            _ => waited >= 2_000,
+        };
+        if (goes && at[E] <= before[E]) || enough || self.engine.is_still() {
+            self.pause(due.reason);
+        }
+    }
+
+    /// Pulls the filament back as far as the job does, or as printers do if it has not
+    /// yet.
+    fn pull_back(&mut self) {
+        if !self.is_warm() {
+            return;
+        }
+        let pull = match self.pull {
+            ..0.3 => self.profile.retract,
+            pull => pull,
+        };
+        let by = pull - self.back[0];
+        if by > 0.0 {
+            self.back[0] = pull;
+            self.step_aside(self.engine.held_at(), -by, PULL_SPEED);
+        }
+    }
+
     // ---- Jobs ----
 
     fn begin(&mut self, len: u32) {
         self.forget();
+        self.watched = true;
+        self.was = self.engine.place();
+        self.furthest = self.was[E];
+        (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.len = len;
         self.fed_from = 0;
@@ -1238,11 +1400,19 @@ impl<const N: usize> Controller<N> {
         self.parked = true;
         let at = self.engine.held_at();
         self.aside = Some(at);
-        if self.profile.kind == Kind::Printer && self.is_warm() {
-            self.step_aside(at, -self.profile.retract, 35.0);
+        let printer = self.profile.kind == Kind::Printer;
+        if printer {
+            // As far back as the job has it already.
+            let back = millimetres(self.furthest - self.engine.place()[E]);
+            self.back = [if back <= PULLS { back } else { 0.0 }; 2];
+            self.pull_back();
         }
-        for to in self.out_of_the_way(at) {
-            self.step_aside(to, 0.0, 10.0);
+        let way = self.out_of_the_way(at);
+        for to in way {
+            self.step_aside(to, 0.0, if printer { 25.0 } else { 10.0 });
+        }
+        if let Some(side) = self.beside(way[1]).filter(|_| printer) {
+            self.step_aside(side, 0.0, 150.0);
         }
         if self.spindle != 0.0 {
             self.spindle_before = self.spindle;
@@ -1273,6 +1443,50 @@ impl<const N: usize> Controller<N> {
         [up; 2]
     }
 
+    /// A place next to what is being made, from up here, where the nozzle can drip and
+    /// be cleaned: the corner furthest from it, or one at the front if that is much the
+    /// same. `None` if there may be something in the way there.
+    fn beside(&self, up: [f32; 3]) -> Option<[f32; 3]> {
+        let limits = &self.profile.engine.limits;
+        let laid = self.laid.unwrap_or([up; 2]);
+        let ends = |i: usize| [limits.min[i] + FROM_END, limits.max[i] - FROM_END];
+        let far = |at: f32, i: usize| (laid[0][i] - at).max(at - laid[1][i]).max(0.0);
+        let mut best: Option<([f32; 3], f32)> = None;
+        let mut take = |to: [f32; 3], far: f32| {
+            if best.is_none_or(|(_, most)| far > most + 1.0) && self.engine.reaches(to) {
+                best = Some((to, far));
+            }
+        };
+        if self.profile.belt.is_some() {
+            for x in ends(0) {
+                take([x, up[1], up[2]], far(x, 0));
+            }
+            return best.map(|(to, _)| to);
+        }
+        // Something that was made before may be higher.
+        if up[2] < laid[1][2] + 1.0 {
+            return None;
+        }
+        let [left, right] = ends(0);
+        let [front, back] = ends(1);
+        let corners = match limits.round {
+            // As far along the edge from each other as a third of it.
+            Some(round) => {
+                let (x, y) = (0.82 * round.reach, 0.47 * round.reach);
+                [[0.0, -0.95 * round.reach], [-x, y], [x, y], [0.0, 0.0]]
+            }
+            None => [[left, front], [right, front], [left, back], [right, back]],
+        };
+        for (k, [x, y]) in corners.into_iter().enumerate() {
+            let (dx, dy) = (far(x, 0), far(y, 1));
+            let away = sqrtf(dx * dx + dy * dy);
+            // Easier to get at.
+            let share = if k < 2 { 1.0 } else { 0.5 };
+            take([x, y, up[2]], share * away);
+        }
+        best.map(|(to, _)| to)
+    }
+
     fn step_aside(&mut self, to: [f32; 3], extrude: f32, speed: f32) {
         // A refusal means that it is there already or cannot go.
         let _ = self.engine.push_aside(Move {
@@ -1296,11 +1510,16 @@ impl<const N: usize> Controller<N> {
                     Kind::Mill => 5.0,
                 };
                 let now = self.engine.held_at();
-                self.step_aside([at[0], at[1], now[2]], 0.0, 100.0);
-                self.step_aside(at, 0.0, speed);
-                if self.profile.kind == Kind::Printer && self.is_warm() {
-                    self.step_aside(at, self.profile.retract, 35.0);
+                if self.profile.belt.is_some() {
+                    self.step_aside([at[0], now[1], now[2]], 0.0, 150.0);
                 }
+                self.step_aside([at[0], at[1], now[2]], 0.0, 150.0);
+                self.step_aside(at, 0.0, speed);
+                let [back, as_it_was] = self.back;
+                if self.profile.kind == Kind::Printer && back != as_it_was && self.is_warm() {
+                    self.step_aside(at, back - as_it_was, PULL_SPEED);
+                }
+                self.back[0] = as_it_was;
             }
             return false;
         }
@@ -1310,6 +1529,9 @@ impl<const N: usize> Controller<N> {
         if self.aside.take().is_some() {
             self.engine.release();
         }
+        // Filament that went in or out meanwhile does not count.
+        self.was = self.engine.place();
+        self.furthest = self.was[E] + units(self.back[1]);
         self.state = State::Running;
         true
     }
@@ -1800,6 +2022,14 @@ impl<const N: usize> Controller<N> {
     }
 
     fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32) -> Result<(), Trouble> {
+        if extrude > 0.0 && self.job {
+            let from = self.engine.end();
+            let laid = self.laid.get_or_insert([from; 2]);
+            for i in 0..3 {
+                laid[0][i] = laid[0][i].min(from[i]).min(to[i]);
+                laid[1][i] = laid[1][i].max(from[i]).max(to[i]);
+            }
+        }
         let wanted = Move {
             to,
             extrude,
@@ -2449,8 +2679,9 @@ impl<const N: usize> Controller<N> {
                 self.engine.brake(accel);
             }
         }
-        if inputs.no_filament && self.state == State::Running && self.hold != Some(Hold::Probe) {
-            self.pause(Reason::RanOut);
+        self.seen |= !inputs.no_filament;
+        if self.state == State::Running && self.profile.kind == Kind::Printer {
+            self.follow();
         }
         self.engine.render(out);
     }
@@ -2469,6 +2700,17 @@ impl<const N: usize> Controller<N> {
         // that long: what was asked of it before this counts from now.
         if core::mem::take(&mut self.fresh) {
             self.since = now;
+        }
+        self.gone = match core::mem::take(&mut self.seen) {
+            true => 0,
+            false => self.gone.saturating_add(1),
+        };
+        if self.gone >= GONE_FOR
+            && self.profile.sees_filament
+            && self.watched
+            && self.state == State::Running
+        {
+            self.pause_soon(Reason::RanOut);
         }
         if self.look_in == 0 {
             self.look_in = LOOK_EVERY;

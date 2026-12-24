@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::Material;
 use crate::shop::Drive;
-use hs_cnc::{Command, NOZZLE, Reason, State};
+use crate::{Material, RollId};
+use hs_cnc::{Command, NOZZLE, State};
 
 /// Where a change of material has got to. Some steps the machine takes, some a
 /// person does and says so.
@@ -31,6 +31,12 @@ pub struct Guide {
     pub step: Step,
     /// What to load; nothing to only unload.
     pub to: Option<Material>,
+    /// The roll that is on.
+    pub roll: Option<RollId>,
+    /// The roll that comes off, from when it is out until a person has taken it away.
+    pub old: Option<RollId>,
+    /// Hardly anything is left on that one, as far as the machine can tell.
+    pub spent: bool,
     /// How hot to be for this step, °C.
     pub hot: f32,
     /// How hot the nozzle was asked to be before.
@@ -47,31 +53,36 @@ const PURGE: f32 = 60.0;
 impl Guide {
     pub(crate) fn new(
         from: Option<&Material>,
-        to: Option<Material>,
+        to: Option<(Material, RollId)>,
         way: f32,
         drive: &mut dyn Drive,
     ) -> Option<Self> {
         if from.is_none() && to.is_none() {
             return None;
         }
-        let state = drive.status().state;
+        let status = drive.status();
+        let state = status.state;
         if !matches!(state, State::Idle | State::Waiting(_)) {
             return None;
         }
+        let (to, roll) = to.unzip();
         let mut guide = Self {
             step: Step::HeatNew,
             hot: 0.0,
             before: match state {
-                State::Waiting(_) => drive.status().heat_target[NOZZLE],
+                // It may be off by now, as it has waited for long.
+                State::Waiting(_) => status.heat_target[NOZZLE].max(status.heat_again[NOZZLE]),
                 _ => 0.0,
             },
+            roll,
+            old: None,
+            spent: false,
             moving: false,
             push: way + PURGE,
             to,
         };
-        // Filament that has run out has nothing left to pull back.
-        let ran_out = state == State::Waiting(Reason::RanOut);
-        if let Some(from) = from.filter(|_| !ran_out) {
+        // Also of one that has run out there is a piece in the machine.
+        if let Some(from) = from {
             guide.step = Step::HeatOld;
             guide.hot = from.heat()[NOZZLE];
         } else {
@@ -98,13 +109,19 @@ impl Guide {
         let next = match self.step {
             Step::HeatOld if hot => Step::Unload,
             Step::HeatNew if hot => Step::PushIn,
-            Step::Unload if !self.moving => {
+            Step::Unload if !self.moving && hot => {
                 // A little forwards first, so that the tip is not a blob.
                 let _ = drive.command(Command::Extrude(8.0, 3.0));
                 let _ = drive.command(Command::Extrude(-(way + 20.0), 40.0));
                 self.moving = true;
                 return false;
             }
+            // It may have gone cold while nobody was there.
+            Step::Load | Step::Unload if status.heat_target[NOZZLE] < self.hot => {
+                let _ = drive.command(Command::Heat(NOZZLE, self.hot));
+                return false;
+            }
+            Step::Load if !self.moving && !hot => return false,
             Step::Load if !self.moving => {
                 let quick = (self.push - PURGE).max(0.0);
                 if quick > 0.0 {
@@ -114,8 +131,12 @@ impl Guide {
                 self.moving = true;
                 return false;
             }
-            Step::Unload if !status.moving => Step::TakeAway,
-            Step::Load if !status.moving => Step::Look,
+            Step::Unload if self.moving && !status.moving => Step::TakeAway,
+            Step::Load if !status.moving => {
+                // So that nothing drips on the print on the way back.
+                let _ = drive.command(Command::PullBack);
+                Step::Look
+            }
             _ => return false,
         };
         self.moving = false;
@@ -160,5 +181,10 @@ impl Guide {
     /// Whether the old is out by now.
     pub(crate) fn is_out(&self) -> bool {
         !matches!(self.step, Step::HeatOld | Step::Unload)
+    }
+
+    /// Whether the machine has hold of the new.
+    pub(crate) fn is_new_in(&self) -> bool {
+        matches!(self.step, Step::Load | Step::Look)
     }
 }

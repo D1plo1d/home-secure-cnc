@@ -176,6 +176,103 @@ fn a_long_pause_lets_the_nozzle_cool_and_heats_it_again() {
     sound(&machine);
 }
 
+/// How much filament comes out while the head is close to the square and its job waits.
+fn dripped(path: &[[f64; 4]]) -> f64 {
+    path.windows(2)
+        .filter(|two| {
+            let at = two[1];
+            (90.0..150.0).contains(&at[0]) && (90.0..150.0).contains(&at[1]) && at[2] < 5.0
+        })
+        .map(|two| (two[1][3] - two[0][3]).max(0.0))
+        .sum()
+}
+
+#[test]
+fn a_new_roll_leaves_no_mark_on_the_print() {
+    let mut whole = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    whole.start(SQUARE);
+    assert!(whole.finish(300));
+
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(SQUARE);
+    // In the middle of a line.
+    assert!(machine.until(300, |m| m.controller.status().used > 2.2));
+    assert_eq!(machine.controller.status().filament, Some(true));
+    machine.no_filament = true;
+    machine.watch();
+    assert!(machine.until(10, |m| {
+        m.controller.status().state == State::Waiting(Reason::RanOut)
+    }));
+    assert_eq!(machine.controller.status().filament, Some(false));
+    // It went on to the end of the layer, where the job pulls the filament back anyway,
+    // and waits in the corner at the front that is furthest from the print.
+    let used = machine.controller.status().used;
+    assert!((used - 5.2).abs() < 0.01, "{used}");
+    near(&machine, [249.0, 1.0, 10.4], 0.2);
+    // The old one comes out, and the new one comes through until it is clean.
+    for (by, speed) in [(8.0, 3.0), (-100.0, 40.0), (150.0, 25.0)] {
+        machine
+            .controller
+            .command(Command::Extrude(by, speed))
+            .unwrap();
+    }
+    machine.controller.command(Command::PullBack).unwrap();
+    machine.no_filament = false;
+    machine.run(20_000);
+    let laid = dripped(machine.path.as_ref().unwrap());
+    assert!((laid - 3.8).abs() < 0.05, "the rest of the layer: {laid}");
+    machine.watch();
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.until(20, |m| m.controller.status().state == State::Running));
+    let laid = dripped(machine.path.as_ref().unwrap());
+    assert!(laid < 0.01, "nothing until the job goes on: {laid}");
+    assert!(machine.finish(60));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    let more = machine.position()[3] - whole.position()[3];
+    assert!((more - 58.0).abs() < 0.02, "{more}");
+    sound(&machine);
+}
+
+#[test]
+fn stops_in_the_middle_of_a_line_if_there_is_no_better_place() {
+    let line = "M109 S210\nG28\nM83\nG1 Z0.3 F600\nG1 X20 Y100 F9000\nG1 X200 E60 F1200\n\
+        G1 E-3 F2400\nG1 X20 Y20 F9000\n";
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(line);
+    assert!(machine.until(300, |m| m.controller.status().used > 5.0));
+    machine.no_filament = true;
+    assert!(machine.until(20, |m| {
+        m.controller.status().state == State::Waiting(Reason::RanOut)
+    }));
+    // The switch has seen the end, so what is behind it is all there is.
+    let status = machine.controller.status();
+    assert!((12.0..20.0).contains(&status.used), "{}", status.used);
+    // A switch that is broken does not have to hold up the print.
+    machine.controller.command(Command::NotWatched).unwrap();
+    machine.controller.command(Command::Resume).unwrap();
+    assert!(machine.finish(60));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    let status = machine.controller.status();
+    assert!((status.used - 57.0).abs() < 0.05, "{}", status.used);
+    sound(&machine);
+}
+
+#[test]
+fn goes_across_nothing_that_is_higher() {
+    // One thing after the other: the first is 30 mm high.
+    let two = "M109 S210\nG28\nM83\nG1 Z30 F600\nG1 X20 Y20 F9000\nG1 X40 E1 F1200\n\
+        G1 X200 Y200 F9000\nG1 Z0.3 F600\nG1 X100 E40 F600\n";
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(two);
+    assert!(machine.until(300, |m| m.controller.status().used > 5.0));
+    machine.controller.command(Command::Pause).unwrap();
+    assert!(machine.until(10, |m| {
+        m.controller.status().state == State::Waiting(Reason::Asked)
+    }));
+    let at = machine.position();
+    assert!(at[0] > 150.0 && at[1] > 199.0 && at[2] > 10.0, "{at:?}");
+}
+
 #[test]
 fn heats_with_klippers_commands() {
     let run = |job: &str| {

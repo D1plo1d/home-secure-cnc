@@ -5,7 +5,8 @@
 //!
 //! Only what is about the machine is read. Pins are the board's own, so of a pin
 //! only its `!` counts: a motor that turns the other way round, or a switch that
-//! connects to ground when it is pressed. Two sections are not Klipper's:
+//! connects to ground when it is pressed, or while there is filament for a
+//! `[filament_switch_sensor]`. Two sections are not Klipper's:
 //! `[spindle]` with `max_speed`, which makes it a mill, and `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
 //! that Z moves, and goes on by so many millimetres when something is done. In
@@ -28,8 +29,8 @@ pub struct Settings {
     pub sensors: [Thermistor; 2],
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
     /// pressed, and not when it is let go; then the same of a probe that is not Z's
-    /// switch.
-    pub closes: [bool; 4],
+    /// switch, and of the filament's switch while there is filament.
+    pub closes: [bool; 5],
     /// Width of the nozzle, in millimetres. Zero for a mill.
     pub nozzle: f32,
     /// How far filament goes from where it is pushed in to the nozzle, in
@@ -216,7 +217,7 @@ impl Settings {
             slow: 2.0,
             back_off: 4.0,
         }; 3];
-        let mut closes = [false; 4];
+        let mut closes = [false; 5];
         let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
         let belt = match config.get("home_secure", "belt_clear") {
             None if !endless => None,
@@ -278,6 +279,8 @@ impl Settings {
             profile.probe = Some(probe);
         }
         profile.belt = belt;
+        // The filament's is known already.
+        closes[4] = all.closes[4];
         all.closes = closes;
         Ok(all)
     }
@@ -292,6 +295,7 @@ impl Settings {
         max: [f32; 3],
     ) -> Result<Self, Wrong> {
         let mill = config.has("spindle");
+        let filament = if mill { None } else { filament(config)? };
         let speed = config
             .number("printer", "max_velocity", 1.0..=100_000.0)?
             .min(FASTEST);
@@ -397,10 +401,11 @@ impl Settings {
                     true => config.number("spindle", "max_speed", 1.0..=100_000.0)?,
                     false => 0.0,
                 },
+                sees_filament: filament.is_some(),
                 unmeasured,
             },
             sensors,
-            closes: [false; 4],
+            closes: [false, false, false, false, filament.unwrap_or(false)],
             nozzle: match mill {
                 true => 0.0,
                 false => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
@@ -426,7 +431,7 @@ impl Settings {
         let mut ends = [0.0; 3];
         let mut angles = [210.0, 330.0, 90.0];
         let mut home = [None; 3];
-        let mut closes = [false; 4];
+        let mut closes = [false; 5];
         for (i, tower) in TOWERS.into_iter().enumerate() {
             // Those of the first count for the others, unless they say otherwise.
             arms[i] = match i {
@@ -504,6 +509,8 @@ impl Settings {
             profile.probe = Some(probe);
             profile.bed = bed(config, &probe, min, max)?;
         }
+        // The filament's is known already.
+        closes[4] = all.closes[4];
         all.closes = closes;
         if Engine::<4>::new(&profile.engine, [0.0, 0.0, low.max(0.0)]).is_none() {
             return Err(wrong(p, "delta_radius", Why::Clash));
@@ -682,6 +689,29 @@ fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<Stepp
         steps_per_mm,
         is_reversed(config.get(section, "dir_pin")),
     ))
+}
+
+/// The switch that says whether there is filament, if there is one: whether it connects
+/// its pin to ground while there is. Klipper lets people give it any name.
+fn filament(config: &Config<'_>) -> Result<Option<bool>, Wrong> {
+    const SECTION: &str = "filament_switch_sensor";
+    let mut names = config.0.lines().filter_map(heading);
+    if names.any(|name| name.starts_with("filament_motion_sensor")) {
+        return Err(wrong(
+            "filament_motion_sensor",
+            "switch_pin",
+            Why::Unsupported,
+        ));
+    }
+    let mut names = config.0.lines().filter_map(heading);
+    let Some(name) = names.find(|name| name.split_ascii_whitespace().next() == Some(SECTION))
+    else {
+        return Ok(None);
+    };
+    match config.get(name, "switch_pin") {
+        Some(pin) => Ok(Some(is_reversed(Some(pin)))),
+        None => Err(wrong(SECTION, "switch_pin", Why::Missing)),
+    }
 }
 
 /// How an axis finds its place, and whether its switch closes when pressed.
@@ -959,13 +989,31 @@ mod tests {
         assert_eq!((bed.max_temp, bed.verify), (130.0, Verify::BED));
         assert_eq!(s.sensors, [Thermistor::epcos(); 2]);
         assert_eq!(s.profile.home[0].fast, 50.0);
-        assert_eq!((s.nozzle, s.closes), (0.4, [false; 4]));
+        assert_eq!((s.nozzle, s.closes), (0.4, [false; 5]));
         assert_eq!(s.profile.kind, Kind::Printer);
     }
 
     fn with(from: &str, to: &str) -> Result<Settings, Wrong> {
         assert!(ENDER.contains(from), "{from}");
         Settings::read(&ENDER.replace(from, to))
+    }
+
+    #[test]
+    fn knows_whether_there_is_a_switch_for_the_filament() {
+        let read = |more: &str| Settings::read(&format!("{ENDER}\n{more}"));
+        let sees = |more: &str| read(more).map(|s| (s.profile.sees_filament, s.closes[4]));
+        assert_eq!(sees(""), Ok((false, false)));
+        let section = "[filament_switch_sensor my sensor]\npause_on_runout: True\n";
+        for (pin, closes) in [("^PA4", false), ("^!PA4", true)] {
+            assert_eq!(
+                sees(&format!("{section}switch_pin: {pin}")),
+                Ok((true, closes))
+            );
+        }
+        let missing = sees(section).unwrap_err();
+        assert_eq!((missing.key, missing.why), ("switch_pin", Why::Missing));
+        let turns = sees("[filament_motion_sensor wheel]\nswitch_pin: PA4\n").unwrap_err();
+        assert_eq!(turns.why, Why::Unsupported);
     }
 
     #[test]

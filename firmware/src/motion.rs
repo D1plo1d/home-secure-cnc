@@ -284,9 +284,9 @@ fn run(parts: MotionParts, link: &'static Link) {
     // No machine, and so no heat, until somebody has said what this drives.
     let mut controller =
         Controller::<128>::new(&Profile::nothing(), delay).expect("tested in hs-cnc");
-    // Whether each switch, and a probe that is not Z's, connects its pin to ground
+    // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
-    let mut closes = [true; 4];
+    let mut closes = [true; 5];
     let mut probe_is_z = false;
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
@@ -320,8 +320,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 Inputs {
                     home: [low[0] == closes[0], low[1] == closes[1], z == closes[2]],
                     probe: felt == closes[3],
-                    // Closed while there is filament.
-                    no_filament: !low[3],
+                    no_filament: low[3] != closes[4],
                 },
             );
             let mut done = 0;

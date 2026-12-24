@@ -10,8 +10,8 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::slicer::PACK;
 use crate::{
-    Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shape, Share, Shop, Station,
-    StationConfig, Step, Which, Wish,
+    Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Shape,
+    Share, Shop, Station, StationConfig, Step, Which, Wish, roll_name,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -199,6 +199,9 @@ impl<F: Files> Shop<F> {
                 };
                 // While a guide is under way the machine is the guide's, but for
                 // stopping it.
+                if command == Command::Resume && self.has_none(i, drive) {
+                    return Some(Err("no filament"));
+                }
                 let guided = self.stations[i].guide.is_some();
                 if guided && !matches!(command, Command::Stop | Command::Cancel) {
                     return Some(Err("busy"));
@@ -210,32 +213,46 @@ impl<F: Files> Shop<F> {
                 let what = r.u8()?;
                 let drive = &mut **drives.get_mut(i)?;
                 match what {
-                    0 => {
-                        let to = Some(r.material()?).filter(|m| !m.kind.is_empty());
-                        if self.stations.get(i)?.config.unmeasured {
+                    0 | 4 => {
+                        if what == 0 && self.stations.get(i)?.config.unmeasured {
                             return Some(Err("not measured"));
                         }
-                        no(self.change_material(i, to, drive), "busy")
-                    }
-                    1 => no(self.guide_done(i, drive), "not now"),
-                    2 => no(self.guide_more(i), "not now"),
-                    3 => no(self.guide_stop(i, drive), "not now"),
-                    // It is in there already.
-                    4 => {
-                        let loaded = Some(r.material()?).filter(|m| !m.kind.is_empty());
-                        let station = self.stations.get_mut(i)?;
-                        if station.guide.is_some() {
+                        let to = match self.read_roll(r)? {
+                            Ok(to) => to,
+                            Err(why) => return Some(Err(why)),
+                        };
+                        let done = match what {
+                            0 => self.change_roll(i, to, drive),
+                            _ => self.is_loaded(i, to),
+                        };
+                        if !done {
+                            self.leave_roll(to);
                             return Some(Err("busy"));
                         }
-                        station.loaded = loaded;
-                        self.changed();
-                        Some(Ok(Vec::new()))
+                        Some(Ok(to.unwrap_or_default().to_vec()))
                     }
+                    1 => {
+                        let done = match r.u8() {
+                            Some(empty) => self.taken_away(i, empty != 0, drive),
+                            None => self.guide_done(i, drive),
+                        };
+                        no(done, "not now")
+                    }
+                    2 => no(self.guide_more(i), "not now"),
+                    3 => no(self.guide_stop(i, drive), "not now"),
                     5 => {
                         self.stations.get_mut(i)?.resting = r.u8()? != 0;
                         self.changed();
                         Some(Ok(Vec::new()))
                     }
+                    6 => {
+                        self.stations.get_mut(i)?.swaps = r.u8()? != 0;
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
+                    7 => no(self.start_anyway(i), "not now"),
+                    8 => no(self.carry_on(i, drive), "not now"),
+                    9 => no(self.off_seen(i, r.u8()? != 0), "not now"),
                     _ => None,
                 }
             }
@@ -302,16 +319,20 @@ impl<F: Files> Shop<F> {
                 let code = u64::from(r.u32()?) << 32 | u64::from(r.u32()?);
                 match r.0.is_empty() {
                     true => Some(match self.code(code) {
-                        Some(material) => {
+                        Some((material, size)) => {
                             let mut json = Json::new();
-                            json.object("", |j| write_material(j, material));
+                            json.object("", |j| {
+                                write_material(j, material);
+                                j.number("full", size.full);
+                                j.number("weight", size.weight);
+                            });
                             Ok(json.end().into_bytes())
                         }
                         None => Err("gone"),
                     }),
                     false => {
                         let material = r.material()?;
-                        self.learn_code(code, material);
+                        self.learn_code(code, material, r.size().unwrap_or_default());
                         Some(Ok(Vec::new()))
                     }
                 }
@@ -337,8 +358,57 @@ impl<F: Files> Shop<F> {
                 let at = r.u32()?;
                 Some(self.give_pack(at, r.0).map(|()| Vec::new()))
             }
+            0x14 => match r.u8()? {
+                0 => {
+                    let mut json = Json::new();
+                    json.list("", |j| {
+                        for roll in &self.rolls {
+                            j.object("", |j| {
+                                write_roll(j, roll);
+                                if self.is_on(roll.id) {
+                                    j.yes("on", true);
+                                }
+                            });
+                        }
+                    });
+                    Some(Ok(json.end().into_bytes()))
+                }
+                1 => no(self.forget_roll(r.roll()??), "busy"),
+                2 => {
+                    let (id, left) = (r.roll()??, r.f32()?);
+                    no(self.set_left(id, Some(left).filter(|l| *l >= 0.0)), "gone")
+                }
+                _ => None,
+            },
             _ => None,
         }
+    }
+
+    /// What is to be put on: a material, and then nothing if that is all that is known,
+    /// `01` and the name of a roll that is known here, or `02` with a roll's name or
+    /// zeros and what there is to say about it.
+    fn read_roll(&mut self, r: &mut In<'_>) -> Option<Result<Option<RollId>, &'static str>> {
+        let material = r.material()?;
+        let new = match r.u8() {
+            None => NewRoll::default(),
+            Some(1) => {
+                let id = r.roll()??;
+                return Some(match self.roll(id) {
+                    Some(_) => Ok(Some(id)),
+                    None => Err("gone"),
+                });
+            }
+            Some(_) => NewRoll {
+                id: r.roll()?,
+                name: r.text()?,
+                size: r.size()?,
+                left: Some(r.f32()?).filter(|left| *left >= 0.0),
+            },
+        };
+        if material.kind.is_empty() {
+            return Some(Ok(None));
+        }
+        Some(Ok(Some(self.add_roll(material, new))))
     }
 
     /// Puts a package in another place: 0 is before everything of every device.
@@ -435,7 +505,8 @@ impl<F: Files> Shop<F> {
                 json.object("", |j| {
                     j.count("rev", self.seen());
                     j.count("i", i as u32);
-                    j.object("live", |j| write_live(j, &drives[i].status()));
+                    let left = self.left_on(&self.stations[i]);
+                    j.object("live", |j| write_live(j, &drives[i].status(), left));
                 });
                 let event = json.end();
                 self.show_others(&event);
@@ -561,6 +632,12 @@ impl<F: Files> Shop<F> {
         if let Some(loaded) = &station.loaded {
             j.object("loaded", |j| write_material(j, loaded));
         }
+        for (name, id) in [("roll", station.roll), ("off", station.off)] {
+            if let Some(roll) = id.and_then(|id| self.roll(id)) {
+                j.object(name, |j| write_roll(j, roll));
+            }
+        }
+        j.yes("swaps", station.swaps);
         j.object("work", |j| {
             let (is, job) = match station.work {
                 Work::Unknown => ("unknown", None),
@@ -602,15 +679,26 @@ impl<F: Files> Shop<F> {
                 if let Some(to) = &guide.to {
                     j.object("to", |j| write_material(j, to));
                 }
+                for (name, id) in [("roll", guide.roll), ("old", guide.old)] {
+                    if let Some(roll) = id.and_then(|id| self.roll(id)) {
+                        j.object(name, |j| write_roll(j, roll));
+                    }
+                }
+                j.yes("spent", guide.spent);
             });
         }
         if let Some((job, material)) = &station.wants {
             j.object("wants", |j| {
                 self.write_job(j, job, None);
                 j.object("material", |j| write_material(j, material));
+                if let Some(file) = self.queue.file(job.file) {
+                    j.number("need", file.needs.filament);
+                }
+                // What is on would do, if there were enough of it.
+                j.yes("short", self.is_short(station, job));
             });
         }
-        j.object("live", |j| write_live(j, status));
+        j.object("live", |j| write_live(j, status, self.left_on(station)));
     }
 
     /// `names`: what it was called, in case the group has taken it out.
@@ -778,6 +866,17 @@ fn write_material(j: &mut Json, material: &Material) {
     j.text("colour", &material.colour);
 }
 
+fn write_roll(j: &mut Json, roll: &Roll) {
+    j.text("id", roll_name(&roll.id));
+    write_material(j, &roll.material);
+    j.text("name", &roll.name);
+    j.number("full", roll.size.full);
+    j.number("weight", roll.size.weight);
+    if let Some(left) = roll.left {
+        j.number("left", left);
+    }
+}
+
 fn write_needs(j: &mut Json, needs: &Needs) {
     j.text("kind", kind(needs.kind));
     j.text("model", &needs.model);
@@ -817,7 +916,7 @@ fn write_ended(j: &mut Json, ended: Ended) {
     }
 }
 
-fn write_live(j: &mut Json, status: &Status) {
+fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
     let state = match status.state {
         State::Idle => "idle",
         State::Homing => "homing",
@@ -841,6 +940,7 @@ fn write_live(j: &mut Json, status: &Status) {
                     Reason::Program => "program",
                     Reason::Filament => "filament",
                     Reason::RanOut => "ran out",
+                    Reason::Low => "low",
                     Reason::Tool(_) => "tool",
                 },
             );
@@ -873,6 +973,12 @@ fn write_live(j: &mut Json, status: &Status) {
             j.count("left", minutes.into());
         }
         j.number("used", status.used);
+    }
+    if let Some(there) = status.filament {
+        j.yes("filament", there);
+    }
+    if let Some(left) = left {
+        j.number("roll", left);
     }
     j.list("heat", |j| {
         status.heat.iter().for_each(|h| j.number("", *h))
