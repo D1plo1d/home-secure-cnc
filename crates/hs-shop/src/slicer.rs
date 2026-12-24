@@ -93,7 +93,9 @@ impl Release {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Out(alloc::vec![FORMAT]);
         let (major, minor, patch) = self.interface;
-        [major, minor, patch].map(|number| out.u16(number));
+        for number in [major, minor, patch] {
+            out.u16(number);
+        }
         out.u32(self.serial);
         out.0.extend_from_slice(&self.sha);
         out.0.extend_from_slice(&self.pack);

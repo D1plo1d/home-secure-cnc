@@ -20,8 +20,8 @@ use hs_device::{
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop, StationConfig,
-    Version, Wish, Work,
+    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop,
+    StationConfig, Wish, Work,
 };
 use motion_sim::machine::{Machine, printer_profile};
 
