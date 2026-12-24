@@ -464,6 +464,79 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
 }
 
 #[test]
+fn the_bed_rests_while_a_print_waits_for_filament() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let (old, new) = (red(&mut works, None), red(&mut works, None));
+    assert!(works.shop.is_loaded(0, Some(old)));
+    let rests = |works: &mut Works, to: f32| {
+        let mut request = vec![9, 0, 0x0a];
+        request.extend(to.to_be_bytes());
+        works.with(|shop, d| shop.request(&request, d))
+    };
+    assert_eq!(&rests(&mut works, 900.0)[1..], b"too hot");
+    assert_eq!(rests(&mut works, 45.0), [0]);
+    // It is kept.
+    let mut again = Works::new(vec![printer("Ada", 250.0, 100)]);
+    assert!(again.shop.restore_bytes(&works.shop.to_bytes()));
+    assert_eq!(again.shop.stations[0].bed_rests, 45.0);
+
+    let warm = gcode("PLA", 0.2, 200).replace("G28", "M190 S60\nG28");
+    let ring = works.file("ring", &warm);
+    works
+        .shop
+        .add(package("Ring", 1, vec![part("ring", 1, &[ring])]))
+        .unwrap();
+    works.shop.clear(0, true);
+    let bed = |works: &Works| works.rigs[0].status().heat_target[1];
+    let wait = |works: &mut Works, minutes: u32| {
+        for _ in 0..minutes * 60 * 100 {
+            works.step();
+        }
+    };
+    works.until(600, "it prints", |w| w.rigs[0].status().used > 1.0);
+    // In any other pause it goes off as ever.
+    assert_eq!(works.with(|shop, d| shop.request(&[8, 0, 0], d)), [0]);
+    wait(&mut works, 11);
+    assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
+    assert_eq!(works.with(|shop, d| shop.request(&[8, 0, 1], d)), [0]);
+    works.until(600, "it goes on", |w| {
+        w.rigs[0].status().state == State::Running
+    });
+    assert_eq!(bed(&works), 60.0);
+
+    works.rigs[0].0.no_filament = true;
+    works.until(20, "it stops", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::RanOut)
+    });
+    wait(&mut works, 9);
+    assert_eq!(bed(&works), 60.0, "somebody may come at once");
+    wait(&mut works, 60);
+    let status = works.rigs[0].status();
+    assert_eq!(status.heat_target, [0.0, 45.0]);
+    assert!((status.heat[1] - 45.0).abs() < 1.0, "{:?}", status.heat);
+    // From the phone, while it waits. Never hotter than for the print.
+    for (to, is) in [(50.0, 50.0), (0.0, 0.0), (80.0, 60.0), (45.0, 45.0)] {
+        assert_eq!(rests(&mut works, to), [0]);
+        works.step();
+        works.step();
+        assert_eq!(bed(&works), is);
+    }
+
+    // It warms up while a person changes the roll.
+    assert!(works.with(|shop, d| shop.change_roll(0, Some(new), d[0])));
+    works.step();
+    assert_eq!(bed(&works), 60.0);
+    // Who leaves in the middle of that finds it resting again.
+    wait(&mut works, 20);
+    assert_eq!(bed(&works), 45.0);
+    walk(&mut works, true);
+    works.until(600, "the ring is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert_eq!(bed(&works), 0.0);
+}
+
+#[test]
 fn without_a_switch_the_count_says_when_a_roll_is_empty() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let mut profile = motion_sim::machine::printer_profile();

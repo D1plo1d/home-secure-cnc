@@ -158,7 +158,8 @@ no roll has exactly what its label says.
 **When it runs out.** With a switch that feels filament (`docs/setup.md`), that says so
 before the end is in the machine. Without one the print waits when 3 m are left by the
 count. Either way it goes on to where the file lays nothing down, if there is one soon
-enough, and waits next to the print (`docs/machine.md`, "Pausing"). An empty roll is
+enough, and waits next to the print (`docs/machine.md`, "Pausing"). The bed goes off
+after 10 minutes, or rests at a temperature set for the printer. An empty roll is
 forgotten; if the switch or the count was wrong, the print can carry on with what is in.
 
 Somebody may also just pull the filament out. A printer with a switch notices, and says
@@ -179,7 +180,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more, `04` it is not being made on a device that is gone | |
 | Bed is clear | `07` ‖ machine[1] ‖ came out well[1] | |
 | Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
-| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out | for `00` and `04` the roll's name[4] |
+| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out, `0a` ‖ °C (f32): how warm the bed rests while a print waits for filament, 0 for off | for `00` and `04` the roll's name[4] |
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
 | The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of `slicer.pack`, or of a file compressed with gzip (`hs_slicer::part`) |
 | Give it the slicer | `13` ‖ at[4] ‖ bytes, in order | `02` ‖ `not it` at the end if it is another |
