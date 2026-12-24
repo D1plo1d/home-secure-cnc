@@ -215,6 +215,8 @@ impl World {
         let count = self.shop.stations.len();
         let rig = self.rigs.get_mut(i)?;
         match parts.next() {
+            // Somebody pushes some through its wheel.
+            Some("push") => rig.machine.went_by += 10.0,
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
             Some("switches") => rig.hand = Some(Instant::now()),

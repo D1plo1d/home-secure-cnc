@@ -144,6 +144,22 @@ try {
   check(!/step_pin|mcu|unchecked/.test(kept), "and nothing that is the board's");
   step("its motors and switches have to be tried, and what is wrong with them is put right");
 
+  // A wheel that the filament turns, instead of a switch. It is on for the rest of this test.
+  await card("Ada").getByRole("button", { name: /More about/ }).click();
+  await app.locator("#sheet").getByRole("button", { name: /^Settings/ }).click();
+  await app.locator('#su-sees [data-v="wheel"]').click();
+  check(await app.locator("#su-every").inputValue() === "7", "Klipper's length is there to begin with");
+  await picture("wheel");
+  await button("Save").click();
+  await setup().getByText("It has not turned yet").waitFor({ timeout: 30000 });
+  await fetch(`http://localhost:${port}/bed/0/push`);
+  // Its motors have been tried.
+  await tryOut(app, port, 0, { motors: 0, paper: false });
+  await button("It works").click();
+  const wheeled = await app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
+  check(/\[filament_motion_sensor filament\]\nswitch_pin: \^\ndetection_length: 7\n/.test(wheeled) && !/switch_sensor/.test(wheeled), `it has a wheel (${wheeled})`);
+  step("a wheel that filament turns is asked for and tried as well");
+
   // One chip, one machine.
   check(!(await button("Add a machine").count()), "no second machine is offered");
   await app.getByText("just enough power for one machine").waitFor();

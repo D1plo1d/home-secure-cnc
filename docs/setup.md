@@ -136,15 +136,14 @@ works the other way round.
 | `[spindle]` | `max_speed`: this is a mill |
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
+| `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
 | `[thermistor name]` | a sensor of its own, as in Klipper |
 
 Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
 switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
-finding an end by stalling the motor against it, sensors that need an amplifier, a
-filament sensor with a wheel that turns,
-more than 4,000 steps a millimetre.
+finding an end by stalling the motor against it, sensors that need an amplifier, more than 4,000 steps a millimetre.
 
 ## Other kinds of printers
 

@@ -83,7 +83,8 @@ its spindle.
 
 A printer first goes on to where the file goes from one place to another and lays nothing
 down, so that the print has no mark of the pause. It waits for that for 2 s, or for 10 mm of filament
-after a switch has seen the end of a roll; then it stops where it is. It pulls the
+after a switch has seen the end of a roll; then it stops where it is. If a wheel says that
+the filament does not move, it stops at once, as nothing comes out any more. It pulls the
 filament back as far as the file itself does between two lines, lifts, and goes to the
 corner furthest from what it has laid down, where it can drip. It stays above
 the print if something that is made already may be in the way.

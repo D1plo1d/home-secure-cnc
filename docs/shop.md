@@ -132,6 +132,27 @@ is clean. The machine does what it can by itself. The same way serves in the
 middle of a print, when filament runs out or a file asks for a change; the print
 then goes on by itself.
 
+## By itself, or when somebody says so
+
+Each machine either starts on the next thing it can make by itself, or waits for a person
+to press Print for each (`by_hand`; the app: "Starting the next print"). By itself is how
+it begins.
+
+| | By itself | When I press Print |
+|---|---|---|
+| A bed | starts once a person has said that the bed is empty | also waits for Print |
+| A belt | takes what is done off its end and starts, and needs nobody | keeps what is done until a person has seen it, and waits for Print |
+
+A belt that works by itself starts with whatever is on the roll, as if "Change rolls in a
+print" were on: nobody is there to ask before. What is left for a person is a roll that is
+empty, a material that nothing in the queue goes with, a print that went wrong, and to say
+that the belt is empty after the power was off, as nobody knows what is on it then.
+
+Of a group's machines, one that waits for Print does not hold up others: one that works by
+itself asks for material for a job even if the other has it on.
+
+Only belts can clear themselves so far.
+
 ## Rolls of filament
 
 A barcode says how much is on a full roll: all 13,616 in the list do, and 1,750 also what
@@ -149,6 +170,13 @@ the same roll with the same amount left. That works on any printer of the group:
 finds the device that knows it and hands it on. Each device knows 40; of more than that the
 one not used for longest is forgotten.
 
+**Labels.** Whoever has a label printer says how large its labels are, under "Rolls of
+filament". From then on a roll that comes off is offered with one: its name, what it is,
+and bars to scan in place of typing (an EAN-13 from the range that shops keep for
+themselves, `297700` and the name as a number, so no product has it). It goes to the
+browser's print screen, or is saved as a picture for a label printer's own app. The page
+around the app does that (`lend.js` in `home-safe`), as a device's app may not.
+
 **Too little for a print.** The machine asks for another roll before it begins, and makes
 something smaller meanwhile, or leaves it to a machine that has enough. A person can say
 to start all the same, once or, with "Change rolls in a print", always: then the print
@@ -156,7 +184,9 @@ waits for the next roll when this one is empty. The last 3 m (9 g) are not count
 no roll has exactly what its label says.
 
 **When it runs out.** With a switch that feels filament (`docs/setup.md`), that says so
-before the end is in the machine. Without one the print waits when 3 m are left by the
+before the end is in the machine. A wheel that the filament turns says so too, and also
+when it hangs on its roll or cannot get through the nozzle; a person then says whether
+the roll is empty or it moves again. With neither the print waits when 3 m are left by the
 count. Either way it goes on to where the file lays nothing down, if there is one soon
 enough, and waits next to the print (`docs/machine.md`, "Pausing"). The bed goes off
 after 10 minutes, or rests at a temperature set for the printer. An empty roll is
@@ -180,7 +210,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more, `04` it is not being made on a device that is gone | |
 | Bed is clear | `07` ‖ machine[1] ‖ came out well[1] | |
 | Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
-| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out, `0a` ‖ °C (f32): how warm the bed rests while a print waits for filament, 0 for off | for `00` and `04` the roll's name[4] |
+| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out, `0a` ‖ °C (f32): how warm the bed rests while a print waits for filament, 0 for off, `0b` ‖ a person starts each job[1], `0c` start the next | for `00` and `04` the roll's name[4] |
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
 | The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of `slicer.pack`, or of a file compressed with gzip (`hs_slicer::part`) |
 | Give it the slicer | `13` ‖ at[4] ‖ bytes, in order | `02` ‖ `not it` at the end if it is another |
@@ -190,7 +220,7 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | A machine's settings | `0f` ‖ machine[1] | text |
 | Ask another device | `11` ‖ device[8] ‖ a request | a number[4] to ask for the answer with |
 | Its answer | `12` ‖ number[4] | the answer whole, or `02` ‖ `not yet` |
-| Rolls | `14` ‖ `00` all, `01` ‖ name[4]: forget it, `02` ‖ name[4] ‖ mm (f32): that is left | JSON for `00` |
+| Rolls | `14` ‖ `00` all, `01` ‖ name[4]: forget it, `02` ‖ name[4] ‖ mm (f32): that is left, `03` ‖ width[1] ‖ height[1] of labels in mm, zeros for none | JSON for `00` |
 | What a barcode is on | `10` ‖ code[8] ‖ perhaps a material ‖ size, to remember | the material and size, or nothing |
 
 A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖

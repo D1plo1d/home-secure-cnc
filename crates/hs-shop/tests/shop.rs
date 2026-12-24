@@ -540,7 +540,7 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
 fn without_a_switch_the_count_says_when_a_roll_is_empty() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let mut profile = motion_sim::machine::printer_profile();
-    profile.sees_filament = false;
+    profile.sensor = hs_cnc::FilamentSensor::None;
     works.rigs[0].0 = motion_sim::machine::Machine::new(profile, [30.0, 20.0, 5.0]);
     works.rigs[0].0.fed = true;
     let id = red(&mut works, Some(END + 1.0));
@@ -1096,17 +1096,84 @@ fn a_round_bed_has_no_corners() {
     });
 }
 
-#[test]
-fn a_belt_clears_itself() {
-    let belt = moved_by(
+fn belt() -> String {
+    moved_by(
         "[printer]\nkinematics: corexy\nmax_velocity: 200\nmax_accel: 1500\n[stepper_x]\n\
          microsteps: 16\nrotation_distance: 40\nposition_endstop: 0\nposition_max: 220\n\
          homing_speed: 50\n[stepper_y]\nmicrosteps: 16\nrotation_distance: 40\n\
          position_endstop: 0\nposition_max: 240\nhoming_speed: 50\n[stepper_z]\nmicrosteps: 16\n\
          rotation_distance: 8\nposition_endstop: 0\nposition_max: 20000000\n[home_secure]\nbelt_clear: 250\n",
-    );
+    )
+}
+
+#[test]
+fn a_person_can_start_every_print() {
     let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
-    works.set_up(None, described("Bea", "", &belt)).unwrap();
+    works.set_up(None, described("Bea", "", &belt())).unwrap();
+    let id = red(&mut works, Some(END + 1.0));
+    assert!(works.shop.is_loaded(0, Some(id)));
+    let ask = |works: &mut Works, request: &[u8]| works.with(|shop, d| shop.request(request, d));
+    assert_eq!(ask(&mut works, &[9, 0, 0x0b, 1]), [0]);
+    assert!(
+        ask(&mut works, &[9, 0, 0x0c]).len() > 1,
+        "there is nothing yet"
+    );
+    works.shop.clear(0, true);
+    let file = works.file(
+        "ring.gcode",
+        &gcode("PLA", 0.2, 40).replace("G28", "G28 X Y"),
+    );
+    works
+        .shop
+        .add(package("Rings", 3, vec![part("ring", 1, &[file])]))
+        .unwrap();
+    works.step();
+    // First it asks for enough filament, as somebody is there.
+    assert!(works.shop.stations[0].wants.is_some());
+    works.shop.set_left(id, Some(50_000.0));
+    works.step();
+    assert!(works.shop.stations[0].wants.is_none() && works.shop.stations[0].next.is_some());
+    let wait = |works: &mut Works| {
+        for _ in 0..5000 {
+            works.step();
+        }
+    };
+    wait(&mut works);
+    assert_eq!(works.shop.stations[0].work, Work::Clear);
+    assert_eq!(ask(&mut works, &[9, 0, 0x0c]), [0]);
+    works.until(200, "the first is made", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    // It stays on the belt until somebody has seen it, and the next is theirs to start.
+    let along = works.rigs[0].0.position()[2];
+    wait(&mut works);
+    assert!(matches!(works.shop.stations[0].work, Work::Done(..)));
+    assert!((works.rigs[0].0.position()[2] - along).abs() < 0.01);
+    assert_eq!(ask(&mut works, &[7, 0, 1]), [0]);
+    works.until(60, "it has gone off", |w| w.shop.stations[0].next.is_some());
+    assert!(works.rigs[0].0.position()[2] > along + 249.0);
+    wait(&mut works);
+    assert_eq!(works.shop.stations[0].work, Work::Clear);
+
+    // That is kept. By itself it does the rest, with what little there is on the roll.
+    works.shop.set_left(id, Some(END + 1.0));
+    let kept = works.shop.to_bytes();
+    let mut again = bare(1, Store::Memory(Memory::new(1 << 20)));
+    assert!(again.shop.restore_bytes(&kept) && again.shop.stations[0].by_hand);
+    assert_eq!(ask(&mut works, &[9, 0, 0x0b, 0]), [0]);
+    works.until(600, "the roll is empty", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::Low)
+    });
+    assert!(works.with(|shop, d| shop.carry_on(0, d[0])));
+    works.until(600, "all are made", |w| {
+        w.shop.queue.packages.iter().all(|p| p.parts[0].made == 3)
+    });
+}
+
+#[test]
+fn a_belt_clears_itself() {
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.set_up(None, described("Bea", "", &belt())).unwrap();
     works.load(0, "PLA", "#ffffff");
     works.shop.clear(0, true);
     let file = works.file(

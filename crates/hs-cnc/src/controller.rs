@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{BED, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
+use crate::{BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
 use hs_motion::{AXES, E, Engine, Kinematics, MESH, Mesh, Move, Refused, millimetres, units};
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
@@ -91,6 +91,9 @@ pub enum Reason {
     Filament,
     /// The filament has run out.
     RanOut,
+    /// The filament does not move although the motor pushes it: it has run out, is held by
+    /// its roll, or cannot get through the nozzle.
+    Stuck,
     /// Hardly any filament is left: [`Command::Low`].
     Low,
     /// The job wants this tool.
@@ -237,6 +240,8 @@ pub struct Inputs {
     pub probe: bool,
     /// Whether the filament has run out.
     pub no_filament: bool,
+    /// The pin of a wheel that filament turns, whichever way round.
+    pub wheel: bool,
 }
 
 /// What to do with everything that is not a motor.
@@ -303,6 +308,8 @@ pub struct Status {
     pub fed: f32,
     /// Whether there is filament, if a switch says so.
     pub filament: Option<bool>,
+    /// How often a wheel that filament turns has said that it moves, if there is one.
+    pub wheel: Option<u32>,
     /// Whether anything moves.
     pub moving: bool,
     /// Whether the switches of X, Y and Z are pressed.
@@ -562,6 +569,9 @@ pub struct Controller<const N: usize> {
     seen: bool,
     gone: u8,
     watched: bool,
+    /// The wheel's pin, how often it has changed, and how far the filament was meant to be
+    /// then.
+    wheel: (bool, u32, i64),
     /// Why it is to come to a pause at a good place.
     due: Option<Due>,
     /// Where the motors were meant to be last, how far the filament has been, and how far
@@ -647,6 +657,7 @@ impl<const N: usize> Controller<N> {
             seen: true,
             gone: 0,
             watched: true,
+            wheel: (false, 0, 0),
             due: None,
             was: [0; AXES],
             furthest: 0,
@@ -703,7 +714,9 @@ impl<const N: usize> Controller<N> {
             zero: self.zero,
             used: e - self.used_before,
             fed: e,
-            filament: self.profile.sees_filament.then_some(self.gone < GONE_FOR),
+            filament: (self.profile.sensor == FilamentSensor::Switch)
+                .then_some(self.gone < GONE_FOR),
+            wheel: matches!(self.profile.sensor, FilamentSensor::Wheel(_)).then_some(self.wheel.1),
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
@@ -1311,6 +1324,13 @@ impl<const N: usize> Controller<N> {
         if back <= PULLS {
             self.pull = self.pull.max(back);
         }
+        if let FilamentSensor::Wheel(every) = self.profile.sensor
+            && self.watched
+            && millimetres(at[E] - self.wheel.2) > every
+        {
+            // Nothing comes out any more, so there is nothing to wait for.
+            return self.pause(Reason::Stuck);
+        }
         let Some(due) = self.due.filter(|_| self.hold != Some(Hold::Probe)) else {
             return;
         };
@@ -1351,6 +1371,7 @@ impl<const N: usize> Controller<N> {
         self.watched = true;
         self.was = self.engine.place();
         self.furthest = self.was[E];
+        self.wheel.2 = self.was[E];
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.len = len;
@@ -1563,6 +1584,7 @@ impl<const N: usize> Controller<N> {
         // Filament that went in or out meanwhile does not count.
         self.was = self.engine.place();
         self.furthest = self.was[E] + units(self.back[1]);
+        self.wheel.2 = self.furthest;
         self.state = State::Running;
         true
     }
@@ -2711,6 +2733,10 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.seen |= !inputs.no_filament;
+        if self.wheel.0 != inputs.wheel {
+            let turns = self.wheel.1.wrapping_add(1);
+            self.wheel = (inputs.wheel, turns, self.engine.place()[E]);
+        }
         if self.state == State::Running && self.profile.kind == Kind::Printer {
             self.follow();
         }
@@ -2737,7 +2763,7 @@ impl<const N: usize> Controller<N> {
             false => self.gone.saturating_add(1),
         };
         if self.gone >= GONE_FOR
-            && self.profile.sees_filament
+            && self.profile.sensor == FilamentSensor::Switch
             && self.watched
             && self.state == State::Running
         {

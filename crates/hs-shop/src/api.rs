@@ -253,6 +253,14 @@ impl<F: Files> Shop<F> {
                     7 => no(self.start_anyway(i), "not now"),
                     8 => no(self.carry_on(i, drive), "not now"),
                     9 => no(self.off_seen(i, r.u8()? != 0), "not now"),
+                    0x0b => {
+                        let by_hand = r.u8()? != 0;
+                        let station = self.stations.get_mut(i)?;
+                        (station.by_hand, station.go) = (by_hand, false);
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
+                    0x0c => no(self.go(i), "not now"),
                     0x0a => {
                         let (to, station) = (r.f32()?, self.stations.get_mut(i)?);
                         if !(0.0..=station.config.can.heat[1]).contains(&to) {
@@ -386,6 +394,15 @@ impl<F: Files> Shop<F> {
                 2 => {
                     let (id, left) = (r.roll()??, r.f32()?);
                     no(self.set_left(id, Some(left).filter(|l| *l >= 0.0)), "gone")
+                }
+                3 => {
+                    let label = [r.u8()?, r.u8()?];
+                    if label != [0; 2] && !label.iter().all(|mm| (10..=200).contains(mm)) {
+                        return Some(Err("cannot"));
+                    }
+                    self.label = Some(label).filter(|label| *label != [0; 2]);
+                    self.changed();
+                    Some(Ok(Vec::new()))
                 }
                 _ => None,
             },
@@ -531,6 +548,11 @@ impl<F: Files> Shop<F> {
             j.count("rev", self.seen());
             self.write_group(j);
             j.yes("slicer", self.slicer.is_some());
+            if let Some(label) = self.label {
+                j.list("label", |j| {
+                    label.iter().for_each(|mm| j.count("", (*mm).into()))
+                });
+            }
             if let Some((got, len)) = self.pack_stands() {
                 j.object("pack", |j| {
                     j.yes("here", self.pack_here().is_some());
@@ -647,6 +669,10 @@ impl<F: Files> Shop<F> {
             }
         }
         j.yes("swaps", station.swaps);
+        j.yes("hand", station.by_hand);
+        if let Some(job) = &station.next {
+            j.object("next", |j| self.write_job(j, job, None));
+        }
         j.number("rests", station.bed_rests);
         j.object("work", |j| {
             let (is, job) = match station.work {
@@ -950,6 +976,7 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Reason::Program => "program",
                     Reason::Filament => "filament",
                     Reason::RanOut => "ran out",
+                    Reason::Stuck => "stuck",
                     Reason::Low => "low",
                     Reason::Tool(_) => "tool",
                 },
@@ -986,6 +1013,9 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
     }
     if let Some(there) = status.filament {
         j.yes("filament", there);
+    }
+    if let Some(turns) = status.wheel {
+        j.count("wheel", turns);
     }
     if let Some(left) = left {
         j.number("roll", left);

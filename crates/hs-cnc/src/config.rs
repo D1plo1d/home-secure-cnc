@@ -6,7 +6,8 @@
 //! Only what is about the machine is read. Pins are the board's own, so of a pin
 //! only its `!` counts: a motor that turns the other way round, or a switch that
 //! connects to ground when it is pressed, or while there is filament for a
-//! `[filament_switch_sensor]`. Two sections are not Klipper's:
+//! `[filament_switch_sensor]`; which way round a `[filament_motion_sensor]` is does not
+//! matter. Two sections are not Klipper's:
 //! `[spindle]` with `max_speed`, which makes it a mill, and `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
 //! that Z moves, and goes on by so many millimetres when something is done. In
@@ -14,7 +15,9 @@
 //! that may be missing: `turn-x`, `turn-y`, `turn-z`, `turn-a` for a delta's towers,
 //! `turn-e`, `end-x`, `end-y`, `path`.
 
-use crate::{BedArea, HeaterConfig, HomeConfig, Kind, Probe, Profile, Thermistor, Verify};
+use crate::{
+    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Probe, Profile, Thermistor, Verify,
+};
 use hs_motion::{
     Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, Shaper,
     StepperConfig,
@@ -295,7 +298,10 @@ impl Settings {
         max: [f32; 3],
     ) -> Result<Self, Wrong> {
         let mill = config.has("spindle");
-        let filament = if mill { None } else { filament(config)? };
+        let filament = match mill {
+            true => (FilamentSensor::None, false),
+            false => filament(config)?,
+        };
         let speed = config
             .number("printer", "max_velocity", 1.0..=100_000.0)?
             .min(FASTEST);
@@ -401,11 +407,11 @@ impl Settings {
                     true => config.number("spindle", "max_speed", 1.0..=100_000.0)?,
                     false => 0.0,
                 },
-                sees_filament: filament.is_some(),
+                sensor: filament.0,
                 unmeasured,
             },
             sensors,
-            closes: [false, false, false, false, filament.unwrap_or(false)],
+            closes: [false, false, false, false, filament.1],
             nozzle: match mill {
                 true => 0.0,
                 false => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
@@ -691,27 +697,36 @@ fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<Stepp
     ))
 }
 
-/// The switch that says whether there is filament, if there is one: whether it connects
-/// its pin to ground while there is. Klipper lets people give it any name.
-fn filament(config: &Config<'_>) -> Result<Option<bool>, Wrong> {
-    const SECTION: &str = "filament_switch_sensor";
-    let mut names = config.0.lines().filter_map(heading);
-    if names.any(|name| name.starts_with("filament_motion_sensor")) {
-        return Err(wrong(
-            "filament_motion_sensor",
-            "switch_pin",
-            Why::Unsupported,
-        ));
-    }
-    let mut names = config.0.lines().filter_map(heading);
-    let Some(name) = names.find(|name| name.split_ascii_whitespace().next() == Some(SECTION))
-    else {
-        return Ok(None);
+/// What says whether there is filament, and whether that connects its pin to ground while
+/// there is. Klipper lets people give these any name.
+fn filament(config: &Config<'_>) -> Result<(FilamentSensor, bool), Wrong> {
+    const SWITCH: &str = "filament_switch_sensor";
+    const WHEEL: &str = "filament_motion_sensor";
+    let find = |section: &str| {
+        let mut names = config.0.lines().filter_map(heading);
+        names.find(|name| name.split_ascii_whitespace().next() == Some(section))
     };
-    match config.get(name, "switch_pin") {
-        Some(pin) => Ok(Some(is_reversed(Some(pin)))),
-        None => Err(wrong(SECTION, "switch_pin", Why::Missing)),
+    let (name, section) = match (find(SWITCH), find(WHEEL)) {
+        (None, None) => return Ok((FilamentSensor::None, false)),
+        (Some(name), None) => (name, SWITCH),
+        (None, Some(name)) => (name, WHEEL),
+        // One pin is for this.
+        (Some(_), Some(_)) => return Err(wrong(WHEEL, "switch_pin", Why::Unsupported)),
+    };
+    let Some(pin) = config.get(name, "switch_pin") else {
+        return Err(wrong(section, "switch_pin", Why::Missing));
+    };
+    if section == SWITCH {
+        return Ok((FilamentSensor::Switch, is_reversed(Some(pin))));
     }
+    let every = match config.get(name, "detection_length") {
+        None => 7.0,
+        Some(every) => match every.trim().parse::<f32>() {
+            Ok(every) if (0.5..=200.0).contains(&every) => every,
+            _ => return Err(wrong(WHEEL, "detection_length", Why::Number)),
+        },
+    };
+    Ok((FilamentSensor::Wheel(every), false))
 }
 
 /// How an axis finds its place, and whether its switch closes when pressed.
@@ -999,21 +1014,30 @@ mod tests {
     }
 
     #[test]
-    fn knows_whether_there_is_a_switch_for_the_filament() {
+    fn knows_what_feels_the_filament() {
         let read = |more: &str| Settings::read(&format!("{ENDER}\n{more}"));
-        let sees = |more: &str| read(more).map(|s| (s.profile.sees_filament, s.closes[4]));
-        assert_eq!(sees(""), Ok((false, false)));
+        let sees = |more: &str| read(more).map(|s| (s.profile.sensor, s.closes[4]));
+        assert_eq!(sees(""), Ok((FilamentSensor::None, false)));
         let section = "[filament_switch_sensor my sensor]\npause_on_runout: True\n";
         for (pin, closes) in [("^PA4", false), ("^!PA4", true)] {
             assert_eq!(
                 sees(&format!("{section}switch_pin: {pin}")),
-                Ok((true, closes))
+                Ok((FilamentSensor::Switch, closes))
             );
         }
         let missing = sees(section).unwrap_err();
         assert_eq!((missing.key, missing.why), ("switch_pin", Why::Missing));
-        let turns = sees("[filament_motion_sensor wheel]\nswitch_pin: PA4\n").unwrap_err();
-        assert_eq!(turns.why, Why::Unsupported);
+        // As Klipper has it if nothing is said.
+        let wheel = "[filament_motion_sensor wheel]\nextruder: extruder\nswitch_pin: PA4\n";
+        for (more, every) in [("", 7.0), ("detection_length: 3.5\n", 3.5)] {
+            let read = sees(&format!("{wheel}{more}"));
+            assert_eq!(read, Ok((FilamentSensor::Wheel(every), false)));
+        }
+        let short = sees(&format!("{wheel}detection_length: 0")).unwrap_err();
+        assert_eq!(short.key, "detection_length");
+        // There is one pin for them.
+        let both = sees(&format!("{wheel}{section}switch_pin: PA5")).unwrap_err();
+        assert_eq!(both.why, Why::Unsupported);
     }
 
     #[test]
