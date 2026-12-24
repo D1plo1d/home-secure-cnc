@@ -82,8 +82,7 @@ all printers built with it, and nothing else has that name.
 - **The first one is given it by the app**, when somebody first drops a model: from this
   repository at the very commit that the firmware was built from (`HS_SLICER` changes
   where), or as a file that a person chooses. It takes nothing but the right one, so it
-  does not matter who had it. **While this repository is private, only choosing the file
-  works.**
+  does not matter who had it.
 - New firmware with another slicer has another name for it, and gets it the same way. The
   old one is removed.
 
