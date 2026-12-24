@@ -7,6 +7,7 @@
 //   node tools/shop-sim/slice.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
 import { check, dir, picture as shoot, pictures, start, step, visit } from "./harness.mjs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** A binary STL of boxes: [x, y, z, width, depth, height] each. */
@@ -26,7 +27,7 @@ const model = (name, ...list) => ({ name, mimeType: "model/stl", buffer: boxes(.
 let running, browser, page, app, failed = false;
 const picture = (name) => shoot(page, name);
 try {
-  running = await start();
+  running = await start(0, [], "", { SHOP_SLICER: "none" });
   const port = running.manifest.control_port;
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
   const card = (name) => app.locator("#stations .card", { hasText: name }).first();
@@ -45,8 +46,26 @@ try {
 
   // A small plate with a step on it.
   const began = Date.now();
-  await app.locator("#files").setInputFiles([model("coat_hook.stl", [0, 0, 0, 24, 16, 2], [0, 0, 0, 10, 16, 5])]);
-  await prep.waitFor();
+  const hook = [model("coat_hook.stl", [0, 0, 0, 24, 16, 2], [0, 0, 0, 10, 16, 5])], sheet = app.locator("#sheet");
+  await app.locator("#files").setInputFiles(hook);
+
+  // A new printer has no slicer, and takes the right one from wherever the app has it.
+  await sheet.getByText("This printer has no slicer yet").waitFor();
+  await picture("no-slicer");
+  const pack = join(import.meta.dirname, "../../web/slicer/cura/slicer.pack"), wrong = readFileSync(pack);
+  wrong[1000] ^= 1;
+  await page.route("https://raw.githubusercontent.com/**", (r) => r.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }));
+  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
+  await sheet.getByText("It is not to be had there just now").waitFor();
+  const chooses = page.waitForEvent("filechooser");
+  await sheet.getByRole("button", { name: "Choose the file" }).click();
+  await (await chooses).setFiles({ name: "slicer.pack", mimeType: "application/octet-stream", buffer: wrong });
+  await sheet.getByText("This is not the slicer that this printer was made for").waitFor({ timeout: 30000 });
+  await page.unroute("https://raw.githubusercontent.com/**");
+  await page.route(/^https:\/\/raw\.githubusercontent\.com\/D1plo1d\/home-secure-cnc\/[0-9a-f]{64}\/web\/slicer\/cura\/slicer\.pack$/, (r) => r.fulfill({ path: pack, headers: { "Access-Control-Allow-Origin": "*" } }));
+  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
+  await prep.waitFor({ timeout: 30000 });
+  step("a printer without a slicer is given it, and takes only the right one");
   await button("Slice").waitFor({ timeout: 60000 });
   console.log(`    the slicer was there after ${((Date.now() - began) / 1000).toFixed(1)} s`);
   await prep.getByText("24 × 16 × 5 mm").waitFor();

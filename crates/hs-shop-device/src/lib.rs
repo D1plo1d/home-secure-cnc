@@ -48,12 +48,22 @@ pub fn share<F: Files>(shop: &mut Shop<F>, random: Random) {
     shop.set_naming(|key, len| Box::new(Name(FileNaming::new(key, len))), random);
 }
 
+/// What devices call the slicer. Everybody may have it, and all are to call it the same,
+/// so its key is made of what is in it.
+pub fn name_of_pack(bytes: &[u8]) -> Shared {
+    let key = hs_crypto::kdf::sha256(&[b"home-secure-cnc/slicer/v1", bytes]);
+    let mut naming = FileNaming::new(key, bytes.len() as u32);
+    naming.feed(bytes);
+    naming.finish().to_bytes()
+}
+
 /// For `Machine::fetch`.
 pub fn fetch<F: Files>(shop: &Shop<F>) -> Option<Fetch> {
     let (shared, home) = shop.wanted()?;
     Some(Fetch {
         file: FileRef::from_bytes(&shared)?,
-        from: alloc::vec![home],
+        // The slicer is nobody's in particular.
+        from: Vec::from_iter((home != hs_shop::HERE).then_some(home)),
     })
 }
 

@@ -12,10 +12,6 @@ fn main() {
     fs::write(dir.join("app.html"), hs_shop_app::APP).expect("room");
     for name in [
         "app.js",
-        "worker.js",
-        "cura.wasm",
-        "base.json",
-        "materials.json",
         "printers.json",
         "setup.js",
         "scan.js",
@@ -24,4 +20,5 @@ fn main() {
     ] {
         fs::write(dir.join(name), hs_slicer::part(name).expect("it is there")).expect("room");
     }
+    fs::write(dir.join("slicer.pack"), hs_slicer::PACK_BYTES).expect("room");
 }

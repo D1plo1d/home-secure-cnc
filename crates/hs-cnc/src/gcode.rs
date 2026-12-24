@@ -110,6 +110,9 @@ mod tests {
                 (b'F', 1800.0)
             ]
         );
+        // As Cura writes them.
+        let back = Line::read(b"G1 F2700 E-.583").unwrap();
+        assert_eq!(back.number(b'E'), Some(-0.583));
         assert!(Line::read(b"; only a comment").unwrap().words().is_empty());
         assert!(Line::read(b"").unwrap().words().is_empty());
         let home = Line::read(b"G28 X Y").unwrap();

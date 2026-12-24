@@ -15,16 +15,44 @@ const STRENGTHS = [[10, "Light"], [20, "Normal"], [40, "Strong"], [100, "Solid"]
 
 // ------------------------------------------------------------ the slicer
 
-const unpack = (bytes, type) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: { "Content-Type": type } });
-
-/** What every slicer is started from, fetched once: `get(name)` gives the bytes. */
+/** What every slicer is started from, fetched once. */
 let files = null;
-async function fetchAll(get) {
-  const text = async (name) => (await unpack(await get(name), "text/plain")).text();
-  const [glue, module, base, materials] = await Promise.all([
-    text("worker.js"), get("cura.wasm").then((b) => unpack(b, "application/wasm").arrayBuffer()).then((b) => WebAssembly.compile(b)), text("base.json"), text("materials.json"),
-  ]);
-  return { address: URL.createObjectURL(new Blob([glue], { type: "text/javascript" })), module, base, materials, list: JSON.parse(materials), text };
+/**
+ * Takes it apart: `pieces` gives the bytes as they come, and `web/slicer/update.sh` says
+ * what is where. Each block is unpacked while the next is on its way, and the browser
+ * makes the engine ready from what there is.
+ */
+async function fetchAll(pieces) {
+  let all = new Uint8Array(1 << 20), have = 0;
+  const need = async (to) => {
+    while (have < to) {
+      const { done, value } = await pieces.next();
+      if (done) throw new Error("Some of the slicer is missing");
+      if (have + value.length > all.length) { const more = new Uint8Array(2 * (have + value.length)); more.set(all); all = more; }
+      all.set(value, have); have += value.length;
+    }
+  };
+  await need(4);
+  let at = 4 + new DataView(all.buffer).getUint32(0);
+  await need(at);
+  const parts = Object.entries(JSON.parse(new TextDecoder().decode(all.subarray(4, at)))), texts = {};
+  let module;
+  for (const [name, sizes] of parts) {
+    const blocks = [];
+    const next = async () => { const size = sizes[blocks.length]; if (!size) return null; await need(at + size); blocks.push(unlzma(all.subarray(at, at + size))); at += size; return blocks.at(-1); };
+    if (name === "cura.wasm") {
+      const stream = new ReadableStream({ async pull(to) { const block = await next(); if (block) to.enqueue(block); else to.close(); } });
+      const type = { headers: { "Content-Type": "application/wasm" } };
+      module = await WebAssembly.compileStreaming(new Response(stream, type)).catch(async (e) => {
+        if (!(e instanceof TypeError)) throw e;
+        // A browser that takes no stream there.
+        while (await next());
+        return WebAssembly.compile(await new Blob(blocks).arrayBuffer());
+      });
+    } else { while (await next()); texts[name] = await new Blob(blocks).text(); }
+  }
+  const base = texts["base.json"], materials = texts["materials.json"];
+  return { address: URL.createObjectURL(new Blob([texts["worker.js"]], { type: "text/javascript" })), module, base, materials, list: JSON.parse(materials) };
 }
 
 /** One slicer, in a worker of its own. It has one core: a frame like this one gets no shared memory. */
@@ -41,6 +69,8 @@ class Slicer {
     this.worker.onerror = (e) => this.end(e.message || "The slicer could not start.");
     await this.call("load", { threaded: false, module: files.module });
     await this.call("open", { base: files.base, materials: files.materials });
+    // Cura's own G-code does not say what it is for, and the queue goes by that.
+    await this.call("note", true);
     return this;
   }
   call(name, args) {
@@ -119,7 +149,7 @@ const FRONT = 5;
 
 /**
  * Opens the screen with some models.
- * `host`: `get(name)` fetches a file of the slicer, `shop()` tells how things
+ * `host`: `pack(said)` gives the slicer in pieces, `shop()` tells how things
  * are, `send(files, said)` puts G-code on the device and gives its numbers,
  * `queue(package)` adds to the queue, and `closed()` hears that it is over.
  * Answers with `{ add(files), close() }`.
@@ -153,14 +183,8 @@ function prepare(host) {
 
   async function ready() {
     if (!files) {
-      let known = 0, got = 0;
-      const get = (name) => host.get(name, (all, some, first) => {
-        if (first) known += all;
-        got += some;
-        loaded = Math.min(1, got / Math.max(known, 600e3));
-        bar();
-      });
-      files = await fetchAll(get);
+      let got = 0;
+      files = await fetchAll(host.pack((all, some) => { got += some; loaded = got / all; bar(); }));
     }
     if (engine && !engine.dead) return engine;
     engine = await new Slicer().start();
@@ -735,7 +759,7 @@ async function profile(host, i) {
   $("settings-close").onclick = () => $("settings").close();
   draw();
   try {
-    files ??= await fetchAll(host.get);
+    files ??= await fetchAll(host.pack());
     engine = await new Slicer().start();
     const definition = await definitionOf(host, group);
     if (!definition) throw new Error("The slicer does not know this printer.");

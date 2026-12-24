@@ -6,7 +6,9 @@ use crate::agree::What;
 use crate::group::hex;
 use crate::json::Json;
 use crate::keep::In;
+use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
+use crate::slicer::PACK;
 use crate::{
     Fit, HERE, Job, Material, Names, Needs, Never, Package, Part, Shape, Share, Shop, Station,
     StationConfig, Step, Which, Wish,
@@ -247,7 +249,17 @@ impl<F: Files> Shop<F> {
             0x0b => {
                 let at = r.u32()? as usize;
                 let name = r.text()?;
-                Some(match self.slicer.and_then(|slicer| slicer(&name)) {
+                if name == PACK {
+                    let Some(pack) = self.pack_here() else {
+                        return Some(Err("gone"));
+                    };
+                    let mut out = Vec::from(&pack[64..]);
+                    out.resize(4 + READ, 0);
+                    let count = self.files.read(number_of(&pack), at as u32, &mut out[4..]);
+                    out.truncate(4 + count);
+                    return Some(Ok(out));
+                }
+                Some(match self.slicer.and_then(|slicer| (slicer.part)(&name)) {
                     Some(file) => {
                         let rest = file.get(at..).unwrap_or_default();
                         let mut out = Vec::from((file.len() as u32).to_be_bytes());
@@ -320,6 +332,10 @@ impl<F: Files> Shop<F> {
                     Some(Some(answer)) if answer.is_empty() => Err("away"),
                     Some(Some(answer)) => Ok(answer),
                 })
+            }
+            0x13 => {
+                let at = r.u32()?;
+                Some(self.give_pack(at, r.0).map(|()| Vec::new()))
             }
             _ => None,
         }
@@ -435,6 +451,14 @@ impl<F: Files> Shop<F> {
             j.count("rev", self.seen());
             self.write_group(j);
             j.yes("slicer", self.slicer.is_some());
+            if let Some((got, len)) = self.pack_stands() {
+                j.object("pack", |j| {
+                    j.yes("here", self.pack_here().is_some());
+                    j.yes("coming", self.pack_comes());
+                    j.count("got", got);
+                    j.count("len", len);
+                });
+            }
             j.count("most", self.most_machines as u32);
             j.text(
                 "card",

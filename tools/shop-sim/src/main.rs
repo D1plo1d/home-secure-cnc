@@ -17,6 +17,7 @@
 //! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs.
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
+//! - `SHOP_SLICER`: `none` to start without the slicer, as a new printer does.
 //! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
 //! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
@@ -266,7 +267,21 @@ impl hs_device::Machine for Workshop {
     }
 
     fn random(&mut self, random: fn(&mut [u8])) {
-        hs_shop_device::share(&mut self.0.lock().expect("no panics").shop, random);
+        let shop = &mut self.0.lock().expect("no panics").shop;
+        hs_shop_device::share(shop, random);
+        // A printer is given it by the app, or by another printer. Here there is no need
+        // to wait for that, but for who wants to see it (SHOP_SLICER=none).
+        if std::env::var("SHOP_SLICER").as_deref() != Ok("none") {
+            for (at, piece) in (0..)
+                .step_by(PIECE)
+                .zip(hs_slicer::PACK_BYTES.chunks(PIECE))
+            {
+                if let Err(why) = shop.give_pack(at, piece) {
+                    eprintln!("shop-sim: no slicer: {why}");
+                    break;
+                }
+            }
+        }
     }
 
     fn fetch(&mut self) -> Option<Fetch> {
@@ -326,6 +341,9 @@ impl hs_device::Machine for Workshop {
         self.0.lock().expect("no panics").shop.is_busy()
     }
 }
+
+/// Bytes of the slicer taken in at once.
+const PIECE: usize = 1 << 15;
 
 fn station(name: &str) -> Option<(StationConfig, Machine)> {
     let (profile, called, model, cura, start) = match name {
@@ -414,7 +432,10 @@ fn main() {
     });
     let mut shop = Shop::new(configs, files);
     shop.set_most_machines(most);
-    shop.set_slicer(hs_slicer::part);
+    shop.set_slicer(hs_shop::Slicer {
+        part: hs_slicer::part,
+        pack: hs_slicer::PACK,
+    });
     shop.set_most_kept(16_000);
     if let Some(dir) = &dir
         && let Ok(kept) = fs::read(dir.join("queue"))

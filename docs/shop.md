@@ -17,8 +17,9 @@ in.
 The app takes models (STL, OBJ, 3MF) as well as G-code, and slices them itself, in
 the browser: `web/slicer`, with Cura ported to WebAssembly
 ([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The device gives the app the
-slicer when somebody has a model, about 600 kB, so it works without the internet
+slicer when somebody has a model, 0.7 MB, so it works without the internet
 and there is no other server to trust. Models never leave the browser.
+[Where the slicer is](#where-the-slicer-is) says how the device came by it.
 
 - What is loaded is chosen already, and the layers that are usual for the nozzle.
   All of Cura's settings are behind "More settings".
@@ -67,6 +68,31 @@ always kept. After a restart, files that nothing in the queue uses are removed.
 What can be kept of a device's own queue is 16,000 bytes, about seventy files; past that
 the app says that the queue is full. Of one that is shared see
 [below](#printers-with-a-device-each).
+
+## Where the slicer is
+
+It is too large for the firmware, so it is a file in the DHT like something to print
+(`web/slicer/cura/slicer.pack`), on the SD card, or in memory without one. The firmware
+has its name (`hs_slicer::PACK`), which is made of what is in it, so it is the same on
+all printers built with it, and nothing else has that name.
+
+- **A printer without it gets it from any other device of its owner**, as soon as it hears
+  that one has it, or looks every five minutes. Devices with a card keep pieces of it for
+  the others, like all files that somebody wants kept.
+- **The first one is given it by the app**, when somebody first drops a model: from this
+  repository at the very commit that the firmware was built from (`HS_SLICER` changes
+  where), or as a file that a person chooses. It takes nothing but the right one, so it
+  does not matter who had it. **While this repository is private, only choosing the file
+  works.**
+- New firmware with another slicer has another name for it, and gets it the same way. The
+  old one is removed.
+
+What the app needs to set printers up, look at models and read barcodes is still in the
+firmware (0.4 MB), so all of that works before the slicer is there.
+
+It is packed with LZMA in four blocks, which the page unpacks while the next is on its
+way (`web/slicer/unpack.js`). `web/slicer/update.sh` has what was measured: that is ready
+0.1 to 0.2 seconds sooner than with gzip, at what a chip is expected to send.
 
 ## Packages
 
@@ -124,7 +150,8 @@ The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
 | Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
 | Material | `09` ‖ machine[1] ‖ `00` ‖ material: load, `01` done my part, `02` more, `03` leave it, `04` ‖ material: in there already, `05` ‖ resting[1] | |
 | Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
-| The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of a file compressed with gzip (`hs_slicer::part`) |
+| The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of `slicer.pack`, or of a file compressed with gzip (`hs_slicer::part`) |
+| Give it the slicer | `13` ‖ at[4] ‖ bytes, in order | `02` ‖ `not it` at the end if it is another |
 | Give up the queue on a card that is not in | `0c` | |
 | Set up a machine | `0d` ‖ machine[1] (`ff` for a new one) ‖ name ‖ model ‖ Cura's name ‖ profile ‖ settings, the last two with a length[2] | `00` ‖ machine[1], or `01` ‖ section, key and why, with bars between |
 | Take a machine away | `0e` ‖ machine[1] | |

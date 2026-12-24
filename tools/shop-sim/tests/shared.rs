@@ -132,6 +132,15 @@ impl Printer {
         }
     }
 
+    /// What the app hears.
+    fn request(&mut self, request: &[u8]) -> Vec<u8> {
+        self.shop.request(request, &mut [&mut self.rig])
+    }
+
+    fn ask(&mut self, request: &[u8]) -> String {
+        String::from_utf8(self.request(request)).unwrap()
+    }
+
     /// Takes a file from the app.
     fn upload(&mut self, name: &str, bytes: &[u8]) -> u32 {
         let len = bytes.len() as u32;
@@ -635,4 +644,52 @@ fn two_that_an_admin_told_to_go_on_apart_are_one_again() {
         assert_eq!((workshop.part(i).made, workshop.part(i).making), (6, 0));
         assert_eq!(workshop.work(i), Work::Clear);
     }
+}
+
+#[test]
+fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
+    // The name that is built into printers is that of the file that is in the source.
+    let real = hs_shop_device::name_of_pack(hs_slicer::PACK_BYTES);
+    assert!(real == hs_slicer::PACK, "web/slicer/update.sh makes both");
+
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i * i / 7) as u8).collect();
+    let pack = hs_shop_device::name_of_pack(&bytes);
+    // The first two share a queue, the third is on its own.
+    let mut workshop = Workshop::new(3, 2);
+    for i in 0..3 {
+        let part = |_: &str| None;
+        workshop
+            .printer(i)
+            .shop
+            .set_slicer(hs_shop::Slicer { part, pack });
+    }
+    let has = |w: &Workshop, i: usize| w.printer(i).ask(&[0]).contains("\"pack\":{\"here\":true");
+    workshop.run(30, "", |_| false);
+    assert!((0..3).all(|i| !has(&workshop, i)));
+    {
+        let shop = &mut workshop.printer(0).shop;
+        // One that is not it, or not in order, is not taken.
+        for (at, piece) in (0..).step_by(4096).zip(bytes.chunks(4096)) {
+            let mut wrong = piece.to_vec();
+            wrong[0] ^= u8::from(at == 8192);
+            let last = at as usize + piece.len() == bytes.len();
+            assert_eq!(
+                shop.give_pack(at, &wrong),
+                if last { Err("not it") } else { Ok(()) }
+            );
+        }
+        assert_eq!(shop.give_pack(4096, &bytes[4096..]), Err("order"));
+        for (at, piece) in (0..).step_by(4096).zip(bytes.chunks(4096)) {
+            assert_eq!(shop.give_pack(at, piece), Ok(()));
+        }
+    }
+    assert!(has(&workshop, 0) && !has(&workshop, 1));
+    // One that it shares a queue with hears of it. The others look every five minutes.
+    workshop.run(30, "the second has it", |w| has(w, 1));
+    workshop.run(400, "the others have it", |w| has(w, 1) && has(w, 2));
+    let mut read = vec![0x0b, 0, 0, 0, 100, 11];
+    read.extend_from_slice(b"slicer.pack");
+    let answer = workshop.printer(2).request(&read);
+    assert_eq!(answer[..5], [0, 0, 3, 13, 64]);
+    assert_eq!(answer[5..], bytes[100..][..answer.len() - 5]);
 }

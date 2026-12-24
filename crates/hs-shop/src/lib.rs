@@ -30,6 +30,7 @@ mod queue;
 mod scan;
 mod share;
 mod shop;
+mod slicer;
 mod talk;
 
 pub use agree::{Change, Decision, Version, merge};
@@ -39,6 +40,7 @@ pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
 pub use queue::{File, HERE, Job, Key, Member, Naming, Package, Part, Queue, Share, Shared, Which};
 pub use scan::Scanner;
 pub use shop::{
-    Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Slicer,
-    Station, StationConfig, Store, Work,
+    Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Station,
+    StationConfig, Store, Work,
 };
+pub use slicer::Slicer;

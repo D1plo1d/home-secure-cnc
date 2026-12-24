@@ -1888,6 +1888,7 @@ version = "0.0.0"
 name = "hs-shop-device"
 version = "0.0.0"
 dependencies = [
+ "hs-crypto",
  "hs-device",
  "hs-shop",
 ]

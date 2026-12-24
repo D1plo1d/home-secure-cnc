@@ -18,6 +18,7 @@
 
 use crate::agree::Outcome;
 use crate::agree::{Change, Claim, Decision, Place, ROOM, Settled, Sheet, Tally, Version, What};
+use crate::group::Group;
 use crate::keep::{In, Out};
 use crate::queue::{File, HERE, Job, Key, Member, Package, Part, Share, Shared, Which};
 use crate::shop::{Drive, Files, Keeps, Shop, Station, Work};
@@ -27,6 +28,8 @@ use alloc::vec::Vec;
 
 /// How long to do without a file that nobody has who can be reached.
 const MISSING_FOR: u32 = 60_000;
+/// How long to wait before asking the others for the slicer again.
+const LOOK_AGAIN: u32 = 300_000;
 /// How long to leave a part alone that could not be claimed.
 const SHY_FOR: u32 = 2_000;
 /// How long to wait before more is given to a group that has no room.
@@ -49,8 +52,17 @@ pub(crate) struct Coming {
     pub(crate) id: u32,
     from: Member,
     pub(crate) got: u32,
-    /// The list of this package, and not something to make.
-    list: Option<Key>,
+    what: Kind,
+}
+
+/// What a file on its way is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Something to make.
+    Job,
+    /// The list of this package.
+    List(Key),
+    Slicer,
 }
 
 impl Coming {
@@ -59,7 +71,7 @@ impl Coming {
     }
 }
 
-fn length(shared: &Shared) -> u32 {
+pub(crate) fn length(shared: &Shared) -> u32 {
     u32::from_be_bytes(shared[64..].try_into().expect("4 bytes"))
 }
 
@@ -856,13 +868,21 @@ impl<F: Files> Shop<F> {
             .missing
             .retain(|(_, until)| !is_over(*until, now));
         let waits = |s: &Station, id| matches!(s.work, Work::Fetching(job) if job.file == id);
+        let waiting = self.stations.iter().any(|station| {
+            let Work::Fetching(job) = station.work else {
+                return false;
+            };
+            self.queue.file(job.file).is_some_and(|file| !file.here)
+        });
         if let Some(coming) = &self.group.coming {
-            let wanted = match coming.list {
-                Some(key) => {
+            let wanted = match coming.what {
+                // A job does not wait for it.
+                Kind::Slicer => self.pack_wanted() == Some(coming.shared) && !waiting,
+                Kind::List(key) => {
                     let mut lists = self.group.board.lists();
                     lists.any(|(known, list)| known == key && *list == coming.shared)
                 }
-                None => self.stations.iter().any(|s| waits(s, coming.id)),
+                Kind::Job => self.stations.iter().any(|s| waits(s, coming.id)),
             };
             if wanted {
                 return;
@@ -877,7 +897,7 @@ impl<F: Files> Shop<F> {
                 return None;
             };
             let file = self.queue.file(job.file).filter(|file| !file.here)?;
-            Some((file.shared?, file.id, job.home, None))
+            Some((file.shared?, file.id, job.home, Kind::Job))
         });
         let list =
             || {
@@ -885,10 +905,15 @@ impl<F: Files> Shop<F> {
                     let number = number_of(list);
                     let missing = self.group.missing.iter().any(|(known, _)| known == list);
                     (!missing && !self.copies.contains(&number) && self.at(key).is_none())
-                        .then_some((*list, number, key.home, Some(key)))
+                        .then_some((*list, number, key.home, Kind::List(key)))
                 })
             };
-        let Some((shared, id, home, list)) = file.or_else(list) else {
+        let slicer = || {
+            let pack = self.pack_wanted()?;
+            let missing = self.group.missing.iter().any(|(known, _)| *known == pack);
+            (!missing).then(|| (pack, number_of(&pack), HERE, Kind::Slicer))
+        };
+        let Some((shared, id, home, what)) = file.or_else(list).or_else(slicer) else {
             return;
         };
         let len = length(&shared);
@@ -907,9 +932,9 @@ impl<F: Files> Shop<F> {
             id,
             from,
             got: 0,
-            list,
+            what,
         });
-        if len == 0 || list.is_some() && len > LONGEST || !self.create(id, len) {
+        if len == 0 || matches!(what, Kind::List(_)) && len > LONGEST || !self.create(id, len) {
             self.arrival_failed();
         }
     }
@@ -960,7 +985,7 @@ impl<F: Files> Shop<F> {
         if !whole || coming.got != coming.len() {
             return self.arrival_failed();
         }
-        let (id, list) = (coming.id, coming.list);
+        let (id, what) = (coming.id, coming.what);
         self.group.coming = None;
         if id & COPY != 0 {
             self.copies.push(id);
@@ -968,9 +993,9 @@ impl<F: Files> Shop<F> {
         if let Some(file) = self.queue.files.iter_mut().find(|file| file.id == id) {
             file.here = true;
         }
-        match list {
-            Some(key) => self.refresh(key),
-            None => self.news(),
+        match what {
+            Kind::List(key) => self.refresh(key),
+            _ => self.news(),
         }
     }
 
@@ -979,12 +1004,17 @@ impl<F: Files> Shop<F> {
             return;
         };
         self.files.remove(coming.id);
-        let until = self.group.now.wrapping_add(MISSING_FOR);
+        let pause = match coming.what {
+            // The app may bring it any time.
+            Kind::Slicer => LOOK_AGAIN,
+            _ => MISSING_FOR,
+        };
+        let until = self.group.now.wrapping_add(pause);
         self.group.missing.push((coming.shared, until));
         for i in 0..self.stations.len() {
             if let Work::Fetching(job) = self.stations[i].work
                 && job.file == coming.id
-                && coming.list.is_none()
+                && coming.what == Kind::Job
             {
                 self.give_back(i, job);
             }
@@ -1010,12 +1040,15 @@ impl<F: Files> Shop<F> {
         }
     }
 
-    /// What devices call the files of all that there is to make. Others keep copies of
+    /// What devices call the files of all that there is to make, and the slicer. Others keep copies of
     /// them, and the more devices ask for that, the less it depends on any.
     pub fn own_files(&self) -> impl Iterator<Item = &Shared> {
         let files = self.queue.files.iter();
         let lists = self.group.board.lists().map(|(_, list)| list);
-        files.filter_map(|file| file.shared.as_ref()).chain(lists)
+        let slicer = self.slicer.as_ref().map(|slicer| &slicer.pack);
+        let slicer = slicer.filter(|_| self.pack_here().is_some());
+        let files = files.filter_map(|file| file.shared.as_ref());
+        files.chain(lists).chain(slicer)
     }
 
     /// Reads bytes of a file for another device, which asks for it by the start of
@@ -1024,12 +1057,17 @@ impl<F: Files> Shop<F> {
         let is = |shared: &Shared| shared[..32] == *id;
         let files = self.queue.files.iter().filter(|file| file.here);
         let mut files = files.filter_map(|file| Some((file.id, file.shared?)));
-        let found = files.find(|(_, shared)| is(shared)).or_else(|| {
-            let mut lists = self.group.board.lists();
-            let (_, list) = lists.find(|(_, list)| is(list))?;
-            let number = number_of(list);
-            self.copies.contains(&number).then_some((number, *list))
-        });
+        let slicer = || Some(self.pack_here().filter(is)).flatten();
+        let slicer = || slicer().map(|pack| (number_of(&pack), pack));
+        let found = files
+            .find(|(_, shared)| is(shared))
+            .or_else(slicer)
+            .or_else(|| {
+                let mut lists = self.group.board.lists();
+                let (_, list) = lists.find(|(_, list)| is(list))?;
+                let number = number_of(list);
+                self.copies.contains(&number).then_some((number, *list))
+            });
         let (file, shared) = found?;
         let key = shared[32..64].try_into().expect("32 bytes");
         Some((key, self.files.read(file, at, out)))
@@ -1050,8 +1088,12 @@ impl<F: Files> Shop<F> {
         if hidden || self.group.coming.is_some() {
             return;
         }
-        let known =
-            |id: u32| lists.iter().any(|(_, list)| *list == id) || self.queue.file(id).is_some();
+        let slicer = self.slicer.map(|slicer| number_of(&slicer.pack));
+        let known = |id: u32| {
+            slicer == Some(id)
+                || lists.iter().any(|(_, list)| *list == id)
+                || self.queue.file(id).is_some()
+        };
         let gone: Vec<u32> = self
             .copies
             .iter()
@@ -1065,6 +1107,19 @@ impl<F: Files> Shop<F> {
             }
             self.changed();
         }
+    }
+}
+
+impl Group {
+    /// How much of the slicer has come from other devices.
+    pub(crate) fn pack_got(&self, pack: &Shared) -> u32 {
+        let coming = self.coming.as_ref().filter(|c| c.shared == *pack);
+        coming.map_or(0, |coming| coming.got)
+    }
+
+    /// Does not go on getting it from them: the app brings it.
+    pub(crate) fn leave_pack(&mut self, pack: &Shared) {
+        self.coming.take_if(|coming| coming.shared == *pack);
     }
 }
 

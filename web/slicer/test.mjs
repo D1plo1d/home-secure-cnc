@@ -4,7 +4,7 @@
 // locked down as the one it runs in. The device is a stand-in of a few lines:
 // `tools/shop-sim/slice.mjs` has the real one, which WebKit cannot reach here.
 //
-//   cargo run --release -p hs-slicer --example files -- <dir>
+//   cargo run --release -p hs-slicer --features pack --example files -- <dir>
 //   BROWSER=webkit node web/slicer/test.mjs <dir> [pictures dir]
 
 import { mkdirSync, readFileSync } from "node:fs";
@@ -26,7 +26,7 @@ const printer = (called, model, cura, size) => ({
   name: called, kind: "printer", model, cura, size, min: [0, 0, 0], nozzle: 400, finest: 80, heat: [290, 110], slicing: "", own: true, way: 100, resting: false, loaded: { kind: "PETG", colour: "#2f6fc4" }, work: { is: "clear" },
   live: { state: "idle", heat: [22, 22], want: [0, 0], homed: true, pos: [0, 0, 0], zero: [0, 0, 0], at: 0, len: 0, speed: 1, layer: 0, job: false, pressed: 0 },
 });
-const shop = { rev: 1, slicer: true, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
+const shop = { rev: 1, slicer: true, pack: { here: true }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 function device(request) {
   const r = Buffer.from(request), text = (at) => r.subarray(at + 1, at + 1 + r[at]).toString();

@@ -13,7 +13,7 @@
 use crate::agree::Board;
 use crate::keep::{In, Out};
 use crate::queue::{HERE, Job, Key, Member, Which};
-use crate::share::Coming;
+use crate::share::{Coming, number_of};
 use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::talk::{Heard, Talk};
 use crate::{Can, Material, Shape, Shared};
@@ -389,6 +389,8 @@ impl<F: Files> Shop<F> {
         // Which machines there are, so that one that was taken away goes.
         head.u8(self.stations.len() as u8);
         self.stations.iter().for_each(|station| head.u8(station.no));
+        // And which slicer is here, for those that have none.
+        head.u32(self.pack_here().map_or(0, |pack| number_of(&pack)));
         let mut hellos: Vec<Vec<u8>> = Vec::new();
         for station in &self.stations {
             let mut out = Out(head.0.clone());
@@ -416,6 +418,11 @@ impl<F: Files> Shop<F> {
         let revision = r.u32()?;
         let count = r.u8()?;
         let there = r.take(count.into())?;
+        let pack = r.u32()?;
+        if let Some(wanted) = self.pack_wanted().filter(|p| number_of(p) == pack) {
+            // No need to wait before asking again.
+            self.group.missing.retain(|(missing, _)| *missing != wanted);
+        }
         let station = if r.0.is_empty() {
             None
         } else {
