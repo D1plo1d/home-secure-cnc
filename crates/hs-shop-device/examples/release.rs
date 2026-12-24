@@ -6,6 +6,7 @@
 //! cargo run --example release -- <interface> <serial> <name> <version> <pack> <to>
 //! ```
 //!
+//! The interface is the oldest version of it that the slicer can do with, such as `1.0.0`.
 //! `HS_RELEASE_SEED` is a file with the 32 bytes that the release key is made from.
 //! Without it, it is signed with the development key, which only firmware that was built
 //! without a key takes.
@@ -23,9 +24,16 @@ fn main() {
             .expect("32 bytes"),
         Err(_) => *b"home-safe development not secret",
     };
+    let numbers: Vec<u16> = interface
+        .split('.')
+        .map(|number| number.parse().expect("the interface: numbers"))
+        .collect();
+    let [major, minor, patch] = numbers[..] else {
+        panic!("the interface: three numbers with dots between");
+    };
     let pack = fs::read(pack).expect("the pack");
     let release = hs_shop::Release {
-        interface: interface.parse().expect("the interface: a number"),
+        interface: (major, minor, patch),
         serial: serial.parse().expect("the serial: a number"),
         sha: hs_crypto::kdf::sha256(&[&pack]),
         pack: hs_shop_device::name_of_pack(&pack),

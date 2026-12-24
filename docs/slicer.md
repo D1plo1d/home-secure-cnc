@@ -1,14 +1,40 @@
 # Slicers
 
 A printer's app does not slice. It has a slicer do it, which is a page of its own in one file,
-and says all that it has to say to it through a small, numbered interface. So
+and says all that it has to say to it through a small interface with a
+[semantic version](https://semver.org). So
 
 - a slicer can be newer than the printer's firmware, and firmware newer than its slicer;
 - any slicer that speaks the interface can take the place of the one that is there;
 - no slicer reaches the printer, the queue or the network but through that interface.
 
-The one that comes with this is Cura (`web/slicer`). `crates/hs-slicer` says which versions of
-the interface the firmware's app speaks (`INTERFACES`, now 1 to 1).
+The one that comes with this is Cura (`web/slicer`).
+
+## Which slicers run
+
+A slicer says the oldest version of the interface that it can do with. Firmware says which
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.0.0): the newest that it knows of
+each major version that it still speaks. A slicer runs if the app has **the same major version,
+and at least the minor and patch that the slicer needs**.
+
+| The app has | It runs slicers that need | and not |
+|---|---|---|
+| 1.0.0 | 1.0.0 | 1.0.1, 1.1.0, 2.0.0 |
+| 1.3.0 | 1.0.0 to 1.3.0 | 1.3.1, 1.4.0, 2.0.0 |
+| 1.3.0 and 2.1.0 | 1.0.0 to 1.3.0, and 2.0.0 to 2.1.0 | 2.2.0, 3.0.0 |
+
+So a slicer should ask for no more than it needs, and may use what is newer if it is told on
+opening that the app has it. Raise, in `INTERFACES` and in the heading below,
+
+- **the patch** when the app does better what this document said already, or this says it more
+  clearly;
+- **the minor** when something is added that a slicer can pass over: a message, a field, a kind of
+  machine;
+- **the major** when a slicer that did right by the old one would no longer: something is taken
+  away, renamed, means something else, or has to be answered. The app can go on speaking the old
+  one beside it, and firmware that stops doing so leaves those slicers behind.
+
+What a slicer does not know it passes over; the app answers what it does not know with an `error`.
 
 ## Which slicer a printer has
 
@@ -28,7 +54,7 @@ something to print. The firmware does not have it, only the release that it was 
 
 A printer takes a slicer only if
 
-1. it is made for a version of the interface that the firmware's app speaks,
+1. it runs with the interface that the firmware's app has,
 2. it is signed with the key that the firmware's own releases are signed with, and
 3. it is a newer release of the slicer of that name, or there is none yet.
 
@@ -50,10 +76,11 @@ Numbers have the highest byte first. A text is its length[1] and UTF-8.
 
 ```
 file    = length[2] ‖ record ‖ signature[2420] ‖ pack
-record  = 01 ‖ interface[2] ‖ serial[4] ‖ SHA-256 of the pack[32] ‖ reference[68] ‖ name ‖ version
+record  = 02 ‖ major[2] ‖ minor[2] ‖ patch[2] ‖ serial[4] ‖ SHA-256 of the pack[32] ‖ reference[68] ‖ name ‖ version
 pack    = length[4] ‖ page, by gzip ‖ rest
 ```
 
+`major`, `minor` and `patch` are the oldest interface that it can do with. The
 `length` in front of the record counts the signature too, which is ML-DSA-44 for the context
 `home-secure-cnc/slicer/v1`. A newer release has a higher `serial`; `version` is for people. The
 `reference` is what devices call the pack (`hs_shop_device::name_of_pack`). The page is an HTML
@@ -61,19 +88,20 @@ document with all that it needs in it. What is in the `rest` is the slicer's own
 
 ```sh
 cd crates/hs-shop-device
-cargo run --example release -- <interface> <serial> <name> <version> <pack> <file>
+cargo run --example release -- <major.minor.patch> <serial> <name> <version> <pack> <file>
 ```
 
 makes a file out of a pack, signed with the key whose seed is in the file `HS_RELEASE_SEED`, or
 else with the development key.
 
-Cura's is `web/slicer/releases/1/cura.slicer`, where the `1` is the interface. When the interface
-changes there is a directory for each version, so that older firmware goes on finding the newest
-that it can do with. `web/slicer/pack.py release` makes it after any change to `web/slicer`, and
+Cura's is `web/slicer/releases/1.0/cura.slicer`, where `1.0` is the major and minor version of the
+interface that it needs. Once it needs a newer one it goes to a directory of that name, and the
+last one that needed less stays where it is, so older firmware goes on finding the newest that it
+can do with. The app looks in its own version first, and then in each minor below. `web/slicer/pack.py release` makes it after any change to `web/slicer`, and
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1
+## The interface, version 1.0.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -82,10 +110,11 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: 1 }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.0.0" }, "*", [port])
 ```
 
-Everything else goes through the port. The app says
+That is the version that the app has, of the major version that the slicer needs. Everything else
+goes through the port. The app says
 
 | | |
 |---|---|
@@ -131,6 +160,3 @@ A machine is found by its place in the list:
 
 What the G-code should say so that the queue knows what it needs is in
 [`shop.md`](shop.md) ("What a file needs").
-
-A new version of the interface is for what a slicer of the old one would do wrong with. What it
-can pass over, such as one more thing about a machine, is added to this one.

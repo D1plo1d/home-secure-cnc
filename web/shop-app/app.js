@@ -999,7 +999,7 @@ function slicerSheet() {
   const buttons = doubt ? `<div class="needs bad"><p>${esc(slicerName(doubt.info))}</p><p class="small" style="margin-top:.3rem">${doubt.why === "not newer" ? `This would take the place of ${esc(slicerName(pack))}, and is not a newer version of it.` : "It is not signed by whoever makes this printer's software. It could send anything to your printers that a file you add could. Use it only if you trust where it is from."}</p></div>
       <div class="actions" style="margin-top:1rem"><button class="main" data-act="slicer-anyway">Use it</button><button class="side" data-act="slicer-leave">Leave it</button></div>`
     : `<div class="actions" style="margin-top:1rem">${here ? other : from ? `<button class="main" data-act="slicer-get">Get it from ${esc(from)}</button>` : ""}<button class="side" data-act="slicer-file">Choose a file</button></div>
-      <p class="small muted" style="margin-top:.75rem">${here ? "A file can be another slicer too." : `The file is cura.slicer, in web/slicer/releases/${shop.interfaces[1]} of this printer's source.`}</p>`;
+      <p class="small muted" style="margin-top:.75rem">${here ? "A file can be another slicer too." : `The file is cura.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to ${newestInterface().replace(/\.\d+$/, "")}.`}</p>`;
   if (!here) return `${heading("This printer has no slicer yet", "Close")}
     <p>The slicer makes a model into something to print.${size ? ` It is ${size}, and this printer keeps it ${kept}.` : ""} Your other printers get it from this one by themselves.</p>${bar || trouble + buttons}`;
   const news = there === null ? "" : there === "looking" ? "Looking for a newer one…" : there.newest ? "There is no newer one." : there.name ? "" : there;
@@ -1012,23 +1012,32 @@ const joined = (list) => { const out = new Uint8Array(list.reduce((n, b) => n + 
 function readSlicer(file) {
   try {
     const v = new DataView(file.buffer, file.byteOffset), end = 2 + v.getUint16(0), text = (at) => new TextDecoder("utf-8", { fatal: true }).decode(file.subarray(at + 1, at + 1 + file[at]));
-    if (file[2] !== 1 || file.length < end) return null;
-    const name = text(109);
-    return { interface: v.getUint16(3), serial: v.getUint32(5), name, version: text(110 + file[109]), record: file.subarray(2, end), pack: file.subarray(end) };
+    if (file[2] !== 2 || file.length < end) return null;
+    const name = text(113);
+    return { needs: [3, 5, 7].map((at) => v.getUint16(at)).join("."), serial: v.getUint32(9), name, version: text(114 + file[113]), record: file.subarray(2, end), pack: file.subarray(end) };
   } catch { return null; }
 }
+// The interface between this app and a slicer has a semantic version: a slicer runs if this app
+// has the same major version of it, and at least the minor and patch that the slicer needs.
+const numbers = (version) => version.split(".").map(Number);
+const byVersion = (a, b) => { const [x, y] = [numbers(a), numbers(b)]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+/** The version that this app has of the interface that such a slicer needs, if it runs here. */
+const interfaceFor = (needs) => shop.interfaces.find((has) => numbers(has)[0] === numbers(needs)[0] && byVersion(has, needs) >= 0);
+const newestInterface = () => [...shop.interfaces].sort(byVersion).at(-1);
 /** The newest slicer that this printer can do with, from where they are published. `head`: only what it is. */
 async function fetchSlicer(head) {
-  const [low, high] = shop.interfaces;
-  for (let v = high; v >= low; v -= 1) {
-    const answer = await fetch(`${SLICER_FROM}${v}/cura.slicer`, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
+  // There is a directory for each interface that a slicer has needed, so the first that is there is the newest.
+  const places = [...shop.interfaces].sort(byVersion).reverse().flatMap((has) => { const [major, minor] = numbers(has); return Array.from({ length: minor + 1 }, (_, less) => `${major}.${minor - less}`); });
+  for (const place of places) {
+    const answer = await fetch(`${SLICER_FROM}${place}/cura.slicer`, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
     if (!answer) break;
     if (!answer.ok) continue;
-    if (!head) return new Uint8Array(await answer.arrayBuffer());
     const reader = answer.body.getReader(), parts = [];
-    for (let got = 0; got < 4096;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; }
+    const until = async (size) => { for (let got = joined(parts).length; got < size;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; } return joined(parts); };
+    const info = readSlicer(await until(4096)), fits = info && interfaceFor(info.needs);
+    if (fits && !head) return until(Infinity);
     reader.cancel().catch(() => {});
-    return joined(parts);
+    if (fits) return joined(parts);
   }
   throw new Error(head ? "Whether there is a newer one could not be found out just now." : "It is not to be had there just now. Choose the file instead");
 }
@@ -1065,7 +1074,7 @@ async function giveSlicer(from, approved = false) {
     mine.part = null;
     const why = e instanceof Refused ? e.message : "";
     if (info && ["not signed", "not newer"].includes(why)) mine.doubt = { why, info, file };
-    else mine.wrong = { "not it": "The file is damaged", "no room": "There is no room for it on this printer", owner: "Only the owner of this printer can have it use a slicer that is not signed", interface: `This slicer is made for ${info?.interface > shop.interfaces[1] ? "newer" : "older"} printer software than this printer has` }[why] || REFUSAL[why] || e.message;
+    else mine.wrong = { "not it": "The file is damaged", "no room": "There is no room for it on this printer", owner: "Only the owner of this printer can have it use a slicer that is not signed", interface: info && `This slicer needs ${byVersion(info.needs, newestInterface()) > 0 ? "newer" : "older"} printer software: version ${info.needs} of the slicer interface, and this printer has ${shop.interfaces.join(" and ")}` }[why] || REFUSAL[why] || e.message;
     sheet?.();
   }
 }
@@ -1088,7 +1097,7 @@ const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content
 let bench = null; // The frame, which slicer is in it, and what it is open for.
 function newBench() {
   bench?.element.remove();
-  const { sha, name } = shop.pack, element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
+  const { sha, name, interface: needs } = shop.pack, element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
   const mine = bench = { sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
   Object.assign(element, { id: "slicer", title: name, hidden: true });
   element.setAttribute("sandbox", "allow-scripts");
@@ -1111,7 +1120,7 @@ function newBench() {
     const loaded = new Promise((ok) => { element.onload = ok; });
     $("toast").before(element);
     await loaded;
-    element.contentWindow.postMessage({ homeSecureSlicer: 1 }, "*", [port2]);
+    element.contentWindow.postMessage({ homeSecureSlicer: interfaceFor(needs) }, "*", [port2]);
     const hand = (bytes) => port.postMessage({ pack: bytes, size: all - end });
     hand(front.slice(end));
     (async () => { for await (const [, bytes] of pieces) hand(bytes); hand(null); })()

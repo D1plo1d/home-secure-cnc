@@ -46,4 +46,4 @@ pub use shop::{
     Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Station,
     StationConfig, Store, Work,
 };
-pub use slicer::{Release, Slicer};
+pub use slicer::{Interface, Release, Slicer, runs};

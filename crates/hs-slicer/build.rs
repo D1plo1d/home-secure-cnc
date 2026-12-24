@@ -22,7 +22,16 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
     // The slicer as it is released: length[2] ‖ record ‖ signature ‖ the slicer itself. This
     // firmware knows which one it was made with, and does not have it in it.
-    let whole = fs::read(from.join("releases/1/cura.slicer")).expect("the slicer");
+    let newest = fs::read_dir(from.join("releases"))
+        .expect("the releases")
+        .filter_map(|dir| {
+            let dir = dir.ok()?.file_name().into_string().ok()?;
+            let (major, minor) = dir.split_once('.')?;
+            Some((major.parse::<u16>().ok()?, minor.parse::<u16>().ok()?))
+        })
+        .max()
+        .map(|(major, minor)| format!("releases/{major}.{minor}/cura.slicer"));
+    let whole = fs::read(from.join(newest.expect("a release"))).expect("the slicer");
     let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
     fs::write(out.join("release"), &whole[2..2 + len - SIGNATURE]).expect("room");
     fs::write(out.join("pack"), &whole[2 + len..]).expect("room");

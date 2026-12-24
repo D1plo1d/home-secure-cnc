@@ -6,8 +6,9 @@
 //! A [`Release`] says what devices call that file, and which version of the interface
 //! between the app and a slicer it was made for. The app offers one that is newer
 //! (request `13`), signed by whoever makes the firmware or approved by a person; the other
-//! printers of a group take the newest that any of them has. A slicer made for an
-//! interface that this firmware does not know is not taken.
+//! printers of a group take the newest that any of them has. The interface has a semantic
+//! version (<https://semver.org>), and a slicer that needs one that the app here does not
+//! have is not taken: [`runs`].
 
 use crate::keep::{In, Out};
 use crate::queue::Shared;
@@ -18,13 +19,27 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+/// A semantic version of the interface: major, minor and patch.
+pub type Interface = (u16, u16, u16);
+
+/// Whether an app that has one version of the interface can do with a slicer that needs
+/// another: the same major version, and nothing newer than the app has.
+pub fn runs(has: Interface, needs: Interface) -> bool {
+    has.0 == needs.0 && has >= needs
+}
+
+fn dotted((major, minor, patch): Interface) -> String {
+    alloc::format!("{major}.{minor}.{patch}")
+}
+
 /// What a device knows of slicers before it has one.
 #[derive(Clone, Copy, Debug)]
 pub struct Slicer {
     /// Gives one of the app's smaller files by its name: `hs_slicer::part`.
     pub part: fn(&str) -> Option<&'static [u8]>,
-    /// The lowest and the highest version of the interface that the app here speaks.
-    pub interfaces: (u16, u16),
+    /// The interfaces that the app here has: of each major version that it still speaks, the
+    /// newest that it knows. It does with every slicer that [`runs`] with one of them.
+    pub interfaces: &'static [Interface],
     /// Whether a signature (the second) of a release (the first) is by whoever makes this
     /// firmware.
     pub signed: fn(&[u8], &[u8]) -> bool,
@@ -35,8 +50,8 @@ pub struct Slicer {
 /// One version of a slicer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
-    /// The version of the interface that it was made for.
-    pub interface: u16,
+    /// The oldest version of the interface that it can do with.
+    pub interface: Interface,
     /// Newer ones of the same name have a higher number.
     pub serial: u32,
     /// SHA-256 of the file, by which a browser keeps it.
@@ -49,6 +64,9 @@ pub struct Release {
     pub version: String,
 }
 
+/// How a release is written. In the first the interface was one number.
+const FORMAT: u8 = 2;
+
 /// Bytes in a signature: ML-DSA-44.
 const SIGNATURE: usize = 2420;
 
@@ -56,11 +74,11 @@ impl Release {
     /// Reads one, and how many bytes it is. What follows may be its signature.
     pub fn read(bytes: &[u8]) -> Option<(Self, usize)> {
         let mut r = In(bytes);
-        if r.u8()? != 1 {
+        if r.u8()? != FORMAT {
             return None;
         }
         let release = Self {
-            interface: r.u16()?,
+            interface: (r.u16()?, r.u16()?, r.u16()?),
             serial: r.u32()?,
             sha: r.take(32)?.try_into().ok()?,
             pack: r.take(68)?.try_into().ok()?,
@@ -73,14 +91,22 @@ impl Release {
 
     /// As [`Self::read`] reads it, for somebody to sign.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Out(alloc::vec![1]);
-        out.u16(self.interface);
+        let mut out = Out(alloc::vec![FORMAT]);
+        let (major, minor, patch) = self.interface;
+        for number in [major, minor, patch] {
+            out.u16(number);
+        }
         out.u32(self.serial);
         out.0.extend_from_slice(&self.sha);
         out.0.extend_from_slice(&self.pack);
         out.text(&self.name);
         out.text(&self.version);
         out.0
+    }
+
+    /// The interface that it needs, for the app.
+    pub(crate) fn needs(&self) -> String {
+        dotted(self.interface)
     }
 
     fn is_after(&self, other: &Self) -> bool {
@@ -109,8 +135,14 @@ impl<F: Files> Shop<F> {
 
     /// Whether the app here can do with a slicer.
     pub(crate) fn takes(&self, release: &Release) -> bool {
-        let speaks = |s: Slicer| (s.interfaces.0..=s.interfaces.1).contains(&release.interface);
-        self.slicer.is_some_and(speaks)
+        let mut has = self.slicer.iter().flat_map(|slicer| slicer.interfaces);
+        has.any(|has| runs(*has, release.interface))
+    }
+
+    /// The interfaces that the app here has, for the app.
+    pub(crate) fn interfaces(&self) -> impl Iterator<Item = String> {
+        let has = self.slicer.iter().flat_map(|slicer| slicer.interfaces);
+        has.map(|version| dotted(*version))
     }
 
     /// The one that was here before a restart, if this firmware can do with it. One that
