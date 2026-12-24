@@ -248,8 +248,9 @@ group too, with what is being made of it.
 | it is back | it says how things came out, and has all that happened meanwhile |
 | it never comes back | a person says "It is not being made", and the part is open again |
 | it forgot (its power went before it had kept anything) | it sees that it has claimed something it does not make, and gives it back |
-| half or more are gone, as with one of two | nothing shared is begun, and the app says why. A third device in the group cures that, or its owner has what is left go on without the others, on the page "Work together" |
-| the owner has told both halves so | something may be made twice. When they are one again, all that both have made and are making counts |
+| one of two is gone | one of them goes on without the other, and that one waits for it, so that nothing is made twice. The page "Work together" says which. The one that waits goes on too if its owner says so there |
+| of three or more, half are gone or more | nothing shared is begun, and the app says why. The owner can have what is left go on without the others, on the page "Work together" |
+| so two parts of the group go on apart | something may be made twice. When they are one again, all that both have made and are making counts |
 | nobody who can be reached has the file | after a minute at most the machine gives the part back, and leaves that file alone for another |
 | there is no room for the file | copies of others are forgotten to make some; if that is not enough, it gives the part back |
 | the group's records are full (8 kB: about fifty packages with one part each) | the app says so. Removing what is made gives room |

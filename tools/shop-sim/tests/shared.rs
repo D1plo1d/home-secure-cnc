@@ -583,7 +583,7 @@ fn a_job_is_there_though_the_printer_that_it_was_given_to_is_off() {
 }
 
 #[test]
-fn two_that_an_admin_told_to_go_on_apart_are_one_again() {
+fn of_two_one_goes_on_by_itself_and_told_to_both_do_and_are_one_again() {
     let mut workshop = Workshop::new(2, 2);
     let gcode = bracket();
     {
@@ -599,26 +599,30 @@ fn two_that_an_admin_told_to_go_on_apart_are_one_again() {
     let both = |w: &Workshop| (0..2).all(|i| matches!(w.work(i), Work::Making(_)));
     workshop.run(120, "both make one", both);
 
+    // Which of the two goes on without the other: it has a second vote.
+    let standing = workshop.devices[0].request(&[OP_STANDING]);
+    let mut members = standing[38..].chunks(9).map(|member| member[8]);
+    let first = usize::from(members.any(|flags| flags & 12 == 8));
+    let other = 1 - first;
+
     // They lose sight of each other: each has its own network now.
     let done = |i: usize| move |w: &Workshop| matches!(w.work(i), Work::Done(..));
-    workshop.on[1] = false;
-    workshop.run(600, "the first is done", done(0));
-    workshop.printer(0).shop.clear(0, true);
-    workshop.run(60, "", |_| false);
-    assert_eq!(workshop.work(0), Work::Clear, "nothing without the other");
-    workshop.carry_on(0);
-    workshop.run(60, "the first goes on", |w| {
-        matches!(w.work(0), Work::Making(_))
+    workshop.on[other] = false;
+    workshop.run(600, "the first is done", done(first));
+    workshop.printer(first).shop.clear(0, true);
+    workshop.run(60, "it goes on by itself", |w| {
+        matches!(w.work(first), Work::Making(_))
     });
-    // And so does the other, for whom the first is gone.
-    workshop.on = vec![false, true];
-    workshop.run(600, "the second is done", done(1));
-    workshop.printer(1).shop.clear(0, true);
+    // The other does not, until it is told to.
+    workshop.on[first] = false;
+    workshop.on[other] = true;
+    workshop.run(600, "the other is done", done(other));
+    workshop.printer(other).shop.clear(0, true);
     workshop.run(60, "", |_| false);
-    assert_eq!(workshop.work(1), Work::Clear);
-    workshop.carry_on(1);
-    workshop.run(60, "the second goes on", |w| {
-        matches!(w.work(1), Work::Making(_))
+    assert_eq!(workshop.work(other), Work::Clear, "not without the first");
+    workshop.carry_on(other);
+    workshop.run(60, "the other goes on", |w| {
+        matches!(w.work(other), Work::Making(_))
     });
     assert_eq!((workshop.part(0).made, workshop.part(1).made), (1, 1));
 
