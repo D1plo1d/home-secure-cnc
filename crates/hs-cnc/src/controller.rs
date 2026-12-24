@@ -22,7 +22,7 @@ const CHANGES: usize = 8;
 /// How far an arc's pieces may be from the arc, in millimetres.
 const ARC_ERROR: f32 = 0.005;
 /// Heaters nobody uses are turned off after this long, in milliseconds, also in
-/// a pause: Klipper's `[idle_timeout]`.
+/// a pause: Klipper's `[idle_timeout]`. The bed may rest instead: [`Command::BedRests`].
 const IDLE_HOT: u32 = 10 * 60_000;
 /// Milliseconds between two calls of [`Controller::tick`].
 pub const TICK_MS: u32 = 100;
@@ -152,6 +152,9 @@ pub enum Command {
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
+    /// How hot the bed stays, °C, when the heaters go off in a pause; never hotter than
+    /// the job had it. Zero, as after every pause, has it go off as well.
+    BedRests(f32),
     /// Take no notice of the filament's switch until the next job.
     NotWatched,
     /// Carry on.
@@ -277,6 +280,8 @@ pub struct Status {
     /// What they will be again when the job goes on, if they are off as it has waited for
     /// long, °C. Zero if not.
     pub heat_again: [f32; 2],
+    /// See [`Command::BedRests`].
+    pub bed_rests: f32,
     /// Whether it is waiting for a heater.
     pub heating: bool,
     /// The fan, from 0 to 1.
@@ -582,6 +587,8 @@ pub struct Controller<const N: usize> {
     parked: bool,
     /// What to heat the nozzle and bed to again after a long pause.
     reheat: [f32; 2],
+    /// How hot the bed stays meanwhile.
+    bed_rests: f32,
     spindle_before: f32,
 }
 
@@ -655,6 +662,7 @@ impl<const N: usize> Controller<N> {
             aside: None,
             parked: false,
             reheat: [0.0; 2],
+            bed_rests: 0.0,
             spindle_before: 0.0,
         };
         if new.is_delta() {
@@ -684,6 +692,7 @@ impl<const N: usize> Controller<N> {
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
             heat_again: self.reheat,
+            bed_rests: self.bed_rests,
             heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
@@ -779,8 +788,21 @@ impl<const N: usize> Controller<N> {
                 self.watched = false;
                 Ok(())
             }
+            Command::BedRests(to) => {
+                if !matches!(self.state, State::Waiting(_)) || !(0.0..=1000.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.bed_rests = to;
+                // It may be resting already, or be off.
+                let before = self.reheat[BED];
+                if before > 0.0 {
+                    let _ = self.heat(BED, to.min(before));
+                }
+                Ok(())
+            }
             Command::Resume => match self.state {
                 State::Waiting(_) => {
+                    self.bed_rests = 0.0;
                     for which in [NOZZLE, BED] {
                         let to = core::mem::take(&mut self.reheat[which]);
                         if to > 0.0 {
@@ -960,6 +982,13 @@ impl<const N: usize> Controller<N> {
                 self.since = self.now;
                 if let Some(reheat) = self.reheat.get_mut(which) {
                     *reheat = 0.0;
+                }
+                // Somebody is there and about to go on, and a bed takes its time.
+                if which == NOZZLE && to > 0.0 && matches!(self.state, State::Waiting(_)) {
+                    let bed = core::mem::take(&mut self.reheat[BED]);
+                    if bed > 0.0 {
+                        let _ = self.heat(BED, bed);
+                    }
                 }
                 match self.heat(which, to) {
                     Ok(()) => Ok(()),
@@ -1221,6 +1250,7 @@ impl<const N: usize> Controller<N> {
             heater.set(0.0);
         }
         self.reheat = [0.0; 2];
+        self.bed_rests = 0.0;
         self.fan = 0.0;
         self.changes_waiting = 0;
         self.spindle = 0.0;
@@ -2740,12 +2770,16 @@ impl<const N: usize> Controller<N> {
                     }
                 }
                 State::Waiting(_) => {
-                    for (heater, reheat) in self.heaters.iter_mut().zip(&mut self.reheat) {
+                    let rests = [0.0, self.bed_rests];
+                    for ((heater, reheat), rest) in
+                        self.heaters.iter_mut().zip(&mut self.reheat).zip(rests)
+                    {
+                        // What rests already is no hotter than that.
                         if let Some(heater) = heater
-                            && heater.target() > 0.0
+                            && heater.target() > rest
                         {
                             *reheat = heater.target();
-                            heater.set(0.0);
+                            heater.set(rest);
                         }
                     }
                 }

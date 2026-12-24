@@ -332,6 +332,9 @@ pub struct Station {
     /// A person puts another roll on in the middle of a print, so one that will not do for
     /// all of it does not have to come off before.
     pub swaps: bool,
+    /// How hot the bed stays while a print waits for filament and the heaters have gone
+    /// off, °C. Zero for not at all.
+    pub bed_rests: f32,
     /// The file to begin with although there is too little on the roll.
     pub(crate) anyway: Option<u32>,
     /// The roll whose filament somebody has pulled out without a word.
@@ -366,6 +369,7 @@ impl Station {
             loaded: None,
             roll: None,
             swaps: false,
+            bed_rests: 0.0,
             anyway: None,
             off: None,
             out: false,
@@ -959,6 +963,16 @@ impl<F: Files> Shop<F> {
             self.changed();
         } else if was != out {
             self.changed();
+        }
+        if let State::Waiting(why) = status.state {
+            let station = &self.stations[i];
+            let for_filament = matches!(why, Reason::RanOut | Reason::Low | Reason::Filament)
+                || station.guide.is_some()
+                || self.has_none(i, drive);
+            let rests = if for_filament { station.bed_rests } else { 0.0 };
+            if status.bed_rests != rests {
+                let _ = drive.command(Command::BedRests(rests));
+            }
         }
         // Without a switch the count has to do.
         if making

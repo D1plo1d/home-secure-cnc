@@ -75,6 +75,21 @@ try {
   await sheet.getByText(letters).first().waitFor();
   step("typed in on another printer, it is known again");
 
+  // The bed stays warm for a print that waits.
+  await sheet.getByText("Goes off after 10 minutes").waitFor();
+  const rests = sheet.getByRole("spinbutton", { name: "Bed while a print waits, °C" });
+  const set = sheet.locator('[data-act="rests"]');
+  await rests.fill("400"); await set.click();
+  await app.getByText("That is hotter than allowed").waitFor();
+  await rests.fill("45"); await set.click();
+  await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  await picture("rests");
+  await tap(sheet, "Let it go off");
+  await sheet.getByText("Goes off after 10 minutes").waitFor();
+  await rests.fill("45"); await set.click();
+  await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  step("a person says how warm the bed stays while a print waits for filament");
+
   // Somebody has weighed it.
   await tap(sheet, "Rolls of filament", { exact: false });
   await sheet.locator(".roll", { hasText: letters }).click();
@@ -101,6 +116,7 @@ try {
   // It runs out.
   await filament(1);
   await card("Bo").getByText("The filament has run out").waitFor({ timeout: 60000 });
+  await card("Bo").getByText("the bed rests at 45 °C").waitFor();
   const { at, min, max } = await bed(1);
   check(Math.hypot(at[0] - 80, at[1] - 80) > 60, `the nozzle waits next to the print (${at.map(Math.round)})`);
   check(at[0] < min[0] + 3 || at[0] > max[0] - 3, "in a corner");

@@ -16,9 +16,10 @@ use alloc::vec::Vec;
 use hs_cnc::{Ended, Kind};
 
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
-/// middle a file reaches, 4 no names of files among devices, and 5 not what is on its
-/// way to a group, which was not agreed on then, and 6 no rolls of filament.
-pub(crate) const VERSION: u8 = 7;
+/// middle a file reaches, 4 no names of files among devices, 5 not what is on its way
+/// to a group, which was not agreed on then, 6 no rolls of filament, and 7 no bed that
+/// rests.
+pub(crate) const VERSION: u8 = 8;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -378,6 +379,7 @@ impl<F: Files> Shop<F> {
             out.0.extend_from_slice(&station.roll.unwrap_or_default());
             out.0.extend_from_slice(&station.off.unwrap_or_default());
             out.u8(u8::from(station.swaps));
+            out.f32(station.bed_rests);
         }
         out.0
     }
@@ -443,7 +445,7 @@ impl<F: Files> Shop<F> {
         }
         for (i, station) in kept.stations.into_iter().enumerate() {
             let (no, config, loaded, resting, on_it, guest) = station;
-            let (roll, off, swaps) = kept.on.get(i).copied().unwrap_or_default();
+            let (roll, off, swaps, bed_rests) = kept.on.get(i).copied().unwrap_or_default();
             if let Some(config) = config
                 && i == self.stations.len()
                 && i < self.most_machines
@@ -458,6 +460,7 @@ impl<F: Files> Shop<F> {
             let known = |id: &RollId| self.rolls.iter().any(|roll| roll.id == *id);
             station.roll = roll.filter(known).filter(|_| station.loaded.is_some());
             (station.off, station.swaps) = (off.filter(known), swaps);
+            station.bed_rests = bed_rests;
             station.resting = resting;
             let Some((job, ended)) = on_it else { continue };
             if job.home != HERE {
@@ -539,9 +542,9 @@ struct Kept {
     codes: Vec<(u64, Material, Size)>,
     owed: Vec<(Key, u16, u32, Outcome)>,
     rolls: Vec<Roll>,
-    /// Of each machine: the roll on it, the one that somebody has pulled out, and whether
-    /// rolls are swapped in the middle of a print.
-    on: Vec<(Option<RollId>, Option<RollId>, bool)>,
+    /// Of each machine: the roll on it, the one that somebody has pulled out, whether
+    /// rolls are swapped in the middle of a print, and how hot the bed rests.
+    on: Vec<(Option<RollId>, Option<RollId>, bool, f32)>,
 }
 
 fn read(bytes: &mut In<'_>) -> Option<Kept> {
@@ -728,7 +731,9 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
             });
         }
         for _ in &stations {
-            on.push((bytes.roll()?, bytes.roll()?, bytes.u8()? != 0));
+            let (roll, off, swaps) = (bytes.roll()?, bytes.roll()?, bytes.u8()? != 0);
+            let rests = if version > 7 { bytes.f32()? } else { 0.0 };
+            on.push((roll, off, swaps, rests));
         }
     }
     Some(Kept {

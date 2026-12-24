@@ -253,6 +253,15 @@ impl<F: Files> Shop<F> {
                     7 => no(self.start_anyway(i), "not now"),
                     8 => no(self.carry_on(i, drive), "not now"),
                     9 => no(self.off_seen(i, r.u8()? != 0), "not now"),
+                    0x0a => {
+                        let (to, station) = (r.f32()?, self.stations.get_mut(i)?);
+                        if !(0.0..=station.config.can.heat[1]).contains(&to) {
+                            return Some(Err("too hot"));
+                        }
+                        station.bed_rests = to;
+                        self.changed();
+                        Some(Ok(Vec::new()))
+                    }
                     _ => None,
                 }
             }
@@ -638,6 +647,7 @@ impl<F: Files> Shop<F> {
             }
         }
         j.yes("swaps", station.swaps);
+        j.number("rests", station.bed_rests);
         j.object("work", |j| {
             let (is, job) = match station.work {
                 Work::Unknown => ("unknown", None),

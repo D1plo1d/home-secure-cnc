@@ -265,6 +265,8 @@ function doing(station) {
 }
 
 // What a machine needs of a person now, if anything: one thing at a time.
+// What becomes of the bed while a print waits for filament.
+const bedWaits = ({ rests }) => ` After 10 minutes the nozzle goes off, and the bed ${rests ? `rests at ${Math.round(rests)} °C` : "with it"}.`;
 function asks(station, i) {
   const { live, work, wants } = station, bed = station.kind === "mill" ? "table" : "bed";
   const act = (what, label, more = "", main = true) => `<button class="${main ? "main" : "side"}" data-act="${what}" data-i="${i}" ${more}>${label}</button>`;
@@ -278,12 +280,12 @@ function asks(station, i) {
   if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + act("off", "The roll is empty", 'data-empty="1"', false));
   if (live.state === "waiting") {
     const change = act("material", "Change the filament");
-    if (station.kind === "printer" && !["ran out", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", "The print waits for it, with the nozzle out of the way.", change);
+    if (station.kind === "printer" && !["ran out", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
     const on = (main) => act("resume", "Carry on", "", main);
     return {
-      "ran out": () => box("The filament has run out", "The print waits, with the nozzle out of the way.", change + act("carry-on", "It has not: carry on", "", false)),
-      low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.`, change + act("carry-on", "There is more on it: carry on", "", false)),
-      filament: () => box("Time for another filament", "The print asks for a change here.", change + on(false)),
+      "ran out": () => box("The filament has run out", `The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "It has not: carry on", "", false)),
+      low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "There is more on it: carry on", "", false)),
+      filament: () => box("Time for another filament", `The print asks for a change here.${bedWaits(station)}`, change + on(false)),
       tool: () => box(`Put in tool ${live.tool}`, "Touch it off on the plate, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       program: () => box("The file asks you to have a look", "", on(true)),
       asked: () => box("Paused", "", on(true) + act("cancel", "Give up", "", false)),
@@ -601,6 +603,9 @@ function stationSheet(i) {
   return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (mill ? "CNC machine" : "3D printer"))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}${live.roll === undefined || !station.roll ? "" : ` · about ${amount(live.roll, station.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
       <div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>
+      <div><p>Bed while a print waits for filament</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes, and heats up again before the print goes on.` : "Goes off after 10 minutes. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
+        <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
+        ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
     ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]} · Z ${place[2]}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
@@ -1107,6 +1112,8 @@ const ACTS = {
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
   "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, 2, (r) => r.f32(grams / roll.weight * 1000)); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
   "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), 1); await getRolls(); open(rollsSheet); },
+  rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return ask(9, d.i, 10).f32(to).ask().then(() => { field.value = ""; }); },
+  "rests-off": (d) => ask(9, d.i, 10).f32(0).ask(),
   swaps: (d) => ask(9, d.i, 6, shop.stations[d.i].swaps ? 0 : 1).ask(), anyway: (d) => ask(9, d.i, 7).ask(), "carry-on": (d) => ask(9, d.i, 8).ask(),
   off: (d) => ask(9, d.i, 9, d.empty).ask(), "guide-keep": () => { keeps = true; sheet?.(); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
