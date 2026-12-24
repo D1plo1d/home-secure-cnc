@@ -321,6 +321,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                     home: [low[0] == closes[0], low[1] == closes[1], z == closes[2]],
                     probe: felt == closes[3],
                     no_filament: low[3] != closes[4],
+                    wheel: low[3],
                 },
             );
             let mut done = 0;

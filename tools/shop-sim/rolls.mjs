@@ -50,6 +50,16 @@ try {
   await card("Ada").getByText("white PLA").waitFor();
   await about("Ada");
   await sheet.getByText("about 1 kg left").first().waitFor();
+
+  // Whoever has a label printer says how large its labels are.
+  await tap(sheet, "Rolls of filament", { exact: false });
+  await tap(sheet, "Labels", { exact: false });
+  check(await sheet.locator("img").count() === 0, "there are no labels at first");
+  await tap(sheet, "50 × 30");
+  await sheet.locator("img").waitFor();
+  await picture("label-size");
+  await tap(sheet, "Done");
+  await about("Ada");
   await tap(sheet, "Change");
   await tap(sheet, "Only take out the white PLA");
   const tag = sheet.locator(".tag.large");
@@ -57,13 +67,24 @@ try {
   const letters = (await tag.innerText()).trim();
   check(/^[CDFHJKMNPRTWXY3479]{4}$/.test(letters), `it has a short name (${letters})`);
   await picture("label");
+  await page.evaluate(() => { window.printed = 0; window.print = () => { window.printed += 1; }; });
+  await tap(sheet, "Print a label");
+  await page.waitForFunction(() => window.printed === 1, null, { timeout: 10000 });
+  const [saved] = await Promise.all([page.waitForEvent("download"), tap(sheet, "Label as a picture")]);
+  check(saved.suggestedFilename() === `Roll ${letters}.png`, `a label can be had as a picture (${saved.suggestedFilename()})`);
+  const label = join(dir, "label.png");
+  await saved.saveAs(label);
   await filament(0);
   await tap(sheet, "Done");
   await card("Ada").getByText("nothing loaded").waitFor();
   step("a roll that comes off is given a name to write on it");
 
   // On the other printer, by that name.
+  // Its label says it as well.
   await tap(card("Bo"), "Say what it is");
+  await sheet.locator("#scan").setInputFiles(label);
+  await sheet.getByRole("button", { name: `Load ${letters}` }).waitFor({ timeout: 20000 });
+  await tap(sheet, "It is another");
   await sheet.locator("#roll-id").fill(letters.toLowerCase());
   await sheet.getByRole("button", { name: `Load ${letters}` }).waitFor();
   await picture("known");

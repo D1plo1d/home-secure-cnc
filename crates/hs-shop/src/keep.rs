@@ -17,9 +17,9 @@ use hs_cnc::{Ended, Kind};
 
 /// 1 had no machines that people set up, 2 no other devices, 3 not how far from the
 /// middle a file reaches, 4 no names of files among devices, 5 not what is on its way
-/// to a group, which was not agreed on then, 6 no rolls of filament, and 7 no bed that
-/// rests.
-pub(crate) const VERSION: u8 = 8;
+/// to a group, which was not agreed on then, 6 no rolls of filament, 7 no bed that rests,
+/// and 8 no labels.
+pub(crate) const VERSION: u8 = 9;
 
 pub(crate) struct Out(pub(crate) Vec<u8>);
 
@@ -381,6 +381,7 @@ impl<F: Files> Shop<F> {
             out.u8(u8::from(station.swaps));
             out.f32(station.bed_rests);
         }
+        out.0.extend_from_slice(&self.label.unwrap_or_default());
         out.0
     }
 
@@ -435,6 +436,7 @@ impl<F: Files> Shop<F> {
         self.queue.packages.retain(|p| !p.parts.is_empty());
         self.codes = kept.codes;
         self.rolls = kept.rolls;
+        self.label = kept.label;
         for (key, sheet) in given {
             self.group.board.given.insert(key, sheet);
             self.refresh(key);
@@ -542,6 +544,7 @@ struct Kept {
     codes: Vec<(u64, Material, Size)>,
     owed: Vec<(Key, u16, u32, Outcome)>,
     rolls: Vec<Roll>,
+    label: Option<[u8; 2]>,
     /// Of each machine: the roll on it, the one that somebody has pulled out, whether
     /// rolls are swapped in the middle of a print, and how hot the bed rests.
     on: Vec<(Option<RollId>, Option<RollId>, bool, f32)>,
@@ -736,6 +739,10 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
             on.push((roll, off, swaps, rests));
         }
     }
+    let label = match version > 8 {
+        true => Some([bytes.u8()?, bytes.u8()?]).filter(|label| *label != [0; 2]),
+        false => None,
+    };
     Some(Kept {
         version,
         next_no,
@@ -746,6 +753,7 @@ fn read(bytes: &mut In<'_>) -> Option<Kept> {
         codes,
         owed,
         rolls,
+        label,
         on,
     })
 }

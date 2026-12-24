@@ -190,5 +190,77 @@ globalThis.hsScan = (() => {
       brand: all.brands[parseInt(table.brand[low], 36)], name: table.names[low], thick,
     };
   }
-  return { read, find, isWhole, open, look, isOpen: () => !!table };
+
+  // ---- labels for rolls
+
+  // What rolls' names are made of, as in `crates/hs-shop/src/rolls.rs`. The barcode on a
+  // label is a number from the range that shops keep for themselves, so no product has it:
+  // 297700, and then which name it is.
+  const LETTERS = "CDFHJKMNPRTWXY3479", OURS = "297700";
+  /** The number under the bars for a roll's name, or null if it is not a name of ours. */
+  function codeOf(id) {
+    const digits = [...id].map((c) => LETTERS.indexOf(c));
+    if (digits.length !== 4 || digits.includes(-1)) return null;
+    const code = OURS + String(digits.reduce((n, d) => n * LETTERS.length + d, 0)).padStart(6, "0");
+    return [..."0123456789"].map((d) => code + d).find(isWhole);
+  }
+  /** The name of the roll that a number is for, or null. */
+  function rollOf(code) {
+    let n = +String(code).slice(6, 12);
+    if (!String(code).startsWith(OURS) || String(code).length !== 13 || n >= LETTERS.length ** 4) return null;
+    let id = "";
+    for (let i = 0; i < 4; i += 1) { id = LETTERS[n % LETTERS.length] + id; n = Math.floor(n / LETTERS.length); }
+    return id;
+  }
+  /** The bars of thirteen digits: 95 modules, dark or not. */
+  function bars(code) {
+    const how = FIRST[+code[0]];
+    let out = "101";
+    const add = (d, dark, reversed) => { for (let k = 0; k < 4; k += 1) { out += (dark ? "1" : "0").repeat(DIGITS[d][reversed ? 3 - k : k]); dark = !dark; } };
+    for (let i = 1; i < 7; i += 1) add(+code[i], false, how[i - 1] === "G");
+    out += "01010";
+    for (let i = 7; i < 13; i += 1) add(+code[i], true, false);
+    return out + "101";
+  }
+  /**
+   * A label for a roll, `width` by `height` in millimetres, in black on white as label
+   * printers do: its name, what it is, and bars that the app can scan. `lines` are written
+   * under the name, as many as there is room for.
+   */
+  function label({ id, lines }, width, height) {
+    const canvas = document.createElement("canvas"), dot = 600 / 25.4, pen = canvas.getContext("2d");
+    const w = canvas.width = Math.round(width * dot), h = canvas.height = Math.round(height * dot), edge = Math.round(2 * dot);
+    pen.fillStyle = "#fff"; pen.fillRect(0, 0, w, h);
+    pen.fillStyle = "#000"; pen.textBaseline = "alphabetic";
+    const code = codeOf(id);
+    // An even number of dots a module, so that printers with half as many draw it as well.
+    const module = 2 * Math.min(5, Math.floor((w - edge) / 113 / 2)), tall = code && module >= 6 && h >= 18 * dot ? Math.round(Math.min(h * 0.32, 12 * dot)) : 0;
+    const room = h - 2 * edge - (tall ? tall + edge : 0), across = w - 2 * edge;
+    const font = (size, bold) => `${bold ? 800 : 500} ${Math.round(size)}px ${bold ? "ui-monospace, Menlo, Consolas, monospace" : "system-ui, sans-serif"}`;
+    const wide = width >= 1.8 * height;
+    // The name is what has to be read from afar. Next to the rest if there is room for that.
+    let size = Math.min(room * (wide ? 0.95 : 0.55), 22 * dot);
+    pen.font = font(size, true);
+    size *= Math.min(1, across * (wide ? 0.5 : 1) / pen.measureText(id).width);
+    pen.font = font(size, true);
+    const taken = pen.measureText(id).width, rise = size * 0.74;
+    pen.fillText(id, edge, edge + (wide ? (room + rise) / 2 : rise));
+    const x = wide ? edge + taken + 2.5 * dot : edge, left = w - edge - x, top = wide ? edge : edge + rise + 1.5 * dot, under = edge + room - top;
+    const said = lines.filter(Boolean).slice(0, Math.max(1, Math.floor(under / (2.6 * dot)))), step = Math.min(under / said.length, 5.5 * dot);
+    let y = top + (wide ? (under - step * said.length) / 2 : 0);
+    for (const line of said) {
+      let text = line, small = step * 0.78;
+      pen.font = font(small);
+      if (pen.measureText(text).width > left) { small = Math.max(small * 0.7, small * left / pen.measureText(text).width); pen.font = font(small); }
+      while (text.length > 1 && pen.measureText(text).width > left) text = `${text.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      pen.fillText(text, x, y + step * 0.76);
+      y += step;
+    }
+    if (tall) {
+      const from = Math.round((w - 95 * module) / 2);
+      [...bars(code)].forEach((dark, i) => { if (dark === "1") pen.fillRect(from + i * module, h - edge - tall, module, tall); });
+    }
+    return canvas;
+  }
+  return { read, find, isWhole, open, look, isOpen: () => !!table, codeOf, rollOf, label };
 })();

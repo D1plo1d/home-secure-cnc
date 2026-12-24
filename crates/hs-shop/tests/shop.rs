@@ -540,7 +540,7 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
 fn without_a_switch_the_count_says_when_a_roll_is_empty() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let mut profile = motion_sim::machine::printer_profile();
-    profile.sees_filament = false;
+    profile.sensor = hs_cnc::FilamentSensor::None;
     works.rigs[0].0 = motion_sim::machine::Machine::new(profile, [30.0, 20.0, 5.0]);
     works.rigs[0].0.fed = true;
     let id = red(&mut works, Some(END + 1.0));

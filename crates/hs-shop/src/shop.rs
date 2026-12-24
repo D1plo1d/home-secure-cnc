@@ -512,6 +512,9 @@ pub struct Shop<F> {
     pub(crate) codes: Vec<(u64, Material, Size)>,
     /// Rolls of filament, the one not used for longest first.
     pub(crate) rolls: Vec<Roll>,
+    /// How large the labels are that somebody prints for rolls, in millimetres, if anybody
+    /// does.
+    pub label: Option<[u8; 2]>,
     /// Goes up whenever anything but the machines' live state changes.
     pub(crate) revision: u32,
     pub(crate) said: Vec<u32>,
@@ -552,6 +555,7 @@ impl<F: Files> Shop<F> {
             most_machines: count,
             codes: Vec::new(),
             rolls: Vec::new(),
+            label: None,
             stations: (0..)
                 .zip(stations)
                 .map(|(no, s)| Station::new(no, s))
@@ -966,18 +970,21 @@ impl<F: Files> Shop<F> {
         }
         if let State::Waiting(why) = status.state {
             let station = &self.stations[i];
-            let for_filament = matches!(why, Reason::RanOut | Reason::Low | Reason::Filament)
-                || station.guide.is_some()
+            let for_filament = matches!(
+                why,
+                Reason::RanOut | Reason::Stuck | Reason::Low | Reason::Filament
+            ) || station.guide.is_some()
                 || self.has_none(i, drive);
             let rests = if for_filament { station.bed_rests } else { 0.0 };
             if status.bed_rests != rests {
                 let _ = drive.command(Command::BedRests(rests));
             }
         }
-        // Without a switch the count has to do.
+        // Without anything that feels it the count has to do.
         if making
             && status.state == State::Running
             && status.filament.is_none()
+            && status.wheel.is_none()
             && self
                 .left_on(&self.stations[i])
                 .is_some_and(|left| left <= END)
@@ -1044,8 +1051,8 @@ impl<F: Files> Shop<F> {
         let left = self.roll(old).and_then(|roll| roll.left);
         if let Some(guide) = &mut self.stations[i].guide {
             guide.old = Some(old);
-            guide.spent =
-                state == State::Waiting(Reason::RanOut) || left.is_some_and(|left| left <= END);
+            guide.spent = matches!(state, State::Waiting(Reason::RanOut | Reason::Stuck))
+                || left.is_some_and(|left| left <= END);
         }
     }
 
@@ -1468,14 +1475,14 @@ impl<F: Files> Shop<F> {
         true
     }
 
-    /// Carries on with a print although its switch says that there is no filament, or the
-    /// count that there is hardly any.
+    /// Carries on with a print although its switch says that there is no filament or its
+    /// wheel that it does not move, or the count that there is hardly any.
     pub fn carry_on(&mut self, i: usize, drive: &mut dyn Drive) -> bool {
         let Some(station) = self.stations.get(i).filter(|s| s.guide.is_none()) else {
             return false;
         };
         match (drive.status().state, station.roll) {
-            (State::Waiting(Reason::RanOut), _) => {
+            (State::Waiting(Reason::RanOut | Reason::Stuck), _) => {
                 let _ = drive.command(Command::NotWatched);
             }
             (State::Waiting(Reason::Low), Some(roll)) => {
