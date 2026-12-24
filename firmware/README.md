@@ -112,6 +112,15 @@ it put its pin out, and one of 1,475 µs take it in, as Klipper does.
 To try first, far above the bed: does the pin go out and in when it homes, and does
 touching it with a finger stop Z.
 
+## A switch for the filament
+
+One that is pressed while there is filament goes on GPIO39, to ground. The setup asks
+whether there is one, and has it tried with a piece of filament; "Wrong way round" is for
+one that opens instead. Without one leave the pin alone.
+
+To try first: with a short piece of filament, does the print stop before the end is
+in the wheels, and does the unloading push it back out.
+
 ## Not there yet
 
 - The board drives one machine. Its pins are in `src/board.rs`, everything else

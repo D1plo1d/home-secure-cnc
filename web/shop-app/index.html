@@ -29,7 +29,7 @@
   p { margin: 0; }
   .muted { color: var(--muted); } .small { font-size: .88rem; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; touch-action: manipulation; }
-  button:focus-visible, input:focus-visible, label:focus-within { outline: 3px solid color-mix(in srgb, var(--spruce) 55%, transparent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, label:not(.field):focus-within { outline: 3px solid color-mix(in srgb, var(--spruce) 55%, transparent); outline-offset: 2px; }
   .main, .side { min-height: 2.9rem; padding: .55rem 1.1rem; border-radius: .8rem; font-weight: 600; }
   .main { background: var(--spruce); color: var(--on-spruce); }
   .side { background: var(--sunk); }
@@ -81,6 +81,10 @@
   .kinds button[aria-pressed=true] { background: var(--spruce); color: var(--on-spruce); }
   .kinds .colour { width: 2.75rem; padding: 0; border: 3px solid var(--ground); box-shadow: 0 0 0 1px var(--line); }
   .kinds .colour[aria-pressed=true] { box-shadow: 0 0 0 3px var(--spruce); }
+  .roll { width: 100%; text-align: left; } .roll[aria-pressed=true] { color: var(--spruce); } .roll[aria-pressed=true] .tag { background: var(--spruce); color: var(--on-spruce); }
+  .tag { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; letter-spacing: .08em; background: var(--sunk); border-radius: .4rem; padding: .1rem .4rem; white-space: nowrap; }
+  .tag.large { display: block; width: max-content; margin: .8rem 0; padding: .5rem 1rem; font-size: 2.2rem; color: var(--ink); }
+  .field { display: block; margin: .3rem 0 .8rem; } .field > span { display: block; margin-bottom: .3rem; font-size: .88rem; color: var(--muted); }
   .steps { display: flex; gap: .35rem; margin: .2rem 0 1.4rem; } .steps i { flex: 1; height: .3rem; border-radius: 1rem; background: var(--line); } .steps i.on { background: var(--spruce); }
   .big { font-size: 1.45rem; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; margin-bottom: .6rem; }
   .pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: .8rem; }

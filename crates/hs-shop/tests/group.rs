@@ -4,8 +4,8 @@
 
 use hs_cnc::Ended;
 use hs_shop::{
-    Change, Decision, Fit, Keeps, Member, Memory, Package, Share, Shared, Shop, Store, Version,
-    Which, Wish, Work, merge,
+    Change, Decision, END, Fit, Keeps, Material, Member, Memory, NewRoll, Package, Share, Shared,
+    Shop, Store, Version, Which, Wish, Work, merge,
 };
 use std::collections::BTreeMap;
 
@@ -991,6 +991,43 @@ fn material_wishes_and_files_for_one_printer_hold_across_devices() {
     yard.shop(0).add(package("Own", 1, parts)).unwrap();
     yard.run(30);
     assert!(yard.is_making(0) && yard.work(1) == Work::Clear);
+}
+
+#[test]
+fn a_print_goes_to_the_printer_with_enough_on_its_roll() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    let roll = |yard: &mut Yard, i: usize, left: f32| {
+        let material = Material {
+            kind: "PLA".into(),
+            colour: "#ffffff".into(),
+        };
+        let new = NewRoll {
+            left: Some(left),
+            ..NewRoll::default()
+        };
+        let roll = yard.shop(i).add_roll(material, new);
+        assert!(yard.shop(i).is_loaded(0, Some(roll)));
+        roll
+    };
+    roll(&mut yard, 0, END + 1.0);
+    let full = roll(&mut yard, 1, 100_000.0);
+    yard.run(6);
+    // It takes 4 mm.
+    let ring = yard.devices[0].file("ring", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("ring", 2, &[ring])];
+    yard.shop(0).add(package("Rings", 1, parts)).unwrap();
+    yard.until(60, "Bo makes it", |y| y.is_making(1));
+    yard.run(20);
+    // Bo can make the other as well, so nobody has to do anything.
+    assert_eq!(yard.work(0), Work::Clear);
+    assert!(yard.shop(0).stations[0].wants.is_none());
+    // Once Bo's will not do either, one of them asks for another roll.
+    yard.shop(1).set_left(full, Some(END));
+    yard.until(400, "it is done", |y| matches!(y.work(1), Work::Done(..)));
+    yard.shop(1).clear(0, true);
+    yard.run(20);
+    let asks = |yard: &mut Yard, i: usize| yard.shop(i).stations[0].wants.is_some();
+    assert!(asks(&mut yard, 0) != asks(&mut yard, 1));
 }
 
 #[test]

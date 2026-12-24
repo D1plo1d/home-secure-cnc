@@ -939,7 +939,8 @@ impl<const N: usize> Controller<N> {
                     to,
                     extrude: by + more,
                     speed,
-                    mark: 0,
+                    // It gets no further with a job by this.
+                    mark: self.engine.mark(),
                 };
                 let done = match self.state {
                     State::Idle => {

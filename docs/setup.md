@@ -135,13 +135,15 @@ works the other way round.
 | `[input_shaper]`, `[safe_z_home]` | as in Klipper |
 | `[spindle]` | `max_speed`: this is a mill |
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
+| `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[thermistor name]` | a sensor of its own, as in Klipper |
 
 Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
 switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
-finding an end by stalling the motor against it, sensors that need an amplifier,
+finding an end by stalling the motor against it, sensors that need an amplifier, a
+filament sensor with a wheel that turns,
 more than 4,000 steps a millimetre.
 
 ## Other kinds of printers
@@ -178,7 +180,7 @@ needs a device of its own.
 "Scan the barcode", where the app asks what is being loaded, takes a photo and
 reads the barcode in it (EAN-13, EAN-8, UPC-A). The photo stays in the browser.
 
-The number is looked up in a list of 13,614, from two open databases:
+The number is looked up in a list of 13,616, from two open databases:
 [OpenPrintTag's](https://github.com/OpenPrintTag/openprinttag-database) and the
 [Open Filament Database](https://openfilamentdatabase.org). It comes with the
 slicer, from the device, so nobody is told what you buy. Many spools are in no
