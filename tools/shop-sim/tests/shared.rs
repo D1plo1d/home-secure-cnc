@@ -13,11 +13,11 @@ use std::rc::Rc;
 use hs_card::{CarryOn, FleetKey, Roster};
 use hs_cnc::{Command, Kind, Refusal, Status};
 use hs_crypto::identity::Fingerprint;
+use hs_device::proto::Repeated;
 use hs_device::proto::app::{
     Address, AddressHost, Addresses, Answer, AnswerResult, JoinFleet, RequestAsk as Ask,
     Standing as Stands, StandingState, Start,
 };
-use hs_device::proto::Repeated;
 use hs_device::{
     Action, DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Flash,
     Instant, Network, Outcome, Proposal, Room, Standing, State, Version,
