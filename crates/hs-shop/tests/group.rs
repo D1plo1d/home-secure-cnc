@@ -10,13 +10,11 @@ use hs_shop::{
 use std::collections::BTreeMap;
 
 mod works;
-use hs_wire::change_package::What as OfPackage;
-use hs_wire::change_part::What as OfPart;
-use hs_wire::request::What;
-use hs_wire::{self as w, Message, answer::What as Said};
+use hs_wire::ChangePackageWhat as OfPackage;
+use hs_wire::ChangePartWhat as OfPart;
+use hs_wire::RequestWhat as What;
+use hs_wire::{self as w, AnswerWhat as Said, Message};
 use works::*;
-
-const NOTHING: w::Nothing = w::Nothing {};
 
 type Known = BTreeMap<Vec<u8>, (Version, Vec<u8>)>;
 
@@ -413,7 +411,7 @@ fn the_order_is_that_of_all_queues_together() {
     // The last one is wanted first after all.
     let first = What::ChangePackage(w::ChangePackage {
         package: ids[3],
-        what: Some(w::change_package::What::MoveTo(0)),
+        what: Some(w::ChangePackageWhat::MoveTo(0)),
     });
     let done = yard.devices[1].with(|shop, drives| ask(shop, drives, first));
     assert_eq!(done, DONE);
@@ -500,7 +498,7 @@ fn a_printer_that_never_comes_back_is_given_up_by_a_person() {
     yard.until(60, "Bo makes it", |y| y.is_making(1));
     let not_now = refused("not now");
     assert_eq!(
-        about(&mut yard, 0, OfPart::NotBeingMade(NOTHING)),
+        about(&mut yard, 0, OfPart::NotBeingMade),
         not_now,
         "not while it is there"
     );
@@ -511,7 +509,7 @@ fn a_printer_that_never_comes_back_is_given_up_by_a_person() {
         all.contains("\"lent\":[{\"name\":\"Bo\",\"up\":false}]"),
         "{all}"
     );
-    assert_eq!(about(&mut yard, 0, OfPart::NotBeingMade(NOTHING)), DONE);
+    assert_eq!(about(&mut yard, 0, OfPart::NotBeingMade), DONE);
     yard.shop(0).stations[0].resting = false;
     yard.until(60, "Ada makes it", |y| y.is_making(0));
     // What the other says about it later changes nothing.
@@ -589,7 +587,7 @@ fn a_queue_outlives_the_printer_that_it_was_added_on() {
     }
     yard.run(5);
     assert!(yard.first(1).parts[0].held && yard.first(2).parts[0].held);
-    assert_eq!(about(&mut yard, 2, OfPart::GoOn(NOTHING)), DONE);
+    assert_eq!(about(&mut yard, 2, OfPart::GoOn), DONE);
     yard.until(60, "both go on", |y| y.is_making(1) && y.is_making(2));
     yard.tend(4000, |y| y.first(1).is_made() && y.first(2).is_made());
     yard.run(20);
@@ -617,7 +615,7 @@ fn a_printer_that_is_cut_off_begins_only_what_nobody_else_knows_of() {
     assert!(yard.shop(0).stations[0].wants.is_none());
     let apart = refused("apart");
     assert_eq!(about(&mut yard, 0, OfPart::Copies(9)), apart);
-    assert_eq!(change(&mut yard, 0, OfPackage::Remove(NOTHING)), apart);
+    assert_eq!(change(&mut yard, 0, OfPackage::Remove), apart);
     assert_eq!(yard.first(0).parts[0].copies, 2);
 
     // What is added now is Ada's alone, and made though it is behind the other.
@@ -860,7 +858,7 @@ fn whatever_happens_each_copy_is_made_once() {
                     let go_on = What::ChangePart(w::ChangePart {
                         package: package.id,
                         part: package.parts[0].id,
-                        what: Some(OfPart::GoOn(NOTHING)),
+                        what: Some(OfPart::GoOn),
                     });
                     yard.devices[0].with(|shop, drives| ask(shop, drives, go_on));
                 }
@@ -1051,7 +1049,7 @@ fn the_app_reaches_every_device_through_one() {
     let through = |what: What| {
         What::PassOn(w::PassOn {
             device: id(1).into(),
-            request: w::Request { what: Some(what) }.encode_to_vec(),
+            request: w::Request { what: Some(what) }.to_bytes(),
         })
     };
     let there = |yard: &mut Yard, what: What| -> Said {
@@ -1074,7 +1072,7 @@ fn the_app_reaches_every_device_through_one() {
         }
         panic!("no answer");
     };
-    let Said::Json(text) = there(&mut yard, What::Look(NOTHING)) else {
+    let Said::Json(text) = there(&mut yard, What::Look) else {
         panic!("it is JSON");
     };
     assert!(text.contains("\"name\":\"Bo\""), "{text}");
@@ -1083,7 +1081,7 @@ fn the_app_reaches_every_device_through_one() {
     // A nudge of 10 mm is one of 10 mm, however often it is asked for.
     yard.lose = 2;
     let before = yard.devices[1].rigs[0].0.controller.steps()[0];
-    let nudge = w::command::What::Nudge(w::OfMotor {
+    let nudge = w::CommandWhat::Nudge(w::OfMotor {
         motor: 0,
         by: 10.0,
         speed: 0.0,
@@ -1111,12 +1109,12 @@ fn the_app_reaches_every_device_through_one() {
     assert!(heard);
 
     // Not through a second one, and not to one that is away.
-    let nothing = Said::NotUnderstood(NOTHING);
+    let nothing = Said::NotUnderstood;
     assert_eq!(
         there(&mut yard, What::AnswerOf(w::Ticket { number: 0 })),
         nothing
     );
-    assert_eq!(there(&mut yard, through(What::Look(NOTHING))), nothing);
+    assert_eq!(there(&mut yard, through(What::Look)), nothing);
     // Nor with what only the owner may do, whom the other one cannot tell.
     let offer = What::OfferSlicer(w::OfferSlicer {
         approved: true,
@@ -1125,7 +1123,7 @@ fn the_app_reaches_every_device_through_one() {
     assert_eq!(there(&mut yard, offer), refused("owner"));
     yard.cut(1, false);
     yard.run(20);
-    let look = through(What::Look(NOTHING));
+    let look = through(What::Look);
     let away = yard.devices[0].with(|shop, drives| ask(shop, drives, look));
     assert_eq!(away, refused("away"));
 }
@@ -1169,7 +1167,7 @@ fn a_home_without_room_or_card_does_no_harm() {
 
 /// What one device says to another, the other way round.
 fn told(yard: &mut Yard, i: usize, packet: &w::Packet) {
-    let (now, packet) = (yard.now, packet.encode_to_vec());
+    let (now, packet) = (yard.now, packet.to_bytes());
     yard.devices[i].with(|shop, drives| shop.hear(now, id(1 - i), &packet, drives));
 }
 
@@ -1186,7 +1184,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
     // It has been brought up to date, to a version that has dropped the one from here.
     yard.up[1] = false;
     let hello = |lowest, highest| w::Packet {
-        what: Some(w::packet::What::Hello(w::Hello {
+        what: Some(w::PacketWhat::Hello(w::Hello {
             lowest,
             highest,
             name: "Bo".into(),
@@ -1199,7 +1197,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
     assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
     // Nothing that it says is taken for something else.
-    let event = w::packet::What::Event("{\"rev\":1}".into());
+    let event = w::PacketWhat::Event("{\"rev\":1}".into());
     told(&mut yard, 0, &w::Packet { what: Some(event) });
     let heard = yard.devices[0].with(|shop, drives| shop.event(drives));
     assert!(heard.is_none_or(|event| !event.starts_with(b"{\"from\"")));

@@ -46,18 +46,19 @@ pub(crate) fn shared(bytes: &[u8]) -> Option<Shared> {
     bytes.try_into().ok()
 }
 
-pub(crate) fn from_kind(kind: Kind) -> i32 {
+pub(crate) fn from_kind(kind: Kind) -> w::Kind {
     match kind {
-        Kind::Printer => w::Kind::Printer.into(),
-        Kind::Mill => w::Kind::Mill.into(),
+        Kind::Printer => w::Kind::PRINTER,
+        Kind::Mill => w::Kind::MILL,
     }
 }
 
 /// `None`: something that nobody had thought of yet.
-pub(crate) fn kind(kind: i32) -> Option<Kind> {
-    Some(match w::Kind::try_from(kind).ok()? {
-        w::Kind::Printer => Kind::Printer,
-        w::Kind::Mill => Kind::Mill,
+pub(crate) fn kind(kind: w::Kind) -> Option<Kind> {
+    Some(match kind {
+        w::Kind::PRINTER => Kind::Printer,
+        w::Kind::MILL => Kind::Mill,
+        _ => return None,
     })
 }
 

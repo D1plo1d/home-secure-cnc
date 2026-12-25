@@ -9,13 +9,9 @@ use hs_shop::{
 };
 
 mod works;
-use hs_wire::request::What;
-use hs_wire::{
-    self as w, Message, answer::What as Said, command::What as Do, filament::What as On,
-};
+use hs_wire::RequestWhat as What;
+use hs_wire::{self as w, AnswerWhat as Said, CommandWhat as Do, FilamentWhat as On, Message};
 use works::*;
-
-const NOTHING: w::Nothing = w::Nothing {};
 
 #[test]
 fn whole_lamps_come_off_two_printers_one_after_the_other() {
@@ -442,7 +438,7 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
     works.until(20, "it stops", |w| {
         w.rigs[0].status().state == State::Waiting(Reason::RanOut)
     });
-    let go_on = works.with(|shop, d| ask(shop, d, command(0, Do::Resume(NOTHING))));
+    let go_on = works.with(|shop, d| ask(shop, d, command(0, Do::Resume)));
     assert_eq!(go_on, refused("no filament"));
     // It takes a person so long to come that the heaters are off.
     for _ in 0..12 * 60 * 100 {
@@ -497,13 +493,13 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
     works.until(600, "it prints", |w| w.rigs[0].status().used > 1.0);
     // In any other pause it goes off as ever.
     assert_eq!(
-        works.with(|shop, d| ask(shop, d, command(0, Do::Pause(NOTHING)))),
+        works.with(|shop, d| ask(shop, d, command(0, Do::Pause))),
         DONE
     );
     wait(&mut works, 11);
     assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
     assert_eq!(
-        works.with(|shop, d| ask(shop, d, command(0, Do::Resume(NOTHING)))),
+        works.with(|shop, d| ask(shop, d, command(0, Do::Resume))),
         DONE
     );
     works.until(600, "it goes on", |w| {
@@ -631,7 +627,7 @@ fn requests_cannot_break_it() {
         request.extend(inside);
         let answer = works.with(|shop, drives| shop.request(true, &request, drives));
         match w::Answer::decode(&answer[..]).unwrap().what.unwrap() {
-            Said::NotUnderstood(_) => {}
+            Said::NotUnderstood => {}
             Said::Refused(_) => no += 1,
             _ => done += 1,
         }
@@ -670,9 +666,9 @@ fn a_restart_with_the_card_in_and_without_it() {
         shop
     };
     // Older firmware takes back what newer has kept, with something in it that is new to it.
-    let mut newer = w::State::decode_length_delimited(&before[..]).unwrap();
+    let mut newer = w::State::decode_delimited(&before[..]).unwrap();
     newer.rolls.clear();
-    let mut newer = newer.encode_to_vec();
+    let mut newer = newer.to_bytes();
     newer.extend([0xf8, 0x06, 1, 0xf2, 0x06, 3, b'n', b'e', b'w']);
     assert!((128..128 * 128).contains(&newer.len()));
     let mut kept = vec![newer.len() as u8 | 128, (newer.len() >> 7) as u8];
@@ -1164,7 +1160,7 @@ fn a_person_can_start_every_print() {
     let on = |works: &mut Works, what: On| works.with(|shop, d| ask(shop, d, filament(0, what)));
     assert_eq!(on(&mut works, On::ByHand(true)), DONE);
     assert_eq!(
-        on(&mut works, On::Go(NOTHING)),
+        on(&mut works, On::Go),
         refused("not now"),
         "there is nothing yet"
     );
@@ -1190,7 +1186,7 @@ fn a_person_can_start_every_print() {
     };
     wait(&mut works);
     assert_eq!(works.shop.stations[0].work, Work::Clear);
-    assert_eq!(on(&mut works, On::Go(NOTHING)), DONE);
+    assert_eq!(on(&mut works, On::Go), DONE);
     works.until(200, "the first is made", |w| {
         matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
     });

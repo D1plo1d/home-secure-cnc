@@ -11,7 +11,7 @@
 use crate::Member;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use hs_wire::{Message, Packet, Said, packet::What};
+use hs_wire::{Message, Packet, PacketWhat as What, Said};
 
 /// The most that fits in one packet, with what goes in front.
 const PIECE: usize = 1080;
@@ -94,7 +94,7 @@ impl<T> Talk<T> {
     /// Sends something as it is, that may be lost.
     pub(crate) fn tell(&mut self, to: Member, what: What) {
         let packet = Packet { what: Some(what) };
-        self.out.push_back((to, packet.encode_to_vec()));
+        self.out.push_back((to, packet.to_bytes()));
     }
 
     /// The next packet to send.
@@ -216,7 +216,7 @@ fn send(
         let packet = Packet {
             what: Some(what(said)),
         };
-        out.push_back((to, packet.encode_to_vec()));
+        out.push_back((to, packet.to_bytes()));
     }
 }
 

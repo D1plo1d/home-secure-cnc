@@ -25,7 +25,7 @@ use esp_hal::time::Instant;
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
-use hs_firmware::{Product, run};
+use hs_firmware::{Product, ProductName, run};
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
 
@@ -207,6 +207,8 @@ async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(hs_firmware::chip_config());
     let (home, moving, core) = board::parts(peripherals);
     let product = Product {
+        // For good: printers take no updates of another name.
+        name: ProductName::new("home-secure-cnc"),
         app: hs_shop_app::APP,
         onboarding: board::ONBOARDING,
         machine: move || {

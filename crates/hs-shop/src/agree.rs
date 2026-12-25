@@ -134,13 +134,13 @@ impl Sheet {
 
     pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
         Some(Self {
-            rest: w::unknown(bytes, w::SHEET),
-            ..Self::from_wire(&w::Sheet::decode(bytes).ok()?)?
+            rest: w::unknown(bytes, w::Sheet::LAST),
+            ..Self::from_wire(&w::Sheet::decode(bytes)?)?
         })
     }
 
     fn bytes(&self) -> Vec<u8> {
-        let mut out = self.to_wire().encode_to_vec();
+        let mut out = self.to_wire().to_bytes();
         out.extend_from_slice(&self.rest);
         out
     }
@@ -242,7 +242,7 @@ impl Tally {
     }
 
     pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
-        let tally = w::Tally::decode(bytes).ok()?;
+        let tally = w::Tally::decode(bytes)?;
         Some(Self {
             copies: wire::u16_of(tally.copies),
             held: tally.held,
@@ -261,7 +261,7 @@ impl Tally {
                     name: wire::short(claim.name)?,
                 })
             })?,
-            rest: w::unknown(bytes, w::TALLY),
+            rest: w::unknown(bytes, w::Tally::LAST),
         })
     }
 
@@ -283,7 +283,7 @@ impl Tally {
             counts: counts.collect(),
             claims: claims.collect(),
         };
-        let mut out = tally.encode_to_vec();
+        let mut out = tally.to_bytes();
         out.extend_from_slice(&self.rest);
         out
     }
@@ -350,20 +350,20 @@ pub(crate) enum Outcome {
 }
 
 impl Outcome {
-    pub(crate) fn to_wire(self) -> i32 {
-        let outcome = match self {
-            Self::Made => w::Outcome::Made,
-            Self::Again => w::Outcome::Again,
-            Self::Held => w::Outcome::Held,
-        };
-        outcome.into()
+    pub(crate) fn to_wire(self) -> w::Outcome {
+        match self {
+            Self::Made => w::Outcome::MADE,
+            Self::Again => w::Outcome::AGAIN,
+            Self::Held => w::Outcome::HELD,
+        }
     }
 
-    pub(crate) fn from_wire(outcome: i32) -> Self {
-        match w::Outcome::try_from(outcome) {
-            Ok(w::Outcome::Made) => Self::Made,
-            Ok(w::Outcome::Again) => Self::Again,
-            Ok(w::Outcome::Held) | Err(_) => Self::Held,
+    pub(crate) fn from_wire(outcome: w::Outcome) -> Self {
+        match outcome {
+            w::Outcome::MADE => Self::Made,
+            w::Outcome::AGAIN => Self::Again,
+            // Or what nobody had thought of yet.
+            _ => Self::Held,
         }
     }
 }

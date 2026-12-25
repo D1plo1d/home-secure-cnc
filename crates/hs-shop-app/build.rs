@@ -2,7 +2,6 @@
 
 //! Puts the app's script into its page, as a device serves one document.
 
-use protobuf::descriptor::field_descriptor_proto::{Label, Type};
 use std::{env, fs, path::Path, process::Command};
 
 include!("../../web/slim.rs");
@@ -13,10 +12,10 @@ fn main() {
     println!("cargo:rerun-if-changed={}", app.display());
     let page = fs::read_to_string(app.join("index.html")).expect("the page");
     let read = |name| slim(&fs::read_to_string(app.join(name)).expect("the script"));
-    let (wire, script) = (read("wire.js"), read("app.js"));
+    let (wire, script) = (wire(app), read("app.js"));
     let strict = "\"use strict\";\n";
     assert_eq!(script.matches(strict).count(), 1);
-    let script = script.replace(strict, &format!("{strict}{}{wire}", schema()));
+    let script = script.replace(strict, &format!("{strict}{wire}"));
     assert!(
         !script.contains("</script"),
         "it would end the script early"
@@ -33,51 +32,39 @@ fn main() {
     fs::write(Path::new(&out).join("app.html"), page).expect("room for the app");
 }
 
-/// What the app says and hears, for `web/shop-app/wire.js`: every message of
-/// `proto/shop.proto` that is in one of these.
-fn schema() -> String {
-    println!("cargo:rerun-if-changed=../../proto");
-    let set = protobuf_parse::Parser::new()
-        .pure()
-        .include("../../proto")
-        .input("../../proto/shop.proto")
-        .file_descriptor_set()
-        .expect("the schema");
-    let of = |name: &str| {
-        let mut messages = set.file[0].message_type.iter();
-        messages.find(|message| message.name() == name)
+/// The app's messages and Home Secure's reader and writer of such, as the page has them: in
+/// one script, `joined`, `encode`, `decode` and `messages`.
+fn wire(app: &Path) -> String {
+    let proto = Path::new("../../home-safe/web/bootstrap/www/proto.js");
+    println!("cargo:rerun-if-changed={}", proto.display());
+    let read = |path: &Path| slim(&fs::read_to_string(path).expect("the script"));
+    let (proto, messages) = (read(proto), read(&app.join("messages.js")));
+    let names = |script: &str, what: &str| -> Vec<String> {
+        let start = format!("export {what} ");
+        let lines = script.lines().filter_map(|line| line.strip_prefix(&start));
+        let word = |rest: &str| {
+            rest.split(|c: char| !c.is_alphanumeric())
+                .next()
+                .map(String::from)
+        };
+        lines.filter_map(word).collect()
     };
-    let mut names: Vec<String> = ["Request", "Answer", "Release"].map(String::from).into();
-    let mut out = String::from("const SCHEMA = {");
-    let mut at = 0;
-    while let Some(name) = names.get(at).cloned() {
-        at += 1;
-        out += &format!("{name}:{{");
-        for field in &of(&name).expect("a message").field {
-            let kind = field.type_name().rsplit('.').next().unwrap_or("");
-            let kind = match field.type_() {
-                Type::TYPE_UINT32 | Type::TYPE_UINT64 | Type::TYPE_ENUM => "u",
-                Type::TYPE_SINT32 => "z",
-                Type::TYPE_BOOL => "o",
-                Type::TYPE_FLOAT => "f",
-                Type::TYPE_FIXED32 => "x",
-                Type::TYPE_STRING => "s",
-                Type::TYPE_BYTES => "b",
-                Type::TYPE_MESSAGE => kind,
-                other => panic!("wire.js does not know {other:?}"),
-            };
-            if field.type_() == Type::TYPE_MESSAGE && !names.iter().any(|name| name == kind) {
-                names.push(kind.into());
-            }
-            let many = field.label() == Label::LABEL_REPEATED;
-            // What is one of several, or optional, or a message, is there or not.
-            let there = field.oneof_index.is_some() || field.type_() == Type::TYPE_MESSAGE;
-            let how = [",2", "", ",1"][usize::from(many) * 2 + usize::from(!many && !there)];
-            out += &format!("{}:[{},\"{kind}\"{how}],", field.name(), field.number());
-        }
-        out += "},";
-    }
-    out + "};\n"
+    // Inside of a function, as a page has a `Request` and a `File` of its own.
+    let part = |script: &str, names: &[String]| {
+        let script = script.replace("export ", "");
+        format!(
+            "(() => {{\n{script}\nreturn {{ {} }};\n}})();\n",
+            names.join(", ")
+        )
+    };
+    let functions = names(&proto, "function");
+    assert_eq!(functions, ["joined", "encode", "decode"]);
+    let all = names(&messages, "const");
+    format!(
+        "const {{ joined, encode, decode }} = {}const messages = {}",
+        part(&proto, &functions),
+        part(&messages, &all)
+    )
 }
 
 /// Where a browser finds the newest slicer for each interface that one has needed, as

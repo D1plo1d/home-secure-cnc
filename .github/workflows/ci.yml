@@ -39,6 +39,7 @@ jobs:
             fetch --quiet --depth 2 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
@@ -48,7 +49,6 @@ jobs:
       - run: cargo test --workspace --locked
       - name: The slicer that printers get is of what is in the source
         run: python3 web/slicer/pack.py check
-      - run: node web/shop-app/wire.test.mjs
       # docs/wire.md. The commit before this one is what is on `main`.
       - name: What printers say is understood by those from before
         run: |

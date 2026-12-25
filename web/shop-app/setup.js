@@ -575,7 +575,7 @@ globalThis.hsSetup = (() => {
       note();
       const settings = write(made.config);
       if (settings.length > 3000) throw new Error("Those are more settings than there is room for.");
-      const answer = await ask("set_up", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
+      const answer = await ask("setUp", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
       if (answer.why) throw new Error(wrong(answer));
       // This device's machines are numbered first.
       i ??= answer;

@@ -4,7 +4,7 @@
 // and what there is to make. It runs in a sandboxed frame inside the Home
 // Secure page and reaches the device only through it; every request travels
 // inside the end-to-end session that page holds. The requests are in
-// proto/shop.proto, and wire.js puts them into bytes.
+// proto/shop.proto, and Home Secure's proto.js puts them into bytes.
 "use strict";
 
 // ------------------------------------------------------------ the device
@@ -28,14 +28,14 @@ const MACHINE = 0x60;
 function heard(bytes) {
   let answer = {};
   // A page or a device from before this answers with other bytes.
-  try { answer = decode("Answer", bytes); } catch { /* It says nothing that is known here. */ }
+  try { answer = decode(messages.Answer, bytes); } catch { /* It says nothing that is known here. */ }
   const [what, said] = Object.entries(answer)[0] || [];
   if (what === "refused") throw new Refused(said);
-  if (!what || what === "not_understood") throw new NotUnderstood();
-  return what === "json" ? JSON.parse(said) : what === "passed_on" ? heard(said) : what === "done" ? undefined : said;
+  if (!what || what === "notUnderstood") throw new NotUnderstood();
+  return what === "json" ? JSON.parse(said) : what === "passedOn" ? heard(said) : what === "done" ? undefined : said;
 }
 // Asks this device something, whatever device it is about.
-const askHere = async (what, about = {}) => heard(new Uint8Array(await send(joined([[MACHINE], encode("Request", { [what]: about })]))));
+const askHere = async (what, about = {}) => heard(new Uint8Array(await send(joined([[MACHINE], encode(messages.Request, { [what]: about })]))));
 /** Asks the device that it is about: a `Request` of `proto/shop.proto`, by the name of its field. */
 async function ask(what, about = {}) {
   const [device, exact] = addressed(about);
@@ -43,15 +43,15 @@ async function ask(what, about = {}) {
   const answer = await askOther(device, what, exact);
   // It may have changed something there.
   const known = states.get(device);
-  if (known && what !== "read_file") known.fresh = 0;
+  if (known && what !== "readFile") known.fresh = 0;
   return answer;
 }
 // Asks another device through this one, which gives a number to ask for the answer with.
 async function askOther(device, what, about = {}) {
-  const number = await askHere("pass_on", { device: bytesOf(device), request: encode("Request", { [what]: about }) });
+  const number = await askHere("passOn", { device: bytesOf(device), request: encode(messages.Request, { [what]: about }) });
   for (let wait = 30; ; wait = Math.min(wait * 1.5, 400)) {
     await pause(wait);
-    try { return await askHere("answer_of", { number }); } catch (e) { if (e.message !== "not yet") throw e; }
+    try { return await askHere("answerOf", { number }); } catch (e) { if (e.message !== "not yet") throw e; }
   }
 }
 // A name of 255 bytes at most, cut at a whole character.
@@ -479,7 +479,7 @@ async function paths(id, len) {
   const read = reader(job);
   try {
     for (let at = 0; at < len;) {
-      const { data: piece } = await ask("read_file", { file: id, at });
+      const { data: piece } = await ask("readFile", { file: id, at });
       if (!piece.length) break;
       read(piece); at += piece.length;
     }
@@ -740,7 +740,7 @@ async function putOn(i, what) {
   const id = await filament(i, { [what]: to });
   if (roll && roll.device !== shop.stations[i].at.device) {
     // From now on this printer's device counts it.
-    await askRoll(roll, "forget_roll").catch(() => {});
+    await askRoll(roll, "forgetRoll").catch(() => {});
     if (id !== roll.id) toast(`There is another ${roll.id} here. Write ${id} on this one instead`);
   }
 }
@@ -840,11 +840,11 @@ const which = (i) => { const { device, no: number } = shop.stations[i].at; retur
 // Puts a file on the device in pieces, and gives its number there. `going`
 // says whether it is still wanted.
 async function putFile(name, bytes, said, going, stations = []) {
-  const id = await ask("begin_file", { name: short(name), len: bytes.length, only: stations.map(which) });
+  const id = await ask("beginFile", { name: short(name), len: bytes.length, only: stations.map(which) });
   const piece = 12 * 1024;
   for (let at = 0; at < bytes.length; at += piece) {
     if (!going()) return id;
-    await ask("file_piece", { file: id, at, data: bytes.subarray(at, at + piece) });
+    await ask("filePiece", { file: id, at, data: bytes.subarray(at, at + piece) });
     said(Math.min(1, (at + piece) / bytes.length));
   }
   return id;
@@ -864,7 +864,7 @@ const lanes = [Promise.resolve(), Promise.resolve()];
 let lane = 0;
 function slicerPiece(name, at) {
   const mine = lane++ % lanes.length;
-  const answer = lanes[mine].then(() => ask("read_part", { name, at }));
+  const answer = lanes[mine].then(() => ask("readPart", { name, at }));
   lanes[mine] = answer.catch(() => {});
   return answer.then(({ size, data }) => [size, data]);
 }
@@ -979,7 +979,7 @@ function slicerSheet() {
 /** A file for printers: length[2] ‖ a `Release` ‖ its signature ‖ the slicer. What that says, for whoever looks at it. */
 function readSlicer(file) {
   try {
-    const end = 2 + new DataView(file.buffer, file.byteOffset).getUint16(0), release = file.subarray(2, end - SIGNATURE), said = decode("Release", release);
+    const end = 2 + new DataView(file.buffer, file.byteOffset).getUint16(0), release = file.subarray(2, end - SIGNATURE), said = decode(messages.Release, release);
     if (file.length < end || !said.name || said.sha.length !== 32) return null;
     return { ...said, needs: [said.major, said.minor, said.patch].join("."), release, signature: file.subarray(end - SIGNATURE, end), pack: file.subarray(end) };
   } catch { return null; }
@@ -1027,10 +1027,10 @@ async function giveSlicer(from, approved = false) {
     file = await from(); info = readSlicer(file);
     if (!info) throw new Error("This is not a slicer for a printer");
     const { release, signature, pack } = info, piece = 12 * 1024;
-    const wanted = await ask("offer_slicer", { release, signature, approved });
+    const wanted = await ask("offerSlicer", { release, signature, approved });
     for (let at = 0; wanted && at < pack.length; at += piece) {
       if (getting !== mine) return;
-      await ask("give_slicer", { at, data: pack.subarray(at, at + piece) });
+      await ask("giveSlicer", { at, data: pack.subarray(at, at + piece) });
       mine.part = Math.min(1, (at + piece) / pack.length); sheet?.();
     }
     // The browser need not get it from the printer again.
@@ -1141,7 +1141,7 @@ async function serve(mine, m, going) {
     if (!(data instanceof Uint8Array)) throw new Error("That is not a file");
     try {
       const id = await putFile(text(name), data, (part) => mine.port.postMessage({ sent: m.ask, part }), going, on.map(known));
-      if (going()) await ask("end_file", { file: id });
+      if (going()) await ask("endFile", { file: id });
       mine.sent.add(id);
       return id;
     } catch (e) {
@@ -1159,7 +1159,7 @@ async function serve(mine, m, going) {
   }
   if (typeof m.keep === "string" && mine.open.machine !== undefined) {
     const machine = mine.open.machine, { name, model, cura } = shop.stations[machine], settings = await ask("settings", { machine });
-    await ask("set_up", { machine, name, model, cura, slicing: m.keep && `${mine.name}\n${m.keep}`, settings });
+    await ask("setUp", { machine, name, model, cura, slicing: m.keep && `${mine.name}\n${m.keep}`, settings });
     return look();
   }
   throw new Error("The app does not know what that is");
@@ -1190,7 +1190,7 @@ async function add(list) {
       const buffer = new Uint8Array(await item.file.arrayBuffer());
       item.id = await putFile(item.file.name, buffer, (some) => { item.sent = some; sheet?.(); }, () => adding?.files.includes(item));
       if (!adding?.files.includes(item)) continue;
-      item.needs = await ask("end_file", { file: item.id });
+      item.needs = await ask("endFile", { file: item.id });
     } catch (e) { item.wrong = e instanceof Refused ? REFUSAL[e.message] || e.message : e.message; }
     sheet?.();
   }
@@ -1248,8 +1248,8 @@ function toast(text, undo) {
 
 const command = (machine, what) => ask("command", { machine, ...what });
 const filament = (machine, what) => ask("filament", { machine, ...what });
-const change = (id, what) => ask("change_package", { package: +id, ...what });
-const changePart = (id, part, what) => ask("change_part", { package: +id, part: +part, ...what });
+const change = (id, what) => ask("changePackage", { package: +id, ...what });
+const changePart = (id, part, what) => ask("changePart", { package: +id, part: +part, ...what });
 const ACTS = {
   close: () => { if (sheet && adding) return; close(); },
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
@@ -1257,7 +1257,7 @@ const ACTS = {
   slicing: (d) => profile(+d.i),
   slicer: () => aboutSlicer(), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
   "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
-  unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask("take_away", { machine: d.i }); await look(); },
+  unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask("takeAway", { machine: d.i }); await look(); },
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
@@ -1269,8 +1269,8 @@ const ACTS = {
   heat: (d) => { const field = $(`heat${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return command(d.i, { heat: { which: d.which, to } }); },
   speed: (d) => counted(`speed ${d.i}`, shop.stations[d.i].live.speed, (now) => Math.min(2, Math.max(0.2, Math.round(now * 10 + +d.by) / 10)), (to) => command(d.i, { speed: to })),
   zero: (d) => command(d.i, { zero: d.axes }).then(() => toast("The zero is set")),
-  touch: (d) => { const plate = Number($("plate").value); $("plate").blur(); return command(d.i, { touch_off: plate }); },
-  "setup-done": (d) => command(d.i, { is_set_up: {} }),
+  touch: (d) => { const plate = Number($("plate").value); $("plate").blur(); return command(d.i, { touchOff: plate }); },
+  "setup-done": (d) => command(d.i, { isSetUp: {} }),
   clear: (d) => ask("clear", { machine: d.i, good: d.good }),
   rest: (d) => filament(d.i, { resting: !shop.stations[d.i].resting }),
   guide: (d) => open(() => materialSheet(+d.i)),
@@ -1281,28 +1281,28 @@ const ACTS = {
   size: (d) => { const size = d.size === "other" ? "other" : +d.size; choice.size = choice.size === size ? null : size; sheet?.(); },
   "roll-pick": (d) => { choice.roll = findRoll(d); scanned = null; sheet?.(); }, "roll-none": () => { choice.roll = null; if ($("roll-id")) $("roll-id").value = ""; sheet?.(); },
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
-  "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, "roll_left", { left: grams / roll.weight * 1000 }); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
+  "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, "rollLeft", { left: grams / roll.weight * 1000 }); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
   "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), "forget_roll"); await getRolls(); open(rollsSheet); },
-  rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return filament(d.i, { bed_rests: to }).then(() => { field.value = ""; }); },
-  "rests-off": (d) => filament(d.i, { bed_rests: 0 }),
-  hand: (d) => filament(d.i, { by_hand: d.hand }), go: (d) => filament(d.i, { go: {} }),
-  swaps: (d) => filament(d.i, { swaps: !shop.stations[d.i].swaps }), anyway: (d) => filament(d.i, { start_anyway: {} }), "carry-on": (d) => filament(d.i, { carry_on: {} }),
-  off: (d) => filament(d.i, { off_seen: d.empty }), "guide-keep": () => { keeps = true; sheet?.(); },
+  rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return filament(d.i, { bedRests: to }).then(() => { field.value = ""; }); },
+  "rests-off": (d) => filament(d.i, { bedRests: 0 }),
+  hand: (d) => filament(d.i, { byHand: d.hand }), go: (d) => filament(d.i, { go: {} }),
+  swaps: (d) => filament(d.i, { swaps: !shop.stations[d.i].swaps }), anyway: (d) => filament(d.i, { startAnyway: {} }), "carry-on": (d) => filament(d.i, { carryOn: {} }),
+  off: (d) => filament(d.i, { offSeen: d.empty }), "guide-keep": () => { keeps = true; sheet?.(); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
-  load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "is_loaded"); close(); return done; }, unload: (d) => filament(d.i, { change: {} }),
+  load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "isLoaded"); close(); return done; }, unload: (d) => filament(d.i, { change: {} }),
   "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted } = shop.stations[d.i].wants; choice = { ...wanted, size: null, roll: null, wanted }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
-  "guide-next": async (d) => { await filament(d.i, d.empty === undefined ? { done: {} } : { taken_away: d.empty }); keeps = false; await look(); },
-  "guide-more": (d) => filament(d.i, { more: {} }), "guide-stop": (d) => { close(); return filament(d.i, { leave_it: {} }); },
+  "guide-next": async (d) => { await filament(d.i, d.empty === undefined ? { done: {} } : { takenAway: d.empty }); keeps = false; await look(); },
+  "guide-more": (d) => filament(d.i, { more: {} }), "guide-stop": (d) => { close(); return filament(d.i, { leaveIt: {} }); },
   package: (d) => open(() => packageSheet(+d.id)),
   copies: (d) => { const p = shop.packages.find((x) => x.id === +d.id); return counted(`package ${d.id}`, p.copies, (n) => Math.max(1, n + +d.by), (n) => change(p.id, { copies: n })); },
   "part-copies": (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return counted(`part ${d.id} ${d.part}`, p.copies, (n) => Math.max(1, n + +d.by), (n) => changePart(d.id, p.id, { copies: n })); },
-  first: (d) => { close(); return change(d.id, { move_to: 0 }); },
+  first: (d) => { close(); return change(d.id, { moveTo: 0 }); },
   hold: (d) => change(d.id, { hold: !shop.packages.find((p) => p.id === +d.id).held }),
-  remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await change(d.id, { remove: {} }); toast(`${name} is removed`, () => change(d.id, { put_back: {} }).then(look)); },
-  "forget-away": async () => { if (!forgetting) { forgetting = true; draw(); return; } forgetting = false; await ask("forget_away"); await look(); },
-  unlend: (d) => changePart(d.id, d.part, { not_being_made: {} }),
+  remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await change(d.id, { remove: {} }); toast(`${name} is removed`, () => change(d.id, { putBack: {} }).then(look)); },
+  "forget-away": async () => { if (!forgetting) { forgetting = true; draw(); return; } forgetting = false; await ask("forgetAway"); await look(); },
+  unlend: (d) => changePart(d.id, d.part, { notBeingMade: {} }),
   share: async () => { await askPage({ share: true }); states.clear(); },
-  retry: (d) => changePart(d.id, d.part, { go_on: {} }),
+  retry: (d) => changePart(d.id, d.part, { goOn: {} }),
   wish: (d) => open(() => wishSheet(+d.id, +d.part)),
   "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await changePart(d.id, d.part, { wish: { kind: p.wish.kind, colour: d.colour, machine: p.wish.device ? { device: bytesOf(p.wish.device), number: p.wish.station } : undefined } }); open(() => packageSheet(+d.id)); },
   "add-stop": () => { adding = null; close(); }, "add-done": addDone,

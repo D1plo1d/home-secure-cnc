@@ -21,7 +21,7 @@ use crate::{Can, Material, Shape, Shared, wire};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_wire::{self as w, Message, packet, question};
+use hs_wire::{self as w, Message};
 
 /// The version of what devices say to each other and agree on, and the oldest one that this
 /// device can still do with. `docs/wire.md` says when it goes up: hardly ever.
@@ -251,8 +251,8 @@ fn from_station(station: &Station, left: Option<f32>) -> w::Station {
         heat: can.heat.into(),
         shape: match can.shape {
             Shape::Square => None,
-            Shape::Round(reach) => Some(w::station::Shape::Round(reach)),
-            Shape::Belt(clear) => Some(w::station::Shape::Belt(clear)),
+            Shape::Round(reach) => Some(w::StationShape::Round(reach)),
+            Shape::Belt(clear) => Some(w::StationShape::Belt(clear)),
         },
         finest: can.finest.into(),
         nozzle: can.nozzle.into(),
@@ -286,8 +286,8 @@ fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
             heat: wire::numbers(&from.heat),
             shape: match from.shape {
                 None => Shape::Square,
-                Some(w::station::Shape::Round(reach)) => Shape::Round(reach),
-                Some(w::station::Shape::Belt(clear)) => Shape::Belt(clear),
+                Some(w::StationShape::Round(reach)) => Shape::Round(reach),
+                Some(w::StationShape::Belt(clear)) => Shape::Belt(clear),
             },
             finest: wire::u16_of(from.finest),
             nozzle: wire::u16_of(from.nozzle),
@@ -366,13 +366,10 @@ impl<F: Files> Shop<F> {
         if !self.group.others.iter().any(|other| other.id == from) {
             return;
         }
-        let Some(what) = w::Packet::decode(packet)
-            .ok()
-            .and_then(|packet| packet.what)
-        else {
+        let Some(what) = w::Packet::decode(packet).and_then(|packet| packet.what) else {
             return;
         };
-        if let packet::What::Hello(hello) = what {
+        if let w::PacketWhat::Hello(hello) = what {
             self.greeted(from, hello);
             return;
         }
@@ -381,8 +378,8 @@ impl<F: Files> Shop<F> {
             return;
         }
         let heard = match what {
-            packet::What::Hello(_) => None,
-            packet::What::Event(event) => {
+            w::PacketWhat::Hello(_) => None,
+            w::PacketWhat::Event(event) => {
                 if let Some(event) = event.strip_prefix('{') {
                     let from = hex(&from);
                     let said = alloc::format!("{{\"from\":\"{from}\",{event}");
@@ -393,8 +390,8 @@ impl<F: Files> Shop<F> {
                 }
                 None
             }
-            packet::What::Question(said) => self.group.talk.hear_question(now, from, said),
-            packet::What::Answer(said) => self.group.talk.hear_answer(now, from, said),
+            w::PacketWhat::Question(said) => self.group.talk.hear_question(now, from, said),
+            w::PacketWhat::Answer(said) => self.group.talk.hear_answer(now, from, said),
         };
         match heard {
             Some(Heard::Question(number, question)) => {
@@ -444,7 +441,7 @@ impl<F: Files> Shop<F> {
             .collect();
         for id in to {
             for hello in &hellos {
-                let hello = packet::What::Hello(hello.clone());
+                let hello = w::PacketWhat::Hello(hello.clone());
                 self.group.talk.tell(id, hello);
             }
         }
@@ -501,18 +498,18 @@ impl<F: Files> Shop<F> {
         question: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        use w::request::What;
-        let question = w::Question::decode(question).ok();
-        let Some(question::What::PassedOn(request)) = question.and_then(|q| q.what) else {
+        use w::RequestWhat as What;
+        let question = w::Question::decode(question);
+        let Some(w::QuestionWhat::PassedOn(request)) = question.and_then(|q| q.what) else {
             return not_understood();
         };
-        let Some(what) = w::Request::decode(&request[..]).ok().and_then(|r| r.what) else {
+        let Some(what) = w::Request::decode(&request[..]).and_then(|r| r.what) else {
             return not_understood();
         };
         match what {
             // Not further than that.
             What::PassOn(_) | What::AnswerOf(_) => return not_understood(),
-            What::Look(_) => {
+            What::Look => {
                 let until = self.group.now.wrapping_add(WATCH_FOR);
                 self.group.watched.retain(|(who, _)| *who != from);
                 self.group.watched.push((from, until));
@@ -548,9 +545,9 @@ impl<F: Files> Shop<F> {
         }
         self.group.tickets.push((ticket, now, None));
         let question = w::Question {
-            what: Some(question::What::PassedOn(request)),
+            what: Some(w::QuestionWhat::PassedOn(request)),
         };
-        let question = question.encode_to_vec();
+        let question = question.to_bytes();
         self.group.talk.ask(now, to, ticket, question);
         Some(ticket)
     }
@@ -578,7 +575,9 @@ impl<F: Files> Shop<F> {
             .watched
             .retain(|(_, until)| (until.wrapping_sub(now) as i32) > 0);
         for (who, _) in self.group.watched.clone() {
-            self.group.talk.tell(who, packet::What::Event(event.into()));
+            self.group
+                .talk
+                .tell(who, w::PacketWhat::Event(event.into()));
         }
     }
 

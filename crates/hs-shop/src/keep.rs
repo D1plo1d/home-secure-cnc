@@ -99,7 +99,7 @@ impl<F: Files> Shop<F> {
             // One that is not here is asked for anew.
             release: self.release_here().map(Release::to_wire),
         };
-        state.encode_length_delimited_to_vec()
+        state.to_delimited()
     }
 
     /// Takes back what [`Self::to_bytes`] gave: machines that people set up, and how
@@ -113,7 +113,7 @@ impl<F: Files> Shop<F> {
     ///
     /// Nothing changes if the bytes make no sense.
     pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
-        let Some(kept) = w::State::decode_length_delimited(bytes).ok().and_then(read) else {
+        let Some(kept) = w::State::decode_delimited(bytes).and_then(read) else {
             return false;
         };
         let (mut queue, mut mine, mut given) = (kept.queue, kept.mine, kept.given);
