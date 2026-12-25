@@ -13,7 +13,11 @@ use std::rc::Rc;
 use hs_card::{CarryOn, FleetKey, Roster};
 use hs_cnc::{Command, Kind, Refusal, Status};
 use hs_crypto::identity::Fingerprint;
-use hs_device::app::{ADDRESS_IPV4, OP_CARRY_ON, OP_FLEET, OP_ROSTER, OP_STANDING, STATUS_OK};
+use hs_device::proto::app::{
+    Address, AddressHost, Addresses, Answer, AnswerResult, JoinFleet, RequestAsk as Ask,
+    Standing as Stands, StandingState, Start,
+};
+use hs_device::proto::{Message as _, Repeated};
 use hs_device::{
     Action, DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Flash,
     Instant, Network, Outcome, Proposal, Room, Standing, State, Version,
@@ -34,6 +38,20 @@ fn entropy(dest: &mut [u8]) {
         let n = DRAWN.get().wrapping_mul(6_364_136_223_846_793_005);
         DRAWN.set(n.wrapping_add(1_442_695_040_888_963_407));
         *byte = (DRAWN.get() >> 33) as u8;
+    }
+}
+
+/// Asks a device for something that has no answer but that it was done.
+fn done(device: &mut Device<SocketAddr>, ask: Ask<'_>) {
+    let answer = device.ask(ask);
+    assert_eq!(Answer::decode(&answer), Some(Answer::default()));
+}
+
+/// Who a device says there is in its group.
+fn standing(answer: &[u8]) -> Stands<'_> {
+    match Answer::decode(answer).and_then(|answer| answer.result) {
+        Some(AnswerResult::Standing(standing)) => standing,
+        other => panic!("{other:?}"),
     }
 }
 
@@ -323,30 +341,38 @@ impl Workshop {
             .collect();
         for (i, device) in devices.iter_mut().enumerate() {
             let cell = u16::from(i < members);
-            let mut request = vec![OP_FLEET];
-            request.extend_from_slice(owner.public().as_bytes());
-            request.extend_from_slice(&owner.sign_card(&hs_card::Card {
+            let card = owner.sign_card(&hs_card::Card {
                 identity: codes[i].0,
                 transport: codes[i].1,
                 signer: device.signer(),
                 cell,
                 issued: UNIX * 1000,
-            }));
+            });
             let other = usize::from(i == 0);
-            request.extend_from_slice(&codes[other].0.0);
-            request.extend_from_slice(&codes[other].1);
-            request.push(ADDRESS_IPV4);
-            request.extend_from_slice(&443u16.to_be_bytes());
-            request.extend_from_slice(&[4, 192, 168, 1, 21 + other as u8]);
-            assert_eq!(device.request(&request), [STATUS_OK]);
+            let address = [Address {
+                port: 443,
+                host: Some(AddressHost::Ipv4(&[192, 168, 1, 21 + other as u8])),
+            }];
+            let public = owner.public();
+            let join = JoinFleet {
+                fleet_key: public.as_bytes(),
+                card: &card,
+                start: Some(Start {
+                    identity: &codes[other].0.0,
+                    transport_key: &codes[other].1,
+                    addresses: Some(Addresses {
+                        address: Repeated::Of(&address),
+                    }),
+                }),
+            };
+            done(device, Ask::JoinFleet(join));
             if i < members {
-                let mut request = vec![OP_ROSTER];
-                request.extend_from_slice(&owner.sign_roster(&Roster {
+                let roster = owner.sign_roster(&Roster {
                     cell,
                     serial: 1,
                     members: codes[..members].iter().map(|code| code.0).collect(),
-                }));
-                assert_eq!(device.request(&request), [STATUS_OK]);
+                });
+                done(device, Ask::Roster(&roster));
             }
         }
         let mut workshop = Self {
@@ -418,17 +444,16 @@ impl Workshop {
 
     /// What the owner's app does on a device whose group cannot decide anything.
     fn carry_on(&mut self, i: usize) {
-        let standing = self.devices[i].request(&[OP_STANDING]);
-        assert_eq!((standing[0], standing[1]), (STATUS_OK, 1), "nobody decides");
-        let device = self.devices[i].pairing_code().identity;
-        let mut request = vec![OP_CARRY_ON];
-        request.extend_from_slice(&self.key.sign_carry_on(&CarryOn {
+        let answer = self.devices[i].ask(Ask::Standing);
+        let standing = standing(&answer);
+        assert_eq!(standing.state, StandingState::UNDECIDED, "nobody decides");
+        let carry_on = self.key.sign_carry_on(&CarryOn {
             cell: 1,
-            count: u32::from_be_bytes(standing[2..6].try_into().unwrap()) + 1,
-            after: standing[6..38].try_into().unwrap(),
-            device,
-        }));
-        assert_eq!(self.devices[i].request(&request), [STATUS_OK]);
+            count: standing.count + 1,
+            after: standing.name.try_into().unwrap(),
+            device: self.devices[i].pairing_code().identity,
+        });
+        done(&mut self.devices[i], Ask::CarryOn(&carry_on));
     }
 
     fn part(&self, i: usize) -> Part {
@@ -607,9 +632,9 @@ fn of_two_one_goes_on_by_itself_and_told_to_both_do_and_are_one_again() {
     workshop.run(120, "both make one", both);
 
     // Which of the two goes on without the other: it has a second vote.
-    let standing = workshop.devices[0].request(&[OP_STANDING]);
-    let mut members = standing[38..].chunks(9).map(|member| member[8]);
-    let first = usize::from(members.any(|flags| flags & 12 == 8));
+    let answer = workshop.devices[0].ask(Ask::Standing);
+    let mut members = standing(&answer).member.iter();
+    let first = usize::from(members.any(|member| member.goes_first && !member.here));
     let other = 1 - first;
 
     // They lose sight of each other: each has its own network now.
