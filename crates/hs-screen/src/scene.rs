@@ -235,7 +235,7 @@ impl Scene {
     /// Draws the band with this number.
     pub fn band(&self, band: usize, out: &mut [u8; BAND_BYTES]) {
         let mut row = [colour::GROUND; WIDE];
-        for (i, out) in out.chunks_exact_mut(2 * WIDE).enumerate() {
+        for (i, out) in out.as_chunks_mut::<{ 2 * WIDE }>().0.iter_mut().enumerate() {
             row.fill(colour::GROUND);
             let y = (band * BAND + i) as i32;
             for item in &self.items {
@@ -243,9 +243,9 @@ impl Scene {
                     item.draw(y, &mut row);
                 }
             }
-            for (Colour(r, g, b), out) in row.iter().zip(out.chunks_exact_mut(2)) {
+            for (Colour(r, g, b), out) in row.iter().zip(out.as_chunks_mut::<2>().0) {
                 let [r, g, b] = [*r >> 3, *g >> 2, *b >> 3].map(u16::from);
-                out.copy_from_slice(&(r << 11 | g << 5 | b).to_be_bytes());
+                *out = (r << 11 | g << 5 | b).to_be_bytes();
             }
         }
     }
