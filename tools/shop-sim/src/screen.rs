@@ -43,6 +43,10 @@ impl Default for Screen {
 }
 
 impl Screen {
+    pub fn set_up(&mut self, setup: &hs_device::Setup<'_>) {
+        hs_shop_device::set_up(&mut self.panel, setup);
+    }
+
     pub fn go_on<F: Files>(&mut self, now: u32, shop: &mut Shop<F>, drives: &mut [&mut dyn Drive]) {
         if now.wrapping_sub(self.looked) < LOOKS {
             return;

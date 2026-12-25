@@ -10,7 +10,10 @@
 // between them, a camera, and the app coming from its https address (it is the
 // same one, served from here).
 
-import { check, file, picture, start, step, visit } from "./harness.mjs";
+import { check, file, picture, pictures, start, step, visit } from "./harness.mjs";
+import jsQR from "jsqr";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const hosted = "https://app.example/home-secure";
 const more = ["--lan", "--pretend-sound", "--no-speaker", "--app", hosted];
@@ -25,6 +28,22 @@ try {
   check((await fetch(`${here}/qr.svg`)).ok, "and has it as a picture");
   step(`a QR code in the terminal leads to the workshop at ${running.manifest.address}`);
 
+  // The printer's own screen has it too, and a reader that is not ours reads it there.
+  const words = async () => (await (await fetch(`${here}/screen/words`)).json()).words.join(" ");
+  const onScreen = async () => {
+    const sent = new Uint8Array(await (await fetch(`${here}/screen/picture`)).arrayBuffer());
+    const pixels = new Uint8ClampedArray(320 * 240 * 4);
+    for (let i = 0; i < 320 * 240; i += 1) {
+      const two = (sent[2 * i] << 8) | sent[2 * i + 1];
+      pixels.set([(two >> 11) << 3, ((two >> 5) & 63) << 2, (two & 31) << 3, 255], 4 * i);
+    }
+    return (jsQR(pixels, 320, 240) || {}).data;
+  };
+  for (let i = 0; i < 100 && !(await words()).includes("Scan this"); i += 1) await new Promise((r) => setTimeout(r, 100));
+  const read = await onScreen();
+  check(read === `${hosted}/${link}`, `the printer's screen shows the same (${read})`);
+  step("the printer's own screen shows the code, and it can be read there");
+
   const hear = (page) => page.addInitScript(() => {
     // What would come out of the phone's speaker goes to the device's ear.
     window.AudioContext = class extends AudioContext { constructor() { super({ sampleRate: 48000 }); } };
@@ -35,11 +54,35 @@ try {
       return start.apply(this, when);
     };
   });
+  // What the screen shows meanwhile, to be drawn once the page has no more need to be in front.
+  const pixels = async () => [...new Uint8Array(await (await fetch(`${here}/screen/picture`)).arrayBuffer())];
+  const shown = { waiting: await pixels() };
+  const watching = setInterval(async () => {
+    try {
+      if ((await words()).startsWith("I hear")) shown.hearing ||= await pixels();
+    } catch {}
+  }, 100);
   let page, app;
   ({ browser, page, app } = await visit(running, () => { failed = true; }, `${here}/${link}`, hear));
   const card = (name) => app.locator("#stations .card", { hasText: name }).first();
   await card("Router").waitFor({ timeout: 30000 });
   await picture(page, "phone");
+  for (const [name, sent] of pictures ? Object.entries(shown) : []) {
+    const png = await page.evaluate((sent) => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
+      const context = canvas.getContext("2d"), image = context.createImageData(320, 240);
+      for (let i = 0; i < 320 * 240; i += 1) {
+        const two = (sent[2 * i] << 8) | sent[2 * i + 1];
+        image.data.set([(two >> 11) << 3, ((two >> 5) & 63) << 2, (two & 31) << 3, 255], 4 * i);
+      }
+      context.putImageData(image, 0, 0);
+      return canvas.toDataURL().split(",")[1];
+    }, sent);
+    writeFileSync(join(pictures, `setup-${name}.png`), Buffer.from(png, "base64"));
+  }
+  clearInterval(watching);
+  check(shown.hearing, "its screen said that it hears the phone");
+  check((await words()).includes("Ada") && !(await onScreen()), "with an owner there is no code on it any more");
   step("the music sets it up, and the phone finds it on the network and shows its machines");
 
   await card("Ada").getByRole("button", { name: "It is empty" }).click();

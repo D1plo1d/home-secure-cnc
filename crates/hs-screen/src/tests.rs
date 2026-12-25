@@ -5,7 +5,7 @@
 
 extern crate std;
 
-use crate::panel::{Act, Page, Panel};
+use crate::panel::{Act, Page, Panel, Setup};
 use crate::scene::{BAND_BYTES, BANDS, Rect, Scene, What};
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -638,6 +638,61 @@ fn bands_with_the_same_mark_look_the_same() {
         last = Some(scene);
     });
     assert!(same > 1000 && other > 1000, "{same} {other}");
+}
+
+#[test]
+fn the_code_to_set_it_up_with_is_shown_until_somebody_owns_it() {
+    let code = "A".repeat(216);
+    let link = format!("https://d1plo1d.github.io/home-safe/#{code}");
+    let local = "http://localhost:8080/?room=http://localhost:8080&at=127.0.0.1:54321#";
+    let mut stage = stage("lamp");
+    stage.shop.stations.clear();
+    for link in [link.clone(), format!("{local}{code}")] {
+        for stands in [
+            Setup::Waiting,
+            Setup::Hearing,
+            Setup::Joining,
+            Setup::WrongPassword,
+            Setup::NoNetwork,
+            Setup::TooQuiet,
+            Setup::NotMine,
+        ] {
+            stage.panel.set_up(Some(&link), stands);
+            let scene = stage.look();
+            sound(&format!("{stands:?}"), &scene, false);
+            assert!(scene.items.iter().any(|i| matches!(i.what, What::Code(_))));
+            // No word is broken in two, for all that there is little room beside it.
+            let (title, text) = crate::words::setting_up(stands);
+            let shown = scene.words().collect::<Vec<_>>().join(" ");
+            assert_eq!(shown, format!("{title} {text}"));
+        }
+        // It waits as long as it takes.
+        stage.now += 3_600_000;
+        stage.look();
+        assert!(!stage.panel.is_dark());
+    }
+    // A link that has no room is not cut off: then there is the one that came with it.
+    stage.panel.set_up(Some(&"a".repeat(500)), Setup::Waiting);
+    assert!(stage.says().contains("came with it"));
+    // With an owner it is gone.
+    stage.panel.set_up(Some(&link), Setup::Joining);
+    stage.look();
+    stage.panel.set_up(None, Setup::Waiting);
+    let scene = stage.look();
+    assert!(!scene.items.iter().any(|i| matches!(i.what, What::Code(_))));
+    assert!(stage.says().contains("Which printer is this?"));
+}
+
+#[test]
+fn what_is_on_can_be_stopped_also_if_nobody_owns_it() {
+    let mut stage = stage("lamp");
+    stage
+        .panel
+        .set_up(Some("https://example.com"), Setup::Waiting);
+    assert!(stage.says().contains("Set me up"));
+    stage.drive.status.heat_target = [200.0, 0.0];
+    stage.press("Stop");
+    assert_eq!(stage.drive.asked, [Command::Stop]);
 }
 
 #[test]

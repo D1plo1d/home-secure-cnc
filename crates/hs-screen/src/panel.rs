@@ -2,11 +2,13 @@
 
 //! Which screen there is now, and what a finger on it does.
 
+use crate::code::Code;
 use crate::font::Font;
 use crate::scene::{Look, Rect, Scene, colour};
 use crate::words;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{BED, Ended, Kind, NOZZLE, Reason, State, Status};
 use hs_shop::{
@@ -43,6 +45,25 @@ pub enum Page {
     GiveUp,
 }
 
+/// How a printer that nobody owns yet stands with being set up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setup {
+    /// Nobody has begun.
+    Waiting,
+    /// What a phone plays is arriving.
+    Hearing,
+    /// It has what it needs, and joins the network.
+    Joining,
+    /// The network said no.
+    WrongPassword,
+    /// The network is not there.
+    NoNetwork,
+    /// It heard something, and could not make it out.
+    TooQuiet,
+    /// It was meant for another device.
+    NotMine,
+}
+
 /// After this long without a finger, what a person had opened is closed, in milliseconds.
 const CLOSES: u32 = 60_000;
 /// After this long with nothing to see it goes dark.
@@ -77,6 +98,10 @@ pub struct Panel {
     settled: u32,
     /// Why what was pressed last is not done, and since when.
     says: Option<(&'static str, u32)>,
+    /// The code to set it up with, while nobody owns it.
+    setup: Option<(Arc<Code>, Setup)>,
+    /// Whether somebody does.
+    is_owned: bool,
 }
 
 #[derive(Debug)]
@@ -95,6 +120,14 @@ impl Panel {
     /// A dark screen is off: nothing is made, and nobody has touched it for ten minutes.
     pub fn is_dark(&self) -> bool {
         self.dark
+    }
+
+    /// Shows this link as a QR code, for a phone to set the printer up with, and how that
+    /// goes. With an owner there is no link, and the screen is the machine's.
+    pub fn set_up(&mut self, link: Option<&str>, stands: Setup) {
+        self.is_owned = link.is_none();
+        let code = link.and_then(Code::new);
+        self.setup = code.map(|code| (Arc::new(code), stands));
     }
 
     /// What is on it.
@@ -194,9 +227,22 @@ impl Panel {
                     scene: &mut scene,
                     says: self.says.map(|(why, _)| why),
                 };
-                on.page(self.page);
+                // Whatever is on can be stopped, also if nobody owns it.
+                match self.setup.clone().filter(|_| !on.is_on()) {
+                    Some((code, stands)) => {
+                        invite(&mut scene, code, stands);
+                        self.busy = now;
+                    }
+                    None => on.page(self.page),
+                }
             }
-            None => empty(&mut scene),
+            None => match self.setup.clone() {
+                Some((code, stands)) => {
+                    invite(&mut scene, code, stands);
+                    self.busy = now;
+                }
+                None => empty(&mut scene, self.is_owned),
+            },
         }
         self.dark = past(now, self.used, SLEEPS) && past(now, self.busy, SLEEPS);
         let places = |scene: &Scene| -> Vec<(Rect, Act)> {
@@ -213,17 +259,38 @@ impl Panel {
 }
 
 /// Nobody has said yet what it drives.
-fn empty(scene: &mut Scene) {
+fn empty(scene: &mut Scene, is_owned: bool) {
     let y = scene.lines(
         (SIDE, 70),
         FULL,
         2,
         Font::Strong,
         colour::INK,
-        "Set this printer up with your phone",
+        match is_owned {
+            true => "Which printer is this?",
+            false => "Set this printer up with your phone",
+        },
     );
-    let how = "Scan the code that came with it, and say in the app which printer it is.";
+    let how = match is_owned {
+        true => "Say so in the app on your phone. It then goes through everything with you.",
+        false => "Scan the code that came with it, and say in the app which printer it is.",
+    };
     scene.lines((SIDE, y + 6), FULL, 4, Font::Small, colour::MUTED, how);
+}
+
+/// Has somebody set it up: the code for their phone, and beside it how that goes.
+fn invite(scene: &mut Scene, code: Arc<Code>, stands: Setup) {
+    let side = (240 - code.wide()) / 2;
+    let x = side + code.wide() + 10;
+    scene.code(side, side, code);
+    let (title, text) = words::setting_up(stands);
+    let colour = match stands {
+        Setup::Waiting | Setup::Hearing | Setup::Joining => colour::INK,
+        _ => colour::BRICK,
+    };
+    let wide = 320 - x - 6;
+    let y = scene.lines((x, side + 8), wide, 4, Font::Small, colour, title);
+    scene.lines((x, y + 10), wide, 5, Font::Small, colour::MUTED, text);
 }
 
 /// A button: how it looks, what it says and what it does.

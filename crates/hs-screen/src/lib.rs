@@ -12,12 +12,13 @@
 
 extern crate alloc;
 
+mod code;
 mod font;
 mod panel;
 mod scene;
 mod words;
 
-pub use panel::Panel;
+pub use panel::{Panel, Setup};
 pub use scene::{BAND, BAND_BYTES, BANDS, Button, HIGH, Marks, Scene, WIDE};
 
 #[cfg(test)]

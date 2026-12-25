@@ -871,6 +871,7 @@ dependencies = [
  "hs-cnc",
  "hs-shop",
  "hs-wire",
+ "qrcodegen-no-heap",
 ]
 
 [[package]]
@@ -907,6 +908,7 @@ dependencies = [
  "hs-crypto",
  "hs-device",
  "hs-mldsa",
+ "hs-screen",
  "hs-shop",
 ]
 
@@ -1484,6 +1486,12 @@ name = "qrcode"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
+name = "qrcodegen-no-heap"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0e2c0bf8be8a1c4a4f48973dabf26943f05da2bfc2d3180aae62409dbba6f0c"
 
 [[package]]
 name = "quote"
