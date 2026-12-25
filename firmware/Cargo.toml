@@ -46,6 +46,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.embedded-quic]
 opt-level = 3
+# As in Home Secure's own firmware: messages are small and few, and their code is what counts.
+[profile.release.package.hs-proto]
+opt-level = "z"
 [profile.release.package.ml-kem]
 opt-level = 3
 [profile.release.package.chacha20]

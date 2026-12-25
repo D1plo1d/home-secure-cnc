@@ -41,6 +41,21 @@ It costs little next to bytes laid out by hand, as they were until PR #29: a pri
 CI compares the schema with the one on `main` (`buf breaking`), and fails if a device from before
 would misread it. What something means it cannot see.
 
+## Home Secure's own messages
+
+What a browser asks of any device, and what devices say to each other beneath all this, are
+protocol buffers too, by Home Secure's schemas (`home-safe/proto/app.proto` and `cluster.proto`).
+The two meet in two places, where the one carries the other as bytes: the app's requests to a
+printer come behind the byte `60`, and a `Packet` is Home Secure's `machine` message.
+
+It has a reader and writer of its own (`home-safe/crates/hs-proto`), which knows no numbers below
+zero, no floats and no lists of numbers, as nothing there has any. Here those are what jobs and
+nozzles are made of, so `hs-wire` stays.
+
+Devices of the group all need Home Secure's cluster protocol 4 (December 2026). One from before
+is there, but nothing that it says is heard: all printers of a group are updated together, this
+one time.
+
 ## Between devices
 
 Home Secure sees to who is of the group, seals each packet and may lose it
