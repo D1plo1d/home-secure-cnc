@@ -52,10 +52,10 @@ jobs:
       # docs/wire.md. The commit before this one is what is on `main`.
       - name: What printers say is understood by those from before
         run: |
-          mkdir before
-          git show HEAD^:proto/shop.proto > before/shop.proto || exit 0
-          npx --yes @bufbuild/buf@1 breaking proto --against before \
-            --config '{"version":"v2","breaking":{"use":["WIRE"]}}'
+          mkdir -p before/proto
+          git show HEAD^:proto/shop.proto > before/proto/shop.proto
+          npx --yes @bufbuild/buf@1 breaking --against before \
+            --config '{"version":"v2","modules":[{"path":"proto"}],"breaking":{"use":["WIRE"]}}'
       - run: cargo doc --workspace --no-deps --locked
 
   device:
