@@ -202,7 +202,9 @@ async fn drive(parts: ScreenParts, between: &Between) -> Option<()> {
         .with_frequency(Rate::from_mhz(20))
         .with_mode(Mode::_0);
     let rx = dma_rx_buffer!(4).ok()?;
-    let tx = dma_tx_buffer!(BAND_BYTES).ok()?;
+    // For commands, some of which come from where the bus cannot read. Pixels go from where
+    // they are: a buffer for those would be taken from the stack for good.
+    let tx = dma_tx_buffer!(64).ok()?;
     let bus = Spi::new(parts.spi, config)
         .ok()?
         .with_sck(parts.clock)
