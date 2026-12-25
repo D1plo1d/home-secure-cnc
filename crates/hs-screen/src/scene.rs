@@ -2,9 +2,11 @@
 
 //! What is on the screen, as a few boxes and words, and how that becomes pixels.
 
+use crate::code::Code;
 use crate::font::Font;
 use crate::panel::Act;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::hash::{Hash, Hasher};
 
@@ -66,6 +68,8 @@ pub(crate) enum What {
     Box(i32),
     /// In one line, from the left.
     Text(Font, String),
+    /// A QR code, black on white whatever its colour is.
+    Code(Arc<Code>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -168,6 +172,13 @@ impl Scene {
         y
     }
 
+    /// A QR code, with its white border.
+    pub(crate) fn code(&mut self, x: i32, y: i32, code: Arc<Code>) {
+        let at = Rect::new(x, y, code.wide(), code.wide());
+        let (colour, what) = (Colour(255, 255, 255), What::Code(code));
+        self.items.push(Item { at, colour, what });
+    }
+
     /// How far along something is, from 0 to 1.
     pub(crate) fn bar(&mut self, at: Rect, done: f32) {
         self.block(at, at.h / 2, colour::SUNK);
@@ -214,7 +225,7 @@ impl Scene {
     pub fn words(&self) -> impl Iterator<Item = &str> {
         self.items.iter().filter_map(|item| match &item.what {
             What::Text(_, text) => Some(text.as_str()),
-            What::Box(_) => None,
+            What::Box(_) | What::Code(_) => None,
         })
     }
 
@@ -278,6 +289,14 @@ impl Item {
                         false => 255,
                     };
                     over(&mut row[at as usize], self.colour, much);
+                }
+            }
+            What::Code(code) => {
+                for at in x.max(0)..(x + w).min(WIDE as i32) {
+                    row[at as usize] = match code.is_black(at - x, y - top) {
+                        true => Colour(0, 0, 0),
+                        false => self.colour,
+                    };
                 }
             }
             What::Text(font, text) => {

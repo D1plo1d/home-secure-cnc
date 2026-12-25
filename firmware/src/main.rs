@@ -139,6 +139,10 @@ impl hs_device::Machine for Printer {
         self.shop.event(drives)
     }
 
+    fn setup(&mut self, setup: &hs_device::Setup<'_>) {
+        hs_shop_device::set_up(&mut self.panel, setup);
+    }
+
     /// The queue, if its files are on a card, and what is loaded.
     fn keep(&mut self) -> Option<Vec<u8>> {
         let now = self.shop.revision();

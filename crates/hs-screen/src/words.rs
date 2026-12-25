@@ -2,6 +2,7 @@
 
 //! The app's words, where the screen has to say the same (`web/shop-app/app.js`).
 
+use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
@@ -179,5 +180,21 @@ pub fn refusal(why: &str) -> &'static str {
         "not measured" => "It has to be measured in the app first",
         "gone" => "It is not known any more",
         _ => "That cannot be done now",
+    }
+}
+
+/// How setting it up goes, and what a person does about it.
+pub fn setting_up(stands: Setup) -> (&'static str, &'static str) {
+    match stands {
+        Setup::Waiting => ("Set me up", "Scan this with your phone's camera."),
+        Setup::Hearing => ("I hear your phone", "Keep it close until the music ends."),
+        Setup::Joining => ("Joining the Wi-Fi", "This takes a moment."),
+        Setup::WrongPassword => ("Wrong Wi-Fi password", "Try again on your phone."),
+        Setup::NoNetwork => ("No such Wi-Fi here", "Check its name on your phone."),
+        Setup::TooQuiet => ("I could not hear that", "Turn your phone up and try again."),
+        Setup::NotMine => (
+            "That was for another device",
+            "Scan the code on this screen.",
+        ),
     }
 }

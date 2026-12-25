@@ -262,6 +262,13 @@ impl hs_device::Machine for Workshop {
         world.with(|shop, drives| shop.event(drives))
     }
 
+    fn setup(&mut self, setup: &hs_device::Setup<'_>) {
+        let mut world = self.0.lock().expect("no panics");
+        if let Some(screen) = &mut world.screen {
+            screen.set_up(setup);
+        }
+    }
+
     fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
         let mut world = self.0.lock().expect("no panics");
         world.shop.set_group(cell.me, &cell.others, random);

@@ -20,6 +20,12 @@ the simulator, with the same program that draws it on the chip.
 
 The words are the app's. Files, printers and settings are left to the app.
 
+**A new printer shows the QR code** that a phone sets it up with, so it needs no printed
+label, and beside it how that goes: that it hears the phone, joins the Wi-Fi, or that the
+password was wrong. It stays lit for that. The code has a secret in it, as a label would.
+So the device hands it out only while it has no owner, and from then on the screen has
+nothing to show to whoever walks by. A printer without a screen still needs the label.
+
 A button does something when the finger leaves it, so that sliding off it does nothing. What
 has just appeared cannot be pressed for a third of a second. Lists close by themselves after
 a minute, and after ten minutes with nothing to do and nobody there it goes dark. The first
@@ -67,6 +73,8 @@ To try first:
 3. Is black white and white black? Change `SCREEN_INVERTED` in `firmware/src/board.rs`.
 4. Is it upside down, or are red and blue swapped? Change `SCREEN_WAY`.
 5. Does a finger press what is at the opposite side? Change `on_screen`.
+6. Does a phone read the QR code? Its squares are half a millimetre. If the colours are
+   wrong (3), it will not.
 
 ## How it is made
 
@@ -80,6 +88,10 @@ left. The motors are on the other core. Nothing on the screen can hold up either
 
 A test goes through 672 screens, with long names and everything that a printer can ask, and
 fails if a word is cut off, two things overlap, or a button is too small for a finger.
+
+The QR code is made by [qrcodegen](https://github.com/nayuki/QR-Code-generator), three pixels
+a square. A test in Chrome reads it off the screen's pixels with another reader
+([jsQR](https://github.com/cozmo/jsQR)), and sets the printer up from there.
 
 The letters are [Inter](https://github.com/rsms/inter), under the
 [SIL Open Font License](../crates/hs-screen/font/OFL.txt).

@@ -17,9 +17,11 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use hs_device::{
-    Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Standing, Version,
+    Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Showing,
+    Standing, Version,
 };
 use hs_mldsa::VerifyingKey;
+use hs_screen::{Panel, Setup};
 use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
@@ -69,6 +71,21 @@ pub const SLICER: &[u8] = b"home-secure-cnc/slicer/v1";
 /// `hs_shop::Slicer`.
 pub fn signed(release: &[u8], signature: &[u8]) -> bool {
     VerifyingKey::from_bytes(RELEASE_KEY).is_some_and(|key| key.verify(release, SLICER, signature))
+}
+
+/// For `Machine::setup`, of a machine with a screen: the code for a phone, and in words what
+/// the status light says.
+pub fn set_up(panel: &mut Panel, setup: &hs_device::Setup<'_>) {
+    let stands = match setup.showing {
+        Showing::Waiting | Showing::Address | Showing::Online => Setup::Waiting,
+        Showing::Hearing => Setup::Hearing,
+        Showing::Joining => Setup::Joining,
+        Showing::WrongPassword => Setup::WrongPassword,
+        Showing::NetworkNotFound => Setup::NoNetwork,
+        Showing::Garbled => Setup::TooQuiet,
+        Showing::NotForThisDevice => Setup::NotMine,
+    };
+    panel.set_up(setup.link, stands);
 }
 
 /// For `Machine::fetch`.

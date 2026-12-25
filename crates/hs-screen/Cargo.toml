@@ -13,6 +13,7 @@ publish.workspace = true
 hs-cnc.workspace = true
 hs-shop.workspace = true
 hs-wire.workspace = true
+qrcodegen-no-heap = "1.8"
 
 [lints]
 workspace = true
