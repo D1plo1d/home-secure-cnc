@@ -276,6 +276,9 @@ pub struct Status {
     pub len: u32,
     /// Which layer it is on, if the job says.
     pub layer: u32,
+    /// How many layers it has begun to lay down. Goes up as the first line of one begins,
+    /// so when Z is up and the head is where the layer starts.
+    pub laying: u32,
     /// Minutes left, if the job says.
     pub minutes_left: Option<u16>,
     /// What the heaters are, °C.
@@ -568,6 +571,13 @@ pub struct Controller<const N: usize> {
     /// ahead of what it does.
     layer: u32,
     layers: [u32; LAYERS],
+    /// The same of the first line that each layer lays down.
+    laying: u32,
+    lines: [u32; LAYERS],
+    /// Whether the next line laid down is the first of its layer, and how high the last one
+    /// was.
+    opens: bool,
+    height: f32,
     minutes_left: Option<u16>,
     used_before: f32,
     /// Whether the filament's switch has seen any since the last tick, for how many
@@ -659,6 +669,10 @@ impl<const N: usize> Controller<N> {
             speed: 1.0,
             layer: 0,
             layers: [0; LAYERS],
+            laying: 0,
+            lines: [0; LAYERS],
+            opens: false,
+            height: 0.0,
             minutes_left: None,
             used_before: 0.0,
             seen: true,
@@ -705,7 +719,8 @@ impl<const N: usize> Controller<N> {
                 0
             },
             len: self.len,
-            layer: self.layer - self.layers_ahead(),
+            layer: self.layer - self.ahead(self.layer, &self.layers, 0),
+            laying: self.laying - self.ahead(self.laying, &self.lines, 1),
             minutes_left: self.minutes_left,
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
@@ -1390,6 +1405,8 @@ impl<const N: usize> Controller<N> {
         self.modes = FRESH;
         self.speed = 1.0;
         self.layer = 0;
+        self.laying = 0;
+        (self.opens, self.height) = (false, f32::MIN);
         self.minutes_left = None;
         self.used_before = self.engine.position()[E];
         self.engine.set_mark(0);
@@ -1751,11 +1768,30 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// How many layers have been read and not begun.
-    fn layers_ahead(&self) -> u32 {
-        let mark = self.engine.mark();
-        let last = self.layers[..(self.layer as usize).min(LAYERS)].iter();
+    /// How many of so many layers have been read and not begun. `from`: 0 if they begin
+    /// with the move after the place noted, and 1 if with the one there.
+    fn ahead(&self, count: u32, places: &[u32; LAYERS], from: u32) -> u32 {
+        let mark = self.engine.mark() + from;
+        let last = places[..(count as usize).min(LAYERS)].iter();
         last.filter(|at| **at >= mark).count() as u32
+    }
+
+    /// Notes where the job begins to lay down a layer. It says so itself, or the head is at
+    /// another height than for the line before.
+    fn note_layer(&mut self, from: [f32; 3], to: [f32; 3]) {
+        if from[..2] == to[..2] {
+            return;
+        }
+        let is_new = match self.layer {
+            0 => fabsf(from[2] - self.height) > 0.01,
+            _ => self.opens,
+        };
+        if is_new {
+            self.lines.rotate_right(1);
+            self.lines[0] = self.fed_from;
+            self.laying += 1;
+        }
+        (self.opens, self.height) = (false, to[2]);
     }
 
     fn read_line(&mut self) {
@@ -1767,6 +1803,7 @@ impl<const N: usize> Controller<N> {
             self.layers.rotate_right(1);
             self.layers[0] = self.fed_from;
             self.layer += 1;
+            self.opens = true;
         }
         let done = match Line::read(text) {
             Ok(line) if line.words().is_empty() => Ok(()),
@@ -2093,6 +2130,7 @@ impl<const N: usize> Controller<N> {
     fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32) -> Result<(), Trouble> {
         if extrude > 0.0 && self.job {
             let from = self.engine.end();
+            self.note_layer(from, to);
             let laid = self.laid.get_or_insert([from; 2]);
             for i in 0..3 {
                 laid[0][i] = laid[0][i].min(from[i]).min(to[i]);
