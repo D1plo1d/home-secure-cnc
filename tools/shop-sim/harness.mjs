@@ -75,9 +75,12 @@ export async function visit(running, wrong, address, prepare) {
 }
 /** Fills in the network for a device that is being set up. */
 export async function fillIn(page, name) {
-  await page.fill("#network", "Any Network");
-  await page.fill("#password", "any password");
   await page.fill("#name", name);
+  // Asked once: after that the page has them.
+  if (await page.isVisible("#network")) {
+    await page.fill("#network", "Any Network");
+    await page.fill("#password", "any password");
+  }
   await page.click("#send");
 }
 export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
