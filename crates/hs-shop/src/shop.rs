@@ -496,6 +496,11 @@ pub struct Shop<F> {
     pub stations: Vec<Station>,
     /// What there is to make.
     pub queue: Queue,
+    /// Whether the machine has a screen of its own, and whether nothing can be pressed on it
+    /// but what stops everything.
+    pub has_screen: bool,
+    /// See [`Self::has_screen`].
+    pub screen_locked: bool,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
     pub(crate) keeps: Keeps,
@@ -584,6 +589,8 @@ impl<F: Files> Shop<F> {
                 .collect(),
             next_no: count as u8,
             queue: Queue::default(),
+            has_screen: false,
+            screen_locked: false,
             keeps: files.keeps(),
             files,
             away: None,
@@ -835,8 +842,13 @@ impl<F: Files> Shop<F> {
         ours.chain(self.group.views(present))
     }
 
+    /// How long its files last, as far as is known now.
+    pub fn keeps(&self) -> Keeps {
+        self.files.keeps()
+    }
+
     /// How much filament a machine of this device has left, if that is known.
-    pub(crate) fn left_on(&self, station: &Station) -> Option<f32> {
+    pub fn left_on(&self, station: &Station) -> Option<f32> {
         if station.out {
             return Some(0.0);
         }
@@ -846,7 +858,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// Whether only too little filament keeps a machine from a job.
-    pub(crate) fn is_short(&self, station: &Station, job: &Job) -> bool {
+    pub fn is_short(&self, station: &Station, job: &Job) -> bool {
         let package = self.queue.package_of(job);
         let part = package.and_then(|p| p.parts.get(job.part as usize));
         let (Some(file), Some(part)) = (self.queue.file(job.file), part) else {

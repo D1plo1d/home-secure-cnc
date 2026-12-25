@@ -181,6 +181,8 @@ message Request {
     OfRoll roll_left = 24;
     // Zeros for none.
     Label label = 25;
+    // Whether nothing can be pressed on the machine's own screen but what stops everything.
+    bool lock_screen = 26;
   }
 }
 
@@ -581,6 +583,7 @@ message State {
   repeated Roll rolls = 10;
   Label label = 11;
   Release release = 12;
+  bool screen_locked = 13;
 }
 
 // A file that was added here and is in the group's queue.

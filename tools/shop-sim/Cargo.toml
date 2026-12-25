@@ -16,6 +16,7 @@ hs-crypto = { path = "../../home-safe/crates/hs-crypto" }
 hs-device = { path = "../../home-safe/crates/hs-device" }
 hs-shelf = { path = "../../home-safe/crates/hs-shelf", features = ["card"] }
 hs-cnc = { path = "../../crates/hs-cnc" }
+hs-screen = { path = "../../crates/hs-screen" }
 hs-shop = { path = "../../crates/hs-shop" }
 hs-wire = { path = "../../crates/hs-wire" }
 hs-shop-app = { path = "../../crates/hs-shop-app" }

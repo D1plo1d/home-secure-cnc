@@ -510,6 +510,8 @@ pub enum RequestWhat {
     RollLeft(OfRoll),
     /// Zeros for none.
     Label(Label),
+    /// Whether nothing can be pressed on the machine's own screen but what stops everything.
+    LockScreen(bool),
 }
 
 impl RequestWhat {
@@ -538,6 +540,7 @@ impl RequestWhat {
     pub const FORGET_ROLL: u32 = 23;
     pub const ROLL_LEFT: u32 = 24;
     pub const LABEL: u32 = 25;
+    pub const LOCK_SCREEN: u32 = 26;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -548,7 +551,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 25;
+    pub const LAST: u32 = 26;
 }
 
 impl Owned for Request {
@@ -667,6 +670,11 @@ impl Owned for Request {
                 let Some(RequestWhat::Label(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            208 => {
+                if !matches!(self.what, Some(RequestWhat::LockScreen(_))) { self.what = Some(RequestWhat::LockScreen(Default::default())); }
+                let Some(RequestWhat::LockScreen(v)) = &mut self.what else { return None };
+                To::Bool(v)
+            }
             _ => return None,
         })
     }
@@ -699,6 +707,7 @@ impl Owned for Request {
             Some(RequestWhat::ForgetRoll(v)) => { put_message(out, 23, v); }
             Some(RequestWhat::RollLeft(v)) => { put_message(out, 24, v); }
             Some(RequestWhat::Label(v)) => { put_message(out, 25, v); }
+            Some(RequestWhat::LockScreen(v)) => { put_u64(out, 26, u64::from(*v)); }
         }
     }
 }
@@ -2429,11 +2438,12 @@ pub struct State {
     pub rolls: Vec<Roll>,
     pub label: Option<Label>,
     pub release: Option<Release>,
+    pub screen_locked: bool,
 }
 
 impl State {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 12;
+    pub const LAST: u32 = 13;
 }
 
 impl Owned for State {
@@ -2451,6 +2461,7 @@ impl Owned for State {
             82 => { self.rolls.push(Default::default()); To::Message(self.rolls.last_mut()?) }
             90 => To::Message(self.label.get_or_insert_with(Default::default)),
             98 => To::Message(self.release.get_or_insert_with(Default::default)),
+            104 => To::Bool(&mut self.screen_locked),
             _ => return None,
         })
     }
@@ -2468,6 +2479,7 @@ impl Owned for State {
         for v in &self.rolls { put_message(out, 10, v); }
         if let Some(v) = &self.label { put_message(out, 11, v); }
         if let Some(v) = &self.release { put_message(out, 12, v); }
+        some_u64(out, 13, u64::from(self.screen_locked));
     }
 }
 

@@ -586,7 +586,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// What something that is made is called.
-    pub(crate) fn names(&self, job: &Job) -> Names {
+    pub fn names(&self, job: &Job) -> Names {
         let package = self.queue.package_of(job);
         let part = package.and_then(|package| package.parts.get(job.part as usize));
         Names {
@@ -1026,7 +1026,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// How much of a machine's file is here, and how much there is.
-    pub(crate) fn fetch_stands(&self, i: usize) -> Option<(u32, u32)> {
+    pub fn fetch_stands(&self, i: usize) -> Option<(u32, u32)> {
         let Work::Fetching(job) = self.stations[i].work else {
             return None;
         };

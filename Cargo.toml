@@ -18,6 +18,7 @@ hs-motion = { path = "crates/hs-motion" }
 hs-cnc = { path = "crates/hs-cnc" }
 hs-shop = { path = "crates/hs-shop" }
 hs-wire = { path = "crates/hs-wire" }
+hs-screen = { path = "crates/hs-screen" }
 hs-proto = { path = "home-safe/crates/hs-proto" }
 hs-proto-gen = { path = "home-safe/tools/proto-gen" }
 libm = "0.2"

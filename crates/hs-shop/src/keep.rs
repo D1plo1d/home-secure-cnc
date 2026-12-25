@@ -98,6 +98,7 @@ impl<F: Files> Shop<F> {
             }),
             // One that is not here is asked for anew.
             release: self.release_here().map(Release::to_wire),
+            screen_locked: self.screen_locked,
         };
         state.to_delimited()
     }
@@ -153,6 +154,7 @@ impl<F: Files> Shop<F> {
         self.codes = kept.codes;
         self.rolls = kept.rolls;
         self.label = kept.label;
+        self.screen_locked = kept.screen_locked;
         self.restore_release(kept.release);
         for (key, sheet) in given {
             self.group.board.given.insert(key, sheet);
@@ -254,6 +256,7 @@ struct Kept {
     rolls: Vec<Roll>,
     label: Option<[u8; 2]>,
     release: Option<Release>,
+    screen_locked: bool,
 }
 
 fn from_file(file: &File) -> w::File {
@@ -453,5 +456,6 @@ fn read(state: w::State) -> Option<Kept> {
             [width, height].map(wire::u8_of)
         }),
         release: state.release.as_ref().and_then(Release::from_wire),
+        screen_locked: state.screen_locked,
     })
 }

@@ -1,0 +1,1152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Which screen there is now, and what a finger on it does.
+
+use crate::font::Font;
+use crate::scene::{Look, Rect, Scene, colour};
+use crate::words;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::{BED, Ended, Kind, NOZZLE, Reason, State, Status};
+use hs_shop::{
+    Drive, END, Files, Keeps, Material, Names, Shape, Shop, Station, Step, Work, roll_name,
+};
+use hs_wire::{self as w, CommandWhat, FilamentWhat, RequestWhat};
+
+/// What pressing something does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Shows something else.
+    Show(Page),
+    /// Asks the shop for something.
+    Ask(RequestWhat),
+    /// Shows the next machine.
+    Next,
+}
+
+/// What a person has opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    /// How the machine stands, and what it needs of a person.
+    #[default]
+    Home,
+    /// What filament to put in.
+    Filament,
+    /// Rolls that were on before, from this one on.
+    Rolls(usize),
+    /// What a new roll is made of.
+    Kinds,
+    /// Its colour.
+    Colours(usize),
+    /// Whether to give up what is being made.
+    GiveUp,
+}
+
+/// After this long without a finger, what a person had opened is closed, in milliseconds.
+const CLOSES: u32 = 60_000;
+/// After this long with nothing to see it goes dark.
+const SLEEPS: u32 = 600_000;
+/// How long it says why something cannot be done.
+const SAYS: u32 = 5_000;
+/// No finger counts for so long after something else is there, so that nobody presses what
+/// was not there yet when they began to.
+const SETTLES: u32 = 350;
+
+/// The space at the sides.
+const SIDE: i32 = 12;
+const FULL: i32 = 320 - 2 * SIDE;
+/// Where what is below the machine's name begins.
+const TOP: i32 = 52;
+
+/// The screen of a machine.
+#[derive(Debug, Default)]
+pub struct Panel {
+    page: Page,
+    /// Which of the machines it shows.
+    machine: usize,
+    scene: Scene,
+    /// Where a finger went down, and where it was last.
+    finger: Option<Finger>,
+    /// When a finger was last on it.
+    used: u32,
+    /// When there was last something going on.
+    busy: u32,
+    dark: bool,
+    /// When what can be pressed last became something else.
+    settled: u32,
+    /// Why what was pressed last is not done, and since when.
+    says: Option<(&'static str, u32)>,
+}
+
+#[derive(Debug)]
+struct Finger {
+    /// What it went down on. Nothing if it only woke the screen.
+    on: Option<Act>,
+    at: (i32, i32),
+}
+
+/// Whether what is behind this happened longer ago than that.
+fn past(now: u32, since: u32, than: u32) -> bool {
+    now.wrapping_sub(since) >= than
+}
+
+impl Panel {
+    /// A dark screen is off: nothing is made, and nobody has touched it for ten minutes.
+    pub fn is_dark(&self) -> bool {
+        self.dark
+    }
+
+    /// What is on it.
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// A finger is there, or none is. To be called often: every 20 ms or so.
+    pub fn touch<F: Files>(
+        &mut self,
+        now: u32,
+        at: Option<(u16, u16)>,
+        shop: &mut Shop<F>,
+        drives: &mut [&mut dyn Drive],
+    ) {
+        let Some((x, y)) = at.map(|(x, y)| (i32::from(x), i32::from(y))) else {
+            // It does what the finger went down on, if it is still there where it left.
+            if let Some(Finger { on: Some(act), at }) = self.finger.take()
+                && self.under(at).as_ref() == Some(&act)
+            {
+                self.press(now, act, shop, drives);
+            }
+            return;
+        };
+        self.used = now;
+        match &mut self.finger {
+            Some(finger) => finger.at = (x, y),
+            None => {
+                let counts = !self.dark && past(now, self.settled, SETTLES);
+                let on = self.under((x, y)).filter(|_| counts);
+                self.dark = false;
+                self.finger = Some(Finger { on, at: (x, y) });
+            }
+        }
+    }
+
+    fn under(&self, (x, y): (i32, i32)) -> Option<Act> {
+        let button = self.scene.buttons.iter().find(|button| button.at.has(x, y));
+        button.map(|button| button.act.clone())
+    }
+
+    fn press<F: Files>(
+        &mut self,
+        now: u32,
+        act: Act,
+        shop: &mut Shop<F>,
+        drives: &mut [&mut dyn Drive],
+    ) {
+        self.says = None;
+        match act {
+            Act::Show(page) => self.page = page,
+            Act::Next => (self.machine, self.page) = (self.machine + 1, Page::Home),
+            Act::Ask(what) => {
+                self.page = Page::Home;
+                if let Err(why) = shop.press(what, drives) {
+                    self.says = Some((words::refusal(why), now));
+                }
+            }
+        }
+    }
+
+    /// Looks at the shop again. Returns whether there is anything else to see.
+    pub fn look<F: Files>(&mut self, now: u32, shop: &Shop<F>, drives: &[&mut dyn Drive]) -> bool {
+        if self.says.is_some_and(|(_, since)| past(now, since, SAYS)) {
+            self.says = None;
+        }
+        if past(now, self.used, CLOSES) {
+            self.page = Page::Home;
+        }
+        let count = shop.stations.len().min(drives.len());
+        self.machine = self.machine.checked_rem(count).unwrap_or(0);
+        let pressed = self.finger.as_ref().and_then(|finger| {
+            let here = self.under(finger.at);
+            finger.on.clone().filter(|on| here.as_ref() == Some(on))
+        });
+        let mut scene = Scene {
+            pressed,
+            ..Scene::default()
+        };
+        match shop.stations.get(self.machine).filter(|_| count > 0) {
+            Some(station) => {
+                let status = drives[self.machine].status();
+                let free = matches!(status.state, State::Idle | State::Waiting(_));
+                if station.guide.is_some() || !free || self.page == Page::GiveUp && !status.job {
+                    // What the machine does by itself, or has stopped for, is what matters.
+                    self.page = Page::Home;
+                }
+                if status.state != State::Idle || station.guide.is_some() {
+                    // It is on for as long as there is something going on.
+                    self.busy = now;
+                }
+                let mut on = On {
+                    shop,
+                    station,
+                    status: &status,
+                    i: self.machine,
+                    scene: &mut scene,
+                    says: self.says.map(|(why, _)| why),
+                };
+                on.page(self.page);
+            }
+            None => empty(&mut scene),
+        }
+        self.dark = past(now, self.used, SLEEPS) && past(now, self.busy, SLEEPS);
+        let places = |scene: &Scene| -> Vec<(Rect, Act)> {
+            let all = scene.buttons.iter();
+            all.map(|b| (b.at, b.act.clone())).collect()
+        };
+        if places(&scene) != places(&self.scene) {
+            self.settled = now;
+        }
+        let changed = scene != self.scene;
+        self.scene = scene;
+        changed
+    }
+}
+
+/// Nobody has said yet what it drives.
+fn empty(scene: &mut Scene) {
+    let y = scene.lines(
+        (SIDE, 70),
+        FULL,
+        2,
+        Font::Strong,
+        colour::INK,
+        "Set this printer up with your phone",
+    );
+    let how = "Scan the code that came with it, and say in the app which printer it is.";
+    scene.lines((SIDE, y + 6), FULL, 4, Font::Small, colour::MUTED, how);
+}
+
+/// A button: how it looks, what it says and what it does.
+type Choice<'a> = (Look, &'a str, Act);
+
+/// The machine that is shown, while its screen is drawn.
+struct On<'a, F> {
+    shop: &'a Shop<F>,
+    station: &'a Station,
+    status: &'a Status,
+    i: usize,
+    scene: &'a mut Scene,
+    says: Option<&'static str>,
+}
+
+impl<F: Files> On<'_, F> {
+    fn machine(&self) -> u32 {
+        self.i as u32
+    }
+
+    fn command(&self, what: CommandWhat) -> Act {
+        let machine = self.machine();
+        Act::Ask(RequestWhat::Command(w::Command {
+            machine,
+            what: Some(what),
+        }))
+    }
+
+    fn filament(&self, what: FilamentWhat) -> Act {
+        let machine = self.machine();
+        Act::Ask(RequestWhat::Filament(w::Filament {
+            machine,
+            what: Some(what),
+        }))
+    }
+
+    fn clear(&self, good: bool) -> Act {
+        let machine = self.machine();
+        Act::Ask(RequestWhat::Clear(w::Clear { machine, good }))
+    }
+
+    fn page(&mut self, page: Page) {
+        match page {
+            _ if self.shop.screen_locked => {
+                self.top();
+                self.home();
+            }
+            Page::Home => {
+                self.top();
+                self.home();
+            }
+            Page::Filament if self.is_new() => self.choose_kind(),
+            Page::Filament => self.choose_filament(),
+            Page::Rolls(from) => self.choose_roll(from),
+            Page::Kinds => self.choose_kind(),
+            Page::Colours(kind) => self.choose_colour(kind),
+            Page::GiveUp => {
+                self.top();
+                let name = self.making();
+                let title = format!("Give up {}?", or(&name, "this job"));
+                let choices: [Choice<'_>; 2] = [
+                    (Look::Stop, "Give up", self.command(CommandWhat::Cancel)),
+                    (Look::Side, "No", Act::Show(Page::Home)),
+                ];
+                self.say(&title, "It cannot go on afterwards.", false, &choices);
+            }
+        }
+    }
+
+    // ---- What is always there ----
+
+    /// Whether anything is on that somebody could want off at once.
+    fn is_on(&self) -> bool {
+        let status = self.status;
+        !matches!(status.state, State::Stopped(_))
+            && (status.state != State::Idle
+                || status.moving
+                || status.heat_target != [0.0; 2]
+                || status.spindle != 0.0
+                || self.station.guide.is_some())
+    }
+
+    fn stop(&mut self) {
+        if self.is_on() {
+            // This one works at once, whatever else there is, and also if the rest is locked.
+            let act = self.command(CommandWhat::Stop);
+            self.scene
+                .button(Rect::new(240, 4, 72, 40), Look::Stop, "Stop", act);
+        }
+    }
+
+    /// The machine's name and how hot it is, and the button that stops everything.
+    fn top(&mut self) {
+        self.stop();
+        let wide = if self.is_on() { 220 } else { FULL };
+        if let Some(why) = self.says {
+            self.scene
+                .lines((SIDE, 6), wide, 2, Font::Small, colour::BRICK, why);
+            return;
+        }
+        let several = self.shop.stations.len() > 1;
+        let mut name = self.station.config.name.clone();
+        if several {
+            name.push_str("  ›");
+            self.scene
+                .press(Rect::new(0, 0, 232, 46), "Next machine", Act::Next);
+        }
+        self.scene
+            .text(SIDE, 6, wide, Font::Small, colour::INK, &name);
+        let (heat, to) = (self.status.heat, self.status.heat_target);
+        let line = match self.station.config.can.kind {
+            Kind::Printer => {
+                let nozzle = words::heat(heat[NOZZLE], to[NOZZLE]);
+                format!("{nozzle}   bed {} °C", words::heat(heat[BED], to[BED]))
+            }
+            Kind::Mill if self.status.spindle != 0.0 => {
+                format!(
+                    "{} turns/min",
+                    self.status.spindle.max(-self.status.spindle) as u32
+                )
+            }
+            Kind::Mill => String::new(),
+        };
+        let hot = to != [0.0; 2] || heat[NOZZLE] > 50.0;
+        let ink = if hot { colour::BRASS } else { colour::MUTED };
+        self.scene.text(SIDE, 25, wide, Font::Small, ink, &line);
+    }
+
+    /// Buttons at the bottom: one, two next to each other, or more in two rows. Returns where
+    /// they begin.
+    fn choices(&mut self, choices: &[Choice<'_>]) -> i32 {
+        const HIGH: i32 = 46;
+        let half = (FULL - 8) / 2;
+        if self.shop.screen_locked && !choices.is_empty() {
+            let words = "Its buttons are locked. Use the app.";
+            self.scene
+                .text(SIDE, 212, FULL, Font::Small, colour::MUTED, words);
+            return 206;
+        }
+        let (upper, lower) = choices.split_at(match choices.len() {
+            0..=2 => 0,
+            3 => 1,
+            _ => 2,
+        });
+        let mut top = 232;
+        for row in [lower, upper].into_iter().filter(|row| !row.is_empty()) {
+            top -= HIGH;
+            let wide = if row.len() == 1 { FULL } else { half };
+            for (k, (look, label, act)) in row.iter().enumerate() {
+                let x = SIDE + k as i32 * (half + 8);
+                self.scene
+                    .button(Rect::new(x, top, wide, HIGH), *look, label, act.clone());
+            }
+            top -= 8;
+        }
+        top
+    }
+
+    /// One thing to say, and what can be done about it.
+    fn say(&mut self, title: &str, text: &str, bad: bool, choices: &[Choice<'_>]) {
+        let below = self.choices(choices);
+        let ink = if bad { colour::BRICK } else { colour::INK };
+        let y = self
+            .scene
+            .lines((SIDE, TOP), FULL, 2, Font::Strong, ink, title)
+            + 3;
+        let most = ((below - y) / Font::Small.line()).max(0) as usize;
+        self.scene
+            .lines((SIDE, y), FULL, most, Font::Small, colour::MUTED, text);
+    }
+
+    // ---- How it stands ----
+
+    /// What something it makes is called.
+    fn names(&self, job: &hs_shop::Job) -> Names {
+        let names = self.shop.names(job);
+        match (&self.station.guest, names.part.is_empty()) {
+            // The group has taken it out meanwhile.
+            (Some(guest), true) => guest.clone(),
+            _ => names,
+        }
+    }
+
+    fn making(&self) -> String {
+        let job = self.station.work.job();
+        job.map(|job| self.names(&job).part).unwrap_or_default()
+    }
+
+    /// What is loaded: a dot of its colour and its name.
+    fn loaded(&mut self, y: i32) {
+        let station = self.station;
+        let Some(loaded) = &station.loaded else {
+            self.scene.text(
+                SIDE,
+                y,
+                FULL,
+                Font::Small,
+                colour::MUTED,
+                "No filament in it",
+            );
+            return;
+        };
+        let mut x = SIDE;
+        if let Some(ink) = words::colour(&loaded.colour) {
+            self.scene
+                .block(Rect::new(x, y + 3, 14, 14), 7, colour::MUTED);
+            self.scene.block(Rect::new(x + 1, y + 4, 12, 12), 6, ink);
+            x += 22;
+        }
+        let mut words = words::material(loaded);
+        let roll = station.roll.and_then(|id| self.shop.roll(id));
+        if let Some(left) = roll.and_then(words::left) {
+            words = format!("{words}, {left}");
+        }
+        let wide = SIDE + FULL - x;
+        self.scene
+            .text(x, y, wide, Font::Small, colour::INK, &words);
+    }
+
+    fn home(&mut self) {
+        let (station, status) = (self.station, self.status);
+        let is_belt = matches!(station.config.can.shape, Shape::Belt(_));
+        let is_mill = station.config.can.kind == Kind::Mill;
+        let bed = match (is_belt, is_mill) {
+            (true, _) => "belt",
+            (_, true) => "table",
+            _ => "bed",
+        };
+        if let State::Stopped(fault) = status.state {
+            let (title, text) = words::stopped(fault, &station.config);
+            let again = self.command(CommandWhat::Clear);
+            return self.say(
+                &title,
+                text,
+                true,
+                &[(Look::Main, "It is safe again", again)],
+            );
+        }
+        if self.shop.keeps() == Keeps::Lost {
+            let text = "Nothing can be made without it. Put it back in, then switch the printer off and on: the queue will still be there.";
+            return self.say("The SD card is gone", text, true, &[]);
+        }
+        if station.config.unchecked {
+            let text = "Its motors and switches have to be tried first. Go on in the app.";
+            return self.say("Not tried yet", text, false, &[]);
+        }
+        if station.guide.is_some() {
+            return self.guide();
+        }
+        if let Some(off) = station.off.and_then(|id| self.shop.roll(id)) {
+            let name = roll_name(&off.id);
+            let text = format!(
+                "Write {name} on the roll. With that it is known again when you put it back on."
+            );
+            return self.say(
+                "The filament was taken out",
+                &text,
+                false,
+                &[
+                    (
+                        Look::Main,
+                        "It is on it",
+                        self.filament(FilamentWhat::OffSeen(false)),
+                    ),
+                    (
+                        Look::Side,
+                        "The roll is empty",
+                        self.filament(FilamentWhat::OffSeen(true)),
+                    ),
+                ],
+            );
+        }
+        if let State::Waiting(reason) = status.state {
+            return self.waiting(reason);
+        }
+        if status.job {
+            return self.progress();
+        }
+        match station.work {
+            Work::Unknown => {
+                let title = format!("Is the {bed} empty?");
+                let text = "It has just been switched on. Take off anything that is on it.";
+                let empty = self.clear(true);
+                self.say(&title, text, false, &[(Look::Main, "It is empty", empty)]);
+            }
+            Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
+            Work::SetUp(job) => {
+                let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
+                if status.homed == [true; 3] {
+                    let text =
+                        "Clamp the stock, and set the zero in the app, where the file has its own.";
+                    let start = self.command(CommandWhat::IsSetUp);
+                    self.say(&title, text, false, &[(Look::Main, "Start cutting", start)]);
+                } else {
+                    let home = self.command(CommandWhat::Home(7));
+                    let text = "First let the machine find its place.";
+                    self.say(&title, text, false, &[(Look::Main, "Home", home)]);
+                }
+            }
+            Work::Fetching(job) => {
+                let title = format!("Getting {}", or(&self.names(&job).part, "the file"));
+                self.say(&title, "It comes from another printer.", false, &[]);
+                if let Some((got, len)) = self.shop.fetch_stands(self.i) {
+                    let done = got as f32 / len.max(1) as f32;
+                    self.scene.bar(Rect::new(SIDE, 142, FULL, 8), done);
+                }
+            }
+            Work::Clear | Work::Making(_) => self.ready(),
+        }
+    }
+
+    /// Nothing is being made.
+    fn ready(&mut self) {
+        let (station, status) = (self.station, self.status);
+        let is_printer = station.config.can.kind == Kind::Printer;
+        let change = (Look::Main, "Change the filament", Act::Show(Page::Filament));
+        if let Some((job, material)) = &station.wants {
+            let names = self.names(job);
+            let name = or(&names.part, "The next part");
+            let need = self
+                .shop
+                .queue
+                .file(job.file)
+                .map_or(0.0, |f| f.needs.filament);
+            if self.shop.is_short(station, job) && status.filament != Some(false) {
+                let roll = station.roll.and_then(|id| self.shop.roll(id));
+                let weight = roll.map_or(0.0, |roll| roll.size.weight);
+                let left = roll.and_then(words::left);
+                let left = left.map_or(String::new(), |left| format!(", and this roll has {left}"));
+                let text = format!(
+                    "{name} takes about {}{left}. The last {} are not relied on.",
+                    words::amount(need, weight),
+                    words::amount(END, weight),
+                );
+                let anyway = self.filament(FilamentWhat::StartAnyway);
+                return self.say(
+                    "Not enough on the roll",
+                    &text,
+                    false,
+                    &[
+                        (Look::Main, "Another roll", change.2),
+                        (Look::Side, "Start with this", anyway),
+                    ],
+                );
+            }
+            let title = format!("Load {}", words::material(material));
+            return self.say(&title, &format!("{name} needs it."), false, &[change]);
+        }
+        if let Some(job) = &station.next {
+            let names = self.names(job);
+            let title = format!("Next: {}", or(&names.part, "what was added"));
+            let text = match names.seconds {
+                0 => String::new(),
+                seconds => format!("It takes about {}.", words::duration(seconds as f32)),
+            };
+            let go = self.filament(FilamentWhat::Go);
+            let label = if is_printer { "Print" } else { "Set it up" };
+            let mut choices = Vec::from([(Look::Main, label, go)]);
+            if is_printer {
+                choices.push((Look::Side, "Filament", Act::Show(Page::Filament)));
+            }
+            self.say(&title, &text, false, &choices);
+            if is_printer {
+                self.loaded(130);
+            }
+            return;
+        }
+        if is_printer && status.filament == Some(true) && station.loaded.is_none() {
+            let text = "Say what it is, and it can print with it.";
+            let act = Act::Show(Page::Filament);
+            return self.say(
+                "There is filament in it",
+                text,
+                false,
+                &[(Look::Main, "Say what it is", act)],
+            );
+        }
+        let waits = self
+            .shop
+            .queue
+            .packages
+            .iter()
+            .filter(|p| !p.is_made())
+            .count();
+        let (title, text) = match (status.state, station.resting) {
+            (State::Homing, _) => ("Finding its place", String::new()),
+            _ if status.moving => ("Moving", String::new()),
+            (_, true) => ("Resting", "It gets nothing new to make.".into()),
+            _ => (
+                "Ready",
+                match waits {
+                    0 => "Nothing to make. Add something in the app.".into(),
+                    1 => "One thing in the queue waits for something.".into(),
+                    n => format!("{n} things in the queue wait for something."),
+                },
+            ),
+        };
+        let mut choices = Vec::new();
+        if is_printer {
+            let label = if station.loaded.is_some() {
+                "Change the filament"
+            } else {
+                "Put filament in"
+            };
+            choices.push((Look::Side, label, Act::Show(Page::Filament)));
+        }
+        self.say(title, &text, false, &choices);
+        if is_printer {
+            self.loaded(130);
+        }
+    }
+
+    /// Something is being made.
+    fn progress(&mut self) {
+        let (station, status) = (self.station, self.status);
+        let name = self.making();
+        self.scene.text(
+            SIDE,
+            TOP,
+            FULL,
+            Font::Strong,
+            colour::INK,
+            or(&name, "This job"),
+        );
+        let done = status.at as f32 / status.len.max(1) as f32;
+        let whole = format!("{}%", (done * 100.0) as u32);
+        let wide = self
+            .scene
+            .text(SIDE, 76, FULL, Font::Large, colour::INK, &whole);
+        let seconds = station.work.job().map_or(0, |job| self.names(&job).seconds);
+        let left = match status.minutes_left {
+            Some(minutes) if minutes > 0 => f32::from(minutes) * 60.0,
+            _ => seconds as f32 * (1.0 - done),
+        };
+        let time = match left > 0.0 && done < 1.0 {
+            true => format!("{} left", words::duration(left)),
+            false => "nearly done".into(),
+        };
+        let is_mill = station.config.can.kind == Kind::Mill;
+        let doing = match status.state {
+            State::Homing => "Finding its place",
+            State::Pausing => "Coming to a pause",
+            State::Resuming if status.heating => "Warming up again",
+            State::Resuming => "Going back to it",
+            State::Cancelling => "Stopping",
+            _ if status.heating => "Warming up",
+            _ if is_mill => "Cutting",
+            _ => "Printing",
+        };
+        let doing = match status.layer {
+            layer @ 1.. if doing == "Printing" => format!("Printing layer {layer}"),
+            _ => doing.into(),
+        };
+        let x = SIDE + wide + 16;
+        let room = SIDE + FULL - x;
+        self.scene
+            .text(x, 90, room, Font::Small, colour::INK, &time);
+        self.scene
+            .text(x, 109, room, Font::Small, colour::MUTED, &doing);
+        self.scene.bar(Rect::new(SIDE, 140, FULL, 8), done);
+        let short = self.short();
+        if short > 0.0 {
+            let roll = station.roll.and_then(|id| self.shop.roll(id));
+            let short = words::amount(short, roll.map_or(0.0, |roll| roll.size.weight));
+            let text = format!("About {short} short: it will wait for more");
+            self.scene
+                .text(SIDE, 158, FULL, Font::Small, colour::BRASS, &text);
+        } else if !is_mill {
+            self.loaded(158);
+        }
+        if status.state == State::Running {
+            let pause = self.command(CommandWhat::Pause);
+            self.choices(&[(Look::Side, "Pause", pause)]);
+        }
+    }
+
+    /// How much more than there is on the roll what is being made takes.
+    fn short(&self) -> f32 {
+        let job = self.station.work.job();
+        let file = job.and_then(|job| self.shop.queue.file(job.file));
+        match (file, self.shop.left_on(self.station)) {
+            (Some(file), Some(left)) => file.needs.filament - self.status.used - left,
+            _ => 0.0,
+        }
+    }
+
+    fn waiting(&mut self, reason: Reason) {
+        let (station, status) = (self.station, self.status);
+        let waits = match station.bed_rests {
+            rests if rests > 0.0 => {
+                format!(
+                    "After 10 minutes the nozzle goes off, and the bed rests at {} °C.",
+                    rests as u32
+                )
+            }
+            _ => "After 10 minutes the nozzle goes off, and the bed with it.".into(),
+        };
+        let change = (Look::Main, "New filament", Act::Show(Page::Filament));
+        let resume = self.command(CommandWhat::Resume);
+        let carry_on = self.filament(FilamentWhat::CarryOn);
+        let ran_out = matches!(reason, Reason::RanOut | Reason::Stuck | Reason::Low);
+        let is_printer = station.config.can.kind == Kind::Printer;
+        if is_printer && !ran_out && (station.loaded.is_none() || status.filament == Some(false)) {
+            return self.say(
+                "There is no filament in it",
+                &format!("The print waits for it. {waits}"),
+                false,
+                &[change],
+            );
+        }
+        match reason {
+            Reason::Stuck => self.say(
+                "The filament does not move",
+                "It has run out, hangs on its roll, or cannot get through the nozzle.",
+                false,
+                &[
+                    change,
+                    (Look::Side, "It is free again", resume),
+                    (Look::Side, "Do not watch it", carry_on),
+                ],
+            ),
+            Reason::RanOut => self.say(
+                "The filament has run out",
+                &format!("The print waits. {waits}"),
+                false,
+                &[change, (Look::Side, "It has not", carry_on)],
+            ),
+            Reason::Low => {
+                let roll = station.roll.and_then(|id| self.shop.roll(id));
+                let left = roll
+                    .and_then(words::left)
+                    .unwrap_or("hardly anything left".into());
+                let text = format!("By the count there is {left}. The print waits. {waits}");
+                self.say(
+                    "The roll is nearly empty",
+                    &text,
+                    false,
+                    &[change, (Look::Side, "There is more", carry_on)],
+                );
+            }
+            Reason::Filament => {
+                let text = format!("The print asks for a change here. {waits}");
+                self.say(
+                    "Time for another filament",
+                    &text,
+                    false,
+                    &[change, (Look::Side, "Carry on", resume)],
+                );
+            }
+            Reason::Tool(tool) => {
+                let text = "Touch it off in the app, then carry on.";
+                self.say(
+                    &format!("Put in tool {tool}"),
+                    text,
+                    false,
+                    &[(Look::Main, "Carry on", resume)],
+                );
+            }
+            Reason::Program => {
+                self.say(
+                    "The file asks you to have a look",
+                    "",
+                    false,
+                    &[(Look::Main, "Carry on", resume)],
+                );
+            }
+            Reason::Asked => {
+                let name = self.making();
+                let done = status.at as f32 / status.len.max(1) as f32;
+                let text = format!(
+                    "{}, {}% done.",
+                    or(&name, "This job"),
+                    (done * 100.0) as u32
+                );
+                let mut choices = Vec::from([(Look::Main, "Carry on", resume)]);
+                if is_printer {
+                    choices.push((Look::Side, "Filament", Act::Show(Page::Filament)));
+                }
+                choices.push((Look::Side, "Give up", Act::Show(Page::GiveUp)));
+                self.say("Paused", &text, false, &choices);
+            }
+        }
+    }
+
+    fn done(&mut self, name: &str, ended: Ended, bed: &str, is_belt: bool) {
+        let name = or(name, "It");
+        let (good, bad) = (self.clear(true), self.clear(false));
+        if ended == Ended::Done {
+            let text = format!("Take it off the {bed}. How did it come out?");
+            return self.say(
+                &format!("{name} is done"),
+                &text,
+                false,
+                &[
+                    (Look::Main, "It is good", good),
+                    (Look::Side, "Make it again", bad),
+                ],
+            );
+        }
+        let why = match ended {
+            Ended::Failed(trouble, line) => format!("On line {line}, {}.", words::trouble(trouble)),
+            _ => "It was stopped before it was done.".into(),
+        };
+        let (what, label) = match is_belt {
+            true => (
+                "Free the nozzle if something sticks to it. Then the belt takes away what there is.",
+                "Take it away",
+            ),
+            false => ("Take off what there is.", "It is empty"),
+        };
+        let failed = matches!(ended, Ended::Failed(..));
+        self.say(
+            &format!("{name} is not finished"),
+            &format!("{why} {what}"),
+            failed,
+            &[(Look::Main, label, bad)],
+        );
+    }
+
+    /// What to write on a roll, to be read while writing it.
+    fn tag(&mut self, roll: &hs_shop::Roll) {
+        let font = Font::Strong;
+        let name = roll_name(&roll.id);
+        let at = Rect::new(SIDE, 146, font.wide(name) + 20, 32);
+        self.scene.block(at, 6, colour::SUNK);
+        self.scene
+            .text(at.x + 10, at.y + 4, 200, font, colour::BRASS, name);
+    }
+
+    // ---- Changing the filament ----
+
+    fn guide(&mut self) {
+        let Some(guide) = &self.station.guide else {
+            return;
+        };
+        let to = guide.to.as_ref().map(words::material).unwrap_or_default();
+        let leave = (Look::Side, "Leave it", self.filament(FilamentWhat::LeaveIt));
+        let next = self.filament(FilamentWhat::Done);
+        let old = guide.old.and_then(|id| self.shop.roll(id));
+        let hot = self.status.heat[NOZZLE];
+        let mut warming = None;
+        match guide.step {
+            Step::HeatOld | Step::HeatNew => {
+                let title = match guide.step {
+                    Step::HeatOld => "Warming the nozzle".into(),
+                    _ => format!("Getting ready for {to}"),
+                };
+                let text = format!("{} of {} °C", hot as u32, guide.hot as u32);
+                self.say(&title, &text, false, &[leave]);
+                warming = Some(hot / guide.hot.max(1.0));
+            }
+            Step::Unload => {
+                let text = "Keep a hand on the spool so that it does not tangle.";
+                self.say("Pushing the old filament out", text, false, &[leave]);
+            }
+            Step::TakeAway if guide.spent && old.is_some() => {
+                let text = "Pull out the piece that is left in the machine. Is anything left on the spool?";
+                self.say(
+                    "Take the old spool away",
+                    text,
+                    false,
+                    &[
+                        (
+                            Look::Main,
+                            "It is empty",
+                            self.filament(FilamentWhat::TakenAway(true)),
+                        ),
+                        (
+                            Look::Side,
+                            "There is some left",
+                            self.filament(FilamentWhat::TakenAway(false)),
+                        ),
+                    ],
+                );
+            }
+            Step::TakeAway => {
+                let tag = old.map_or(String::new(), |old| {
+                    format!(" Write {} on it: it is known by that.", roll_name(&old.id))
+                });
+                let text =
+                    format!("Pull the filament the rest of the way out, and fix its end.{tag}");
+                let label = if guide.to.is_some() {
+                    "It is out"
+                } else {
+                    "Done"
+                };
+                let next = match old {
+                    Some(_) => self.filament(FilamentWhat::TakenAway(false)),
+                    None => next,
+                };
+                self.say(
+                    "Take the old spool away",
+                    &text,
+                    false,
+                    &[(Look::Main, label, next), leave],
+                );
+                if let Some(old) = old {
+                    self.tag(old);
+                }
+            }
+            Step::PushIn => {
+                let felt = match self.status.filament {
+                    Some(false) => " Its switch does not feel it yet.",
+                    _ => "",
+                };
+                let text = format!(
+                    "Cut the end at a slant, and push until the machine grips it or it stops.{felt}"
+                );
+                self.say(
+                    &format!("Push the {to} in"),
+                    &text,
+                    false,
+                    &[(Look::Main, "It is in", next), leave],
+                );
+            }
+            Step::Load => {
+                let text = "It comes out of the nozzle in a moment. Mind your fingers: it is hot.";
+                self.say(&format!("Loading the {to}"), text, false, &[leave]);
+            }
+            Step::Look => {
+                let back = match self.status.state {
+                    State::Waiting(_) => {
+                        " Then pull off what hangs from the nozzle: it goes straight back to the print."
+                    }
+                    _ => "",
+                };
+                let text = format!("It should be {to} all through.{back}");
+                self.say(
+                    "Is it coming out clean?",
+                    &text,
+                    false,
+                    &[
+                        (Look::Main, "It is clean", next),
+                        (Look::Side, "Push more", self.filament(FilamentWhat::More)),
+                    ],
+                );
+            }
+        }
+        if let Some(done) = warming {
+            self.scene.bar(Rect::new(SIDE, 142, FULL, 8), done);
+        }
+    }
+
+    /// A way back, and what is asked.
+    fn heading(&mut self, back: Page, title: &str) {
+        self.stop();
+        self.scene
+            .button(Rect::new(8, 4, 68, 40), Look::Side, "Back", Act::Show(back));
+        let wide = if self.is_on() { 144 } else { 224 };
+        let y = 4 + (40 - Font::Strong.line()) / 2;
+        self.scene
+            .text(88, y, wide, Font::Strong, colour::INK, title);
+    }
+
+    /// Whether it is only said what is in there already.
+    fn is_there(&self) -> bool {
+        let status = self.status;
+        status.filament == Some(true)
+            && self.station.loaded.is_none()
+            && status.state == State::Idle
+    }
+
+    /// Puts this on, or says that it is.
+    fn put_on(&self, material: Option<Material>, roll: Option<String>) -> Act {
+        let material = material.map(|it| w::Material {
+            kind: it.kind,
+            colour: it.colour,
+        });
+        let roll = roll.map(w::PutOnRoll::Known);
+        let to = w::PutOn { material, roll };
+        self.filament(match self.is_there() {
+            true => FilamentWhat::IsLoaded(to),
+            false => FilamentWhat::Change(to),
+        })
+    }
+
+    /// Rows to choose from.
+    fn rows(&mut self, rows: Vec<(String, Act)>) {
+        const HIGH: i32 = 36;
+        for (k, (label, act)) in rows.into_iter().enumerate() {
+            let at = Rect::new(8, 48 + k as i32 * (HIGH + 2), 304, HIGH);
+            let pressed = self.scene.pressed.as_ref() == Some(&act);
+            let ground = if pressed {
+                colour::PRESSED
+            } else {
+                colour::SUNK
+            };
+            self.scene.block(at, 8, ground);
+            let y = at.y + (HIGH - Font::Small.line()) / 2;
+            self.scene
+                .text(at.x + 12, y, at.w - 24, Font::Small, colour::INK, &label);
+            self.scene.press(at, &label, act);
+        }
+    }
+
+    /// Whether there is nothing to choose from but what a new roll is made of.
+    fn is_new(&self) -> bool {
+        self.station.wants.is_none() && self.station.loaded.is_none() && self.rolls().is_empty()
+    }
+
+    fn choose_filament(&mut self) {
+        let (station, there) = (self.station, self.is_there());
+        self.heading(
+            Page::Home,
+            if there {
+                "What is in it?"
+            } else {
+                "What goes in?"
+            },
+        );
+        let mut rows = Vec::new();
+        if let Some((job, wanted)) = &station.wants {
+            let name = self.names(job).part;
+            let label = format!(
+                "{}, for {}",
+                words::material(wanted),
+                or(&name, "the next part")
+            );
+            rows.push((label, self.put_on(Some(wanted.clone()), None)));
+        }
+        if let Some(loaded) = &station.loaded {
+            let same = station.wants.as_ref().is_some_and(|(_, it)| it == loaded);
+            if !same {
+                let label = format!("More {}", words::material(loaded));
+                rows.push((label, self.put_on(Some(loaded.clone()), None)));
+            }
+        }
+        if !self.rolls().is_empty() {
+            rows.push((
+                "A roll that was on before".into(),
+                Act::Show(Page::Rolls(0)),
+            ));
+        }
+        rows.push(("Another: say what it is".into(), Act::Show(Page::Kinds)));
+        if let Some(loaded) = &station.loaded {
+            let label = format!("Only take out the {}", words::material(loaded));
+            rows.push((label, self.put_on(None, None)));
+        }
+        self.rows(rows);
+    }
+
+    /// Rolls that are on no machine: first those that are wanted, then those used last.
+    fn rolls(&self) -> Vec<&hs_shop::Roll> {
+        let on = |id| {
+            let mut all = self.shop.stations.iter();
+            all.any(|station| station.roll == Some(id))
+        };
+        let rolls = self.shop.rolls().iter().rev();
+        let mut rolls: Vec<_> = rolls.filter(|roll| !on(roll.id)).collect();
+        let wanted = self.station.wants.as_ref().map(|(_, material)| material);
+        rolls.sort_by_key(|roll| {
+            let kind = wanted.is_some_and(|it| it.kind == roll.material.kind);
+            let colour = wanted.is_some_and(|it| it.colour == roll.material.colour);
+            2 - u8::from(kind) - u8::from(kind && colour)
+        });
+        rolls
+    }
+
+    fn choose_roll(&mut self, from: usize) {
+        self.heading(Page::Filament, "Which roll?");
+        let rolls = self.rolls();
+        let last = rolls.len() <= from + 5;
+        let many = if last { 5 } else { 4 };
+        let mut rows: Vec<_> = rolls
+            .iter()
+            .skip(from)
+            .take(many)
+            .map(|roll| {
+                let left = words::left(roll).map_or(String::new(), |left| format!(", {left}"));
+                let name = roll_name(&roll.id);
+                let label = format!("{name}   {}{left}", words::material(&roll.material));
+                (label, self.put_on(None, Some(name.into())))
+            })
+            .collect();
+        if !last {
+            rows.push(("More".into(), Act::Show(Page::Rolls(from + many))));
+        }
+        self.rows(rows);
+    }
+
+    fn choose_kind(&mut self) {
+        let back = if self.is_new() {
+            Page::Home
+        } else {
+            Page::Filament
+        };
+        self.heading(back, "What is it?");
+        for (k, kind) in words::KINDS.iter().enumerate() {
+            let (column, row) = ((k % 2) as i32, (k / 2) as i32);
+            let at = Rect::new(8 + column * 154, 48 + row * 48, 150, 44);
+            let act = Act::Show(Page::Colours(k));
+            self.scene.button(at, Look::Side, kind, act);
+        }
+    }
+
+    fn choose_colour(&mut self, kind: usize) {
+        self.heading(Page::Kinds, "Which colour?");
+        let kind = words::KINDS.get(kind).copied().unwrap_or("PLA");
+        for (k, (hex, name)) in words::COLOURS.iter().enumerate() {
+            let (column, row) = ((k % 4) as i32, (k / 4) as i32);
+            let at = Rect::new(8 + column * 77, 50 + row * 63, 73, 58);
+            let material = Material {
+                kind: kind.into(),
+                colour: (*hex).into(),
+            };
+            let act = self.put_on(Some(material), None);
+            let pressed = self.scene.pressed.as_ref() == Some(&act);
+            // With an edge, as black is hardly another colour than what is behind it.
+            let edge = if pressed {
+                colour::INK
+            } else {
+                colour::PRESSED
+            };
+            self.scene.block(at, 10, edge);
+            let within = Rect::new(at.x + 2, at.y + 2, at.w - 4, at.h - 4);
+            let ink = words::colour(hex).unwrap_or(colour::SUNK);
+            self.scene.block(within, 8, ink);
+            self.scene.press(at, name, act);
+        }
+    }
+}
+
+/// A name, or what to say if there is none.
+fn or<'a>(name: &'a str, none: &'a str) -> &'a str {
+    if name.is_empty() { none } else { name }
+}

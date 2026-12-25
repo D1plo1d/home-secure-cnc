@@ -11,6 +11,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 - **The shop**: one queue for several machines, also when each has a chip of its own, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card
   ([`docs/shop.md`](docs/shop.md)).
+- **A small touch screen** on the printer itself, if you like: how it stands, pause, stop,
+  and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).
@@ -37,7 +39,8 @@ git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
 This runs a printer on your computer, for you to set up as any model. The device
 core, the encryption, the app, the queue and the motion are the real ones; the
 machine is not there, and is moved by its step pulses alone. Drop in a model
-(STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made.
+(STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made, and `/screen` is
+the printer's own touch screen.
 
 `./try-it.sh fast workshop` is two printers and a router on one device, which a
 computer has the power for and the printer's chip has not.
@@ -56,6 +59,7 @@ it needs a microphone, and both have to be on the same network.
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
 | `crates/hs-shop` | several, and what they make |
+| `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |

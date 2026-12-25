@@ -13,6 +13,7 @@ publish = false
 [dependencies]
 hs-cnc = { path = "../crates/hs-cnc" }
 hs-motion = { path = "../crates/hs-motion" }
+hs-screen = { path = "../crates/hs-screen" }
 hs-shop = { path = "../crates/hs-shop" }
 hs-shop-app = { path = "../crates/hs-shop-app" }
 hs-shop-device = { path = "../crates/hs-shop-device" }
@@ -25,6 +26,7 @@ esp-rtos = { version = "0.5.0", features = ["esp32s31", "embassy", "esp-radio", 
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s31", "unstable-hal"] }
 embassy-executor = "0.10.0"
 embassy-sync = "0.9"
+embassy-time = "0.5.2"
 static_cell = "2"
 
 [profile.release]

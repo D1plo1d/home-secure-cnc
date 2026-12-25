@@ -1820,6 +1820,7 @@ version = "0.0.0"
 dependencies = [
  "embassy-executor",
  "embassy-sync 0.9.0",
+ "embassy-time",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
@@ -1827,6 +1828,7 @@ dependencies = [
  "hs-device",
  "hs-firmware",
  "hs-motion",
+ "hs-screen",
  "hs-shop",
  "hs-shop-app",
  "hs-shop-device",
@@ -1862,6 +1864,15 @@ version = "0.0.0"
 dependencies = [
  "hs-mldsa",
  "sha2",
+]
+
+[[package]]
+name = "hs-screen"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-shop",
+ "hs-wire",
 ]
 
 [[package]]

@@ -15,7 +15,7 @@ firmware/build.sh
 
 | Core | Runs | May wait |
 |---|---|---|
-| 0 | Home Secure: radio, encryption, the app, the queue | yes |
+| 0 | Home Secure: radio, encryption, the app, the queue, the screen | yes |
 | 1 | The motors, the switches, the heaters, the job (`src/motion.rs`) | never |
 
 - **Pulses.** The display controller's parallel bus sends a byte every
@@ -126,6 +126,12 @@ switch and a wheel uses its wheel.
 
 To try first: with a short piece of filament, does the print stop before the end is
 in the wheels, and does the unloading push it back out.
+
+## A screen
+
+A small touch screen is optional: an ILI9341 with an FT6336, on GPIO2, 3, 33 to 35 and 47
+to 49. Which one, how it is wired and what to try first:
+[`docs/screen.md`](../docs/screen.md).
 
 ## Not there yet
 

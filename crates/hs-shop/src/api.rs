@@ -61,6 +61,15 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Does what somebody at the machine itself has pressed on its screen. What can only be
+    /// answered with something to look at is of no use there.
+    pub fn press(&mut self, what: What, drives: &mut [&mut dyn Drive]) -> Result<(), &'static str> {
+        match self.answer_to(false, what, drives) {
+            Some(answer) => answer.map(|_| ()),
+            None => Err("not now"),
+        }
+    }
+
     pub(crate) fn answer(
         &mut self,
         owner: bool,
@@ -334,6 +343,14 @@ impl<F: Files> Shop<F> {
                 let left = of.left.filter(|left| *left >= 0.0);
                 no(self.set_left(roll_id(&of.id)?, left), "gone")
             }
+            What::LockScreen(locked) => {
+                if !self.has_screen {
+                    return Some(Err("cannot"));
+                }
+                self.screen_locked = locked;
+                self.changed();
+                Some(Ok(DONE))
+            }
             What::Label(label) => {
                 let label = [label.width, label.height].map(wire::u8_of);
                 if label != [0; 2] && !label.iter().all(|mm| (10..=200).contains(mm)) {
@@ -525,6 +542,10 @@ impl<F: Files> Shop<F> {
                 j.list("label", |j| {
                     label.iter().for_each(|mm| j.count("", (*mm).into()))
                 });
+            }
+            if self.has_screen {
+                let locked = self.screen_locked;
+                j.text("screen", if locked { "locked" } else { "open" });
             }
             let (here, wanted) = (self.release_here(), self.release_wanted());
             if let Some(release) = here.or(wanted) {

@@ -1,0 +1,652 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Every screen there is, looked at by a program: nothing is cut off, lies on something else
+//! or is too small for a finger. And what fingers do.
+
+extern crate std;
+
+use crate::panel::{Act, Page, Panel};
+use crate::scene::{BAND_BYTES, BANDS, Rect, Scene, What};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use hs_cnc::{Command, Ended, Fault, HeatFault, Reason, Refusal, State, Status, Trouble};
+use hs_shop::*;
+use motion_sim::machine::{Machine, printer_profile};
+use std::println;
+
+/// A machine that stands however the test says.
+struct Said {
+    status: Status,
+    asked: Vec<Command>,
+    refuses: bool,
+}
+
+impl Drive for Said {
+    fn status(&self) -> Status {
+        self.status
+    }
+    fn command(&mut self, command: Command) -> Result<(), Refusal> {
+        self.asked.push(command);
+        if self.refuses {
+            Err(Refusal::Busy)
+        } else {
+            Ok(())
+        }
+    }
+    fn wants(&self) -> Option<(u32, usize)> {
+        None
+    }
+    fn feed(&mut self, _: u32, _: &[u8]) -> usize {
+        0
+    }
+}
+
+/// Something that happens to a printer.
+type Change = fn(&mut Stage);
+
+struct Stage {
+    shop: Shop<Memory>,
+    drive: Said,
+    panel: Panel,
+    now: u32,
+    job: Job,
+}
+
+const GCODE: &str =
+    "; filament_type = PETG\n; layer_height = 0.2\nG28\nG1 X10 Y10 Z0.2 F3000\nG1 X90 E4000\n";
+
+fn stage(name: &str) -> Stage {
+    let limits = printer_profile().engine.limits;
+    let config = StationConfig {
+        name: "Ada".into(),
+        can: Can {
+            kind: hs_cnc::Kind::Printer,
+            model: String::new(),
+            min: limits.min,
+            max: limits.max,
+            shape: Shape::Square,
+            finest: 80,
+            nozzle: 400,
+            heat: [290.0, 110.0],
+            spindle: 0.0,
+        },
+        cura: String::new(),
+        way: 120.0,
+        levels: false,
+        bed: None,
+        unchecked: false,
+        unmeasured: false,
+        slicing: String::new(),
+        settings: String::new(),
+    };
+    let mut shop = Shop::new([config].into(), Memory::new(1 << 20));
+    let file = shop.begin_file(name, GCODE.len() as u32, None).unwrap();
+    shop.piece(file, 0, GCODE.as_bytes()).unwrap();
+    shop.end_file(file).unwrap();
+    let part = Part {
+        name: name.into(),
+        files: [file].into(),
+        wish: Wish::default(),
+        copies: 1,
+        id: 0,
+        made: 0,
+        making: 0,
+        held: false,
+    };
+    let package = Package {
+        name: name.into(),
+        parts: [part].into(),
+        copies: 1,
+        id: 0,
+        share: Share::Own,
+        held: false,
+        rank: 0,
+    };
+    let package = shop.add(package).unwrap();
+    let mut status = Machine::new(printer_profile(), [5.0; 3])
+        .controller
+        .status();
+    (status.heat, status.filament) = ([22.0; 2], None);
+    Stage {
+        job: Job {
+            home: HERE,
+            token: 0,
+            package,
+            part: 0,
+            file,
+        },
+        shop,
+        drive: Said {
+            status,
+            asked: Vec::new(),
+            refuses: false,
+        },
+        panel: Panel::default(),
+        now: 1000,
+    }
+}
+
+impl Stage {
+    fn look(&mut self) -> Scene {
+        self.now += 1000;
+        let drive: &mut dyn Drive = &mut self.drive;
+        self.panel.look(self.now, &self.shop, &[drive]);
+        self.panel.scene().clone()
+    }
+
+    fn touch(&mut self, at: Option<(u16, u16)>) {
+        self.now += 20;
+        let (now, shop) = (self.now, &mut self.shop);
+        self.panel.touch(now, at, shop, &mut [&mut self.drive]);
+        let drive: &mut dyn Drive = &mut self.drive;
+        self.panel.look(now, &self.shop, &[drive]);
+    }
+
+    fn place(&self, label: &str) -> (u16, u16) {
+        let mut all = self.panel.scene().buttons.iter();
+        let button = all.find(|b| b.label == label);
+        button.unwrap_or_else(|| panic!("no {label}")).middle()
+    }
+
+    fn press(&mut self, label: &str) {
+        // Once more, as nothing counts that has only just come to be there.
+        self.look();
+        self.look();
+        self.touch(Some(self.place(label)));
+        self.touch(None);
+    }
+
+    fn says(&mut self) -> String {
+        self.look().words().collect::<Vec<_>>().join(" ")
+    }
+
+    /// A roll of this, on the machine.
+    fn load(&mut self, kind: &str, colour: &str, left: Option<f32>) -> RollId {
+        let id = self.roll(kind, colour, left);
+        assert!(self.shop.is_loaded(0, Some(id)));
+        id
+    }
+
+    fn roll(&mut self, kind: &str, colour: &str, left: Option<f32>) -> RollId {
+        let material = Material {
+            kind: kind.into(),
+            colour: colour.into(),
+        };
+        let size = Size {
+            full: 330_000.0,
+            weight: 3.0,
+        };
+        let new = NewRoll {
+            left,
+            size,
+            ..NewRoll::default()
+        };
+        self.shop.add_roll(material, new)
+    }
+}
+
+fn apart(a: &Rect, b: &Rect) -> bool {
+    a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+}
+
+/// `long`: with names that nobody could show all of.
+fn faults(what: &str, scene: &Scene, long: bool) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut check = |fine: bool, fault: String| {
+        if !fine {
+            faults.push(format!("{what}: {fault}"));
+        }
+    };
+    let all: Vec<_> = scene.words().collect();
+    let within = |at: &Rect| at.x >= 0 && at.y >= 0 && at.x + at.w <= 320 && at.y + at.h <= 240;
+    let mut texts = Vec::new();
+    for item in &scene.items {
+        check(within(&item.at), format!("{item:?} goes over the edge"));
+        if let What::Text(_, text) = &item.what {
+            check(
+                long || !text.ends_with('…'),
+                format!("{text:?} is cut off, of {all:?}"),
+            );
+            texts.push((item.at, text));
+        }
+    }
+    for (i, (a, one)) in texts.iter().enumerate() {
+        for (b, other) in &texts[i + 1..] {
+            check(apart(a, b), format!("{one:?} lies on {other:?}"));
+        }
+        for button in scene.buttons.iter().filter(|b| b.act != Act::Next) {
+            let inside = button.at.has(a.x, a.y) && button.at.has(a.x + a.w - 1, a.y + a.h - 1);
+            check(
+                inside || apart(a, &button.at),
+                format!("{one:?} runs into {:?}", button.label),
+            );
+        }
+    }
+    for (i, button) in scene.buttons.iter().enumerate() {
+        check(
+            within(&button.at),
+            format!("{:?} goes over the edge", button.label),
+        );
+        // 36 pixels are 6.5 mm on a screen of 2.8 inches.
+        check(
+            button.at.h >= 36 && button.at.w >= 68,
+            format!("{:?} is too small", button.label),
+        );
+        for other in &scene.buttons[i + 1..] {
+            check(
+                apart(&button.at, &other.at),
+                format!("{:?} lies on {:?}", button.label, other.label),
+            );
+        }
+    }
+    faults
+}
+
+fn sound(what: &str, scene: &Scene, long: bool) {
+    let faults = faults(what, scene, long);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+const LONG: &str = "Übergroße Lampenschirmhalterung für die Küche (Version 3, endgültig)";
+
+/// Goes through every state that a printer can be in, each on a stage of its own.
+fn every(mut see: impl FnMut(&str, Stage)) {
+    let states: &[(&str, Change)] = &[
+        ("unknown", |_| {}),
+        ("ready", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.load("PLA", "#ffffff", Some(103_000.0));
+        }),
+        ("without filament", |s| {
+            s.shop.stations[0].work = Work::Clear
+        }),
+        ("filament in it", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.drive.status.filament = Some(true);
+        }),
+        ("resting", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.shop.stations[0].resting = true;
+        }),
+        ("homing", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.drive.status.state = State::Homing;
+        }),
+        ("not tried", |s| s.shop.stations[0].config.unchecked = true),
+        ("wants another", |s| {
+            s.load("PLA", "#ffffff", None);
+            s.shop.stations[0].work = Work::Clear;
+            let wanted = Material {
+                kind: "PETG".into(),
+                colour: "#7a4fb3".into(),
+            };
+            s.shop.stations[0].wants = Some((s.job, wanted));
+        }),
+        ("too little", |s| {
+            s.load("PETG", "#7a4fb3", Some(3000.0));
+            s.shop.stations[0].work = Work::Clear;
+            let wanted = s.shop.stations[0].loaded.clone().unwrap();
+            s.shop.stations[0].wants = Some((s.job, wanted));
+        }),
+        ("next", |s| {
+            s.load("PETG", "#7a4fb3", Some(103_000.0));
+            s.shop.stations[0].work = Work::Clear;
+            s.shop.stations[0].by_hand = true;
+            s.shop.stations[0].next = Some(s.job);
+        }),
+        ("fetching", |s| {
+            s.shop.stations[0].work = Work::Fetching(s.job)
+        }),
+        ("done", |s| {
+            s.shop.stations[0].work = Work::Done(s.job, Ended::Done)
+        }),
+        ("cancelled", |s| {
+            s.shop.stations[0].work = Work::Done(s.job, Ended::Cancelled)
+        }),
+        ("pulled out", |s| {
+            let id = s.roll("PLA", "#ffffff", None);
+            s.shop.stations[0].off = Some(id);
+        }),
+    ];
+    for name in ["lamp", LONG] {
+        for (what, set) in states {
+            let mut stage = stage(name);
+            set(&mut stage);
+            see(what, stage);
+        }
+        let making = |state: State| {
+            let mut s = stage(name);
+            s.load("PLA", "#ffffff", Some(103_000.0));
+            s.shop.stations[0].work = Work::Making(s.job);
+            let status = &mut s.drive.status;
+            (status.state, status.job, status.heat) = (state, true, [288.0, 108.0]);
+            (status.at, status.len, status.layer) = (9_990, 10_000, 1284);
+            (status.heat_target, status.minutes_left) = ([240.0, 80.0], Some(1439));
+            s
+        };
+        for state in [
+            State::Homing,
+            State::Running,
+            State::Pausing,
+            State::Resuming,
+            State::Cancelling,
+        ] {
+            for heating in [false, true] {
+                let mut stage = making(state);
+                stage.drive.status.heating = heating;
+                see(&format!("{state:?} {heating}"), stage);
+            }
+        }
+        let mut stage = making(State::Running);
+        let id = stage.shop.stations[0].roll.unwrap();
+        stage.shop.set_left(id, Some(1000.0));
+        see("not enough for all of it", stage);
+        for reason in [
+            Reason::Asked,
+            Reason::Program,
+            Reason::Filament,
+            Reason::RanOut,
+            Reason::Stuck,
+            Reason::Low,
+            Reason::Tool(12),
+        ] {
+            for rests in [0.0, 100.0] {
+                for loaded in [true, false] {
+                    let mut stage = making(State::Waiting(reason));
+                    stage.shop.stations[0].bed_rests = rests;
+                    if !loaded {
+                        stage.shop.stations[0].loaded = None;
+                    }
+                    see(&format!("{reason:?} {rests} {loaded}"), stage);
+                }
+            }
+        }
+        let heat = [
+            HeatFault::Sensor,
+            HeatFault::TooHot,
+            HeatFault::NotHeating,
+            HeatFault::LosingHeat,
+        ];
+        let heat = heat
+            .iter()
+            .flat_map(|f| [Fault::Heat(0, *f), Fault::Heat(1, *f)]);
+        let others = [
+            Fault::Pressed,
+            Fault::Switch(0),
+            Fault::Switch(2),
+            Fault::Motion,
+        ];
+        for fault in heat.chain(others) {
+            for shape in [Shape::Square, Shape::Round(100.0)] {
+                let mut stage = making(State::Stopped(fault));
+                stage.shop.stations[0].config.levels = shape == Shape::Square;
+                stage.shop.stations[0].config.can.shape = shape;
+                see(&format!("{fault:?} {shape:?}"), stage);
+            }
+        }
+        for trouble in [
+            Trouble::Unreadable,
+            Trouble::OutOfBounds,
+            Trouble::NotHomed,
+            Trouble::Cold,
+            Trouble::TooHot,
+            Trouble::CannotDo,
+            Trouble::NoTouch,
+        ] {
+            for shape in [Shape::Square, Shape::Belt(200.0)] {
+                let mut s = self::stage(name);
+                s.shop.stations[0].config.can.shape = shape;
+                s.shop.stations[0].work = Work::Done(s.job, Ended::Failed(trouble, 1_234_567));
+                see(&format!("{trouble:?} {shape:?}"), s);
+            }
+        }
+        // Each step of a change of filament, before and in the middle of a print.
+        for step in [
+            Step::HeatOld,
+            Step::Unload,
+            Step::TakeAway,
+            Step::HeatNew,
+            Step::PushIn,
+            Step::Load,
+            Step::Look,
+        ] {
+            for (state, spent, old) in [
+                (State::Idle, false, false),
+                (State::Idle, false, true),
+                (State::Waiting(Reason::RanOut), true, true),
+            ] {
+                let mut stage = making(state);
+                let to = stage.roll("PETG", "#7a4fb3", Some(330_000.0));
+                assert!(stage.shop.change_roll(0, Some(to), &mut stage.drive));
+                let was = stage.shop.stations[0].roll;
+                let guide = stage.shop.stations[0].guide.as_mut().unwrap();
+                (guide.step, guide.spent) = (step, spent);
+                guide.old = was.filter(|_| old);
+                stage.drive.status.filament = Some(false);
+                see(&format!("{step:?} {state:?} {spent} {old}"), stage);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_screen_is_whole() {
+    let (mut seen, mut all) = (0, Vec::new());
+    every(|what, mut stage| {
+        let long = stage.shop.queue.packages[0].name == LONG;
+        for (how, locked, refused) in [
+            ("", false, false),
+            ("locked", true, false),
+            ("refused", false, true),
+        ] {
+            stage.shop.screen_locked = locked;
+            if refused && stage.drive.status.state == State::Running {
+                // With a line about what cannot be done.
+                stage.drive.refuses = true;
+                stage.press("Pause");
+                assert!(stage.says().contains("doing something else"));
+            }
+            let scene = stage.look();
+            all.extend(faults(&format!("{what} {how} {long}"), &scene, long));
+            if locked {
+                assert!(scene.buttons.iter().all(|b| b.label == "Stop"), "{what}");
+            }
+            let on = stage.drive.status.heat_target != [0.0; 2]
+                && !matches!(stage.drive.status.state, State::Stopped(_));
+            if on {
+                assert!(scene.buttons.iter().any(|b| b.label == "Stop"), "{what}");
+            }
+            seen += 1;
+        }
+    });
+    assert!(all.is_empty(), "{all:#?}");
+    println!("{seen} screens");
+    assert!(seen > 300);
+}
+
+#[test]
+fn what_can_be_opened_is_whole() {
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    for k in 0..12 {
+        let colours = ["#7a4fb3", "#ffffff", "#123456"];
+        stage.roll("PETG", colours[k % 3], Some(20_000.0 * k as f32));
+    }
+    stage.load("PC", "#7a4fb3", Some(3000.0));
+    let wanted = Material {
+        kind: "PETG".into(),
+        colour: "#ffffff".into(),
+    };
+    stage.shop.stations[0].wants = Some((stage.job, wanted));
+    stage.drive.status.heat_target = [200.0, 60.0];
+    stage.press("Change the filament");
+    sound("filament", &stage.look(), false);
+    let places = |stage: &Stage| stage.panel.scene().buttons.len();
+    assert_eq!(places(&stage), 7);
+    stage.press("A roll that was on before");
+    let mut rolls = Vec::new();
+    loop {
+        let scene = stage.look();
+        sound("rolls", &scene, false);
+        let labels = scene.buttons.iter().map(|b| b.label.clone());
+        rolls.extend(labels.filter(|label| label.contains("PETG")));
+        if !scene.buttons.iter().any(|b| b.label == "More") {
+            break;
+        }
+        stage.press("More");
+    }
+    assert_eq!(
+        rolls.len(),
+        12,
+        "all rolls but the one that is on: {rolls:?}"
+    );
+    assert!(
+        rolls[0].contains("white"),
+        "what is wanted comes first: {rolls:?}"
+    );
+    stage.press("Back");
+    stage.press("Another: say what it is");
+    sound("kinds", &stage.look(), false);
+    stage.press("TPU");
+    sound("colours", &stage.look(), false);
+    stage.press("purple");
+    let guide = stage.shop.stations[0].guide.as_ref().expect("it begins");
+    let to = guide.to.clone().unwrap();
+    assert_eq!((&*to.kind, &*to.colour), ("TPU", "#7a4fb3"));
+}
+
+#[test]
+fn a_finger_presses_what_it_went_down_on() {
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Making(stage.job);
+    stage.drive.status.state = State::Running;
+    stage.drive.status.job = true;
+    stage.drive.status.heat_target = [200.0, 60.0];
+    stage.look();
+    stage.now += 1000;
+    let (pause, stop) = (stage.place("Pause"), stage.place("Stop"));
+
+    // Nothing happens while it is there, and nothing if it leaves somewhere else.
+    stage.touch(Some(pause));
+    stage.touch(Some(pause));
+    assert!(stage.drive.asked.is_empty());
+    stage.touch(Some(stop));
+    stage.touch(None);
+    assert!(stage.drive.asked.is_empty());
+    // It may move on the button.
+    stage.touch(Some(pause));
+    stage.touch(Some((pause.0 + 40, pause.1 - 10)));
+    stage.touch(None);
+    assert_eq!(stage.drive.asked, [Command::Pause]);
+
+    // What comes to be under it meanwhile is not pressed.
+    stage.touch(Some(pause));
+    stage.drive.status.state = State::Waiting(Reason::Asked);
+    stage.touch(Some(pause));
+    stage.touch(None);
+    assert_eq!(stage.drive.asked.len(), 1);
+    // Nor what has only just come to be there: somebody taps twice.
+    stage.drive.status.state = State::Running;
+    stage.touch(None);
+    stage.touch(Some(pause));
+    stage.touch(None);
+    assert_eq!(stage.drive.asked.len(), 1);
+    // That goes for a third of a second.
+    stage.press("Pause");
+    assert_eq!(stage.drive.asked.len(), 2);
+
+    // Stop stops, on every page.
+    stage.drive.status.state = State::Waiting(Reason::Asked);
+    stage.load("PLA", "", None);
+    stage.press("Filament");
+    stage.press("Stop");
+    assert_eq!(stage.drive.asked.last(), Some(&Command::Stop));
+}
+
+#[test]
+fn giving_up_takes_two_presses() {
+    let mut stage = stage("lamp");
+    stage.load("PLA", "", None);
+    stage.shop.stations[0].work = Work::Making(stage.job);
+    stage.drive.status.state = State::Waiting(Reason::Asked);
+    stage.drive.status.job = true;
+    stage.press("Give up");
+    assert!(stage.drive.asked.is_empty());
+    assert!(stage.says().contains("Give up lamp?"));
+    stage.press("No");
+    assert!(stage.says().contains("Paused"));
+    stage.press("Give up");
+    stage.press("Give up");
+    assert_eq!(stage.drive.asked, [Command::Cancel]);
+}
+
+#[test]
+fn it_goes_dark_when_there_is_nothing_to_see() {
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    stage.press("Put filament in");
+    assert!(stage.says().contains("What is it?"));
+    // What was opened is closed after a minute.
+    stage.now += 61_000;
+    assert!(stage.says().contains("Ready"));
+    assert!(!stage.panel.is_dark());
+    stage.now += 600_000;
+    stage.look();
+    assert!(stage.panel.is_dark());
+    // The first touch only wakes it.
+    let there = stage.place("Put filament in");
+    stage.touch(Some(there));
+    stage.touch(None);
+    assert!(!stage.panel.is_dark());
+    assert!(stage.says().contains("Ready"));
+    // It is on while something is made, however long.
+    stage.drive.status.state = State::Running;
+    stage.drive.status.job = true;
+    stage.look();
+    stage.now += 3_600_000;
+    stage.look();
+    assert!(!stage.panel.is_dark());
+    // And for a while after.
+    stage.drive.status.state = State::Idle;
+    stage.drive.status.job = false;
+    stage.look();
+    assert!(!stage.panel.is_dark());
+}
+
+/// Only the bands whose mark is another are sent, so all others have to look as before.
+#[test]
+fn bands_with_the_same_mark_look_the_same() {
+    let mut last: Option<Scene> = None;
+    let (mut same, mut other) = (0, 0);
+    every(|what, mut stage| {
+        let scene = stage.look();
+        if let Some(last) = &last {
+            let (a, b) = (last.marks(), scene.marks());
+            for band in 0..BANDS {
+                let mut pixels = [[0; BAND_BYTES]; 2];
+                last.band(band, &mut pixels[0]);
+                scene.band(band, &mut pixels[1]);
+                if a[band] == b[band] {
+                    assert!(pixels[0] == pixels[1], "{what}: band {band}");
+                    same += 1;
+                } else {
+                    other += 1;
+                }
+            }
+        }
+        last = Some(scene);
+    });
+    assert!(same > 1000 && other > 1000, "{same} {other}");
+}
+
+#[test]
+fn nothing_is_said_of_a_machine_that_is_not_there() {
+    let mut stage = stage("lamp");
+    stage.shop.stations.clear();
+    let scene = stage.look();
+    sound("empty", &scene, false);
+    assert!(scene.buttons.is_empty());
+    assert!(stage.says().contains("with your phone"));
+    let _ = (Act::Show(Page::Home), LONG.to_string());
+}
