@@ -7,7 +7,7 @@ age can share a queue, and an update can be taken back without the device forget
 
 | | |
 |---|---|
-| Rust, on the device | `crates/hs-wire`, made by `prost` when it is built |
+| Rust, on the device | `crates/hs-wire`: the messages are made from the schema when it is built, and read and written by one small piece of code, which the tests hold against `prost` |
 | The app | `web/shop-app/wire.js`, with a table made from the schema (`crates/hs-shop-app/build.rs`) |
 | The slicer's release | `web/slicer/pack.py` reads one, `examples/release.rs` in `crates/hs-shop-device` writes it |
 

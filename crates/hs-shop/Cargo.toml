@@ -18,4 +18,3 @@ workspace = true
 
 [dev-dependencies]
 motion-sim = { path = "../../tools/motion-sim" }
-prost.workspace = true

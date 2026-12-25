@@ -674,8 +674,8 @@ fn a_restart_with_the_card_in_and_without_it() {
     newer.rolls.clear();
     let mut newer = newer.encode_to_vec();
     newer.extend([0xf8, 0x06, 1, 0xf2, 0x06, 3, b'n', b'e', b'w']);
-    let mut kept = Vec::new();
-    prost::encoding::encode_varint(newer.len() as u64, &mut kept);
+    assert!((128..128 * 128).contains(&newer.len()));
+    let mut kept = vec![newer.len() as u8 | 128, (newer.len() >> 7) as u8];
     kept.extend(newer);
     let older = again(&kept, Store::Memory(Memory::new(1000)));
     assert!(older.stations[0].loaded.is_some());
