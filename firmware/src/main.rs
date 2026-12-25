@@ -16,6 +16,7 @@ extern crate alloc;
 mod board;
 mod link;
 mod motion;
+mod screen;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -26,12 +27,14 @@ use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
 use hs_firmware::{Product, ProductName, run};
+use hs_screen::Panel;
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
 use link::{Link, Remote};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static LINK: Link = Link::new();
+static SCREEN: screen::Between = screen::Between::new();
 
 /// The files on the SD card, as Home Secure keeps them.
 struct Card(Box<dyn hs_device::Files>);
@@ -89,6 +92,33 @@ struct Printer {
     kept: u32,
     random: Option<fn(&mut [u8])>,
     spares: hs_shop_device::Spares,
+    /// What its own screen shows, if it has one, and when it was last drawn.
+    panel: Panel,
+    drawn: u32,
+}
+
+/// How often the screen is drawn anew while nobody touches it, in milliseconds.
+const DRAWS: u32 = 200;
+
+impl Printer {
+    /// Has the screen show how things stand, and does what a finger on it asks for.
+    fn see_to_screen(&mut self, now: u32) {
+        self.shop.has_screen = SCREEN.is_there();
+        if !self.shop.has_screen {
+            return;
+        }
+        let finger = SCREEN.finger();
+        let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
+        self.panel.touch(now, finger, &mut self.shop, drives);
+        if finger.is_none() && now.wrapping_sub(self.drawn) < DRAWS {
+            return;
+        }
+        self.drawn = now;
+        if self.panel.look(now, &self.shop, drives) {
+            SCREEN.show(Box::new(self.panel.scene().clone()));
+        }
+        SCREEN.light(!self.panel.is_dark());
+    }
 }
 
 impl hs_device::Machine for Printer {
@@ -103,6 +133,7 @@ impl hs_device::Machine for Printer {
     fn event(&mut self) -> Option<Vec<u8>> {
         self.drive.look();
         let now = now();
+        self.see_to_screen(now);
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.tick(now, drives);
         self.shop.event(drives)
@@ -205,7 +236,11 @@ impl hs_device::Machine for Printer {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(hs_firmware::chip_config());
-    let (home, moving, core) = board::parts(peripherals);
+    let (home, moving, display, core) = board::parts(peripherals);
+    // It begins as soon as this waits for something the first time.
+    if let Ok(screen) = screen::run(display, &SCREEN) {
+        spawner.spawn(screen);
+    }
     let product = Product {
         // For good: printers take no updates of another name.
         name: ProductName::new("home-secure-cnc"),
@@ -227,6 +262,8 @@ async fn main(spawner: Spawner) -> ! {
                 kept: 0,
                 random: None,
                 spares: hs_shop_device::Spares::default(),
+                panel: Panel::default(),
+                drawn: 0,
             }) as Box<dyn hs_device::Machine>)
         },
     };

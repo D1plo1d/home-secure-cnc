@@ -10,6 +10,7 @@ use hs_device::Onboarding;
 use hs_firmware::{CardHolder, Parts};
 
 use crate::motion::MotionParts;
+use crate::screen::ScreenParts;
 
 /// How many machines this chip drives. The motors, the switches and the heaters
 /// of one take about a third of a core at worst, counted without what waiting for
@@ -24,8 +25,24 @@ pub const FILE_BYTES: usize = 8 << 20;
 /// The ways the printer can be set up. It has no microphone.
 pub const ONBOARDING: Onboarding = Onboarding::WIFI.and(Onboarding::BLUETOOTH);
 
-/// Shares the chip out between Home Secure and the motion.
-pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_CTRL<'static>) {
+/// How the display is turned, as its command 36h has it: its rows are what is up and down when
+/// it stands on end (20h), and blue comes before red (08h). E8h is the same the other way up.
+pub const SCREEN_WAY: u8 = 0x28;
+/// Whether the display shows black for white unless told otherwise, as those with a wide view
+/// (IPS) do. If all colours are wrong like that, it is the other way round.
+pub const SCREEN_INVERTED: bool = true;
+
+/// Where something is that the finger's chip has felt. It goes by the display standing on end,
+/// 240 wide and 320 high. If a finger does something at the opposite side, change this.
+pub fn on_screen(x: u16, y: u16) -> (u16, u16) {
+    (y, 239_u16.saturating_sub(x))
+}
+
+/// The chip, shared out: Home Secure, the motion, the screen, and what starts the other core.
+type Shared = (Parts, MotionParts, ScreenParts, CPU_CTRL<'static>);
+
+/// Shares the chip out.
+pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
@@ -94,5 +111,20 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> (Parts, MotionParts, CPU_C
         half: p.GPIO53,
         watchdog: p.TIMG1,
     };
-    (home, motion, p.CPU_CTRL)
+    // A small touch screen, which need not be there. The module's own pins for an SD card
+    // are left alone.
+    let screen = ScreenParts {
+        spi: p.SPI3,
+        dma: p.DMA_AXI_CH1,
+        clock: p.GPIO33.into(),
+        data: p.GPIO34.into(),
+        select: p.GPIO35.into(),
+        command: p.GPIO47.into(),
+        reset: p.GPIO48.into(),
+        light: p.GPIO49.into(),
+        i2c: p.I2C0,
+        finger_data: p.GPIO2.into(),
+        finger_clock: p.GPIO3.into(),
+    };
+    (home, motion, screen, p.CPU_CTRL)
 }

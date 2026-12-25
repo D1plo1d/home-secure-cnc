@@ -611,7 +611,8 @@ function stationSheet(i) {
       ${station.belt ? `<div class="row"><div class="grow"><p>Belt</p><p class="muted small">Goes on by ${Math.round(station.belt)} mm after each part</p></div><button class="side" data-act="advance" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Go on</button></div>` : ""}
       ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button><button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button></div>
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
-    <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
+    <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
+      ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">Name, size, nozzle, motors and heaters</p></button>
@@ -1273,6 +1274,7 @@ const ACTS = {
   "setup-done": (d) => command(d.i, { isSetUp: {} }),
   clear: (d) => ask("clear", { machine: d.i, good: d.good }),
   rest: (d) => filament(d.i, { resting: !shop.stations[d.i].resting }),
+  "lock-screen": (d) => askHere("lockScreen", +d.lock),
   guide: (d) => open(() => materialSheet(+d.i)),
   material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
   label: putLabel, labels: () => { drawn = null; getRolls().catch(() => {}); open(labelSheet); },
@@ -1282,7 +1284,7 @@ const ACTS = {
   "roll-pick": (d) => { choice.roll = findRoll(d); scanned = null; sheet?.(); }, "roll-none": () => { choice.roll = null; if ($("roll-id")) $("roll-id").value = ""; sheet?.(); },
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
   "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, "rollLeft", { left: grams / roll.weight * 1000 }); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
-  "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), "forget_roll"); await getRolls(); open(rollsSheet); },
+  "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), "forgetRoll"); await getRolls(); open(rollsSheet); },
   rests: (d) => { const field = $("rests"), to = Number(field.value || 0); if (!(to > 0)) return; field.blur(); return filament(d.i, { bedRests: to }).then(() => { field.value = ""; }); },
   "rests-off": (d) => filament(d.i, { bedRests: 0 }),
   hand: (d) => filament(d.i, { byHand: d.hand }), go: (d) => filament(d.i, { go: {} }),

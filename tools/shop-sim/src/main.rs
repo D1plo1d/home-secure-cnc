@@ -18,12 +18,14 @@
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
 //! - `SHOP_SLICER`: `none` to start without the slicer, as a new printer does.
+//! - `SHOP_SCREEN`: `none` for one without a screen of its own. It is at `/screen`.
 //! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
 //! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
 
 mod bed;
 mod card;
+mod screen;
 
 use bed::Bed;
 use card::Card;
@@ -148,6 +150,7 @@ struct World {
     dir: Option<PathBuf>,
     kept: u32,
     started: Instant,
+    screen: Option<screen::Screen>,
 }
 
 impl World {
@@ -177,6 +180,12 @@ impl World {
         }
         let now = self.rigs[0].machine.ms;
         self.with(|shop, drives| shop.tick(now, drives));
+        // People press as fast as they do, however fast the machines run here.
+        let now = self.started.elapsed().as_millis() as u32;
+        if let Some(mut screen) = self.screen.take() {
+            self.with(|shop, drives| screen.go_on(now, shop, drives));
+            self.screen = Some(screen);
+        }
         self.keep();
     }
 
@@ -201,6 +210,9 @@ impl World {
 
     /// The pages about the machines: see `bed.html`.
     fn page(&mut self, path: &str) -> Option<(&'static str, Vec<u8>)> {
+        if let Some(rest) = path.strip_prefix("/screen") {
+            return self.screen.as_mut()?.page(rest.trim_matches('/'));
+        }
         let mut parts = path.strip_prefix("/bed")?.trim_matches('/').split('/');
         let first = parts.next().unwrap_or("");
         if first.is_empty() {
@@ -441,6 +453,7 @@ fn main() {
         first: hs_slicer::RELEASE,
     });
     shop.set_most_kept(16_000);
+    shop.has_screen = setting("SHOP_SCREEN").as_deref() != Some("none");
     if let Some(dir) = &dir
         && let Ok(kept) = fs::read(dir.join("queue"))
         && !shop.restore_bytes(&kept)
@@ -453,6 +466,7 @@ fn main() {
     let world = Arc::new(Mutex::new(World {
         kept: shop.revision(),
         started: Instant::now(),
+        screen: shop.has_screen.then(screen::Screen::default),
         shop,
         spares: hs_shop_device::Spares::default(),
         slot,

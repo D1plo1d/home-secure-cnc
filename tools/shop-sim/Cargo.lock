@@ -865,6 +865,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-screen"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-shop",
+ "hs-wire",
+]
+
+[[package]]
 name = "hs-session"
 version = "0.0.0"
 dependencies = [
@@ -1653,6 +1662,7 @@ dependencies = [
  "hs-crypto",
  "hs-device",
  "hs-provision",
+ "hs-screen",
  "hs-shelf",
  "hs-shop",
  "hs-shop-app",

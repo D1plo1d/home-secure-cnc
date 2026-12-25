@@ -1,0 +1,85 @@
+# The screen on the printer
+
+A printer may have a small touch screen of its own, for whoever stands in front of it. It
+needs nothing else: no other computer, and no app. For a panel on the wall or on the bench,
+take a tablet with the app; it does everything, and there is no other program for it.
+
+**It has not been on a real display yet.** What is on it has been looked at and pressed in
+the simulator, with the same program that draws it on the chip.
+
+## What it does
+
+- How hot everything is, what is being made, how much of it is done and when it will be.
+- Pause, carry on, give up (which it asks about once more).
+- Leads through changing the filament, one step at a time, with the roll's name to write on
+  it. The next roll is picked from those that the printer knows, or by what it is and its
+  colour. How much is on a new roll is not asked: say so in the app, or it is not counted.
+- Asks what has to be asked: whether the bed is empty, how a print came out, whether the
+  filament has really run out.
+- **Stop** is there whenever anything is on or moves, and takes one tap.
+
+The words are the app's. Files, printers and settings are left to the app.
+
+A button does something when the finger leaves it, so that sliding off it does nothing. What
+has just appeared cannot be pressed for a third of a second. Lists close by themselves after
+a minute, and after ten minutes with nothing to do and nobody there it goes dark. The first
+tap then only wakes it.
+
+**Who may press.** Anybody who stands there, as with any printer. "Buttons on its screen" in
+the printer's menu in the app turns them off, for a school or a shop. Stop still works.
+
+## Try it
+
+```sh
+./try-it.sh fast
+```
+
+It is at <http://localhost:8080/screen>, to press with the mouse.
+
+## Which one
+
+320 by 240 pixels, with an **ILI9341** for the display (SPI) and an **FT6336** for the finger
+(I²C). They are sold as one module, 2.8 inches, with 14 pins, for about 11 dollars; for
+example [Elecrow's](https://www.elecrow.com/2-8-ips-spi-lcd-capacitive-touch-module-ili9341-driver-240-320-resolution.html).
+Not one with an XPT2046: that is for a pen, and is not supported.
+
+| Module | Chip |
+|---|---|
+| VCC | 5 V, if its maker says so; its signals have to be 3.3 V |
+| GND | ground |
+| LCD_CS | GPIO35 |
+| LCD_RST and CTP_RST, both | GPIO48 |
+| LCD_RS | GPIO47 |
+| SDI | GPIO34 |
+| SCK | GPIO33 |
+| LED | GPIO49 |
+| CTP_SDA | GPIO2 |
+| CTP_SCL | GPIO3 |
+| SDO, CTP_INT, SD_CS | nothing |
+
+Without one, leave the pins alone. The printer looks for it once, when it is switched on.
+
+To try first:
+
+1. Before the module is connected: is there more than 3.3 V on any of its signals? The
+   chip does not survive that.
+2. Does it light up? Then the finger's chip was found.
+3. Is black white and white black? Change `SCREEN_INVERTED` in `firmware/src/board.rs`.
+4. Is it upside down, or are red and blue swapped? Change `SCREEN_WAY`.
+5. Does a finger press what is at the opposite side? Change `on_screen`.
+
+## How it is made
+
+`crates/hs-screen` knows how the printer stands and what a finger did, and says what is on
+the screen: boxes and letters, not pixels. Those are made four rows at a time, only while they
+are sent, as a whole picture is 150 kB. Each such band has a mark by which it is known, and
+only those that have changed are sent. A figure that changes is a few milliseconds of the bus.
+
+`firmware/src/screen.rs` sends it, on the core with the network, and in the time that is
+left. The motors are on the other core. Nothing on the screen can hold up either.
+
+A test goes through 672 screens, with long names and everything that a printer can ask, and
+fails if a word is cut off, two things overlap, or a button is too small for a finger.
+
+The letters are [Inter](https://github.com/rsms/inter), under the
+[SIL Open Font License](../crates/hs-screen/font/OFL.txt).

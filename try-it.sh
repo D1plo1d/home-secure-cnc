@@ -65,6 +65,7 @@ home-safe/web/bootstrap/build.sh >/dev/null
 # shellcheck disable=SC2086 # $features is empty or two words
 cargo build --quiet --release --locked --manifest-path tools/shop-sim/Cargo.toml $features
 echo "What the pulses make: http://localhost:$port/bed"
+echo "The printer's own touch screen: http://localhost:$port/screen"
 if [ -z "$phone" ]; then
   echo "To use it from a phone, with a QR code to scan: ./try-it.sh phone"
 fi

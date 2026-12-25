@@ -182,6 +182,9 @@ forgotten; if the switch or the count was wrong, the print can carry on with wha
 Somebody may also just pull the filament out. A printer with a switch notices, and says
 what to write on that roll.
 
+A printer with a screen of its own leads through all of this there too
+([`screen.md`](screen.md)).
+
 ## Requests
 
 The app's requests are Home Secure's request `60` (`hs_device::Machine`) with a `Request` of

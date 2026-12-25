@@ -152,6 +152,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-screen"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-shop",
+ "hs-wire",
+ "motion-sim",
+]
+
+[[package]]
 name = "hs-shop"
 version = "0.0.0"
 dependencies = [

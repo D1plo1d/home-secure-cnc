@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The printer's own screen</title>
+<style>
+  body { margin: 0; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 1rem; background: #d8dbd3; font: 15px/1.4 system-ui, sans-serif; color: #3b4640; }
+  canvas { width: min(640px, 94vw); aspect-ratio: 4 / 3; border: 14px solid #1b1f1d; border-radius: 16px; touch-action: none; cursor: pointer; background: #000; }
+  p { margin: 0; }
+</style>
+<canvas id="screen" width="320" height="240" aria-label="The printer's screen"></canvas>
+<p>2.8 inches across on the printer. Press it as you would there.</p>
+<script>
+  const canvas = document.getElementById("screen"), context = canvas.getContext("2d"), image = context.createImageData(320, 240);
+  let last = Promise.resolve();
+  const finger = (path) => { last = last.then(() => fetch(`/screen/finger${path}`)).catch(() => {}); };
+  const place = (e) => { const r = canvas.getBoundingClientRect(), b = 14; const at = (v, from, size, most) => Math.max(0, Math.min(most - 1, Math.round((v - from - b) / (size - 2 * b) * most))); return `/${at(e.clientX, r.left, r.width, 320)}/${at(e.clientY, r.top, r.height, 240)}`; };
+  canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); finger(place(e)); });
+  canvas.addEventListener("pointermove", (e) => { if (e.buttons) finger(place(e)); });
+  for (const over of ["pointerup", "pointercancel"]) canvas.addEventListener(over, () => finger(""));
+  async function draw() {
+    try {
+      const [bytes, { dark }] = await Promise.all([fetch("/screen/picture").then((r) => r.arrayBuffer()), fetch("/screen/words").then((r) => r.json())]);
+      const pixels = new DataView(bytes);
+      for (let i = 0; i < 320 * 240; i += 1) {
+        const p = pixels.getUint16(2 * i), five = (v) => (v << 3) | (v >> 2);
+        image.data.set([five(p >> 11), ((p >> 5 & 63) << 2) | (p >> 9 & 3), five(p & 31), 255], 4 * i);
+      }
+      context.putImageData(image, 0, 0);
+      canvas.style.filter = dark ? "brightness(0)" : "";
+    } catch { /* It is not there now. */ }
+    setTimeout(draw, 80);
+  }
+  draw();
+</script>

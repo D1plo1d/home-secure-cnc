@@ -173,6 +173,13 @@ try {
   await tap(sheet, "Rolls of filament", { exact: false });
   await sheet.locator(".roll", { hasText: "red PLA" }).waitFor();
   await picture("all");
+  // One that nobody has any more.
+  const known = await sheet.locator(".roll").count();
+  await sheet.locator(".roll", { hasText: letters }).click();
+  await sheet.locator('[data-act="roll-forget"]').click();
+  await sheet.locator('[data-act="roll-forget"]').click();
+  await sheet.locator(".roll", { hasText: letters }).waitFor({ state: "detached" });
+  check(await sheet.locator(".roll").count() === known - 1, "only that one is forgotten");
   step("a roll that somebody pulls out keeps what is on it");
   await tap(sheet, "Done");
 
