@@ -22,6 +22,7 @@ use hs_device::{
 };
 use hs_mldsa::VerifyingKey;
 use hs_screen::{Panel, Setup};
+use hs_device::film::Reel;
 use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
@@ -155,6 +156,33 @@ pub fn decided<F: Files>(shop: &mut Shop<F>, proposal: &Proposal, outcome: Outco
 
 /// For `Machine::merge`.
 pub use hs_shop::merge;
+
+/// What a camera has to do with the shop: the pictures of a time lapse.
+#[derive(Default)]
+pub struct Eye {
+    /// The newest picture when one was asked for. One that is newer is wanted.
+    asked: Option<u32>,
+}
+
+impl Eye {
+    /// Gives the shop the picture that it wants, if any, once there is one. Call it often.
+    /// `made`: what the camera has made lately.
+    pub fn tend<F: Files>(&mut self, shop: &mut Shop<F>, made: &mut Reel) {
+        if !shop.wants_picture() {
+            self.asked = None;
+            return;
+        }
+        let newest = made.newest().map_or(0, |frame| frame.number);
+        let asked = *self.asked.get_or_insert_with(|| {
+            made.want_key();
+            newest
+        });
+        if let Some(frame) = made.whole_after(asked) {
+            shop.picture(frame.kind as u8, &frame.bytes);
+            self.asked = None;
+        }
+    }
+}
 
 /// Spare copies of the shop's files on other devices.
 #[derive(Default)]

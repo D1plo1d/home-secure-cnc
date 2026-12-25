@@ -512,6 +512,15 @@ pub enum RequestWhat {
     Label(Label),
     /// Whether nothing can be pressed on the machine's own screen but what stops everything.
     LockScreen(bool),
+    /// Answered with JSON: the time lapses that there are.
+    Lapses,
+    /// One of this device's, by its file.
+    ForgetLapse(u32),
+    /// Those of a device that is gone: 8 bytes.
+    ForgetLapsesOf(Vec<u8>),
+    /// One of another device's: from then on it is on its way here, to be read with
+    /// `read_file`.
+    FetchLapse(u32),
 }
 
 impl RequestWhat {
@@ -541,6 +550,10 @@ impl RequestWhat {
     pub const ROLL_LEFT: u32 = 24;
     pub const LABEL: u32 = 25;
     pub const LOCK_SCREEN: u32 = 26;
+    pub const LAPSES: u32 = 27;
+    pub const FORGET_LAPSE: u32 = 28;
+    pub const FORGET_LAPSES_OF: u32 = 29;
+    pub const FETCH_LAPSE: u32 = 30;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -551,7 +564,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 26;
+    pub const LAST: u32 = 30;
 }
 
 impl Owned for Request {
@@ -675,6 +688,22 @@ impl Owned for Request {
                 let Some(RequestWhat::LockScreen(v)) = &mut self.what else { return None };
                 To::Bool(v)
             }
+            218 => { self.what = Some(RequestWhat::Lapses); return None }
+            224 => {
+                if !matches!(self.what, Some(RequestWhat::ForgetLapse(_))) { self.what = Some(RequestWhat::ForgetLapse(Default::default())); }
+                let Some(RequestWhat::ForgetLapse(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
+            234 => {
+                if !matches!(self.what, Some(RequestWhat::ForgetLapsesOf(_))) { self.what = Some(RequestWhat::ForgetLapsesOf(Default::default())); }
+                let Some(RequestWhat::ForgetLapsesOf(v)) = &mut self.what else { return None };
+                To::Bytes(v)
+            }
+            240 => {
+                if !matches!(self.what, Some(RequestWhat::FetchLapse(_))) { self.what = Some(RequestWhat::FetchLapse(Default::default())); }
+                let Some(RequestWhat::FetchLapse(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -708,6 +737,10 @@ impl Owned for Request {
             Some(RequestWhat::RollLeft(v)) => { put_message(out, 24, v); }
             Some(RequestWhat::Label(v)) => { put_message(out, 25, v); }
             Some(RequestWhat::LockScreen(v)) => { put_u64(out, 26, u64::from(*v)); }
+            Some(RequestWhat::Lapses) => put_length(out, 27, 0),
+            Some(RequestWhat::ForgetLapse(v)) => { put_u64(out, 28, u64::from(*v)); }
+            Some(RequestWhat::ForgetLapsesOf(v)) => { put_bytes(out, 29, v); }
+            Some(RequestWhat::FetchLapse(v)) => { put_u64(out, 30, u64::from(*v)); }
         }
     }
 }
@@ -1521,6 +1554,9 @@ pub enum FilamentWhat {
     ByHand(bool),
     /// The next one, which waits for that.
     Go,
+    /// Every print is filmed for a time lapse. (Not filament, but as much a switch of a
+    /// machine's as the others here.)
+    Films(bool),
 }
 
 impl FilamentWhat {
@@ -1538,6 +1574,7 @@ impl FilamentWhat {
     pub const BED_RESTS: u32 = 13;
     pub const BY_HAND: u32 = 14;
     pub const GO: u32 = 15;
+    pub const FILMS: u32 = 16;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1549,7 +1586,7 @@ pub struct Filament {
 
 impl Filament {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 15;
+    pub const LAST: u32 = 16;
 }
 
 impl Owned for Filament {
@@ -1602,6 +1639,11 @@ impl Owned for Filament {
                 To::Bool(v)
             }
             122 => { self.what = Some(FilamentWhat::Go); return None }
+            128 => {
+                if !matches!(self.what, Some(FilamentWhat::Films(_))) { self.what = Some(FilamentWhat::Films(Default::default())); }
+                let Some(FilamentWhat::Films(v)) = &mut self.what else { return None };
+                To::Bool(v)
+            }
             _ => return None,
         })
     }
@@ -1624,6 +1666,7 @@ impl Owned for Filament {
             Some(FilamentWhat::BedRests(v)) => { put_fixed32(out, 13, v.to_bits()); }
             Some(FilamentWhat::ByHand(v)) => { put_u64(out, 14, u64::from(*v)); }
             Some(FilamentWhat::Go) => put_length(out, 15, 0),
+            Some(FilamentWhat::Films(v)) => { put_u64(out, 16, u64::from(*v)); }
         }
     }
 }
@@ -2439,11 +2482,13 @@ pub struct State {
     pub label: Option<Label>,
     pub release: Option<Release>,
     pub screen_locked: bool,
+    /// What devices call the file with this device's `Lapses`: 68 bytes.
+    pub lapses: Vec<u8>,
 }
 
 impl State {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 13;
+    pub const LAST: u32 = 14;
 }
 
 impl Owned for State {
@@ -2462,6 +2507,7 @@ impl Owned for State {
             90 => To::Message(self.label.get_or_insert_with(Default::default)),
             98 => To::Message(self.release.get_or_insert_with(Default::default)),
             104 => To::Bool(&mut self.screen_locked),
+            114 => To::Bytes(&mut self.lapses),
             _ => return None,
         })
     }
@@ -2480,6 +2526,69 @@ impl Owned for State {
         if let Some(v) = &self.label { put_message(out, 11, v); }
         if let Some(v) = &self.release { put_message(out, 12, v); }
         some_u64(out, 13, u64::from(self.screen_locked));
+        some_bytes(out, 14, &self.lapses);
+    }
+}
+
+/// A file: the time lapses of a device, the oldest first. What it is called is the group's
+/// record `l` with the device's 8 bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lapses {
+    pub lapses: Vec<Lapse>,
+}
+
+impl Lapses {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 1;
+}
+
+impl Owned for Lapses {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => { self.lapses.push(Default::default()); To::Message(self.lapses.last_mut()?) }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        for v in &self.lapses { put_message(out, 1, v); }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lapse {
+    /// Its number on that device.
+    pub file: u32,
+    pub shared: Vec<u8>,
+    /// What was made, and on what.
+    pub name: String,
+    pub machine: String,
+    pub pictures: u32,
+}
+
+impl Lapse {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 5;
+}
+
+impl Owned for Lapse {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.file),
+            18 => To::Bytes(&mut self.shared),
+            26 => To::Text(&mut self.name),
+            34 => To::Text(&mut self.machine),
+            40 => To::U32(&mut self.pictures),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.file));
+        some_bytes(out, 2, &self.shared);
+        some_bytes(out, 3, self.name.as_bytes());
+        some_bytes(out, 4, self.machine.as_bytes());
+        some_u64(out, 5, u64::from(self.pictures));
     }
 }
 
@@ -2581,11 +2690,12 @@ pub struct KeptMachine {
     pub swaps: bool,
     pub bed_rests: f32,
     pub by_hand: bool,
+    pub films: bool,
 }
 
 impl KeptMachine {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 10;
+    pub const LAST: u32 = 11;
 }
 
 impl Owned for KeptMachine {
@@ -2601,6 +2711,7 @@ impl Owned for KeptMachine {
             64 => To::Bool(&mut self.swaps),
             77 => To::F32(&mut self.bed_rests),
             80 => To::Bool(&mut self.by_hand),
+            88 => To::Bool(&mut self.films),
             _ => return None,
         })
     }
@@ -2616,6 +2727,7 @@ impl Owned for KeptMachine {
         some_u64(out, 8, u64::from(self.swaps));
         if self.bed_rests.to_bits() != 0 { put_fixed32(out, 9, self.bed_rests.to_bits()); }
         some_u64(out, 10, u64::from(self.by_hand));
+        some_u64(out, 11, u64::from(self.films));
     }
 }
 

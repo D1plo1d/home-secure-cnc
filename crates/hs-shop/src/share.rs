@@ -58,6 +58,8 @@ enum Kind {
     /// The list of this package.
     List(Key),
     Slicer,
+    /// A time lapse, or the list of a device's.
+    Lapse,
 }
 
 impl Coming {
@@ -131,7 +133,7 @@ impl<F: Files> Shop<F> {
         let (now, me) = (self.group.now, self.group.me);
         let (change, settled) = self.group.board.ask(now, me);
         self.settled(settled);
-        change
+        change.or_else(|| self.propose_lapses())
     }
 
     /// What [`Self::to_bytes`] gives now is safe, or nothing is to be. Has to be said for
@@ -143,6 +145,9 @@ impl<F: Files> Shop<F> {
 
     /// What came of that. For `hs_device::Machine::decided`.
     pub fn decided(&mut self, change: &Change, how: Decision) {
+        if self.decided_lapses(&change.key, how) {
+            return;
+        }
         let Some(place) = Place::read(&change.key) else {
             return;
         };
@@ -168,6 +173,9 @@ impl<F: Files> Shop<F> {
 
     /// What a record is now. For `hs_device::Machine::record`.
     pub fn record(&mut self, key: &[u8], now: Option<(&[u8], Version)>) {
+        if self.record_lapses(key, now) {
+            return;
+        }
         let Some(place) = Place::read(key) else {
             return;
         };
@@ -254,7 +262,7 @@ impl<F: Files> Shop<F> {
 
     /// Whether another package may be given to the group.
     pub(crate) fn group_has_room(&self) -> bool {
-        self.group.board.size() + SPARE <= ROOM
+        self.group.board.size() + self.lapse_records() + SPARE <= ROOM
     }
 
     /// Whether it took it. If it did not, it does not know of it.
@@ -840,7 +848,13 @@ impl<F: Files> Shop<F> {
             open.flat_map(|p| &p.parts)
                 .any(|part| part.files.contains(&id))
         };
-        let Some(id) = copies.map(|f| f.id).min_by_key(|id| needed(*id)) else {
+        // Before those a time lapse of another device, which somebody has looked at.
+        let lapse = self.copies.iter().find(|id| {
+            let mut all = self.lapses.all();
+            all.any(|(_, lapse)| crate::share::number_of(&lapse.shared) == **id)
+        });
+        let id = lapse.copied();
+        let Some(id) = id.or_else(|| copies.map(|f| f.id).min_by_key(|id| needed(*id))) else {
             return false;
         };
         self.forget_copy(id);
@@ -882,6 +896,10 @@ impl<F: Files> Shop<F> {
                     lists.any(|(known, list)| known == key && *list == coming.shared)
                 }
                 Kind::Job => self.stations.iter().any(|s| waits(s, coming.id)),
+                Kind::Lapse => {
+                    let next = self.lapse_to_get().map(|(shared, _)| shared);
+                    !waiting && next == Some(coming.shared)
+                }
             };
             if wanted {
                 return;
@@ -912,7 +930,12 @@ impl<F: Files> Shop<F> {
             let missing = self.group.missing.iter().any(|(known, _)| *known == pack);
             (!missing).then(|| (pack, number_of(&pack), HERE, Kind::Slicer))
         };
-        let Some((shared, id, home, what)) = file.or_else(list).or_else(slicer) else {
+        let lapse = || {
+            let (shared, home) = self.lapse_to_get()?;
+            Some((shared, number_of(&shared), home, Kind::Lapse))
+        };
+        let next = file.or_else(list).or_else(slicer).or_else(lapse);
+        let Some((shared, id, home, what)) = next else {
             return;
         };
         let len = length(&shared);
@@ -984,6 +1007,7 @@ impl<F: Files> Shop<F> {
         if !whole || coming.got != coming.len() {
             return self.arrival_failed();
         }
+        let coming = coming.clone();
         let (id, what) = (coming.id, coming.what);
         self.group.coming = None;
         if id & COPY != 0 {
@@ -995,6 +1019,7 @@ impl<F: Files> Shop<F> {
         match what {
             Kind::List(key) => self.refresh(key),
             Kind::Slicer => self.pack_came(),
+            Kind::Lapse => self.lapse_came(&coming.shared),
             Kind::Job => self.news(),
         }
     }
@@ -1050,7 +1075,7 @@ impl<F: Files> Shop<F> {
         let lists = self.group.board.lists().map(|(_, list)| list);
         let slicer = self.release_here().map(|release| &release.pack);
         let files = files.filter_map(|file| file.shared.as_ref());
-        files.chain(lists).chain(slicer)
+        files.chain(lists).chain(slicer).chain(self.lapses.files())
     }
 
     /// Reads bytes of a file for another device, which asks for it by the start of
@@ -1070,7 +1095,19 @@ impl<F: Files> Shop<F> {
                 let number = number_of(list);
                 self.copies.contains(&number).then_some((number, *list))
             });
-        let (file, shared) = found?;
+        let lapse = || {
+            let mut all = self.lapses.all();
+            let (device, lapse) = all.find(|(_, lapse)| is(&lapse.shared))?;
+            let (number, here) = self.lapse_stands(device, lapse);
+            here.then_some((number, lapse.shared))
+        };
+        let list = || {
+            let mut files = self.lapses.files();
+            let list = files.find(|shared| is(shared))?;
+            let number = number_of(list);
+            self.copies.contains(&number).then_some((number, *list))
+        };
+        let (file, shared) = found.or_else(lapse).or_else(list)?;
         let key = shared[32..64].try_into().expect("32 bytes");
         Some((key, self.files.read(file, at, out)))
     }
@@ -1093,6 +1130,7 @@ impl<F: Files> Shop<F> {
         let slicers: Vec<u32> = self.packs().map(number_of).collect();
         let known = |id: u32| {
             slicers.contains(&id)
+                || self.lapses.knows(id)
                 || lists.iter().any(|(_, list)| *list == id)
                 || self.queue.file(id).is_some()
         };
@@ -1117,6 +1155,17 @@ impl Group {
     pub(crate) fn pack_got(&self, pack: &Shared) -> u32 {
         let coming = self.coming.as_ref().filter(|c| c.shared == *pack);
         coming.map_or(0, |coming| coming.got)
+    }
+
+    /// Whether nobody who can be reached had it a moment ago.
+    pub(crate) fn is_missing(&self, shared: &Shared) -> bool {
+        self.missing.iter().any(|(missing, _)| missing == shared)
+    }
+
+    /// How much of a file has come from other devices, if it is on its way.
+    pub(crate) fn got(&self, id: u32) -> Option<u32> {
+        let coming = self.coming.as_ref().filter(|coming| coming.id == id);
+        coming.map(|coming| coming.got)
     }
 
     /// Somebody has it, so there is no need to wait before asking for it again.

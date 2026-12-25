@@ -5,8 +5,9 @@
 //! **The pins are placeholders.** There is no such board yet. Change them to
 //! match yours.
 
-use esp_hal::peripherals::CPU_CTRL;
+use esp_hal::peripherals::{CPU_CTRL, USB_HS};
 use hs_device::Onboarding;
+use hs_firmware::aes::AesParts;
 use hs_firmware::{CardHolder, Parts};
 
 use crate::motion::MotionParts;
@@ -38,8 +39,15 @@ pub fn on_screen(x: u16, y: u16) -> (u16, u16) {
     (y, 239_u16.saturating_sub(x))
 }
 
-/// The chip, shared out: Home Secure, the motion, the screen, and what starts the other core.
-type Shared = (Parts, MotionParts, ScreenParts, CPU_CTRL<'static>);
+/// The chip, shared out: Home Secure, the motion, the screen, the port for a camera, and what
+/// starts the other core.
+type Shared = (
+    Parts,
+    MotionParts,
+    ScreenParts,
+    USB_HS<'static>,
+    CPU_CTRL<'static>,
+);
 
 /// Shares the chip out.
 pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
@@ -63,6 +71,11 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         bluetooth: p.BT,
         rng: p.RNG,
         adc1: p.ADC1,
+        // A third of the work of sending what a camera sees, or less.
+        aes: Some(AesParts {
+            aes: p.AES,
+            dma: p.DMA_AXI_CH2,
+        }),
         psram: p.PSRAM,
     };
     let motion = MotionParts {
@@ -126,5 +139,6 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         finger_data: p.GPIO2.into(),
         finger_clock: p.GPIO3.into(),
     };
-    (home, motion, screen, p.CPU_CTRL)
+    // A webcam goes on the chip's own high-speed USB pins, which can be nothing else.
+    (home, motion, screen, p.USB_HS, p.CPU_CTRL)
 }

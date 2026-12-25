@@ -89,6 +89,10 @@ impl Files for Card {
         let Some((_, file)) = card.0.get(&id).filter(|_| card.2) else {
             return 0;
         };
+        // As with a real one: a file can be read once it is whole.
+        if card.0[&id].0 as usize != file.len() {
+            return 0;
+        }
         let rest = file.get(at as usize..).unwrap_or_default();
         let count = rest.len().min(out.len());
         out[..count].copy_from_slice(&rest[..count]);
@@ -339,4 +343,52 @@ pub fn filament(machine: u32, what: w::FilamentWhat) -> w::RequestWhat {
 pub fn command(machine: u32, what: w::CommandWhat) -> w::RequestWhat {
     let what = Some(what);
     w::RequestWhat::Command(w::Command { machine, what })
+}
+
+/// A print of so many layers, each a line long.
+pub fn layers(count: u32) -> String {
+    let mut out = gcode("PLA", 0.2, 40);
+    for layer in 1..=count {
+        let x = 10 + 30 * (layer % 2);
+        out += &format!(
+            ";LAYER:{layer}\nG1 Z{} F600\nG1 X{x} E1 F1200\n",
+            layer as f32 * 0.2
+        );
+    }
+    out
+}
+
+impl Works {
+    /// Gives it the picture that it wants, if any: so many bytes, each its number.
+    pub fn film(&mut self, len: usize) -> bool {
+        thread_local!(static TAKEN: Cell<u8> = const { Cell::new(0) });
+        let wants = self.shop.wants_picture();
+        if wants {
+            TAKEN.set(TAKEN.get().wrapping_add(1));
+            let bytes = std::sync::Arc::new(vec![TAKEN.get(); len]);
+            self.shop.picture(1, &bytes);
+        }
+        wants
+    }
+}
+
+pub const CAMERA: hs_shop::Camera = hs_shop::Camera {
+    width: 1920,
+    height: 1080,
+    is_film: true,
+};
+
+/// The pictures in a film's file: what each is made of, and how large it is.
+pub fn pictures(file: &[u8]) -> Vec<(u8, usize)> {
+    let mut rest = file.strip_prefix(b"HSFILM1\n").expect("a film");
+    let mut all = Vec::new();
+    while let Some((head, after)) = rest.split_first_chunk::<9>() {
+        assert_eq!(head[0], 1);
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        assert!(after[..len].iter().all(|byte| *byte == after[0]));
+        all.push((after[0], len));
+        rest = &after[len..];
+    }
+    assert!(rest.is_empty());
+    all
 }

@@ -183,6 +183,15 @@ message Request {
     Label label = 25;
     // Whether nothing can be pressed on the machine's own screen but what stops everything.
     bool lock_screen = 26;
+    // Answered with JSON: the time lapses that there are.
+    Nothing lapses = 27;
+    // One of this device's, by its file.
+    uint32 forget_lapse = 28;
+    // Those of a device that is gone: 8 bytes.
+    bytes forget_lapses_of = 29;
+    // One of another device's: from then on it is on its way here, to be read with
+    // `read_file`.
+    uint32 fetch_lapse = 30;
   }
 }
 
@@ -366,6 +375,9 @@ message Filament {
     bool by_hand = 14;
     // The next one, which waits for that.
     Nothing go = 15;
+    // Every print is filmed for a time lapse. (Not filament, but as much a switch of a
+    // machine's as the others here.)
+    bool films = 16;
   }
 }
 
@@ -584,6 +596,22 @@ message State {
   Label label = 11;
   Release release = 12;
   bool screen_locked = 13;
+  // What devices call the file with this device's `Lapses`: 68 bytes.
+  bytes lapses = 14;
+}
+
+// A file: the time lapses of a device, the oldest first. What it is called is the group's
+// record `l` with the device's 8 bytes.
+message Lapses { repeated Lapse lapses = 1; }
+
+message Lapse {
+  // Its number on that device.
+  uint32 file = 1;
+  bytes shared = 2;
+  // What was made, and on what.
+  string name = 3;
+  string machine = 4;
+  uint32 pictures = 5;
 }
 
 // A file that was added here and is in the group's queue.
@@ -624,6 +652,7 @@ message KeptMachine {
   bool swaps = 8;
   float bed_rests = 9;
   bool by_hand = 10;
+  bool films = 11;
 }
 
 message OnBed {

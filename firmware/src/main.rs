@@ -26,9 +26,12 @@ use esp_hal::time::Instant;
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
+use hs_film::Frame;
+use hs_firmware::usb_camera::{Stands, UsbCamera};
 use hs_firmware::{Product, ProductName, run};
 use hs_screen::Panel;
 use hs_shop::{Drive, Files, Keeps, Memory, Shop, Store};
+use hs_uvc::offer::{Coding, Want};
 use link::{Link, Remote};
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -95,12 +98,46 @@ struct Printer {
     /// What its own screen shows, if it has one, and when it was last drawn.
     panel: Panel,
     drawn: u32,
+    /// The webcam on its USB port, which need not be there.
+    camera: Option<UsbCamera>,
+    eye: hs_shop_device::Eye,
 }
+
+/// What is asked of a webcam. JPEGs take ten times the bytes of H.264.
+const WANT: Want = Want {
+    film: (1920, 1080),
+    jpeg: (1280, 720),
+    rate: 30,
+};
+/// How many bytes of its pictures are kept for who watches: two seconds of 1080p.
+const FILM: usize = 2 << 20;
+/// How many bytes of pictures a second go out at most, while something is printed and
+/// otherwise. H.264 of 1080p is half of the first.
+const ROOM: [u32; 2] = [1_000_000, 2_500_000];
 
 /// How often the screen is drawn anew while nobody touches it, in milliseconds.
 const DRAWS: u32 = 200;
 
 impl Printer {
+    /// Says which camera there is, and takes the pictures of a time lapse.
+    fn see_to_camera(&mut self) {
+        let Some(camera) = &self.camera else {
+            return;
+        };
+        self.shop.set_camera(match camera.stands() {
+            Stands::Works(agreed) => Some(hs_shop::Camera {
+                width: agreed.way.width,
+                height: agreed.way.height,
+                is_film: agreed.way.coding == Coding::H264,
+            }),
+            _ => None,
+        });
+        // It is only on while this asks for its pictures.
+        if self.shop.is_filming() {
+            self.eye.tend(&mut self.shop, &mut camera.film());
+        }
+    }
+
     /// Has the screen show how things stand, and does what a finger on it asks for.
     fn see_to_screen(&mut self, now: u32) {
         self.shop.has_screen = SCREEN.is_there();
@@ -134,9 +171,23 @@ impl hs_device::Machine for Printer {
         self.drive.look();
         let now = now();
         self.see_to_screen(now);
+        self.see_to_camera();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.tick(now, drives);
         self.shop.event(drives)
+    }
+
+    fn picture_room(&self) -> Option<u32> {
+        self.shop.camera?;
+        // What the machine needs to go on with goes first. Its own core has no part in this.
+        if self.drive.wants().is_some() {
+            return Some(0);
+        }
+        Some(ROOM[usize::from(!self.shop.is_busy())])
+    }
+
+    fn picture(&mut self, after: Option<u32>, _: &hs_device::Watched) -> Option<Frame> {
+        self.camera.as_ref()?.film().after(after)
     }
 
     fn setup(&mut self, setup: &hs_device::Setup<'_>) {
@@ -240,7 +291,7 @@ impl hs_device::Machine for Printer {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(hs_firmware::chip_config());
-    let (home, moving, display, core) = board::parts(peripherals);
+    let (home, moving, display, usb, core) = board::parts(peripherals);
     // It begins as soon as this waits for something the first time.
     if let Ok(screen) = screen::run(display, &SCREEN) {
         spawner.spawn(screen);
@@ -268,6 +319,8 @@ async fn main(spawner: Spawner) -> ! {
                 spares: hs_shop_device::Spares::default(),
                 panel: Panel::default(),
                 drawn: 0,
+                camera: UsbCamera::start(spawner, usb, WANT, FILM).ok(),
+                eye: hs_shop_device::Eye::default(),
             }) as Box<dyn hs_device::Machine>)
         },
     };

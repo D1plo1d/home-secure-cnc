@@ -13,6 +13,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   ([`docs/shop.md`](docs/shop.md)).
 - **A small touch screen** on the printer itself, if you like: how it stands, pause, stop,
   and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
+- A USB webcam: the print live in the app, and a time lapse of every one, which other
+  printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).

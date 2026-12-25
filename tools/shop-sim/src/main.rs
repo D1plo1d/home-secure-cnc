@@ -21,9 +21,12 @@
 //! - `SHOP_SCREEN`: `none` for one without a screen of its own. It is at `/screen`.
 //! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
+//! - `SHOP_CAMERA`: a camera that looks at the first machine, with pictures so wide and
+//!   high and so many a second: `1280x720x15` for H.264, `640x360x10xjpeg` for JPEGs.
 //! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
 
 mod bed;
+mod camera;
 mod card;
 mod screen;
 
@@ -151,6 +154,7 @@ struct World {
     kept: u32,
     started: Instant,
     screen: Option<screen::Screen>,
+    eye: hs_shop_device::Eye,
 }
 
 impl World {
@@ -249,7 +253,7 @@ impl World {
 }
 
 /// The workshop as the device core sees it.
-struct Workshop(Arc<Mutex<World>>);
+struct Workshop(Arc<Mutex<World>>, Option<camera::Camera>);
 
 impl hs_device::Machine for Workshop {
     fn request(&mut self, owner: bool, request: &[u8]) -> Vec<u8> {
@@ -257,7 +261,29 @@ impl hs_device::Machine for Workshop {
         world.with(|shop, drives| shop.request(owner, request, drives))
     }
 
+    fn picture_room(&self) -> Option<u32> {
+        self.1.as_ref().map(|_| 2_000_000)
+    }
+
+    fn picture(
+        &mut self,
+        after: Option<u32>,
+        watched: &hs_device::Watched,
+    ) -> Option<hs_device::film::Frame> {
+        let camera = self.1.as_mut()?;
+        camera.take(&self.0, watched.gets);
+        camera.made().after(after)
+    }
+
     fn event(&mut self) -> Option<Vec<u8>> {
+        // A camera is on while somebody has a use for it.
+        if let Some(camera) = &mut self.1
+            && self.0.lock().expect("no panics").shop.is_filming()
+        {
+            camera.take(&self.0, 0);
+            let world = &mut *self.0.lock().expect("no panics");
+            world.eye.tend(&mut world.shop, camera.made());
+        }
         let mut world = self.0.lock().expect("no panics");
         world.with(|shop, drives| shop.event(drives))
     }
@@ -460,6 +486,8 @@ fn main() {
         first: hs_slicer::RELEASE,
     });
     shop.set_most_kept(16_000);
+    let camera = setting("SHOP_CAMERA").map(|of| camera::Camera::new(&of));
+    shop.set_camera(camera.as_ref().map(camera::Camera::is));
     shop.has_screen = setting("SHOP_SCREEN").as_deref() != Some("none");
     if let Some(dir) = &dir
         && let Ok(kept) = fs::read(dir.join("queue"))
@@ -494,6 +522,7 @@ fn main() {
             })
             .collect(),
         dir,
+        eye: hs_shop_device::Eye::default(),
     }));
 
     let running = world.clone();
@@ -516,7 +545,7 @@ fn main() {
     let pages = world.clone();
     device_sim::run(device_sim::Product {
         app: hs_shop_app::APP,
-        machine: Some(Box::new(Workshop(world))),
+        machine: Some(Box::new(Workshop(world, camera))),
         depot,
         page: Some(Box::new(move |path| {
             pages.lock().expect("no panics").page(path)

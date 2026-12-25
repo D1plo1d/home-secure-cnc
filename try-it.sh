@@ -69,5 +69,5 @@ echo "The printer's own touch screen: http://localhost:$port/screen"
 if [ -z "$phone" ]; then
   echo "To use it from a phone, with a QR code to scan: ./try-it.sh phone"
 fi
-SHOP_DIR="$kept" SHOP_SPEED="$speed" SHOP_MACHINES="$machines" \
+SHOP_CAMERA="${SHOP_CAMERA-1280x720x15}" SHOP_DIR="$kept" SHOP_SPEED="$speed" SHOP_MACHINES="$machines" \
   exec tools/shop-sim/target/release/shop-sim "$@"

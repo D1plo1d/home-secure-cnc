@@ -818,8 +818,6 @@ checksum = "709b49b63e9d407dec4a3fb227d212f0469d885ecf0496fb7a2dc1dbbdd678c7"
 [[package]]
 name = "embassy-usb-synopsys-otg"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cc8eac124b888ad2608a1b8be1b69471e7dd8aabd502b168642cc3688f22d42"
 dependencies = [
  "critical-section",
  "document-features",
@@ -938,6 +936,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "ml-kem",
+ "once_cell",
  "p256",
  "rand_core 0.10.1",
  "sha2",
@@ -1750,6 +1749,7 @@ dependencies = [
  "hs-chain",
  "hs-cluster",
  "hs-crypto",
+ "hs-film",
  "hs-lookup",
  "hs-modem",
  "hs-proof",
@@ -1762,6 +1762,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-film"
+version = "0.0.0"
+
+[[package]]
 name = "hs-firmware"
 version = "0.0.0"
 dependencies = [
@@ -1772,15 +1776,20 @@ dependencies = [
  "embassy-sync 0.8.0",
  "embassy-sync 0.9.0",
  "embassy-time",
+ "embassy-usb-driver",
+ "embassy-usb-synopsys-otg",
  "embedded-hal-bus",
+ "embedded-quic",
  "esp-alloc",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-radio",
  "esp-rtos",
  "hs-device",
+ "hs-film",
  "hs-shelf",
  "hs-softap",
+ "hs-uvc",
  "static_cell",
  "trouble-host",
 ]
@@ -1826,6 +1835,7 @@ dependencies = [
  "esp-rtos",
  "hs-cnc",
  "hs-device",
+ "hs-film",
  "hs-firmware",
  "hs-motion",
  "hs-screen",
@@ -1833,6 +1843,7 @@ dependencies = [
  "hs-shop-app",
  "hs-shop-device",
  "hs-slicer",
+ "hs-uvc",
  "static_cell",
 ]
 
@@ -1925,6 +1936,14 @@ dependencies = [
 [[package]]
 name = "hs-softap"
 version = "0.0.0"
+
+[[package]]
+name = "hs-uvc"
+version = "0.0.0"
+dependencies = [
+ "embassy-usb-driver",
+ "hs-film",
+]
 
 [[package]]
 name = "hs-webtransport"

@@ -15,11 +15,19 @@ pub struct Bed {
     /// From, to, and how high, in the machine, in millimetres.
     lines: Vec<[f32; 5]>,
     from: Option<[f64; 4]>,
+    /// Goes up whenever lines are taken away, and not only added.
+    pub begun: u32,
 }
 
 impl Bed {
     pub fn clear(&mut self) {
         self.lines.clear();
+        self.begun += 1;
+    }
+
+    /// What there is of it after so many lines.
+    pub fn since(&self, count: usize) -> &[[f32; 5]] {
+        self.lines.get(count..).unwrap_or_default()
     }
 
     /// `belt`: whether it is one, whose head goes up a frame that leans back by half a
@@ -39,6 +47,7 @@ impl Bed {
         }
         if making && gone > 0.0 {
             if self.lines.len() >= LINES {
+                self.begun += 1;
                 let mut keep = false;
                 self.lines.retain(|_| {
                     keep = !keep;
