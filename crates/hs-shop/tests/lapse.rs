@@ -4,7 +4,7 @@
 
 mod works;
 
-use hs_shop::{Files, Shop, Store, Work};
+use hs_shop::{Files, Sees, Shop, Store, Work};
 use hs_wire::{AnswerWhat as Said, FilamentWhat, RequestWhat as What};
 use works::*;
 
@@ -162,4 +162,49 @@ fn without_room_or_card_there_is_a_print_all_the_same() {
     works.shop.stations[0].films = false;
     assert_eq!(run(&mut works, 70_000), 0);
     assert_eq!(card.ids().len(), 1);
+}
+
+#[test]
+fn a_camera_of_its_own_is_remembered_and_is_not_always_there() {
+    let card = Card::new(100 << 20);
+    let mut works = filmed(&card, 20);
+    let through = |camera: &[u8]| {
+        What::LookThrough(hs_wire::Through {
+            camera: camera.to_vec(),
+            name: "Bench".into(),
+        })
+    };
+    works.with(|shop, drives| {
+        assert_eq!(ask(shop, drives, through(&[7; 8])), DONE);
+        assert_eq!(shop.looks_through(), Some([7; 8]));
+        // Until it is found there is none, and the one that is plugged in does not count.
+        assert_eq!(shop.camera, None);
+        shop.set_sees(Sees::Well(CAMERA));
+        assert_eq!(shop.camera, Some(CAMERA));
+        assert_ne!(ask(shop, drives, through(&[7; 5])), DONE);
+        assert_eq!(shop.looks_through(), Some([7; 8]));
+    });
+    let mut again = Shop::new(vec![printer("Ada", 250.0, 80)], Store::Card(card.restart()));
+    assert!(again.restore_bytes(&works.shop.to_bytes()));
+    assert_eq!(again.looks_through(), Some([7; 8]));
+    // It goes away in the middle of a print, which nobody waits for.
+    let mut taken = 0;
+    for _ in 0..200_000 {
+        works.step();
+        taken += usize::from(works.film(50_000));
+        if taken == 10 {
+            works.shop.set_sees(Sees::Away);
+            assert_eq!(works.shop.camera, None);
+            break;
+        }
+    }
+    for _ in 0..200_000 {
+        works.step();
+        if is_done(&works) {
+            break;
+        }
+    }
+    assert!(is_done(&works));
+    works.with(|shop, drives| assert_eq!(ask(shop, drives, through(&[])), DONE));
+    assert_eq!(works.shop.looks_through(), None);
 }

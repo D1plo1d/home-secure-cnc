@@ -9,8 +9,8 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::slicer::{PACK, Release};
 use crate::{
-    Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Shape,
-    Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
+    Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
+    Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -349,6 +349,15 @@ impl<F: Files> Shop<F> {
                 no(self.forget_lapses_of(wire::member(&device)?), "not now")
             }
             What::FetchLapse(id) => no(self.want_lapse(id), "gone"),
+            What::LookThrough(through) => {
+                let none = through.camera.is_empty();
+                self.look_through(if none {
+                    None
+                } else {
+                    Some(wire::through(through)?)
+                });
+                Some(Ok(DONE))
+            }
             What::LockScreen(locked) => {
                 if !self.has_screen {
                     return Some(Err("cannot"));
@@ -596,6 +605,23 @@ impl<F: Files> Shop<F> {
                     j.count("height", camera.height.into());
                     j.yes("film", camera.is_film);
                     // Whether what it sees can be kept.
+                    j.yes("keeps", self.files.keeps() == Keeps::Lasting);
+                });
+            }
+            if let Some(through) = &self.through {
+                j.object("through", |j| {
+                    j.text("id", &hex(&through.camera));
+                    j.text("name", &through.name);
+                    j.text(
+                        "sees",
+                        match through.sees {
+                            Sees::Away => "away",
+                            Sees::Off => "off",
+                            Sees::Nothing => "nothing",
+                            Sees::Begins => "begins",
+                            Sees::Well(_) => "well",
+                        },
+                    );
                     j.yes("keeps", self.files.keeps() == Keeps::Lasting);
                 });
             }

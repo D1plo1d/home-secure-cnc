@@ -14,6 +14,7 @@
 extern crate alloc;
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use hs_device::film::Reel;
@@ -21,9 +22,10 @@ use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Showing,
     Standing, Version,
 };
+use hs_look::Looker;
 use hs_mldsa::VerifyingKey;
 use hs_screen::{Panel, Setup};
-use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
+use hs_shop::{Camera, Change, Decision, Files, Member, Naming, Random, Sees, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
 
@@ -181,6 +183,78 @@ impl Eye {
             shop.picture(frame.kind as u8, &frame.bytes);
             self.asked = None;
         }
+    }
+}
+
+/// A camera that is another device of the group's (`docs/protocols/look.md` in Home Secure):
+/// for `Machine::say` and `hear`, and to be tended often.
+#[derive(Default)]
+pub struct Through {
+    /// The one that the shop looks through, and since when.
+    now: Option<(Member, Looker, u64)>,
+}
+
+/// How long the two may take to find each other before it says that the camera is not there,
+/// in milliseconds.
+const FINDS: u64 = 30_000;
+
+impl Through {
+    /// Sees to how that camera stands, and to the pictures that the shop wants of it. `now`
+    /// in milliseconds. Whether the shop looks through one, and so has no use for another.
+    pub fn tend<F: Files>(&mut self, shop: &mut Shop<F>, now: u64, random: Random) -> bool {
+        let Some(camera) = shop.looks_through() else {
+            self.now = None;
+            return false;
+        };
+        if self.now.as_ref().is_none_or(|(at, ..)| *at != camera) {
+            let mut bytes = [0; 4];
+            random(&mut bytes);
+            self.now = Some((camera, Looker::new(u32::from_be_bytes(bytes)), now));
+        }
+        let Some((_, looker, since)) = &mut self.now else {
+            return true;
+        };
+        shop.set_sees(match looker.stands(now) {
+            None if now.saturating_sub(*since) < FINDS => Sees::Begins,
+            None => Sees::Away,
+            Some(stands) => match stands.eye {
+                hs_look::Eye::OFF => Sees::Off,
+                hs_look::Eye::BEGINS => Sees::Begins,
+                hs_look::Eye::WORKS => Sees::Well(Camera {
+                    width: stands.width.try_into().unwrap_or(u16::MAX),
+                    height: stands.height.try_into().unwrap_or(u16::MAX),
+                    is_film: stands.film,
+                }),
+                _ => Sees::Nothing,
+            },
+        });
+        looker.stay_awake(shop.is_filming());
+        match shop.wants_picture() {
+            false => looker.enough(),
+            true => {
+                if let Some(picture) = looker.take() {
+                    shop.picture(picture.kind as u8, &Arc::new(picture.bytes));
+                } else if !looker.is_looking() {
+                    looker.look(now);
+                }
+            }
+        }
+        true
+    }
+
+    /// The next thing to say to it, if any.
+    pub fn say(&mut self, now: u64) -> Option<(Member, Vec<u8>)> {
+        let (camera, looker, _) = self.now.as_mut()?;
+        Some((*camera, looker.say(now)?))
+    }
+
+    /// Something another device said. Whether it was that camera.
+    pub fn hear(&mut self, now: u64, from: Member, message: &[u8]) -> bool {
+        let Some((_, looker, _)) = self.now.as_mut().filter(|(camera, ..)| *camera == from) else {
+            return false;
+        };
+        looker.hear(now, message);
+        true
     }
 }
 

@@ -87,6 +87,11 @@ fn now() -> u32 {
     Instant::now().duration_since_epoch().as_millis() as u32
 }
 
+/// The same, for what goes on for longer than that lasts.
+fn long_now() -> u64 {
+    Instant::now().duration_since_epoch().as_millis()
+}
+
 /// The printer, as the device core sees it.
 struct Printer {
     shop: Shop<Store<Card>>,
@@ -101,6 +106,8 @@ struct Printer {
     /// The webcam on its USB port, which need not be there.
     camera: Option<UsbCamera>,
     eye: hs_shop_device::Eye,
+    /// Or a camera that is another device.
+    through: hs_shop_device::Through,
 }
 
 /// What is asked of a webcam. JPEGs take ten times the bytes of H.264.
@@ -121,6 +128,11 @@ const DRAWS: u32 = 200;
 impl Printer {
     /// Says which camera there is, and takes the pictures of a time lapse.
     fn see_to_camera(&mut self) {
+        if let Some(random) = self.random
+            && self.through.tend(&mut self.shop, long_now(), random)
+        {
+            return;
+        }
         let Some(camera) = &self.camera else {
             return;
         };
@@ -178,7 +190,10 @@ impl hs_device::Machine for Printer {
     }
 
     fn picture_room(&self) -> Option<u32> {
-        self.shop.camera?;
+        // What another device sees, that one shows.
+        self.shop
+            .camera
+            .filter(|_| self.shop.looks_through().is_none())?;
         // What the machine needs to go on with goes first. Its own core has no part in this.
         if self.drive.wants().is_some() {
             return Some(0);
@@ -225,10 +240,14 @@ impl hs_device::Machine for Printer {
     }
 
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
-        self.shop.say(now())
+        let through = self.through.say(long_now());
+        through.or_else(|| self.shop.say(now()))
     }
 
     fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
+        if self.through.hear(long_now(), from, message) {
+            return;
+        }
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.hear(now(), from, message, drives);
@@ -321,6 +340,7 @@ async fn main(spawner: Spawner) -> ! {
                 drawn: 0,
                 camera: UsbCamera::start(spawner, usb, WANT, FILM).ok(),
                 eye: hs_shop_device::Eye::default(),
+                through: hs_shop_device::Through::default(),
             }) as Box<dyn hs_device::Machine>)
         },
     };

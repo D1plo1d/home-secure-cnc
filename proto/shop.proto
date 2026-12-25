@@ -192,6 +192,8 @@ message Request {
     // One of another device's: from then on it is on its way here, to be read with
     // `read_file`.
     uint32 fetch_lapse = 30;
+    // Another device that is a camera and looks at the first machine; with no `camera`, none.
+    Through look_through = 31;
   }
 }
 
@@ -598,6 +600,15 @@ message State {
   bool screen_locked = 13;
   // What devices call the file with this device's `Lapses`: 68 bytes.
   bytes lapses = 14;
+  Through through = 15;
+}
+
+// A camera that is a device of its own, in the group only to help.
+message Through {
+  // 8 bytes, as `Machine.device`.
+  bytes camera = 1;
+  // What its owner calls it.
+  string name = 2;
 }
 
 // A file: the time lapses of a device, the oldest first. What it is called is the group's
