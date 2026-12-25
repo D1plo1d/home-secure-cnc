@@ -62,8 +62,14 @@ impl Dice {
 }
 
 fn messages() -> impl Iterator<Item = MessageDescriptor> {
-    let set = protox::compile(["shop.proto"], ["../../proto"]).unwrap();
-    let pool = DescriptorPool::from_file_descriptor_set(set).unwrap();
+    let set = protobuf_parse::Parser::new()
+        .pure()
+        .include("../../proto")
+        .input("../../proto/shop.proto")
+        .file_descriptor_set()
+        .unwrap();
+    let set = protobuf::Message::write_to_bytes(&set).unwrap();
+    let pool = DescriptorPool::decode(&set[..]).unwrap();
     pool.all_messages().collect::<Vec<_>>().into_iter()
 }
 

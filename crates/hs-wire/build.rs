@@ -4,14 +4,21 @@
 //! protocol buffers for Rust have them, and the two small functions of `Fields` that say
 //! which of its fields has which number.
 
-use prost_types::field_descriptor_proto::{Label, Type};
-use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto};
+use protobuf::descriptor::field_descriptor_proto::{Label, Type};
+use protobuf::descriptor::{
+    DescriptorProto, EnumDescriptorProto, FieldDescriptorProto, FileDescriptorProto,
+};
 use std::fmt::Write;
 use std::{env, fs, path::Path};
 
 fn main() {
     println!("cargo:rerun-if-changed=../../proto");
-    let set = protox::compile(["shop.proto"], ["../../proto"]).expect("the schema");
+    let set = protobuf_parse::Parser::new()
+        .pure()
+        .include("../../proto")
+        .input("../../proto/shop.proto")
+        .file_descriptor_set()
+        .expect("the schema");
     let file = &set.file[0];
     let mut out = String::new();
     for it in &file.enum_type {
@@ -64,7 +71,7 @@ fn snake(name: &str) -> String {
     out
 }
 
-fn enumeration(out: &mut String, it: &prost_types::EnumDescriptorProto) {
+fn enumeration(out: &mut String, it: &EnumDescriptorProto) {
     let name = it.name();
     let _ = writeln!(
         out,
@@ -87,17 +94,17 @@ fn enumeration(out: &mut String, it: &prost_types::EnumDescriptorProto) {
 
 /// What a field is in Rust, and what `Slot` and `Writer` call that.
 fn kind(field: &FieldDescriptorProto) -> (String, &'static str, &'static str) {
-    let (rust, slot, put) = match field.r#type() {
-        Type::Uint32 => ("u32", "U32", "u32"),
-        Type::Uint64 => ("u64", "U64", "u64"),
-        Type::Sint32 => ("i32", "Signed", "signed"),
-        Type::Enum => ("i32", "Enum", "one_of"),
-        Type::Bool => ("bool", "Bool", "bool"),
-        Type::Float => ("f32", "F32", "f32"),
-        Type::Fixed32 => ("u32", "Fixed", "fixed"),
-        Type::String => ("String", "Text", "text"),
-        Type::Bytes => ("Vec<u8>", "Bytes", "bytes"),
-        Type::Message => {
+    let (rust, slot, put) = match field.type_() {
+        Type::TYPE_UINT32 => ("u32", "U32", "u32"),
+        Type::TYPE_UINT64 => ("u64", "U64", "u64"),
+        Type::TYPE_SINT32 => ("i32", "Signed", "signed"),
+        Type::TYPE_ENUM => ("i32", "Enum", "one_of"),
+        Type::TYPE_BOOL => ("bool", "Bool", "bool"),
+        Type::TYPE_FLOAT => ("f32", "F32", "f32"),
+        Type::TYPE_FIXED32 => ("u32", "Fixed", "fixed"),
+        Type::TYPE_STRING => ("String", "Text", "text"),
+        Type::TYPE_BYTES => ("Vec<u8>", "Bytes", "bytes"),
+        Type::TYPE_MESSAGE => {
             let name = field.type_name().rsplit('.').next().unwrap_or_default();
             return (name.into(), "Message", "message");
         }
@@ -107,11 +114,11 @@ fn kind(field: &FieldDescriptorProto) -> (String, &'static str, &'static str) {
 }
 
 fn is_text(field: &FieldDescriptorProto) -> bool {
-    matches!(field.r#type(), Type::String | Type::Bytes)
+    matches!(field.type_(), Type::TYPE_STRING | Type::TYPE_BYTES)
 }
 
 fn is_many(field: &FieldDescriptorProto) -> bool {
-    field.label() == Label::Repeated
+    field.label() == Label::LABEL_REPEATED
 }
 
 /// Whether a message is a few numbers and nothing else.
@@ -120,7 +127,7 @@ fn is_plain(file: &FileDescriptorProto, message: &DescriptorProto) -> bool {
         let of = |name: &str| file.message_type.iter().find(|m| m.name() == name);
         !is_many(field)
             && !is_text(field)
-            && (field.r#type() != Type::Message
+            && (field.type_() != Type::TYPE_MESSAGE
                 || of(&kind(field).0).is_some_and(|inner| is_plain(file, inner)))
     })
 }
@@ -151,7 +158,7 @@ fn write_message(out: &mut String, file: &FileDescriptorProto, message: &Descrip
         let rust = kind(field).0;
         let rust = if is_many(field) {
             format!("Vec<{rust}>")
-        } else if field.proto3_optional() || field.r#type() == Type::Message {
+        } else if field.proto3_optional() || field.type_() == Type::TYPE_MESSAGE {
             format!("Option<{rust}>")
         } else {
             rust
@@ -179,7 +186,7 @@ fn write_message(out: &mut String, file: &FileDescriptorProto, message: &Descrip
                     out,
                     "{}({}{}),",
                     camel(field.name()),
-                    if field.r#type() == Type::Message {
+                    if field.type_() == Type::TYPE_MESSAGE {
                         "super::"
                     } else {
                         ""
@@ -199,7 +206,7 @@ fn write_message(out: &mut String, file: &FileDescriptorProto, message: &Descrip
     );
     for field in &message.field {
         let (number, field_name, (_, slot, _)) = (field.number(), field.name(), kind(field));
-        let is_message = field.r#type() == Type::Message;
+        let is_message = field.type_() == Type::TYPE_MESSAGE;
         let _ = write!(out, "{number} => ");
         let _ = if let Some(at) = choice(field) {
             let choice = choices
@@ -251,10 +258,10 @@ fn write_message(out: &mut String, file: &FileDescriptorProto, message: &Descrip
             )
         } else {
             let by = if is_text(field) { "&" } else { "" };
-            let there = match field.r#type() {
-                Type::Bool => format!("self.{field_name}"),
-                Type::Float => format!("self.{field_name}.to_bits() != 0"),
-                Type::String | Type::Bytes => format!("!self.{field_name}.is_empty()"),
+            let there = match field.type_() {
+                Type::TYPE_BOOL => format!("self.{field_name}"),
+                Type::TYPE_FLOAT => format!("self.{field_name}.to_bits() != 0"),
+                Type::TYPE_STRING | Type::TYPE_BYTES => format!("!self.{field_name}.is_empty()"),
                 _ => format!("self.{field_name} != 0"),
             };
             writeln!(
