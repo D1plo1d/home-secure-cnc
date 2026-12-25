@@ -280,7 +280,7 @@ try {
     await page.mouse.down();
     await page.waitForTimeout(1500);
     await page.mouse.up();
-    await app.locator(`#sheet [role="switch"][aria-checked="${now}"]`).waitFor({ timeout: 5000 });
+    await app.locator(`#sheet [data-act="rest"][aria-checked="${now}"]`).waitFor({ timeout: 5000 });
   }
   await sheet().getByRole("button", { name: "Done" }).click();
   step("a button that is held while things change is still pressed");
