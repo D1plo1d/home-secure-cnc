@@ -120,6 +120,76 @@ fn prints_a_sliced_file() {
     sound(&machine);
 }
 
+/// Where the head is each time a new layer has begun, for the pictures of a time lapse.
+fn at_each_layer(job: &str) -> Vec<[f64; 4]> {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start(job);
+    let mut places = Vec::new();
+    for n in 1.. {
+        let new = |m: &Machine| m.controller.status().laying >= n;
+        machine.until(300, |m| {
+            new(m)
+                || m.controller.status().ended.is_some()
+                    && m.controller.status().state == State::Idle
+        });
+        if !new(&machine) {
+            break;
+        }
+        assert_eq!(machine.controller.status().laying, n);
+        places.push(machine.position());
+    }
+    places
+}
+
+/// Twelve layers of a square that begins in a corner and ends anywhere. `new`: how the job
+/// goes from one to the next.
+fn tower(new: impl Fn(u32, f32) -> String) -> String {
+    let mut job =
+        String::from("M104 S210\nG28\nG90\nM83\nM109 S210\nG1 Z0.2 F600\nG1 X100 Y100 F9000\n");
+    for layer in 0..12 {
+        job += &new(layer, 0.2 * (layer + 1) as f32);
+        job += "G1 X110 E0.4 F3600\nG1 Y110 E0.4\nG1 X100 E0.4\nG1 Y100 E0.4\n";
+        let end = 101 + (layer * 5) % 9;
+        job += &format!(
+            "G0 X{end} Y{end}\nG1 X{} Y105 E0.2 F3600\n",
+            111 - layer % 3 * 4
+        );
+    }
+    job + "G1 E-1 F2400\nM104 S0\nG1 Z30 F600\n"
+}
+
+#[test]
+fn a_layer_has_begun_once_z_is_up_and_the_head_is_where_it_starts() {
+    // Cura goes there first, and says so before Z goes up. PrusaSlicer says so first, goes
+    // up, and then there. Others say nothing.
+    let cura = tower(|n, z| format!("G0 X100 Y100 F9000\n;LAYER:{n}\nG0 Z{z:.2} F600\n"));
+    let prusa = tower(|_, z| {
+        format!(
+            "G1 E-0.8 F2400\n;LAYER_CHANGE\nG1 Z{z:.2} F600\nG1 X100 Y100 F9000\nG1 E0.8 F2400\n"
+        )
+    });
+    let hops = tower(|_, z| {
+        format!(
+            "G1 E-0.8 F2400\nG1 Z{:.2} F600\nG1 X100 Y100 F9000\nG1 Z{z:.2} F600\nG1 E0.8 F2400\n",
+            z + 0.4
+        )
+    });
+    for (name, job) in [("cura", cura), ("prusa", prusa), ("hops", hops)] {
+        let places = at_each_layer(&job);
+        assert_eq!(places.len(), 12, "{name}");
+        for (n, [x, y, z, _]) in places.iter().enumerate() {
+            let up = 0.2 * (n + 1) as f64;
+            // The motors are some 20 ms behind what is planned: the end of the way up. On the
+            // way to the first layer they are quick.
+            let near = if n == 0 { 4.0 } else { 1.0 };
+            assert!(
+                (x - 100.0).abs() < near && (y - 100.0).abs() < near && (z - up).abs() < 0.21,
+                "{name}, layer {n}: {x} {y} {z}"
+            );
+        }
+    }
+}
+
 #[test]
 fn pauses_out_of_the_way_and_comes_back() {
     let mut whole = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);

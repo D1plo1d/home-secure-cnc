@@ -9,7 +9,7 @@ one does.
 
 - **Camera**, on the printer's card in the app: the picture while somebody looks, with
   Pause and Stop under it.
-- **Time lapse of every print**, a switch that is off at first: a picture at each layer,
+- **Time lapse of every print**, a switch that is off at first: a picture as each layer begins,
   up to 400 of a print, kept on the SD card. In **Time lapses** they are watched as a
   video, saved as an MP4, and deleted. The printer keeps its last 40.
 - Printers that share a queue know each other's time lapses, and keep copies of them as
@@ -39,6 +39,20 @@ It goes on the ESP32-S31's own high-speed USB pins, straight, without a hub, and
 What the two cores do to each other by way of the memory that they share has only been
 estimated. It is one of the things to measure first: whether pulses ever run dry with
 somebody watching.
+
+## The moment of a picture
+
+A picture is taken as the first line of a layer begins. Then Z has just gone up, and the head
+is where the layer starts, which slicers choose alike on every layer. So in the film the head
+stays about where it is while the print grows under it.
+
+It is the motion that says when, not the file, which is read well ahead of it
+(`Status::laying`). A layer begins where the file says so (`;LAYER:` or `;LAYER_CHANGE`), and in
+one that does not, where something is laid down at another height than before.
+
+The picture is some 50 ms late: the camera has to hear of it, and to look. A webcam that makes
+H.264 and does not make a key frame when it is asked for one can be later, by as long as it
+takes to the next. One that makes JPEGs never is.
 
 ## Where time lapses are
 

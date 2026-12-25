@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Time lapses: a picture of the camera at each layer of a print, kept on the card.
+//! Time lapses: a picture of the camera as each layer of a print begins, kept on the card.
 //!
 //! A file on the card has to be begun with its length, and can be read once it is whole.
 //! So while something is printed its pictures go into several files of the same length, its
@@ -105,6 +105,7 @@ struct Filming {
     done: usize,
     pictures: u32,
     began: u32,
+    /// How many layers had begun at the last picture.
     layer: u32,
     /// How far the print has to be for the next picture.
     next: f32,
@@ -229,9 +230,9 @@ impl<F: Files> Shop<F> {
             done: 0,
             pictures: 0,
             began: self.now,
-            layer: status.layer,
+            layer: status.laying,
             next: 0.0,
-            wants: Some(self.now),
+            wants: None,
             ending: None,
         });
         self.changed();
@@ -246,12 +247,14 @@ impl<F: Files> Shop<F> {
         film.wants
             .take_if(|since| now.wrapping_sub(*since) > PATIENCE);
         let part = status.at as f32 / status.len.max(1) as f32;
-        // A job that has not said by now where its layers begin will not.
-        let is_new = film.layer != status.layer || (status.layer == 0 && part > 0.05);
+        // As a layer begins: Z has just gone up, and the head is where the layer starts,
+        // which is about the same place on all of them. So it seems to stand still while the
+        // print grows. A job that has laid nothing down by now is something else.
+        let is_new = film.layer != status.laying || (status.laying == 0 && part > 0.05);
         if film.wants.is_some() || part < film.next || !is_new || status.state != State::Running {
             return;
         }
-        film.layer = status.layer;
+        film.layer = status.laying;
         film.next = part + 1.0 / PICTURES;
         // There is to be room until the end.
         let waits: usize = film.waiting.iter().map(|bytes| bytes.len()).sum();
