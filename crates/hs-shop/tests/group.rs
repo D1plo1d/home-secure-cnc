@@ -1254,3 +1254,90 @@ fn what_a_newer_printer_has_said_of_a_part_stays_when_an_older_one_makes_it() {
         assert!(value.ends_with(&new), "{key:?} has lost it: {value:?}");
     }
 }
+
+#[test]
+fn a_time_lapse_outlives_the_printer_that_took_it() {
+    let lapses = |yard: &mut Yard, i: usize| {
+        yard.devices[i].with(|shop, drives| match ask(shop, drives, What::Lapses) {
+            Said::Json(json) => json,
+            other => panic!("{other:?}"),
+        })
+    };
+    let mut yard = Yard::printers(&["Ada", "Bo", "Cy"]);
+    yard.run(6);
+    for works in &mut yard.devices[1..] {
+        works.shop.stations[0].resting = true;
+    }
+    yard.shop(0).camera = Some(CAMERA);
+    yard.shop(0).stations[0].films = true;
+    let file = yard.devices[0].file("tower", &layers(30));
+    let parts = vec![part("tower", 1, &[file])];
+    yard.shop(0).add(package("Tower", 1, parts)).unwrap();
+    for _ in 0..200_000 {
+        yard.step();
+        yard.devices[0].film(20_000);
+        if matches!(yard.work(0), Work::Done(..)) {
+            break;
+        }
+    }
+    yard.run(60);
+    let told = lapses(&mut yard, 0);
+    assert!(told.contains("\"here\":true"), "{told}");
+    // All know of it, and can say what to keep copies of.
+    let told = lapses(&mut yard, 1);
+    assert!(
+        told.contains("\"machine\":\"Ada\"") && told.contains("\"here\":false"),
+        "{told}"
+    );
+    let own: Vec<Shared> = yard.shop(0).own_files().copied().collect();
+    for i in [1, 2] {
+        let theirs: Vec<Shared> = yard.shop(i).own_files().copied().collect();
+        assert!(own.iter().all(|file| theirs.contains(file)));
+    }
+    // Somebody looks at it on another printer, which fetches it.
+    let id = |json: &str| -> u32 {
+        let (_, rest) = json.split_once("\"id\":").unwrap();
+        rest.split(',').next().unwrap().parse().unwrap()
+    };
+    let fetch = What::FetchLapse(id(&told));
+    yard.devices[1].with(|shop, drives| assert_eq!(ask(shop, drives, fetch), DONE));
+    yard.run(10);
+    let told = lapses(&mut yard, 1);
+    assert!(told.contains("\"here\":true"), "{told}");
+    let read = w::ReadFile {
+        file: id(&told),
+        at: 0,
+    };
+    let piece = yard.devices[1].with(|shop, drives| ask(shop, drives, What::ReadFile(read)));
+    assert!(matches!(piece, Said::Piece(piece) if piece.data.starts_with(b"HSFILM1\n")));
+    // Ada is gone for good. The third gets it from the second, even after a power cut.
+    yard.cut(0, false);
+    yard.run(5);
+    yard.restart(1);
+    yard.restart(2);
+    yard.run(70);
+    let told = lapses(&mut yard, 2);
+    let fetch = What::FetchLapse(id(&told));
+    yard.devices[2].with(|shop, drives| assert_eq!(ask(shop, drives, fetch), DONE));
+    yard.run(20);
+    assert!(lapses(&mut yard, 2).contains("\"here\":true"));
+    // Nobody but a person says that the lot can go.
+    let forget = || What::ForgetLapsesOf(id_of(0).to_vec());
+    yard.devices[1].with(|shop, drives| assert_eq!(ask(shop, drives, forget()), DONE));
+    yard.run(70);
+    for i in [1, 2] {
+        assert_eq!(lapses(&mut yard, i), "[]");
+        assert!(
+            !yard.devices[i]
+                .card
+                .as_ref()
+                .unwrap()
+                .ids()
+                .contains(&id(&told))
+        );
+    }
+}
+
+fn id_of(i: usize) -> Member {
+    id(i)
+}

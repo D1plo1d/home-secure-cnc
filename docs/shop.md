@@ -185,6 +185,10 @@ what to write on that roll.
 A printer with a screen of its own leads through all of this there too
 ([`screen.md`](screen.md)).
 
+## Time lapses
+
+A printer with a camera can film what it makes ([`camera.md`](camera.md)).
+
 ## Requests
 
 The app's requests are Home Secure's request `60` (`hs_device::Machine`) with a `Request` of

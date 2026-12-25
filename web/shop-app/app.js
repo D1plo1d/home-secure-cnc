@@ -311,6 +311,9 @@ function runsOut(station) {
   return live.roll !== undefined && roll && short > 0 ? `<p class="small">About ${amount(short, roll.weight)} short: it will wait for another roll.</p>` : "";
 }
 
+// Whether the device's camera looks at this machine: it looks at its first.
+const watched = (station, i) => shop.camera && !station.at.device && i === 0;
+
 function stationCard(station, i) {
   const { live, work } = station;
   const at = work.is === "making" && live.job;
@@ -321,7 +324,7 @@ function stationCard(station, i) {
       ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
       <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${runsOut(station)}
       ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}</div></div>` : ""}
-    ${asks(station, i)}</div>`;
+    ${asks(station, i)}${watched(station, i) ? `<div class="actions"><button class="side" data-act="eye" data-i="${i}">Camera</button></div>` : ""}</div>`;
 }
 function leftLine(station) {
   const { done, left } = progress(station);
@@ -562,6 +565,7 @@ function open(drawing) {
     put("sheet", html);
   };
   const fresh = !sheet;
+  leaveEye();
   sheet = render; following = false; last.sheet = null; $("sheet").innerHTML = "";
   document.activeElement?.blur?.();
   render();
@@ -572,6 +576,7 @@ function open(drawing) {
 }
 function close() {
   if (!sheet) return;
+  leaveEye();
   sheet = null; following = false; $("layer").classList.remove("open");
   setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
 }
@@ -613,12 +618,106 @@ function stationSheet(i) {
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
+    ${watched(station, i) || shop.lapses && !station.at.device ? `<div class="group">${watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
     ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">Name, size, nozzle, motors and heaters</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
+}
+
+// ---------------------------------------------------------- the camera
+//
+// What the device's camera sees is only sent while somebody looks. Time lapses are files on
+// the printers' cards, of which other printers of the group keep copies; home-safe's film.js
+// makes videos of them.
+
+let watching = null; // Stops what is shown now.
+let eyeSays = "";
+function leaveEye() { watching?.(); watching = null; eyeSays = ""; if (film) { URL.revokeObjectURL(film.address); film.over = true; film = null; } }
+const filmed = (station, i) => `<div class="row"><div class="grow"><p>Time lapse of every print</p><p class="muted small">${shop.camera.keeps ? "A picture of each layer, kept on the SD card" : "Needs an SD card in the printer"}</p></div><button class="side" role="switch" aria-checked="${station.films}" aria-label="Time lapse of every print" data-act="films" data-i="${i}" ${shop.camera.keeps || station.films ? "" : "disabled"}>${station.films ? "On" : "Off"}</button></div>`;
+function eyeSheet(i) {
+  const station = shop.stations[i], { camera } = shop, eye = $("eye");
+  if (!camera) return null;
+  // The canvas is as large as what is shown on it.
+  return `${heading(esc(station.name))}<div class="eye"><canvas id="eye" width="${eye?.width || camera.width}" height="${eye?.height || camera.height}" role="img" aria-label="What the camera sees now"></canvas>${eyeSays ? `<p>${esc(eyeSays)}</p>` : ""}</div>
+    <p class="muted small figures">${doing(station)}${station.live.job ? ` · ${leftLine(station)}` : ""}</p>
+    ${station.live.state === "stopped" || !station.live.job && station.live.state === "idle" ? "" : `<div class="actions">${station.live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}<button class="side danger" data-act="stop" data-i="${i}">Stop everything now</button></div>`}
+    <div class="group">${filmed(station, i)}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>`;
+}
+async function openEye(i) {
+  open(() => eyeSheet(i));
+  const mine = $("eye"), { live } = await script("film.js", "hsFilm");
+  // It may have been closed again meanwhile.
+  if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); });
+}
+
+let lapses = null, dropping = null; // The list, and the one that somebody may take away.
+async function getLapses() {
+  const list = await askHere("lapses");
+  // This printer's first, and of each the newest.
+  lapses = [...list.filter((l) => !l.device), ...list.filter((l) => l.device)];
+  sheet?.();
+}
+const lapseName = (l) => esc(plain(l.name) || "A print");
+function lapsesSheet() {
+  const row = (l) => `<button style="width:100%;text-align:left" data-act="lapse" data-id="${l.id}">${lapseName(l)}<p class="muted small">${esc(l.machine)} · ${many(l.pictures, "picture")}${l.here ? "" : l.up ? " · on that printer" : " · kept by other printers"}</p></button>`;
+  const any = shop.stations.some((s) => s.films);
+  return `${heading("Time lapses")}${!lapses ? `<p class="empty">One moment…</p>` : lapses.length ? `<div class="group">${lapses.map(row).join("")}</div>`
+    : `<p class="empty">${any ? "None yet. The next print will be the first." : "None yet. Turn them on under Camera, and every print makes one."}</p>`}
+    <p class="muted small" style="margin-top:.6rem">The printer keeps its last 40. Printers that share a queue keep copies of each other's.</p>`;
+}
+
+let film = null; // The one that is open: { id, part, address, video, problem, over }.
+function lapseSheet(id) {
+  const lapse = lapses?.find((l) => l.id === id);
+  if (!lapse) return lapsesSheet();
+  const at = film?.address ? "" : film?.problem ? esc(film.problem) : `${film?.says || "Getting it"}${film?.part ? ` · ${Math.floor(100 * film.part)}%` : "…"}`;
+  const mine = !lapse.device, may = mine || lapse.up;
+  return `${heading(lapseName(lapse), "Close")}<div class="eye">${film?.address ? `<video src="${film.address}" controls autoplay loop muted playsinline></video>` : `<p>${at}</p>`}</div>
+    <p class="muted small">${esc(lapse.machine)} · ${many(lapse.pictures, "picture")}${film?.address ? ` · ${(film.video.length / 1e6).toFixed(1)} MB` : ""}</p>
+    <div class="actions">${film?.address ? `<button class="main" data-act="lapse-save" data-id="${id}">Save the video</button>` : ""}
+      ${may ? `<button class="side danger" data-act="lapse-forget" data-id="${id}">${dropping === id ? "Yes, delete it everywhere" : "Delete"}</button>` : `<button class="side danger" data-act="lapses-forget" data-device="${lapse.device}">${dropping === lapse.device ? `Yes, delete all of ${esc(lapse.machine)}'s` : `Delete all of ${esc(lapse.machine)}'s`}</button>`}</div>`;
+}
+async function openLapse(id) {
+  dropping = null;
+  open(() => lapseSheet(id));
+  const mine = film = { id, part: 0 }, told = (part, says) => { Object.assign(mine, { part, says }); if (!mine.over) sheet?.(); };
+  told(0);
+  try {
+    let lapse = lapses.find((l) => l.id === id);
+    if (!lapse.here) await askHere("fetchLapse", id);
+    for (let waited = 0; !lapse.here; waited += 1) {
+      if (mine.over) return;
+      if (lapse.missing || waited > 1800) throw new Error("No printer that has it can be reached now");
+      told((lapse.got || 0) / lapse.len, "Getting it from another printer");
+      await pause(500);
+      lapse = (await askHere("lapses")).find((l) => l.id === id);
+      if (!lapse) throw new Error("It is gone");
+    }
+    const file = new Uint8Array(lapse.len);
+    let next = 0, got = 0;
+    // Several pieces at a time, as each has to go there and back.
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < file.length && !mine.over) {
+        const at = next;
+        next += 32768;
+        const { data } = await askHere("readFile", { file: id, at });
+        if (!data?.length) throw new Error("The printer cannot read it");
+        file.set(data, at);
+        told((got += data.length) / file.length, "Getting it");
+      }
+    }));
+    if (mine.over) return;
+    const { video } = await script("film.js", "hsFilm");
+    // Ten seconds or so, if there is enough for that.
+    const rate = Math.min(30, Math.max(8, Math.round(lapse.pictures / 10)));
+    mine.video = await video(file, Math.round(1000 / rate), (part) => told(part, "Making a video"));
+    if (mine.over) return;
+    mine.address = URL.createObjectURL(new Blob([mine.video], { type: "video/mp4" }));
+  } catch (error) { mine.problem = REFUSAL[error.message] || error.message; }
+  if (!mine.over) sheet?.();
 }
 
 // Rolls of filament: every device knows those that were on its printers last.
@@ -1274,6 +1373,22 @@ const ACTS = {
   "setup-done": (d) => command(d.i, { isSetUp: {} }),
   clear: (d) => ask("clear", { machine: d.i, good: d.good }),
   rest: (d) => filament(d.i, { resting: !shop.stations[d.i].resting }),
+  eye: (d) => openEye(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
+  lapses: () => { open(lapsesSheet); return getLapses(); }, lapse: (d) => { openLapse(+d.id); },
+  "lapse-save": async (d) => { const { machine, name } = lapses.find((l) => l.id === +d.id); const answer = await askPage({ picture: film.video, name: `${plain(name)} on ${machine}`, how: "save" }); if (answer?.length) throw new Refused("old page"); },
+  "lapse-forget": async (d) => {
+    if (dropping !== +d.id) { dropping = +d.id; sheet?.(); return; }
+    const { device, there } = lapses.find((l) => l.id === +d.id);
+    dropping = null;
+    await (device ? askOther(device, "forgetLapse", there) : askHere("forgetLapse", +d.id));
+    lapses = lapses.filter((l) => l.id !== +d.id); open(lapsesSheet);
+  },
+  "lapses-forget": async (d) => {
+    if (dropping !== d.device) { dropping = d.device; sheet?.(); return; }
+    dropping = null;
+    await askHere("forgetLapsesOf", bytesOf(d.device));
+    lapses = lapses.filter((l) => l.device !== d.device); open(lapsesSheet);
+  },
   "lock-screen": (d) => askHere("lockScreen", +d.lock),
   guide: (d) => open(() => materialSheet(+d.i)),
   material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
@@ -1319,7 +1434,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["eye", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

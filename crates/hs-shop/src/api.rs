@@ -343,6 +343,12 @@ impl<F: Files> Shop<F> {
                 let left = of.left.filter(|left| *left >= 0.0);
                 no(self.set_left(roll_id(&of.id)?, left), "gone")
             }
+            What::Lapses => Some(Ok(Said::Json(self.lapse_list()))),
+            What::ForgetLapse(id) => no(self.forget_lapse(id), "gone"),
+            What::ForgetLapsesOf(device) => {
+                no(self.forget_lapses_of(wire::member(&device)?), "not now")
+            }
+            What::FetchLapse(id) => no(self.want_lapse(id), "gone"),
             What::LockScreen(locked) => {
                 if !self.has_screen {
                     return Some(Err("cannot"));
@@ -402,6 +408,11 @@ impl<F: Files> Shop<F> {
                 self.changed();
                 true
             }
+            What::Films(films) => {
+                self.stations.get_mut(i)?.films = films;
+                self.changed();
+                true
+            }
             What::BedRests(to) => {
                 let station = self.stations.get_mut(i)?;
                 if !(0.0..=station.config.can.heat[1]).contains(&to) {
@@ -447,6 +458,38 @@ impl<F: Files> Shop<F> {
             return Some(Err("busy"));
         }
         Some(Ok(Said::Text(wire::from_roll_id(to))))
+    }
+
+    /// All that can be seen, the latest of each device first.
+    fn lapse_list(&self) -> String {
+        let mut json = Json::new();
+        json.list("", |j| {
+            let all: Vec<_> = self.lapses.all().collect();
+            for (device, lapse) in all.into_iter().rev() {
+                let (id, here) = self.lapse_stands(device, lapse);
+                j.object("", |j| {
+                    j.count("id", id);
+                    j.text("name", &lapse.name);
+                    j.text("machine", &lapse.machine);
+                    j.count("pictures", lapse.pictures);
+                    j.count("len", crate::share::length(&lapse.shared));
+                    j.yes("here", here);
+                    if device != HERE {
+                        j.text("device", &hex(&device));
+                        j.yes("up", self.group.is_there(device));
+                        // What that device calls it.
+                        j.count("there", lapse.file);
+                    }
+                    if let Some(got) = self.group.got(id) {
+                        j.count("got", got);
+                    } else if self.lapses.wanted == Some(lapse.shared) {
+                        // Nobody who can be reached has it, or it is about to come.
+                        j.yes("missing", self.group.is_missing(&lapse.shared));
+                    }
+                });
+            }
+        });
+        json.end()
     }
 
     /// Puts a package in another place: 0 is before everything of every device.
@@ -547,6 +590,16 @@ impl<F: Files> Shop<F> {
                 let locked = self.screen_locked;
                 j.text("screen", if locked { "locked" } else { "open" });
             }
+            if let Some(camera) = self.camera {
+                j.object("camera", |j| {
+                    j.count("width", camera.width.into());
+                    j.count("height", camera.height.into());
+                    j.yes("film", camera.is_film);
+                    // Whether what it sees can be kept.
+                    j.yes("keeps", self.files.keeps() == Keeps::Lasting);
+                });
+            }
+            j.count("lapses", self.lapses.all().count() as u32);
             let (here, wanted) = (self.release_here(), self.release_wanted());
             if let Some(release) = here.or(wanted) {
                 j.object("pack", |j| {
@@ -681,6 +734,7 @@ impl<F: Files> Shop<F> {
         }
         j.yes("swaps", station.swaps);
         j.yes("hand", station.by_hand);
+        j.yes("films", station.films);
         if let Some(job) = &station.next {
             j.object("next", |j| self.write_job(j, job, None));
         }

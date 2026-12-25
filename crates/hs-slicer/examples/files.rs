@@ -14,6 +14,7 @@ fn main() {
         "printers.json",
         "setup.js",
         "scan.js",
+        "film.js",
         "klipper.json",
         "filaments.json",
     ] {

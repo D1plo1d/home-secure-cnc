@@ -25,6 +25,7 @@ hs-slicer = { path = "../../crates/hs-slicer", features = ["pack"] }
 motion-sim = { path = "../motion-sim" }
 fatfs = "0.3.6"
 getrandom = "0.4"
+image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
 hs-card = { path = "../../home-safe/crates/hs-card", features = ["sign"] }

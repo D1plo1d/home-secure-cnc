@@ -329,6 +329,9 @@ pub struct Status {
     pub tuned: [Option<[f32; 3]>; 2],
 }
 
+/// More layers than are read ahead, but for those of a line or two.
+const LAYERS: usize = 64;
+
 /// A pause that waits for the head to come to where nothing is laid down, so that the
 /// print has no mark of it.
 #[derive(Clone, Copy, Debug)]
@@ -561,7 +564,10 @@ pub struct Controller<const N: usize> {
     homed: [bool; 3],
     zero: [f32; 3],
     speed: f32,
+    /// The layers read so far, and where in the job the last of them begin: a machine reads
+    /// ahead of what it does.
     layer: u32,
+    layers: [u32; LAYERS],
     minutes_left: Option<u16>,
     used_before: f32,
     /// Whether the filament's switch has seen any since the last tick, for how many
@@ -652,6 +658,7 @@ impl<const N: usize> Controller<N> {
             zero: [0.0; 3],
             speed: 1.0,
             layer: 0,
+            layers: [0; LAYERS],
             minutes_left: None,
             used_before: 0.0,
             seen: true,
@@ -698,7 +705,7 @@ impl<const N: usize> Controller<N> {
                 0
             },
             len: self.len,
-            layer: self.layer,
+            layer: self.layer - self.layers_ahead(),
             minutes_left: self.minutes_left,
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
@@ -1744,12 +1751,21 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// How many layers have been read and not begun.
+    fn layers_ahead(&self) -> u32 {
+        let mark = self.engine.mark();
+        let last = self.layers[..(self.layer as usize).min(LAYERS)].iter();
+        last.filter(|at| **at >= mark).count() as u32
+    }
+
     fn read_line(&mut self) {
         self.line_no += 1;
         let text = self.line;
         let text = text[..self.line_len].trim_ascii();
         self.line_len = 0;
         if text.starts_with(b";LAYER_CHANGE") || text.starts_with(b";LAYER:") {
+            self.layers.rotate_right(1);
+            self.layers[0] = self.fed_from;
             self.layer += 1;
         }
         let done = match Line::read(text) {

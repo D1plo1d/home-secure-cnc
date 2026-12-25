@@ -337,6 +337,8 @@ pub struct Station {
     pub bed_rests: f32,
     /// A person starts every job, and nothing goes off a belt before they have seen it.
     pub by_hand: bool,
+    /// Its prints are filmed for a time lapse, if there is a camera.
+    pub films: bool,
     /// They have just done so.
     pub(crate) go: bool,
     /// What it would start with then.
@@ -383,6 +385,7 @@ impl Station {
             swaps: false,
             bed_rests: 0.0,
             by_hand: false,
+            films: false,
             go: false,
             next: None,
             anyway: None,
@@ -501,6 +504,9 @@ pub struct Shop<F> {
     pub has_screen: bool,
     /// See [`Self::has_screen`].
     pub screen_locked: bool,
+    /// The camera that looks at its machines, if there is one: see [`Self::set_camera`].
+    pub camera: Option<crate::Camera>,
+    pub(crate) lapses: crate::lapse::Lapses,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
     pub(crate) keeps: Keeps,
@@ -591,6 +597,8 @@ impl<F: Files> Shop<F> {
             queue: Queue::default(),
             has_screen: false,
             screen_locked: false,
+            camera: None,
+            lapses: crate::lapse::Lapses::default(),
             keeps: files.keeps(),
             files,
             away: None,
@@ -980,6 +988,7 @@ impl<F: Files> Shop<F> {
             self.serve(i, *drive);
         }
         self.agree();
+        self.tend_lapses();
         for i in 0..drives.len().min(self.stations.len()) {
             self.give_work(i, drives);
         }
@@ -1054,6 +1063,7 @@ impl<F: Files> Shop<F> {
                 }
             }
             let status = drive.status();
+            self.watch(i, &status);
             if let Some(ended) = status.ended.filter(|_| !status.job) {
                 self.stations[i].work = Work::Done(job, ended);
                 self.changed();

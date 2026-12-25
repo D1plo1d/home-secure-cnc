@@ -61,6 +61,7 @@ fn main() {
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
         ("scan.js", "shop-app/scan.js"),
+        ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
     ] {
         let path = web.join(path);
@@ -72,11 +73,29 @@ fn main() {
         } else {
             text = slim(&text);
         }
+        if name == "film.js" {
+            text = global_script("hsFilm", &text);
+        }
         fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
     }
     let filaments = web.join("filament/filaments.json.gz");
     println!("cargo:rerun-if-changed={}", filaments.display());
     fs::copy(filaments, out.join("filaments.json.gz")).expect("the filaments");
+}
+
+/// A module as a script, whose exports are in one global object.
+fn global_script(global: &str, module: &str) -> String {
+    let exported = module.lines().filter_map(|line| {
+        let line = line.strip_prefix("export ")?;
+        let line = line.strip_prefix("async ").unwrap_or(line);
+        let (_, rest) = line.split_once(' ')?;
+        rest.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .next()
+    });
+    let names = exported.collect::<Vec<_>>().join(", ");
+    let module = format!("\n{module}").replace("\nexport ", "\n");
+    assert!(!module.contains("\nimport "), "it stands alone");
+    format!("globalThis.{global} = (() => {{\n{module}\nreturn {{ {names} }};\n}})();\n")
 }
 
 #[derive(Default)]

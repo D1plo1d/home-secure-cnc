@@ -104,6 +104,15 @@ printer is switched on ([more](../docs/shop.md#where-files-are-kept)).
 To try first: does it start at all (400 kHz, then 20 MHz), and does a print go on
 without a gap while a large file is sent.
 
+## A webcam
+
+On the chip's high-speed USB pins, which the module brings out and which are not those of
+the serial port, with 5 V of its own. Without one nothing is different. Which one, and what
+it takes: [`docs/camera.md`](../docs/camera.md).
+
+To try first: does the app show it; and with somebody watching during a print, do the pulses
+ever run dry (the chip restarts then).
+
 ## A probe
 
 What feels the bed goes on GPIO45, with the chip's own resistor to 3.3 V, whether or

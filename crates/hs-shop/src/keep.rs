@@ -99,6 +99,7 @@ impl<F: Files> Shop<F> {
             // One that is not here is asked for anew.
             release: self.release_here().map(Release::to_wire),
             screen_locked: self.screen_locked,
+            lapses: self.lapses.list.map(Vec::from).unwrap_or_default(),
         };
         state.to_delimited()
     }
@@ -156,6 +157,9 @@ impl<F: Files> Shop<F> {
         self.label = kept.label;
         self.screen_locked = kept.screen_locked;
         self.restore_release(kept.release);
+        if let Some(list) = kept.lapses {
+            self.restore_lapses(list, &there);
+        }
         for (key, sheet) in given {
             self.group.board.given.insert(key, sheet);
             self.refresh(key);
@@ -180,6 +184,7 @@ impl<F: Files> Shop<F> {
             station.roll = kept.roll.filter(known).filter(|_| station.loaded.is_some());
             (station.off, station.swaps) = (kept.off.filter(known), kept.swaps);
             (station.bed_rests, station.by_hand) = (kept.bed_rests, kept.by_hand);
+            station.films = kept.films;
             station.resting = kept.resting;
             let Some((job, ended, guest)) = kept.on_bed else {
                 continue;
@@ -195,7 +200,8 @@ impl<F: Files> Shop<F> {
         for (id, _) in there {
             // What nobody needs of what is the group's is only known once that is.
             let mine = self.mine.iter().any(|(mine, _)| *mine == id);
-            if id & COPY == 0 && !mine && self.queue.file(id).is_none() {
+            let known = mine || self.lapses.knows(id) || self.queue.file(id).is_some();
+            if id & COPY == 0 && !known {
                 self.files.remove(id);
             }
         }
@@ -243,6 +249,7 @@ struct OfStation {
     swaps: bool,
     bed_rests: f32,
     by_hand: bool,
+    films: bool,
 }
 
 struct Kept {
@@ -257,6 +264,7 @@ struct Kept {
     label: Option<[u8; 2]>,
     release: Option<Release>,
     screen_locked: bool,
+    lapses: Option<Shared>,
 }
 
 fn from_file(file: &File) -> w::File {
@@ -371,6 +379,7 @@ fn from_station(station: &Station) -> w::KeptMachine {
         swaps: station.swaps,
         bed_rests: station.bed_rests,
         by_hand: station.by_hand,
+        films: station.films,
     }
 }
 
@@ -419,6 +428,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         swaps: kept.swaps,
         bed_rests: kept.bed_rests,
         by_hand: kept.by_hand,
+        films: kept.films,
     })
 }
 
@@ -457,5 +467,6 @@ fn read(state: w::State) -> Option<Kept> {
         }),
         release: state.release.as_ref().and_then(Release::from_wire),
         screen_locked: state.screen_locked,
+        lapses: wire::shared(&state.lapses),
     })
 }
