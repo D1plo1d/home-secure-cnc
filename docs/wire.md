@@ -14,8 +14,9 @@ age can share a queue, and an update can be taken back without the device forget
 What a device tells the app of how things stand is JSON inside of an `Answer`, or an event:
 there things have names, and what is new is passed over just the same.
 
-It costs little: a printer's hello is 292 bytes in place of 287, the record of a part 61 in
-place of 53, and the firmware is about as large as it was.
+It costs little next to bytes laid out by hand, as they were until PR #29: a printer's hello is
+292 bytes in place of 287, the record of a part 61 in place of 53, and the firmware 42 kB larger,
+1% of its slot. (With `prost` on the device it was 121 kB.)
 
 ## Changing it
 
