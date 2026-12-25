@@ -16,13 +16,13 @@ extern crate alloc;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use hs_device::film::Reel;
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Showing,
     Standing, Version,
 };
 use hs_mldsa::VerifyingKey;
 use hs_screen::{Panel, Setup};
-use hs_device::film::Reel;
 use hs_shop::{Change, Decision, Files, Naming, Random, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
