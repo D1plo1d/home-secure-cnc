@@ -10,21 +10,17 @@
 //! the only one to. **While the group cannot decide, nothing that it knows of is
 //! begun, or may know of.** What a device has not given to it yet it makes by itself.
 //!
-//! ```text
-//! list = 01 ‖ name ‖ count[2] ‖ files ‖ count[2] ‖ parts
-//! file = what devices call it[68] ‖ name ‖ what it needs ‖ 00 or 01 ‖ count[1] ‖ machines
-//! part = name ‖ count[1] ‖ files[2 each] ‖ how it is at first (as its record)
-//! ```
+//! The list is a `List` of `proto/shop.proto`.
 
 use crate::agree::Outcome;
 use crate::agree::{Change, Claim, Decision, Place, ROOM, Settled, Sheet, Tally, Version, What};
 use crate::group::Group;
-use crate::keep::{In, Out};
 use crate::queue::{File, HERE, Job, Key, Member, Package, Part, Share, Shared, Which};
 use crate::shop::{Drive, Files, Keeps, Shop, Station, Work};
-use crate::{Names, Wish};
+use crate::{Names, Wish, wire};
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_wire::{self as w, Message};
 
 /// How long to do without a file that nobody has who can be reached.
 const MISSING_FOR: u32 = 60_000;
@@ -43,7 +39,6 @@ const LOOK_EVERY: u32 = 500;
 const SPARE: usize = 1200;
 /// The longest list.
 const LONGEST: u32 = 64 * 1024;
-const VERSION: u8 = 1;
 
 /// A file on its way here from other devices, which `hs_device` sees to.
 #[derive(Clone, Debug)]
@@ -92,33 +87,31 @@ struct List {
 
 impl List {
     fn read(bytes: &[u8]) -> Option<Self> {
-        let r = &mut In(bytes);
-        (r.u8()? == VERSION).then_some(())?;
-        let name = r.text()?;
-        let files = (0..r.u16()?)
-            .map(|_| {
-                let shared = r.shared()?;
-                Some(File {
-                    id: number_of(&shared),
-                    len: length(&shared),
-                    name: r.text()?,
-                    needs: r.needs(crate::keep::VERSION)?,
-                    only: r.only()?,
-                    own: false,
-                    here: false,
-                    shared: Some(shared),
-                })
+        let list = w::List::decode(bytes).ok()?;
+        let files = wire::all(list.files, |file| {
+            let shared = wire::shared(&file.shared)?;
+            Some(File {
+                id: number_of(&shared),
+                len: length(&shared),
+                name: wire::short(file.name)?,
+                needs: wire::needs(file.needs?)?,
+                only: wire::only(file.only.as_ref())?,
+                own: false,
+                here: false,
+                shared: Some(shared),
             })
-            .collect::<Option<Vec<_>>>()?;
-        let parts = (0..r.u16()?)
-            .map(|_| {
-                let name = r.text()?;
-                let of: Vec<u16> = (0..r.u8()?).map(|_| r.u16()).collect::<Option<_>>()?;
-                let known = of.iter().all(|at| usize::from(*at) < files.len());
-                known.then_some((name, of, Tally::read(r)?))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(Self { name, files, parts })
+        })?;
+        let parts = wire::all(list.parts, |part| {
+            let of: Vec<u16> = part.files.iter().map(|at| wire::u16_of(*at)).collect();
+            let known = of.iter().all(|at| usize::from(*at) < files.len());
+            let name = wire::short(part.name)?;
+            known.then_some((name, of, Tally::read(&part.first)?))
+        })?;
+        Some(Self {
+            name: wire::short(list.name)?,
+            files,
+            parts,
+        })
     }
 }
 
@@ -320,6 +313,7 @@ impl<F: Files> Shop<F> {
             copies: package.copies,
             held: package.held,
             list,
+            rest: Vec::new(),
         };
         let mut secret = [0; 32];
         random(&mut secret);
@@ -540,9 +534,6 @@ impl<F: Files> Shop<F> {
     }
 
     fn write_list(&self, package: &Package, first: &[Tally]) -> Vec<u8> {
-        let mut out = Out(Vec::new());
-        out.u8(VERSION);
-        out.text(&package.name);
         let mut files: Vec<u32> = Vec::new();
         for id in package.parts.iter().flat_map(|part| &part.files) {
             if !files.contains(id) {
@@ -550,25 +541,33 @@ impl<F: Files> Shop<F> {
             }
         }
         let known = files.iter().filter_map(|id| self.queue.file(*id));
-        out.u16(files.len() as u16);
-        for file in known {
-            out.0.extend_from_slice(&file.shared.unwrap_or([0; 68]));
-            out.text(&file.name);
-            out.needs(&file.needs);
+        let known = known.map(|file| {
             let absolute = |only: &Vec<Which>| only.iter().map(|w| self.absolute(*w)).collect();
-            out.only(file.only.as_ref().map(absolute));
-        }
-        out.u16(package.parts.len() as u16);
-        for (part, tally) in package.parts.iter().zip(first) {
-            out.text(&part.name);
-            out.u8(part.files.len() as u8);
-            for id in &part.files {
-                let at = files.iter().position(|known| known == id);
-                out.u16(at.unwrap_or_default() as u16);
+            let only: Option<Vec<Which>> = file.only.as_ref().map(absolute);
+            w::File {
+                id: 0,
+                name: wire::cut(&file.name),
+                len: 0,
+                needs: Some(wire::from_needs(&file.needs)),
+                only: wire::from_only(only.as_ref()),
+                shared: file.shared.unwrap_or([0; 68]).into(),
             }
-            tally.write(&mut out);
-        }
-        out.0
+        });
+        let parts = package.parts.iter().zip(first).map(|(part, tally)| {
+            let place = |id: &u32| files.iter().position(|known| known == id);
+            let places = part.files.iter().map(place);
+            w::ListPart {
+                name: wire::cut(&part.name),
+                files: places.map(|at| at.unwrap_or_default() as u32).collect(),
+                first: tally.bytes(),
+            }
+        });
+        let list = w::List {
+            name: wire::cut(&package.name),
+            files: known.collect(),
+            parts: parts.collect(),
+        };
+        list.encode_to_vec()
     }
 
     /// A machine as all devices name it.

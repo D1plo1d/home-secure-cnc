@@ -197,6 +197,16 @@ try {
   await page.waitForTimeout(1000);
   await picture("apart-page");
   step("cut off, it says so, makes only what is its own, and shows how to go on");
+
+  // What it looks like when firmware is too far apart: `crates/hs-shop/tests/group.rs` has how
+  // a printer finds that out.
+  const [newer, older] = await app.locator("body").evaluate(() => ["newer", "older"].map((apart) => {
+    const own = { ...shop, group: { me: "a0".repeat(8), decides: true, others: [{ id: "b0".repeat(8), up: false, linked: true, apart, names: ["Zed"] }] } };
+    return together(own).gone.map((one) => [one.name, one.apart].join()).concat(((was) => { shop = together(own); draw(); shop = was; return document.body.innerText.match(/Zed .*/)?.[0]; })(shop));
+  }));
+  check(newer[1].startsWith("Zed has newer software, and this printer cannot talk to it. Update this printer."), String(newer));
+  check(older[1].startsWith("Zed has older software, and this printer cannot talk to it. Update Zed."), String(older));
+  step("printers whose software is too far apart are said to be, and which one to update");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

@@ -17,6 +17,7 @@ publish = false
 hs-motion = { path = "crates/hs-motion" }
 hs-cnc = { path = "crates/hs-cnc" }
 hs-shop = { path = "crates/hs-shop" }
+hs-wire = { path = "crates/hs-wire" }
 libm = "0.2"
 
 [workspace.lints.rust]

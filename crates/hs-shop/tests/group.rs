@@ -10,7 +10,13 @@ use hs_shop::{
 use std::collections::BTreeMap;
 
 mod works;
+use hs_wire::change_package::What as OfPackage;
+use hs_wire::change_part::What as OfPart;
+use hs_wire::request::What;
+use hs_wire::{self as w, Message, answer::What as Said};
 use works::*;
+
+const NOTHING: w::Nothing = w::Nothing {};
 
 type Known = BTreeMap<Vec<u8>, (Version, Vec<u8>)>;
 
@@ -405,11 +411,12 @@ fn the_order_is_that_of_all_queues_together() {
         yard.run(6);
     }
     // The last one is wanted first after all.
-    let mut request = vec![5];
-    request.extend_from_slice(&ids[3].to_be_bytes());
-    request.extend_from_slice(&[2, 0, 0]);
-    let done = yard.devices[1].with(|shop, drives| shop.request(&request, drives));
-    assert_eq!(done, [0]);
+    let first = What::ChangePackage(w::ChangePackage {
+        package: ids[3],
+        what: Some(w::change_package::What::MoveTo(0)),
+    });
+    let done = yard.devices[1].with(|shop, drives| ask(shop, drives, first));
+    assert_eq!(done, DONE);
     yard.run(6);
 
     // One printer makes them all, wherever they were added.
@@ -464,20 +471,22 @@ fn a_printer_that_drops_off_goes_on_and_says_so_later() {
 }
 
 /// A request of the app about the first part of the first package.
-fn about(yard: &mut Yard, i: usize, what: &[u8]) -> Vec<u8> {
+fn about(yard: &mut Yard, i: usize, what: OfPart) -> Said {
     let (package, part) = (yard.first(i).id, yard.first(i).parts[0].id);
-    let mut request = vec![6];
-    request.extend_from_slice(&package.to_be_bytes());
-    request.extend_from_slice(&part.to_be_bytes());
-    request.extend_from_slice(what);
-    yard.devices[i].with(|shop, drives| shop.request(&request, drives))
+    let what = What::ChangePart(w::ChangePart {
+        package,
+        part,
+        what: Some(what),
+    });
+    yard.devices[i].with(|shop, drives| ask(shop, drives, what))
 }
 
-fn change(yard: &mut Yard, i: usize, what: &[u8]) -> Vec<u8> {
-    let mut request = vec![5];
-    request.extend_from_slice(&yard.first(i).id.to_be_bytes());
-    request.extend_from_slice(what);
-    yard.devices[i].with(|shop, drives| shop.request(&request, drives))
+fn change(yard: &mut Yard, i: usize, what: OfPackage) -> Said {
+    let what = What::ChangePackage(w::ChangePackage {
+        package: yard.first(i).id,
+        what: Some(what),
+    });
+    yard.devices[i].with(|shop, drives| ask(shop, drives, what))
 }
 
 #[test]
@@ -489,17 +498,20 @@ fn a_printer_that_never_comes_back_is_given_up_by_a_person() {
     let parts = vec![part("vase", 1, &[file])];
     yard.shop(0).add(package("Vase", 1, parts)).unwrap();
     yard.until(60, "Bo makes it", |y| y.is_making(1));
-    let not_now = b"\x02not now".to_vec();
-    assert_eq!(about(&mut yard, 0, &[4]), not_now, "not while it is there");
+    let not_now = refused("not now");
+    assert_eq!(
+        about(&mut yard, 0, OfPart::NotBeingMade(NOTHING)),
+        not_now,
+        "not while it is there"
+    );
     yard.cut(1, false);
     yard.run(20);
-    let all = yard.devices[0].with(|shop, drives| shop.request(&[0], drives));
-    let all = String::from_utf8(all).unwrap();
+    let all = yard.devices[0].with(look);
     assert!(
         all.contains("\"lent\":[{\"name\":\"Bo\",\"up\":false}]"),
         "{all}"
     );
-    assert_eq!(about(&mut yard, 0, &[4]), [0]);
+    assert_eq!(about(&mut yard, 0, OfPart::NotBeingMade(NOTHING)), DONE);
     yard.shop(0).stations[0].resting = false;
     yard.until(60, "Ada makes it", |y| y.is_making(0));
     // What the other says about it later changes nothing.
@@ -577,7 +589,7 @@ fn a_queue_outlives_the_printer_that_it_was_added_on() {
     }
     yard.run(5);
     assert!(yard.first(1).parts[0].held && yard.first(2).parts[0].held);
-    assert_eq!(about(&mut yard, 2, &[0]), [0]);
+    assert_eq!(about(&mut yard, 2, OfPart::GoOn(NOTHING)), DONE);
     yard.until(60, "both go on", |y| y.is_making(1) && y.is_making(2));
     yard.tend(4000, |y| y.first(1).is_made() && y.first(2).is_made());
     yard.run(20);
@@ -603,9 +615,9 @@ fn a_printer_that_is_cut_off_begins_only_what_nobody_else_knows_of() {
     yard.run(60);
     assert_eq!(yard.work(0), Work::Clear, "it is the group's");
     assert!(yard.shop(0).stations[0].wants.is_none());
-    let apart = b"\x02apart".to_vec();
-    assert_eq!(about(&mut yard, 0, &[1, 0, 9]), apart);
-    assert_eq!(change(&mut yard, 0, &[0]), apart);
+    let apart = refused("apart");
+    assert_eq!(about(&mut yard, 0, OfPart::Copies(9)), apart);
+    assert_eq!(change(&mut yard, 0, OfPackage::Remove(NOTHING)), apart);
     assert_eq!(yard.first(0).parts[0].copies, 2);
 
     // What is added now is Ada's alone, and made though it is behind the other.
@@ -658,12 +670,8 @@ fn of_two_neither_goes_on_without_the_other() {
     yard.shop(1).clear(0, true);
     yard.run(100);
     assert!((0..2).all(|i| yard.work(i) == Work::Clear));
-    let all = yard.devices[0].with(|shop, drives| shop.request(&[0], drives));
-    assert!(
-        String::from_utf8(all)
-            .unwrap()
-            .contains("\"decides\":false")
-    );
+    let all = yard.devices[0].with(look);
+    assert!(all.contains("\"decides\":false"));
     // One of them is told to go on: here, that there is somebody else.
     yard.others = 1;
     yard.until(60, "Ada makes the last", |y| y.is_making(0));
@@ -706,15 +714,19 @@ fn any_of_them_changes_what_there_is_to_make() {
     yard.shop(0).add(package("Vase", 1, parts)).unwrap();
     yard.run(10);
     // It is seen at once where it is done, and soon everywhere.
-    assert_eq!(change(&mut yard, 1, &[3, 0, 5]), [0]);
+    assert_eq!(change(&mut yard, 1, OfPackage::Copies(5)), DONE);
     assert_eq!(yard.first(1).copies, 5);
-    assert_eq!(change(&mut yard, 0, &[4, 1]), [0]);
-    assert_eq!(about(&mut yard, 1, &[1, 0, 2]), [0]);
-    let mut wish = vec![2, 4];
-    wish.extend_from_slice(b"PETG\x07#ff0000\x01");
-    wish.extend_from_slice(&id(1));
-    wish.push(0);
-    assert_eq!(about(&mut yard, 1, &wish), [0]);
+    assert_eq!(change(&mut yard, 0, OfPackage::Hold(true)), DONE);
+    assert_eq!(about(&mut yard, 1, OfPart::Copies(2)), DONE);
+    let wish = OfPart::Wish(w::Wish {
+        kind: "PETG".into(),
+        colour: "#ff0000".into(),
+        machine: Some(w::Machine {
+            device: id(1).into(),
+            number: 0,
+        }),
+    });
+    assert_eq!(about(&mut yard, 1, wish), DONE);
     yard.run(5);
     for i in 0..2 {
         let vase = yard.first(i);
@@ -845,11 +857,12 @@ fn whatever_happens_each_copy_is_made_once() {
             for at in 0..yard.shop(0).queue.packages.len() {
                 let package = &yard.shop(0).queue.packages[at];
                 if package.parts[0].held {
-                    let mut request = vec![6];
-                    request.extend_from_slice(&package.id.to_be_bytes());
-                    request.extend_from_slice(&package.parts[0].id.to_be_bytes());
-                    request.push(0);
-                    yard.devices[0].with(|shop, drives| shop.request(&request, drives));
+                    let go_on = What::ChangePart(w::ChangePart {
+                        package: package.id,
+                        part: package.parts[0].id,
+                        what: Some(OfPart::GoOn(NOTHING)),
+                    });
+                    yard.devices[0].with(|shop, drives| ask(shop, drives, go_on));
                 }
             }
             yard.step();
@@ -1035,35 +1048,47 @@ fn the_app_reaches_every_device_through_one() {
     let mut yard = Yard::printers(&["Ada", "Bo"]);
     yard.lose = 5;
     yard.run(8);
-    let ask = |yard: &mut Yard, request: &[u8]| -> Vec<u8> {
-        let mut whole = vec![0x11];
-        whole.extend_from_slice(&id(1));
-        whole.extend_from_slice(request);
-        let ticket = yard.devices[0].with(|shop, drives| shop.request(&whole, drives));
-        assert_eq!(ticket[0], 0);
+    let through = |what: What| {
+        What::PassOn(w::PassOn {
+            device: id(1).into(),
+            request: w::Request { what: Some(what) }.encode_to_vec(),
+        })
+    };
+    let there = |yard: &mut Yard, what: What| -> Said {
+        let what = through(what);
+        let ticket = yard.devices[0].with(|shop, drives| ask(shop, drives, what));
+        let Said::Number(number) = ticket else {
+            panic!("{ticket:?}");
+        };
         for _ in 0..2000 {
             yard.step();
-            let again = [&[0x12][..], &ticket[1..]].concat();
-            let answer = yard.devices[0].with(|shop, drives| shop.request(&again, drives));
-            if answer != b"\x02not yet" {
-                return answer;
+            let again = What::AnswerOf(w::Ticket { number });
+            match yard.devices[0].with(|shop, drives| ask(shop, drives, again)) {
+                Said::Refused(why) if why == "not yet" => {}
+                Said::PassedOn(answer) => {
+                    let answer = w::Answer::decode(&answer[..]).unwrap();
+                    return answer.what.unwrap();
+                }
+                other => panic!("{other:?}"),
             }
         }
         panic!("no answer");
     };
-    let all = ask(&mut yard, &[0]);
-    let text = String::from_utf8(all[2..].to_vec()).unwrap();
-    assert!(
-        all[..2] == [0, 0] && text.contains("\"name\":\"Bo\""),
-        "{text}"
-    );
+    let Said::Json(text) = there(&mut yard, What::Look(NOTHING)) else {
+        panic!("it is JSON");
+    };
+    assert!(text.contains("\"name\":\"Bo\""), "{text}");
     assert!(text.contains(&format!("\"id\":\"{}\",\"up\":true", "a0".repeat(8))));
 
     // A nudge of 10 mm is one of 10 mm, however often it is asked for.
     yard.lose = 2;
     let before = yard.devices[1].rigs[0].0.controller.steps()[0];
-    let nudge = [&[8, 0, 14, 0][..], &10f32.to_be_bytes()].concat();
-    assert_eq!(ask(&mut yard, &nudge), [0, 0]);
+    let nudge = w::command::What::Nudge(w::OfMotor {
+        motor: 0,
+        by: 10.0,
+        speed: 0.0,
+    });
+    assert_eq!(there(&mut yard, command(0, nudge)), DONE);
     yard.run(20);
     let went = yard.devices[1].rigs[0].0.controller.steps()[0] - before;
     let per_mm = motion_sim::machine::printer_profile()
@@ -1086,15 +1111,23 @@ fn the_app_reaches_every_device_through_one() {
     assert!(heard);
 
     // Not through a second one, and not to one that is away.
-    let answer = ask(&mut yard, &[0x12, 0, 0, 0, 0]);
-    assert_ne!(answer[0], 0);
+    let nothing = Said::NotUnderstood(NOTHING);
+    assert_eq!(
+        there(&mut yard, What::AnswerOf(w::Ticket { number: 0 })),
+        nothing
+    );
+    assert_eq!(there(&mut yard, through(What::Look(NOTHING))), nothing);
+    // Nor with what only the owner may do, whom the other one cannot tell.
+    let offer = What::OfferSlicer(w::OfferSlicer {
+        approved: true,
+        ..Default::default()
+    });
+    assert_eq!(there(&mut yard, offer), refused("owner"));
     yard.cut(1, false);
     yard.run(20);
-    let mut whole = vec![0x11];
-    whole.extend_from_slice(&id(1));
-    whole.push(0);
-    let away = yard.devices[0].with(|shop, drives| shop.request(&whole, drives));
-    assert_eq!(away, b"\x02away");
+    let look = through(What::Look(NOTHING));
+    let away = yard.devices[0].with(|shop, drives| ask(shop, drives, look));
+    assert_eq!(away, refused("away"));
 }
 
 #[test]
@@ -1132,4 +1165,94 @@ fn a_home_without_room_or_card_does_no_harm() {
     assert_eq!(yard.shop(0).stations.len(), 1);
     assert!(!yard.is_making(1));
     let _ = Keeps::Lost;
+}
+
+/// What one device says to another, the other way round.
+fn told(yard: &mut Yard, i: usize, packet: &w::Packet) {
+    let (now, packet) = (yard.now, packet.encode_to_vec());
+    yard.devices[i].with(|shop, drives| shop.hear(now, id(1 - i), &packet, drives));
+}
+
+#[test]
+fn a_printer_whose_software_is_too_new_is_said_to_be() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.run(8);
+    let around = |yard: &mut Yard| {
+        let all = yard.devices[0].with(look);
+        let at = all.find("\"others\":").unwrap();
+        all[at..all.find("\"most\"").unwrap()].to_string()
+    };
+    assert!(around(&mut yard).contains("\"up\":true"));
+    // It has been brought up to date, to a version that has dropped the one from here.
+    yard.up[1] = false;
+    let hello = |lowest, highest| w::Packet {
+        what: Some(w::packet::What::Hello(w::Hello {
+            lowest,
+            highest,
+            name: "Bo".into(),
+            revision: 9,
+            ..Default::default()
+        })),
+    };
+    told(&mut yard, 0, &hello(2, 3));
+    let says = around(&mut yard);
+    assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
+    assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
+    // Nothing that it says is taken for something else.
+    let event = w::packet::What::Event("{\"rev\":1}".into());
+    told(&mut yard, 0, &w::Packet { what: Some(event) });
+    let heard = yard.devices[0].with(|shop, drives| shop.event(drives));
+    assert!(heard.is_none_or(|event| !event.starts_with(b"{\"from\"")));
+    // One that has only added to it is understood.
+    told(&mut yard, 0, &hello(1, 3));
+    let says = around(&mut yard);
+    assert!(
+        says.contains("\"up\":true") && !says.contains("apart"),
+        "{says}"
+    );
+    // What makes no sense changes nothing.
+    let now = yard.now;
+    for packet in [&[][..], &[3, 1, 2], &[0x1a, 200], &[0x7a, 1, 0]] {
+        yard.devices[0].with(|shop, drives| shop.hear(now, id(1), packet, drives));
+    }
+    assert_eq!(around(&mut yard), says);
+}
+
+#[test]
+fn what_a_newer_printer_has_said_of_a_part_stays_when_an_older_one_makes_it() {
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.shop(0).stations[0].resting = true;
+    yard.shop(1).stations[0].resting = true;
+    yard.run(6);
+    let file = yard.devices[0].file("vase", &gcode("PLA", 0.2, 30));
+    let parts = vec![part("vase", 2, &[file])];
+    yard.shop(0).add(package("Vase", 1, parts)).unwrap();
+    yard.run(20);
+    // So that there is a record of the part too.
+    assert_eq!(about(&mut yard, 0, OfPart::Copies(4)), DONE);
+    yard.run(20);
+    // Newer devices have put something into every record, by a number not used yet.
+    let new = [0xfa, 0x01, 3, b'n', b'e', b'w'];
+    for (_, value) in yard.records.now.values_mut() {
+        value.extend_from_slice(&new);
+    }
+    for i in 0..2 {
+        yard.records.told[i] = yard.records.now.clone();
+        yard.restart(i);
+        yard.shop(i).clear(0, true);
+    }
+    yard.run(8);
+    assert_eq!(
+        about(&mut yard, 0, OfPart::Copies(3)),
+        DONE,
+        "it is understood"
+    );
+    yard.run(20);
+    yard.shop(1).stations[0].resting = false;
+    yard.until(200, "Bo makes one", |y| y.is_making(1));
+    let records = &yard.records.now;
+    assert!(records.len() >= 2);
+    for (key, (_, value)) in records {
+        assert!(value.ends_with(&new), "{key:?} has lost it: {value:?}");
+    }
 }

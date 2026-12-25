@@ -93,12 +93,9 @@ struct Printer {
 
 impl hs_device::Machine for Printer {
     fn request(&mut self, owner: bool, request: &[u8]) -> Vec<u8> {
-        if !hs_shop_device::may(owner, request) {
-            return hs_shop::refusal("owner");
-        }
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
-        self.shop.request(request, drives)
+        self.shop.request(owner, request, drives)
     }
 
     /// Called at least every twenty milliseconds, so this is also where the

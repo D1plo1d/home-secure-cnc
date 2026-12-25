@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The shop's things as they are said and kept: `proto/shop.proto`.
+//!
+//! What comes in may be from a newer device, or make no sense. What is needed to go on is
+//! checked here; the rest stands for nothing if it is not there.
+
+use crate::{HERE, Key, Material, Member, Needs, Roll, RollId, Shared, Size, Which};
+use crate::{Wish, group::VERSION, roll_id, roll_name};
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::Kind;
+use hs_wire as w;
+
+/// The longest name or word.
+const SHORT: usize = 255;
+
+/// A name, unless it is too long to be one.
+pub(crate) fn short(text: String) -> Option<String> {
+    (text.len() <= SHORT).then_some(text)
+}
+
+/// As much of a name as there may be of it.
+pub(crate) fn cut(text: &str) -> String {
+    text[..text.floor_char_boundary(SHORT)].into()
+}
+
+pub(crate) fn u16_of(number: u32) -> u16 {
+    number.try_into().unwrap_or(u16::MAX)
+}
+
+pub(crate) fn u8_of(number: u32) -> u8 {
+    number.try_into().unwrap_or(u8::MAX)
+}
+
+/// So many numbers: zeros for those that are not there.
+pub(crate) fn numbers<const N: usize>(from: &[f32]) -> [f32; N] {
+    core::array::from_fn(|i| from.get(i).copied().unwrap_or(0.0))
+}
+
+pub(crate) fn member(bytes: &[u8]) -> Option<Member> {
+    bytes.try_into().ok()
+}
+
+pub(crate) fn shared(bytes: &[u8]) -> Option<Shared> {
+    bytes.try_into().ok()
+}
+
+pub(crate) fn from_kind(kind: Kind) -> i32 {
+    match kind {
+        Kind::Printer => w::Kind::Printer.into(),
+        Kind::Mill => w::Kind::Mill.into(),
+    }
+}
+
+/// `None`: something that nobody had thought of yet.
+pub(crate) fn kind(kind: i32) -> Option<Kind> {
+    Some(match w::Kind::try_from(kind).ok()? {
+        w::Kind::Printer => Kind::Printer,
+        w::Kind::Mill => Kind::Mill,
+    })
+}
+
+pub(crate) fn from_material(material: &Material) -> w::Material {
+    w::Material {
+        kind: cut(&material.kind),
+        colour: cut(&material.colour),
+    }
+}
+
+pub(crate) fn material(material: w::Material) -> Option<Material> {
+    Some(Material {
+        kind: short(material.kind)?.to_ascii_uppercase(),
+        colour: short(material.colour)?.to_ascii_lowercase(),
+    })
+}
+
+pub(crate) fn from_which(which: Which) -> w::Machine {
+    w::Machine {
+        device: which.device.into(),
+        number: which.i.into(),
+    }
+}
+
+pub(crate) fn which(which: &w::Machine) -> Option<Which> {
+    Some(Which {
+        device: member(&which.device)?,
+        i: which.number.try_into().ok()?,
+    })
+}
+
+pub(crate) fn from_only(only: Option<&Vec<Which>>) -> Option<w::Machines> {
+    only.map(|only| w::Machines {
+        machines: only.iter().map(|which| from_which(*which)).collect(),
+    })
+}
+
+/// The machines that a file was sliced for, if it was. `None` if that makes no sense.
+pub(crate) fn only(only: Option<&w::Machines>) -> Option<Option<Vec<Which>>> {
+    only.map(|only| only.machines.iter().map(which).collect())
+        .map_or(Some(None), |only: Option<Vec<Which>>| only.map(Some))
+}
+
+pub(crate) fn from_key(key: Key) -> w::Key {
+    w::Key {
+        home: key.home.into(),
+        number: key.no,
+    }
+}
+
+pub(crate) fn key(key: &w::Key) -> Option<Key> {
+    Some(Key {
+        home: member(&key.home)?,
+        no: key.number,
+    })
+}
+
+pub(crate) fn from_wish(wish: &Wish) -> w::Wish {
+    w::Wish {
+        kind: cut(&wish.kind),
+        colour: cut(&wish.colour),
+        machine: wish.station.map(from_which),
+    }
+}
+
+pub(crate) fn wish(from: w::Wish) -> Option<Wish> {
+    Some(Wish {
+        kind: short(from.kind)?,
+        colour: short(from.colour)?,
+        station: match from.machine {
+            None => None,
+            Some(machine) => Some(which(&machine)?),
+        },
+    })
+}
+
+pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
+    w::Needs {
+        version: needs.version,
+        kind: from_kind(needs.kind),
+        model: cut(&needs.model),
+        min: needs.min.into(),
+        max: needs.max.into(),
+        reach: needs.reach,
+        layer: needs.layer.into(),
+        nozzle: needs.nozzle.into(),
+        material: Some(from_material(&needs.material)),
+        heat: needs.heat.into(),
+        filament: needs.filament,
+        seconds: needs.seconds,
+        spindle: needs.spindle,
+        tools: needs.tools.into(),
+    }
+}
+
+pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
+    let known = kind(from.kind);
+    Some(Needs {
+        // For a kind of machine that this one has not heard of it needs a newer one.
+        version: match known {
+            Some(_) => from.version,
+            None => from.version.max(VERSION + 1),
+        },
+        kind: known.unwrap_or(Kind::Printer),
+        model: short(from.model)?,
+        min: numbers(&from.min),
+        max: numbers(&from.max),
+        reach: from.reach,
+        layer: u16_of(from.layer),
+        nozzle: u16_of(from.nozzle),
+        material: material(from.material.unwrap_or_default())?,
+        heat: numbers(&from.heat),
+        filament: from.filament,
+        seconds: from.seconds,
+        spindle: from.spindle,
+        tools: u8_of(from.tools),
+    })
+}
+
+pub(crate) fn from_size(size: Size) -> w::Size {
+    w::Size {
+        full: size.full,
+        weight: size.weight,
+    }
+}
+
+pub(crate) fn size(size: Option<w::Size>) -> Size {
+    size.map_or_else(Size::default, |size| Size {
+        full: size.full,
+        weight: size.weight,
+    })
+}
+
+pub(crate) fn from_roll_id(id: Option<RollId>) -> String {
+    id.map(|id| roll_name(&id).into()).unwrap_or_default()
+}
+
+pub(crate) fn from_roll(roll: &Roll) -> w::Roll {
+    w::Roll {
+        id: from_roll_id(Some(roll.id)),
+        material: Some(from_material(&roll.material)),
+        name: cut(&roll.name),
+        size: Some(from_size(roll.size)),
+        left: roll.left,
+        told: roll.told,
+    }
+}
+
+pub(crate) fn roll(roll: w::Roll) -> Option<Roll> {
+    Some(Roll {
+        id: roll_id(&roll.id)?,
+        material: material(roll.material?)?,
+        name: short(roll.name)?,
+        size: size(roll.size),
+        left: roll.left,
+        told: roll.told,
+    })
+}
+
+/// All of them, or nothing if one makes no sense.
+pub(crate) fn all<T, U>(from: Vec<T>, of: impl Fn(T) -> Option<U>) -> Option<Vec<U>> {
+    from.into_iter().map(of).collect()
+}
+
+/// A device in a message of this one's own memory, where most are this one.
+pub(crate) fn from_home(home: Member) -> Vec<u8> {
+    match home {
+        HERE => Vec::new(),
+        home => home.into(),
+    }
+}
+
+pub(crate) fn home(bytes: &[u8]) -> Option<Member> {
+    match bytes {
+        [] => Some(HERE),
+        bytes => member(bytes),
+    }
+}

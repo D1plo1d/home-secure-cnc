@@ -23,6 +23,7 @@ use hs_shop::{
     Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop,
     StationConfig, Wish, Work,
 };
+use hs_wire::{self as w, Message, answer::What as Said, request::What};
 use motion_sim::machine::{Machine, printer_profile};
 
 const UNIX: u64 = 1_765_000_000;
@@ -134,12 +135,17 @@ impl Printer {
     }
 
     /// What the app hears.
-    fn request(&mut self, request: &[u8]) -> Vec<u8> {
-        self.shop.request(request, &mut [&mut self.rig])
+    fn ask(&mut self, what: What) -> Said {
+        let request = w::Request { what: Some(what) }.encode_to_vec();
+        let answer = self.shop.request(true, &request, &mut [&mut self.rig]);
+        w::Answer::decode(&answer[..]).unwrap().what.unwrap()
     }
 
-    fn ask(&mut self, request: &[u8]) -> String {
-        String::from_utf8(self.request(request)).unwrap()
+    fn look(&mut self) -> String {
+        match self.ask(What::Look(w::Nothing {})) {
+            Said::Json(json) => json,
+            other => panic!("{other:?}"),
+        }
     }
 
     /// Takes a file from the app.
@@ -664,10 +670,15 @@ fn slicer(name: &str, interface: Interface, serial: u32, len: u32) -> (Vec<u8>, 
     };
     (bytes, release)
 }
-fn offered(release: &Release, signed: bool) -> Vec<u8> {
-    let mut out = release.to_bytes();
-    out.extend_from_slice(&[u8::from(signed); 2420]);
-    out
+fn offer(
+    workshop: &Workshop,
+    i: usize,
+    release: &Release,
+    signed: bool,
+    approved: bool,
+) -> Result<bool, &'static str> {
+    let (shop, signature) = (&mut workshop.printer(i).shop, [u8::from(signed); 2420]);
+    shop.offer_slicer(&release.to_bytes(), &signature, approved)
 }
 fn give(workshop: &mut Workshop, i: usize, bytes: &[u8]) -> Result<(), &'static str> {
     let shop = &mut workshop.printer(i).shop;
@@ -681,15 +692,11 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     let whole = include_bytes!("../../../web/slicer/releases/1.0/cura.slicer");
     let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
     let (record, signature) = whole[2..2 + len].split_at(len - 2420);
-    let (real, read) = Release::read(record).expect("it can be read");
-    assert!(record == hs_slicer::RELEASE && read == record.len());
+    let real = Release::read(record).expect("it can be read");
+    assert!(record == hs_slicer::RELEASE);
     assert!(real.pack == hs_shop_device::name_of_pack(hs_slicer::PACK_BYTES));
     assert!(hs_shop_device::signed(record, signature));
     assert!(!hs_shop_device::signed(&record[1..], signature));
-    // Only the owner may have one that is not.
-    assert!(!hs_shop_device::may(false, &[0x13, 0, 1, 1]));
-    assert!(hs_shop_device::may(true, &[0x13, 0, 1, 1]));
-    assert!(hs_shop_device::may(false, &[0x13, 0, 0, 1]));
     let mut has = hs_slicer::INTERFACES.iter();
     assert!(has.any(|has| hs_shop::runs(*has, real.interface)));
 
@@ -705,7 +712,7 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
             first: FIRST.get_or_init(|| first.to_bytes()),
         });
     }
-    let state = |w: &Workshop, i: usize| w.printer(i).ask(&[0]);
+    let state = |w: &Workshop, i: usize| w.printer(i).look();
     let has = |w: &Workshop, i: usize, version: &str| {
         state(w, i).contains(&format!(
             "\"pack\":{{\"here\":true,\"name\":\"Cura\",\"version\":\"{version}\""
@@ -735,19 +742,23 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     workshop.run(400, "the others have it", |w| {
         has(w, 1, "5.0") && has(w, 2, "5.0")
     });
-    let mut read = vec![0x0b, 0, 0, 0, 100, 11];
-    read.extend_from_slice(b"slicer.pack");
-    let answer = workshop.printer(2).request(&read);
-    assert_eq!(answer[..5], [0, 0, 3, 13, 64]);
-    assert_eq!(answer[5..], bytes[100..][..answer.len() - 5]);
+    let read = What::ReadPart(w::ReadPart {
+        name: "slicer.pack".into(),
+        at: 100,
+    });
+    let Said::Piece(piece) = workshop.printer(2).ask(read) else {
+        panic!("it is there");
+    };
+    assert!(piece.size == 200_000 && piece.data.len() > 10_000);
+    assert_eq!(piece.data, bytes[100..][..piece.data.len()]);
 
     // A newer one: signed, and for an interface that the firmware knows. The old one is
     // used until it is there.
     let (newer, next) = slicer("Cura", (3, 1, 0), 6, 150_000);
     {
-        let shop = &mut workshop.printer(1).shop;
-        let offer = |shop: &mut Shop<_>, release: &Release, signed, approved| {
-            shop.offer_slicer(&offered(release, signed), approved)
+        let shop = &workshop;
+        let offer = |shop: &Workshop, release: &Release, signed, approved| {
+            offer(shop, 1, release, signed, approved)
         };
         let of = |interface, serial| slicer("Cura", interface, serial, 99).1;
         // Another major version, or more than the app has of its own: not even for the owner.
@@ -779,10 +790,7 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
 
     // Another slicer, which nobody has signed, if a person says so.
     let (other, release) = slicer("Blocks", (2, 0, 0), 1, 5000);
-    let offer = |w: &Workshop, approved| {
-        let offer = offered(&release, false);
-        w.printer(0).shop.offer_slicer(&offer, approved)
-    };
+    let offer = |w: &Workshop, approved| offer(w, 0, &release, false, approved);
     assert_eq!(offer(&workshop, false), Err("not signed"));
     assert_eq!(offer(&workshop, true), Ok(true));
     assert_eq!(give(&mut workshop, 0, &other), Ok(()));

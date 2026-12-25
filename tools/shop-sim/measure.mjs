@@ -17,7 +17,7 @@ let running, browser, page, app, port, failed = false;
 const picture = (name) => shoot(page, name);
 const button = (name) => app.getByRole("button", { name });
 const setup = () => app.locator("#setup");
-const settings = () => app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
+const settings = () => app.locator("body").evaluate(async () => await ask("settings", { machine: 0 }));
 const live = () => app.locator("body").evaluate(() => shop.stations[0].live);
 const bed = async () => (await fetch(`http://localhost:${port}/bed/0`)).json();
 /** Where something is, by eye: to half a millimetre. */
@@ -125,7 +125,7 @@ try {
   step("a printer that hardly anything is known of is set up with what it takes to move it");
 
   // The device itself refuses whatever could go too far.
-  const refused = await app.locator("body").evaluate(async () => { const out = []; for (const go of [() => command(0, 5, 7), () => command(0, 14, 0).f32(10), () => command(0, 6).f32(5).f32(0).f32(0).f32(10), () => command(0, 7).f32(5).f32(5)]) out.push(await go().ask().then(() => "done", (e) => e.message)); return out; });
+  const refused = await app.locator("body").evaluate(async () => { const out = []; for (const go of [() => command(0, { home: 7 }), () => command(0, { nudge: { motor: 0, by: 10 } }), () => command(0, { jog: { x: 5, speed: 10 } }), () => command(0, { extrude: { by: 5, speed: 5 } })]) out.push(await go().then(() => "done", (e) => e.message)); return out; });
   check(refused.every((why) => why === "not measured"), `the device refuses to move it any other way (${refused})`);
 
   await fetch(`http://localhost:${port}/bed/0/switches`); await letsGo();
@@ -173,7 +173,7 @@ try {
     await app.locator(`#su-${word}`).fill(String(to)); await app.locator(`[data-tune="${k}"]:enabled`).click();
     await app.locator('[data-tune="stop"]').waitFor();
     if (!k) await picture("heat");
-    await app.locator("body").evaluate((_, word) => new Promise((done) => { const wait = async () => ((new TextDecoder().decode(await ask(0x0f, 0).ask())).includes(word) ? setTimeout(wait, 300) : done()); wait(); }), word);
+    await app.locator("body").evaluate((_, word) => new Promise((done) => { const wait = async () => ((await ask("settings", { machine: 0 })).includes(word) ? setTimeout(wait, 300) : done()); wait(); }), word);
   }
   check((await settings()).match(/control: pid/g)?.length === 2, "both have PID numbers of their own");
   step("the printer finds out how its heaters behave");

@@ -10,14 +10,14 @@
 //! version (<https://semver.org>), and a slicer that needs one that the app here does not
 //! have is not taken: [`runs`].
 
-use crate::keep::{In, Out};
 use crate::queue::Shared;
 use crate::share::number_of;
 use crate::shop::{Files, Shop};
-use crate::{Naming, share};
+use crate::{Naming, share, wire};
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_wire::{self as w, Message};
 
 /// A semantic version of the interface: major, minor and patch.
 pub type Interface = (u16, u16, u16);
@@ -43,7 +43,8 @@ pub struct Slicer {
     /// Whether a signature (the second) of a release (the first) is by whoever makes this
     /// firmware.
     pub signed: fn(&[u8], &[u8]) -> bool,
-    /// The release that this firmware was made with, to ask others for.
+    /// The release that this firmware was made with, to ask others for: a `Release` of
+    /// `proto/shop.proto`.
     pub first: &'static [u8],
 }
 
@@ -64,44 +65,50 @@ pub struct Release {
     pub version: String,
 }
 
-/// How a release is written. In the first the interface was one number.
-const FORMAT: u8 = 2;
-
 /// Bytes in a signature: ML-DSA-44.
 const SIGNATURE: usize = 2420;
 
 impl Release {
-    /// Reads one, and how many bytes it is. What follows may be its signature.
-    pub fn read(bytes: &[u8]) -> Option<(Self, usize)> {
-        let mut r = In(bytes);
-        if r.u8()? != FORMAT {
-            return None;
+    /// Reads one.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        Self::from_wire(&w::Release::decode(bytes).ok()?)
+    }
+
+    pub(crate) fn from_wire(from: &w::Release) -> Option<Self> {
+        let number = |number: u32| u16::try_from(number).ok();
+        let sound = (1..=40).contains(&from.name.len()) && from.version.len() <= 40;
+        sound.then_some(())?;
+        Some(Self {
+            interface: (
+                number(from.major)?,
+                number(from.minor)?,
+                number(from.patch)?,
+            ),
+            serial: from.serial,
+            sha: from.sha[..].try_into().ok()?,
+            pack: wire::shared(&from.pack)?,
+            name: from.name.clone(),
+            version: from.version.clone(),
+        })
+    }
+
+    pub(crate) fn to_wire(&self) -> w::Release {
+        let (major, minor, patch) = self.interface;
+        w::Release {
+            major: major.into(),
+            minor: minor.into(),
+            patch: patch.into(),
+            serial: self.serial,
+            sha: self.sha.into(),
+            pack: self.pack.into(),
+            name: self.name.clone(),
+            version: self.version.clone(),
         }
-        let release = Self {
-            interface: (r.u16()?, r.u16()?, r.u16()?),
-            serial: r.u32()?,
-            sha: r.take(32)?.try_into().ok()?,
-            pack: r.take(68)?.try_into().ok()?,
-            name: r.text()?,
-            version: r.text()?,
-        };
-        let sound = (1..=40).contains(&release.name.len()) && release.version.len() <= 40;
-        sound.then_some((release, bytes.len() - r.0.len()))
     }
 
     /// As [`Self::read`] reads it, for somebody to sign.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Out(alloc::vec![FORMAT]);
-        let (major, minor, patch) = self.interface;
-        for number in [major, minor, patch] {
-            out.u16(number);
-        }
-        out.u32(self.serial);
-        out.0.extend_from_slice(&self.sha);
-        out.0.extend_from_slice(&self.pack);
-        out.text(&self.name);
-        out.text(&self.version);
-        out.0
+        self.to_wire().encode_to_vec()
     }
 
     /// The interface that it needs, for the app.
@@ -129,7 +136,7 @@ impl<F: Files> Shop<F> {
     /// Gives the app a slicer, so that it takes models as well as G-code.
     pub fn set_slicer(&mut self, slicer: Slicer) {
         self.slicer = Some(slicer);
-        let first = Release::read(slicer.first).map(|(release, _)| release);
+        let first = Release::read(slicer.first);
         self.release = first.filter(|first| self.takes(first));
     }
 
@@ -236,14 +243,18 @@ impl<F: Files> Shop<F> {
     /// The app offers a slicer: a release, and its signature. Whether it should go on and
     /// give it, or why not. `approved`: a person wants it whoever has signed it, and
     /// whatever is here.
-    pub fn offer_slicer(&mut self, bytes: &[u8], approved: bool) -> Result<bool, &'static str> {
+    pub fn offer_slicer(
+        &mut self,
+        bytes: &[u8],
+        signature: &[u8],
+        approved: bool,
+    ) -> Result<bool, &'static str> {
         let slicer = self.slicer.ok_or("gone")?;
-        let (release, len) = Release::read(bytes).ok_or("cannot")?;
+        let release = Release::read(bytes).ok_or("cannot")?;
         if !self.takes(&release) {
             return Err("interface");
         }
-        let signature = &bytes[len..];
-        let signed = signature.len() == SIGNATURE && (slicer.signed)(&bytes[..len], signature);
+        let signed = signature.len() == SIGNATURE && (slicer.signed)(bytes, signature);
         if !signed && !approved {
             return Err("not signed");
         }

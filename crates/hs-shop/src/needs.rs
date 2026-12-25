@@ -46,6 +46,9 @@ impl Material {
 /// Zero, or nothing, where the file does not say.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Needs {
+    /// The oldest version of what devices say to each other whose machines know enough to
+    /// make it: `proto/shop.proto`.
+    pub version: u32,
     /// A printer or a mill.
     pub kind: Kind,
     /// The model it was made for, in the slicer's words.
@@ -143,6 +146,8 @@ pub enum Never {
     Spindle,
     /// It was sliced for other machines.
     Sliced,
+    /// It needs something that this machine's software does not know.
+    Version,
 }
 
 /// Whether a machine can make something.
@@ -196,6 +201,9 @@ pub fn fit(
 }
 
 fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never> {
+    if needs.version > crate::group::VERSION {
+        return Some(Never::Version);
+    }
     if needs.kind != can.kind {
         return Some(Never::Kind);
     }

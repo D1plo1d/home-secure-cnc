@@ -642,7 +642,7 @@ impl<F: Files> Shop<F> {
             return Err(NotTaken::Incomplete);
         }
         // What is kept about a file is less than this and its name.
-        let only_bytes = only.as_ref().map_or(0, |only| 9 * only.len());
+        let only_bytes = only.as_ref().map_or(0, |only| 16 * only.len());
         if !self.has_room(230 + name.len() + only_bytes) {
             return Err(NotTaken::QueueFull);
         }

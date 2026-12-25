@@ -184,39 +184,16 @@ what to write on that roll.
 
 ## Requests
 
-The app's requests are Home Secure's request `60` (`hs_device::Machine`), then:
+The app's requests are Home Secure's request `60` (`hs_device::Machine`) with a `Request` of
+[`proto/shop.proto`](../proto/shop.proto) behind it, which says what each does. The answer is an
+`Answer`: that it is done, what was asked for, or `refused` and why not, in words for programs.
+[`wire.md`](wire.md) is about the format, and how to change it.
 
-| Request | | Answer |
-|---|---|---|
-| Everything | `00` | JSON |
-| New file | `01` ‖ length[4] ‖ name ‖ perhaps the machines it was sliced for: count[1] ‖ machines | number[4] |
-| Piece | `02` ‖ file[4] ‖ at[4] ‖ bytes | |
-| All there | `03` ‖ file[4] | what it needs, JSON |
-| Add a package | `04` ‖ copies[2] ‖ name ‖ count[1] ‖ parts | number[4] |
-| Change a package | `05` ‖ package[4] ‖ `00` remove, `01` put back, `02` ‖ place[2], `03` ‖ copies[2], `04` ‖ held[1] | |
-| Change a part | `06` ‖ package[4] ‖ part[4] ‖ `00` try again, `01` ‖ copies[2], `02` ‖ wish, `03` one more, `04` it is not being made on a device that is gone | |
-| Bed is clear | `07` ‖ machine[1] ‖ came out well[1] | |
-| Command | `08` ‖ machine[1] ‖ command (`read_command` in `api.rs`) | |
-| Material | `09` ‖ machine[1] ‖ `00` ‖ material ‖ roll: load, `01` ‖ perhaps whether the old roll is empty[1]: done my part, `02` more, `03` leave it, `04` ‖ material ‖ roll: in there already, `05` ‖ resting[1], `06` ‖ change rolls in a print[1], `07` start with too little, `08` there is filament, carry on, `09` ‖ empty[1]: I have seen what to write on the roll that was pulled out, `0a` ‖ °C (f32): how warm the bed rests while a print waits for filament, 0 for off, `0b` ‖ a person starts each job[1], `0c` start the next | for `00` and `04` the roll's name[4] |
-| Read | `0a` ‖ file[4] ‖ at[4] | up to 32 kB |
-| The slicer | `0b` ‖ at[4] ‖ name | length of the whole[4] ‖ up to 32 kB, of `slicer.pack`, or of a file compressed with gzip (`hs_slicer::part`) |
-| Offer it a slicer | `13` ‖ `00` ‖ the owner wants it whatever it is[1] ‖ record ‖ signature ([`slicer.md`](slicer.md)) | whether it is wanted[1], or `02` ‖ `interface`, `not signed`, `not newer` or `owner` |
-| Give it that slicer | `13` ‖ `01` ‖ at[4] ‖ bytes, in order | `02` ‖ `not it` at the end if it is another |
-| Give up the queue on a card that is not in | `0c` | |
-| Set up a machine | `0d` ‖ machine[1] (`ff` for a new one) ‖ name ‖ model ‖ Cura's name ‖ profile ‖ settings, the last two with a length[2] | `00` ‖ machine[1], or `01` ‖ section, key and why, with bars between |
-| Take a machine away | `0e` ‖ machine[1] | |
-| A machine's settings | `0f` ‖ machine[1] | text |
-| Ask another device | `11` ‖ device[8] ‖ a request | a number[4] to ask for the answer with |
-| Its answer | `12` ‖ number[4] | the answer whole, or `02` ‖ `not yet` |
-| Rolls | `14` ‖ `00` all, `01` ‖ name[4]: forget it, `02` ‖ name[4] ‖ mm (f32): that is left, `03` ‖ width[1] ‖ height[1] of labels in mm, zeros for none | JSON for `00` |
-| What a barcode is on | `10` ‖ code[8] ‖ perhaps a material ‖ size, to remember | the material and size, or nothing |
+A machine is meant by its place in what `look` tells; between devices by its device and the
+number that it has there, which stays its own.
 
-A part is copies[2] ‖ name ‖ wish ‖ count[1] ‖ files[4 each]; a wish is material ‖
-`00`, or `01` ‖ machine; a roll is nothing, `01` ‖ its name[4], or `02` ‖ its name or zeros[4] ‖ what it is called ‖ size ‖ what is left in mm (f32, below 0 if nobody knows); a size is a full roll in mm (f32) ‖ g per m (f32); a machine is device[8] ‖ its own number[1] (`no`, not its place); a material is kind ‖ colour. Texts have their length[1]
-in front; numbers are big endian. The answer starts with `00` done, `01` not
-understood, or `02` ‖ why not, in words for programs. Twice a second each machine
-says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev` changes, the app
-asks for everything again.
+Twice a second each machine says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev`
+changes, the app asks for everything again.
 
 ## Printers with a device each
 
