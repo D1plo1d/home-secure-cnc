@@ -36,7 +36,7 @@ jobs:
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
           git -c http.extraheader="AUTHORIZATION: basic $auth" \
-            fetch --quiet --depth 1 origin "$GITHUB_REF"
+            fetch --quiet --depth 2 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install Rust
@@ -48,6 +48,14 @@ jobs:
       - run: cargo test --workspace --locked
       - name: The slicer that printers get is of what is in the source
         run: python3 web/slicer/pack.py check
+      - run: node web/shop-app/wire.test.mjs
+      # docs/wire.md. The commit before this one is what is on `main`.
+      - name: What printers say is understood by those from before
+        run: |
+          mkdir before
+          git show HEAD^:proto/shop.proto > before/shop.proto || exit 0
+          npx --yes @bufbuild/buf@1 breaking proto --against before \
+            --config '{"version":"v2","breaking":{"use":["WIRE"]}}'
       - run: cargo doc --workspace --no-deps --locked
 
   device:

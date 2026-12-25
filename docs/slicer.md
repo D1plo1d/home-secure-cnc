@@ -72,18 +72,16 @@ file in this repository is signed with that key as well, until there is a releas
 
 ## The file
 
-Numbers have the highest byte first. A text is its length[1] and UTF-8.
-
 ```
 file    = length[2] ‖ record ‖ signature[2420] ‖ pack
-record  = 02 ‖ major[2] ‖ minor[2] ‖ patch[2] ‖ serial[4] ‖ SHA-256 of the pack[32] ‖ reference[68] ‖ name ‖ version
+record  = a `Release` of proto/shop.proto
 pack    = length[4] ‖ page, by gzip ‖ rest
 ```
 
-`major`, `minor` and `patch` are the oldest interface that it can do with. The
-`length` in front of the record counts the signature too, which is ML-DSA-44 for the context
+The lengths have the highest byte first. `major`, `minor` and `patch` in the record are the
+oldest interface that the slicer can do with. The `length` in front of the record counts the signature too, which is ML-DSA-44 for the context
 `home-secure-cnc/slicer/v1`. A newer release has a higher `serial`; `version` is for people. The
-`reference` is what devices call the pack (`hs_shop_device::name_of_pack`). The page is an HTML
+`pack` in it is what devices call the pack (`hs_shop_device::name_of_pack`). The page is an HTML
 document with all that it needs in it. What is in the `rest` is the slicer's own business.
 
 ```sh

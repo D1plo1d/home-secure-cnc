@@ -17,7 +17,9 @@ publish = false
 hs-motion = { path = "crates/hs-motion" }
 hs-cnc = { path = "crates/hs-cnc" }
 hs-shop = { path = "crates/hs-shop" }
+hs-wire = { path = "crates/hs-wire" }
 libm = "0.2"
+prost = { version = "0.14", default-features = false, features = ["derive"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

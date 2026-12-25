@@ -71,12 +71,6 @@ pub fn signed(release: &[u8], signature: &[u8]) -> bool {
     VerifyingKey::from_bytes(RELEASE_KEY).is_some_and(|key| key.verify(release, SLICER, signature))
 }
 
-/// Whether somebody may ask for that. Only the owner may have a slicer that nobody has
-/// signed: `docs/slicer.md`.
-pub fn may(owner: bool, request: &[u8]) -> bool {
-    owner || !request.starts_with(&[0x13, 0, 1])
-}
-
 /// For `Machine::fetch`.
 pub fn fetch<F: Files>(shop: &Shop<F>) -> Option<Fetch> {
     let (shared, home) = shop.wanted()?;

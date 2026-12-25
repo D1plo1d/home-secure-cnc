@@ -2,6 +2,7 @@
 
 //! Puts the app's script into its page, as a device serves one document.
 
+use prost_types::field_descriptor_proto::{Label, Type};
 use std::{env, fs, path::Path, process::Command};
 
 include!("../../web/slim.rs");
@@ -11,7 +12,11 @@ fn main() {
     let app = Path::new("../../web/shop-app");
     println!("cargo:rerun-if-changed={}", app.display());
     let page = fs::read_to_string(app.join("index.html")).expect("the page");
-    let script = slim(&fs::read_to_string(app.join("app.js")).expect("the script"));
+    let read = |name| slim(&fs::read_to_string(app.join(name)).expect("the script"));
+    let (wire, script) = (read("wire.js"), read("app.js"));
+    let strict = "\"use strict\";\n";
+    assert_eq!(script.matches(strict).count(), 1);
+    let script = script.replace(strict, &format!("{strict}{}{wire}", schema()));
     assert!(
         !script.contains("</script"),
         "it would end the script early"
@@ -26,6 +31,48 @@ fn main() {
     let page = page.replace("SOURCE</p>", &format!("{}</p>", source()));
     let out = env::var("OUT_DIR").expect("set by cargo");
     fs::write(Path::new(&out).join("app.html"), page).expect("room for the app");
+}
+
+/// What the app says and hears, for `web/shop-app/wire.js`: every message of
+/// `proto/shop.proto` that is in one of these.
+fn schema() -> String {
+    println!("cargo:rerun-if-changed=../../proto");
+    let set = protox::compile(["shop.proto"], ["../../proto"]).expect("the schema");
+    let of = |name: &str| {
+        let mut messages = set.file[0].message_type.iter();
+        messages.find(|message| message.name() == name)
+    };
+    let mut names: Vec<String> = ["Request", "Answer", "Release"].map(String::from).into();
+    let mut out = String::from("const SCHEMA = {");
+    let mut at = 0;
+    while let Some(name) = names.get(at).cloned() {
+        at += 1;
+        out += &format!("{name}:{{");
+        for field in &of(&name).expect("a message").field {
+            let kind = field.type_name().rsplit('.').next().unwrap_or("");
+            let kind = match field.r#type() {
+                Type::Uint32 | Type::Uint64 | Type::Enum => "u",
+                Type::Sint32 => "z",
+                Type::Bool => "o",
+                Type::Float => "f",
+                Type::Fixed32 => "x",
+                Type::String => "s",
+                Type::Bytes => "b",
+                Type::Message => kind,
+                other => panic!("wire.js does not know {other:?}"),
+            };
+            if field.r#type() == Type::Message && !names.iter().any(|name| name == kind) {
+                names.push(kind.into());
+            }
+            let many = field.label() == Label::Repeated;
+            // What is one of several, or optional, or a message, is there or not.
+            let there = field.oneof_index.is_some() || field.r#type() == Type::Message;
+            let how = [",2", "", ",1"][usize::from(many) * 2 + usize::from(!many && !there)];
+            out += &format!("{}:[{},\"{kind}\"{how}],", field.name(), field.number());
+        }
+        out += "},";
+    }
+    out + "};\n"
 }
 
 /// Where a browser finds the newest slicer for each interface that one has needed, as

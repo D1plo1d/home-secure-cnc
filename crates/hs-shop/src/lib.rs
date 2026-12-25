@@ -33,9 +33,9 @@ mod share;
 mod shop;
 mod slicer;
 mod talk;
+mod wire;
 
 pub use agree::{Change, Decision, Version, merge};
-pub use api::refusal;
 pub use group::Names;
 pub use guide::{Guide, Step};
 pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};

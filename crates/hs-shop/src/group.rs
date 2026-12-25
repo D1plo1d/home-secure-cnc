@@ -11,24 +11,22 @@
 //! they say, and may lose it.
 
 use crate::agree::Board;
-use crate::keep::{In, Out};
+use crate::api::not_understood;
 use crate::queue::{HERE, Job, Key, Member, Which};
 use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::slicer::Release;
 use crate::talk::{Heard, Talk};
-use crate::{Can, Material, Shape, Shared};
+use crate::{Can, Material, Shape, Shared, wire};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::Kind;
+use hs_wire::{self as w, Message, packet, question};
 
-/// Kinds of packets besides questions and answers.
-const HELLO: u8 = 3;
-const EVENT: u8 = 4;
-
-/// The kind of question there is.
-const PASSED_ON: u8 = 0;
+/// The version of what devices say to each other and agree on, and the oldest one that this
+/// device can still do with. `docs/wire.md` says when it goes up: hardly ever.
+pub(crate) const VERSION: u32 = 1;
+const LOWEST: u32 = 1;
 
 /// Milliseconds between looking whether there is anything to say.
 const LOOK_EVERY: u32 = 20;
@@ -79,6 +77,26 @@ pub(crate) struct OtherStation {
     asks: Option<(Key, u32)>,
 }
 
+/// Why two devices do not understand each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Apart {
+    /// The other one speaks only what is too new for this one.
+    Newer,
+    /// Or only what is too old.
+    Older,
+}
+
+/// How a device stands to one that speaks the versions from `lowest` to `highest`.
+fn apart(lowest: u32, highest: u32) -> Option<Apart> {
+    if lowest > VERSION {
+        Some(Apart::Newer)
+    } else if highest < LOWEST {
+        Some(Apart::Older)
+    } else {
+        None
+    }
+}
+
 /// Another device of the group.
 #[derive(Clone, Debug)]
 pub(crate) struct Other {
@@ -86,8 +104,12 @@ pub(crate) struct Other {
     /// Whether the device core can reach it.
     pub(crate) up: bool,
     heard: Option<u32>,
+    /// Nothing is said to it but hello, if so, and nothing else taken from it.
+    pub(crate) apart: Option<Apart>,
     pub(crate) revision: u32,
     pub(crate) stations: Vec<OtherStation>,
+    /// What the machines are called of one that is [`Self::apart`].
+    pub(crate) called: Vec<String>,
 }
 
 /// The answers to requests passed on.
@@ -162,6 +184,11 @@ impl Group {
     }
 
     pub(crate) fn is_present(&self, other: &Other) -> bool {
+        other.apart.is_none() && self.is_heard(other)
+    }
+
+    /// Whether it says anything, if only that it does not understand.
+    pub(crate) fn is_heard(&self, other: &Other) -> bool {
         other.up
             && other
                 .heard
@@ -209,100 +236,73 @@ impl Group {
     }
 }
 
-fn write_station(out: &mut Out, station: &Station, left: Option<f32>) {
+fn from_station(station: &Station, left: Option<f32>) -> w::Station {
     let can = &station.config.can;
-    out.u8(station.no);
-    out.text(&station.config.name);
-    out.u8(u8::from(can.kind == Kind::Mill));
-    out.text(&can.model);
-    for value in can.min.iter().chain(&can.max).chain(&can.heat) {
-        out.f32(*value);
-    }
-    let (shape, size) = match can.shape {
-        Shape::Square => (0, 0.0),
-        Shape::Round(reach) => (1, reach),
-        Shape::Belt(clear) => (2, clear),
-    };
-    out.u8(shape);
-    out.f32(size);
-    out.u16(can.finest);
-    out.u16(can.nozzle);
-    out.f32(can.spindle);
-    out.u8(u8::from(station.resting || station.config.unchecked));
-    for material in [
-        station.loaded.as_ref(),
-        station.guide.as_ref().and_then(|guide| guide.to.as_ref()),
-    ] {
-        out.u8(u8::from(material.is_some()));
-        if let Some(material) = material {
-            out.material(material);
-        }
-    }
+    let changing = station.guide.as_ref().and_then(|guide| guide.to.as_ref());
     // What only its own device knows of means nothing to others.
     let asks = station.wants.as_ref().map(|(job, _)| job);
     let asks = asks.filter(|job| job.home != HERE);
-    out.u8(u8::from(asks.is_some()));
-    if let Some(job) = asks {
-        out.key(crate::share::key_of(job));
-        out.u32(job.part);
+    w::Station {
+        number: station.no.into(),
+        kind: wire::from_kind(can.kind),
+        model: wire::cut(&can.model),
+        min: can.min.into(),
+        max: can.max.into(),
+        heat: can.heat.into(),
+        shape: match can.shape {
+            Shape::Square => None,
+            Shape::Round(reach) => Some(w::station::Shape::Round(reach)),
+            Shape::Belt(clear) => Some(w::station::Shape::Belt(clear)),
+        },
+        finest: can.finest.into(),
+        nozzle: can.nozzle.into(),
+        spindle: can.spindle,
+        resting: station.resting || station.config.unchecked,
+        loaded: station.loaded.as_ref().map(wire::from_material),
+        changing: changing.map(wire::from_material),
+        asks: asks.map(|job| w::OfPart {
+            package: Some(wire::from_key(crate::share::key_of(job))),
+            part: job.part,
+        }),
+        left,
+        swaps: station.swaps || station.is_alone(),
+        by_hand: station.by_hand,
     }
-    out.f32(left.unwrap_or(-1.0));
-    out.u8(u8::from(station.swaps || station.is_alone()));
-    out.u8(u8::from(station.by_hand));
 }
 
-fn read_station(r: &mut In<'_>) -> Option<OtherStation> {
-    let (i, name) = (r.u8()?, r.text()?);
-    let kind = match r.u8()? {
-        0 => Kind::Printer,
-        _ => Kind::Mill,
+fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
+    let material = |material: Option<w::Material>| match material {
+        None => Some(None),
+        Some(material) => wire::material(material).map(Some),
     };
-    let model = r.text()?;
-    let mut numbers = [0.0; 8];
-    for number in &mut numbers {
-        *number = r.f32()?;
-    }
-    let [a, b, c, d, e, f, g, h] = numbers;
-    let can = Can {
-        kind,
-        model,
-        min: [a, b, c],
-        max: [d, e, f],
-        heat: [g, h],
-        shape: match (r.u8()?, r.f32()?) {
-            (0, _) => Shape::Square,
-            (1, reach) => Shape::Round(reach),
-            (_, clear) => Shape::Belt(clear),
-        },
-        finest: r.u16()?,
-        nozzle: r.u16()?,
-        spindle: r.f32()?,
-    };
-    let resting = r.u8()? != 0;
-    let mut material = || {
-        Some(match r.u8()? {
-            0 => None,
-            _ => Some(r.material()?),
-        })
-    };
-    let (loaded, changing) = (material()?, material()?);
-    let asks = match r.u8()? {
-        0 => None,
-        _ => Some((r.key()?, r.u32()?)),
-    };
-    // One that is not up to date does not say.
-    let left = r.f32().filter(|left| *left >= 0.0);
     Some(OtherStation {
-        i,
-        name,
-        can,
-        loaded,
-        left,
-        swaps: r.u8().is_some_and(|swaps| swaps != 0),
-        by_hand: r.u8().is_some_and(|by_hand| by_hand != 0),
-        resting,
-        changing,
-        asks,
+        i: u8::try_from(from.number).ok()?,
+        name: wire::short(name)?,
+        can: Can {
+            kind: wire::kind(from.kind)?,
+            model: wire::short(from.model)?,
+            min: wire::numbers(&from.min),
+            max: wire::numbers(&from.max),
+            heat: wire::numbers(&from.heat),
+            shape: match from.shape {
+                None => Shape::Square,
+                Some(w::station::Shape::Round(reach)) => Shape::Round(reach),
+                Some(w::station::Shape::Belt(clear)) => Shape::Belt(clear),
+            },
+            finest: wire::u16_of(from.finest),
+            nozzle: wire::u16_of(from.nozzle),
+            spindle: from.spindle,
+        },
+        loaded: material(from.loaded)?,
+        left: from.left,
+        swaps: from.swaps,
+        by_hand: from.by_hand,
+        resting: from.resting,
+        changing: material(from.changing)?,
+        asks: match from.asks {
+            None => None,
+            Some(asks) => Some((wire::key(&asks.package?)?, asks.part)),
+        },
     })
 }
 
@@ -326,8 +326,10 @@ impl<F: Files> Shop<F> {
                     id: *id,
                     up: *up,
                     heard: None,
+                    apart: None,
                     revision: 0,
                     stations: Vec::new(),
+                    called: Vec::new(),
                 }),
             }
         }
@@ -364,28 +366,43 @@ impl<F: Files> Shop<F> {
         if !self.group.others.iter().any(|other| other.id == from) {
             return;
         }
-        match packet.split_first() {
-            Some((&HELLO, hello)) => {
-                self.greeted(from, &mut In(hello));
-            }
-            Some((&EVENT, event)) if event.first() == Some(&b'{') => {
-                let mut said = Vec::from(&b"{\"from\":\""[..]);
-                said.extend_from_slice(hex(&from).as_bytes());
-                said.extend_from_slice(b"\",");
-                said.extend_from_slice(&event[1..]);
-                if self.group.events.len() >= 16 {
-                    self.group.events.pop_front();
+        let Some(what) = w::Packet::decode(packet)
+            .ok()
+            .and_then(|packet| packet.what)
+        else {
+            return;
+        };
+        if let packet::What::Hello(hello) = what {
+            self.greeted(from, hello);
+            return;
+        }
+        let known = self.group.others.iter().find(|other| other.id == from);
+        if known.is_none_or(|other| other.apart.is_some()) {
+            return;
+        }
+        let heard = match what {
+            packet::What::Hello(_) => None,
+            packet::What::Event(event) => {
+                if let Some(event) = event.strip_prefix('{') {
+                    let from = hex(&from);
+                    let said = alloc::format!("{{\"from\":\"{from}\",{event}");
+                    if self.group.events.len() >= 16 {
+                        self.group.events.pop_front();
+                    }
+                    self.group.events.push_back(said.into_bytes());
                 }
-                self.group.events.push_back(said);
+                None
             }
-            _ => match self.group.talk.hear(now, from, packet) {
-                Some(Heard::Question(number, question)) => {
-                    let answer = self.answer_other(from, &question, drives);
-                    self.group.talk.answer(now, from, number, answer);
-                }
-                Some(Heard::Answer(ticket, answer)) => self.answered(ticket, answer),
-                None => {}
-            },
+            packet::What::Question(said) => self.group.talk.hear_question(now, from, said),
+            packet::What::Answer(said) => self.group.talk.hear_answer(now, from, said),
+        };
+        match heard {
+            Some(Heard::Question(number, question)) => {
+                let answer = self.answer_other(from, &question, drives);
+                self.group.talk.answer(now, from, number, answer);
+            }
+            Some(Heard::Answer(ticket, answer)) => self.answered(ticket, answer),
+            None => {}
         }
     }
 
@@ -401,24 +418,22 @@ impl<F: Files> Shop<F> {
             return;
         }
         self.group.hello = Some((now, revision));
-        let mut head = Out(alloc::vec![HELLO]);
-        head.u32(revision);
-        // Which machines there are, so that one that was taken away goes.
-        head.u8(self.stations.len() as u8);
-        self.stations.iter().for_each(|station| head.u8(station.no));
-        // And which slicer is here, for those that have none.
-        let release = self.release_here().map(Release::to_bytes);
-        let release = release.unwrap_or_default();
-        head.u8(release.len() as u8);
-        head.0.extend_from_slice(&release);
-        let mut hellos: Vec<Vec<u8>> = Vec::new();
-        for station in &self.stations {
-            let mut out = Out(head.0.clone());
-            write_station(&mut out, station, self.left_on(station));
-            hellos.push(out.0);
-        }
+        let hello = |station: Option<&Station>| w::Hello {
+            lowest: LOWEST,
+            highest: VERSION,
+            name: station
+                .map(|s| wire::cut(&s.config.name))
+                .unwrap_or_default(),
+            revision,
+            // Which machines there are, so that one that was taken away goes.
+            machines: self.stations.iter().map(|s| s.no.into()).collect(),
+            // And which slicer is here, for those that have none.
+            release: self.release_here().map(Release::to_wire),
+            station: station.map(|station| from_station(station, self.left_on(station))),
+        };
+        let mut hellos: Vec<w::Hello> = self.stations.iter().map(|s| hello(Some(s))).collect();
         if hellos.is_empty() {
-            hellos.push(head.0);
+            hellos.push(hello(None));
         }
         let to: Vec<Member> = self
             .group
@@ -429,46 +444,53 @@ impl<F: Files> Shop<F> {
             .collect();
         for id in to {
             for hello in &hellos {
-                self.group.talk.tell(id, hello.clone());
+                let hello = packet::What::Hello(hello.clone());
+                self.group.talk.tell(id, hello);
             }
         }
     }
 
-    fn greeted(&mut self, from: Member, r: &mut In<'_>) -> Option<()> {
-        let revision = r.u32()?;
-        let count = r.u8()?;
-        let there = r.take(count.into())?;
-        let len = r.u8()?;
-        if let Some((release, _)) = Release::read(r.take(len.into())?) {
-            self.hear_of(release);
-        }
-        let station = if r.0.is_empty() {
-            None
-        } else {
-            Some(read_station(r)?)
-        };
+    fn greeted(&mut self, from: Member, hello: w::Hello) {
         let now = self.group.now;
-        let other = self
-            .group
-            .others
-            .iter_mut()
-            .find(|other| other.id == from)?;
+        let others = &mut self.group.others;
+        let Some(other) = others.iter_mut().find(|other| other.id == from) else {
+            return;
+        };
         let mut news = !other.up || other.heard.is_none_or(|at| now.wrapping_sub(at) >= GONE);
         (other.up, other.heard) = (true, Some(now));
-        news |= other.revision != revision;
-        other.revision = revision;
-        other.stations.retain(|s| there.contains(&s.i));
-        if let Some(station) = station {
-            match other.stations.iter_mut().find(|s| s.i == station.i) {
-                Some(known) => *known = station,
-                None => other.stations.push(station),
+        let apart = apart(hello.lowest, hello.highest);
+        news |= core::mem::replace(&mut other.apart, apart) != apart;
+        if apart.is_some() {
+            // Nothing else is sure to mean what it does here.
+            other.stations.clear();
+            if let Some(name) = wire::short(hello.name)
+                && !other.called.contains(&name)
+                && other.called.len() < 32
+            {
+                other.called.push(name);
+                news = true;
+            }
+        } else {
+            other.called.clear();
+            news |= other.revision != hello.revision;
+            other.revision = hello.revision;
+            let there = |i: u8| hello.machines.contains(&i.into());
+            other.stations.retain(|s| there(s.i));
+            let station = hello.station.and_then(|it| read_station(hello.name, it));
+            if let Some(station) = station {
+                match other.stations.iter_mut().find(|s| s.i == station.i) {
+                    Some(known) => *known = station,
+                    None => other.stations.push(station),
+                }
+            }
+            if let Some(release) = hello.release.as_ref().and_then(Release::from_wire) {
+                self.hear_of(release);
             }
         }
         if news {
             // The app shows who is there, and whether anybody can make a part.
             self.group.view = self.group.view.wrapping_add(1);
         }
-        Some(())
     }
 
     // ---- Questions of others ----
@@ -479,18 +501,26 @@ impl<F: Files> Shop<F> {
         question: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        let mut r = In(question);
-        // Not further than that, and who asks is not known here to be the owner, who alone
-        // may give a device any slicer.
-        if r.u8() != Some(PASSED_ON) || matches!(r.0.first(), Some(&(0x11..=0x13)) | None) {
-            return Vec::new();
+        use w::request::What;
+        let question = w::Question::decode(question).ok();
+        let Some(question::What::PassedOn(request)) = question.and_then(|q| q.what) else {
+            return not_understood();
+        };
+        let Some(what) = w::Request::decode(&request[..]).ok().and_then(|r| r.what) else {
+            return not_understood();
+        };
+        match what {
+            // Not further than that.
+            What::PassOn(_) | What::AnswerOf(_) => return not_understood(),
+            What::Look(_) => {
+                let until = self.group.now.wrapping_add(WATCH_FOR);
+                self.group.watched.retain(|(who, _)| *who != from);
+                self.group.watched.push((from, until));
+            }
+            _ => {}
         }
-        if r.0[0] == 0 {
-            let until = self.group.now.wrapping_add(WATCH_FOR);
-            self.group.watched.retain(|(who, _)| *who != from);
-            self.group.watched.push((from, until));
-        }
-        self.request(r.0, drives)
+        // Who asks is not known here to be the owner.
+        self.answer(false, what, drives)
     }
 
     fn answered(&mut self, ticket: u32, answer: Option<Vec<u8>>) {
@@ -504,7 +534,7 @@ impl<F: Files> Shop<F> {
 
     /// Passes a request of the app on to another device. Its number, to ask for the
     /// answer with.
-    pub(crate) fn pass_on(&mut self, to: Member, request: &[u8]) -> Option<u32> {
+    pub(crate) fn pass_on(&mut self, to: Member, request: Vec<u8>) -> Option<u32> {
         if !self.group.is_there(to) {
             return None;
         }
@@ -517,8 +547,10 @@ impl<F: Files> Shop<F> {
             self.group.tickets.remove(0);
         }
         self.group.tickets.push((ticket, now, None));
-        let mut question = alloc::vec![PASSED_ON];
-        question.extend_from_slice(request);
+        let question = w::Question {
+            what: Some(question::What::PassedOn(request)),
+        };
+        let question = question.encode_to_vec();
         self.group.talk.ask(now, to, ticket, question);
         Some(ticket)
     }
@@ -546,9 +578,7 @@ impl<F: Files> Shop<F> {
             .watched
             .retain(|(_, until)| (until.wrapping_sub(now) as i32) > 0);
         for (who, _) in self.group.watched.clone() {
-            let mut packet = alloc::vec![EVENT];
-            packet.extend_from_slice(event.as_bytes());
-            self.group.talk.tell(who, packet);
+            self.group.talk.tell(who, packet::What::Event(event.into()));
         }
     }
 
@@ -575,4 +605,18 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
         .iter()
         .flat_map(|byte| [digit(byte >> 4), digit(byte & 15)])
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devices_know_when_they_do_not_understand_each_other() {
+        assert_eq!(apart(LOWEST, VERSION), None);
+        assert_eq!(apart(VERSION, VERSION + 3), None);
+        assert_eq!(apart(VERSION + 1, VERSION + 3), Some(Apart::Newer));
+        // One from before there were versions says none.
+        assert_eq!(apart(0, LOWEST - 1), Some(Apart::Older));
+    }
 }

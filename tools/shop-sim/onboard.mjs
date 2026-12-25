@@ -59,7 +59,7 @@ const put = async () => { await its(/^(Print|Make|Cut)/).click(); await slicer()
 // A file as the device has it.
 const text = (id) => app.locator("body").evaluate(async (_, id) => {
   let out = "";
-  for (;;) { const piece = await ask(0x0a).u32(id).u32(out.length).ask(); if (!piece.length) return out; out += new TextDecoder("latin1").decode(piece); }
+  for (;;) { const { data: piece } = await ask("read_file", { file: id, at: out.length }); if (!piece.length) return out; out += new TextDecoder("latin1").decode(piece); }
 }, id);
 /** Walls in a layer half way up: how often a line begins there that goes round. */
 const walls = (gcode) => { const layer = gcode.split(";LAYER:4\n")[1].split(";LAYER:5\n")[0]; return (layer.match(/;TYPE:WALL-(INNER|OUTER)/g) || []).length; };
@@ -139,7 +139,7 @@ try {
   await button("It works").click();
   check(!(await shop()).stations[0].unchecked, "and that it was");
   await card("Ada").waitFor();
-  const kept = await app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
+  const kept = await app.locator("body").evaluate(async () => await ask("settings", { machine: 0 }));
   check(/\[stepper_z\][^[]*rotation_distance: 16\n/.test(kept), `the distance it moved is taken in (${kept})`);
   check(/\[stepper_y\][^[]*dir_pin: !/.test(kept) && !/\[stepper_x\][^[]*dir_pin/.test(kept), "and the way it turned");
   check(/\[filament_switch_sensor filament\]\nswitch_pin: \^!\n/.test(kept), "there is a switch for the filament");
@@ -158,7 +158,7 @@ try {
   // Its motors have been tried.
   await tryOut(app, port, 0, { motors: 0, paper: false });
   await button("It works").click();
-  const wheeled = await app.locator("body").evaluate(async () => new TextDecoder().decode(await ask(0x0f, 0).ask()));
+  const wheeled = await app.locator("body").evaluate(async () => await ask("settings", { machine: 0 }));
   check(/\[filament_motion_sensor filament\]\nswitch_pin: \^\ndetection_length: 7\n/.test(wheeled) && !/switch_sensor/.test(wheeled), `it has a wheel (${wheeled})`);
   step("a wheel that filament turns is asked for and tried as well");
 
@@ -166,9 +166,7 @@ try {
   check(!(await button("Add a machine").count()), "no second machine is offered");
   await app.getByText("just enough power for one machine").waitFor();
   const second = await app.locator("body").evaluate(async () => {
-    const request = ask(0x0d, 255).text("Bo").text("").text("custom"), settings = await ask(0x0f, 0).ask();
-    for (const b of [new Uint8Array(0), settings]) { request.u16(b.length); request.out.push(...b); }
-    return request.ask().then(() => "taken", (e) => e.message);
+    return ask("set_up", { name: "Bo", cura: "custom", settings: await ask("settings", { machine: 0 }) }).then(() => "taken", (e) => e.message);
   });
   check(second === "one more", `the device itself refuses a second one (${second})`);
   await picture("one");
@@ -288,7 +286,7 @@ try {
   step("a button that is held while things change is still pressed");
 
   // More requests at once than the device has room for all get their answer.
-  const missed = await app.locator("body").evaluate(async () => (await Promise.all(Array.from({ length: 60 }, () => ask(0x00).ask().then(() => "", (e) => e.message)))).filter(Boolean));
+  const missed = await app.locator("body").evaluate(async () => (await Promise.all(Array.from({ length: 60 }, () => ask("look").then(() => "", (e) => e.message)))).filter(Boolean));
   check(!missed.length, `60 requests at once: ${missed.length} got no answer (${missed[0]})`);
   step("many requests at once are all answered");
 

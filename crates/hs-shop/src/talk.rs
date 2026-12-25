@@ -2,10 +2,7 @@
 
 //! Questions and answers between devices, over packets that can be lost.
 //!
-//! ```text
-//! 01 ‖ number[4] ‖ piece[1] ‖ pieces[1] ‖ bytes    a question
-//! 02 ‖ number[4] ‖ piece[1] ‖ pieces[1] ‖ bytes    its answer
-//! ```
+//! Each goes in as many packets as it takes, of `Said` in `proto/shop.proto`.
 //!
 //! A question is asked again until the whole answer is there, or for so long that
 //! there will be none. A device answers a question it has answered already with
@@ -14,6 +11,7 @@
 use crate::Member;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use hs_wire::{Message, Packet, Said, packet::What};
 
 /// The most that fits in one packet, with what goes in front.
 const PIECE: usize = 1080;
@@ -29,24 +27,21 @@ const REMEMBER: u32 = 20_000;
 /// file, and to read it again does no harm.
 const KEPT: (usize, usize) = (12, 2000);
 
-const QUESTION: u8 = 1;
-const ANSWER: u8 = 2;
-
 /// Something said in pieces.
 #[derive(Clone, Debug, Default)]
 struct Whole(Vec<Option<Vec<u8>>>);
 
 impl Whole {
     /// Takes a piece, and gives all of it once it is there.
-    fn take(&mut self, piece: u8, count: u8, bytes: &[u8]) -> Option<Vec<u8>> {
-        let (piece, count) = (usize::from(piece), usize::from(count));
-        if piece >= count || count * PIECE > LONGEST + PIECE {
+    fn take(&mut self, said: Said) -> Option<Vec<u8>> {
+        let (piece, count) = (said.at as usize, said.of as usize);
+        if piece >= count || count > LONGEST.div_ceil(PIECE) {
             return None;
         }
         if self.0.len() != count {
             self.0 = alloc::vec![None; count];
         }
-        self.0[piece] = Some(bytes.to_vec());
+        self.0[piece] = Some(said.data);
         self.0
             .iter()
             .all(Option::is_some)
@@ -97,8 +92,9 @@ impl<T> Talk<T> {
     }
 
     /// Sends something as it is, that may be lost.
-    pub(crate) fn tell(&mut self, to: Member, message: Vec<u8>) {
-        self.out.push_back((to, message));
+    pub(crate) fn tell(&mut self, to: Member, what: What) {
+        let packet = Packet { what: Some(what) };
+        self.out.push_back((to, packet.encode_to_vec()));
     }
 
     /// The next packet to send.
@@ -108,7 +104,7 @@ impl<T> Talk<T> {
 
     pub(crate) fn ask(&mut self, now: u32, to: Member, about: T, question: Vec<u8>) {
         self.next = self.next.wrapping_add(1);
-        send(&mut self.out, to, QUESTION, self.next, &question);
+        send(&mut self.out, to, What::Question, self.next, &question);
         self.asked.push(Asked {
             to,
             number: self.next,
@@ -122,7 +118,7 @@ impl<T> Talk<T> {
     }
 
     pub(crate) fn answer(&mut self, now: u32, to: Member, number: u32, answer: Vec<u8>) {
-        send(&mut self.out, to, ANSWER, number, &answer);
+        send(&mut self.out, to, What::Answer, number, &answer);
         if answer.len() <= KEPT.1 {
             if self.answered.len() == KEPT.0 {
                 self.answered.pop_front();
@@ -147,7 +143,7 @@ impl<T> Talk<T> {
                 send(
                     &mut self.out,
                     asked.to,
-                    QUESTION,
+                    What::Question,
                     asked.number,
                     &asked.question,
                 );
@@ -156,42 +152,31 @@ impl<T> Talk<T> {
         None
     }
 
-    /// Takes a packet, if it is part of a question or an answer.
-    pub(crate) fn hear(&mut self, now: u32, from: Member, packet: &[u8]) -> Option<Heard<T>> {
-        let [
-            kind @ (QUESTION | ANSWER),
-            a,
-            b,
-            c,
-            d,
-            piece,
-            count,
-            bytes @ ..,
-        ] = packet
-        else {
-            return None;
-        };
-        let number = u32::from_be_bytes([*a, *b, *c, *d]);
-        if *kind == ANSWER {
-            let at = self
-                .asked
-                .iter()
-                .position(|asked| asked.to == from && asked.number == number)?;
-            // It is coming: no need to ask again yet.
-            self.asked[at].sent = now;
-            self.asked[at].wait = AGAIN.0;
-            let whole = self.asked[at].answer.take(*piece, *count, bytes)?;
-            let asked = self.asked.swap_remove(at);
-            return Some(Heard::Answer(asked.about, Some(whole)));
-        }
+    /// Takes a piece of an answer to one of this device's questions.
+    pub(crate) fn hear_answer(&mut self, now: u32, from: Member, said: Said) -> Option<Heard<T>> {
+        let at = self
+            .asked
+            .iter()
+            .position(|asked| asked.to == from && asked.number == said.number)?;
+        // It is coming: no need to ask again yet.
+        self.asked[at].sent = now;
+        self.asked[at].wait = AGAIN.0;
+        let whole = self.asked[at].answer.take(said)?;
+        let asked = self.asked.swap_remove(at);
+        Some(Heard::Answer(asked.about, Some(whole)))
+    }
+
+    /// Takes a piece of a question.
+    pub(crate) fn hear_question(&mut self, now: u32, from: Member, said: Said) -> Option<Heard<T>> {
+        let number = said.number;
         if let Some((_, _, _, answer)) = self
             .answered
             .iter()
             .find(|(to, answered, _, _)| *to == from && *answered == number)
         {
-            if *piece == 0 {
+            if said.at == 0 {
                 let answer = answer.clone();
-                send(&mut self.out, from, ANSWER, number, &answer);
+                send(&mut self.out, from, What::Answer, number, &answer);
             }
             return None;
         }
@@ -206,21 +191,55 @@ impl<T> Talk<T> {
                 self.hearing.push((from, number, now, Whole::default()));
                 self.hearing.len() - 1
             });
-        let whole = self.hearing[at].3.take(*piece, *count, bytes)?;
+        let whole = self.hearing[at].3.take(said)?;
         self.hearing.remove(at);
         Some(Heard::Question(number, whole))
     }
 }
 
-fn send(out: &mut VecDeque<(Member, Vec<u8>)>, to: Member, kind: u8, number: u32, all: &[u8]) {
+fn send(
+    out: &mut VecDeque<(Member, Vec<u8>)>,
+    to: Member,
+    what: fn(Said) -> What,
+    number: u32,
+    all: &[u8],
+) {
     let count = all.len().div_ceil(PIECE).max(1);
     for piece in 0..count {
         let bytes = &all[piece * PIECE..all.len().min((piece + 1) * PIECE)];
-        let mut packet = Vec::with_capacity(7 + bytes.len());
-        packet.push(kind);
-        packet.extend_from_slice(&number.to_be_bytes());
-        packet.extend_from_slice(&[piece as u8, count as u8]);
-        packet.extend_from_slice(bytes);
-        out.push_back((to, packet));
+        let said = Said {
+            number,
+            at: piece as u32,
+            of: count as u32,
+            data: bytes.into(),
+        };
+        let packet = Packet {
+            what: Some(what(said)),
+        };
+        out.push_back((to, packet.encode_to_vec()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_packet_fits() {
+        let mut out = VecDeque::new();
+        let all = alloc::vec![1; LONGEST];
+        send(&mut out, [1; 8], What::Question, u32::MAX, &all);
+        assert_eq!(out.len(), LONGEST.div_ceil(PIECE));
+        // `hs_device::MAX_MACHINE_MESSAGE`.
+        assert!(out.iter().all(|(_, packet)| packet.len() <= 1100));
+        let mut whole = Whole::default();
+        let mut got = None;
+        for (_, packet) in out {
+            let Some(What::Question(said)) = Packet::decode(&packet[..]).unwrap().what else {
+                panic!("it is a question");
+            };
+            got = whole.take(said);
+        }
+        assert_eq!(got, Some(all));
     }
 }

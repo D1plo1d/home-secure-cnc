@@ -9,6 +9,7 @@ use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Share, Shared, Shop,
     StationConfig, Store, Wish,
 };
+use hs_wire::{self as w, Message, answer::What as Said};
 use motion_sim::machine::{Machine, mill_profile, printer_profile};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -302,4 +303,40 @@ impl Naming for Name {
         name[64..].copy_from_slice(&self.len.to_be_bytes());
         name
     }
+}
+
+/// Asks a shop something, as its owner's app does.
+pub fn ask<F: Files>(
+    shop: &mut Shop<F>,
+    drives: &mut [&mut dyn Drive],
+    what: w::request::What,
+) -> Said {
+    let request = w::Request { what: Some(what) };
+    let answer = shop.request(true, &request.encode_to_vec(), drives);
+    let answer = w::Answer::decode(&answer[..]).expect("an answer");
+    answer.what.expect("a known answer")
+}
+
+pub const DONE: Said = Said::Done(w::Nothing {});
+
+pub fn refused(why: &str) -> Said {
+    Said::Refused(why.into())
+}
+
+/// Everything, as the app is told.
+pub fn look<F: Files>(shop: &mut Shop<F>, drives: &mut [&mut dyn Drive]) -> String {
+    match ask(shop, drives, w::request::What::Look(w::Nothing {})) {
+        Said::Json(json) => json,
+        other => panic!("{other:?}"),
+    }
+}
+
+pub fn filament(machine: u32, what: w::filament::What) -> w::request::What {
+    let what = Some(what);
+    w::request::What::Filament(w::Filament { machine, what })
+}
+
+pub fn command(machine: u32, what: w::command::What) -> w::request::What {
+    let what = Some(what);
+    w::request::What::Command(w::Command { machine, what })
 }

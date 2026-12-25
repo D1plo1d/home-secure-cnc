@@ -19,6 +19,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   has a slicing profile, and a model is sliced for every one that could make it.
   The slicer is updated apart from the firmware, and another one can take its place
   ([`docs/slicer.md`](docs/slicer.md)).
+- **Printers of different age work together**: what they say to each other and to the app
+  is protocol buffers, by rules that CI checks ([`docs/wire.md`](docs/wire.md)).
 
 **Simulation only so far.** There is firmware for the ESP32-S31
 ([`firmware/README.md`](firmware/README.md)), and it builds, but nobody has put it

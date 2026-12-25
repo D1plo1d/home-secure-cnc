@@ -11,9 +11,11 @@ publish.workspace = true
 
 [dependencies]
 hs-cnc.workspace = true
+hs-wire.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 motion-sim = { path = "../../tools/motion-sim" }
+prost.workspace = true

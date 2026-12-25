@@ -166,9 +166,9 @@ impl Package {
     pub(crate) fn kept(&self) -> usize {
         let parts = self.parts.iter().map(|part| {
             let words = part.name.len() + part.wish.kind.len() + part.wish.colour.len();
-            36 + words + 4 * part.files.len()
+            46 + words + 5 * part.files.len()
         });
-        20 + self.name.len() + parts.sum::<usize>()
+        24 + self.name.len() + parts.sum::<usize>()
     }
 
     fn is_making(&self) -> bool {

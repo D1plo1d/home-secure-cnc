@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What is said between the app and a printer, and between the printers of a group, what a
+// group agrees on, and what a device keeps across a restart. `docs/wire.md` has the rules
+// for changing it. The short of it: give what is new a number of its own, never use a number
+// again, and never change what one means. Then old and new understand each other.
+//
+// Home Secure has seen to who says it and that nobody else can read it before any of this
+// is looked at (`home-safe/docs/protocols`).
+
+syntax = "proto3";
+package home_secure_cnc;
+
+message Nothing {}
+
+// ---------------------------------------------------------------- things
+
+message Material {
+  // `PLA`, `PETG` and so on.
+  string kind = 1;
+  // `#rrggbb`, or nothing.
+  string colour = 2;
+}
+
+enum Kind {
+  PRINTER = 0;
+  MILL = 1;
+}
+
+// A machine as all devices name it.
+message Machine {
+  // 8 bytes, or zeros for the device itself.
+  bytes device = 1;
+  // The number that its device gave it.
+  uint32 number = 2;
+}
+
+message Machines { repeated Machine machines = 1; }
+
+message Wish {
+  string kind = 1;
+  string colour = 2;
+  Machine machine = 3;
+}
+
+// What a file asks of a machine. Lengths in millimetres.
+message Needs {
+  // The lowest version of this protocol (`Hello.highest`) whose machines know enough to make
+  // it. A machine that is older leaves it to others. So whoever adds something here that must
+  // not be passed over raises this in the files that have it.
+  uint32 version = 1;
+  Kind kind = 2;
+  string model = 3;
+  // X, Y and Z.
+  repeated float min = 4;
+  repeated float max = 5;
+  float reach = 6;
+  // Micrometres.
+  uint32 layer = 7;
+  uint32 nozzle = 8;
+  Material material = 9;
+  // The nozzle and the bed, °C.
+  repeated float heat = 10;
+  float filament = 11;
+  uint32 seconds = 12;
+  float spindle = 13;
+  uint32 tools = 14;
+}
+
+message File {
+  uint32 id = 1;
+  string name = 2;
+  uint32 len = 3;
+  Needs needs = 4;
+  // What it was sliced for, if it was.
+  Machines only = 5;
+  // What devices call it: 68 bytes, with its length and the key to it.
+  bytes shared = 6;
+}
+
+message Part {
+  uint32 id = 1;
+  string name = 2;
+  uint32 copies = 3;
+  uint32 made = 4;
+  bool held = 5;
+  Wish wish = 6;
+  // Any one of them makes it.
+  repeated uint32 files = 7;
+}
+
+message Package {
+  uint32 id = 1;
+  string name = 2;
+  uint32 copies = 3;
+  bool held = 4;
+  sint32 rank = 5;
+  repeated Part parts = 6;
+}
+
+message Size {
+  // A full roll, in mm.
+  float full = 1;
+  // Grams a metre.
+  float weight = 2;
+}
+
+message Roll {
+  // Four letters and digits.
+  string id = 1;
+  Material material = 2;
+  string name = 3;
+  Size size = 4;
+  // In mm. Not there if nobody knows.
+  optional float left = 5;
+  bool told = 6;
+}
+
+message Label {
+  // In mm.
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+// One version of a slicer: `docs/slicer.md`. Whoever makes it signs these bytes as they are.
+message Release {
+  // The oldest interface that it can do with.
+  uint32 major = 1;
+  uint32 minor = 2;
+  uint32 patch = 3;
+  uint32 serial = 4;
+  // SHA-256 of the slicer.
+  bytes sha = 5;
+  // What devices call it.
+  bytes pack = 6;
+  string name = 7;
+  string version = 8;
+}
+
+// ---------------------------------------------------------------- the app to a device
+
+message Request {
+  oneof what {
+    // Answered with JSON: everything there is to show.
+    Nothing look = 1;
+    // Answered with a number: the file's.
+    BeginFile begin_file = 2;
+    FilePiece file_piece = 3;
+    // Answered with JSON: what it needs.
+    EndFile end_file = 4;
+    // Answered with a number: the package's.
+    Package add = 5;
+    ChangePackage change_package = 6;
+    ChangePart change_part = 7;
+    Clear clear = 8;
+    Command command = 9;
+    // Answered with text if a roll was put on: its name.
+    Filament filament = 10;
+    // Answered with a piece.
+    ReadFile read_file = 11;
+    ReadPart read_part = 12;
+    // The queue of a card that is not in.
+    Nothing forget_away = 13;
+    // Answered with a number, the machine's, or with what is wrong.
+    SetUp set_up = 14;
+    OfMachine take_away = 15;
+    // Answered with text.
+    OfMachine settings = 16;
+    // Answered with JSON, if there is no material in it.
+    Barcode barcode = 17;
+    // Answered with a number, to ask for the answer with.
+    PassOn pass_on = 18;
+    // Answered with what the other device answered.
+    Ticket answer_of = 19;
+    // Answered with a number: 1 if it is wanted.
+    OfferSlicer offer_slicer = 20;
+    GiveSlicer give_slicer = 21;
+    // Answered with JSON.
+    Nothing rolls = 22;
+    OfRoll forget_roll = 23;
+    OfRoll roll_left = 24;
+    // Zeros for none.
+    Label label = 25;
+  }
+}
+
+message Answer {
+  oneof what {
+    Nothing done = 1;
+    // Why not, in a word or two for programs.
+    string refused = 2;
+    // The device does not know that request, or it makes no sense.
+    Nothing not_understood = 3;
+    uint32 number = 4;
+    string text = 5;
+    string json = 6;
+    Piece piece = 7;
+    Wrong wrong = 8;
+    // An `Answer` of another device.
+    bytes passed_on = 9;
+  }
+}
+
+message Piece {
+  bytes data = 1;
+  // How many bytes the whole has, where that is not known to whoever asks.
+  uint32 size = 2;
+}
+
+// What is wrong with a machine's settings.
+message Wrong {
+  string section = 1;
+  string key = 2;
+  string why = 3;
+}
+
+message BeginFile {
+  string name = 1;
+  uint32 len = 2;
+  // What it was sliced for. None: anything.
+  repeated Machine only = 3;
+}
+
+message FilePiece {
+  uint32 file = 1;
+  uint32 at = 2;
+  bytes data = 3;
+}
+
+message EndFile { uint32 file = 1; }
+
+message ReadFile {
+  uint32 file = 1;
+  uint32 at = 2;
+}
+
+// The slicer, or one of the app's files that are only fetched when they are needed.
+message ReadPart {
+  string name = 1;
+  uint32 at = 2;
+}
+
+message ChangePackage {
+  uint32 package = 1;
+  oneof what {
+    Nothing remove = 2;
+    Nothing put_back = 3;
+    // 0 is before everything.
+    uint32 move_to = 4;
+    uint32 copies = 5;
+    bool hold = 6;
+  }
+}
+
+message ChangePart {
+  uint32 package = 1;
+  uint32 part = 2;
+  oneof what {
+    Nothing go_on = 3;
+    uint32 copies = 4;
+    Wish wish = 5;
+    // One of those made was no good after all.
+    Nothing one_more = 6;
+    // On a device that is gone.
+    Nothing not_being_made = 7;
+  }
+}
+
+message OfMachine { uint32 machine = 1; }
+
+// The bed is empty.
+message Clear {
+  uint32 machine = 1;
+  bool good = 2;
+}
+
+message Command {
+  uint32 machine = 1;
+  oneof what {
+    Nothing pause = 2;
+    Nothing resume = 3;
+    Nothing cancel = 4;
+    Nothing stop = 5;
+    // After a stop.
+    Nothing clear = 6;
+    // Which axes: 1 for X, 2 for Y and 4 for Z, added up.
+    uint32 home = 7;
+    Jog jog = 8;
+    // Filament.
+    Move extrude = 9;
+    Heat heat = 10;
+    float fan = 11;
+    float speed = 12;
+    // As for `home`.
+    uint32 zero = 13;
+    // How thick the plate is.
+    float touch_off = 14;
+    // A person has set the mill up for the next job.
+    Nothing is_set_up = 15;
+    OfMotor nudge = 16;
+    float trim = 17;
+    Nothing level = 18;
+    // A belt.
+    float advance = 19;
+    // In turns, for a motor of which it is not known how far it goes.
+    OfMotor turn = 20;
+    Heat tune = 21;
+    // In turns, until its switch says that it is there.
+    OfMotor find = 22;
+  }
+}
+
+message Jog {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  // mm a second.
+  float speed = 4;
+}
+
+message Move {
+  float by = 1;
+  float speed = 2;
+}
+
+message Heat {
+  // 0 the nozzle, 1 the bed.
+  uint32 which = 1;
+  // °C.
+  float to = 2;
+}
+
+message OfMotor {
+  uint32 motor = 1;
+  float by = 2;
+  float speed = 3;
+}
+
+message Filament {
+  uint32 machine = 1;
+  oneof what {
+    // Change it to this. Without a kind: take out what is in there.
+    PutOn change = 2;
+    // This is in there already.
+    PutOn is_loaded = 3;
+    // A person has done their part of it.
+    Nothing done = 4;
+    // The same, and whether the roll that came off is empty.
+    bool taken_away = 5;
+    Nothing more = 6;
+    Nothing leave_it = 7;
+    // The machine takes nothing on.
+    bool resting = 8;
+    // It may change to another roll in the middle of a print.
+    bool swaps = 9;
+    // Though there may be too little.
+    Nothing start_anyway = 10;
+    Nothing carry_on = 11;
+    // What to write on a roll that was pulled out has been seen; whether it is empty.
+    bool off_seen = 12;
+    // How warm the bed rests while a print waits for filament, °C. 0: off.
+    float bed_rests = 13;
+    // A person starts each print.
+    bool by_hand = 14;
+    // The next one, which waits for that.
+    Nothing go = 15;
+  }
+}
+
+message PutOn {
+  Material material = 1;
+  oneof roll {
+    // One that this device knows.
+    string known = 2;
+    // One that it does not. Its `id`, if another device gave it one.
+    Roll new = 3;
+  }
+}
+
+message SetUp {
+  // Not there: a new one.
+  optional uint32 machine = 1;
+  string name = 2;
+  string model = 3;
+  // What Cura calls it.
+  string cura = 4;
+  // The slicer's settings for it, which only the slicer reads.
+  string slicing = 5;
+  // As in Klipper's `printer.cfg`.
+  string settings = 6;
+}
+
+message Barcode {
+  uint64 code = 1;
+  // To remember it.
+  Material material = 2;
+  Size size = 3;
+}
+
+message PassOn {
+  bytes device = 1;
+  // A `Request`, as it was written: this device may not know what is in it.
+  bytes request = 2;
+}
+
+message Ticket { uint32 number = 1; }
+
+message OfferSlicer {
+  // A `Release`, as it was signed.
+  bytes release = 1;
+  bytes signature = 2;
+  // The owner wants it whoever has signed it, and whatever is here.
+  bool approved = 3;
+}
+
+message GiveSlicer {
+  uint32 at = 1;
+  bytes data = 2;
+}
+
+message OfRoll {
+  string id = 1;
+  // In mm.
+  optional float left = 2;
+}
+
+// ---------------------------------------------------------------- between devices
+
+message Packet {
+  oneof what {
+    // Its bytes, put together, are a `Question`.
+    Said question = 1;
+    // And these an `Answer`.
+    Said answer = 2;
+    Hello hello = 3;
+    // For the app of the other device, as JSON.
+    string event = 4;
+  }
+}
+
+// One packet of something longer.
+message Said {
+  fixed32 number = 1;
+  uint32 at = 2;
+  uint32 of = 3;
+  bytes data = 4;
+}
+
+message Question {
+  oneof what {
+    // A `Request` of the other device's app.
+    bytes passed_on = 1;
+  }
+}
+
+// Every few seconds, and whenever something changes; one for each machine.
+message Hello {
+  // Which versions of all this a device speaks. These three fields, and that a hello is
+  // field 3 of a packet, stay as they are for good: so devices that are far apart still
+  // learn that they are, and what to call each other.
+  uint32 lowest = 1;
+  uint32 highest = 2;
+  string name = 3;
+
+  uint32 revision = 4;
+  // The numbers of its machines, so that one that was taken away goes.
+  repeated uint32 machines = 5;
+  // The slicer that is here.
+  Release release = 6;
+  Station station = 7;
+}
+
+// A machine, and how it stands.
+message Station {
+  uint32 number = 1;
+  Kind kind = 2;
+  string model = 3;
+  repeated float min = 4;
+  repeated float max = 5;
+  repeated float heat = 6;
+  oneof shape {
+    // The radius of a round bed.
+    float round = 7;
+    // How far a belt goes on after a print.
+    float belt = 8;
+  }
+  uint32 finest = 9;
+  uint32 nozzle = 10;
+  float spindle = 11;
+  bool resting = 12;
+  Material loaded = 13;
+  // What is being put on.
+  Material changing = 14;
+  // The part that it asks for other material for.
+  OfPart asks = 15;
+  // How much filament there is, in mm, if that is known.
+  optional float left = 16;
+  // Too little of it does not keep it from beginning.
+  bool swaps = 17;
+  bool by_hand = 18;
+}
+
+message Key {
+  // The device that a package was added on, and its number there.
+  bytes home = 1;
+  uint32 number = 2;
+}
+
+message OfPart {
+  Key package = 1;
+  uint32 part = 2;
+}
+
+// ---------------------------------------------------------------- what a group agrees on
+//
+// Home Secure's records (`home-safe/docs/protocols/records.md`). Any device may change one
+// that a newer one has written, so what a device does not know in `Sheet` and `Tally` it
+// writes back as it was. That goes for fields of these two and not for what is in them: put
+// what is new here.
+
+// A package. Its key is "q" ‖ home[8] ‖ number[4].
+message Sheet {
+  sint32 rank = 1;
+  uint32 copies = 2;
+  bool held = 3;
+  // What devices call the file that says what it is made of, a `List`.
+  bytes list = 4;
+}
+
+// A part of one. Its key is that ‖ which of its parts[2].
+message Tally {
+  uint32 copies = 1;
+  bool held = 2;
+  Wish wish = 3;
+  repeated Count counts = 4;
+  repeated Claim claims = 5;
+}
+
+message Count {
+  bytes device = 1;
+  uint32 made = 2;
+  // Those of all that are made which were no good after all.
+  uint32 bad = 3;
+}
+
+message Claim {
+  Machine by = 1;
+  fixed32 token = 2;
+  string name = 3;
+}
+
+message List {
+  string name = 1;
+  repeated File files = 2;
+  repeated ListPart parts = 3;
+}
+
+message ListPart {
+  string name = 1;
+  // By their place in the list.
+  repeated uint32 files = 2;
+  // How it is at first: a `Tally`, as it was written, for whoever makes its record.
+  bytes first = 3;
+}
+
+// ---------------------------------------------------------------- what a device keeps
+//
+// With its length in front, so that one that was cut short is not taken for a whole one. After
+// an update that is taken back, older firmware reads what newer has kept.
+
+message State {
+  uint32 next_id = 1;
+  uint32 next_machine = 2;
+  repeated File files = 3;
+  repeated Package packages = 4;
+  repeated Mine mine = 5;
+  repeated Given given = 6;
+  repeated KeptMachine machines = 7;
+  repeated Barcode barcodes = 8;
+  repeated Owed owed = 9;
+  repeated Roll rolls = 10;
+  Label label = 11;
+  Release release = 12;
+}
+
+// A file that was added here and is in the group's queue.
+message Mine {
+  uint32 file = 1;
+  bytes shared = 2;
+}
+
+// A package on its way to the group.
+message Given {
+  Key key = 1;
+  Sheet sheet = 2;
+}
+
+// Something for the group to be told.
+message Owed {
+  OfPart part = 1;
+  fixed32 token = 2;
+  Outcome outcome = 3;
+}
+
+enum Outcome {
+  AGAIN = 0;
+  MADE = 1;
+  HELD = 2;
+}
+
+message KeptMachine {
+  uint32 number = 1;
+  // Of one that was built in there are no settings, but only how it stands.
+  SetUp set_up = 2;
+  Material loaded = 3;
+  bool resting = 4;
+  OnBed on_bed = 5;
+  string roll = 6;
+  // One that came off, whose name a person has not seen yet.
+  string off = 7;
+  bool swaps = 8;
+  float bed_rests = 9;
+  bool by_hand = 10;
+}
+
+message OnBed {
+  // The device whose number the package has, or zeros.
+  bytes home = 1;
+  fixed32 token = 2;
+  uint32 package = 3;
+  uint32 part = 4;
+  uint32 file = 5;
+  bool done = 6;
+  string package_name = 7;
+  string part_name = 8;
+  uint32 seconds = 9;
+}

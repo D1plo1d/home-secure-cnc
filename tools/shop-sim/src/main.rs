@@ -241,11 +241,8 @@ struct Workshop(Arc<Mutex<World>>);
 
 impl hs_device::Machine for Workshop {
     fn request(&mut self, owner: bool, request: &[u8]) -> Vec<u8> {
-        if !hs_shop_device::may(owner, request) {
-            return hs_shop::refusal("owner");
-        }
         let mut world = self.0.lock().expect("no panics");
-        world.with(|shop, drives| shop.request(request, drives))
+        world.with(|shop, drives| shop.request(owner, request, drives))
     }
 
     fn event(&mut self) -> Option<Vec<u8>> {

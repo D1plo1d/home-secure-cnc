@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "hs-wire"
+description = "What printers, their app and a group of them say to each other, as protocol buffers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = { workspace = true }
+
+[build-dependencies]
+prost-build = { version = "0.14", default-features = false }
+protox = "0.9"
+
+[lints]
+workspace = true

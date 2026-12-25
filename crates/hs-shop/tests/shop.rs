@@ -9,7 +9,13 @@ use hs_shop::{
 };
 
 mod works;
+use hs_wire::request::What;
+use hs_wire::{
+    self as w, Message, answer::What as Said, command::What as Do, filament::What as On,
+};
 use works::*;
+
+const NOTHING: w::Nothing = w::Nothing {};
 
 #[test]
 fn whole_lamps_come_off_two_printers_one_after_the_other() {
@@ -369,10 +375,7 @@ fn asks_for_another_roll_before_a_print_that_needs_more() {
     let first = add(&mut works, "Ring", ring);
     works.shop.clear(0, true);
     works.step();
-    let state = |works: &mut Works| {
-        let all = works.with(|shop, d| shop.request(&[0], d));
-        String::from_utf8(all[1..].to_vec()).unwrap()
-    };
+    let state = |works: &mut Works| works.with(look);
     assert_eq!(works.shop.stations[0].work, Work::Clear);
     let (_, wanted) = works.shop.stations[0].wants.clone().unwrap();
     assert_eq!(wanted.kind, "PLA");
@@ -401,8 +404,8 @@ fn asks_for_another_roll_before_a_print_that_needs_more() {
     works.step();
     assert!(works.shop.stations[0].wants.is_some());
     // Or always.
-    let swaps = works.with(|shop, d| shop.request(&[9, 0, 6, 1], d));
-    assert_eq!(swaps, [0]);
+    let swaps = works.with(|shop, d| ask(shop, d, filament(0, On::Swaps(true))));
+    assert_eq!(swaps, DONE);
     works.step();
     works.step();
     assert!(matches!(works.shop.stations[0].work, Work::Making(_)));
@@ -439,8 +442,8 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
     works.until(20, "it stops", |w| {
         w.rigs[0].status().state == State::Waiting(Reason::RanOut)
     });
-    let go_on = works.with(|shop, d| shop.request(&[8, 0, 1], d));
-    assert_eq!(&go_on[1..], b"no filament");
+    let go_on = works.with(|shop, d| ask(shop, d, command(0, Do::Resume(NOTHING))));
+    assert_eq!(go_on, refused("no filament"));
     // It takes a person so long to come that the heaters are off.
     for _ in 0..12 * 60 * 100 {
         works.step();
@@ -469,12 +472,10 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
     let (old, new) = (red(&mut works, None), red(&mut works, None));
     assert!(works.shop.is_loaded(0, Some(old)));
     let rests = |works: &mut Works, to: f32| {
-        let mut request = vec![9, 0, 0x0a];
-        request.extend(to.to_be_bytes());
-        works.with(|shop, d| shop.request(&request, d))
+        works.with(|shop, d| ask(shop, d, filament(0, On::BedRests(to))))
     };
-    assert_eq!(&rests(&mut works, 900.0)[1..], b"too hot");
-    assert_eq!(rests(&mut works, 45.0), [0]);
+    assert_eq!(rests(&mut works, 900.0), refused("too hot"));
+    assert_eq!(rests(&mut works, 45.0), DONE);
     // It is kept.
     let mut again = Works::new(vec![printer("Ada", 250.0, 100)]);
     assert!(again.shop.restore_bytes(&works.shop.to_bytes()));
@@ -495,10 +496,16 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
     };
     works.until(600, "it prints", |w| w.rigs[0].status().used > 1.0);
     // In any other pause it goes off as ever.
-    assert_eq!(works.with(|shop, d| shop.request(&[8, 0, 0], d)), [0]);
+    assert_eq!(
+        works.with(|shop, d| ask(shop, d, command(0, Do::Pause(NOTHING)))),
+        DONE
+    );
     wait(&mut works, 11);
     assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
-    assert_eq!(works.with(|shop, d| shop.request(&[8, 0, 1], d)), [0]);
+    assert_eq!(
+        works.with(|shop, d| ask(shop, d, command(0, Do::Resume(NOTHING)))),
+        DONE
+    );
     works.until(600, "it goes on", |w| {
         w.rigs[0].status().state == State::Running
     });
@@ -516,7 +523,7 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
     assert!((status.heat[1] - 45.0).abs() < 1.0, "{:?}", status.heat);
     // From the phone, while it waits. Never hotter than for the print.
     for (to, is) in [(50.0, 50.0), (0.0, 0.0), (80.0, 60.0), (45.0, 45.0)] {
-        assert_eq!(rests(&mut works, to), [0]);
+        assert_eq!(rests(&mut works, to), DONE);
         works.step();
         works.step();
         assert_eq!(bed(&works), is);
@@ -592,6 +599,7 @@ fn what_goes_wrong_waits_for_a_person() {
 fn requests_cannot_break_it() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let mut seed = 1u32;
+    let (mut done, mut no) = (0, 0);
     for _ in 0..200_000 {
         let mut roll = || {
             seed ^= seed << 13;
@@ -599,16 +607,37 @@ fn requests_cannot_break_it() {
             seed ^= seed << 5;
             seed
         };
-        let len = roll() as usize % 24;
-        let mut request: Vec<u8> = (0..len).map(|_| (roll() % 6) as u8).collect();
-        if let Some(op) = request.first_mut() {
-            *op = (roll() % 17) as u8;
+        // One of the requests that there are, or soon will be, with fields that are now and
+        // then what they should be, and some that are cut short.
+        let mut inside = Vec::new();
+        for _ in 0..roll() % 5 {
+            let field = roll() % 23;
+            match roll() % 4 {
+                0 => inside.extend([(field << 3) as u8, (roll() % 6) as u8]),
+                1 => {
+                    inside.extend([(field << 3 | 5) as u8]);
+                    inside.extend(((roll() % 300) as f32 - 100.0).to_le_bytes());
+                }
+                2 => inside.extend([(field << 3 | 2) as u8, 0]),
+                _ => inside.extend([(field << 3 | 2) as u8, 2, 8, (roll() % 6) as u8]),
+            }
         }
-        let answer = works.with(|shop, drives| shop.request(&request, drives));
-        assert!(!answer.is_empty());
+        inside.truncate(inside.len().saturating_sub((roll() % 40 == 0).into()));
+        let mut request = vec![(1 + roll() % 27) << 3 | 2, inside.len() as u32];
+        if request[0] > 127 {
+            request.splice(0..1, [request[0] & 127 | 128, request[0] >> 7]);
+        }
+        let mut request: Vec<u8> = request.into_iter().map(|byte| byte as u8).collect();
+        request.extend(inside);
+        let answer = works.with(|shop, drives| shop.request(true, &request, drives));
+        match w::Answer::decode(&answer[..]).unwrap().what.unwrap() {
+            Said::NotUnderstood(_) => {}
+            Said::Refused(_) => no += 1,
+            _ => done += 1,
+        }
     }
-    let answer = works.with(|shop, drives| shop.request(&[0], drives));
-    assert!(answer[0] == 0 && std::str::from_utf8(&answer[1..]).is_ok());
+    assert!(done > 10_000 && no > 10_000, "{done} done, {no} refused");
+    assert!(works.with(look).ends_with('}'));
 }
 
 #[test]
@@ -640,6 +669,17 @@ fn a_restart_with_the_card_in_and_without_it() {
         assert!(shop.restore_bytes(bytes));
         shop
     };
+    // Older firmware takes back what newer has kept, with something in it that is new to it.
+    let mut newer = w::State::decode_length_delimited(&before[..]).unwrap();
+    newer.rolls.clear();
+    let mut newer = newer.encode_to_vec();
+    newer.extend([0xf8, 0x06, 1, 0xf2, 0x06, 3, b'n', b'e', b'w']);
+    let mut kept = Vec::new();
+    prost::encoding::encode_varint(newer.len() as u64, &mut kept);
+    kept.extend(newer);
+    let older = again(&kept, Store::Memory(Memory::new(1000)));
+    assert!(older.stations[0].loaded.is_some());
+
     // Nonsense changes nothing, on the card neither.
     for cut in 0..before.len() {
         let mut broken = Shop::new(ada(), Store::Card(card.clone()));
@@ -1010,28 +1050,31 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
 fn setting_up_as_the_app_asks_for_it() {
     let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
     works.shop.set_most_kept(16_000);
-    let ask = |i: u8, settings: &str| {
-        let mut request = vec![0x0d, i];
-        for word in ["Ada", "Creality Ender-3", "creality_ender3"] {
-            request.push(word.len() as u8);
-            request.extend_from_slice(word.as_bytes());
-        }
-        for text in ["{}", settings] {
-            request.extend_from_slice(&(text.len() as u16).to_be_bytes());
-            request.extend_from_slice(text.as_bytes());
-        }
-        request
+    let set_up = |settings: &str| {
+        What::SetUp(w::SetUp {
+            machine: None,
+            name: "Ada".into(),
+            model: "Creality Ender-3".into(),
+            cura: "creality_ender3".into(),
+            slicing: "{}".into(),
+            settings: settings.into(),
+        })
     };
-    let mut say = |request: &[u8]| works.with(|shop, drives| shop.request(request, drives));
-    let wrong = say(&ask(
-        255,
+    let mut say = |what: What| works.with(|shop, drives| ask(shop, drives, what));
+    let wrong = say(set_up(
         &ENDER.replace("microsteps: 16\nrotation_distance: 8", ""),
     ));
-    assert_eq!(wrong, b"\x00\x01stepper_z|rotation_distance|missing");
-    assert_eq!(say(&ask(255, ENDER)), [0, 0, 0]);
-    assert_eq!(say(&ask(255, ENDER)), b"\x02one more");
-    assert_eq!(&say(&[0x0f, 0])[1..], ENDER.as_bytes());
-    let all = String::from_utf8(say(&[0])).unwrap();
+    let missing = w::Wrong {
+        section: "stepper_z".into(),
+        key: "rotation_distance".into(),
+        why: "missing".into(),
+    };
+    assert_eq!(wrong, Said::Wrong(missing));
+    assert_eq!(say(set_up(ENDER)), Said::Number(0));
+    assert_eq!(say(set_up(ENDER)), refused("one more"));
+    let settings = What::Settings(w::OfMachine { machine: 0 });
+    assert_eq!(say(settings), Said::Text(ENDER.into()));
+    let all = works.with(look);
     for word in [
         "\"most\":1",
         "\"slicing\":\"{}\"",
@@ -1041,10 +1084,16 @@ fn setting_up_as_the_app_asks_for_it() {
         assert!(all.contains(word), "{word} in {all}");
     }
     // Which way does it turn?
-    let mut nudge = vec![0x08, 0, 14, 2];
-    nudge.extend_from_slice(&10f32.to_be_bytes());
-    assert_eq!(say(&nudge), [0]);
-    assert_eq!(say(&nudge), b"\x02busy");
+    let mut nudge = || {
+        let nudge = Do::Nudge(w::OfMotor {
+            motor: 2,
+            by: 10.0,
+            speed: 0.0,
+        });
+        works.with(|shop, drives| ask(shop, drives, command(0, nudge)))
+    };
+    assert_eq!(nudge(), DONE);
+    assert_eq!(nudge(), refused("busy"));
     works.until(10, "it has moved", |w| {
         (w.rigs[0].0.motors.position()[2] - 10.0).abs() < 0.01
     });
@@ -1085,7 +1134,7 @@ fn a_round_bed_has_no_corners() {
         "the small one is done",
         |w| matches!(w.shop.stations[0].work, Work::Done(job, Ended::Done) if job.package == id),
     );
-    let all = String::from_utf8(works.with(|shop, drives| shop.request(&[0], drives))).unwrap();
+    let all = works.with(look);
     assert!(all.contains("\"round\":90,"), "{all}");
     // One with corners takes the other.
     works.set_up(None, described("Ada", "", ENDER)).unwrap();
@@ -1112,10 +1161,11 @@ fn a_person_can_start_every_print() {
     works.set_up(None, described("Bea", "", &belt())).unwrap();
     let id = red(&mut works, Some(END + 1.0));
     assert!(works.shop.is_loaded(0, Some(id)));
-    let ask = |works: &mut Works, request: &[u8]| works.with(|shop, d| shop.request(request, d));
-    assert_eq!(ask(&mut works, &[9, 0, 0x0b, 1]), [0]);
-    assert!(
-        ask(&mut works, &[9, 0, 0x0c]).len() > 1,
+    let on = |works: &mut Works, what: On| works.with(|shop, d| ask(shop, d, filament(0, what)));
+    assert_eq!(on(&mut works, On::ByHand(true)), DONE);
+    assert_eq!(
+        on(&mut works, On::Go(NOTHING)),
+        refused("not now"),
         "there is nothing yet"
     );
     works.shop.clear(0, true);
@@ -1140,7 +1190,7 @@ fn a_person_can_start_every_print() {
     };
     wait(&mut works);
     assert_eq!(works.shop.stations[0].work, Work::Clear);
-    assert_eq!(ask(&mut works, &[9, 0, 0x0c]), [0]);
+    assert_eq!(on(&mut works, On::Go(NOTHING)), DONE);
     works.until(200, "the first is made", |w| {
         matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
     });
@@ -1149,7 +1199,11 @@ fn a_person_can_start_every_print() {
     wait(&mut works);
     assert!(matches!(works.shop.stations[0].work, Work::Done(..)));
     assert!((works.rigs[0].0.position()[2] - along).abs() < 0.01);
-    assert_eq!(ask(&mut works, &[7, 0, 1]), [0]);
+    let good = What::Clear(w::Clear {
+        machine: 0,
+        good: true,
+    });
+    assert_eq!(works.with(|shop, d| ask(shop, d, good)), DONE);
     works.until(60, "it has gone off", |w| w.shop.stations[0].next.is_some());
     assert!(works.rigs[0].0.position()[2] > along + 249.0);
     wait(&mut works);
@@ -1160,7 +1214,7 @@ fn a_person_can_start_every_print() {
     let kept = works.shop.to_bytes();
     let mut again = bare(1, Store::Memory(Memory::new(1 << 20)));
     assert!(again.shop.restore_bytes(&kept) && again.shop.stations[0].by_hand);
-    assert_eq!(ask(&mut works, &[9, 0, 0x0b, 0]), [0]);
+    assert_eq!(on(&mut works, On::ByHand(false)), DONE);
     works.until(600, "the roll is empty", |w| {
         w.rigs[0].status().state == State::Waiting(Reason::Low)
     });
@@ -1214,7 +1268,11 @@ fn a_belt_clears_itself() {
         matches!(w.shop.stations[0].work, Work::Done(_, Ended::Cancelled))
     });
     let before = works.rigs[0].0.position()[2];
-    works.with(|shop, drives| assert_eq!(shop.request(&[7, 0, 0], drives), [0]));
+    let bad = What::Clear(w::Clear {
+        machine: 0,
+        good: false,
+    });
+    assert_eq!(works.with(|shop, drives| ask(shop, drives, bad)), DONE);
     works.until(60, "it moves on", |w| {
         !w.rigs[0].0.controller.status().moving && w.rigs[0].0.position()[2] > before + 249.0
     });

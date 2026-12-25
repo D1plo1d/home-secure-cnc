@@ -129,8 +129,8 @@ globalThis.hsSetup = (() => {
 
   // What the device says is wrong, in words.
   const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", home_secure: "The filament's way" };
-  function wrong(text) {
-    const [section, key, why] = text.split("|"), who = NAMES[section] || section;
+  function wrong({ section, key, why }) {
+    const who = NAMES[section] || section;
     if (why === "no switch") return `${who} finds its place in a way that is not supported. Fit a switch, and say where it is with position_endstop.`;
     if (key === "kinematics") return "It moves in a way that is not supported yet. Printers with a motor for each axis, CoreXY, deltas and belts are.";
     if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
@@ -185,7 +185,7 @@ globalThis.hsSetup = (() => {
     };
     const old = i === null ? null : shop.stations[i];
     if (old) {
-      Object.assign(made, { cura: old.cura, model: old.model, name: old.name, slicing: old.slicing, config: parse(new TextDecoder().decode(await ask(0x0f, i).ask())) });
+      Object.assign(made, { cura: old.cura, model: old.model, name: old.name, slicing: old.slicing, config: parse(await ask("settings", { machine: i })) });
       made.nozzles = nozzlesOf(book.get(old.cura));
       const words = (key) => new Set(String(made.config.home_secure?.[key] || "").split(/\s+/).filter(Boolean));
       made.unsure = words("unchecked"); made.todo = words("unmeasured");
@@ -573,13 +573,12 @@ globalThis.hsSetup = (() => {
     /** Gives the settings to the device. */
     async function save() {
       note();
-      const settings = write(made.config), long = (request, text) => { const b = new TextEncoder().encode(text); request.u16(b.length); request.out.push(...b); return request; };
+      const settings = write(made.config);
       if (settings.length > 3000) throw new Error("Those are more settings than there is room for.");
-      const request = ask(0x0d, i ?? 255).text(made.name).text(made.model).text(made.cura);
-      const answer = await long(long(request, made.slicing), settings).ask();
-      if (answer[0]) throw new Error(wrong(new TextDecoder().decode(answer.slice(1))));
+      const answer = await ask("set_up", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
+      if (answer.why) throw new Error(wrong(answer));
       // This device's machines are numbered first.
-      i ??= answer[1];
+      i ??= answer;
       await look();
     }
 
@@ -768,13 +767,13 @@ globalThis.hsSetup = (() => {
       return feeding === null ? `<p>Pull the filament back until the wheels only just hold its end. Then it goes in slowly, until you see it come out of the nozzle.</p><div class="actions" style="margin-top:.6rem"><button class="main" data-feed="go">It holds it. Push it in</button></div>${cool}`
         : `<p>It has gone in <span class="figures">${Math.round(feeding)} mm</span>. Tap as soon as it comes out of the nozzle.</p><div class="actions" style="margin-top:.6rem"><button class="main" data-feed="out">It comes out</button><button class="side" data-feed="stop">Stop</button></div>`;
     }
-    async function heat(to) { hot = to; hotAt = Date.now(); await atRest(() => command(i, 8, 0).f32(to).ask()); }
+    async function heat(to) { hot = to; hotAt = Date.now(); await atRest(() => command(i, { heat: { which: 0, to } })); }
     /** Pushes filament in, a little at a time, until somebody says that it comes out. */
     async function feed() {
       feeding = 0;
       while (feeding !== null && !over) {
         if (feeding >= 2500) throw new Error("It should have come out long ago. Is the wheel turning, and is the way free?");
-        await command(i, 7).f32(5).f32(5).ask();
+        await command(i, { extrude: { by: 5, speed: 5 } });
         if (feeding === null) return;
         feeding += 5; draw();
         await new Promise((r) => setTimeout(r, 980));
@@ -792,7 +791,7 @@ globalThis.hsSetup = (() => {
     async function letGo() {
       const { live } = shop.stations[i] || {}, was = gauge;
       gauge = null;
-      if (live && (live.found !== undefined || was && live.moving || was?.looks)) await command(i, 18, live.found ?? was.k).f32(0).f32(0).ask().catch(() => {});
+      if (live && (live.found !== undefined || was && live.moving || was?.looks)) await command(i, { turn: { motor: live.found ?? was.k } }).catch(() => {});
     }
     /** Waits until an axis has found its switch, and backs off so that what is loose in its belt or screw does not count. */
     async function looking(g) {
@@ -805,7 +804,7 @@ globalThis.hsSetup = (() => {
       if (!mine()) return;
       if (live().state !== "idle") { g.looks = false; return; }
       if (live().found !== g.k) throw new Error("It stopped before it found its switch. Did it go the right way, and is the switch's plug where it belongs?");
-      await atRest(() => command(i, 18, g.k).f32(-g.toward * Math.min(1, Math.max(0.05, 5 / g.rough))).f32(Math.min(0.25, 4 / g.rough)).ask());
+      await atRest(() => command(i, { turn: { motor: g.k, by: -g.toward * Math.min(1, Math.max(0.05, 5 / g.rough)), speed: Math.min(0.25, 4 / g.rough) } }));
       await wait(700);
       while (live().moving && mine()) await wait(100);
       if (mine()) { Object.assign(g, { looks: false, at: "from" }); shown = ""; draw(); }
@@ -814,10 +813,10 @@ globalThis.hsSetup = (() => {
     async function gaugeOn(what) {
       const g = gauge, { k } = g, e = k === 3, z = k === 2 && !isBelt(made.config), delta = isDelta(made.config), live = () => shop.stations[i].live;
       // It takes a moment until the device says that it moves.
-      const turn = async (turns, speed) => { await atRest(() => command(i, 18, k).f32(turns).f32(speed).ask()); g.until = Date.now() + 600; setTimeout(draw, 650); };
+      const turn = async (turns, speed) => { await atRest(() => command(i, { turn: { motor: k, by: turns, speed } })); g.until = Date.now() + 600; setTimeout(draw, 650); };
       const num = (id, low, high, says) => { const v = number(id); if (!(v >= low && v <= high)) throw new Error(says); return v; };
       problem = "";
-      if (what === "halt") { g.looks = false; await command(i, 18, k).f32(0).f32(0).ask(); return; }
+      if (what === "halt") { g.looks = false; await command(i, { turn: { motor: k } }); return; }
       if (what === "start") { gauge = g.toward ? { ...g, at: "find" } : { k, at: "start" }; return; }
       // Never more than twice as far as what was hardly seen, and to and fro, so that it
       // stays near where it is whatever somebody taps.
@@ -841,7 +840,7 @@ globalThis.hsSetup = (() => {
       if (what === "find") {
         const far = (delta ? 100 : sizeOf(made.config)[k] * 1.2 + 30) / g.rough * 1.5, most = k === 2 ? 400 : 40;
         g.looks = true;
-        await atRest(() => command(i, 20, k).f32(g.toward * Math.min(most, far)).f32(Math.min(1, (z ? 4 : 10) / g.rough)).ask());
+        await atRest(() => command(i, { find: { motor: k, by: g.toward * Math.min(most, far), speed: Math.min(1, (z ? 4 : 10) / g.rough) } }));
         looking(g).catch((error) => { if (gauge !== g) return; problem = error.message; g.looks = false; shown = ""; draw(); });
         return;
       }
@@ -881,9 +880,9 @@ globalThis.hsSetup = (() => {
     async function overBed(station) {
       const [x, y] = middleOf(station), { pos } = station.live;
       // How high a delta is nobody knows yet: a person brings it down.
-      if (isDelta(made.config)) return atRest(() => command(i, 6).f32(x - pos[0]).f32(y - pos[1]).f32(0).f32(60).ask());
-      if (pos[2] < 5) await atRest(() => command(i, 6).f32(0).f32(0).f32(5 - pos[2]).f32(20).ask());
-      await atRest(() => command(i, 6).f32(x - pos[0]).f32(y - pos[1]).f32(pos[2] < 5 ? 0 : 5 - pos[2]).f32(60).ask());
+      if (isDelta(made.config)) return atRest(() => command(i, { jog: { x: x - pos[0], y: y - pos[1], speed: 60 } }));
+      if (pos[2] < 5) await atRest(() => command(i, { jog: { z: 5 - pos[2], speed: 20 } }));
+      await atRest(() => command(i, { jog: { x: x - pos[0], y: y - pos[1], z: pos[2] < 5 ? 0 : 5 - pos[2], speed: 60 } }));
     }
     /** The nozzle touches where the machine thinks that it is `up`: that is zero from now on. */
     function touches(up) {
@@ -975,12 +974,12 @@ globalThis.hsSetup = (() => {
           if (!take()) return amiss();
           shown = "";
           b.disabled = true;
-          const before = old && JSON.stringify(parse(new TextDecoder().decode(await ask(0x0f, i).ask())));
+          const before = old && JSON.stringify(parse(await ask("settings", { machine: i })));
           await save();
           if (old && !made.unsure.size) { toast(before === JSON.stringify(made.config) ? "Saved" : "Saved. Check its motors and switches if you changed them"); return close(); }
           return go("check");
         }
-        if (d.nudge) { problem = ""; await atRest(() => command(i, 14, +d.nudge).f32(10).ask()); moved[d.nudge] = "asked"; }
+        if (d.nudge) { problem = ""; await atRest(() => command(i, { nudge: { motor: d.nudge, by: 10 } })); moved[d.nudge] = "asked"; }
         if (d.right) {
           moved[d.right] = "ok"; shown = ""; draw();
           if (motorsAreRight()) await sure("motors");
@@ -1012,17 +1011,17 @@ globalThis.hsSetup = (() => {
         if (d.tune) {
           const at = made.todo.has("tune-nozzle") ? ["tune-nozzle", 0, "extruder"] : ["tune-bed", 1, "heater_bed"];
           problem = "";
-          if (d.tune === "stop") await command(i, 8, at[1]).f32(0).ask();
+          if (d.tune === "stop") await command(i, { heat: { which: at[1], to: 0 } });
           else if (d.tune === "skip") await change(() => { made.todo.delete(at[0]); });
           else {
             const v = number(`su-${at[0]}`), most = made.config[at[2]].max_temp - 10;
             if (!(v >= 40 && v <= most)) throw new Error(`That has to be from 40 to ${most} °C: it goes a little past it, and may get to ${made.config[at[2]].max_temp}`);
-            shown = ""; await atRest(() => command(i, 19, at[1]).f32(v).ask());
+            shown = ""; await atRest(() => command(i, { tune: { which: at[1], to: v } }));
           }
         }
         if ("hot" in d) {
           problem = ""; feeding = null; gauge = null;
-          if (d.hot === "off") { hot = 0; await command(i, 8, 0).f32(0).ask(); } else {
+          if (d.hot === "off") { hot = 0; await command(i, { heat: { which: 0, to: 0 } }); } else {
             const v = number("su-hot"), most = Number(made.config.extruder.max_temp);
             if (!(v >= 170 && v <= most)) throw new Error(`That has to be from 170 to ${most} °C`);
             shown = ""; await heat(v);
@@ -1037,7 +1036,7 @@ globalThis.hsSetup = (() => {
           }
         }
         if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = s[key] === "^!" ? "^" : "^!"; seen.on = []; seen.off = []; });
-        if (d.lower) await atRest(() => (Math.abs(d.lower) > 1 ? command(i, 6).f32(0).f32(0).f32(+d.lower).f32(40) : command(i, 15).f32(+d.lower)).ask());
+        if (d.lower) await atRest(() => command(i, Math.abs(d.lower) > 1 ? { jog: { z: +d.lower, speed: 40 } } : { trim: +d.lower }));
         if (d.paper === "start") { problem = ""; await overBed(shop.stations[i]); paper = "down"; }
         if (d.paper === "stop") paper = "";
         if (d.paper === "set") { const up = shop.stations[i].live.pos[2]; await change(() => { touches(up); made.unsure.delete("height"); }); paper = "done"; }
@@ -1048,8 +1047,8 @@ globalThis.hsSetup = (() => {
           measuring = null; shown = "";
           await change(() => { s.rotation_distance = +(s.rotation_distance * v / 10).toFixed(4); moved[d.far] = ""; });
         }
-        if ("home" in d) await atRest(() => command(i, 5, 7).ask());
-        if ("clear" in d) await command(i, 4).ask();
+        if ("home" in d) await atRest(() => command(i, { home: 7 }));
+        if ("clear" in d) await command(i, { clear: {} });
       } catch (error) { problem = error instanceof Refused ? REFUSAL[error.message] || error.message : error.message; }
       shown = ""; draw();
     });

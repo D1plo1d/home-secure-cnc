@@ -70,6 +70,7 @@ impl Scanner {
             line: [0; LINE],
             len: 0,
             needs: Needs {
+                version: 0,
                 kind: Kind::Printer,
                 model: String::new(),
                 min: [0.0; 3],

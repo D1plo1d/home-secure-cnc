@@ -26,7 +26,7 @@ const its = (name) => slicer().getByRole("button", { name });
 const card = (name) => app.locator("#stations .card", { hasText: name }).first();
 const setup = () => app.locator("#setup"), sheet = () => app.locator("#sheet");
 const shop = () => app.locator("body").evaluate(() => shop);
-const settings = (i) => app.locator("body").evaluate(async (_, i) => new TextDecoder().decode(await ask(0x0f, i).ask()), i);
+const settings = (i) => app.locator("body").evaluate(async (_, i) => await ask("settings", { machine: i }), i);
 async function add(search, model, name) {
   await button(/^(Set up a printer|Add a machine)$/).click();
   await app.locator("#su-find").fill(search);

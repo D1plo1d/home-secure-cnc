@@ -1,27 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What the web app asks of the shop. See `docs/shop.md`.
+//! What the web app asks of the shop: `Request` in `proto/shop.proto`.
 
-use crate::agree::What;
-use crate::group::hex;
+use crate::agree::What as Change;
+use crate::group::{Apart, hex};
 use crate::json::Json;
-use crate::keep::In;
 use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::slicer::{PACK, Release};
 use crate::{
     Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Shape,
-    Share, Shop, Station, StationConfig, Step, Which, Wish, roll_name,
+    Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
     Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why, Wrong,
 };
-
-const DONE: u8 = 0;
-const NOT_UNDERSTOOD: u8 = 1;
-const REFUSED: u8 = 2;
+use hs_wire::{self as w, Message, answer::What as Said, request::What};
 
 /// Milliseconds between two events about the same machine.
 const EVENT_EVERY: u32 = 500;
@@ -29,170 +25,186 @@ const EVENT_EVERY: u32 = 500;
 /// The longest piece of a file read at once.
 const READ: usize = 32 * 1024;
 
-type Answer = Result<Vec<u8>, &'static str>;
+type Answer = Result<Said, &'static str>;
+
+fn number(number: u32) -> Said {
+    Said::Number(number)
+}
+
+/// JSON, of an object.
+fn object(inside: impl FnOnce(&mut Json)) -> Said {
+    let mut json = Json::new();
+    json.object("", inside);
+    Said::Json(json.end())
+}
+
+const DONE: Said = Said::Done(w::Nothing {});
+
+/// For what makes no sense, or is newer than this.
+pub(crate) fn not_understood() -> Vec<u8> {
+    let what = Some(Said::NotUnderstood(w::Nothing {}));
+    w::Answer { what }.encode_to_vec()
+}
 
 impl<F: Files> Shop<F> {
-    /// Answers a request of the web app: a status byte, then the result.
-    pub fn request(&mut self, request: &[u8], drives: &mut [&mut dyn Drive]) -> Vec<u8> {
-        let mut out = Vec::new();
-        match self.answer(&mut In(request), drives) {
-            Some(Ok(result)) => {
-                out.push(DONE);
-                out.extend_from_slice(&result);
-            }
-            Some(Err(why)) => out = refusal(why),
-            None => out.push(NOT_UNDERSTOOD),
+    /// Answers a request of the web app: a `Request` of `proto/shop.proto`, with an
+    /// `Answer`. `owner`: whoever asks owns the device.
+    pub fn request(
+        &mut self,
+        owner: bool,
+        request: &[u8],
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
+        match w::Request::decode(request).ok().and_then(|r| r.what) {
+            Some(what) => self.answer(owner, what, drives),
+            None => not_understood(),
         }
-        out
     }
 
-    fn answer(&mut self, r: &mut In<'_>, drives: &mut [&mut dyn Drive]) -> Option<Answer> {
+    pub(crate) fn answer(
+        &mut self,
+        owner: bool,
+        what: What,
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
+        let what = match self.answer_to(owner, what, drives) {
+            Some(Ok(said)) => said,
+            Some(Err(why)) => Said::Refused(why.into()),
+            None => return not_understood(),
+        };
+        w::Answer { what: Some(what) }.encode_to_vec()
+    }
+
+    /// `None`: it makes no sense.
+    fn answer_to(
+        &mut self,
+        owner: bool,
+        what: What,
+        drives: &mut [&mut dyn Drive],
+    ) -> Option<Answer> {
         let no = |done: bool, why| {
             Some(match done {
-                true => Ok(Vec::new()),
+                true => Ok(DONE),
                 false => Err(why),
             })
         };
-        match r.u8()? {
-            0x00 => Some(Ok(self.everything(drives).into_bytes())),
-            0x01 => {
-                let len = r.u32()?;
-                let name = r.text()?;
-                // The machines it was sliced for, if it was.
-                let only = match r.u8() {
-                    None | Some(0) => None,
-                    Some(count) => Some(
-                        (0..count)
-                            .map(|_| self.read_which(r))
-                            .collect::<Option<Vec<_>>>()?,
-                    ),
-                };
-                Some(match self.begin_file(&name, len, only) {
-                    Ok(id) => Ok(id.to_be_bytes().to_vec()),
-                    Err(why) => Err(not_taken(why)),
-                })
+        match what {
+            What::Look(_) => Some(Ok(Said::Json(self.everything(drives)))),
+            What::BeginFile(file) => {
+                let name = wire::short(file.name)?;
+                let only = wire::all(file.only, |which| self.read_which(&which))?;
+                let only = Some(only).filter(|only| !only.is_empty());
+                let begun = self.begin_file(&name, file.len, only);
+                Some(begun.map(number).map_err(not_taken))
             }
-            0x02 => {
-                let (id, at) = (r.u32()?, r.u32()?);
-                Some(match self.piece(id, at, r.0) {
-                    Ok(()) => Ok(Vec::new()),
-                    Err(why) => Err(not_taken(why)),
-                })
+            What::FilePiece(piece) => {
+                let taken = self.piece(piece.file, piece.at, &piece.data);
+                Some(taken.map(|()| DONE).map_err(not_taken))
             }
-            0x03 => {
-                let id = r.u32()?;
-                Some(match self.end_file(id) {
-                    Some(file) => {
-                        let mut json = Json::new();
-                        json.object("", |j| write_needs(j, &file.needs));
-                        Ok(json.end().into_bytes())
-                    }
-                    None => Err("incomplete"),
-                })
+            What::EndFile(end) => Some(match self.end_file(end.file) {
+                Some(file) => Ok(object(|j| write_needs(j, &file.needs))),
+                None => Err("incomplete"),
+            }),
+            What::Add(package) => {
+                let mut package = crate::keep::package(package)?;
+                (package.id, package.held, package.rank) = (0, false, 0);
+                for part in &mut package.parts {
+                    (part.id, part.made, part.held) = (0, 0, false);
+                    part.wish = self.relative_wish(core::mem::take(&mut part.wish));
+                }
+                Some(self.add(package).map(number).map_err(not_taken))
             }
-            0x04 => {
-                let package = self.read_package(r)?;
-                Some(match self.add(package) {
-                    Ok(id) => Ok(id.to_be_bytes().to_vec()),
-                    Err(why) => Err(not_taken(why)),
-                })
-            }
-            0x05 => {
-                let id = r.u32()?;
-                let what = r.u8()?;
-                if what != 1 && !self.may_change(id) {
+            What::ChangePackage(change) => {
+                use w::change_package::What;
+                let (id, what) = (change.package, change.what?);
+                if !matches!(what, What::PutBack(_)) && !self.may_change(id) {
                     return Some(Err("apart"));
                 }
                 match what {
-                    0 => return no(self.remove(id), "busy"),
-                    1 => return no(self.restore(id), "gone"),
-                    2 => {
-                        let to = usize::from(r.u16()?);
-                        self.move_package(id, to)?;
+                    What::Remove(_) => return no(self.remove(id), "busy"),
+                    What::PutBack(_) => return no(self.restore(id), "gone"),
+                    What::MoveTo(to) => {
+                        self.move_package(id, usize::try_from(to).ok()?)?;
                     }
-                    3 => {
-                        let copies = r.u16()?.max(1);
+                    What::Copies(copies) => {
+                        let copies = wire::u16_of(copies).max(1);
                         self.queue.package(id)?;
-                        if !self.change_package(id, What::Copies(copies)) {
+                        if !self.change_package(id, Change::Copies(copies)) {
                             self.queue.package(id)?.copies = copies;
                         }
                     }
-                    4 => {
-                        let held = r.u8()? != 0;
+                    What::Hold(held) => {
                         self.queue.package(id)?;
-                        if !self.change_package(id, What::Hold(held)) {
+                        if !self.change_package(id, Change::Hold(held)) {
                             self.queue.package(id)?.held = held;
                         }
                     }
-                    _ => return None,
                 }
                 self.changed();
-                Some(Ok(Vec::new()))
+                Some(Ok(DONE))
             }
-            0x06 => {
-                let (id, part) = (r.u32()?, r.u32()?);
-                let what = r.u8()?;
+            What::ChangePart(change) => {
+                use w::change_part::What;
+                let id = change.package;
                 let parts = &self.queue.package(id)?.parts;
-                let at = parts.iter().position(|p| p.id == part)?;
+                let at = parts.iter().position(|p| p.id == change.part)?;
                 if !self.may_change(id) {
                     return Some(Err("apart"));
                 }
-                let what = match what {
+                let what = match change.what? {
                     // Go on with it after something went wrong.
-                    0 => What::Hold(false),
-                    1 => What::Copies(r.u16()?.max(1)),
-                    2 => {
-                        let wish = self.read_wish(r)?;
+                    What::GoOn(_) => Change::Hold(false),
+                    What::Copies(copies) => Change::Copies(wire::u16_of(copies).max(1)),
+                    What::Wish(wish) => {
+                        let wish = self.relative_wish(wire::wish(wish)?);
                         // A record has room for a word or two.
                         if wish.kind.len() + wish.colour.len() > 80
                             || !self.has_room(wish.kind.len() + wish.colour.len())
                         {
                             return Some(Err(not_taken(NotTaken::QueueFull)));
                         }
-                        What::Wish(wish)
+                        Change::Wish(wish)
                     }
                     // One more, as one of those made was no good after all.
-                    3 => {
+                    What::OneMore(_) => {
                         self.one_more(id, at);
                         self.changed();
-                        return Some(Ok(Vec::new()));
+                        return Some(Ok(DONE));
                     }
                     // It is not being made on a device that is gone.
-                    4 => return no(self.forget_gone(id, at), "not now"),
-                    _ => return None,
+                    What::NotBeingMade(_) => return no(self.forget_gone(id, at), "not now"),
                 };
                 let absolute = match &what {
-                    What::Wish(wish) => What::Wish(self.absolute_wish(wish)),
+                    Change::Wish(wish) => Change::Wish(self.absolute_wish(wish)),
                     what => what.clone(),
                 };
                 if !self.change_part(id, at, absolute) {
                     let part = &mut self.queue.package(id)?.parts[at];
                     match what {
-                        What::Hold(held) => part.held = held,
-                        What::Copies(copies) => part.copies = copies,
-                        What::Wish(wish) => part.wish = wish,
+                        Change::Hold(held) => part.held = held,
+                        Change::Copies(copies) => part.copies = copies,
+                        Change::Wish(wish) => part.wish = wish,
                         _ => {}
                     }
                 }
                 self.changed();
-                Some(Ok(Vec::new()))
+                Some(Ok(DONE))
             }
-            0x07 => {
-                let (i, good) = (usize::from(r.u8()?), r.u8()? != 0);
+            What::Clear(clear) => {
+                let i = clear.machine as usize;
                 let there = matches!(self.stations.get(i)?.work, Work::Done(..));
-                let cleared = self.clear(i, good);
+                let cleared = self.clear(i, clear.good);
                 if cleared && there {
                     self.sweep(i, &mut **drives.get_mut(i)?);
                 }
                 no(cleared, "busy")
             }
-            0x08 => {
-                let i = usize::from(r.u8()?);
+            What::Command(command) => {
+                let i = command.machine as usize;
                 self.stations.get(i)?;
                 let drive = &mut **drives.get_mut(i)?;
-                let command = match read_command(r)? {
-                    Some(command) => command,
-                    None => return Some(self.set_up(i, drive).map_or_else(refused, done)),
+                let Some(command) = read_command(command.what?)? else {
+                    return Some(self.set_up(i, drive).map_or_else(refused, done));
                 };
                 // While a guide is under way the machine is the guide's, but for
                 // stopping it.
@@ -205,241 +217,219 @@ impl<F: Files> Shop<F> {
                 }
                 Some(drive.command(command).map_or_else(refused, done))
             }
-            0x09 => {
-                let i = usize::from(r.u8()?);
-                let what = r.u8()?;
-                let drive = &mut **drives.get_mut(i)?;
-                match what {
-                    0 | 4 => {
-                        if what == 0 && self.stations.get(i)?.config.unmeasured {
-                            return Some(Err("not measured"));
-                        }
-                        let to = match self.read_roll(r)? {
-                            Ok(to) => to,
-                            Err(why) => return Some(Err(why)),
-                        };
-                        let done = match what {
-                            0 => self.change_roll(i, to, drive),
-                            _ => self.is_loaded(i, to),
-                        };
-                        if !done {
-                            self.leave_roll(to);
-                            return Some(Err("busy"));
-                        }
-                        Some(Ok(to.unwrap_or_default().to_vec()))
-                    }
-                    1 => {
-                        let done = match r.u8() {
-                            Some(empty) => self.taken_away(i, empty != 0, drive),
-                            None => self.guide_done(i, drive),
-                        };
-                        no(done, "not now")
-                    }
-                    2 => no(self.guide_more(i), "not now"),
-                    3 => no(self.guide_stop(i, drive), "not now"),
-                    5 => {
-                        self.stations.get_mut(i)?.resting = r.u8()? != 0;
-                        self.changed();
-                        Some(Ok(Vec::new()))
-                    }
-                    6 => {
-                        self.stations.get_mut(i)?.swaps = r.u8()? != 0;
-                        self.changed();
-                        Some(Ok(Vec::new()))
-                    }
-                    7 => no(self.start_anyway(i), "not now"),
-                    8 => no(self.carry_on(i, drive), "not now"),
-                    9 => no(self.off_seen(i, r.u8()? != 0), "not now"),
-                    0x0b => {
-                        let by_hand = r.u8()? != 0;
-                        let station = self.stations.get_mut(i)?;
-                        (station.by_hand, station.go) = (by_hand, false);
-                        self.changed();
-                        Some(Ok(Vec::new()))
-                    }
-                    0x0c => no(self.go(i), "not now"),
-                    0x0a => {
-                        let (to, station) = (r.f32()?, self.stations.get_mut(i)?);
-                        if !(0.0..=station.config.can.heat[1]).contains(&to) {
-                            return Some(Err("too hot"));
-                        }
-                        station.bed_rests = to;
-                        self.changed();
-                        Some(Ok(Vec::new()))
-                    }
-                    _ => None,
-                }
+            What::Filament(filament) => {
+                let i = filament.machine as usize;
+                self.filament(i, filament.what?, &mut **drives.get_mut(i)?)
             }
-            0x0a => {
-                let (id, at) = (r.u32()?, r.u32()?);
-                let mut bytes = alloc::vec![0; READ];
-                let count = self.files.read(id, at, &mut bytes);
-                bytes.truncate(count);
-                Some(Ok(bytes))
+            What::ReadFile(read) => {
+                let mut data = alloc::vec![0; READ];
+                let count = self.files.read(read.file, read.at, &mut data);
+                data.truncate(count);
+                Some(Ok(Said::Piece(w::Piece { data, size: 0 })))
             }
-            0x0b => {
-                let at = r.u32()? as usize;
-                let name = r.text()?;
-                if name == PACK {
-                    let Some(pack) = self.pack_here() else {
-                        return Some(Err("gone"));
-                    };
-                    let mut out = Vec::from(&pack[64..]);
-                    out.resize(4 + READ, 0);
-                    let count = self.files.read(number_of(&pack), at as u32, &mut out[4..]);
-                    out.truncate(4 + count);
-                    return Some(Ok(out));
-                }
-                Some(match self.slicer.and_then(|slicer| (slicer.part)(&name)) {
-                    Some(file) => {
-                        let rest = file.get(at..).unwrap_or_default();
-                        let mut out = Vec::from((file.len() as u32).to_be_bytes());
-                        out.extend_from_slice(&rest[..rest.len().min(READ)]);
-                        Ok(out)
-                    }
-                    None => Err("gone"),
-                })
+            What::ReadPart(read) if read.name == PACK => {
+                let Some(pack) = self.pack_here() else {
+                    return Some(Err("gone"));
+                };
+                let mut data = alloc::vec![0; READ];
+                let count = self.files.read(number_of(&pack), read.at, &mut data);
+                data.truncate(count);
+                let size = crate::share::length(&pack);
+                Some(Ok(Said::Piece(w::Piece { data, size })))
             }
-            0x0c => no(self.forget_away(), "gone"),
-            0x0d => {
-                let i = Some(usize::from(r.u8()?)).filter(|i| *i != usize::from(u8::MAX));
-                let (name, model, cura) = (r.text()?, r.text()?, r.text()?);
-                let (slicing, settings) = (r.long()?, r.long()?);
-                if name.trim().is_empty() || settings.is_empty() {
+            What::ReadPart(read) => {
+                let file = self.slicer.and_then(|slicer| (slicer.part)(&read.name));
+                let Some(file) = file else {
+                    return Some(Err("gone"));
+                };
+                let rest = file.get(read.at as usize..).unwrap_or_default();
+                Some(Ok(Said::Piece(w::Piece {
+                    data: rest[..rest.len().min(READ)].into(),
+                    size: file.len() as u32,
+                })))
+            }
+            What::ForgetAway(_) => no(self.forget_away(), "gone"),
+            What::SetUp(it) => {
+                let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
+                let cura = wire::short(it.cura)?;
+                let long = |text: &str| text.len() > crate::LONGEST;
+                if name.trim().is_empty()
+                    || it.settings.is_empty()
+                    || long(&it.settings)
+                    || long(&it.slicing)
+                {
                     return None;
                 }
-                let machine = match StationConfig::read(name, model, cura, slicing, settings) {
+                let machine = StationConfig::read(name, model, cura, it.slicing, it.settings);
+                let machine = match machine {
                     Ok(machine) => machine,
                     Err(why) => return Some(Ok(write_wrong(why))),
                 };
+                let i = it.machine.map(|i| i as usize);
                 Some(match self.set_up_machine(i, machine, drives) {
-                    Ok(i) => Ok(alloc::vec![0, i as u8]),
+                    Ok(i) => Ok(number(i as u32)),
                     Err(NotSetUp::Wrong(why)) => Ok(write_wrong(why)),
                     Err(why) => Err(not_set_up(why)),
                 })
             }
-            0x0e => {
-                let i = usize::from(r.u8()?);
-                Some(
-                    self.remove_machine(i, drives)
-                        .map_or_else(|why| Err(not_set_up(why)), done),
-                )
+            What::TakeAway(of) => {
+                let done = self.remove_machine(of.machine as usize, drives);
+                Some(done.map(|()| DONE).map_err(not_set_up))
             }
-            0x0f => {
-                let station = self.stations.get(usize::from(r.u8()?))?;
-                Some(Ok(station.config.settings.as_bytes().to_vec()))
+            What::Settings(of) => {
+                let station = self.stations.get(of.machine as usize)?;
+                Some(Ok(Said::Text(station.config.settings.clone())))
             }
-            0x10 => {
-                let code = u64::from(r.u32()?) << 32 | u64::from(r.u32()?);
-                match r.0.is_empty() {
-                    true => Some(match self.code(code) {
-                        Some((material, size)) => {
-                            let mut json = Json::new();
-                            json.object("", |j| {
-                                write_material(j, material);
-                                j.number("full", size.full);
-                                j.number("weight", size.weight);
-                            });
-                            Ok(json.end().into_bytes())
-                        }
-                        None => Err("gone"),
-                    }),
-                    false => {
-                        let material = r.material()?;
-                        self.learn_code(code, material, r.size().unwrap_or_default());
-                        Some(Ok(Vec::new()))
-                    }
-                }
-            }
-            // For another device of the group: a number to ask for the answer with.
-            0x11 => {
-                let to = r.member()?;
-                Some(match self.pass_on(to, r.0) {
-                    Some(ticket) => Ok(ticket.to_be_bytes().to_vec()),
-                    None => Err("away"),
-                })
-            }
-            0x12 => {
-                let ticket = r.u32()?;
-                Some(match self.passed_on(ticket) {
+            What::Barcode(barcode) => match barcode.material {
+                None => Some(match self.code(barcode.code) {
+                    Some((material, size)) => Ok(object(|j| {
+                        write_material(j, material);
+                        j.number("full", size.full);
+                        j.number("weight", size.weight);
+                    })),
                     None => Err("gone"),
-                    Some(None) => Err("not yet"),
-                    Some(Some(answer)) if answer.is_empty() => Err("away"),
-                    Some(Some(answer)) => Ok(answer),
-                })
+                }),
+                Some(material) => {
+                    let material = wire::material(material)?;
+                    self.learn_code(barcode.code, material, wire::size(barcode.size));
+                    Some(Ok(DONE))
+                }
+            },
+            // For another device of the group: a number to ask for the answer with.
+            What::PassOn(on) => {
+                let ticket = self.pass_on(wire::member(&on.device)?, on.request);
+                Some(ticket.map(number).ok_or("away"))
             }
-            0x13 => match r.u8()? {
-                0 => {
-                    let approved = r.u8()? == 1;
-                    let wanted = self.offer_slicer(r.0, approved);
-                    Some(wanted.map(|wanted| alloc::vec![u8::from(wanted)]))
+            What::AnswerOf(ticket) => Some(match self.passed_on(ticket.number) {
+                None => Err("gone"),
+                Some(None) => Err("not yet"),
+                Some(Some(answer)) if answer.is_empty() => Err("away"),
+                Some(Some(answer)) => Ok(Said::PassedOn(answer)),
+            }),
+            What::OfferSlicer(offer) => {
+                // Only the owner may have one that nobody has signed: `docs/slicer.md`.
+                if offer.approved && !owner {
+                    return Some(Err("owner"));
                 }
-                1 => {
-                    let at = r.u32()?;
-                    Some(self.give_pack(at, r.0).map(|()| Vec::new()))
-                }
-                _ => None,
-            },
-            0x14 => match r.u8()? {
-                0 => {
-                    let mut json = Json::new();
-                    json.list("", |j| {
-                        for roll in &self.rolls {
-                            j.object("", |j| {
-                                write_roll(j, roll);
-                                if self.is_on(roll.id) {
-                                    j.yes("on", true);
-                                }
-                            });
-                        }
-                    });
-                    Some(Ok(json.end().into_bytes()))
-                }
-                1 => no(self.forget_roll(r.roll()??), "busy"),
-                2 => {
-                    let (id, left) = (r.roll()??, r.f32()?);
-                    no(self.set_left(id, Some(left).filter(|l| *l >= 0.0)), "gone")
-                }
-                3 => {
-                    let label = [r.u8()?, r.u8()?];
-                    if label != [0; 2] && !label.iter().all(|mm| (10..=200).contains(mm)) {
-                        return Some(Err("cannot"));
+                let wanted = self.offer_slicer(&offer.release, &offer.signature, offer.approved);
+                Some(wanted.map(|wanted| number(wanted.into())))
+            }
+            What::GiveSlicer(piece) => Some(self.give_pack(piece.at, &piece.data).map(|()| DONE)),
+            What::Rolls(_) => {
+                let mut json = Json::new();
+                json.list("", |j| {
+                    for roll in &self.rolls {
+                        j.object("", |j| {
+                            write_roll(j, roll);
+                            if self.is_on(roll.id) {
+                                j.yes("on", true);
+                            }
+                        });
                     }
-                    self.label = Some(label).filter(|label| *label != [0; 2]);
-                    self.changed();
-                    Some(Ok(Vec::new()))
+                });
+                Some(Ok(Said::Json(json.end())))
+            }
+            What::ForgetRoll(of) => no(self.forget_roll(roll_id(&of.id)?), "busy"),
+            What::RollLeft(of) => {
+                let left = of.left.filter(|left| *left >= 0.0);
+                no(self.set_left(roll_id(&of.id)?, left), "gone")
+            }
+            What::Label(label) => {
+                let label = [label.width, label.height].map(wire::u8_of);
+                if label != [0; 2] && !label.iter().all(|mm| (10..=200).contains(mm)) {
+                    return Some(Err("cannot"));
                 }
-                _ => None,
-            },
-            _ => None,
+                self.label = Some(label).filter(|label| *label != [0; 2]);
+                self.changed();
+                Some(Ok(DONE))
+            }
         }
     }
 
-    /// What is to be put on: a material, and then nothing if that is all that is known,
-    /// `01` and the name of a roll that is known here, or `02` with a roll's name or
-    /// zeros and what there is to say about it.
-    fn read_roll(&mut self, r: &mut In<'_>) -> Option<Result<Option<RollId>, &'static str>> {
-        let material = r.material()?;
-        let new = match r.u8() {
-            None => NewRoll::default(),
-            Some(1) => {
-                let id = r.roll()??;
-                return Some(match self.roll(id) {
-                    Some(_) => Ok(Some(id)),
-                    None => Err("gone"),
-                });
+    fn filament(
+        &mut self,
+        i: usize,
+        what: w::filament::What,
+        drive: &mut dyn Drive,
+    ) -> Option<Answer> {
+        use w::filament::What;
+        let done = match what {
+            What::Change(to) => {
+                if self.stations.get(i)?.config.unmeasured {
+                    return Some(Err("not measured"));
+                }
+                return self.put_on(to, |shop, to| shop.change_roll(i, to, drive));
             }
-            Some(_) => NewRoll {
-                id: r.roll()?,
-                name: r.text()?,
-                size: r.size()?,
-                left: Some(r.f32()?).filter(|left| *left >= 0.0),
-            },
+            What::IsLoaded(to) => return self.put_on(to, |shop, to| shop.is_loaded(i, to)),
+            What::Done(_) => self.guide_done(i, drive),
+            What::TakenAway(empty) => self.taken_away(i, empty, drive),
+            What::More(_) => self.guide_more(i),
+            What::LeaveIt(_) => self.guide_stop(i, drive),
+            What::StartAnyway(_) => self.start_anyway(i),
+            What::CarryOn(_) => self.carry_on(i, drive),
+            What::OffSeen(empty) => self.off_seen(i, empty),
+            What::Go(_) => self.go(i),
+            What::Resting(resting) => {
+                self.stations.get_mut(i)?.resting = resting;
+                self.changed();
+                true
+            }
+            What::Swaps(swaps) => {
+                self.stations.get_mut(i)?.swaps = swaps;
+                self.changed();
+                true
+            }
+            What::ByHand(by_hand) => {
+                let station = self.stations.get_mut(i)?;
+                (station.by_hand, station.go) = (by_hand, false);
+                self.changed();
+                true
+            }
+            What::BedRests(to) => {
+                let station = self.stations.get_mut(i)?;
+                if !(0.0..=station.config.can.heat[1]).contains(&to) {
+                    return Some(Err("too hot"));
+                }
+                station.bed_rests = to;
+                self.changed();
+                true
+            }
         };
-        if material.kind.is_empty() {
-            return Some(Ok(None));
+        Some(if done { Ok(DONE) } else { Err("not now") })
+    }
+
+    /// Does something with what is to be put on, which may be nothing.
+    fn put_on(
+        &mut self,
+        to: w::PutOn,
+        with: impl FnOnce(&mut Self, Option<RollId>) -> bool,
+    ) -> Option<Answer> {
+        let material = wire::material(to.material.unwrap_or_default())?;
+        let to = match to.roll {
+            Some(w::put_on::Roll::Known(id)) => {
+                let id = roll_id(&id)?;
+                if self.roll(id).is_none() {
+                    return Some(Err("gone"));
+                }
+                Some(id)
+            }
+            _ if material.kind.is_empty() => None,
+            None => Some(self.add_roll(material, NewRoll::default())),
+            Some(w::put_on::Roll::New(new)) => {
+                let new = NewRoll {
+                    id: roll_id(&new.id),
+                    name: wire::short(new.name)?,
+                    size: wire::size(new.size),
+                    left: new.left.filter(|left| *left >= 0.0),
+                };
+                Some(self.add_roll(material, new))
+            }
+        };
+        if !with(self, to) {
+            self.leave_roll(to);
+            return Some(Err("busy"));
         }
-        Some(Ok(Some(self.add_roll(material, new))))
+        Some(Ok(Said::Text(wire::from_roll_id(to))))
     }
 
     /// Puts a package in another place: 0 is before everything of every device.
@@ -459,7 +449,7 @@ impl<F: Files> Shop<F> {
             (Some(before), None) => before.saturating_add(crate::group::RANK),
         };
         packages.insert(to, package);
-        if !self.change_package(id, What::Rank(rank)) {
+        if !self.change_package(id, Change::Rank(rank)) {
             self.queue.packages[to].rank = rank;
             self.sort();
         }
@@ -467,49 +457,22 @@ impl<F: Files> Shop<F> {
     }
 
     /// A machine, by the name its device has for the app.
-    fn read_which(&self, r: &mut In<'_>) -> Option<Which> {
-        let which = r.which()?;
-        Some(Which {
+    fn read_which(&self, which: &w::Machine) -> Option<Which> {
+        wire::which(which).map(|which| self.relative(which))
+    }
+
+    fn relative(&self, which: Which) -> Which {
+        Which {
             device: self.group.relative(which.device),
             ..which
-        })
-    }
-
-    fn read_wish(&self, r: &mut In<'_>) -> Option<Wish> {
-        let material = r.material()?;
-        Some(Wish {
-            kind: material.kind,
-            colour: material.colour,
-            station: match r.u8()? {
-                0 => None,
-                _ => Some(self.read_which(r)?),
-            },
-        })
-    }
-
-    fn read_package(&self, r: &mut In<'_>) -> Option<Package> {
-        let mut package = Package {
-            id: 0,
-            copies: r.u16()?,
-            name: r.text()?,
-            parts: Vec::new(),
-            held: false,
-            rank: 0,
-            share: Share::Own,
-        };
-        for _ in 0..r.u8()? {
-            package.parts.push(Part {
-                id: 0,
-                copies: r.u16()?,
-                name: r.text()?,
-                wish: self.read_wish(r)?,
-                files: (0..r.u8()?).map(|_| r.u32()).collect::<Option<_>>()?,
-                made: 0,
-                making: 0,
-                held: false,
-            });
         }
-        Some(package)
+    }
+
+    fn relative_wish(&self, wish: Wish) -> Wish {
+        Wish {
+            station: wish.station.map(|which| self.relative(which)),
+            ..wish
+        }
     }
 
     /// Goes up whenever anything changes that others see: what [`Self::revision`]
@@ -635,9 +598,19 @@ impl<F: Files> Shop<F> {
                         j.yes("up", self.group.is_present(other));
                         // Home Secure notices later, and can go on without it then.
                         j.yes("linked", other.up);
+                        if let Some(apart) = other.apart.filter(|_| self.group.is_heard(other)) {
+                            j.text(
+                                "apart",
+                                match apart {
+                                    Apart::Newer => "newer",
+                                    Apart::Older => "older",
+                                },
+                            );
+                        }
                         // What it was called when it was last heard from.
                         j.list("names", |j| {
                             other.stations.iter().for_each(|s| j.text("", &s.name));
+                            other.called.iter().for_each(|name| j.text("", name));
                         });
                     });
                 }
@@ -847,6 +820,7 @@ impl<F: Files> Shop<F> {
                         Never::Heat => "heat",
                         Never::Spindle => "spindle",
                         Never::Sliced => "sliced",
+                        Never::Version => "version",
                     },
                 );
             }
@@ -875,7 +849,7 @@ fn not_set_up(why: NotSetUp) -> &'static str {
 }
 
 /// What is wrong with a machine's settings, for the app to put into words.
-fn write_wrong(wrong: Wrong) -> Vec<u8> {
+fn write_wrong(wrong: Wrong) -> Said {
     let why = match wrong.why {
         Why::Missing => "missing",
         Why::Number => "number",
@@ -883,15 +857,15 @@ fn write_wrong(wrong: Wrong) -> Vec<u8> {
         Why::NoSwitch => "no switch",
         Why::Clash => "clash",
     };
-    let mut out = alloc::vec![1];
-    for word in [wrong.section, "|", wrong.key, "|", why] {
-        out.extend_from_slice(word.as_bytes());
-    }
-    out
+    Said::Wrong(w::Wrong {
+        section: wrong.section.into(),
+        key: wrong.key.into(),
+        why: why.into(),
+    })
 }
 
 fn done(_: ()) -> Answer {
-    Ok(Vec::new())
+    Ok(DONE)
 }
 
 fn refused(refusal: Refusal) -> Answer {
@@ -928,13 +902,6 @@ fn write_roll(j: &mut Json, roll: &Roll) {
     if let Some(left) = roll.left {
         j.number("left", left);
     }
-}
-
-/// What the app hears when it may not have what it asks for.
-pub fn refusal(why: &str) -> Vec<u8> {
-    let mut out = alloc::vec![REFUSED];
-    out.extend_from_slice(why.as_bytes());
-    out
 }
 
 fn write_release(j: &mut Json, release: &Release) {
@@ -1103,35 +1070,41 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
     }
 }
 
-fn read_axes(r: &mut In<'_>) -> Option<[bool; 3]> {
-    let bits = r.u8()?;
-    Some([0, 1, 2].map(|i| bits & (1 << i) != 0))
+fn axes(bits: u32) -> [bool; 3] {
+    [0, 1, 2].map(|i| bits & (1 << i) != 0)
 }
 
 /// `Some(None)` is a mill being told that it is set up.
-fn read_command(r: &mut In<'_>) -> Option<Option<Command>> {
-    Some(Some(match r.u8()? {
-        0 => Command::Pause,
-        1 => Command::Resume,
-        2 => Command::Cancel,
-        3 => Command::Stop,
-        4 => Command::Clear,
-        5 => Command::Home(read_axes(r)?),
-        6 => Command::Jog([r.f32()?, r.f32()?, r.f32()?], r.f32()?),
-        7 => Command::Extrude(r.f32()?, r.f32()?),
-        8 => Command::Heat(usize::from(r.u8()?), r.f32()?),
-        9 => Command::Fan(r.f32()?),
-        10 => Command::Speed(r.f32()?),
-        11 => Command::Zero(read_axes(r)?),
-        12 => Command::TouchOff(r.f32()?),
-        13 => return Some(None),
-        14 => Command::Nudge(usize::from(r.u8()?), r.f32()?),
-        15 => Command::Trim(r.f32()?),
-        16 => Command::Level,
-        17 => Command::Advance(r.f32()?),
-        18 => Command::Turn(usize::from(r.u8()?), r.f32()?, r.f32()?),
-        19 => Command::Tune(usize::from(r.u8()?), r.f32()?),
-        20 => Command::Find(usize::from(r.u8()?), r.f32()?, r.f32()?),
-        _ => return None,
+fn read_command(what: w::command::What) -> Option<Option<Command>> {
+    use w::command::What;
+    let of = |heat: &w::Heat| (heat.which as usize, heat.to);
+    Some(Some(match what {
+        What::Pause(_) => Command::Pause,
+        What::Resume(_) => Command::Resume,
+        What::Cancel(_) => Command::Cancel,
+        What::Stop(_) => Command::Stop,
+        What::Clear(_) => Command::Clear,
+        What::Home(which) => Command::Home(axes(which)),
+        What::Jog(jog) => Command::Jog([jog.x, jog.y, jog.z], jog.speed),
+        What::Extrude(by) => Command::Extrude(by.by, by.speed),
+        What::Heat(heat) => {
+            let (which, to) = of(&heat);
+            Command::Heat(which, to)
+        }
+        What::Fan(speed) => Command::Fan(speed),
+        What::Speed(speed) => Command::Speed(speed),
+        What::Zero(which) => Command::Zero(axes(which)),
+        What::TouchOff(plate) => Command::TouchOff(plate),
+        What::IsSetUp(_) => return Some(None),
+        What::Nudge(by) => Command::Nudge(by.motor as usize, by.by),
+        What::Trim(by) => Command::Trim(by),
+        What::Level(_) => Command::Level,
+        What::Advance(by) => Command::Advance(by),
+        What::Turn(by) => Command::Turn(by.motor as usize, by.by, by.speed),
+        What::Tune(heat) => {
+            let (which, to) = of(&heat);
+            Command::Tune(which, to)
+        }
+        What::Find(by) => Command::Find(by.motor as usize, by.by, by.speed),
     }))
 }

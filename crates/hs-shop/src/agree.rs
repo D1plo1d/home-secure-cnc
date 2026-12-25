@@ -4,25 +4,26 @@
 //! each of which is changed only by whoever has seen what it is, and only once more
 //! than half of the group have the change (`home-safe/docs/protocols/records.md`).
 //!
-//! ```text
-//! package = "q" ‖ home[8] ‖ number[4]
-//!         → 01 ‖ rank[4] ‖ copies[2] ‖ held[1] ‖ list[68]
-//! part    = "q" ‖ home[8] ‖ number[4] ‖ which of its parts[2]
-//!         → 01 ‖ copies[2] ‖ held[1] ‖ wish ‖ count[1] ‖ (device[8] ‖ made[2] ‖ no good[2]) × n
-//!              ‖ count[1] ‖ (machine[9] ‖ token[4] ‖ its name) × n
-//! ```
+//! | A record | its key | what it is, in `proto/shop.proto` |
+//! |---|---|---|
+//! | of a package | `q` ‖ home[8] ‖ number[4] | `Sheet` |
+//! | of a part of it | that ‖ which one[2] | `Tally` |
 //!
 //! What a package is made of does not change, and is in a file, its *list*
 //! (`share.rs`). A part has a record once something has happened to it. Its *claims*
 //! say who makes a copy of it now, and are part of the same record as the number that
 //! is made: so to claim one is to have seen that one is missing.
+//!
+//! A newer device may have put something into a record that this one does not know. It is
+//! kept as it is (`rest`) when this one changes the record.
 
 use crate::Wish;
-use crate::keep::{In, Out};
 use crate::queue::{Key, Member, Shared, Which};
+use crate::wire;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_wire::{self as w, Message};
 
 /// Since when a record has been as it is: `hs_device::Version`.
 pub type Version = (u64, u32);
@@ -58,7 +59,6 @@ const EACH: usize = 16;
 const LONGEST: usize = 512;
 /// The most of a machine's name that a claim has.
 const NAME: usize = 20;
-const VERSION: u8 = 1;
 
 /// Which record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,20 +75,26 @@ impl Place {
     }
 
     pub(crate) fn bytes(self) -> Vec<u8> {
-        let mut out = Out(alloc::vec![b'q']);
-        out.key(self.key());
+        let Key { home, no } = self.key();
+        let mut out = alloc::vec![b'q'];
+        out.extend_from_slice(&home);
+        out.extend_from_slice(&no.to_be_bytes());
         if let Self::Part(_, at) = self {
-            out.u16(at);
+            out.extend_from_slice(&at.to_be_bytes());
         }
-        out.0
+        out
     }
 
     pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
-        let mut r = In(bytes.strip_prefix(b"q")?);
-        let key = r.key()?;
-        match r.0.len() {
-            0 => Some(Self::Package(key)),
-            2 => Some(Self::Part(key, r.u16()?)),
+        let (home, rest) = bytes.strip_prefix(b"q")?.split_first_chunk()?;
+        let (no, rest) = rest.split_first_chunk()?;
+        let key = Key {
+            home: *home,
+            no: u32::from_be_bytes(*no),
+        };
+        match rest {
+            [] => Some(Self::Package(key)),
+            [a, b] => Some(Self::Part(key, u16::from_be_bytes([*a, *b]))),
             _ => None,
         }
     }
@@ -102,31 +108,41 @@ pub(crate) struct Sheet {
     pub(crate) held: bool,
     /// The file that says what it is made of.
     pub(crate) list: Shared,
+    /// What a newer device has said of it.
+    pub(crate) rest: Vec<u8>,
 }
 
 impl Sheet {
-    pub(crate) fn write(&self, out: &mut Out) {
-        out.u8(VERSION);
-        out.u32(self.rank as u32);
-        out.u16(self.copies);
-        out.u8(u8::from(self.held));
-        out.0.extend_from_slice(&self.list);
+    pub(crate) fn to_wire(&self) -> w::Sheet {
+        w::Sheet {
+            rank: self.rank,
+            copies: self.copies.into(),
+            held: self.held,
+            list: self.list.into(),
+        }
     }
 
-    pub(crate) fn read(r: &mut In<'_>) -> Option<Self> {
-        (r.u8()? == VERSION).then_some(())?;
+    pub(crate) fn from_wire(sheet: &w::Sheet) -> Option<Self> {
         Some(Self {
-            rank: r.u32()? as i32,
-            copies: r.u16()?,
-            held: r.u8()? != 0,
-            list: r.shared()?,
+            rank: sheet.rank,
+            copies: wire::u16_of(sheet.copies),
+            held: sheet.held,
+            list: wire::shared(&sheet.list)?,
+            rest: Vec::new(),
+        })
+    }
+
+    pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
+        Some(Self {
+            rest: w::unknown(bytes, w::SHEET),
+            ..Self::from_wire(&w::Sheet::decode(bytes).ok()?)?
         })
     }
 
     fn bytes(&self) -> Vec<u8> {
-        let mut out = Out(Vec::new());
-        self.write(&mut out);
-        out.0
+        let mut out = self.to_wire().encode_to_vec();
+        out.extend_from_slice(&self.rest);
+        out
     }
 }
 
@@ -174,6 +190,8 @@ pub(crate) struct Tally {
     pub(crate) wish: Wish,
     counts: Vec<Count>,
     pub(crate) claims: Vec<Claim>,
+    /// What a newer device has said of it.
+    rest: Vec<u8>,
 }
 
 impl Tally {
@@ -191,6 +209,7 @@ impl Tally {
             wish,
             counts: Vec::new(),
             claims,
+            rest: Vec::new(),
         };
         if made > 0 {
             tally.of(device).made = made;
@@ -222,56 +241,51 @@ impl Tally {
         count.map_or(0, |count| count.bad)
     }
 
-    pub(crate) fn write(&self, out: &mut Out) {
-        out.u8(VERSION);
-        out.u16(self.copies);
-        out.u8(u8::from(self.held));
-        out.wish(&self.wish);
-        out.u8(self.counts.len() as u8);
-        for count in &self.counts {
-            out.member(count.device);
-            out.u16(count.made);
-            out.u16(count.bad);
-        }
-        out.u8(self.claims.len() as u8);
-        for claim in &self.claims {
-            out.which(claim.by);
-            out.u32(claim.token);
-            out.text(&claim.name);
-        }
-    }
-
-    pub(crate) fn read(r: &mut In<'_>) -> Option<Self> {
-        (r.u8()? == VERSION).then_some(())?;
+    pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
+        let tally = w::Tally::decode(bytes).ok()?;
         Some(Self {
-            copies: r.u16()?,
-            held: r.u8()? != 0,
-            wish: r.wish()?,
-            counts: (0..r.u8()?)
-                .map(|_| {
-                    Some(Count {
-                        device: r.member()?,
-                        made: r.u16()?,
-                        bad: r.u16()?,
-                    })
+            copies: wire::u16_of(tally.copies),
+            held: tally.held,
+            wish: wire::wish(tally.wish.unwrap_or_default())?,
+            counts: wire::all(tally.counts, |count| {
+                Some(Count {
+                    device: wire::member(&count.device)?,
+                    made: wire::u16_of(count.made),
+                    bad: wire::u16_of(count.bad),
                 })
-                .collect::<Option<_>>()?,
-            claims: (0..r.u8()?)
-                .map(|_| {
-                    Some(Claim {
-                        by: r.which()?,
-                        token: r.u32()?,
-                        name: r.text()?,
-                    })
+            })?,
+            claims: wire::all(tally.claims, |claim| {
+                Some(Claim {
+                    by: wire::which(&claim.by?)?,
+                    token: claim.token,
+                    name: wire::short(claim.name)?,
                 })
-                .collect::<Option<_>>()?,
+            })?,
+            rest: w::unknown(bytes, w::TALLY),
         })
     }
 
-    fn bytes(&self) -> Vec<u8> {
-        let mut out = Out(Vec::new());
-        self.write(&mut out);
-        out.0
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        let counts = self.counts.iter().map(|count| w::Count {
+            device: count.device.into(),
+            made: count.made.into(),
+            bad: count.bad.into(),
+        });
+        let claims = self.claims.iter().map(|claim| w::Claim {
+            by: Some(wire::from_which(claim.by)),
+            token: claim.token,
+            name: claim.name.clone(),
+        });
+        let tally = w::Tally {
+            copies: self.copies.into(),
+            held: self.held,
+            wish: Some(wire::from_wish(&self.wish)),
+            counts: counts.collect(),
+            claims: claims.collect(),
+        };
+        let mut out = tally.encode_to_vec();
+        out.extend_from_slice(&self.rest);
+        out
     }
 
     /// What it is with something done to it: `Err` if that cannot be done, and
@@ -336,11 +350,20 @@ pub(crate) enum Outcome {
 }
 
 impl Outcome {
-    pub(crate) fn read(byte: u8) -> Self {
-        match byte {
-            0 => Self::Made,
-            1 => Self::Again,
-            _ => Self::Held,
+    pub(crate) fn to_wire(self) -> i32 {
+        let outcome = match self {
+            Self::Made => w::Outcome::Made,
+            Self::Again => w::Outcome::Again,
+            Self::Held => w::Outcome::Held,
+        };
+        outcome.into()
+    }
+
+    pub(crate) fn from_wire(outcome: i32) -> Self {
+        match w::Outcome::try_from(outcome) {
+            Ok(w::Outcome::Made) => Self::Made,
+            Ok(w::Outcome::Again) => Self::Again,
+            Ok(w::Outcome::Held) | Err(_) => Self::Held,
         }
     }
 }
@@ -545,8 +568,7 @@ impl Board {
     pub(crate) fn learn(&mut self, place: Place, now: Option<(&[u8], Version)>) {
         match place {
             Place::Package(key) => {
-                match now.and_then(|(value, version)| Some((version, Sheet::read(&mut In(value))?)))
-                {
+                match now.and_then(|(value, version)| Some((version, Sheet::read(value)?))) {
                     Some(known) => {
                         self.packages.insert(key, known);
                     }
@@ -556,8 +578,7 @@ impl Board {
                 }
             }
             Place::Part(key, at) => {
-                match now.and_then(|(value, version)| Some((version, Tally::read(&mut In(value))?)))
-                {
+                match now.and_then(|(value, version)| Some((version, Tally::read(value)?))) {
                     Some(known) => {
                         self.parts.insert((key, at), known);
                     }
@@ -774,17 +795,20 @@ pub fn merge(key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<V
     let (ours, theirs) = (ours?, theirs?);
     let merged = match Place::read(key) {
         Some(Place::Package(_)) => (|| {
-            let mut sheet = Sheet::read(&mut In(ours))?;
-            let other = Sheet::read(&mut In(theirs))?;
+            let mut sheet = Sheet::read(ours)?;
+            let other = Sheet::read(theirs)?;
             sheet.copies = sheet.copies.max(other.copies);
             sheet.held |= other.held;
+            // Of what this device does not know it takes one, and the same on both sides.
+            sheet.rest = sheet.rest.max(other.rest);
             Some(sheet.bytes())
         })(),
         Some(Place::Part(..)) => (|| {
-            let mut tally = Tally::read(&mut In(ours))?;
-            let other = Tally::read(&mut In(theirs))?;
+            let mut tally = Tally::read(ours)?;
+            let other = Tally::read(theirs)?;
             tally.copies = tally.copies.max(other.copies);
             tally.held |= other.held;
+            tally.rest = tally.rest.max(other.rest);
             for count in other.counts {
                 let known = tally.of(count.device);
                 known.made = known.made.max(count.made);

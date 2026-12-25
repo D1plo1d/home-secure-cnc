@@ -113,18 +113,36 @@ def unblock(block):
     return lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[how]).decompress(block[5:], size)
 
 
+def fields(message):
+    """The numbers and texts of a protocol buffer, by their field: `Release` in
+    `proto/shop.proto`."""
+    at, out = 0, {}
+
+    def varint():
+        nonlocal at
+        n = shift = 0
+        while True:
+            n, shift, at = n | (message[at] & 127) << shift, shift + 7, at + 1
+            if message[at - 1] < 128:
+                return n
+
+    while at < len(message):
+        key = varint()
+        value = varint()
+        if key & 7 == 2:
+            value, at = message[at : at + value], at + value
+        else:
+            assert key & 7 == 0
+        out[key >> 3] = value
+    return out
+
+
 def read(file):
     """The serial, the version, the page and the blocks of a release."""
     size, = struct.unpack(">H", file[:2])
     record, pack = file[2 : 2 + size], file[2 + size :]
-    form, *_, serial = struct.unpack(">BHHHI", record[:11])
-    assert form == 2 and record[11:43] == hashlib.sha256(pack).digest()
-    at = 111
-    texts = []
-    for _ in range(2):
-        texts.append(record[at + 1 : at + 1 + record[at]].decode())
-        at += 1 + record[at]
-    assert at + SIGNATURE == size
+    release = fields(record[:-SIGNATURE])
+    assert release[5] == hashlib.sha256(pack).digest()
     size, = struct.unpack(">I", pack[:4])
     screen, rest = gzip.decompress(pack[4 : 4 + size]), pack[4 + size :]
     size, = struct.unpack(">I", rest[:4])
@@ -134,7 +152,7 @@ def read(file):
         for size in sizes:
             parts[name].append(rest[at : at + size])
             at += size
-    return serial, texts[1], screen, parts
+    return release[4], release[8].decode(), screen, parts
 
 
 def main():
