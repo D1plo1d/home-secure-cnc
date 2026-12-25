@@ -87,7 +87,7 @@ struct List {
 
 impl List {
     fn read(bytes: &[u8]) -> Option<Self> {
-        let list = w::List::decode(bytes).ok()?;
+        let list = w::List::decode(bytes)?;
         let files = wire::all(list.files, |file| {
             let shared = wire::shared(&file.shared)?;
             Some(File {
@@ -567,7 +567,7 @@ impl<F: Files> Shop<F> {
             files: known.collect(),
             parts: parts.collect(),
         };
-        list.encode_to_vec()
+        list.to_bytes()
     }
 
     /// A machine as all devices name it.

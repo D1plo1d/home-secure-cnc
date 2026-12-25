@@ -13,11 +13,11 @@ use std::rc::Rc;
 use hs_card::{CarryOn, FleetKey, Roster};
 use hs_cnc::{Command, Kind, Refusal, Status};
 use hs_crypto::identity::Fingerprint;
+use hs_device::proto::Repeated;
 use hs_device::proto::app::{
     Address, AddressHost, Addresses, Answer, AnswerResult, JoinFleet, RequestAsk as Ask,
     Standing as Stands, StandingState, Start,
 };
-use hs_device::proto::{Message as _, Repeated};
 use hs_device::{
     Action, DepotRoom, Device, Fetch, FetchProblem, FileId, FileKey, FileProblem, FileRef, Flash,
     Instant, Network, Outcome, Proposal, Room, Standing, State, Version,
@@ -27,7 +27,7 @@ use hs_shop::{
     Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop,
     StationConfig, Wish, Work,
 };
-use hs_wire::{self as w, Message, answer::What as Said, request::What};
+use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 use motion_sim::machine::{Machine, printer_profile};
 
 const UNIX: u64 = 1_765_000_000;
@@ -154,13 +154,13 @@ impl Printer {
 
     /// What the app hears.
     fn ask(&mut self, what: What) -> Said {
-        let request = w::Request { what: Some(what) }.encode_to_vec();
+        let request = w::Request { what: Some(what) }.to_bytes();
         let answer = self.shop.request(true, &request, &mut [&mut self.rig]);
         w::Answer::decode(&answer[..]).unwrap().what.unwrap()
     }
 
     fn look(&mut self) -> String {
-        match self.ask(What::Look(w::Nothing {})) {
+        match self.ask(What::Look) {
             Said::Json(json) => json,
             other => panic!("{other:?}"),
         }

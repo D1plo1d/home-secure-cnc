@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 use hs_cnc::{
     Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why, Wrong,
 };
-use hs_wire::{self as w, Message, answer::What as Said, request::What};
+use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
 /// Milliseconds between two events about the same machine.
 const EVENT_EVERY: u32 = 500;
@@ -38,12 +38,12 @@ fn object(inside: impl FnOnce(&mut Json)) -> Said {
     Said::Json(json.end())
 }
 
-const DONE: Said = Said::Done(w::Nothing {});
+const DONE: Said = Said::Done;
 
 /// For what makes no sense, or is newer than this.
 pub(crate) fn not_understood() -> Vec<u8> {
-    let what = Some(Said::NotUnderstood(w::Nothing {}));
-    w::Answer { what }.encode_to_vec()
+    let what = Some(Said::NotUnderstood);
+    w::Answer { what }.to_bytes()
 }
 
 impl<F: Files> Shop<F> {
@@ -55,7 +55,7 @@ impl<F: Files> Shop<F> {
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        match w::Request::decode(request).ok().and_then(|r| r.what) {
+        match w::Request::decode(request).and_then(|r| r.what) {
             Some(what) => self.answer(owner, what, drives),
             None => not_understood(),
         }
@@ -72,7 +72,7 @@ impl<F: Files> Shop<F> {
             Some(Err(why)) => Said::Refused(why.into()),
             None => return not_understood(),
         };
-        w::Answer { what: Some(what) }.encode_to_vec()
+        w::Answer { what: Some(what) }.to_bytes()
     }
 
     /// `None`: it makes no sense.
@@ -89,7 +89,7 @@ impl<F: Files> Shop<F> {
             })
         };
         match what {
-            What::Look(_) => Some(Ok(Said::Json(self.everything(drives)))),
+            What::Look => Some(Ok(Said::Json(self.everything(drives)))),
             What::BeginFile(file) => {
                 let name = wire::short(file.name)?;
                 let only = wire::all(file.only, |which| self.read_which(&which))?;
@@ -115,14 +115,14 @@ impl<F: Files> Shop<F> {
                 Some(self.add(package).map(number).map_err(not_taken))
             }
             What::ChangePackage(change) => {
-                use w::change_package::What;
+                use w::ChangePackageWhat as What;
                 let (id, what) = (change.package, change.what?);
-                if !matches!(what, What::PutBack(_)) && !self.may_change(id) {
+                if !matches!(what, What::PutBack) && !self.may_change(id) {
                     return Some(Err("apart"));
                 }
                 match what {
-                    What::Remove(_) => return no(self.remove(id), "busy"),
-                    What::PutBack(_) => return no(self.restore(id), "gone"),
+                    What::Remove => return no(self.remove(id), "busy"),
+                    What::PutBack => return no(self.restore(id), "gone"),
                     What::MoveTo(to) => {
                         self.move_package(id, usize::try_from(to).ok()?)?;
                     }
@@ -144,7 +144,7 @@ impl<F: Files> Shop<F> {
                 Some(Ok(DONE))
             }
             What::ChangePart(change) => {
-                use w::change_part::What;
+                use w::ChangePartWhat as What;
                 let id = change.package;
                 let parts = &self.queue.package(id)?.parts;
                 let at = parts.iter().position(|p| p.id == change.part)?;
@@ -153,7 +153,7 @@ impl<F: Files> Shop<F> {
                 }
                 let what = match change.what? {
                     // Go on with it after something went wrong.
-                    What::GoOn(_) => Change::Hold(false),
+                    What::GoOn => Change::Hold(false),
                     What::Copies(copies) => Change::Copies(wire::u16_of(copies).max(1)),
                     What::Wish(wish) => {
                         let wish = self.relative_wish(wire::wish(wish)?);
@@ -166,13 +166,13 @@ impl<F: Files> Shop<F> {
                         Change::Wish(wish)
                     }
                     // One more, as one of those made was no good after all.
-                    What::OneMore(_) => {
+                    What::OneMore => {
                         self.one_more(id, at);
                         self.changed();
                         return Some(Ok(DONE));
                     }
                     // It is not being made on a device that is gone.
-                    What::NotBeingMade(_) => return no(self.forget_gone(id, at), "not now"),
+                    What::NotBeingMade => return no(self.forget_gone(id, at), "not now"),
                 };
                 let absolute = match &what {
                     Change::Wish(wish) => Change::Wish(self.absolute_wish(wish)),
@@ -248,7 +248,7 @@ impl<F: Files> Shop<F> {
                     size: file.len() as u32,
                 })))
             }
-            What::ForgetAway(_) => no(self.forget_away(), "gone"),
+            What::ForgetAway => no(self.forget_away(), "gone"),
             What::SetUp(it) => {
                 let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
                 let cura = wire::short(it.cura)?;
@@ -315,7 +315,7 @@ impl<F: Files> Shop<F> {
                 Some(wanted.map(|wanted| number(wanted.into())))
             }
             What::GiveSlicer(piece) => Some(self.give_pack(piece.at, &piece.data).map(|()| DONE)),
-            What::Rolls(_) => {
+            What::Rolls => {
                 let mut json = Json::new();
                 json.list("", |j| {
                     for roll in &self.rolls {
@@ -349,10 +349,10 @@ impl<F: Files> Shop<F> {
     fn filament(
         &mut self,
         i: usize,
-        what: w::filament::What,
+        what: w::FilamentWhat,
         drive: &mut dyn Drive,
     ) -> Option<Answer> {
-        use w::filament::What;
+        use w::FilamentWhat as What;
         let done = match what {
             What::Change(to) => {
                 if self.stations.get(i)?.config.unmeasured {
@@ -361,14 +361,14 @@ impl<F: Files> Shop<F> {
                 return self.put_on(to, |shop, to| shop.change_roll(i, to, drive));
             }
             What::IsLoaded(to) => return self.put_on(to, |shop, to| shop.is_loaded(i, to)),
-            What::Done(_) => self.guide_done(i, drive),
+            What::Done => self.guide_done(i, drive),
             What::TakenAway(empty) => self.taken_away(i, empty, drive),
-            What::More(_) => self.guide_more(i),
-            What::LeaveIt(_) => self.guide_stop(i, drive),
-            What::StartAnyway(_) => self.start_anyway(i),
-            What::CarryOn(_) => self.carry_on(i, drive),
+            What::More => self.guide_more(i),
+            What::LeaveIt => self.guide_stop(i, drive),
+            What::StartAnyway => self.start_anyway(i),
+            What::CarryOn => self.carry_on(i, drive),
             What::OffSeen(empty) => self.off_seen(i, empty),
-            What::Go(_) => self.go(i),
+            What::Go => self.go(i),
             What::Resting(resting) => {
                 self.stations.get_mut(i)?.resting = resting;
                 self.changed();
@@ -406,7 +406,7 @@ impl<F: Files> Shop<F> {
     ) -> Option<Answer> {
         let material = wire::material(to.material.unwrap_or_default())?;
         let to = match to.roll {
-            Some(w::put_on::Roll::Known(id)) => {
+            Some(w::PutOnRoll::Known(id)) => {
                 let id = roll_id(&id)?;
                 if self.roll(id).is_none() {
                     return Some(Err("gone"));
@@ -415,7 +415,7 @@ impl<F: Files> Shop<F> {
             }
             _ if material.kind.is_empty() => None,
             None => Some(self.add_roll(material, NewRoll::default())),
-            Some(w::put_on::Roll::New(new)) => {
+            Some(w::PutOnRoll::New(new)) => {
                 let new = NewRoll {
                     id: roll_id(&new.id),
                     name: wire::short(new.name)?,
@@ -1075,15 +1075,15 @@ fn axes(bits: u32) -> [bool; 3] {
 }
 
 /// `Some(None)` is a mill being told that it is set up.
-fn read_command(what: w::command::What) -> Option<Option<Command>> {
-    use w::command::What;
+fn read_command(what: w::CommandWhat) -> Option<Option<Command>> {
+    use w::CommandWhat as What;
     let of = |heat: &w::Heat| (heat.which as usize, heat.to);
     Some(Some(match what {
-        What::Pause(_) => Command::Pause,
-        What::Resume(_) => Command::Resume,
-        What::Cancel(_) => Command::Cancel,
-        What::Stop(_) => Command::Stop,
-        What::Clear(_) => Command::Clear,
+        What::Pause => Command::Pause,
+        What::Resume => Command::Resume,
+        What::Cancel => Command::Cancel,
+        What::Stop => Command::Stop,
+        What::Clear => Command::Clear,
         What::Home(which) => Command::Home(axes(which)),
         What::Jog(jog) => Command::Jog([jog.x, jog.y, jog.z], jog.speed),
         What::Extrude(by) => Command::Extrude(by.by, by.speed),
@@ -1095,10 +1095,10 @@ fn read_command(what: w::command::What) -> Option<Option<Command>> {
         What::Speed(speed) => Command::Speed(speed),
         What::Zero(which) => Command::Zero(axes(which)),
         What::TouchOff(plate) => Command::TouchOff(plate),
-        What::IsSetUp(_) => return Some(None),
+        What::IsSetUp => return Some(None),
         What::Nudge(by) => Command::Nudge(by.motor as usize, by.by),
         What::Trim(by) => Command::Trim(by),
-        What::Level(_) => Command::Level,
+        What::Level => Command::Level,
         What::Advance(by) => Command::Advance(by),
         What::Turn(by) => Command::Turn(by.motor as usize, by.by, by.speed),
         What::Tune(heat) => {

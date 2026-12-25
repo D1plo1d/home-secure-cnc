@@ -59,7 +59,7 @@ const put = async () => { await its(/^(Print|Make|Cut)/).click(); await slicer()
 // A file as the device has it.
 const text = (id) => app.locator("body").evaluate(async (_, id) => {
   let out = "";
-  for (;;) { const { data: piece } = await ask("read_file", { file: id, at: out.length }); if (!piece.length) return out; out += new TextDecoder("latin1").decode(piece); }
+  for (;;) { const { data: piece } = await ask("readFile", { file: id, at: out.length }); if (!piece.length) return out; out += new TextDecoder("latin1").decode(piece); }
 }, id);
 /** Walls in a layer half way up: how often a line begins there that goes round. */
 const walls = (gcode) => { const layer = gcode.split(";LAYER:4\n")[1].split(";LAYER:5\n")[0]; return (layer.match(/;TYPE:WALL-(INNER|OUTER)/g) || []).length; };
@@ -166,7 +166,7 @@ try {
   check(!(await button("Add a machine").count()), "no second machine is offered");
   await app.getByText("just enough power for one machine").waitFor();
   const second = await app.locator("body").evaluate(async () => {
-    return ask("set_up", { name: "Bo", cura: "custom", settings: await ask("settings", { machine: 0 }) }).then(() => "taken", (e) => e.message);
+    return ask("setUp", { name: "Bo", cura: "custom", settings: await ask("settings", { machine: 0 }) }).then(() => "taken", (e) => e.message);
   });
   check(second === "one more", `the device itself refuses a second one (${second})`);
   await picture("one");

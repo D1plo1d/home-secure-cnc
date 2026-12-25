@@ -71,7 +71,7 @@ const SIGNATURE: usize = 2420;
 impl Release {
     /// Reads one.
     pub fn read(bytes: &[u8]) -> Option<Self> {
-        Self::from_wire(&w::Release::decode(bytes).ok()?)
+        Self::from_wire(&w::Release::decode(bytes)?)
     }
 
     pub(crate) fn from_wire(from: &w::Release) -> Option<Self> {
@@ -108,7 +108,7 @@ impl Release {
 
     /// As [`Self::read`] reads it, for somebody to sign.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.to_wire().encode_to_vec()
+        self.to_wire().to_bytes()
     }
 
     /// The interface that it needs, for the app.

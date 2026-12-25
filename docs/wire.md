@@ -7,8 +7,9 @@ age can share a queue, and an update can be taken back without the device forget
 
 | | |
 |---|---|
-| Rust, on the device | `crates/hs-wire`: the messages are made from the schema when it is built, and read and written by one small piece of code, which the tests hold against `prost` |
-| The app | `web/shop-app/wire.js`, with a table made from the schema (`crates/hs-shop-app/build.rs`) |
+| Rust, on the device | `crates/hs-wire`: the types, made from the schema |
+| The app | `web/shop-app/messages.js`: the same for JavaScript |
+| What reads and writes them | Home Secure's own: `home-safe/crates/hs-proto`, and `home-safe/web/bootstrap/www/proto.js`, which `crates/hs-shop-app/build.rs` puts into the app |
 | The slicer's release | `web/slicer/pack.py` reads one, `examples/release.rs` in `crates/hs-shop-device` writes it |
 
 What a device tells the app of how things stand is JSON inside of an `Answer`, or an event:
@@ -19,6 +20,9 @@ It costs little next to bytes laid out by hand, as they were until PR #29: a pri
 1% of its slot. (With `prost` on the device it was 121 kB.)
 
 ## Changing it
+
+After a change `cargo run -p hs-wire --example make` makes the types again; a test fails if they
+are old.
 
 1. **Something new gets a number of its own.** Older devices pass it over, and newer ones find
    nothing there: 0, no text, none. That has to mean "as before". Where nobody having said it is
@@ -48,9 +52,8 @@ protocol buffers too, by Home Secure's schemas (`home-safe/proto/app.proto` and 
 The two meet in two places, where the one carries the other as bytes: the app's requests to a
 printer come behind the byte `60`, and a `Packet` is Home Secure's `machine` message.
 
-It has a reader and writer of its own (`home-safe/crates/hs-proto`), which knows no numbers below
-zero, no floats and no lists of numbers, as nothing there has any. Here those are what jobs and
-nozzles are made of, so `hs-wire` stays.
+The same code reads and writes both. Its types here own what is in them
+(`home-safe/docs/protocols/app.md`, "A product's own messages"), as most of it is kept.
 
 Devices of the group all need Home Secure's cluster protocol 4 (December 2026). One from before
 is there, but nothing that it says is heard: all printers of a group are updated together, this
