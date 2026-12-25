@@ -29,20 +29,20 @@ const printer = (called, model, cura, size) => ({
 const shop = { rev: 1, slicer: true, interfaces: ["1.0.0"], pack: { here: true, name: "Cura", version: "5", serial: 1, interface: "1.0.0", sha: "00".repeat(32), len: 9e5 }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 // The app's own way to put what it says into bytes, out of its page.
-const app = readFileSync(join(dir, "app.html"), "utf8"), start = app.indexOf("const SCHEMA");
-const { encode, decode } = new Function(`${app.slice(start, app.indexOf("const pending", start))}; return { encode, decode };`)();
+const app = readFileSync(join(dir, "app.html"), "utf8"), start = app.indexOf("const { joined, encode, decode }");
+const { encode, decode, messages } = new Function(`${app.slice(start, app.indexOf("const pending", start))}; return { encode, decode, messages };`)();
 function device(request) {
-  const [what, said] = Object.entries(decode("Request", Uint8Array.from(request.slice(1))))[0], answer = (value) => [...encode("Answer", value)];
+  const [what, said] = Object.entries(decode(messages.Request, Uint8Array.from(request.slice(1))))[0], answer = (value) => [...encode(messages.Answer, value)];
   switch (what) {
     case "look": return answer({ json: JSON.stringify(shop) });
-    case "begin_file": files.push({ name: said.name, bytes: Buffer.alloc(said.len) }); return answer({ number: files.length });
-    case "file_piece": files[said.file - 1].bytes.set(said.data, said.at); return answer({ done: {} });
-    case "end_file": return answer({ json: "{}" });
+    case "beginFile": files.push({ name: said.name, bytes: Buffer.alloc(said.len) }); return answer({ number: files.length });
+    case "filePiece": files[said.file - 1].bytes.set(said.data, said.at); return answer({ done: {} });
+    case "endFile": return answer({ json: "{}" });
     case "add": packages.push(said); return answer({ number: 1 });
     case "barcode": return answer({ refused: "gone" }); // none was ever learned
-    case "read_part": { const all = readFileSync(join(dir, said.name)); return answer({ piece: { size: all.length, data: all.subarray(said.at, said.at + 32768) } }); }
+    case "readPart": { const all = readFileSync(join(dir, said.name)); return answer({ piece: { size: all.length, data: all.subarray(said.at, said.at + 32768) } }); }
   }
-  return answer({ not_understood: {} });
+  return answer({ notUnderstood: {} });
 }
 
 function cube(w, d, h) {
