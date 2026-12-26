@@ -183,7 +183,12 @@ impl Panel {
             Act::Show(page) => self.page = page,
             Act::Next => (self.machine, self.page) = (self.machine + 1, Page::Home),
             Act::Ask(what) => {
-                self.page = Page::Home;
+                // Whoever lets the bed cool is still about to take off what is on it.
+                let cools = matches!(&what, RequestWhat::Command(command)
+                    if matches!(command.what, Some(CommandWhat::Heat(_))));
+                if !(cools && self.page == Page::TakeOff) {
+                    self.page = Page::Home;
+                }
                 if let Err(why) = shop.press(what, drives) {
                     self.says = Some((words::refusal(why), now));
                 }
@@ -368,12 +373,26 @@ impl<F: Files> On<'_, F> {
             }
             Page::TakeOff => {
                 self.top();
-                let choices: [Choice<'_>; 2] = [
+                let mut choices = Vec::from([
                     (Look::Main, "It is empty", self.clear(false)),
                     (Look::Side, "Back", Act::Show(Page::Home)),
-                ];
-                let text = "It cannot go on afterwards. A nozzle that sticks to it has to be warmed up first, in the app.";
-                self.say("Take off what there is", text, false, &choices);
+                ]);
+                let mut text = String::from(
+                    "It cannot go on afterwards. A nozzle that sticks to it has to be warmed up first, in the app.",
+                );
+                if let Some(to) = self.shop.bed_waits_at(self.i) {
+                    let off = w::Heat {
+                        which: BED as u32,
+                        to: 0.0,
+                    };
+                    let off = self.command(CommandWhat::Heat(off));
+                    choices.insert(0, (Look::Side, "Let the bed cool", off));
+                    text = format!(
+                        "It cannot go on afterwards. The bed is kept at {} °C.",
+                        to as u32
+                    );
+                }
+                self.say("Take off what there is", &text, false, &choices);
             }
         }
     }
@@ -784,8 +803,8 @@ impl<F: Files> On<'_, F> {
             State::Resuming if status.heating => "Warming up again",
             State::Resuming => "Going back to it",
             State::Cancelling => "Stopping",
-            State::Returning if status.heat_target == [0.0; 2] => "Reading how far it was",
             State::Returning if words::warms(status) => "Warming up",
+            State::Returning if status.heat_target[NOZZLE] == 0.0 => "Reading how far it was",
             State::Returning => "Finding its place",
             _ if status.heating => "Warming up",
             _ if status.cools => "Cooling the nozzle",

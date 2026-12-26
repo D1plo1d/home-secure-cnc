@@ -2886,11 +2886,13 @@ pub struct Trail {
     pub zero: Vec<f32>,
     /// If it was measured.
     pub bed: Option<BedShape>,
+    /// Somebody pressed Stop, or something was wrong: the bed is not to be kept warm.
+    pub off: bool,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 10;
+    pub const LAST: u32 = 11;
 }
 
 impl Owned for Trail {
@@ -2906,6 +2908,7 @@ impl Owned for Trail {
             69 => To::F32(&mut self.speed),
             77 | 74 => To::F32s(&mut self.zero),
             82 => To::Message(self.bed.get_or_insert_with(Default::default)),
+            88 => To::Bool(&mut self.off),
             _ => return None,
         })
     }
@@ -2921,6 +2924,7 @@ impl Owned for Trail {
         if self.speed.to_bits() != 0 { put_fixed32(out, 8, self.speed.to_bits()); }
         f32::put_all(out, 9, &self.zero);
         if let Some(v) = &self.bed { put_message(out, 10, v); }
+        some_u64(out, 11, u64::from(self.off));
     }
 }
 

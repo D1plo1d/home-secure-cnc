@@ -130,9 +130,17 @@ then goes on by itself.
 If the power goes in the middle of a print, or somebody presses Stop, the print can go on
 ([how](machine.md#after-a-power-cut)). **The printer asks first**, in the app and on its own
 screen: "Go on with …?", and what to look at: whether the print still sticks to the bed,
-whether anything is in the way, whether there is filament. Until then nothing gets warm and
-nothing moves, for however long, and it does nothing else that could run into the print, as
+whether anything is in the way, whether there is filament. Until then nothing moves and the
+nozzle stays cold, for however long, and it does nothing else that could run into the print, as
 homing or pushing filament. Somebody can also give it up, and take off what there is.
+
+**The bed** can be kept warm meanwhile, so that the print does not come loose: at the
+temperature that it rests at while a print waits for filament, if that is set for the printer
+(it is not at first), and never hotter than the print had it. It gets that warm by itself as
+soon as the power is back, with nobody there, and stays so until somebody has answered. It does
+so only after a power cut or a restart: not after somebody pressed Stop or a heater was at
+fault, also if the power went after that, nor once somebody has let the bed cool. If the bed was
+cold in the print, it stays cold.
 
 After a power cut that takes **an SD card**, where the file is. Where the print is goes there
 too, once a second and when a layer begins (`trail.rs`), so the device's flash does not wear

@@ -62,6 +62,12 @@ try {
   };
 
   for (const label of ["It is empty", "Say what it is", "PLA", "white"]) await finger(label);
+  // The bed is to stay warm while a print waits.
+  await card.getByRole("button", { name: /More about/ }).click();
+  await sheet.getByRole("spinbutton", { name: "Bed while a print waits, °C" }).fill("45");
+  await sheet.getByRole("button", { name: "Keep it at that" }).click();
+  await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  await app.locator("body").evaluate(() => close());
   await app.locator("#files").setInputFiles([file("tube.gcode", tube())]);
   await sheet.getByRole("button", { name: /^Make/ }).click({ timeout: 30000 });
   await until(14);
@@ -73,10 +79,11 @@ try {
   const left = await bed();
   await wait(2500);
   const now = await bed(), { want } = await live();
-  check(now.at.join() === left.at.join() && want.join() === "0,0", "nothing moves or gets warm before somebody has said so");
+  check(now.at.join() === left.at.join() && want.join() === "0,45", `nothing moves before somebody has said so, and only the bed is warm (${want})`);
+  await card.getByText("The bed is kept at 45 °C until then").waitFor();
   check((await words()).words.some((w) => w.startsWith("Go on with tube")), "the printer's own screen asks as well");
   check((await lines()).length >= before.length, "what was made is still on the bed");
-  step("after a power cut it asks first, and nothing moves or gets warm");
+  step("after a power cut it asks first, and nothing moves; only the bed is warm, as somebody wants it");
 
   // Not to be sent into the print, or have filament pushed onto it.
   const refused = await app.locator("body").evaluate(() => ask("command", { machine: 0, home: 7 }).then(() => "", (e) => String(e.message || e)));
@@ -133,6 +140,8 @@ try {
   await cut();
   await card.getByText("Go on with tube?").waitFor({ timeout: 30000 });
   await finger("Give it up");
+  await finger("Let the bed cool");
+  for (let n = 0; (await live()).want[1] !== 0; n += 1) { if (n > 100) throw new Error("failed: the bed stays warm"); await wait(100); }
   await finger("It is empty");
   await card.getByText("Go on with tube?").waitFor({ state: "detached", timeout: 20000 });
   step("or somebody gives it up, on the printer's own screen");
