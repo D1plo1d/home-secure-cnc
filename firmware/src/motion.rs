@@ -62,6 +62,7 @@ pub struct MotionParts {
     pub dma: DMA_AXI_CH0<'static>,
     pub pulses: [AnyPin<'static>; 8],
     pub enable: AnyPin<'static>,
+    pub laser: AnyPin<'static>,
     pub switches: [AnyPin<'static>; 4],
     pub probe: AnyPin<'static>,
     pub probe_pin: AnyPin<'static>,
@@ -223,6 +224,9 @@ fn run(parts: MotionParts, link: &'static Link) {
         since: Instant::now(),
     };
     let mut enable = Output::new(parts.enable, Level::High, OutputConfig::default());
+    // Whether a laser may light at all. How much it does is in the pulses, but if those stand
+    // still their pins do too, whatever they are at.
+    let mut laser = off(parts.laser);
     let switches = parts
         .switches
         .map(|pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up)));
@@ -306,6 +310,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         // the motors are is anybody's guess. Everything stops, and the watchdog
         // restarts the chip.
         if pulses.available_bytes() >= CHUNK * AHEAD || filled.elapsed() > STUCK {
+            laser.set_low();
             powers.wanted = Outputs::default();
             powers.tend();
             enable.set_high();
@@ -327,8 +332,13 @@ fn run(parts: MotionParts, link: &'static Link) {
                     probe: felt == closes[3],
                     no_filament: low[3] != closes[4],
                     wheel: low[3],
+                    // A laser's lid and its cooling connect their pins to ground while all is
+                    // well, so that a wire that has come off is not.
+                    open: !low[3],
+                    uncooled: !felt,
                 },
             );
+            laser.set_level(Level::from(controller.may_light()));
             let mut done = 0;
             while done < CHUNK {
                 let took = pulses.push_with(|out| {
@@ -368,6 +378,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         }
         if let Some(command) = link.command() {
             let answer = controller.command(command);
+            laser.set_level(Level::from(controller.may_light()));
             link.answer(answer, controller.status());
         }
         if let Some(place) = link.back_to() {

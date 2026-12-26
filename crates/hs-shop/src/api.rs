@@ -212,12 +212,17 @@ impl<F: Files> Shop<F> {
                 let i = command.machine as usize;
                 self.stations.get(i)?;
                 let drive = &mut **drives.get_mut(i)?;
-                let what = command.what?;
-                if what == w::CommandWhat::GoOn {
-                    return Some(self.take_up(i, drive).map_or_else(refused, done));
-                }
-                let Some(command) = read_command(what)? else {
-                    return Some(self.set_up(i, drive).map_or_else(refused, done));
+                let command = match command.what? {
+                    w::CommandWhat::IsSetUp => {
+                        return Some(self.set_up(i, drive).map_or_else(refused, done));
+                    }
+                    w::CommandWhat::Frame => {
+                        return Some(self.frame(i, drive).map_or_else(refused, done));
+                    }
+                    w::CommandWhat::GoOn => {
+                        return Some(self.take_up(i, drive).map_or_else(refused, done));
+                    }
+                    what => read_command(what)?,
                 };
                 // While a guide is under way the machine is the guide's, but for
                 // stopping it.
@@ -761,6 +766,7 @@ impl<F: Files> Shop<F> {
         j.yes("own", !station.config.settings.is_empty());
         j.number("way", station.config.way);
         j.count("finest", can.finest.into());
+        j.number("spindle", can.spindle);
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
             j.object("loaded", |j| write_material(j, loaded));
@@ -995,6 +1001,8 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::OutOfBounds => "out of bounds",
         Refusal::CannotDo => "cannot",
         Refusal::Unmeasured => "not measured",
+        Refusal::Open => "lid open",
+        Refusal::Uncooled => "not cooled",
     })
 }
 
@@ -1002,6 +1010,7 @@ fn kind(kind: Kind) -> &'static str {
     match kind {
         Kind::Printer => "printer",
         Kind::Mill => "mill",
+        Kind::Laser => "laser",
     }
 }
 
@@ -1044,6 +1053,11 @@ fn write_needs(j: &mut Json, needs: &Needs) {
     j.count("seconds", needs.seconds);
     j.number("spindle", needs.spindle);
     j.count("tools", needs.tools.into());
+    if let Some(lit) = needs.lit {
+        j.list("lit", |j| {
+            lit.as_flattened().iter().for_each(|v| j.number("", *v));
+        });
+    }
 }
 
 fn write_ended(j: &mut Json, ended: Ended) {
@@ -1096,6 +1110,8 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Reason::RanOut => "ran out",
                     Reason::Stuck => "stuck",
                     Reason::Low => "low",
+                    Reason::Lid => "lid",
+                    Reason::Cooling => "cooling",
                     Reason::Tool(_) => "tool",
                     Reason::Height => "height",
                     Reason::Returned => "returned",
@@ -1156,6 +1172,12 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
     j.number("fan", status.fan);
     j.number("spin", status.spindle);
     j.number("speed", status.speed);
+    j.number("power", status.power);
+    for (name, is) in [("open", status.open), ("uncooled", status.uncooled)] {
+        if is {
+            j.yes(name, true);
+        }
+    }
     j.yes("homed", status.homed == [true; 3]);
     j.yes("moving", status.moving);
     j.list("pressed", |j| {
@@ -1200,11 +1222,11 @@ fn axes(bits: u32) -> [bool; 3] {
     [0, 1, 2].map(|i| bits & (1 << i) != 0)
 }
 
-/// `Some(None)` is a mill being told that it is set up.
-fn read_command(what: w::CommandWhat) -> Option<Option<Command>> {
+/// What is for a machine itself.
+fn read_command(what: w::CommandWhat) -> Option<Command> {
     use w::CommandWhat as What;
     let of = |heat: &w::Heat| (heat.which as usize, heat.to);
-    Some(Some(match what {
+    Some(match what {
         What::Pause => Command::Pause,
         What::Resume => Command::Resume,
         What::Cancel => Command::Cancel,
@@ -1221,7 +1243,8 @@ fn read_command(what: w::CommandWhat) -> Option<Option<Command>> {
         What::Speed(speed) => Command::Speed(speed),
         What::Zero(which) => Command::Zero(axes(which)),
         What::TouchOff(plate) => Command::TouchOff(plate),
-        What::IsSetUp => return Some(None),
+        What::Power(share) => Command::Power(share),
+        What::IsSetUp | What::Frame => return None,
         What::Nudge(by) => Command::Nudge(by.motor as usize, by.by),
         What::Trim(by) => Command::Trim(by),
         What::Level => Command::Level,
@@ -1235,5 +1258,5 @@ fn read_command(what: w::CommandWhat) -> Option<Option<Command>> {
         // It takes the shop to know where.
         What::GoOn => return None,
         What::Find(by) => Command::Find(by.motor as usize, by.by, by.speed),
-    }))
+    })
 }

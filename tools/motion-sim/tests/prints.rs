@@ -2,7 +2,7 @@
 
 //! Prints things on the printer that is not there, and looks at the result.
 
-use hs_motion::{Engine, EngineConfig, Kinematics, Move, SLOTS_PER_SAMPLE, Shaper};
+use hs_motion::{Beam, Engine, EngineConfig, Kinematics, Move, SLOTS_PER_SAMPLE, Shaper};
 use motion_sim::physics::{ooze, springy};
 use motion_sim::{Outcome, Printer, QUEUE, printer_config, run};
 
@@ -11,6 +11,7 @@ fn to(x: f32, y: f32, extrude: f32, speed: f32) -> Move {
         to: [x, y, 0.0],
         extrude,
         speed,
+        beam: Beam::Off,
         mark: 0,
     }
 }

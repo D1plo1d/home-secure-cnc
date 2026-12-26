@@ -22,6 +22,28 @@ impl Room {
         reach: 0.0,
     };
 
+    /// It takes an arc too, whose ends it has: as far as that bulges out in between.
+    /// `centre`: as seen from `from`.
+    fn take_arc(&mut self, from: [f64; 4], to: [f64; 4], centre: [f64; 2], clockwise: bool) {
+        let middle = [from[0] + centre[0], from[1] + centre[1]];
+        let radius = root(centre[0] * centre[0] + centre[1] * centre[1]);
+        let a = [-centre[0], -centre[1]];
+        let b = [to[0] - middle[0], to[1] - middle[1]];
+        // Against the clock from now on.
+        let (a, b) = if clockwise { (b, a) } else { (a, b) };
+        let left = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+        let same = (0..2).all(|i| (a[i] - b[i]).abs() < 1e-3);
+        for out in [[radius, 0.0], [0.0, radius], [-radius, 0.0], [0.0, -radius]] {
+            let on = match left(a, b) >= 0.0 {
+                true => left(a, out) >= 0.0 && left(out, b) >= 0.0,
+                false => !(left(b, out) > 0.0 && left(out, a) > 0.0),
+            };
+            if on || same {
+                self.take([middle[0] + out[0], middle[1] + out[1], f64::NAN, f64::NAN]);
+            }
+        }
+    }
+
     /// It takes this place too. An axis that is not a number does not count.
     fn take(&mut self, at: [f64; 4]) {
         for i in 0..3 {
@@ -46,13 +68,20 @@ pub struct Scanner {
     e_high: f64,
     travelled: f64,
     feed: f64,
-    motion: bool,
+    /// The last of `G0` to `G3`.
+    motion: Option<u8>,
     relative: bool,
     relative_e: bool,
     inches: bool,
     laid: Room,
     all: Room,
+    /// Where a laser would have its beam on.
+    lit: Room,
     spins: bool,
+    /// Whether a spindle turns, or a laser may light, at this place of the file.
+    on: bool,
+    /// Whether the file says that it is for a laser.
+    is_laser: bool,
     speed: f32,
     tools: [u16; 16],
 }
@@ -84,6 +113,7 @@ impl Scanner {
                 seconds: 0,
                 spindle: 0.0,
                 tools: 0,
+                lit: None,
             },
             said_seconds: None,
             said_filament: None,
@@ -91,13 +121,16 @@ impl Scanner {
             e_high: 0.0,
             travelled: 0.0,
             feed: 25.0,
-            motion: false,
+            motion: None,
             relative: false,
             relative_e: false,
             inches: false,
             laid: Room::NONE,
             all: Room::NONE,
+            lit: Room::NONE,
             spins: false,
+            on: false,
+            is_laser: false,
             speed: 0.0,
             tools: [0; 16],
         }
@@ -122,9 +155,17 @@ impl Scanner {
         let mut room = self.laid;
         if self.spins || room.min[0] > room.max[0] {
             room = self.all;
-            needs.kind = Kind::Mill;
+            // A mill has to go down to cut anything. What never does is a laser's job.
+            let flat = self.spins && room.min[2] > room.max[2];
+            needs.kind = match self.is_laser || flat {
+                true => Kind::Laser,
+                false => Kind::Mill,
+            };
             needs.material = Material::default();
             needs.heat = [0.0; 2];
+        }
+        if needs.kind == Kind::Laser && self.lit.min[0] <= self.lit.max[0] {
+            needs.lit = Some([self.lit.min, self.lit.max].map(|[x, y, _]| [x, y]));
         }
         for i in 0..3 {
             if room.min[i] <= room.max[i] {
@@ -152,6 +193,8 @@ impl Scanner {
     }
 
     fn comment(&mut self, text: &str) {
+        // LightBurn's first line, and that of the app's own.
+        self.is_laser |= text.starts_with("LightBurn ") || text == "for a laser cutter";
         // `key = value` or `key: value`.
         let Some((key, value)) = text.split_once(['=', ':']) else {
             return;
@@ -204,13 +247,21 @@ impl Scanner {
         if let Some(feed) = line.number(b'F').filter(|f| *f > 0.0) {
             self.feed = feed * scale / 60.0;
         }
-        if let Some(speed) = line.number(b'S') {
+        // Not how fast a fan turns, how hot something gets, or how long to wait.
+        let is_about = |&(letter, value): &(u8, f64)| match letter {
+            b'M' => (3.0..=5.0).contains(&value),
+            b'G' => value != 4.0,
+            _ => true,
+        };
+        if let Some(speed) = line.number(b'S')
+            && line.words().iter().all(is_about)
+        {
             self.speed = speed as f32;
         }
         for &(letter, value) in line.words() {
             let heat = line.number(b'S').or(line.number(b'R')).unwrap_or(0.0) as f32;
             match (letter, (value * 10.0) as i32) {
-                (b'G', 0 | 10 | 20 | 30) => self.motion = true,
+                (b'G', 0 | 10 | 20 | 30) => self.motion = Some(value as u8),
                 (b'G', 200) => self.inches = true,
                 (b'G', 210) => self.inches = false,
                 (b'G', 280) => {
@@ -241,9 +292,10 @@ impl Scanner {
                     return;
                 }
                 (b'M', 30 | 40) => {
-                    self.spins = true;
+                    (self.spins, self.on) = (true, true);
                     self.needs.spindle = self.needs.spindle.max(self.speed);
                 }
+                (b'M', 50) => self.on = false,
                 (b'M', 60) => {
                     let tool = line.number(b'T').unwrap_or(0.0).clamp(0.0, 255.0) as usize;
                     self.tools[tool / 16] |= 1 << (tool % 16);
@@ -252,8 +304,11 @@ impl Scanner {
                 _ => {}
             }
         }
-        if !self.motion {
+        let Some(motion) = self.motion else {
             return;
+        };
+        if self.on {
+            self.needs.spindle = self.needs.spindle.max(self.speed);
         }
         let before = self.at;
         for i in 0..4 {
@@ -276,6 +331,19 @@ impl Scanner {
         };
         self.travelled += far.max(if far == 0.0 { pushed.abs() } else { 0.0 }) / self.feed;
         self.e_high += pushed;
+        let offset = |letter| line.number(letter).unwrap_or(0.0) * scale;
+        let centre = [offset(b'I'), offset(b'J')];
+        let arc = (motion >= 2 && centre != [0.0; 2]).then_some(centre);
+        if let Some(centre) = arc {
+            self.all.take_arc(before, self.at, centre, motion == 2);
+        }
+        if self.on && self.speed > 0.0 && motion > 0 && (far > 0.0 || arc.is_some()) {
+            self.lit.take(before);
+            self.lit.take(self.at);
+            if let Some(centre) = arc {
+                self.lit.take_arc(before, self.at, centre, motion == 2);
+            }
+        }
         if far > 0.0 {
             // Where material is laid matters for a printer: it goes no further than
             // it can on its way there. For a mill, everywhere.
@@ -329,6 +397,7 @@ fn time(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
 
     fn scan(text: &str) -> Needs {
         // In odd pieces, as it arrives.
@@ -398,6 +467,34 @@ mod tests {
             ([10.0, 20.0, 0.28], [90.0, 200.0, 0.4])
         );
         assert!((needs.reach - 200.25).abs() < 0.01, "{}", needs.reach);
+    }
+
+    #[test]
+    fn knows_a_lasers_job() {
+        // As LightBurn has it, whose circle goes round by itself.
+        let needs = scan(
+            "; LightBurn 1.7.03\n; GRBL device profile, absolute coords\n; Bounds: X20 Y20 to X40 Y40\n\
+             G00 G17 G40 G21 G54\nG90\nM4\nM8\nG0 X40Y30\nG91\nG3X0Y0I-10S700F1200\nM9\nG1S0\nM5\n\
+             G90\nG0 X0Y0\nM106 S900\nM2\n",
+        );
+        assert_eq!((needs.kind, needs.spindle), (Kind::Laser, 700.0));
+        assert_eq!(needs.lit, Some([[20.0, 20.0], [40.0, 40.0]]));
+        assert_eq!((needs.min[0], needs.max[1]), (0.0, 40.0));
+        // By what it does: it never goes down.
+        let needs = scan("M3 S0\nG0 X5 Y5\nG1 X25 S255 F600\nG2 X35 Y15 I10 J0\nG0 X90\nM5\n");
+        assert_eq!((needs.kind, needs.spindle), (Kind::Laser, 255.0));
+        assert_eq!(needs.lit, Some([[5.0, 5.0], [35.0, 15.0]]));
+        assert_eq!(needs.max[0], 90.0);
+    }
+
+    #[test]
+    fn arcs_bulge() {
+        let lit = |arc: &str| scan(&format!("M4 S9\nG0 X10 Y0\n{arc}\n")).lit.unwrap();
+        // A quarter, against the clock and with it, round the middle.
+        assert_eq!(lit("G3 X0 Y10 I-10 J0"), [[0.0, 0.0], [10.0, 10.0]]);
+        assert_eq!(lit("G2 X0 Y10 I-10 J0"), [[-10.0, -10.0], [10.0, 10.0]]);
+        assert_eq!(lit("G2 X-10 Y0 I-10 J0"), [[-10.0, -10.0], [10.0, 0.0]]);
+        assert_eq!(lit("G3 X-10 Y0 I-10 J0"), [[-10.0, 0.0], [10.0, 10.0]]);
     }
 
     #[test]

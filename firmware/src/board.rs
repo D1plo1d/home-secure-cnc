@@ -95,14 +95,21 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         ],
         // The drivers' enable pin: low for on.
         enable: p.GPIO22.into(),
-        // The switches of X, Y and Z, and the filament's: closed to ground.
+        // A laser's second pin: without it there is no light, whatever the first says, which is
+        // the extruder's step pin above. It goes to what lets the laser have its power, and
+        // needs a resistor to ground, as that step pin does then. The fan's pin drives its air,
+        // and the nozzle's own fan's pin what draws the fumes off.
+        laser: p.GPIO1.into(),
+        // The switches of X, Y and Z, and the filament's: closed to ground. The last is the
+        // one of a laser's lid.
         switches: [
             p.GPIO36.into(),
             p.GPIO37.into(),
             p.GPIO38.into(),
             p.GPIO39.into(),
         ],
-        // What feels the bed, if anything: a probe, whether or not Z has a switch too.
+        // What feels the bed, if anything: a probe, whether or not Z has a switch too. Or what
+        // says that a laser is cooled.
         probe: p.GPIO45.into(),
         // What has a BLTouch put its pin out or in: its control wire.
         probe_pin: p.GPIO46.into(),

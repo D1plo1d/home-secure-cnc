@@ -430,7 +430,10 @@ impl<F: Files> On<'_, F> {
                     self.status.spindle.max(-self.status.spindle) as u32
                 )
             }
-            Kind::Mill => String::new(),
+            Kind::Laser if self.status.open => "The lid is open".into(),
+            Kind::Laser if self.status.uncooled => "It is not cooled".into(),
+            Kind::Laser if self.status.may_light => "The beam is on".into(),
+            Kind::Mill | Kind::Laser => String::new(),
         };
         let hot = to != [0.0; 2] || heat[NOZZLE] > 50.0;
         let ink = if hot { colour::BRASS } else { colour::MUTED };
@@ -531,8 +534,9 @@ impl<F: Files> On<'_, F> {
     fn home(&mut self) {
         let (station, status) = (self.station, self.status);
         let is_belt = matches!(station.config.can.shape, Shape::Belt(_));
-        let is_mill = station.config.can.kind == Kind::Mill;
-        let bed = match (is_belt, is_mill) {
+        let kind = station.config.can.kind;
+        let cuts = kind != Kind::Printer;
+        let bed = match (is_belt, cuts) {
             (true, _) => "belt",
             (_, true) => "table",
             _ => "bed",
@@ -615,7 +619,16 @@ impl<F: Files> On<'_, F> {
             Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
             Work::SetUp(job) => {
                 let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
-                if status.homed == [true; 3] {
+                if status.homed == [true; 3] && kind == Kind::Laser {
+                    let text = "Put the sheet in, set the zero in the app, and shut the lid. Then stay with it: what it cuts can catch fire.";
+                    let start = self.command(CommandWhat::IsSetUp);
+                    let round = self.command(CommandWhat::Frame);
+                    let choices = [
+                        (Look::Main, "Start cutting", start),
+                        (Look::Side, "Show the edge", round),
+                    ];
+                    self.say(&title, text, false, &choices);
+                } else if status.homed == [true; 3] {
                     let text =
                         "Clamp the stock, and set the zero in the app, where the file has its own.";
                     let start = self.command(CommandWhat::IsSetUp);
@@ -765,7 +778,7 @@ impl<F: Files> On<'_, F> {
             true => format!("{} left", words::duration(left)),
             false => "nearly done".into(),
         };
-        let is_mill = station.config.can.kind == Kind::Mill;
+        let cuts = station.config.can.kind != Kind::Printer;
         let doing = match status.state {
             State::Homing => "Finding its place",
             State::Pausing => "Coming to a pause",
@@ -776,7 +789,7 @@ impl<F: Files> On<'_, F> {
             State::Returning if words::warms(status) => "Warming up",
             State::Returning => "Finding its place",
             _ if status.heating => "Warming up",
-            _ if is_mill => "Cutting",
+            _ if cuts => "Cutting",
             _ => "Printing",
         };
         let doing = match status.layer {
@@ -797,7 +810,7 @@ impl<F: Files> On<'_, F> {
             let text = format!("About {short} short: it will wait for more");
             self.scene
                 .text(SIDE, 158, FULL, Font::Small, colour::BRASS, &text);
-        } else if !is_mill {
+        } else if !cuts {
             self.loaded(158);
         }
         if status.state == State::Running {
@@ -908,6 +921,23 @@ impl<F: Files> On<'_, F> {
                     false,
                     &[(Look::Main, "Carry on", resume)],
                 );
+            }
+            Reason::Lid | Reason::Cooling => {
+                let (title, text) = match reason {
+                    Reason::Lid => (
+                        "The lid was opened",
+                        "The beam went off at once, so a short piece may not be cut. Shut it to carry on.",
+                    ),
+                    _ => (
+                        "The laser is not cooled",
+                        "Look at the chiller or the pump. The beam went off at once, so a short piece may not be cut.",
+                    ),
+                };
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                self.say(title, text, false, &choices);
             }
             Reason::Program => {
                 self.say(

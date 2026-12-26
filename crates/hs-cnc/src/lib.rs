@@ -28,7 +28,7 @@ pub use controller::{
 pub use gcode::{Line, Unreadable};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, Verify};
 pub use hs_motion::{MESH, Mesh};
-pub use profile::{BedArea, FilamentSensor, HomeConfig, Kind, Probe, Profile};
+pub use profile::{BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile};
 pub use sense::{Scale, Thermistor};
 
 /// The nozzle, among the heaters.

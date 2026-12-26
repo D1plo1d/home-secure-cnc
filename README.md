@@ -1,6 +1,6 @@
 # Home Secure CNC
 
-3D printers and CNC machines on [Home Secure](https://github.com/D1plo1d/home-safe):
+3D printers, CNC machines and laser cutters on [Home Secure](https://github.com/D1plo1d/home-safe):
 one chip, no second computer, no cloud, and nothing but your own browser let in.
 
 - **Motion** planned and stepped on the chip: look-ahead, input shaping, pressure
@@ -9,6 +9,9 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   that stop when something is wrong, homing with switches or a probe, uneven beds,
   pauses that come back to the very place, and prints that go on after a power cut once you
   have had a look ([`docs/machine.md`](docs/machine.md)).
+- **Laser cutters**: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
+  made in the same pulses as the steps, and there is none without a move
+  ([`docs/laser.md`](docs/laser.md), which begins with what it does not keep you safe from).
 - **The shop**: one queue for several machines, also when each has a chip of its own, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card
   ([`docs/shop.md`](docs/shop.md)).
@@ -29,7 +32,7 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 
 **Simulation only so far.** There is firmware for the ESP32-S31
 ([`firmware/README.md`](firmware/README.md)), and it builds, but nobody has put it
-on a chip. It has never driven a motor or a heater. Do not
+on a chip. It has never driven a motor, a heater or a laser. Do not
 connect it to a machine you mind breaking, or leave one alone.
 
 ## Try it
@@ -45,7 +48,7 @@ machine is not there, and is moved by its step pulses alone. Drop in a model
 (STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made, and `/screen` is
 the printer's own touch screen.
 
-`./try-it.sh fast workshop` is two printers and a router on one device, which a
+`./try-it.sh fast workshop` is two printers, a router and a laser on one device, which a
 computer has the power for and the printer's chip has not.
 
 `./try-it.sh fast second` in another terminal is another printer with a device of its

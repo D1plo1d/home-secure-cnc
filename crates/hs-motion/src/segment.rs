@@ -17,6 +17,8 @@ pub struct Segment {
     pub(crate) half_accel: f32,
     /// Whether filament is being laid down, so that pressure matters.
     pub(crate) laying: bool,
+    /// A laser's power, from 0 to 1: that at rest, and what every mm/s adds.
+    pub(crate) beam: [f32; 2],
     /// Whether the machine is meant to be moving when it ends.
     pub(crate) ends_moving: bool,
     /// The mark of the move it is part of.
@@ -41,6 +43,14 @@ impl Segment {
             *position += i64::from((along * direction) as i32);
         }
         (position, self.speed_at(ticks) * self.direction[E])
+    }
+
+    /// How much light there is from one tick to another: the power, times the ticks.
+    pub(crate) fn light(&self, from: u32, to: u32) -> f32 {
+        // The speed changes evenly, so that in the middle is the average.
+        let middle = from + (to - from) / 2;
+        let power = self.beam[0] + self.beam[1] * self.speed_at(middle).max(0.0);
+        power * (to - from) as f32
     }
 
     /// Speed along the line, mm/s.

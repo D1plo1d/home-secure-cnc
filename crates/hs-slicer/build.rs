@@ -56,11 +56,13 @@ fn main() {
     )
     .expect("room");
 
-    // What the app fetches to set a printer up, and to read a spool's barcode.
+    // What the app fetches to set a printer up, to read a spool's barcode, and to have a laser
+    // cut a drawing.
     let web = Path::new("../../web");
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
         ("scan.js", "shop-app/scan.js"),
+        ("cut.js", "shop-app/cut.js"),
         ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
     ] {

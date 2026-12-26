@@ -25,6 +25,7 @@ message Material {
 enum Kind {
   PRINTER = 0;
   MILL = 1;
+  LASER = 2;
 }
 
 // A machine as all devices name it.
@@ -63,8 +64,11 @@ message Needs {
   repeated float heat = 10;
   float filament = 11;
   uint32 seconds = 12;
+  // Turns a minute, or the highest number behind an `S` for a laser.
   float spindle = 13;
   uint32 tools = 14;
+  // Where a laser has its beam on: the lowest X and Y, and the highest.
+  repeated float lit = 15;
 }
 
 message File {
@@ -308,7 +312,7 @@ message Command {
     uint32 zero = 13;
     // How thick the plate is.
     float touch_off = 14;
-    // A person has set the mill up for the next job.
+    // A person has set the mill or the laser up for the next job.
     Nothing is_set_up = 15;
     OfMotor nudge = 16;
     float trim = 17;
@@ -320,10 +324,14 @@ message Command {
     Heat tune = 21;
     // In turns, until its switch says that it is there.
     OfMotor find = 22;
+    // Take the laser once round what it is set up for, without light.
+    Nothing frame = 23;
+    // A laser's power, as a share of what the job says.
+    float power = 24;
     // A person has had a look at what was being made when the power went: it goes on.
-    Nothing go_on = 23;
+    Nothing go_on = 25;
     // The nozzle touches a sheet on it that is so many mm thick.
-    float touches = 24;
+    float touches = 26;
   }
 }
 

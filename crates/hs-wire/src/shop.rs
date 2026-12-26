@@ -15,6 +15,7 @@ pub struct Kind(pub u32);
 impl Kind {
     pub const PRINTER: Self = Self(0);
     pub const MILL: Self = Self(1);
+    pub const LASER: Self = Self(2);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -156,13 +157,16 @@ pub struct Needs {
     pub heat: Vec<f32>,
     pub filament: f32,
     pub seconds: u32,
+    /// Turns a minute, or the highest number behind an `S` for a laser.
     pub spindle: f32,
     pub tools: u32,
+    /// Where a laser has its beam on: the lowest X and Y, and the highest.
+    pub lit: Vec<f32>,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 14;
+    pub const LAST: u32 = 15;
 }
 
 impl Owned for Needs {
@@ -182,6 +186,7 @@ impl Owned for Needs {
             96 => To::U32(&mut self.seconds),
             109 => To::F32(&mut self.spindle),
             112 => To::U32(&mut self.tools),
+            125 | 122 => To::F32s(&mut self.lit),
             _ => return None,
         })
     }
@@ -201,6 +206,7 @@ impl Owned for Needs {
         some_u64(out, 12, u64::from(self.seconds));
         if self.spindle.to_bits() != 0 { put_fixed32(out, 13, self.spindle.to_bits()); }
         some_u64(out, 14, u64::from(self.tools));
+        f32::put_all(out, 15, &self.lit);
     }
 }
 
@@ -1255,7 +1261,7 @@ pub enum CommandWhat {
     Zero(u32),
     /// How thick the plate is.
     TouchOff(f32),
-    /// A person has set the mill up for the next job.
+    /// A person has set the mill or the laser up for the next job.
     IsSetUp,
     Nudge(OfMotor),
     Trim(f32),
@@ -1267,6 +1273,10 @@ pub enum CommandWhat {
     Tune(Heat),
     /// In turns, until its switch says that it is there.
     Find(OfMotor),
+    /// Take the laser once round what it is set up for, without light.
+    Frame,
+    /// A laser's power, as a share of what the job says.
+    Power(f32),
     /// A person has had a look at what was being made when the power went: it goes on.
     GoOn,
     /// The nozzle touches a sheet on it that is so many mm thick.
@@ -1295,8 +1305,10 @@ impl CommandWhat {
     pub const TURN: u32 = 20;
     pub const TUNE: u32 = 21;
     pub const FIND: u32 = 22;
-    pub const GO_ON: u32 = 23;
-    pub const TOUCHES: u32 = 24;
+    pub const FRAME: u32 = 23;
+    pub const POWER: u32 = 24;
+    pub const GO_ON: u32 = 25;
+    pub const TOUCHES: u32 = 26;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1308,7 +1320,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 24;
+    pub const LAST: u32 = 26;
 }
 
 impl Owned for Command {
@@ -1392,8 +1404,14 @@ impl Owned for Command {
                 let Some(CommandWhat::Find(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
-            186 => { self.what = Some(CommandWhat::GoOn); return None }
+            186 => { self.what = Some(CommandWhat::Frame); return None }
             197 => {
+                if !matches!(self.what, Some(CommandWhat::Power(_))) { self.what = Some(CommandWhat::Power(Default::default())); }
+                let Some(CommandWhat::Power(v)) = &mut self.what else { return None };
+                To::F32(v)
+            }
+            202 => { self.what = Some(CommandWhat::GoOn); return None }
+            213 => {
                 if !matches!(self.what, Some(CommandWhat::Touches(_))) { self.what = Some(CommandWhat::Touches(Default::default())); }
                 let Some(CommandWhat::Touches(v)) = &mut self.what else { return None };
                 To::F32(v)
@@ -1427,8 +1445,10 @@ impl Owned for Command {
             Some(CommandWhat::Turn(v)) => { put_message(out, 20, v); }
             Some(CommandWhat::Tune(v)) => { put_message(out, 21, v); }
             Some(CommandWhat::Find(v)) => { put_message(out, 22, v); }
-            Some(CommandWhat::GoOn) => put_length(out, 23, 0),
-            Some(CommandWhat::Touches(v)) => { put_fixed32(out, 24, v.to_bits()); }
+            Some(CommandWhat::Frame) => put_length(out, 23, 0),
+            Some(CommandWhat::Power(v)) => { put_fixed32(out, 24, v.to_bits()); }
+            Some(CommandWhat::GoOn) => put_length(out, 25, 0),
+            Some(CommandWhat::Touches(v)) => { put_fixed32(out, 26, v.to_bits()); }
         }
     }
 }

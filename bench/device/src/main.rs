@@ -7,8 +7,8 @@
 
 use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Verify};
 use hs_motion::{
-    Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh, Move, Planner,
-    Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
+    Beam, BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh,
+    Move, Planner, Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
 };
 
 const AT: [f32; 3] = [125.0, 125.0, 0.0];
@@ -31,6 +31,7 @@ fn machine() -> MachineConfig {
         shapers: [Shaper::ei(45.0, 0.1), Shaper::ei(38.0, 0.1)],
         pressure_advance: 0.04,
         pressure_smooth: 0.04,
+        beam: None,
     }
 }
 
@@ -84,6 +85,7 @@ fn fast(i: u32) -> Move {
         to: [AT[0] + far, AT[1] + 0.3 * far, 0.0],
         extrude: 4.0,
         speed: 500.0,
+        beam: Beam::Off,
         mark: i,
     }
 }
@@ -101,6 +103,7 @@ fn fine(i: u32) -> Move {
         to: [AT[0] + 1.0 * wave(t), AT[1] + 1.0 * wave(t + 0.5), 0.0],
         extrude: 0.001,
         speed: 300.0,
+        beam: Beam::Off,
         mark: i,
     }
 }
@@ -224,6 +227,51 @@ fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally
     }
 }
 
+/// A laser that engraves a picture: a piece every 0.1 mm at 300 mm/s, each with another power.
+/// Planning is in it too.
+fn picture(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
+    let mut machine = machine();
+    machine.pressure_advance = 0.0;
+    machine.pressure_smooth = 0.0;
+    // The extruder's step pin is the laser's.
+    (machine.steppers[3].step_bit, machine.steppers[3].dir_bit) = (8, 9);
+    machine.beam = Some(BeamConfig {
+        bit: 6,
+        cycle: 50,
+        most: 0.8,
+    });
+    let config = EngineConfig {
+        machine,
+        limits: LIMITS,
+        start: 0.25,
+        patience: 0.1,
+    };
+    let mut engine = Engine::<128>::new(&config, AT).unwrap();
+    let mut out = [0u16; SLOTS_PER_SAMPLE];
+    let mut render = Tally::default();
+    let mut queued = 0;
+    while queued < 1200 || !engine.is_done() {
+        while queued < 1200 && !engine.is_full() {
+            queued += 1;
+            let power = (queued * 37 % 100) as f32 / 100.0;
+            let to = [AT[0] + queued as f32 * 0.1, AT[1], AT[2]];
+            let wanted = Move {
+                to,
+                extrude: 0.0,
+                speed: 300.0,
+                beam: Beam::Even(power, 300.0),
+                mark: queued,
+            };
+            engine.push(wanted).unwrap();
+        }
+        let start = now();
+        engine.render(&mut out);
+        render.add(now() - start);
+    }
+    assert!(engine.faults() == Default::default());
+    report("laser", "a picture's 100 us", &render);
+}
+
 /// A whole machine printing a circle in fine pieces, as fast as it can: what the
 /// core with the motors does between two pulse buffers.
 fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally)) {
@@ -263,6 +311,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
+        laser: None,
         sensor: hs_cnc::FilamentSensor::Switch,
         unmeasured: [None; 4],
     };
@@ -416,6 +465,7 @@ mod bare_metal {
         };
         super::run(instructions, report);
         super::delta(instructions, report);
+        super::picture(instructions, report);
         super::job(instructions, report);
         let _ = writeln!(
             Console,
@@ -444,5 +494,6 @@ fn main() {
     };
     run(now, report);
     delta(now, report);
+    picture(now, report);
     job(now, report);
 }

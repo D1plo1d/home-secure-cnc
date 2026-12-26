@@ -438,6 +438,37 @@ fn every(mut see: impl FnMut(&str, Stage)) {
                 see(&format!("{trouble:?} {shape:?}"), s);
             }
         }
+        // A laser has other things to say.
+        let laser = |state: State| {
+            let mut s = making(state);
+            let station = &mut s.shop.stations[0];
+            (station.config.can.kind, station.loaded) = (hs_cnc::Kind::Laser, None);
+            let status = &mut s.drive.status;
+            (status.heat, status.heat_target, status.layer) = ([0.0; 2], [0.0; 2], 0);
+            s
+        };
+        for state in [
+            State::Running,
+            State::Waiting(Reason::Asked),
+            State::Waiting(Reason::Lid),
+            State::Waiting(Reason::Cooling),
+            State::Waiting(Reason::Program),
+        ] {
+            for (open, uncooled) in [(false, false), (true, false), (false, true)] {
+                let mut stage = laser(state);
+                let status = &mut stage.drive.status;
+                (status.open, status.uncooled) = (open, uncooled);
+                status.may_light = !open && !uncooled;
+                see(&format!("laser {state:?} {open} {uncooled}"), stage);
+            }
+        }
+        for homed in [false, true] {
+            let mut stage = laser(State::Idle);
+            stage.drive.status.job = false;
+            stage.drive.status.homed = [homed; 3];
+            stage.shop.stations[0].work = Work::SetUp(stage.job);
+            see(&format!("laser to set up {homed}"), stage);
+        }
         // Each step of a change of filament, before and in the middle of a print.
         for step in [
             Step::HeatOld,

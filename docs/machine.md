@@ -1,6 +1,6 @@
 # The machine
 
-`hs-cnc` is a 3D printer or CNC machine above its hardware. A `Controller` reads
+`hs-cnc` is a 3D printer, CNC machine or laser cutter ([`laser.md`](laser.md)) above its hardware. A `Controller` reads
 G-code, moves, heats, homes, pauses, and stops when something is wrong.
 **Tested in simulation only.**
 
@@ -79,7 +79,7 @@ its first print.
 ## Pausing
 
 A pause slows down along the path. A mill does so at once, lifts all the way and stops
-its spindle.
+its spindle. A laser goes dark and stays where it is.
 
 A printer first goes on to where the file goes from one place to another and lays nothing
 down, so that the print has no mark of the pause. It waits for that for 2 s, or for 10 mm of filament
@@ -131,7 +131,8 @@ what was on the bed in the end was what is there without that, within 0.06 mm in
 (`tools/motion-sim/tests/power.rs`).
 
 A **belt** cannot: finding its place would take the head through the print. Nor a mill, whose
-tool stands in the stock. Nor a print of which nothing was on the bed yet.
+tool stands in the stock, nor a laser, whose stock may have moved. Nor a print of which nothing
+was on the bed yet.
 
 ## G-code
 
