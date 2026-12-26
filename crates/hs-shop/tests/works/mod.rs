@@ -10,7 +10,7 @@ use hs_shop::{
     StationConfig, Store, Wish,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message};
-use motion_sim::machine::{Machine, mill_profile, printer_profile};
+use motion_sim::machine::{Machine, laser_profile, mill_profile, printer_profile};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -157,6 +157,14 @@ pub fn mill() -> StationConfig {
     mill
 }
 
+pub fn laser() -> StationConfig {
+    let mut laser = printer("Glow", 0.0, 0);
+    laser.can.kind = Kind::Laser;
+    laser.can.max = laser_profile().engine.limits.max;
+    laser.can.spindle = 1000.0;
+    laser
+}
+
 impl Works {
     pub fn new(stations: Vec<StationConfig>) -> Self {
         Self::with_files(stations, Store::Memory(Memory::new(1 << 20)))
@@ -169,6 +177,7 @@ impl Works {
                 let profile = match s.can.kind {
                     Kind::Printer => printer_profile(),
                     Kind::Mill => mill_profile(),
+                    Kind::Laser => laser_profile(),
                 };
                 let mut machine = Machine::new(
                     profile,

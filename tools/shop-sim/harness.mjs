@@ -120,8 +120,13 @@ export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], p
   // Until it has let go of them.
   await new Promise((r) => setTimeout(r, 2200));
   for (const k of right.filter((k) => k < motors)) {
-    await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 });
-    await app.locator(`[data-right="${k}"]`).click({ timeout: 20000 });
+    const right = app.locator(`[data-right="${k}"]`);
+    // A tap just as the last one still turns does nothing, and a person taps again.
+    for (let n = 0; n < 5 && !await right.count(); n += 1) {
+      await app.locator(`[data-nudge="${k}"]:enabled`).click({ timeout: 20000 });
+      await right.waitFor({ timeout: 4000 }).catch(() => {});
+    }
+    await right.click({ timeout: 20000 });
   }
   // A tap just as the last motor still turns does nothing, and a person taps again.
   for (let n = 0; n < 5; n += 1) {

@@ -49,7 +49,7 @@ pub struct Needs {
     /// The oldest version of what devices say to each other whose machines know enough to
     /// make it: `proto/shop.proto`.
     pub version: u32,
-    /// A printer or a mill.
+    /// A printer, a mill or a laser.
     pub kind: Kind,
     /// The model it was made for, in the slicer's words.
     pub model: String,
@@ -71,10 +71,14 @@ pub struct Needs {
     pub filament: f32,
     /// How long it takes, in seconds.
     pub seconds: u32,
-    /// Fastest the spindle turns, turns a minute.
+    /// Fastest the spindle turns, turns a minute. Of a laser's job, the highest number behind
+    /// an `S`.
     pub spindle: f32,
     /// How many different tools a mill is told to use.
     pub tools: u8,
+    /// Where a laser has its beam on: the lowest and the highest X and Y. The head may go
+    /// further than that.
+    pub lit: Option<[[f32; 2]; 2]>,
 }
 
 /// What a person asks for on top of what the file says, for one part.
@@ -105,7 +109,7 @@ pub enum Shape {
 /// What a machine can do.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Can {
-    /// A printer or a mill.
+    /// A printer, a mill or a laser.
     pub kind: Kind,
     /// Its model, as slicers call it.
     pub model: String,
@@ -121,14 +125,14 @@ pub struct Can {
     pub nozzle: u16,
     /// How hot the nozzle and the bed may get, °C.
     pub heat: [f32; 2],
-    /// Fastest its spindle turns, turns a minute.
+    /// Fastest its spindle turns, turns a minute. For a laser, which `S` is its full power.
     pub spindle: f32,
 }
 
 /// Why a machine will never make something as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Never {
-    /// A printer cannot mill, nor a mill print.
+    /// A printer cannot mill, nor a mill print, nor a laser do either.
     Kind,
     /// The file is for another model.
     Model,
@@ -142,7 +146,8 @@ pub enum Never {
     Layer,
     /// It does not get that hot.
     Heat,
-    /// Its spindle does not turn that fast.
+    /// Its spindle does not turn that fast. A laser's file was written for one whose full power
+    /// is another number, and would be too strong.
     Spindle,
     /// It was sliced for other machines.
     Sliced,
@@ -173,7 +178,7 @@ pub fn fit(
     if let Some(why) = never(needs, wish, station, can) {
         return Fit::Never(why);
     }
-    if needs.kind == Kind::Mill {
+    if needs.kind != Kind::Printer {
         return Fit::Ready;
     }
     let kind = if wish.kind.is_empty() {
@@ -216,8 +221,8 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     let fits = |i: usize| match can.kind {
         // Slicers write down places on the bed.
         Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
-        // A mill's job has a zero of its own: only its size matters.
-        Kind::Mill => needs.max[i] - needs.min[i] <= can.max[i] - can.min[i],
+        // Any other job has a zero of its own: only its size matters.
+        Kind::Mill | Kind::Laser => needs.max[i] - needs.min[i] <= can.max[i] - can.min[i],
     };
     let round = match can.shape {
         // The corners of a round bed are not there.

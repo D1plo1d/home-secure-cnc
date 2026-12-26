@@ -137,6 +137,12 @@ switch and a wheel uses its wheel.
 To try first: with a short piece of filament, does the print stop before the end is
 in the wheels, and does the unloading push it back out.
 
+## A laser
+
+A laser cutter has no extruder, filament or probe, and uses their pins, and one of its own,
+GPIO1, without which there is no beam. Which goes where, and what has to be so before one is
+connected: [`docs/laser.md`](../docs/laser.md#wiring-it).
+
 ## A screen
 
 A small touch screen is optional: an ILI9341 with an FT6336, on GPIO2, 3, 33 to 35 and 47

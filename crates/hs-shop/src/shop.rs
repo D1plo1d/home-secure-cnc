@@ -288,7 +288,8 @@ pub enum Work {
     Clear,
     /// The file for this is on its way from another device.
     Fetching(Job),
-    /// A mill waiting for a person to clamp the stock and set the zero.
+    /// A mill waiting for a person to clamp the stock and set the zero, or a laser for one to
+    /// put the sheet in, set the zero, and stay with it.
     SetUp(Job),
     /// This is being made.
     Making(Job),
@@ -1376,27 +1377,24 @@ impl<F: Files> Shop<F> {
         }
     }
 
-    /// Starts on something whose file is here, or has a mill set up for it.
+    /// Starts on something whose file is here, or has a mill or a laser set up for it: neither
+    /// ever begins by itself.
     pub(crate) fn begin(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
-        if self.stations[i].config.can.kind == Kind::Mill {
+        if self.stations[i].config.can.kind != Kind::Printer {
             self.stations[i].work = Work::SetUp(job);
-        } else if !self.start(i, job, drive) {
+        } else if self.start(i, job, drive).is_err() {
             return false;
         }
         self.changed();
         true
     }
 
-    fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
-        let Some(file) = self.queue.file(job.file) else {
-            return false;
-        };
-        if drive.command(Command::Start(file.len)).is_err() {
-            return false;
-        }
+    fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> Result<(), Refusal> {
+        let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
+        drive.command(Command::Start(file.len))?;
         self.stations[i].work = Work::Making(job);
         self.stations[i].anyway = None;
-        true
+        Ok(())
     }
 
     /// The stock is clamped and the zero is set: off it goes.
@@ -1407,11 +1405,38 @@ impl<F: Files> Shop<F> {
         if drive.status().homed != [true; 3] {
             return Err(Refusal::NotHomed);
         }
-        if !self.start(i, job, drive) {
-            return Err(Refusal::Busy);
-        }
+        self.is_inside(i, job, drive)?;
+        self.start(i, job, drive)?;
         self.changed();
         Ok(())
+    }
+
+    /// Refuses a laser's job that would go outside the machine from where its zero is. It
+    /// would end there, with the sheet half cut.
+    fn is_inside(&self, i: usize, job: Job, drive: &dyn Drive) -> Result<(), Refusal> {
+        let can = &self.stations[i].config.can;
+        let Some(needs) = self.queue.file(job.file).map(|file| &file.needs) else {
+            return Err(Refusal::Nothing);
+        };
+        let zero = drive.status().zero;
+        let fits = |i: usize| {
+            needs.min[i] + zero[i] >= can.min[i] - 0.01
+                && needs.max[i] + zero[i] <= can.max[i] + 0.01
+        };
+        match can.kind != Kind::Laser || (0..3).all(fits) {
+            true => Ok(()),
+            false => Err(Refusal::OutOfBounds),
+        }
+    }
+
+    /// Takes a laser round what it is set up for, without light.
+    pub fn frame(&mut self, i: usize, drive: &mut dyn Drive) -> Result<(), Refusal> {
+        let Some(Work::SetUp(job)) = self.stations.get(i).map(|s| s.work) else {
+            return Err(Refusal::Nothing);
+        };
+        let lit = self.queue.file(job.file).and_then(|file| file.needs.lit);
+        let [low, high] = lit.ok_or(Refusal::Nothing)?;
+        drive.command(Command::Frame(low, high))
     }
 
     /// Has a belt carry away what is on it. Whether it does.

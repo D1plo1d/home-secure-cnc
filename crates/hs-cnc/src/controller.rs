@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
-use hs_motion::{AXES, E, Engine, Kinematics, MESH, Mesh, Move, Refused, millimetres, units};
+use hs_motion::{AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Refused, millimetres, units};
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
 /// Bytes of the job kept at hand.
@@ -51,6 +51,15 @@ const PULL_SPEED: f32 = 35.0;
 const FROM_END: f32 = 1.0;
 /// How long a spindle takes to come up to speed, in milliseconds.
 const SPIN_UP: u32 = 3_000;
+/// How long a laser has from being let on again until it goes on, in milliseconds: for a
+/// relay to close, and for the air to get there.
+const LASER_ON: u32 = 1_000;
+/// The longest that a job may burn one place, in milliseconds: to get through before a cut.
+const BURN: f64 = 5_000.0;
+/// How long the fumes of a laser are still drawn off after a job, in milliseconds.
+const FUMES: u32 = 60_000;
+/// How fast the head goes round the edge of a job, for a person to look, in mm/s.
+const FRAME: f32 = 100.0;
 /// How long a probe's pin takes to go out or in, in milliseconds: Klipper's
 /// `pin_move_time`.
 const PIN_MOVES: u32 = 700;
@@ -98,6 +107,11 @@ pub enum Reason {
     Low,
     /// The job wants this tool.
     Tool(u16),
+    /// Somebody opened the lid of a laser. The beam went off at once, and the head came to
+    /// rest a little further on.
+    Lid,
+    /// The laser is not cooled any more. The beam went off at once here too.
+    Cooling,
 }
 
 /// What makes the machine turn everything off.
@@ -180,6 +194,12 @@ pub enum Command {
     Fan(f32),
     /// Run jobs at this share of their speed, from 0.1 to 3.
     Speed(f32),
+    /// Run a laser's job at this share of its power, from 0.1 to 2, but never above the most
+    /// that the machine has. At once, not with the next line.
+    Power(f32),
+    /// Take a laser once round this part of the job's bed, its lowest and highest X and Y,
+    /// without any light, and back: for a person to see whether the sheet lies right.
+    Frame([f32; 2], [f32; 2]),
     /// Call the place where the tool is zero on these axes.
     Zero([bool; 3]),
     /// Lower the tool until it touches a plate this thick, in millimetres, and
@@ -229,6 +249,10 @@ pub enum Refusal {
     CannotDo,
     /// Nobody has measured yet how far its motors move it.
     Unmeasured,
+    /// The lid is open.
+    Open,
+    /// It is not cooled.
+    Uncooled,
 }
 
 /// What the machine's switches say.
@@ -242,6 +266,10 @@ pub struct Inputs {
     pub no_filament: bool,
     /// The pin of a wheel that filament turns, whichever way round.
     pub wheel: bool,
+    /// Whether a laser's lid is open, as far as anybody knows.
+    pub open: bool,
+    /// Whether a laser is without cooling.
+    pub uncooled: bool,
 }
 
 /// What to do with everything that is not a motor.
@@ -249,9 +277,11 @@ pub struct Inputs {
 pub struct Outputs {
     /// Power for the nozzle and the bed, from 0 to 1.
     pub heat: [f32; 2],
-    /// The part's fan, from 0 to 1.
+    /// The part's fan, from 0 to 1. A laser's air, which keeps the smoke off the lens and the
+    /// fire down.
     pub fan: f32,
-    /// The nozzle's own fan, which keeps the heat out of the filament above it.
+    /// The nozzle's own fan, which keeps the heat out of the filament above it. Of a laser,
+    /// what draws the fumes off.
     pub nozzle_fan: bool,
     /// The spindle, in turns a minute, backwards if negative.
     pub spindle: f32,
@@ -298,6 +328,14 @@ pub struct Status {
     pub spindle: f32,
     /// Share of the job's speed.
     pub speed: f32,
+    /// Share of a laser's power: [`Command::Power`].
+    pub power: f32,
+    /// Whether its beam may be on at any moment: [`Controller::may_light`].
+    pub may_light: bool,
+    /// Whether its lid is open, if it has one that says so.
+    pub open: bool,
+    /// Whether it is without cooling, if anything says so.
+    pub uncooled: bool,
     /// Which axes know where they are.
     pub homed: [bool; 3],
     /// Where the head is, in the machine, in millimetres.
@@ -362,6 +400,8 @@ enum Then {
     Nothing,
     Home([bool; 3]),
     Dwell(u32),
+    /// A laser burns where it is, with this power, for so many milliseconds.
+    Burn(f32, u32),
     Heat(usize),
     HeatWithin(usize, f32, f32),
     Wait(Reason),
@@ -375,6 +415,8 @@ enum Then {
 enum Change {
     Fan(f32),
     Heat(usize, f32),
+    /// A laser's air.
+    Air(bool),
 }
 
 /// What a job waits for before its next line.
@@ -495,6 +537,18 @@ struct Arc {
     end: [f32; 3],
     extrude: f32,
     speed: f32,
+    beam: Beam,
+}
+
+/// Which of the ways to light there are a job is in, as Grbl has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lights {
+    /// `M5`.
+    No,
+    /// `M3`: the same power however fast the head goes.
+    Steady,
+    /// `M4`: in proportion to how fast it goes.
+    Even,
 }
 
 /// Numbers a job sets for the lines that follow.
@@ -510,7 +564,9 @@ struct Modes {
     /// The extruder, as the job counts it. In double precision, because it
     /// counts up over a whole job.
     e: f64,
+    /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
+    lights: Lights,
 }
 
 const FRESH: Modes = Modes {
@@ -521,6 +577,7 @@ const FRESH: Modes = Modes {
     motion: 0,
     e: 0.0,
     spindle: 0.0,
+    lights: Lights::No,
 };
 
 /// A 3D printer or CNC machine, with room for `N` queued moves.
@@ -618,6 +675,15 @@ pub struct Controller<const N: usize> {
     spindle: f32,
     coolant: bool,
 
+    /// Share of a laser's power, what its lid and its cooling say, and when there was a job
+    /// last.
+    power_share: f32,
+    open: bool,
+    uncooled: bool,
+    /// Why its beam is out until a person has the job go on.
+    kept_in: Option<Reason>,
+    burnt: Option<u32>,
+
     reason: Reason,
     /// Whether the head stepped aside for this pause and has to come back.
     aside: Option<[f32; 3]>,
@@ -675,7 +741,7 @@ impl<const N: usize> Controller<N> {
             touch_off: None,
             pressed: [false; 3],
             felt: false,
-            homed: [false, false, profile.belt.is_some()],
+            homed: profile.known(),
             zero: [0.0; 3],
             speed: 1.0,
             layer: 0,
@@ -702,6 +768,12 @@ impl<const N: usize> Controller<N> {
             changes_waiting: 0,
             spindle: 0.0,
             coolant: false,
+            power_share: 1.0,
+            // Until the first look.
+            open: true,
+            uncooled: true,
+            kept_in: None,
+            burnt: None,
             reason: Reason::Asked,
             aside: None,
             parked: false,
@@ -709,6 +781,8 @@ impl<const N: usize> Controller<N> {
             bed_rests: 0.0,
             spindle_before: 0.0,
         };
+        // Nothing may light before there is a job.
+        new.engine.set_dark(true);
         if new.is_delta() {
             // Where the head is depends on all three carriages, and nobody knows
             // where they are.
@@ -743,6 +817,10 @@ impl<const N: usize> Controller<N> {
             fan: self.fan,
             spindle: self.spindle,
             speed: self.speed,
+            power: self.power_share,
+            may_light: self.may_light(),
+            open: self.is_open(),
+            uncooled: self.is_uncooled(),
             homed: self.homed,
             position: [x, y, z],
             zero: self.zero,
@@ -804,6 +882,7 @@ impl<const N: usize> Controller<N> {
                 if self.state != State::Idle || !self.engine.is_done() {
                     return Err(Refusal::Busy);
                 }
+                self.is_shut()?;
                 self.belt_starts_here();
                 self.begin(len);
                 Ok(())
@@ -851,6 +930,7 @@ impl<const N: usize> Controller<N> {
             }
             Command::Resume => match self.state {
                 State::Waiting(_) => {
+                    self.is_shut()?;
                     self.bed_rests = 0.0;
                     for which in [NOZZLE, BED] {
                         let to = core::mem::take(&mut self.reheat[which]);
@@ -862,6 +942,10 @@ impl<const N: usize> Controller<N> {
                         self.spindle = self.spindle_before;
                         self.spindle_before = 0.0;
                         self.since = self.now;
+                    } else if self.profile.kind == Kind::Laser {
+                        self.kept_in = None;
+                        self.engine.set_dark(false);
+                        self.since = self.now.wrapping_sub(SPIN_UP - LASER_ON);
                     } else {
                         self.since = self.now.wrapping_sub(SPIN_UP);
                     }
@@ -896,10 +980,11 @@ impl<const N: usize> Controller<N> {
                 for i in 0..3 {
                     to[i] += by[i];
                 }
-                self.push(to, 0.0, speed).map_err(|trouble| match trouble {
-                    Trouble::OutOfBounds => Refusal::OutOfBounds,
-                    _ => Refusal::CannotDo,
-                })?;
+                self.push(to, 0.0, speed, Beam::Off)
+                    .map_err(|trouble| match trouble {
+                        Trouble::OutOfBounds => Refusal::OutOfBounds,
+                        _ => Refusal::CannotDo,
+                    })?;
                 self.engine.go();
                 self.since = self.now;
                 Ok(())
@@ -928,6 +1013,7 @@ impl<const N: usize> Controller<N> {
                         to,
                         extrude: if axis == 3 { by } else { 0.0 },
                         speed: 5.0,
+                        beam: Beam::Off,
                         mark: 0,
                     })
                     .map_err(|_| Refusal::CannotDo)?;
@@ -1011,6 +1097,7 @@ impl<const N: usize> Controller<N> {
                     extrude: by + more,
                     speed,
                     // It gets no further with a job by this.
+                    beam: Beam::Off,
                     mark: self.engine.mark(),
                 };
                 let done = match self.state {
@@ -1059,6 +1146,46 @@ impl<const N: usize> Controller<N> {
                 self.speed = to;
                 Ok(())
             }
+            Command::Power(to) => {
+                if self.profile.kind != Kind::Laser || !(0.1..=2.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.power_share = to;
+                self.engine.set_power(to);
+                Ok(())
+            }
+            Command::Frame(low, high) => {
+                if self.profile.kind != Kind::Laser {
+                    return Err(Refusal::CannotDo);
+                }
+                if self.state != State::Idle || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                if self.homed != [true; 3] {
+                    return Err(Refusal::NotHomed);
+                }
+                let from = self.engine.end();
+                let at = |x: f32, y: f32| [x + self.zero[0], y + self.zero[1], from[2]];
+                let ([left, front], [right, back]) = (low, high);
+                let way = [
+                    at(left, front),
+                    at(right, front),
+                    at(right, back),
+                    at(left, back),
+                    at(left, front),
+                    from,
+                ];
+                if !way.iter().all(|to| self.engine.reaches(*to)) {
+                    return Err(Refusal::OutOfBounds);
+                }
+                for to in way {
+                    if to != self.engine.end() {
+                        let _ = self.push(to, 0.0, FRAME, Beam::Off);
+                    }
+                }
+                self.engine.go();
+                Ok(())
+            }
             Command::Zero(axes) => {
                 if !self.is_free() || !self.engine.is_done() {
                     return Err(Refusal::Busy);
@@ -1104,6 +1231,7 @@ impl<const N: usize> Controller<N> {
             | Command::Trim(_)
             | Command::TouchOff(_)
             | Command::Level
+            | Command::Frame(..)
             | Command::Advance(_) => head,
             _ => false,
         };
@@ -1227,6 +1355,7 @@ impl<const N: usize> Controller<N> {
                 to,
                 extrude: if axis == 3 { by } else { 0.0 },
                 speed: speed.min(TURNS.1) * turn,
+                beam: Beam::Off,
                 mark: 0,
             })
             .map_err(|_| Refusal::CannotDo)?;
@@ -1277,7 +1406,8 @@ impl<const N: usize> Controller<N> {
     fn stop(&mut self, fault: Fault) {
         self.engine.halt();
         self.all_off();
-        self.homed = [false, false, self.profile.belt.is_some()];
+        self.homed = self.profile.known();
+        self.engine.set_dark(true);
         self.homing = None;
         self.leveling = None;
         self.seek = None;
@@ -1324,6 +1454,7 @@ impl<const N: usize> Controller<N> {
         self.forget();
         self.spindle = 0.0;
         self.coolant = false;
+        self.engine.set_dark(true);
         self.engine.hold();
         self.parked = false;
         self.state = State::Cancelling;
@@ -1425,6 +1556,10 @@ impl<const N: usize> Controller<N> {
         self.waits = (0, false);
         self.used_before = self.engine.position()[E];
         self.engine.set_mark(0);
+        self.power_share = 1.0;
+        self.engine.set_power(1.0);
+        self.kept_in = None;
+        self.engine.set_dark(self.profile.kind != Kind::Laser);
         self.state = State::Running;
     }
 
@@ -1498,6 +1633,10 @@ impl<const N: usize> Controller<N> {
             self.back = [if back <= PULLS { back } else { 0.0 }; 2];
             self.pull_back();
         }
+        if self.profile.kind == Kind::Laser {
+            // With the beam off it is in nobody's way, and a cut goes on best from right there.
+            return false;
+        }
         let way = self.out_of_the_way(at);
         for to in way {
             self.step_aside(to, 0.0, if printer { 25.0 } else { 10.0 });
@@ -1524,6 +1663,7 @@ impl<const N: usize> Controller<N> {
         let lift = match self.profile.kind {
             Kind::Printer => self.profile.lift,
             Kind::Mill => limits.max[2] - limits.min[2],
+            Kind::Laser => 0.0,
         };
         // As high as it gets there: a delta's edge is not as high as its middle.
         let up = [1.0, 0.5, 0.2, 0.0]
@@ -1584,6 +1724,7 @@ impl<const N: usize> Controller<N> {
             to,
             extrude,
             speed,
+            beam: Beam::Off,
             mark: self.engine.mark(),
         });
     }
@@ -1599,6 +1740,8 @@ impl<const N: usize> Controller<N> {
                     Kind::Printer => 10.0,
                     // The tool goes back into what it has cut already.
                     Kind::Mill => 5.0,
+                    // It has not moved.
+                    Kind::Laser => return true,
                 };
                 let now = self.engine.held_at();
                 if self.profile.belt.is_some() {
@@ -1636,7 +1779,7 @@ impl<const N: usize> Controller<N> {
             self.parked = true;
             self.aside = None;
             self.engine.clear();
-            if self.homed == [true; 3] {
+            if self.homed == [true; 3] && self.profile.kind != Kind::Laser {
                 let at = self.engine.end();
                 let way = self.out_of_the_way(at);
                 let retract = match self.is_warm() && self.profile.kind == Kind::Printer {
@@ -1648,6 +1791,7 @@ impl<const N: usize> Controller<N> {
                         to,
                         extrude,
                         speed: 10.0,
+                        beam: Beam::Off,
                         mark: self.engine.mark(),
                     });
                 }
@@ -1757,6 +1901,10 @@ impl<const N: usize> Controller<N> {
                 self.level(true);
             }
             Then::Dwell(ms) => self.hold = Some(Hold::Until(self.now.wrapping_add(ms))),
+            Then::Burn(power, ms) => {
+                self.engine.burn(power, ms as f32 / 1000.0);
+                self.hold = Some(Hold::Moves(Then::Nothing));
+            }
             Then::Heat(which) => {
                 self.make_changes();
                 self.hold = Some(Hold::Heat(which));
@@ -1766,7 +1914,7 @@ impl<const N: usize> Controller<N> {
                 self.hold = Some(Hold::HeatWithin(which, low, high));
             }
             Then::Wait(reason) => match self.profile.kind {
-                Kind::Printer => self.pause(reason),
+                Kind::Printer | Kind::Laser => self.pause(reason),
                 // The tool is out of the work, or the job would not stop here.
                 // The machine can be moved by hand, to set the new tool up.
                 Kind::Mill => {
@@ -1915,11 +2063,21 @@ impl<const N: usize> Controller<N> {
         // to be done, then the motion.
         let mut machine_zero = false;
         let mut motion = None;
+        // Of a laser's, not one that is about how fast a fan turns, say.
+        let has_power = match self.profile.kind {
+            Kind::Printer => false,
+            Kind::Mill => true,
+            Kind::Laser => line.words().iter().all(|&(letter, value)| match letter {
+                b'M' => (3.0..=9.0).contains(&value) && value != 6.0,
+                b'G' => value != 4.0,
+                _ => true,
+            }),
+        };
         for &(letter, value) in line.words() {
             if letter == b'F' && value > 0.0 {
                 self.modes.feed = (value * scale / 60.0) as f32;
             }
-            if letter == b'S' && self.profile.kind == Kind::Mill {
+            if letter == b'S' && has_power {
                 self.modes.spindle = value as f32;
             }
             // With one decimal: G38.2 is 382.
@@ -1930,11 +2088,25 @@ impl<const N: usize> Controller<N> {
                     let seconds = line.number(b'S').unwrap_or(0.0);
                     let ms = line.number(b'P').unwrap_or(0.0) + seconds * 1000.0;
                     // Mills count P in seconds.
-                    let ms = if self.profile.kind == Kind::Mill {
-                        ms * 1000.0
-                    } else {
+                    let ms = if self.profile.kind == Kind::Printer {
                         ms
+                    } else {
+                        ms * 1000.0
                     };
+                    let power = self.power();
+                    if self.modes.lights == Lights::Steady
+                        && self.modes.motion > 0
+                        && power > 0.0
+                        && ms > 0.0
+                    {
+                        // As Grbl has it, the beam stays on. Longer than to get through
+                        // something that is a fire.
+                        if ms > BURN {
+                            return Err(Trouble::CannotDo);
+                        }
+                        self.after(Then::Burn(power, ms as u32));
+                        return Ok(());
+                    }
                     self.after(Then::Dwell(ms.clamp(0.0, 3.6e6) as u32));
                     return Ok(());
                 }
@@ -2000,6 +2172,17 @@ impl<const N: usize> Controller<N> {
                 (b'M', 20 | 300) => {
                     self.after(Then::Finish);
                     return Ok(());
+                }
+                (b'M', 30 | 40 | 50) if self.profile.kind == Kind::Laser => {
+                    // For the lines that follow. Nothing waits for it.
+                    self.modes.lights = match code {
+                        30 => Lights::Steady,
+                        40 => Lights::Even,
+                        _ => Lights::No,
+                    };
+                }
+                (b'M', 70 | 80 | 90) if self.profile.kind == Kind::Laser => {
+                    self.change(Change::Air(code < 90));
                 }
                 (b'M', 30 | 40) => {
                     let speed = self.modes.spindle.clamp(0.0, self.profile.spindle);
@@ -2073,6 +2256,25 @@ impl<const N: usize> Controller<N> {
         Ok(())
     }
 
+    /// What a laser is to have now, as a share of its full power.
+    fn power(&self) -> f32 {
+        match self.profile.kind {
+            Kind::Laser => (self.modes.spindle / self.profile.spindle).clamp(0.0, 1.0),
+            _ => 0.0,
+        }
+    }
+
+    /// What it does on the way of the next line. `G0` goes there in the dark.
+    fn beam(&self) -> Beam {
+        let power = self.power();
+        match self.modes.lights {
+            _ if self.modes.motion == 0 || power == 0.0 => Beam::Off,
+            Lights::No => Beam::Off,
+            Lights::Steady => Beam::Steady(power),
+            Lights::Even => Beam::Even(power, self.modes.feed),
+        }
+    }
+
     /// Does something once every move queued so far is done.
     fn after(&mut self, then: Then) {
         self.hold = Some(Hold::Moves(then));
@@ -2134,19 +2336,20 @@ impl<const N: usize> Controller<N> {
             to = self.engine.nearest(to);
         }
         let feed = self.modes.feed * self.speed;
+        let beam = self.beam();
         match self.modes.motion {
             // Mills go as fast as they can when they are not cutting.
-            0 if self.profile.kind == Kind::Mill => {
-                self.push(to, extrude, self.profile.engine.limits.speed)
+            0 if self.profile.kind != Kind::Printer => {
+                self.push(to, extrude, self.profile.engine.limits.speed, beam)
             }
-            0 | 1 => self.push(to, extrude, feed),
+            0 | 1 => self.push(to, extrude, feed, beam),
             clockwise_or_not => {
                 self.go_round(line, scale, clockwise_or_not == 2, to, extrude, feed)
             }
         }
     }
 
-    fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32) -> Result<(), Trouble> {
+    fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32, beam: Beam) -> Result<(), Trouble> {
         if extrude > 0.0 && self.job {
             let from = self.engine.end();
             self.note_layer(from, to);
@@ -2160,6 +2363,7 @@ impl<const N: usize> Controller<N> {
             to,
             extrude,
             speed,
+            beam,
             mark: self.fed_from,
         };
         match self.engine.push(wanted) {
@@ -2237,6 +2441,7 @@ impl<const N: usize> Controller<N> {
             end,
             extrude: extrude / pieces as f32,
             speed,
+            beam: self.beam(),
         });
         Ok(())
     }
@@ -2261,7 +2466,7 @@ impl<const N: usize> Controller<N> {
             ]
         };
         self.arc = (arc.done < arc.pieces).then_some(arc);
-        if let Err(trouble) = self.push(to, arc.extrude, arc.speed) {
+        if let Err(trouble) = self.push(to, arc.extrude, arc.speed, arc.beam) {
             self.fail(trouble);
         }
         true
@@ -2283,6 +2488,7 @@ impl<const N: usize> Controller<N> {
     fn next_change(&mut self) {
         match self.changes[0].1 {
             Change::Fan(to) => self.fan = to,
+            Change::Air(on) => self.coolant = on,
             // Looked at when it was read.
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
@@ -2308,8 +2514,8 @@ impl<const N: usize> Controller<N> {
             // All or nothing.
             (axes, step) = ([true; 3], HomeStep::Together);
         }
-        if self.profile.belt.is_some() {
-            // It begins wherever it is.
+        if self.profile.known()[2] {
+            // A belt begins wherever it is, and what does not move is there.
             axes[2] = false;
         }
         self.homing = Some(Homing {
@@ -2363,6 +2569,7 @@ impl<const N: usize> Controller<N> {
             to: [x, y, to],
             extrude: 0.0,
             speed,
+            beam: Beam::Off,
             mark: self.engine.mark(),
         });
         self.engine.go();
@@ -2428,6 +2635,7 @@ impl<const N: usize> Controller<N> {
             to,
             extrude: 0.0,
             speed,
+            beam: Beam::Off,
             mark: self.engine.mark(),
         });
         self.engine.go();
@@ -2476,6 +2684,7 @@ impl<const N: usize> Controller<N> {
                         extrude: 0.0,
                         // Along all three at once.
                         speed: config.fast * 1.732,
+                        beam: Beam::Off,
                         mark: self.engine.mark(),
                     });
                     self.engine.go();
@@ -2518,7 +2727,7 @@ impl<const N: usize> Controller<N> {
                 } else {
                     let [x, y] = self.profile.home_z_over.unwrap_or_default();
                     let end = self.engine.end();
-                    let _ = self.push([x, y, end[2]], 0.0, 100.0);
+                    let _ = self.push([x, y, end[2]], 0.0, 100.0, Beam::Off);
                     self.engine.go();
                     HomeStep::Free
                 }
@@ -2667,7 +2876,7 @@ impl<const N: usize> Controller<N> {
                         return false;
                     }
                     self.move_z(above, 10.0);
-                    let _ = self.push(to, 0.0, 100.0);
+                    let _ = self.push(to, 0.0, 100.0, Beam::Off);
                     now.step = LevelStep::Feel;
                 } else {
                     // Off a round bed's edge: as its neighbour.
@@ -2710,7 +2919,7 @@ impl<const N: usize> Controller<N> {
         let mut end = self.engine.end();
         let direction = if to < end[axis] { -1.0 } else { 1.0 };
         end[axis] = to;
-        if let Err(trouble) = self.push(end, 0.0, speed) {
+        if let Err(trouble) = self.push(end, 0.0, speed, Beam::Off) {
             self.touch_off = None;
             if self.job && self.state == State::Running {
                 self.fail(trouble);
@@ -2743,14 +2952,14 @@ impl<const N: usize> Controller<N> {
                 // Off the plate, so that it can be taken away.
                 let mut up = self.engine.end();
                 up[seek.axis] = (hit + 5.0).min(self.profile.engine.limits.max[seek.axis]);
-                let _ = self.push(up, 0.0, 10.0);
+                let _ = self.push(up, 0.0, 10.0, Beam::Off);
                 self.engine.go();
             }
             (Some(hit), None) => {
                 // The job goes on from where it touched.
                 let mut at = self.engine.end();
                 at[seek.axis] = hit;
-                let _ = self.push(at, 0.0, 5.0);
+                let _ = self.push(at, 0.0, 5.0, Beam::Off);
             }
             (None, None) if self.job && self.state == State::Running => {
                 self.fail(Trouble::NoTouch);
@@ -2769,6 +2978,10 @@ impl<const N: usize> Controller<N> {
     pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
         self.pressed = inputs.home;
         self.felt = inputs.probe;
+        (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
+        if self.profile.kind == Kind::Laser {
+            self.keep_in();
+        }
         // Where the ends are nobody knows yet, but this is one.
         if let Some(turning) = &mut self.turning
             && turning.axis < 3
@@ -2814,6 +3027,63 @@ impl<const N: usize> Controller<N> {
             self.follow();
         }
         self.engine.render(out);
+    }
+
+    /// Whether a laser's lid is open.
+    fn is_open(&self) -> bool {
+        self.open && self.profile.laser.is_some_and(|laser| laser.lid)
+    }
+
+    fn is_uncooled(&self) -> bool {
+        self.uncooled && self.profile.laser.is_some_and(|laser| laser.cooling)
+    }
+
+    /// Refuses what would light a laser that is open or not cooled.
+    fn is_shut(&self) -> Result<(), Refusal> {
+        if self.is_open() {
+            Err(Refusal::Open)
+        } else if self.is_uncooled() {
+            Err(Refusal::Uncooled)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Puts a laser's beam out as soon as its lid is open or its cooling gone, and has the job
+    /// wait. It stays out until a person has the job go on, also if the lid is shut again.
+    fn keep_in(&mut self) {
+        match self.is_shut() {
+            Err(Refusal::Open) => self.kept_in = Some(Reason::Lid),
+            Err(_) => self.kept_in = Some(Reason::Cooling),
+            Ok(()) => {}
+        }
+        if self.kept_in.is_some() || (!self.job && !self.may_light()) {
+            self.engine.set_dark(true);
+        }
+        let Some(why) = self.kept_in.filter(|_| self.job) else {
+            return;
+        };
+        match self.state {
+            State::Running | State::Resuming => self.pause(why),
+            State::Pausing => self.reason = why,
+            // Homing, say: as soon as that is over.
+            _ => {}
+        }
+    }
+
+    /// Whether a laser may have what it lights with, to be asked after every
+    /// [`Self::render`]: for a pin of its own, which has nothing to do with the pulses. So
+    /// it takes two that are wrong for light where there should be none. It is so during a
+    /// job, until its last light has left the pins.
+    pub fn may_light(&self) -> bool {
+        let works = matches!(
+            self.state,
+            State::Running | State::Pausing | State::Resuming | State::Homing
+        );
+        self.profile.kind == Kind::Laser
+            && !self.engine.is_dark()
+            && !matches!(self.state, State::Stopped(_))
+            && ((self.job && works) || self.engine.out_for() < self.delay + 0.002)
     }
 
     /// Whether it is looking for a switch, or stops if there is one.
@@ -2886,11 +3156,17 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.make_changes();
+        let is_laser = self.profile.kind == Kind::Laser;
+        if self.job && is_laser {
+            self.burnt = Some(now);
+        }
+        self.burnt = self.burnt.filter(|burnt| now.wrapping_sub(*burnt) < FUMES);
+        let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         Outputs {
             heat: self.power,
-            fan: self.fan,
-            nozzle_fan: self.heaters[NOZZLE]
-                .is_some_and(|h| h.target() > 0.0 || h.now() > FAN_ABOVE),
+            fan: if air { 1.0 } else { self.fan },
+            nozzle_fan: self.burnt.is_some()
+                || self.heaters[NOZZLE].is_some_and(|h| h.target() > 0.0 || h.now() > FAN_ABOVE),
             spindle: self.spindle,
             coolant: self.coolant,
             probe_out: self.pin.map(|(out, _)| out),

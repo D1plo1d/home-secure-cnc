@@ -8,7 +8,7 @@ is `web/shop-app`. It took ideas from PrintSpool (packages of parts), and no cod
 
 A file is read as it arrives. From the slicer's comments (PrusaSlicer,
 OrcaSlicer, Bambu Studio, SuperSlicer, Cura) and from the moves themselves come:
-printer or mill, model of machine, size of what is laid down or cut, layer height, nozzle, material,
+printer, mill or laser, model of machine, size of what is laid down or cut, layer height, nozzle, material,
 temperatures, filament, time, spindle speed, number of tools. Nobody types these
 in.
 
@@ -23,6 +23,8 @@ and there is no other server to trust. Models never leave the browser.
 
 - What is loaded is chosen already, and the layers that are usual for the nozzle.
   All of Cura's settings are behind "More settings".
+- For a laser it takes drawings (SVG) in place of models, without a slicer
+  ([`laser.md`](laser.md#from-a-drawing)).
 - Each machine says which of Cura's printers it is (`StationConfig::cura`), or
   `custom` for one that Cura does not know. Its size, nozzle, bed and model are
   what the machine says, whatever Cura thinks. Filament is 1.75 mm.
@@ -105,7 +107,8 @@ and the right material is on. If only the material is wrong, and no other machin
 has it, one machine asks for it. If nothing here could ever make it, the queue
 says why.
 
-A mill's job waits for a person to clamp the stock and set the zero.
+A mill's job waits for a person to clamp the stock and set the zero, and a laser's for one to
+lay the sheet in and stay with it ([`laser.md`](laser.md#in-the-queue)).
 
 When something is done, the person who takes it off says how it came out. If it
 did not, it is made again. Something that failed, or that was given up, waits for

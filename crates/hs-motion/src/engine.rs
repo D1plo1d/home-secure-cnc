@@ -258,6 +258,40 @@ impl<const N: usize> Engine<N> {
         self.renderer.lag()
     }
 
+    /// Whether there is to be no light whatever the moves say, from the next word on.
+    pub fn set_dark(&mut self, dark: bool) {
+        if let Some(laser) = self.renderer.laser_mut() {
+            laser.dark = dark;
+        }
+    }
+
+    /// Whether [`Self::set_dark`] keeps a laser dark. Without one it is.
+    pub fn is_dark(&self) -> bool {
+        self.renderer.laser().is_none_or(|laser| laser.dark)
+    }
+
+    /// Has a laser do everything with this share of the power it was told, from now on.
+    pub fn set_power(&mut self, share: f32) {
+        if let Some(laser) = self.renderer.laser_mut() {
+            laser.share = share.clamp(0.0, 10.0);
+        }
+    }
+
+    /// Lights the place that the machine rests at with this power, from 0 to 1, for so many
+    /// seconds. It has to be done with every move, and is not until that is over.
+    pub fn burn(&mut self, power: f32, seconds: f32) {
+        if self.is_done()
+            && let Some(laser) = self.renderer.laser_mut()
+        {
+            laser.burn(power, seconds);
+        }
+    }
+
+    /// For how many seconds there has been no light in the pulses rendered.
+    pub fn out_for(&self) -> f32 {
+        self.renderer.laser().map_or(f32::MAX, |l| l.out_for())
+    }
+
     /// Fills `out` with pulses, one word for each microsecond, a multiple of
     /// [`SLOTS_PER_SAMPLE`] at a time.
     pub fn render(&mut self, out: &mut [u16]) {

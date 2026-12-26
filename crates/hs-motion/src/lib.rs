@@ -21,6 +21,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod beam;
 mod delta;
 mod engine;
 mod filter;
@@ -31,10 +32,11 @@ mod segment;
 mod shaper;
 mod stepper;
 
+pub use beam::BeamConfig;
 pub use delta::{Delta, Round};
 pub use engine::{Engine, EngineConfig};
 pub use mesh::{MESH, Mesh};
-pub use plan::{Limits, Move, Planner, Refused};
+pub use plan::{Beam, Limits, Move, Planner, Refused};
 pub use render::{Faults, Kinematics, MachineConfig, Renderer};
 pub use segment::Segment;
 pub use shaper::Shaper;

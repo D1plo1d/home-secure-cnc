@@ -3,7 +3,7 @@
 //! Enough G-code to print a sliced file: `G0`, `G1`, `G28`, `G90` to `G92`,
 //! `M82` and `M83`. Everything else is passed over.
 
-use hs_motion::Move;
+use hs_motion::{Beam, Move};
 
 /// Reads the moves of a file, for a machine that starts at the origin.
 ///
@@ -96,6 +96,7 @@ fn to(at: [f64; 4], extrude: f64, speed: f64) -> Move {
         to: [at[0] as f32, at[1] as f32, at[2] as f32],
         extrude: extrude as f32,
         speed: speed as f32,
+        beam: Beam::Off,
         mark: 0,
     }
 }

@@ -1,0 +1,141 @@
+# A laser cutter
+
+Add a laser as any other machine: "A laser cutter" in the app's list. It takes G-code from
+LightBurn and others that write for Grbl, or a drawing (SVG) that the app itself turns into
+cuts and engravings. **Tested in simulation only. No laser has been driven by this yet.**
+
+## What this does not keep you safe from
+
+A laser can blind somebody across the room and set the house on fire, and this is software on
+one chip that nobody has certified for anything. So, whatever is written below:
+
+- **The lid's switch has to cut the laser's own power as well**, by itself and not through this
+  chip. The input here is so that the job waits and can go on, and not so that eyes are safe.
+- **Somebody stays with it while it cuts**, with something to put a fire out. The app says so
+  each time, and asks twice before it starts. It cannot know whether anybody is there.
+- Without a lid, everybody in the room needs goggles made for that laser's light.
+- A key, an emergency stop, a flame sensor: anything that should put the beam out goes in one
+  loop with the lid's switch.
+
+## How the beam is made
+
+Its power is a pin that is high for a share of the time (PWM), and that pin is one of the eight
+that the motors' pulses leave by. A word of pulses, one for each microsecond, has both the steps
+and the beam, so the two cannot drift apart: what the beam does belongs to where the head is, to
+the microsecond, also with input shaping, which holds the light back by as much as the head.
+
+- **A move asks for light, and nothing else can.** With the head at rest there is none: not in a
+  pause, not when the next part of the file is late, not at the end. The one exception is `G4`
+  with `M3`, which burns through before a cut, for 5 s at the most.
+- `M4` gives each millimetre the same, by making the beam weaker where the head slows down for a
+  corner. `M3` keeps the power as it is. A sample of 100 µs with the end of one line and the
+  beginning of the next in it gets what the two come to.
+- A pause slows down along the line and goes on from the very place: with `M4` nothing shows.
+- Nothing that is engraved needs room beside it for speeding up.
+- Speed and power can be changed while it cuts. Power counts from the next microsecond that is
+  not made yet, 12 ms later, and is never more than `max_power`.
+
+## Two pins for one beam
+
+The pulses leave by DMA. Were they to stand still, the beam's pin would stand still too, perhaps
+high. So there is a **second pin**, which has nothing to do with them. It is high only during a
+job, and goes low within a millisecond or two, as far as that can be said without a chip, when
+
+| | What the job does |
+|---|---|
+| the lid is opened | comes to rest, and waits for a person. Shutting it starts nothing |
+| the cooling is gone | the same |
+| somebody presses Stop, or gives up | ends |
+| the pulses run dry | ends: the chip restarts |
+
+What was not cut from the lid being opened until the head came to rest is not cut later: the head
+goes on from where it stopped. With 3,000 mm/s² that is 0.3 mm at 20 mm/s, and
+nearly 2 cm at 300 mm/s. The app says to look.
+
+What is left: if the core that does all of this hangs, the beam can stay on, in one place, until
+the watchdog restarts the chip half a second later.
+
+### Wiring it
+
+| Pin (placeholders, `firmware/src/board.rs`) | To |
+|---|---|
+| GPIO20, a printer's extruder step | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
+| GPIO1 | what lets it have its power: a relay, or the enable input. Also with a resistor to ground |
+| GPIO39, a printer's filament switch | the lid's switch, to ground |
+| GPIO45, a printer's probe | the flow switch or the chiller's contact, to ground |
+| GPIO42, a printer's fan | air at the nozzle: `M7` and `M8`, `M9` |
+| GPIO44, a printer's nozzle fan | what draws the fumes off: during a job and for a minute after |
+
+- **Off has to be low.** The pins of a chip that starts drive nothing. An input that is on while it
+  gets nothing needs an inverter in between; settings that say so (`pwm_pin: !`) are refused.
+- **The two switches are closed while all is well**, so that a wire that has come off counts as
+  open. The other way round is refused.
+- Many inputs want 5 V, and the chip has 3.3 V.
+
+## Its settings
+
+The app asks for all of it, and nothing is guessed. Besides the motors (`docs/setup.md`):
+
+| `[laser]` | |
+|---|---|
+| `cycle_time` | how long a cycle of its power input is, in seconds: 0.00002 to 0.002. Its manual says how fast it may be |
+| `max_power` | the most it ever gets, from 0 to 1 |
+| `scale` | the number behind `S` that is full power. 1000 unless said otherwise, as in Grbl (`$30`) and LightBurn |
+| `lid_pin`, `cooling_pin` | `^!` and any name, or `none`. It has to be said, whichever it is |
+
+Without `[stepper_z]` nothing goes up or down, as in most: Z is 0 for good. With it, it homes and
+is set to zero like the other two. X and Y need switches.
+
+## Its G-code
+
+As Grbl has it in laser mode, so LightBurn's "GRBL" devices suit: `M3`, `M4`, `M5`, `S` on any
+line and without stopping for it, `G0` always in the dark. Different from Grbl: with `M3` and the
+head at rest there is no beam.
+
+A file is known to be for a laser by LightBurn's first line, or because a spindle turns in it and
+nothing ever goes down. What asks for a higher `S` than the machine's `scale` was written for
+other numbers and would burn too much: no machine here makes it, and the app says why.
+
+## In the queue
+
+As a mill's, a laser's job waits for a person ([`shop.md`](shop.md)): sheet in, zero set, lid shut.
+"Show the edge" takes the head once round where the file has its beam on, in the dark. Start has to
+be pressed twice, and is refused with the lid open, without cooling, or if the job would leave the
+machine from where its zero is. The printer's own screen has the same, at one press, once the zero
+is set, and there somebody does stand next to it.
+
+## From a drawing
+
+`web/shop-app/cut.js`, 12 kB, fetched when the first SVG is added. The drawing stays in the browser.
+
+- Each colour of lines or areas is cut, marked or engraved, or left out. Areas are engraved line by
+  line, to and fro. What several areas of one colour cover is burnt once.
+- Power, speed and how often are asked for, and kept with the machine by the name of the sheet: what
+  is right depends on the laser, its lens and the wood. **Nothing is suggested.**
+- First what is engraved, then what is marked, then the cuts, holes before what they are in.
+- Its size is what the file says, and 96 units to an inch if it has none. It can be changed.
+- Only shapes are taken over from a file: no scripts, no links to anywhere, and its styles do not
+  reach the app.
+- Text has to be paths already, and pictures, clips and masks are left out. The app says so for text
+  and pictures.
+
+## What was tested
+
+`tools/motion-sim/tests/laser.rs` reads the pins and nothing else: that each millimetre gets the
+same within 5%, a pause included; that engraved lines of 0.2 mm are where they should be at
+200 mm/s in both directions; that the light is gone within the millisecond in which the lid opens,
+the cooling fails or somebody stops it, also if the lid is shut again at once. `tools/shop-sim/laser.mjs`
+does the rest in Chrome, from setting it up to measuring what was cut from a drawing.
+
+## To try first on a real one
+
+With the laser unplugged, on a logic analyser: both pins while the chip starts, during a job, and
+when the lid opens. Then with the laser at its lowest power, on something that does not burn.
+
+## Not there yet
+
+- Axes without switches, as many open diode lasers have: the head is put in a corner by hand there.
+- A weak beam to point with, a rotary axis, focusing by itself, a mirror table (galvo).
+- Making a cut narrower or wider by the width of the beam, tabs, going back over what was not cut
+  when the lid was opened.
+- Pictures (PNG, JPEG) and DXF in the app; a sheet of trial squares to find power and speed with.

@@ -38,6 +38,7 @@ pub fn printer_config() -> EngineConfig {
             shapers: [Shaper::NONE; 2],
             pressure_advance: 0.0,
             pressure_smooth: 0.0,
+            beam: None,
         },
         limits: Limits {
             speed: 500.0,

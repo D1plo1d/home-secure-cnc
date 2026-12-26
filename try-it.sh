@@ -7,8 +7,8 @@
 #   ./try-it.sh          start it (it remembers being set up, and its queue)
 #   ./try-it.sh fresh    start a brand-new one (the last one is kept beside it)
 #   ./try-it.sh fast     ten times faster than real
-#   ./try-it.sh workshop two printers and a router on one device, which a
-#                        computer has the power for and a printer's chip has not
+#   ./try-it.sh workshop two printers, a router and a laser cutter on one device, which
+#                        a computer has the power for and a printer's chip has not
 #   ./try-it.sh second   another printer beside the first, in another terminal, to
 #                        share a queue with it (at port 8081)
 #   ./try-it.sh phone    let a phone set it up and use it: on your network,
@@ -37,7 +37,7 @@ for word in "$@"; do
     fresh) fresh=1 ;;
     fast) speed=10 ;;
     phone) phone=1 ;;
-    workshop) machines=ada,bo,router ;;
+    workshop) machines=ada,bo,router,laser ;;
     second) second=-second port=8081 ;;
     *) echo "try-it.sh: unknown word '$word' (fresh, fast, workshop, second, phone)" >&2; exit 2 ;;
   esac

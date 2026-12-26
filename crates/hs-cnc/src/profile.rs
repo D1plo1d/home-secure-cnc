@@ -10,6 +10,8 @@ pub enum Kind {
     Printer,
     /// Cuts material away.
     Mill,
+    /// Burns it away with light.
+    Laser,
 }
 
 /// How an axis finds out where it is.
@@ -68,6 +70,16 @@ pub enum FilamentSensor {
     Wheel(f32),
 }
 
+/// What keeps a laser's beam in. Its light itself is
+/// [`MachineConfig::beam`](hs_motion::MachineConfig).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Laser {
+    /// It has a lid or a door that says whether it is shut: [`Inputs::open`](crate::Inputs).
+    pub lid: bool,
+    /// Something says whether it is cooled: [`Inputs::uncooled`](crate::Inputs).
+    pub cooling: bool,
+}
+
 /// Everything about one model of machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
@@ -98,12 +110,29 @@ pub struct Profile {
     pub lift: f32,
     /// How much filament to pull back in a pause, in millimetres.
     pub retract: f32,
-    /// Fastest the spindle turns, in turns a minute. Zero for none.
+    /// Fastest the spindle turns, in turns a minute. Zero for none. For a laser, the number
+    /// behind an `S` that is its full power.
     pub spindle: f32,
+    /// What a laser has to keep people safe.
+    pub laser: Option<Laser>,
     /// What says whether there is filament.
     pub sensor: FilamentSensor,
     /// For X, Y, Z and the filament, if nobody has measured yet how far one turn of its
     /// motor goes: the millimetres that `engine` has for one, which are not true. It
     /// only turns to be measured then.
     pub unmeasured: [Option<f32>; 4],
+}
+
+impl Profile {
+    /// Whether nothing moves the head up and down, or the bed: Z is one place then, and
+    /// always known. Many lasers are like that.
+    pub fn is_flat(&self) -> bool {
+        let limits = &self.engine.limits;
+        self.kind == Kind::Laser && limits.min[2] == limits.max[2]
+    }
+
+    /// The axes that know where they are before anything has homed.
+    pub(crate) fn known(&self) -> [bool; 3] {
+        [false, false, self.belt.is_some() || self.is_flat()]
+    }
 }

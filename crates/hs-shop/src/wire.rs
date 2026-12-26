@@ -55,6 +55,7 @@ pub(crate) fn from_kind(kind: Kind) -> w::Kind {
     match kind {
         Kind::Printer => w::Kind::PRINTER,
         Kind::Mill => w::Kind::MILL,
+        Kind::Laser => w::Kind::LASER,
     }
 }
 
@@ -63,6 +64,7 @@ pub(crate) fn kind(kind: w::Kind) -> Option<Kind> {
     Some(match kind {
         w::Kind::PRINTER => Kind::Printer,
         w::Kind::MILL => Kind::Mill,
+        w::Kind::LASER => Kind::Laser,
         _ => return None,
     })
 }
@@ -156,6 +158,9 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
         seconds: needs.seconds,
         spindle: needs.spindle,
         tools: needs.tools.into(),
+        lit: needs
+            .lit
+            .map_or(Vec::new(), |[low, high]| [low, high].concat()),
     }
 }
 
@@ -180,6 +185,10 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
         seconds: from.seconds,
         spindle: from.spindle,
         tools: u8_of(from.tools),
+        lit: match from.lit[..] {
+            [left, front, right, back] => Some([[left, front], [right, back]]),
+            _ => None,
+        },
     })
 }
 
