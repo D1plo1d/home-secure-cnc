@@ -41,7 +41,8 @@ impl Bed {
         }
         let from = *self.from.get_or_insert(at);
         let gone = (at[0] - from[0]).hypot(at[1] - from[1]);
-        let making = machine.is_mill() && at[2] < machine.zero() || at[3] > from[3] + 1e-4;
+        let making =
+            machine.is_mill() && at[2] < machine.zero() || at[3] > from[3] + 1e-4 || machine.lit;
         if gone < 0.4 && making {
             return;
         }
@@ -70,8 +71,12 @@ impl Bed {
     ) -> String {
         let at = machine.position();
         let mut out = format!(
-            r#"{{"name":"{name}","mill":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
+            r#"{{"name":"{name}","mill":{},"laser":{},"open":{},"uncooled":{},"lit":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
             can.kind == Kind::Mill,
+            can.kind == Kind::Laser,
+            machine.open,
+            machine.uncooled,
+            machine.lit,
             crate::state(live),
             can.min[0],
             can.min[1],

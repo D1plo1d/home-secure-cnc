@@ -37,7 +37,7 @@ use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
-use motion_sim::machine::{Machine, mill_profile, printer_profile};
+use motion_sim::machine::{Machine, laser_profile, mill_profile, printer_profile};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,6 +93,7 @@ impl Drive for Rig {
         let start = match (profile.engine.limits.round, profile.belt) {
             (Some(_), _) => [x * 0.2, y * -0.3, z * 0.4],
             (_, Some(_)) => [x * 0.4, y * 0.3, 0.0],
+            _ if profile.is_flat() => [x * 0.4, y * 0.3, 0.0],
             _ => [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
         };
         let motors = profile.engine.machine.steppers.map(|m| m.steps_per_mm);
@@ -248,6 +249,8 @@ impl World {
             Some("push") => rig.machine.went_by += 10.0,
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
+            Some("lid") => rig.machine.open = !rig.machine.open,
+            Some("chiller") => rig.machine.uncooled = !rig.machine.uncooled,
             Some("switches") => rig.hand = Some(Instant::now()),
             _ => {}
         }
@@ -437,6 +440,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
             (profile, "Bo", "Homemade", "custom", [20.0, 150.0, 30.0])
         }
         "router" => (mill_profile(), "Router", "", "", [120.0, 60.0, -20.0]),
+        "laser" => (laser_profile(), "Laser", "", "", [120.0, 60.0, 0.0]),
         _ => return None,
     };
     let limits = profile.engine.limits;
@@ -483,7 +487,7 @@ fn main() {
     let (configs, machines): (Vec<_>, Vec<_>) = names
         .split(',')
         .filter(|name| !name.trim().is_empty())
-        .map(|name| station(name.trim()).expect("SHOP_MACHINES: ada, bo and router"))
+        .map(|name| station(name.trim()).expect("SHOP_MACHINES: ada, bo, router and laser"))
         .unzip();
     let files = match &dir {
         Some(dir) if setting("SHOP_CARD").as_deref() != Some("none") => {

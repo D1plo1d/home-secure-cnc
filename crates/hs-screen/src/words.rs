@@ -178,6 +178,9 @@ pub fn refusal(why: &str) -> &'static str {
         "queue full" => "The queue is full: remove something in the app first",
         "no card" => "The SD card is not in",
         "not measured" => "It has to be measured in the app first",
+        "lid open" => "The lid is open: shut it first",
+        "not cooled" => "It is not cooled: look at the chiller",
+        "out of bounds" => "From this zero it does not fit: set it elsewhere",
         "gone" => "It is not known any more",
         _ => "That cannot be done now",
     }

@@ -7,7 +7,7 @@
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Probe, Profile, State, TICK_MS, Verify,
+    Probe, Profile, Settings, State, TICK_MS, Verify,
 };
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -72,6 +72,7 @@ pub fn printer_profile() -> Profile {
         lift: 10.0,
         retract: 2.0,
         spindle: 0.0,
+        laser: None,
         sensor: FilamentSensor::Switch,
         unmeasured: [None; 4],
     }
@@ -107,6 +108,56 @@ pub fn mill_profile() -> Profile {
         round: None,
     };
     profile
+}
+
+/// A laser cutter with a CO₂ tube, a lid and a chiller, and nothing that goes up or down, as
+/// somebody would set it up.
+pub const LASER: &str = "\
+[printer]
+kinematics: corexy
+max_velocity: 400
+max_accel: 3000
+square_corner_velocity: 5
+minimum_cruise_ratio: 0
+[stepper_x]
+rotation_distance: 40
+microsteps: 16
+endstop_pin: ^!PA0
+position_endstop: 0
+position_max: 400
+homing_speed: 60
+[stepper_y]
+rotation_distance: 40
+microsteps: 16
+endstop_pin: ^!PA1
+position_endstop: 0
+position_max: 300
+homing_speed: 60
+[laser]
+cycle_time: 0.0001
+max_power: 0.8
+lid_pin: ^!PA2
+cooling_pin: ^!PA3
+[input_shaper]
+shaper_freq_x: 60
+shaper_freq_y: 45
+[home_secure]
+";
+
+/// What [`LASER`] is.
+pub fn laser_profile() -> Profile {
+    Settings::read(LASER)
+        .expect("the settings make sense")
+        .profile
+}
+
+/// What a laser did to one place, for 100 µs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Burn {
+    /// Where, X and Y, in the machine.
+    pub at: [f64; 2],
+    /// How much, from 0 to 1.
+    pub light: f64,
 }
 
 /// A machine that is not there, running as fast as the computer can.
@@ -146,6 +197,16 @@ pub struct Machine {
     fed_before: f64,
     /// Whether the nozzle's sensor is plugged in.
     pub sensor: bool,
+    /// Whether a laser's lid is open.
+    pub open: bool,
+    /// Whether its chiller has stopped.
+    pub uncooled: bool,
+    /// Whether its beam was on at all in the last millisecond.
+    pub lit: bool,
+    /// What it has burnt since [`Self::watch`], every 100 µs.
+    pub burns: Option<Vec<Burn>>,
+    /// Slots in which the pulses had light and the other pin did not let it through.
+    pub kept_in: u32,
     /// Whether somebody else gives it the bytes of its job.
     pub fed: bool,
     /// The job being run.
@@ -185,6 +246,11 @@ impl Machine {
             went_by: 0.0,
             fed_before: 0.0,
             sensor: true,
+            open: false,
+            uncooled: false,
+            lit: false,
+            burns: None,
+            kept_in: 0,
             fed: false,
             job: Vec::new(),
             buffer: VecDeque::from([[0; MS]; BEHIND]),
@@ -224,9 +290,15 @@ impl Machine {
         f64::from(self.controller.status().zero[2])
     }
 
-    /// Starts keeping [`Self::path`].
+    /// Whether it is a laser.
+    pub fn is_laser(&self) -> bool {
+        self.profile.kind == Kind::Laser
+    }
+
+    /// Starts keeping [`Self::path`] and [`Self::burns`].
     pub fn watch(&mut self) {
         self.path = Some(Vec::new());
+        self.burns = Some(Vec::new());
     }
 
     /// Starts a job.
@@ -277,6 +349,8 @@ impl Machine {
             no_filament: self.no_filament,
             // The pin changes every 3 mm, as those that can be bought do.
             wheel: self.went_by % 6.0 >= 3.0,
+            open: self.open,
+            uncooled: self.uncooled,
             ..Inputs::default()
         };
         let delta = matches!(self.profile.engine.machine.kinematics, Kinematics::Delta(_));
@@ -330,7 +404,7 @@ impl Machine {
         self.controller.render(&mut words, inputs);
         self.buffer.push_back(words);
         let words = self.buffer.pop_front().expect("never empty");
-        self.motors.feed(&words);
+        self.play(&words);
         self.ms += 1;
         if let Some(path) = &mut self.path {
             let mut at = self.motors.position();
@@ -338,6 +412,37 @@ impl Machine {
                 at[i] += self.start[i];
             }
             path.push(at);
+        }
+    }
+
+    /// Has the motors and the laser do what a millisecond of pulses says.
+    fn play(&mut self, words: &[u16; MS]) {
+        let Some(beam) = self.profile.engine.machine.beam else {
+            return self.motors.feed(words);
+        };
+        // The one pin is as late as the motors' are, the other is not.
+        let may = self.controller.may_light();
+        self.lit = false;
+        let mut before = self.position();
+        for sample in words.chunks(SLOTS_PER_SAMPLE) {
+            self.motors.feed(sample);
+            let high = |word: &&u16| **word & (1 << beam.bit) != 0;
+            let high = sample.iter().filter(high).count();
+            if !may {
+                self.kept_in += high as u32;
+            }
+            let light = match may {
+                true => high as f64 / SLOTS_PER_SAMPLE as f64,
+                false => 0.0,
+            };
+            self.lit |= light > 0.0;
+            if self.burns.is_some() {
+                let now = self.position();
+                let at = [0, 1].map(|i| (before[i] + now[i]) / 2.0);
+                before = now;
+                let burns = self.burns.get_or_insert_default();
+                burns.push(Burn { at, light });
+            }
         }
     }
 

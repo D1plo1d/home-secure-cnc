@@ -19,6 +19,40 @@ const LONGEST: f32 = 16_000.0;
 /// The fastest a limit may allow, mm/s.
 const FASTEST: f32 = 1000.0;
 
+/// What a laser does along a move. With the head at rest there is no beam, whatever a move
+/// said: there is nothing here to ask for one with.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Beam {
+    /// Nothing.
+    #[default]
+    Off,
+    /// This share of its full power, from 0 to 1, however fast the head goes.
+    Steady(f32),
+    /// This share, from 0 to 1, at this speed in mm/s, and in proportion at any other: every
+    /// millimetre gets the same, also where the head slows down for a corner.
+    Even(f32, f32),
+}
+
+impl Beam {
+    fn is_sense(self) -> bool {
+        let share = |share: f32| (0.0..=1.0).contains(&share);
+        match self {
+            Self::Off => true,
+            Self::Steady(power) => share(power),
+            Self::Even(power, at) => share(power) && at > 0.0 && at.is_finite(),
+        }
+    }
+
+    /// Its power at rest, and how much more for every mm/s.
+    fn line(self) -> [f32; 2] {
+        match self {
+            Self::Off => [0.0; 2],
+            Self::Steady(power) => [power, 0.0],
+            Self::Even(power, at) => [0.0, power / at],
+        }
+    }
+}
+
 /// A straight move to queue.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Move {
@@ -28,6 +62,8 @@ pub struct Move {
     pub extrude: f32,
     /// Speed along the line, mm/s; of the filament if nothing else moves.
     pub speed: f32,
+    /// What a laser does on the way.
+    pub beam: Beam,
     /// Anything at all, to tell where the machine has got to: see
     /// [`Engine::mark`](crate::Engine::mark).
     pub mark: u32,
@@ -98,6 +134,8 @@ struct Queued {
     direction: [f32; AXES],
     length: f32,
     laying: bool,
+    /// As in [`Segment`].
+    beam: [f32; 2],
     accel: f32,
     /// Fastest it may go.
     top2: f32,
@@ -117,6 +155,7 @@ const EMPTY: Queued = Queued {
     direction: [0.0; AXES],
     length: 0.0,
     laying: false,
+    beam: [0.0; 2],
     accel: 1.0,
     top2: 0.0,
     corner2: 0.0,
@@ -272,6 +311,7 @@ impl<const N: usize> Planner<N> {
             && fabsf(wanted.extrude) <= 1000.0
             && wanted.speed > 0.0
             && wanted.speed.is_finite()
+            && wanted.beam.is_sense()
     }
 
     fn is_tiny(&self, wanted: &Move) -> bool {
@@ -320,6 +360,10 @@ impl<const N: usize> Planner<N> {
             direction,
             length,
             laying: moves_head && direction[E] > 0.0 && (travel[0] != 0.0 || travel[1] != 0.0),
+            beam: match moves_head {
+                true => wanted.beam.line(),
+                false => [0.0; 2],
+            },
             accel,
             top2: top * top,
             corner2: 0.0,
@@ -636,6 +680,7 @@ impl Active {
                 speed: self.speed,
                 half_accel: 0.5 * accel,
                 laying: self.of.laying,
+                beam: self.of.beam,
                 mark: self.of.mark,
                 ends_moving: self.ends_moving
                     || self.phases[self.phase..]
@@ -672,6 +717,7 @@ mod tests {
             to: [x, y, 0.0],
             extrude: 0.0,
             speed,
+            beam: Beam::Off,
             mark: 0,
         }
     }
@@ -790,6 +836,7 @@ mod tests {
                             to: next,
                             extrude,
                             speed,
+                            beam: Beam::Off,
                             mark: 0,
                         })
                         .unwrap();

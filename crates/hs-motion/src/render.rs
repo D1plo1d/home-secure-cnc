@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::beam::{BeamConfig, Laser};
 use crate::filter::{Shaped, Smoothed};
 use crate::stepper::Stepper;
 use crate::{
@@ -34,6 +35,8 @@ pub struct MachineConfig {
     pub pressure_advance: f32,
     /// The window to smooth the extruder over, in seconds, up to 0.05.
     pub pressure_smooth: f32,
+    /// The laser, if it has one. Then it has no extruder: nothing may ask for filament.
+    pub beam: Option<BeamConfig>,
 }
 
 /// What went wrong while rendering. Both are bugs or absurd settings, and a
@@ -66,6 +69,9 @@ pub struct Renderer {
     axes: [Shaped; 3],
     extruder: Smoothed,
     pressure_advance: f32,
+    /// Its light goes through the filter of the extruder that it has not got, and so is as
+    /// late as the head.
+    laser: Option<Laser>,
     steppers: [Stepper; AXES],
     /// Samples by which the pulses run behind the plan, on average.
     lag: u32,
@@ -107,7 +113,13 @@ impl Renderer {
             Stepper::new(&config.steppers[2])?,
             Stepper::new(&config.steppers[3])?,
         ];
-        let mut used = 0u16;
+        let laser = match &config.beam {
+            // Its light is not to be smoothed.
+            Some(beam) if config.pressure_smooth == 0.0 => Some(Laser::new(beam)?),
+            Some(_) => return None,
+            None => None,
+        };
+        let mut used = laser.as_ref().map_or(0, Laser::pin);
         for pin in steppers.iter().flat_map(Stepper::pins) {
             if used & pin != 0 {
                 return None;
@@ -133,6 +145,7 @@ impl Renderer {
             ],
             extruder: Smoothed::new(config.pressure_smooth, lag)?,
             pressure_advance: config.pressure_advance * UNITS_PER_MM,
+            laser,
             steppers,
             lag: lag as u32,
             tail: 2 * lag as u32 + longest + 2,
@@ -150,7 +163,13 @@ impl Renderer {
         for (axis, position) in self.axes.iter_mut().zip(position) {
             axis.reset(position);
         }
-        self.extruder.reset(position[E]);
+        if let Some(laser) = &mut self.laser {
+            laser.reset();
+        }
+        self.extruder.reset(match self.laser {
+            Some(_) => 0,
+            None => position[E],
+        });
         for (stepper, position) in self.steppers.iter_mut().zip(motors(
             self.kinematics,
             self.apart,
@@ -192,6 +211,7 @@ impl Renderer {
     /// Whether every pulse of the plan so far is out.
     pub fn is_settled(&self) -> bool {
         self.segment.is_none()
+            && !self.laser.as_ref().is_some_and(Laser::is_burning)
             && self.idle >= self.tail
             && self.steppers.iter().all(Stepper::is_there)
     }
@@ -236,6 +256,7 @@ impl Renderer {
             start: segment.at(ticks).0,
             speed,
             half_accel: -0.5 * accel,
+            beam: [0.0; 2],
             ticks: (speed / accel * crate::TICK_HZ as f32) as u32,
             ends_moving: false,
             ..*segment
@@ -272,18 +293,23 @@ impl Renderer {
         out: &mut [u16; SLOTS_PER_SAMPLE],
         next: &mut impl FnMut() -> Option<Segment>,
     ) {
-        let feed = self.advance(next);
+        let (feed, light) = self.advance(next);
 
         let mut position = self.position;
         for (axis, position) in self.axes.iter_mut().zip(&mut position) {
             *position = axis.next(*position);
         }
-        let ahead = (feed * self.pressure_advance) as i32;
-        position[E] = self
-            .extruder
-            .next(self.position[E].wrapping_add(i64::from(ahead)));
-
         out.fill(0);
+        if let Some(laser) = &mut self.laser {
+            let light = laser.next(light);
+            laser.play(self.extruder.next(light), out);
+        } else {
+            let ahead = (feed * self.pressure_advance) as i32;
+            position[E] = self
+                .extruder
+                .next(self.position[E].wrapping_add(i64::from(ahead)));
+        }
+
         let mut overrun = false;
         for (stepper, position) in self.steppers.iter_mut().zip(motors(
             self.kinematics,
@@ -296,9 +322,23 @@ impl Renderer {
         self.faults.overrun += u32::from(overrun);
     }
 
+    /// The laser, if there is one.
+    pub(crate) fn laser(&self) -> Option<&Laser> {
+        self.laser.as_ref()
+    }
+
+    /// The same, to change something about it.
+    pub(crate) fn laser_mut(&mut self) -> Option<&mut Laser> {
+        self.laser.as_mut()
+    }
+
     /// Goes on by one sample of the plan. Returns how fast filament is being
-    /// laid down, mm/s.
-    fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> f32 {
+    /// laid down, mm/s, and the light that there is on average, from 0 to 1.
+    fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> (f32, f32) {
+        let has_laser = self.laser.is_some();
+        // Where in its segment the sample begins, and the light so far. A sample may have
+        // the end of one line and the beginning of the next.
+        let (mut from, mut light) = (self.ticks, 0.0);
         self.ticks = if self.segment.is_some() {
             self.ticks + TICKS_PER_SAMPLE
         } else {
@@ -307,6 +347,10 @@ impl Renderer {
         for _ in 0..PER_SAMPLE {
             match self.segment {
                 Some(done) if self.ticks >= done.ticks => {
+                    if has_laser {
+                        light += done.light(from.min(done.ticks), done.ticks);
+                        from = 0;
+                    }
                     self.ticks -= done.ticks;
                     self.segment = next();
                     if self.segment.is_none() {
@@ -317,7 +361,7 @@ impl Renderer {
                 }
                 Some(_) => break,
                 None => {
-                    self.ticks = 0;
+                    (self.ticks, from) = (0, 0);
                     self.segment = next();
                     if self.segment.is_none() {
                         break;
@@ -327,12 +371,17 @@ impl Renderer {
         }
         let Some(segment) = &self.segment else {
             self.idle = self.idle.saturating_add(1);
-            return 0.0;
+            return (0.0, light / TICKS_PER_SAMPLE as f32);
         };
         self.mark = segment.mark;
-        let (position, feed) = segment.at(self.ticks.min(segment.ticks));
+        let to = self.ticks.min(segment.ticks);
+        if has_laser {
+            light += segment.light(from.min(to), to);
+        }
+        let (position, feed) = segment.at(to);
         self.position = position;
-        if segment.laying { feed } else { 0.0 }
+        let feed = if segment.laying { feed } else { 0.0 };
+        (feed, light / TICKS_PER_SAMPLE as f32)
     }
 }
 

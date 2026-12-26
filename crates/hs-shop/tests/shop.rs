@@ -1273,3 +1273,72 @@ fn a_belt_clears_itself() {
         !w.rigs[0].0.controller.status().moving && w.rigs[0].0.position()[2] > before + 249.0
     });
 }
+
+#[test]
+fn a_laser_waits_for_somebody_who_stays_with_it() {
+    let mut works = Works::new(vec![mill(), laser()]);
+    let sign = |s: u32| {
+        format!(
+            "; LightBurn 1.7.03\nG21 G90\nM4\nG0 X10 Y10\nG1 X90 S{s} F6000\nG1 Y60\nG1 X10\n\
+             G1 Y10\nG1 S0\nM5\nG0 X0 Y0\nM2\n"
+        )
+    };
+    let good = works.file("sign", &sign(800));
+    // Written for one whose full power is another number.
+    let strong = works.file("strong", &sign(20_000));
+    let pocket = works.file("pocket", "M3 S9000\nG0 Z5\nG1 X9 Z-3 F300\nM5\n");
+    for (name, file) in [("strong", strong), ("sign", good), ("pocket", pocket)] {
+        let part = part(name, 1, &[file]);
+        works.shop.add(package(name, 1, vec![part])).unwrap();
+    }
+    let why = |works: &Works, k: usize| works.shop.best_fit(&works.shop.queue.packages[k].parts[0]);
+    assert_eq!(why(&works, 0), Fit::Never(Never::Spindle));
+    works.shop.clear(0, true);
+    works.shop.clear(1, true);
+    works.step();
+    let made = |works: &mut Works, i: usize| match works.shop.stations[i].work {
+        Work::SetUp(job) => works.shop.queue.part(&job).unwrap().name.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        [made(&mut works, 0), made(&mut works, 1)],
+        ["pocket", "sign"]
+    );
+
+    let start = |works: &mut Works| works.with(|shop, drives| shop.set_up(1, drives[1]));
+    let frame = |works: &mut Works| works.with(|shop, drives| shop.frame(1, drives[1]));
+    assert_eq!(start(&mut works), Err(Refusal::NotHomed));
+    let ask = |works: &mut Works, command| works.with(|_, drives| drives[1].command(command));
+    ask(&mut works, Command::Home([true; 3])).unwrap();
+    let rests = |w: &Works| w.rigs[1].status().state == State::Idle && !w.rigs[1].status().moving;
+    works.until(60, "it is home", |w| {
+        rests(w) && w.rigs[1].status().homed == [true; 3]
+    });
+    // Too far to the right for it.
+    ask(&mut works, Command::Jog([330.0, 40.0, 0.0], 100.0)).unwrap();
+    works.until(30, "it is there", rests);
+    ask(&mut works, Command::Zero([true, true, false])).unwrap();
+    assert_eq!(frame(&mut works), Err(Refusal::OutOfBounds));
+    assert_eq!(start(&mut works), Err(Refusal::OutOfBounds));
+    ask(&mut works, Command::Jog([-300.0, 0.0, 0.0], 100.0)).unwrap();
+    works.until(30, "it is back", rests);
+    ask(&mut works, Command::Zero([true, true, false])).unwrap();
+    frame(&mut works).unwrap();
+    works.until(30, "it has been round", rests);
+    works.rigs[1].0.open = true;
+    works.step();
+    assert_eq!(start(&mut works), Err(Refusal::Open));
+    assert!(matches!(works.shop.stations[1].work, Work::SetUp(_)));
+    works.rigs[1].0.open = false;
+    works.step();
+    start(&mut works).unwrap();
+    works.until(60, "it is cut", |w| {
+        matches!(w.shop.stations[1].work, Work::Done(_, Ended::Done))
+    });
+    // The next one waits for somebody again.
+    works.shop.clear(1, false);
+    for _ in 0..300 {
+        works.step();
+    }
+    assert!(matches!(works.shop.stations[1].work, Work::SetUp(_)));
+}
