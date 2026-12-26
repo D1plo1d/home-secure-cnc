@@ -34,7 +34,7 @@ pub fn left(dir: &Path, i: usize) -> Option<Left> {
             head.get(8 * i..8 * i + 8)?.try_into().ok()?,
         ))
     };
-    let lines = bed.chunks_exact(20).map(|line| {
+    let lines = bed.as_chunks::<20>().0.iter().map(|line| {
         [0, 1, 2, 3, 4].map(|i| f32::from_le_bytes([0, 1, 2, 3].map(|k| line[4 * i + k])))
     });
     Some(([numbers(0)?, numbers(1)?, numbers(2)?], lines.collect()))
