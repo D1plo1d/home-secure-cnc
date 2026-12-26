@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use hs_cnc::{Command, Kind, Refusal, Settings, Status};
+use hs_cnc::{Command, Kind, Place, Refusal, Settings, Status};
 use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Share, Shared, Shop,
     StationConfig, Store, Wish,
@@ -31,6 +31,12 @@ impl Drive for Rig {
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
         self.0.controller.feed(at, bytes)
     }
+    fn place(&self) -> Option<Place> {
+        self.0.controller.place()
+    }
+    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+        self.0.controller.return_to(place)
+    }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
@@ -42,20 +48,47 @@ impl Drive for Rig {
 /// A card that is not there either: its files, how much more fits, and whether it
 /// is in.
 #[derive(Clone)]
-pub struct Card(pub Rc<RefCell<(Written, usize, bool)>>);
+pub struct Card(
+    pub Rc<RefCell<(Written, usize, bool)>>,
+    pub Saved,
+    /// The power goes once so much more has been done with it: from then on nothing is.
+    pub Rc<Cell<Option<u32>>>,
+);
+
+/// How much there is on the card for sure of files that are being written, and of those
+/// that the power went out on.
+pub type Saved = Rc<RefCell<(BTreeMap<u32, usize>, Written)>>;
 
 /// The files' lengths, and what is written of them.
 pub type Written = BTreeMap<u32, (u32, Vec<u8>)>;
 
 impl Card {
     pub fn new(room: usize) -> Self {
-        Self(Rc::new(RefCell::new((BTreeMap::new(), room, true))))
+        let files = Rc::new(RefCell::new((BTreeMap::new(), room, true)));
+        Self(files, Rc::default(), Rc::default())
     }
-    /// What is not whole by the time that the power goes is gone.
+    /// What is not whole by the time that the power goes is cut to what was saved.
     pub fn restart(&self) -> Self {
+        let (mut card, mut saved) = (self.0.borrow_mut(), self.1.borrow_mut());
+        let (saved, cut) = &mut *saved;
+        cut.clear();
+        for (id, (len, file)) in &card.0 {
+            let there = saved.get(id).copied().unwrap_or(0) / 4080 * 4080;
+            if *len as usize != file.len() && there > 0 {
+                cut.insert(*id, (there as u32, file[..there].to_vec()));
+            }
+        }
+        saved.clear();
         let whole = |_: &u32, file: &mut (u32, Vec<u8>)| file.0 as usize == file.1.len();
-        self.0.borrow_mut().0.retain(whole);
+        card.0.retain(whole);
+        self.2.set(None);
         self.clone()
+    }
+    /// Whether the power is still on.
+    fn is_on(&self) -> bool {
+        let left = self.2.get();
+        self.2.set(left.map(|left| left.saturating_sub(1)));
+        left != Some(0)
     }
     pub fn ids(&self) -> Vec<u32> {
         self.0.borrow().0.keys().copied().collect()
@@ -64,13 +97,21 @@ impl Card {
 
 impl Files for Card {
     fn create(&mut self, id: u32, len: u32) -> bool {
+        if !self.is_on() {
+            return true;
+        }
         let mut card = self.0.borrow_mut();
         if card.2 {
+            let mut saved = self.1.borrow_mut();
+            (saved.0.remove(&id), saved.1.remove(&id));
             card.0.insert(id, (len, Vec::new()));
         }
         card.2
     }
     fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
+        if !self.is_on() {
+            return true;
+        }
         let mut card = self.0.borrow_mut();
         let (files, room, true) = &mut *card else {
             return false;
@@ -99,6 +140,9 @@ impl Files for Card {
         count
     }
     fn remove(&mut self, id: u32) {
+        if !self.is_on() {
+            return;
+        }
         let mut card = self.0.borrow_mut();
         if card.2
             && let Some((_, file)) = card.0.remove(&id)
@@ -110,6 +154,23 @@ impl Files for Card {
         let card = self.0.borrow();
         let whole = card.0.iter().filter(|(_, f)| f.0 as usize == f.1.len());
         whole.map(|(id, file)| (*id, file.0)).collect()
+    }
+    fn save(&mut self, id: u32) -> bool {
+        if !self.is_on() {
+            return true;
+        }
+        let card = self.0.borrow();
+        let len = card.0[&id].1.len();
+        self.1.borrow_mut().0.insert(id, len);
+        card.2
+    }
+    fn cut(&self) -> Vec<(u32, u32)> {
+        let saved = self.1.borrow();
+        saved.1.iter().map(|(id, file)| (*id, file.0)).collect()
+    }
+    fn rescue(&mut self, id: u32) -> bool {
+        let cut = self.1.borrow_mut().1.remove(&id);
+        cut.is_some_and(|file| self.0.borrow_mut().0.insert(id, file).is_none())
     }
     fn keeps(&self) -> Keeps {
         match self.0.borrow().2 {

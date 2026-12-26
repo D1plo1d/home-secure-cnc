@@ -13,7 +13,7 @@ use crate::{
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Command, Ended, Kind, Reason, Refusal, Settings, State, Status, Wrong};
+use hs_cnc::{Command, Ended, Kind, Place, Reason, Refusal, Settings, State, Status, Wrong};
 
 /// A machine, however it is reached.
 pub trait Drive {
@@ -25,6 +25,14 @@ pub trait Drive {
     fn wants(&self) -> Option<(u32, usize)>;
     /// Gives it bytes of its job. Returns how many it took.
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize;
+    /// Where its job could go on from after a restart: `hs_cnc::Controller::place`.
+    fn place(&self) -> Option<Place> {
+        None
+    }
+    /// Goes back to there: `hs_cnc::Controller::return_to`.
+    fn return_to(&mut self, _place: &Place) -> Result<(), Refusal> {
+        Err(Refusal::CannotDo)
+    }
     /// Makes it another machine. False if it cannot be, or not now.
     fn set_up(&mut self, _settings: &Settings) -> bool {
         false
@@ -49,6 +57,19 @@ pub trait Files {
     /// How long they last.
     fn keeps(&self) -> Keeps {
         Keeps::ForNow
+    }
+    /// Sees to it that what is written of a file so far outlasts a power cut, but for what is
+    /// less than 4080 bytes. False if that failed.
+    fn save(&mut self, _id: u32) -> bool {
+        true
+    }
+    /// The files that were being written when the power went, and how much there is of each.
+    fn cut(&self) -> Vec<(u32, u32)> {
+        Vec::new()
+    }
+    /// Has one of those be like any other, until the next restart. False if there is none.
+    fn rescue(&mut self, _id: u32) -> bool {
+        false
     }
 }
 
@@ -106,6 +127,18 @@ impl<C: Files> Files for Store<C> {
             Self::Card(card) => card.keeps(),
             Self::Memory(memory) => memory.keeps(),
         }
+    }
+    fn save(&mut self, id: u32) -> bool {
+        self.files().save(id)
+    }
+    fn cut(&self) -> Vec<(u32, u32)> {
+        match self {
+            Self::Card(card) => card.cut(),
+            Self::Memory(memory) => memory.cut(),
+        }
+    }
+    fn rescue(&mut self, id: u32) -> bool {
+        self.files().rescue(id)
     }
 }
 
@@ -355,6 +388,8 @@ pub struct Station {
     pub(crate) unwritten: f32,
     /// What it is taken up with.
     pub work: Work,
+    /// Where the print is, or was when the power went.
+    pub(crate) trail: Option<crate::trail::Trail>,
     /// The change of material under way.
     pub guide: Option<Guide>,
     /// What it would need loaded to go on with the queue.
@@ -394,6 +429,7 @@ impl Station {
             fed: None,
             unwritten: 0.0,
             work: Work::Unknown,
+            trail: None,
             guide: None,
             wants: None,
             guest: None,
@@ -1067,7 +1103,9 @@ impl<F: Files> Shop<F> {
             }
             let status = drive.status();
             self.watch(i, &status);
+            self.note_place(i, &job, &status, drive);
             if let Some(ended) = status.ended.filter(|_| !status.job) {
+                self.ends_at(i, ended, &status);
                 self.stations[i].work = Work::Done(job, ended);
                 self.changed();
                 // A belt carries away what it made and has room for the next.
@@ -1394,6 +1432,7 @@ impl<F: Files> Shop<F> {
         if drive.command(Command::Start(file.len)).is_err() {
             return false;
         }
+        self.forget_place(i);
         self.stations[i].work = Work::Making(job);
         self.stations[i].anyway = None;
         true
@@ -1436,6 +1475,7 @@ impl<F: Files> Shop<F> {
             Work::Clear | Work::Fetching(_) | Work::Making(_) => return false,
         };
         (station.work, station.guest) = (Work::Clear, None);
+        self.forget_place(i);
         if let Some((job, done)) = ended {
             let outcome = match (good, done) {
                 (true, true) => Outcome::Made,
@@ -1471,6 +1511,10 @@ impl<F: Files> Shop<F> {
             return false;
         };
         if station.guide.is_some() || station.config.can.kind != Kind::Printer {
+            return false;
+        }
+        // It may stick to what is on the bed. When it goes on there is a time for this.
+        if self.can_go_on(i) {
             return false;
         }
         // Nobody can take off what is on and put it on.

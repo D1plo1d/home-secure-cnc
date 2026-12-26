@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Where a print is, written down on the card about once a second, so that it can go on from
+//! there after the power has gone.
+//!
+//! What is written of a file on the card outlasts a power cut in blocks of [`RECORD`] bytes,
+//! so each of these is one, however little there is in it. They go into one of two files of
+//! the machine's, and when that is full into the other, and the first is gone once there is
+//! something in that. The files' numbers are always the same, so nothing else has to be kept
+//! to find them.
+//!
+//! Nothing goes on by itself: [`Shop::take_up`] is for a person who has had a look.
+
+use crate::Job;
+use crate::shop::{Drive, Files, Keeps, Shop, Work};
+use alloc::vec::Vec;
+use core::mem::discriminant;
+use hs_cnc::{Ended, Mesh, Place, Refusal, State, Status};
+use hs_wire::{self as w, Message};
+
+/// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
+const RECORD: usize = 4080;
+const RECORDS: u32 = 256;
+/// The first of the files' numbers: above any that is given to a file, and below those of
+/// copies.
+const FIRST: u32 = 0x7fff_fe00;
+/// How often it is written down, in milliseconds; and how often at most, when a layer begins
+/// or the print stops.
+const EVERY: u32 = 1000;
+const LEAST: u32 = 200;
+
+/// Where a print is.
+#[derive(Clone, Debug)]
+pub(crate) struct Trail {
+    place: Place,
+    /// It has not got further since a person had it go on.
+    is_old: bool,
+    /// How often it was written down, and when last.
+    count: u32,
+    last: Option<u32>,
+    /// What was written then.
+    wrote: Option<Place>,
+    laying: u32,
+    state: State,
+    /// Which of the two files is written, and how many records there are in it.
+    which: bool,
+    records: u32,
+}
+
+impl Trail {
+    fn new(place: Place) -> Self {
+        Self {
+            place,
+            is_old: false,
+            count: 0,
+            last: None,
+            wrote: None,
+            laying: 0,
+            state: State::Idle,
+            which: false,
+            records: 0,
+        }
+    }
+
+    /// Whether this is worth writing down now.
+    fn is_due(&self, now: u32, status: &Status) -> bool {
+        if self.wrote == Some(self.place) {
+            return false;
+        }
+        let Some(last) = self.last else {
+            return true;
+        };
+        let since = now.wrapping_sub(last);
+        let turns = self.laying != status.laying
+            || discriminant(&self.state) != discriminant(&status.state);
+        since >= EVERY || (turns && since >= LEAST)
+    }
+}
+
+/// The number of a machine's file.
+fn file(no: u8, which: bool) -> u32 {
+    FIRST + 2 * u32::from(no) + u32::from(which)
+}
+
+/// Whether a file with this number is one of these.
+pub(crate) fn is_trail(id: u32) -> bool {
+    (FIRST..FIRST + 512).contains(&id)
+}
+
+fn write(place: &Place, job: &Job, count: u32) -> Vec<u8> {
+    let bed = place.mesh.as_ref().map(|mesh| {
+        let ([min, max], counts, height, fade) = mesh.parts();
+        let rows = height[..counts[1]].iter();
+        w::BedShape {
+            min: min.into(),
+            max: max.into(),
+            across: counts[0] as u32,
+            height: rows.flat_map(|row| &row[..counts[0]]).copied().collect(),
+            fade: fade.into(),
+        }
+    });
+    let trail = w::Trail {
+        count,
+        file: job.file,
+        token: job.token,
+        at: place.at,
+        len: place.len,
+        heat: place.heat.into(),
+        fan: place.fan,
+        speed: place.speed,
+        zero: place.zero.into(),
+        bed,
+    };
+    let mut bytes = trail.to_delimited();
+    bytes.resize(RECORD, 0);
+    bytes
+}
+
+fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
+    let trail = w::Trail::decode_delimited(bytes)?;
+    let mesh = match &trail.bed {
+        None => None,
+        Some(bed) => {
+            let across = bed.across as usize;
+            let mut height = [[0.0; hs_cnc::MESH]; hs_cnc::MESH];
+            if across == 0 || across > hs_cnc::MESH || bed.height.len() > across * hs_cnc::MESH {
+                return None;
+            }
+            for (row, heights) in height.iter_mut().zip(bed.height.chunks(across)) {
+                row[..heights.len()].copy_from_slice(heights);
+            }
+            let pair = |of: &[f32]| <[f32; 2]>::try_from(of).ok();
+            let counts = [across, bed.height.len() / across];
+            Some(Mesh::new(
+                pair(&bed.min)?,
+                pair(&bed.max)?,
+                counts,
+                height,
+                pair(&bed.fade)?,
+            )?)
+        }
+    };
+    let place = Place {
+        at: trail.at,
+        len: trail.len,
+        heat: trail.heat[..].try_into().ok()?,
+        fan: trail.fan,
+        speed: trail.speed,
+        zero: trail.zero[..].try_into().ok()?,
+        mesh,
+    };
+    Some((trail, place))
+}
+
+impl<F: Files> Shop<F> {
+    /// Notes where the print is that a machine makes.
+    pub(crate) fn note_place(&mut self, i: usize, job: &Job, status: &Status, drive: &dyn Drive) {
+        let Some(place) = drive.place() else {
+            return;
+        };
+        let now = self.now;
+        let station = &mut self.stations[i];
+        let no = station.no;
+        let trail = station.trail.get_or_insert_with(|| Trail::new(place));
+        (trail.place, trail.is_old) = (place, false);
+        if self.files.keeps() != Keeps::Lasting || !trail.is_due(now, status) {
+            return;
+        }
+        // Whatever comes of it: a card that is full is asked again in a second.
+        trail.last = Some(now);
+        (trail.laying, trail.state) = (status.laying, status.state);
+        let mut new = false;
+        if trail.records == 0 {
+            if !self
+                .files
+                .create(file(no, trail.which), RECORDS * RECORD as u32)
+            {
+                return;
+            }
+            new = true;
+        }
+        let id = file(no, trail.which);
+        let bytes = write(&place, job, trail.count + 1);
+        let at = trail.records * RECORD as u32;
+        if !(self.files.write(id, at, &bytes) && self.files.save(id)) {
+            // What there is of it may still be good, so the next goes into the other.
+            trail.which ^= !new;
+            trail.records = 0;
+            return;
+        }
+        trail.count += 1;
+        trail.records += 1;
+        trail.wrote = Some(place);
+        if new {
+            // The other was good until now.
+            self.files.remove(file(no, !trail.which));
+        }
+        if trail.records == RECORDS {
+            (trail.records, trail.which) = (0, !trail.which);
+        }
+    }
+
+    /// A machine's print is over, or begins.
+    pub(crate) fn forget_place(&mut self, i: usize) {
+        let station = &mut self.stations[i];
+        station.trail = None;
+        if self.files.keeps() == Keeps::Lasting {
+            let no = station.no;
+            self.files.remove(file(no, false));
+            self.files.remove(file(no, true));
+        }
+    }
+
+    /// What was made has ended: whether it can go on is only known for longer if the machine
+    /// stopped, or had not yet found its place again.
+    pub(crate) fn ends_at(&mut self, i: usize, ended: Ended, status: &Status) {
+        let old = self.stations[i].trail.as_ref().is_some_and(|t| t.is_old);
+        let stopped = matches!(status.state, State::Stopped(_));
+        if ended != Ended::Cancelled || !(old || stopped) {
+            self.forget_place(i);
+        }
+    }
+
+    /// After a restart: finds out where the print was that is on a machine's bed.
+    pub(crate) fn restore_place(&mut self, i: usize, job: &Job, there: &[(u32, u32)]) {
+        let no = self.stations[i].no;
+        let cut = self.files.cut();
+        let mut best: Option<(u32, Place, bool)> = None;
+        for which in [false, true] {
+            let id = file(no, which);
+            let find = |all: &[(u32, u32)]| all.iter().find(|(there, _)| *there == id).copied();
+            let whole = find(there);
+            let Some((_, len)) = whole.or_else(|| find(&cut)) else {
+                continue;
+            };
+            if whole.is_none() && !self.files.rescue(id) {
+                continue;
+            }
+            // The last that can be read.
+            let mut bytes = alloc::vec![0; RECORD];
+            let known = (0..len / RECORD as u32).rev().take(3).find_map(|at| {
+                let count = self.files.read(id, at * RECORD as u32, &mut bytes);
+                read(bytes.get(..count).filter(|b| b.len() == RECORD)?)
+            });
+            if let Some((trail, place)) = known
+                && (trail.file, trail.token) == (job.file, job.token)
+                && there.contains(&(job.file, place.len))
+                && best.as_ref().is_none_or(|(count, ..)| trail.count > *count)
+            {
+                best = Some((trail.count, place, which));
+            }
+        }
+        match best {
+            None => self.forget_place(i),
+            Some((count, place, which)) => {
+                self.stations[i].trail = Some(Trail {
+                    is_old: true,
+                    count,
+                    wrote: Some(place),
+                    // This one stays until there is something in the other.
+                    which: !which,
+                    ..Trail::new(place)
+                });
+            }
+        }
+    }
+
+    /// Whether what a machine had begun on could go on from where the power went, or where
+    /// it stopped.
+    pub fn can_go_on(&self, i: usize) -> bool {
+        self.stations.get(i).is_some_and(|station| {
+            matches!(station.work, Work::Done(_, Ended::Cancelled))
+                && station.trail.is_some()
+                && self.keeps != Keeps::Lost
+        })
+    }
+
+    /// How much of it is done, from 0 to 1.
+    pub fn got_to(&self, i: usize) -> Option<f32> {
+        let trail = self.stations.get(i)?.trail.as_ref()?;
+        Some(trail.place.at as f32 / trail.place.len.max(1) as f32)
+    }
+
+    /// A person has seen that what is on the bed still sticks to it, and that nothing is in
+    /// the way: has the machine find its place, and go on when they say so.
+    pub fn take_up(&mut self, i: usize, drive: &mut dyn Drive) -> Result<(), Refusal> {
+        if !self.can_go_on(i) {
+            return Err(Refusal::Nothing);
+        }
+        let station = &mut self.stations[i];
+        if station.guide.is_some() || !station.installed {
+            return Err(Refusal::Busy);
+        }
+        let (Some(job), Some(trail)) = (station.work.job(), &mut station.trail) else {
+            return Err(Refusal::Nothing);
+        };
+        drive.return_to(&trail.place)?;
+        trail.is_old = true;
+        station.work = Work::Making(job);
+        self.changed();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_reads_what_it_wrote() {
+        let mut height = [[0.0; hs_cnc::MESH]; hs_cnc::MESH];
+        for (k, row) in height.iter_mut().enumerate().take(4) {
+            for (i, h) in row.iter_mut().enumerate().take(5) {
+                *h = 0.01 * i as f32 - 0.03 * k as f32;
+            }
+        }
+        let mesh = Mesh::new([10.0, 12.0], [200.0, 210.0], [5, 4], height, [1.0, 10.0]);
+        let job = Job {
+            home: crate::HERE,
+            token: 77,
+            package: 3,
+            part: 0,
+            file: 12,
+        };
+        for mesh in [None, mesh] {
+            let place = Place {
+                at: 123_456,
+                len: 9_000_000,
+                heat: [215.0, 60.0],
+                fan: 0.5,
+                speed: 1.2,
+                zero: [0.0, 1.0, 0.2],
+                mesh,
+            };
+            let bytes = write(&place, &job, 9);
+            assert_eq!(bytes.len(), RECORD);
+            let (trail, back) = read(&bytes).unwrap();
+            assert_eq!((trail.count, trail.file, trail.token), (9, 12, 77));
+            assert_eq!(
+                (back.at, back.len, back.heat),
+                (place.at, place.len, place.heat)
+            );
+            assert_eq!((back.fan, back.speed, back.zero), (0.5, 1.2, place.zero));
+            assert_eq!(back.mesh.is_some(), mesh.is_some());
+            if let (Some(a), Some(b)) = (back.mesh, mesh) {
+                for (x, y) in [(10.0, 12.0), (99.0, 150.0), (200.0, 210.0), (0.0, 300.0)] {
+                    assert!((a.at(x, y) - b.at(x, y)).abs() < 1e-5);
+                }
+            }
+        }
+        assert!(read(&[0; RECORD]).is_none());
+        assert!(!is_trail(file(0, false) - 1) && is_trail(file(255, true)));
+        assert!(file(255, true) < crate::share::COPY);
+    }
+}

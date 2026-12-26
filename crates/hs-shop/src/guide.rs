@@ -2,7 +2,7 @@
 
 use crate::shop::Drive;
 use crate::{Material, RollId};
-use hs_cnc::{Command, NOZZLE, State};
+use hs_cnc::{Command, NOZZLE, Reason, State};
 
 /// Where a change of material has got to. Some steps the machine takes, some a
 /// person does and says so.
@@ -62,7 +62,9 @@ impl Guide {
         }
         let status = drive.status();
         let state = status.state;
-        if !matches!(state, State::Idle | State::Waiting(_)) {
+        if !matches!(state, State::Idle | State::Waiting(_))
+            || state == State::Waiting(Reason::Height)
+        {
             return None;
         }
         let (to, roll) = to.unzip();

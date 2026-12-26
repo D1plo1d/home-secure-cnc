@@ -34,6 +34,7 @@ mod share;
 mod shop;
 mod slicer;
 mod talk;
+mod trail;
 mod wire;
 
 pub use agree::{Change, Decision, Version, merge};

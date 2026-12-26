@@ -212,13 +212,25 @@ impl<F: Files> Shop<F> {
                 let i = command.machine as usize;
                 self.stations.get(i)?;
                 let drive = &mut **drives.get_mut(i)?;
-                let Some(command) = read_command(command.what?)? else {
+                let what = command.what?;
+                if what == w::CommandWhat::GoOn {
+                    return Some(self.take_up(i, drive).map_or_else(refused, done));
+                }
+                let Some(command) = read_command(what)? else {
                     return Some(self.set_up(i, drive).map_or_else(refused, done));
                 };
                 // While a guide is under way the machine is the guide's, but for
                 // stopping it.
                 if command == Command::Resume && self.has_none(i, drive) {
                     return Some(Err("no filament"));
+                }
+                // It may stick to what is on the bed, or run into it.
+                let moves = matches!(
+                    command,
+                    Command::Home(_) | Command::Level | Command::Extrude(..) | Command::Nudge(..)
+                );
+                if moves && self.can_go_on(i) {
+                    return Some(Err("unfinished"));
                 }
                 let guided = self.stations[i].guide.is_some();
                 if guided && !matches!(command, Command::Stop | Command::Cancel) {
@@ -780,6 +792,10 @@ impl<F: Files> Shop<F> {
                 Work::Making(job) => ("making", Some(job)),
                 Work::Done(job, ended) => {
                     write_ended(j, ended);
+                    if self.can_go_on(i) {
+                        // How far it had got.
+                        j.number("goes", self.got_to(i).unwrap_or(0.0));
+                    }
                     ("done", Some(job))
                 }
             };
@@ -1061,6 +1077,7 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
         State::Pausing => "pausing",
         State::Waiting(_) => "waiting",
         State::Resuming => "resuming",
+        State::Returning => "returning",
         State::Cancelling => "cancelling",
         State::Stopped(_) => "stopped",
     };
@@ -1080,6 +1097,8 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Reason::Stuck => "stuck",
                     Reason::Low => "low",
                     Reason::Tool(_) => "tool",
+                    Reason::Height => "height",
+                    Reason::Returned => "returned",
                 },
             );
         }
@@ -1212,6 +1231,9 @@ fn read_command(what: w::CommandWhat) -> Option<Option<Command>> {
             let (which, to) = of(&heat);
             Command::Tune(which, to)
         }
+        What::Touches(sheet) => Command::Touches(sheet),
+        // It takes the shop to know where.
+        What::GoOn => return None,
         What::Find(by) => Command::Find(by.motor as usize, by.by, by.speed),
     }))
 }

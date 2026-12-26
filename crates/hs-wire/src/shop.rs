@@ -1267,6 +1267,10 @@ pub enum CommandWhat {
     Tune(Heat),
     /// In turns, until its switch says that it is there.
     Find(OfMotor),
+    /// A person has had a look at what was being made when the power went: it goes on.
+    GoOn,
+    /// The nozzle touches a sheet on it that is so many mm thick.
+    Touches(f32),
 }
 
 impl CommandWhat {
@@ -1291,6 +1295,8 @@ impl CommandWhat {
     pub const TURN: u32 = 20;
     pub const TUNE: u32 = 21;
     pub const FIND: u32 = 22;
+    pub const GO_ON: u32 = 23;
+    pub const TOUCHES: u32 = 24;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1302,7 +1308,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 22;
+    pub const LAST: u32 = 24;
 }
 
 impl Owned for Command {
@@ -1386,6 +1392,12 @@ impl Owned for Command {
                 let Some(CommandWhat::Find(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            186 => { self.what = Some(CommandWhat::GoOn); return None }
+            197 => {
+                if !matches!(self.what, Some(CommandWhat::Touches(_))) { self.what = Some(CommandWhat::Touches(Default::default())); }
+                let Some(CommandWhat::Touches(v)) = &mut self.what else { return None };
+                To::F32(v)
+            }
             _ => return None,
         })
     }
@@ -1415,6 +1427,8 @@ impl Owned for Command {
             Some(CommandWhat::Turn(v)) => { put_message(out, 20, v); }
             Some(CommandWhat::Tune(v)) => { put_message(out, 21, v); }
             Some(CommandWhat::Find(v)) => { put_message(out, 22, v); }
+            Some(CommandWhat::GoOn) => put_length(out, 23, 0),
+            Some(CommandWhat::Touches(v)) => { put_fixed32(out, 24, v.to_bits()); }
         }
     }
 }
@@ -2817,5 +2831,104 @@ impl Owned for OnBed {
         some_bytes(out, 7, self.package_name.as_bytes());
         some_bytes(out, 8, self.part_name.as_bytes());
         some_u64(out, 9, u64::from(self.seconds));
+    }
+}
+
+/// Where a print is: one of these about every second in a file of its own, for it to go on
+/// after the power has gone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trail {
+    /// Goes up by one with each.
+    pub count: u32,
+    /// As in `OnBed`, to tell it from another.
+    pub file: u32,
+    pub token: u32,
+    /// Bytes of the file that are done, and its length.
+    pub at: u32,
+    pub len: u32,
+    /// Of the nozzle and the bed, °C.
+    pub heat: Vec<f32>,
+    /// Both 1 for all of it.
+    pub fan: f32,
+    pub speed: f32,
+    /// Where the file's zero was when it began: X, Y and Z.
+    pub zero: Vec<f32>,
+    /// If it was measured.
+    pub bed: Option<BedShape>,
+}
+
+impl Trail {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 10;
+}
+
+impl Owned for Trail {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.count),
+            16 => To::U32(&mut self.file),
+            29 => To::U32(&mut self.token),
+            32 => To::U32(&mut self.at),
+            40 => To::U32(&mut self.len),
+            53 | 50 => To::F32s(&mut self.heat),
+            61 => To::F32(&mut self.fan),
+            69 => To::F32(&mut self.speed),
+            77 | 74 => To::F32s(&mut self.zero),
+            82 => To::Message(self.bed.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.count));
+        some_u64(out, 2, u64::from(self.file));
+        if self.token != 0 { put_fixed32(out, 3, self.token); }
+        some_u64(out, 4, u64::from(self.at));
+        some_u64(out, 5, u64::from(self.len));
+        f32::put_all(out, 6, &self.heat);
+        if self.fan.to_bits() != 0 { put_fixed32(out, 7, self.fan.to_bits()); }
+        if self.speed.to_bits() != 0 { put_fixed32(out, 8, self.speed.to_bits()); }
+        f32::put_all(out, 9, &self.zero);
+        if let Some(v) = &self.bed { put_message(out, 10, v); }
+    }
+}
+
+/// How uneven a bed is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BedShape {
+    /// The first and the last place, X and Y.
+    pub min: Vec<f32>,
+    pub max: Vec<f32>,
+    /// Places along X.
+    pub across: u32,
+    /// By Y, then X.
+    pub height: Vec<f32>,
+    /// Up to where it is followed whole, and from where on not at all.
+    pub fade: Vec<f32>,
+}
+
+impl BedShape {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 5;
+}
+
+impl Owned for BedShape {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            13 | 10 => To::F32s(&mut self.min),
+            21 | 18 => To::F32s(&mut self.max),
+            24 => To::U32(&mut self.across),
+            37 | 34 => To::F32s(&mut self.height),
+            45 | 42 => To::F32s(&mut self.fade),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        f32::put_all(out, 1, &self.min);
+        f32::put_all(out, 2, &self.max);
+        some_u64(out, 3, u64::from(self.across));
+        f32::put_all(out, 4, &self.height);
+        f32::put_all(out, 5, &self.fade);
     }
 }

@@ -6,6 +6,7 @@ use crate::agree::{Outcome, Place, Sheet, What};
 use crate::share::COPY;
 use crate::shop::{Files, Keeps, Work};
 use crate::slicer::Release;
+use crate::trail::is_trail;
 use crate::{
     File, HERE, Job, Key, Material, Member, Names, Package, Part, Queue, Roll, RollId, Share,
     Shared, Shop, Size, Station, StationConfig, wire,
@@ -202,13 +203,21 @@ impl<F: Files> Shop<F> {
             } else if let Some(part) = self.queue.part(&job) {
                 part.making += 1;
                 station.work = Work::Done(job, ended);
+            } else {
+                continue;
+            }
+            if ended == Ended::Cancelled {
+                self.restore_place(i, &job, &there);
             }
         }
         self.tidy();
         for (id, _) in there {
             // What nobody needs of what is the group's is only known once that is.
             let mine = self.mine.iter().any(|(mine, _)| *mine == id);
-            let known = mine || self.lapses.knows(id) || self.queue.file(id).is_some();
+            let known = mine
+                || self.lapses.knows(id)
+                || self.queue.file(id).is_some()
+                || (is_trail(id) && self.stations.iter().any(|s| s.trail.is_some()));
             if id & COPY == 0 && !known {
                 self.files.remove(id);
             }
