@@ -110,6 +110,9 @@ says why.
 A mill's job waits for a person to clamp the stock and set the zero, and a laser's for one to
 lay the sheet in and stay with it ([`laser.md`](laser.md#in-the-queue)).
 
+One machine can have several tools ([how](laser.md#beside-a-print-head-or-a-spindle)). It takes
+files for each of them, one after the other: its prints begin by themselves, and its cuts wait.
+
 When something is done, the person who takes it off says how it came out. If it
 did not, it is made again. Something that failed, or that was given up, waits for
 a person instead of trying again by itself.

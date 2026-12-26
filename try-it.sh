@@ -9,6 +9,7 @@
 #   ./try-it.sh fast     ten times faster than real
 #   ./try-it.sh workshop two printers, a router and a laser cutter on one device, which
 #                        a computer has the power for and a printer's chip has not
+#   ./try-it.sh both     a laser cutter with a print head on it
 #   ./try-it.sh second   another printer beside the first, in another terminal, to
 #                        share a queue with it (at port 8081)
 #   ./try-it.sh phone    let a phone set it up and use it: on your network,
@@ -38,13 +39,15 @@ for word in "$@"; do
     fast) speed=10 ;;
     phone) phone=1 ;;
     workshop) machines=ada,bo,router,laser ;;
+    both) machines=both ;;
     second) second=-second port=8081 ;;
-    *) echo "try-it.sh: unknown word '$word' (fresh, fast, workshop, second, phone)" >&2; exit 2 ;;
+    *) echo "try-it.sh: unknown word '$word' (fresh, fast, workshop, both, second, phone)" >&2; exit 2 ;;
   esac
 done
 # Each has a directory of its own; `current` names the one in use.
 shops=target/try-it-printer
 [ -z "$machines" ] || shops=target/try-it
+[ "$machines" != both ] || shops=target/try-it-both
 shops="$shops$second"
 port="${PORT:-$port}"
 mkdir -p "$shops"

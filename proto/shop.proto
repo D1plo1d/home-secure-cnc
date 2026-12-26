@@ -514,6 +514,8 @@ message Station {
   }
   uint32 finest = 9;
   uint32 nozzle = 10;
+  // Turns a minute. For what has a laser alone, the same as `scale`: devices of before the
+  // end of December 2026 look here.
   float spindle = 11;
   bool resting = 12;
   Material loaded = 13;
@@ -526,6 +528,11 @@ message Station {
   // Too little of it does not keep it from beginning.
   bool swaps = 17;
   bool by_hand = 18;
+  // Everything that it makes things with, by the numbers of `Kind`, `kind` too. None: `kind`
+  // alone.
+  repeated uint32 tools = 19;
+  // Which `S` is its laser's full power.
+  float scale = 20;
 }
 
 message Key {

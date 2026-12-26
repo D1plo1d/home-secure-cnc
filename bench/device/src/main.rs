@@ -5,7 +5,7 @@
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
-use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Verify};
+use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Tools, Verify};
 use hs_motion::{
     Beam, BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh,
     Move, Planner, Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
@@ -233,12 +233,11 @@ fn picture(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tal
     let mut machine = machine();
     machine.pressure_advance = 0.0;
     machine.pressure_smooth = 0.0;
-    // The extruder's step pin is the laser's.
-    (machine.steppers[3].step_bit, machine.steppers[3].dir_bit) = (8, 9);
     machine.beam = Some(BeamConfig {
         bit: 6,
         cycle: 50,
         most: 0.8,
+        least: 0.05,
     });
     let config = EngineConfig {
         machine,
@@ -247,6 +246,8 @@ fn picture(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tal
         patience: 0.1,
     };
     let mut engine = Engine::<128>::new(&config, AT).unwrap();
+    engine.use_laser(true);
+    engine.set_dark(false);
     let mut out = [0u16; SLOTS_PER_SAMPLE];
     let mut render = Tally::default();
     let mut queued = 0;
@@ -293,7 +294,8 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         back_off: 2.0,
     };
     let profile = Profile {
-        kind: Kind::Printer,
+        tools: Tools::only(Kind::Printer),
+        offset: [[0.0; 2]; 3],
         engine: EngineConfig {
             machine: machine(),
             limits: LIMITS,

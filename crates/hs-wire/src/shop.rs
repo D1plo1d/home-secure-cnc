@@ -2189,6 +2189,8 @@ pub struct Station {
     pub heat: Vec<f32>,
     pub finest: u32,
     pub nozzle: u32,
+    /// Turns a minute. For what has a laser alone, the same as `scale`: devices of before the
+    /// end of December 2026 look here.
     pub spindle: f32,
     pub resting: bool,
     pub loaded: Option<Material>,
@@ -2201,13 +2203,18 @@ pub struct Station {
     /// Too little of it does not keep it from beginning.
     pub swaps: bool,
     pub by_hand: bool,
+    /// Everything that it makes things with, by the numbers of `Kind`, `kind` too. None: `kind`
+    /// alone.
+    pub tools: Vec<u32>,
+    /// Which `S` is its laser's full power.
+    pub scale: f32,
     /// `None`: nothing, or something that is not known.
     pub shape: Option<StationShape>,
 }
 
 impl Station {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 18;
+    pub const LAST: u32 = 20;
 }
 
 impl Owned for Station {
@@ -2229,6 +2236,8 @@ impl Owned for Station {
             133 => To::F32(self.left.get_or_insert_with(Default::default)),
             136 => To::Bool(&mut self.swaps),
             144 => To::Bool(&mut self.by_hand),
+            152 | 154 => To::U32s(&mut self.tools),
+            165 => To::F32(&mut self.scale),
             61 => {
                 if !matches!(self.shape, Some(StationShape::Round(_))) { self.shape = Some(StationShape::Round(Default::default())); }
                 let Some(StationShape::Round(v)) = &mut self.shape else { return None };
@@ -2265,6 +2274,8 @@ impl Owned for Station {
         if let Some(v) = &self.left { put_fixed32(out, 16, v.to_bits()); }
         some_u64(out, 17, u64::from(self.swaps));
         some_u64(out, 18, u64::from(self.by_hand));
+        u32::put_all(out, 19, &self.tools);
+        if self.scale.to_bits() != 0 { put_fixed32(out, 20, self.scale.to_bits()); }
     }
 }
 

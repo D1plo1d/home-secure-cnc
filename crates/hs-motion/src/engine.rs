@@ -271,6 +271,21 @@ impl<const N: usize> Engine<N> {
         self.renderer.lag()
     }
 
+    /// Has the laser work, or the extruder: one of the two at a time. Nothing happens unless
+    /// it is done with every move. Without any light, until [`Self::set_dark`] allows some.
+    pub fn use_laser(&mut self, laser: bool) {
+        if self.is_done() {
+            self.renderer.set_lights(laser);
+            let at = self.renderer.position();
+            self.renderer.reset(at);
+        }
+    }
+
+    /// Whether it is the laser that works.
+    pub fn lights(&self) -> bool {
+        self.renderer.lights()
+    }
+
     /// Whether there is to be no light whatever the moves say, from the next word on.
     pub fn set_dark(&mut self, dark: bool) {
         if let Some(laser) = self.renderer.laser_mut() {

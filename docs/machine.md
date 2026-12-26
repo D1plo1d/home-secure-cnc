@@ -76,6 +76,14 @@ lines follow it as well as short ones. It is followed whole up to `fade_start`, 
 no more from `fade_end` on. With `[bed_mesh]` a printer does this by itself before
 its first print.
 
+## Its tools
+
+A machine has a print head, a spindle, a laser, or several of them. `Command::Take` says which one
+works, at rest and between jobs, and what needs one takes it by itself: heating the nozzle takes the
+print head. All that is said here of a printer, a mill or a laser goes by the one that works. The
+rest is put away: heaters and spindle off, and the laser's pin not even connected
+([more](laser.md#beside-a-print-head-or-a-spindle)).
+
 ## Pausing
 
 A pause slows down along the path. A mill does so at once, lifts all the way and stops

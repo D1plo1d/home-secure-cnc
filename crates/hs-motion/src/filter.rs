@@ -133,6 +133,14 @@ impl Smoothed {
         })
     }
 
+    /// The same with another window, at rest: say where it is afterwards.
+    pub(crate) fn set_window(&mut self, seconds: f32) {
+        let half = Self::half(seconds).min(self.delay + self.half);
+        // It stays as late as it was.
+        self.delay = self.delay + self.half - half;
+        self.half = half;
+    }
+
     pub(crate) fn reset(&mut self, position: i64) {
         self.past.fill(position);
         self.middle.fill(position);

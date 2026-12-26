@@ -232,6 +232,8 @@ pub struct StationConfig {
     /// How far filament goes from where it is pushed in to the nozzle, in
     /// millimetres.
     pub way: f32,
+    /// Its laser, if it has one.
+    pub laser: Option<hs_cnc::Laser>,
     /// Whether it can measure how uneven its bed is.
     pub levels: bool,
     /// How wide and deep its bed is, in millimetres, if the machine gets further.
@@ -267,7 +269,7 @@ impl StationConfig {
         let read = Settings::read(&settings)?;
         let limits = &read.profile.engine.limits;
         let can = Can {
-            kind: read.profile.kind,
+            tools: read.profile.tools,
             model,
             min: limits.min,
             max: limits.max,
@@ -280,12 +282,14 @@ impl StationConfig {
             nozzle: (read.nozzle * 1000.0) as u16,
             heat: read.profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: read.profile.spindle,
+            scale: read.profile.laser.map_or(0.0, |laser| laser.scale),
         };
         let config = Self {
             name,
             can,
             cura,
             way: read.path,
+            laser: read.profile.laser,
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             bed: read.bed,
             unchecked: read.unchecked,
@@ -490,7 +494,7 @@ impl View<'_> {
 
     /// Whether there is not enough filament on the roll for a file.
     fn lacks(&self, file: &File) -> bool {
-        let Some(left) = self.left.filter(|_| self.can.kind == Kind::Printer) else {
+        let Some(left) = self.left.filter(|_| file.needs.kind == Kind::Printer) else {
             return false;
         };
         let goes_on = self.swaps || self.anyway == Some(file.id);
@@ -1415,10 +1419,33 @@ impl<F: Files> Shop<F> {
         }
     }
 
-    /// Starts on something whose file is here, or has a mill or a laser set up for it: neither
-    /// ever begins by itself.
+    /// What the file of a job is made with.
+    pub(crate) fn tool_of(&self, job: Job) -> Option<Kind> {
+        self.queue.file(job.file).map(|file| file.needs.kind)
+    }
+
+    /// Has the machine take the tool of what it is being set up for, so that what a person
+    /// does with it is about that: also if somebody warmed the print head up meanwhile.
+    pub(crate) fn take_tool(&self, i: usize, drive: &mut dyn Drive) -> Result<(), Refusal> {
+        match self.stations[i].work {
+            Work::SetUp(job) => {
+                let tool = self.tool_of(job).ok_or(Refusal::Nothing)?;
+                drive.command(Command::Take(tool))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Starts on something whose file is here, or has a spindle or a laser set up for it:
+    /// neither ever begins by itself.
     pub(crate) fn begin(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
-        if self.stations[i].config.can.kind != Kind::Printer {
+        let Some(tool) = self.tool_of(job) else {
+            return false;
+        };
+        if tool != Kind::Printer {
+            if drive.command(Command::Take(tool)).is_err() {
+                return false;
+            }
             self.stations[i].work = Work::SetUp(job);
         } else if self.start(i, job, drive).is_err() {
             return false;
@@ -1429,6 +1456,7 @@ impl<F: Files> Shop<F> {
 
     fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> Result<(), Refusal> {
         let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
+        drive.command(Command::Take(file.needs.kind))?;
         drive.command(Command::Start(file.len))?;
         self.forget_place(i);
         self.stations[i].work = Work::Making(job);
@@ -1444,6 +1472,7 @@ impl<F: Files> Shop<F> {
         if drive.status().homed != [true; 3] {
             return Err(Refusal::NotHomed);
         }
+        self.take_tool(i, drive)?;
         self.is_inside(i, job, drive)?;
         self.start(i, job, drive)?;
         self.changed();
@@ -1462,7 +1491,7 @@ impl<F: Files> Shop<F> {
             needs.min[i] + zero[i] >= can.min[i] - 0.01
                 && needs.max[i] + zero[i] <= can.max[i] + 0.01
         };
-        match can.kind != Kind::Laser || (0..3).all(fits) {
+        match needs.kind != Kind::Laser || (0..3).all(fits) {
             true => Ok(()),
             false => Err(Refusal::OutOfBounds),
         }
@@ -1535,7 +1564,7 @@ impl<F: Files> Shop<F> {
         let Some(station) = self.stations.get(i) else {
             return false;
         };
-        if station.guide.is_some() || station.config.can.kind != Kind::Printer {
+        if station.guide.is_some() || !station.config.can.tools.has(Kind::Printer) {
             return false;
         }
         // It may stick to what is on the bed. When it goes on there is a time for this.
@@ -1644,7 +1673,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn has_none(&self, i: usize, drive: &dyn Drive) -> bool {
         let station = &self.stations[i];
         let status = drive.status();
-        station.config.can.kind == Kind::Printer
+        status.tool == Kind::Printer
             && matches!(status.state, State::Waiting(_))
             && (station.loaded.is_none() || status.filament == Some(false))
     }

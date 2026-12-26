@@ -41,10 +41,13 @@ try {
   await picture("asks");
   const asked = await answer(app, {
     how: "corexy", lifts: "false", size0: 400, size1: 300, microsteps: 16, steps: "200", "turn-x": 40, "turn-y": 40, "end-x": 0, "end-y": 300,
-    speed: 400, accel: 3000, cycle: "0.0001", most: 80, lid: "^!", cooling: "^!",
+    speed: 400, accel: 3000, type: "co2", cycle: "0.0001", most: 80, least: 5, lid: "^!", cooling: "none",
   });
   check(asked.length >= 15, `it asks for what nobody can know: ${asked}`);
   await picture("answered");
+  await setup.locator("[data-save]").click();
+  await setup.getByText("A CO₂ tube has to have something that says that it is cooled").waitFor();
+  await setup.locator('#su-cooling [data-v="^!"]').click();
   await setup.locator("[data-save]").click();
   await setup.getByText("Press each switch by hand").waitFor();
   // Its lid and its chiller are tried as well.
@@ -59,7 +62,7 @@ try {
   await tryOut(app, port, 0, { motors: 2, paper: false });
   await setup.getByRole("button", { name: "It works" }).click();
   await card.getByText("400 × 300").waitFor({ timeout: 1000 }).catch(() => {});
-  step("a laser is set up from nothing, and its lid and its cooling are tried too");
+  step("a CO₂ laser is set up from nothing, not without cooling, and its lid and its cooling are tried too");
 
   await press("It is empty");
   await app.locator("#files").setInputFiles([file("strong.gc.nc", sign(8000)), file("sign.nc", sign(800))]);

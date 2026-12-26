@@ -141,8 +141,9 @@ in the wheels, and does the unloading push it back out.
 
 ## A laser
 
-A laser cutter has no extruder, filament or probe, and uses their pins, and one of its own,
-GPIO1, without which there is no beam. Which goes where, and what has to be so before one is
+A laser has pins of its own, so a print head can be on the same machine. Its two are GPIO23, how
+much light there is, and GPIO1, without which there is none. The first is connected to the pulses
+only while it is the laser that works; otherwise the extruder's is. Which goes where, and what has to be so before one is
 connected: [`docs/laser.md`](../docs/laser.md#wiring-it).
 
 ## A screen

@@ -39,7 +39,7 @@ use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
-use motion_sim::machine::{Machine, laser_profile, mill_profile, printer_profile};
+use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -149,7 +149,7 @@ impl Drive for Rig {
         }
         machine.fed = true;
         machine.ms = self.machine.ms;
-        if settings.profile.kind == Kind::Mill {
+        if settings.profile.tools.has(Kind::Mill) {
             machine.plate = -40.0;
         }
         self.machine = machine;
@@ -462,13 +462,20 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         }
         "router" => (mill_profile(), "Router", "", "", [120.0, 60.0, -20.0]),
         "laser" => (laser_profile(), "Laser", "", "", [120.0, 60.0, 0.0]),
+        "both" => (
+            mixed_profile(),
+            "Both",
+            "Homemade",
+            "custom",
+            [120.0, 60.0, 30.0],
+        ),
         _ => return None,
     };
     let limits = profile.engine.limits;
     let config = StationConfig {
         name: called.into(),
         can: Can {
-            kind: profile.kind,
+            tools: profile.tools,
             model: model.into(),
             min: limits.min,
             max: limits.max,
@@ -477,7 +484,9 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             nozzle: 400,
             heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
             spindle: profile.spindle,
+            scale: profile.laser.map_or(0.0, |laser| laser.scale),
         },
+        laser: profile.laser,
         cura: cura.into(),
         way: 120.0,
         levels: false,
@@ -489,7 +498,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
     machine.fed = true;
-    if profile.kind == Kind::Mill {
+    if profile.tools.has(Kind::Mill) {
         // A plate on the stock.
         machine.plate = -40.0;
     }
@@ -512,7 +521,7 @@ fn main() {
         .map(|(i, name)| {
             let left = dir.as_ref().and_then(|dir| left::left(dir, i));
             let there = station(name.trim(), left.map(|(head, _)| head));
-            there.expect("SHOP_MACHINES: ada, bo, router and laser")
+            there.expect("SHOP_MACHINES: ada, bo, router, laser and both")
         })
         .unzip();
     let files = match &dir {

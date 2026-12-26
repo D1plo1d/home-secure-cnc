@@ -47,10 +47,12 @@ impl Bed {
             let up = at[1] * std::f64::consts::FRAC_1_SQRT_2;
             (at[1], at[2]) = (at[2] - up, up);
         }
+        let live = machine.controller.status();
         let from = *self.from.get_or_insert(at);
         let gone = (at[0] - from[0]).hypot(at[1] - from[1]);
-        let making =
-            machine.is_mill() && at[2] < machine.zero() || at[3] > from[3] + 1e-4 || machine.lit;
+        let making = live.tool == Kind::Mill && at[2] < machine.zero()
+            || at[3] > from[3] + 1e-4
+            || machine.lit;
         if gone < 0.4 && making {
             return;
         }
@@ -80,8 +82,8 @@ impl Bed {
         let at = machine.position();
         let mut out = format!(
             r#"{{"name":"{name}","mill":{},"laser":{},"open":{},"uncooled":{},"lit":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
-            can.kind == Kind::Mill,
-            can.kind == Kind::Laser,
+            can.tools.has(Kind::Mill),
+            can.tools.has(Kind::Laser),
             machine.open,
             machine.uncooled,
             machine.lit,

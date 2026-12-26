@@ -21,6 +21,7 @@ use crate::{Can, Material, Shape, Shared, wire};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_cnc::{Kind, Tools};
 use hs_wire::{self as w, Message};
 
 /// The version of what devices say to each other and agree on, and the oldest one that this
@@ -244,7 +245,12 @@ fn from_station(station: &Station, left: Option<f32>) -> w::Station {
     let asks = asks.filter(|job| job.home != HERE);
     w::Station {
         number: station.no.into(),
-        kind: wire::from_kind(can.kind),
+        kind: wire::from_kind(can.tools.first()),
+        tools: can
+            .tools
+            .iter()
+            .map(|tool| wire::from_kind(tool).0)
+            .collect(),
         model: wire::cut(&can.model),
         min: can.min.into(),
         max: can.max.into(),
@@ -256,7 +262,12 @@ fn from_station(station: &Station, left: Option<f32>) -> w::Station {
         },
         finest: can.finest.into(),
         nozzle: can.nozzle.into(),
-        spindle: can.spindle,
+        // Devices of before December 2026 have the number of a laser's full power here.
+        spindle: match can.tools == Tools::only(Kind::Laser) {
+            true => can.scale,
+            false => can.spindle,
+        },
+        scale: can.scale,
         resting: station.resting || station.config.unchecked,
         loaded: station.loaded.as_ref().map(wire::from_material),
         changing: changing.map(wire::from_material),
@@ -275,11 +286,19 @@ fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
         None => Some(None),
         Some(material) => wire::material(material).map(Some),
     };
+    let first = wire::kind(from.kind)?;
+    // One of them that this device does not know is one that it need not know of.
+    let known = from
+        .tools
+        .iter()
+        .filter_map(|tool| wire::kind(w::Kind(*tool)));
+    let tools = known.fold(Tools::only(first), Tools::with);
+    let is_old = from.tools.is_empty() && first == Kind::Laser;
     Some(OtherStation {
         i: u8::try_from(from.number).ok()?,
         name: wire::short(name)?,
         can: Can {
-            kind: wire::kind(from.kind)?,
+            tools,
             model: wire::short(from.model)?,
             min: wire::numbers(&from.min),
             max: wire::numbers(&from.max),
@@ -292,6 +311,7 @@ fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
             finest: wire::u16_of(from.finest),
             nozzle: wire::u16_of(from.nozzle),
             spindle: from.spindle,
+            scale: if is_old { from.spindle } else { from.scale },
         },
         loaded: material(from.loaded)?,
         left: from.left,
@@ -617,5 +637,28 @@ mod tests {
         assert_eq!(apart(VERSION + 1, VERSION + 3), Some(Apart::Newer));
         // One from before there were versions says none.
         assert_eq!(apart(0, LOWEST - 1), Some(Apart::Older));
+    }
+
+    #[test]
+    fn devices_hear_of_every_tool() {
+        let hear = |station| read_station("One".into(), station).unwrap().can;
+        // From one of before machines had several.
+        let laser = hear(w::Station {
+            kind: w::Kind::LASER,
+            spindle: 1000.0,
+            ..w::Station::default()
+        });
+        assert_eq!(
+            (laser.tools, laser.scale),
+            (Tools::only(Kind::Laser), 1000.0)
+        );
+        // From one that knows of a tool that nobody here has thought of.
+        let both = hear(w::Station {
+            tools: [0, 2, 9].into(),
+            scale: 255.0,
+            ..w::Station::default()
+        });
+        let tools = Tools::only(Kind::Printer).with(Kind::Laser);
+        assert_eq!((both.tools, both.scale, both.spindle), (tools, 255.0, 0.0));
     }
 }

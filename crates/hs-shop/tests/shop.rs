@@ -2,7 +2,7 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Ended, Reason, Refusal, Settings, State};
+use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, Settings, State};
 use hs_shop::{
     Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken, RollId, Shape,
     Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
@@ -1341,4 +1341,61 @@ fn a_laser_waits_for_somebody_who_stays_with_it() {
         works.step();
     }
     assert!(matches!(works.shop.stations[1].work, Work::SetUp(_)));
+}
+
+#[test]
+fn one_machine_prints_and_cuts() {
+    let mut works = Works::new(vec![mixed(), mill()]);
+    works.load(0, "PLA", "#ffffff");
+    let plate = works.file("plate", &gcode("PLA", 0.2, 50));
+    let sign = "G21 G90\nM4\nG0 X10 Y10\nG1 X40 S800 F6000\nG1 Y40\nM5\nM2\n";
+    let sign = works.file("sign", sign);
+    let pocket = works.file("pocket", "M3 S9000\nG0 Z5\nG1 X9 Z-3 F300\nM5\n");
+    for (name, file) in [("plate", plate), ("sign", sign), ("pocket", pocket)] {
+        let part = part(name, 1, &[file]);
+        works.shop.add(package(name, 1, vec![part])).unwrap();
+    }
+    for i in 0..3 {
+        let part = &works.shop.queue.packages[i].parts[0];
+        assert_eq!(works.shop.best_fit(part), Fit::Ready, "{i}");
+    }
+    works.shop.clear(0, true);
+    // A print begins by itself, whatever else the machine can do.
+    works.until(600, "it is printed", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert_eq!(works.rigs[0].status().tool, Kind::Printer);
+
+    works.shop.clear(0, true);
+    works.until(10, "it waits for somebody", |w| {
+        matches!(w.shop.stations[0].work, Work::SetUp(_))
+    });
+    let status = works.rigs[0].status();
+    // On the same places of the bed as the print.
+    assert_eq!((status.tool, status.zero), (Kind::Laser, [-32.0, 8.0, 0.0]));
+    // Somebody warms the print head up all the same. Then it is set up for the laser again.
+    works
+        .with(|_, drives| drives[0].command(Command::Heat(NOZZLE, 210.0)))
+        .unwrap();
+    assert_eq!(works.rigs[0].status().tool, Kind::Printer);
+    let start = |works: &mut Works| works.with(|shop, drives| shop.set_up(0, drives[0]));
+    // From there the head would have to go further to the left than it can.
+    assert_eq!(start(&mut works), Err(Refusal::OutOfBounds));
+    assert_eq!(works.rigs[0].status().tool, Kind::Laser);
+    works.with(|_, drives| {
+        drives[0]
+            .command(Command::Jog([60.0, 60.0, 0.0], 100.0))
+            .unwrap();
+    });
+    let rests = |w: &Works| !w.rigs[0].status().moving;
+    works.step();
+    works.until(30, "it is there", rests);
+    works
+        .with(|_, drives| drives[0].command(Command::Zero([true, true, false])))
+        .unwrap();
+    start(&mut works).unwrap();
+    works.until(900, "it is cut", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert_eq!(works.rigs[0].0.let_out, 0);
 }
