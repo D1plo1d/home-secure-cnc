@@ -367,7 +367,8 @@ pub struct Station {
     /// all of it does not have to come off before.
     pub swaps: bool,
     /// How hot the bed stays while a print waits for filament and the heaters have gone
-    /// off, °C. Zero for not at all.
+    /// off, or for somebody to say whether it goes on after the power went, °C. Zero for not
+    /// at all.
     pub bed_rests: f32,
     /// A person starts every job, and nothing goes off a belt before they have seen it.
     pub by_hand: bool,
@@ -1058,9 +1059,15 @@ impl<F: Files> Shop<F> {
         }
         if let State::Waiting(why) = status.state {
             let station = &self.stations[i];
+            // On the way back to where the power went, too, a print is easily lost.
             let for_filament = matches!(
                 why,
-                Reason::RanOut | Reason::Stuck | Reason::Low | Reason::Filament
+                Reason::RanOut
+                    | Reason::Stuck
+                    | Reason::Low
+                    | Reason::Filament
+                    | Reason::Height
+                    | Reason::Returned
             ) || station.guide.is_some()
                 || self.has_none(i, drive);
             let rests = if for_filament { station.bed_rests } else { 0.0 };
@@ -1116,6 +1123,7 @@ impl<F: Files> Shop<F> {
                 }
             }
         }
+        self.rest_bed(i, drive);
         let station = &mut self.stations[i];
         let Some(guide) = &mut station.guide else {
             return;

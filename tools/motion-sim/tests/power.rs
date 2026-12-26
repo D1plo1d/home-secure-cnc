@@ -233,6 +233,11 @@ fn under(there: &[[f64; 4]], at: [f64; 4], bed: Bed) -> f64 {
 
 const SHEET: f64 = 0.1;
 
+std::thread_local! {
+    /// How far back the filament has been at most over a print, in any that came back here.
+    static BACKS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
 /// Switches it on again and goes on from `place`. Returns it once it can go on.
 fn back(
     text: &str,
@@ -250,6 +255,7 @@ fn back(
     m.return_to(job, place);
     let top = there.iter().map(|p| p[2]).fold(0.0, f64::max);
     let (mut before, mut asked, mut holds) = (m.position(), false, 0);
+    let mut lifted = false;
     for _ in 0..900_000 {
         let status = m.controller.status();
         let at = m.position();
@@ -258,6 +264,9 @@ fn back(
         let moved = (0..3).any(|i| (at[i] - before[i]).abs() > 1e-9);
         assert!(!moved || holds > 400, "{holds}");
         holds = if status.holds { holds + 1 } else { 0 };
+        // The filament goes back before the head goes anywhere.
+        lifted |= moved;
+        assert!(lifted || at[3] <= before[3], "{at:?}");
         if moved {
             // By then the bed holds the print again, and the nozzle has let go of it.
             assert!(status.heat[BED] > 55.0, "{:?}", status.heat);
@@ -273,6 +282,10 @@ fn back(
             State::Waiting(Reason::Height) if status.moving => {}
             State::Waiting(Reason::Height) => {
                 asked = true;
+                // Nothing drips on the print meanwhile: the job pulls back by 1.5 mm, but for
+                // what it had pulled back already.
+                assert!(at[3] < 0.01 && at[3] > -2.1, "{at:?}");
+                BACKS.with(|backs| backs.set(backs.get().min(at[3])));
                 let gap = at[2] - under(there, at, bed) - SHEET;
                 assert!(gap > -0.02, "{gap}");
                 if gap > 0.026 {
@@ -288,6 +301,8 @@ fn back(
                 let home = Settings::read(text).unwrap().profile.home[2];
                 assert_eq!(asked, !home.at_max);
                 assert!((status.heat[NOZZLE] - place.heat[NOZZLE]).abs() < 4.0);
+                // It was full, and is back as far as the job does it, or as printers do.
+                assert!((12.9..15.1).contains(&at[3]), "{at:?}");
                 return m;
             }
             other => panic!("{other:?} {:?}", status.ended),
@@ -363,6 +378,7 @@ fn a_print_goes_on_from_where_the_power_went() {
             assert!((-0.5..6.0).contains(&twice), "{what}: {twice}");
         }
     }
+    assert!(BACKS.get() < -1.4, "it drips on the print");
 }
 
 #[test]

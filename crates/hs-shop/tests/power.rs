@@ -256,6 +256,142 @@ fn it_goes_on_after_a_stop_but_not_when_a_person_gives_up() {
     }
 }
 
+/// Goes on for so many minutes.
+fn wait(works: &mut Works, minutes: u32) {
+    for _ in 0..minutes * 60 * 100 {
+        works.step();
+    }
+}
+
+/// How hot the nozzle and the bed are asked to be.
+fn asked(works: &Works) -> [f32; 2] {
+    works.rigs[0].status().heat_target
+}
+
+/// In the middle of a print with a bed at 60 °C, which rests at `rests` in a pause.
+fn warm(card: &Card, rests: f32) -> (Works, Vec<u8>) {
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.stations[0].bed_rests = rests;
+    works.shop.clear(0, true);
+    let file = works.file("ring.gcode", &tall().replace("G28", "M190 S60\nG28"));
+    let ring = package("Ring", 1, vec![part("ring", 1, &[file])]);
+    works.shop.add(ring).unwrap();
+    works.until(900, "it prints", |w| w.rigs[0].status().laying == 4);
+    let kept = works.shop.to_bytes();
+    (works, kept)
+}
+
+fn heat(which: u32, to: f32) -> Do {
+    Do::Heat(w::Heat { which, to })
+}
+
+#[test]
+fn the_bed_can_stay_warm_until_somebody_has_answered() {
+    let card = Card::new(1 << 24);
+    let (before, kept) = warm(&card, 45.0);
+    let mut works = again(&before, &card, &kept);
+    let start = works.rigs[0].0.position();
+    works.step();
+    works.step();
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    assert!(look(&mut works).contains(r#""keeps":45"#));
+    // For as long as it takes, and nothing else.
+    wait(&mut works, 25);
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    assert!((works.rigs[0].status().heat[1] - 45.0).abs() < 2.0);
+    assert_eq!(works.rigs[0].0.position(), start);
+    // Hotter by hand, it goes back to that after a while.
+    assert_eq!(tell(&mut works, heat(1, 60.0)), DONE);
+    wait(&mut works, 1);
+    assert_eq!(asked(&works), [0.0, 60.0]);
+    wait(&mut works, 11);
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    // Then it is as hot as the print had it, and rests again where a person is needed.
+    assert_eq!(tell(&mut works, Do::GoOn), DONE);
+    works.until(600, "it is over the print", |w| {
+        let status = w.rigs[0].status();
+        status.state == State::Waiting(Reason::Height) && !status.moving
+    });
+    assert_eq!(asked(&works)[1], 60.0);
+    wait(&mut works, 11);
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    assert_eq!(tell(&mut works, Do::Touches(0.1)), DONE);
+    works.until(600, "it is ready", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::Returned)
+    });
+    assert_eq!(asked(&works), [200.0, 60.0]);
+    assert_eq!(tell(&mut works, Do::Resume), DONE);
+    works.until(600, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    wait(&mut works, 1);
+    assert!(works.rigs[0].status().bed_rests == 0.0);
+
+    // When it is taken off instead, the bed goes off.
+    let card = Card::new(1 << 24);
+    let (before, kept) = warm(&card, 45.0);
+    let mut works = again(&before, &card, &kept);
+    wait(&mut works, 1);
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    works.shop.clear(0, false);
+    works.step();
+    assert_eq!(asked(&works), [0.0; 2]);
+}
+
+#[test]
+fn the_bed_stays_cold_unless_it_should_be_warm() {
+    // Not if nobody has said so, and no hotter than it was.
+    for (rests, bed) in [(0.0, 0.0), (90.0, 60.0)] {
+        let card = Card::new(1 << 24);
+        let (before, kept) = warm(&card, rests);
+        let mut works = again(&before, &card, &kept);
+        wait(&mut works, 1);
+        assert_eq!(asked(&works), [0.0, bed], "{rests}");
+    }
+    // Nor under a print that had a cold one.
+    let card = Card::new(1 << 24);
+    let (mut before, _) = printing(&card);
+    before.shop.stations[0].bed_rests = 45.0;
+    let mut works = again(&before, &card, &before.shop.to_bytes());
+    wait(&mut works, 1);
+    assert!(works.shop.can_go_on(0));
+    assert_eq!(asked(&works), [0.0; 2]);
+
+    // Somebody lets it cool: it stays so, also after the next power cut.
+    let card = Card::new(1 << 24);
+    let (before, kept) = warm(&card, 45.0);
+    let mut works = again(&before, &card, &kept);
+    wait(&mut works, 1);
+    assert_eq!(tell(&mut works, heat(1, 0.0)), DONE);
+    wait(&mut works, 1);
+    assert_eq!(asked(&works), [0.0; 2]);
+    let mut works = again(&works, &card, &kept);
+    wait(&mut works, 1);
+    assert!(works.shop.can_go_on(0));
+    assert_eq!(asked(&works), [0.0; 2]);
+
+    // The same if the machine was stopped: in the print, or while it kept its bed warm.
+    for waits in [false, true] {
+        let card = Card::new(1 << 24);
+        let (mut works, kept) = warm(&card, 45.0);
+        if waits {
+            works = again(&works, &card, &kept);
+            wait(&mut works, 1);
+            assert_eq!(asked(&works), [0.0, 45.0]);
+        }
+        assert_eq!(tell(&mut works, Do::Stop), DONE);
+        wait(&mut works, 1);
+        assert_eq!(tell(&mut works, Do::Clear), DONE);
+        wait(&mut works, 1);
+        assert_eq!(asked(&works), [0.0; 2], "{waits}");
+        let mut works = again(&works, &card, &kept);
+        wait(&mut works, 1);
+        assert!(works.shop.can_go_on(0));
+        assert_eq!(asked(&works), [0.0; 2], "{waits}");
+    }
+}
+
 /// Another with the same on it.
 fn same(card: &Card) -> Card {
     let copy = Card::new(1 << 24);

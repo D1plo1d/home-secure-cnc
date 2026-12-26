@@ -711,6 +711,8 @@ message Trail {
   repeated float zero = 9;
   // If it was measured.
   BedShape bed = 10;
+  // Somebody pressed Stop, or something was wrong: the bed is not to be kept warm.
+  bool off = 11;
 }
 
 // How uneven a bed is.

@@ -190,6 +190,20 @@ impl Stage {
         assert!(self.shop.can_go_on(0));
     }
 
+    /// The same, and nobody has pressed Stop, so its bed is kept warm.
+    fn is_cut_short_and_warm(&mut self) {
+        self.shop.stations[0].bed_rests = 100.0;
+        self.is_cut_short();
+        self.drive.place = None;
+        self.shop.take_up(0, &mut self.drive).unwrap();
+        let status = &mut self.drive.status;
+        (status.state, status.job) = (State::Idle, false);
+        (status.heat, status.heat_target) = ([22.0, 80.0], [0.0, 80.0]);
+        self.shop.tick(self.now, &mut [&mut self.drive]);
+        assert_eq!(self.shop.bed_waits_at(0), Some(80.0));
+        assert_eq!(self.drive.asked.pop(), Some(Command::BedRests(80.0)));
+    }
+
     fn says(&mut self) -> String {
         self.look().words().collect::<Vec<_>>().join(" ")
     }
@@ -338,6 +352,11 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             s.shop.stations[0].work = Work::Done(s.job, Ended::Cancelled)
         }),
         ("cut short", Stage::is_cut_short),
+        ("cut short, warm", Stage::is_cut_short_and_warm),
+        ("cut short, warm, given up", |s| {
+            s.is_cut_short_and_warm();
+            s.press("Give it up");
+        }),
         ("pulled out", |s| {
             let id = s.roll("PLA", "#ffffff", None);
             s.shop.stations[0].off = Some(id);
@@ -683,6 +702,17 @@ fn it_asks_before_it_goes_on_after_the_power_went() {
         Command::Resume,
     ];
     assert_eq!(stage.drive.asked, asked);
+
+    // Whoever gives it up can have the bed cool first.
+    let mut stage = self::stage("lamp");
+    stage.is_cut_short_and_warm();
+    stage.press("Give it up");
+    assert!(stage.says().contains("80 °C"));
+    stage.press("Let the bed cool");
+    assert_eq!(stage.drive.asked, [Command::Heat(1, 0.0)]);
+    assert_eq!(stage.shop.bed_waits_at(0), None);
+    assert!(stage.says().contains("Take off what there is"));
+    assert!(!stage.says().contains("80 °C."));
 
     let mut stage = self::stage("lamp");
     stage.is_cut_short();
