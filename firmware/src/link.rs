@@ -4,17 +4,24 @@
 //! the job here; the core with the motors picks them up between two buffers and
 //! leaves how it stands. Nobody holds the lock for longer than a short copy, so
 //! neither core ever waits long for the other.
+//!
+//! The next [`HOLDS`] bytes of the job are here, so that the print goes on as it should
+//! while the core with the network does something else for a while: pictures, a browser that
+//! connects, a card that is slow (`tools/motion-sim/tests/stalls.rs`).
 
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Command, Refusal, Settings, Status};
+use hs_cnc::{Ahead, Command, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
 pub const PIECE: usize = 2048;
+
+/// How much of the job waits here. Five seconds of 1500 lines each, and minutes of most jobs.
+pub const HOLDS: usize = 256 * 1024;
 
 /// How long a command may take to be answered. The motion looks every
 /// millisecond, so only a core that has stopped takes this long; the watchdog
@@ -27,10 +34,7 @@ struct Post {
     settings: Option<Settings>,
     answer: Option<Result<(), Refusal>>,
     status: Option<Status>,
-    wants: Option<(u32, usize)>,
-    piece: [u8; PIECE],
-    /// Where in the job the piece is, and how long.
-    ready: Option<(u32, usize)>,
+    job: Ahead<'static>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
 }
@@ -45,9 +49,7 @@ impl Link {
             settings: None,
             answer: None,
             status: None,
-            wants: None,
-            piece: [0; PIECE],
-            ready: None,
+            job: Ahead::none(),
             alive: false,
         })))
     }
@@ -76,14 +78,9 @@ impl Link {
         });
     }
 
-    /// Takes the piece of the job waiting, if any, into `out`: where it is, and
-    /// how long.
-    pub fn piece(&self, out: &mut [u8; PIECE]) -> Option<(u32, usize)> {
-        self.with(|post| {
-            let (at, len) = post.ready.take()?;
-            out[..len].copy_from_slice(&post.piece[..len]);
-            Some((at, len))
-        })
+    /// Takes the next bytes of the job, which are at `at`, and says how many there were.
+    pub fn piece(&self, at: u32, out: &mut [u8]) -> usize {
+        self.with(|post| post.job.take(at, out))
     }
 
     /// Whether the core with the network has looked in since this was last asked.
@@ -91,12 +88,9 @@ impl Link {
         self.with(|post| core::mem::take(&mut post.alive))
     }
 
-    /// Says how things stand, and which bytes of the job are wanted.
-    pub fn say(&self, status: Status, wants: Option<(u32, usize)>) {
-        self.with(|post| {
-            post.status = Some(status);
-            post.wants = wants;
-        });
+    /// Says how things stand.
+    pub fn say(&self, status: Status) {
+        self.with(|post| post.status = Some(status));
     }
 }
 
@@ -108,10 +102,23 @@ pub struct Remote {
 }
 
 impl Remote {
-    /// `None` until the other core has said how it stands.
-    pub fn new(link: &'static Link) -> Option<Self> {
-        let status = link.with(|post| post.status)?;
-        Some(Self { link, status })
+    /// With memory for what is ahead of the motion. Waits for the other core to say how it
+    /// stands, which it does within a few milliseconds.
+    pub fn new(link: &'static Link, memory: &'static mut [u8]) -> Self {
+        link.with(|post| post.job = Ahead::new(memory));
+        let status = loop {
+            if let Some(status) = link.with(|post| post.status) {
+                break status;
+            }
+            core::hint::spin_loop();
+        };
+        Self { link, status }
+    }
+
+    /// Whether what is ahead of the motion runs short: getting more of the job comes before
+    /// anything that can wait.
+    pub fn is_short(&self) -> bool {
+        self.link.with(|post| post.job.is_short())
     }
 
     /// Looks how it stands now, and shows that this core is alive.
@@ -149,9 +156,8 @@ impl Drive for Remote {
             post.answer = None;
             post.command = Some(command);
             // Bytes of a job before this are of no use to the next.
-            if matches!(command, Command::Start(_)) {
-                post.ready = None;
-                post.wants = None;
+            if let Command::Start(len) = command {
+                post.job.begin(len);
             }
         });
         let answer = self.answer(ANSWER);
@@ -171,20 +177,12 @@ impl Drive for Remote {
     }
 
     fn wants(&self) -> Option<(u32, usize)> {
-        self.link.with(|post| match post.ready {
-            Some(_) => None,
-            None => post.wants.map(|(at, room)| (at, room.min(PIECE))),
-        })
+        let wants = self.link.with(|post| post.job.wants());
+        wants.map(|(at, room)| (at, room.min(PIECE)))
     }
 
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
-        self.link.with(|post| {
-            let len = bytes.len().min(PIECE);
-            post.piece[..len].copy_from_slice(&bytes[..len]);
-            post.ready = Some((at, len));
-            // Until the other core has taken it and says what it wants next.
-            post.wants = None;
-            len
-        })
+        let bytes = &bytes[..bytes.len().min(PIECE)];
+        self.link.with(|post| post.job.put(at, bytes))
     }
 }

@@ -83,6 +83,24 @@ printed. The renderer needs about 18 kB of RAM, a queue of 128 moves about
 10 kB. On the C5, planning fine curves in software floating point would take
 most of the only core.
 
+### In cycles, beside a core that streams video
+
+The S31 has 320,000 cycles in a millisecond. `HS_S31=1 bench/device/run.sh` runs the same with
+the chip's caches modelled, and counts every instruction for more than it should take (jumps 3
+cycles, sums with fractions 4 or 5, divisions 31). What the other core does to this one is to use
+the cache that both have for data, and to be in the way at the external RAM.
+
+| A millisecond of all that the motors' core does | On average | Worst |
+|---|---|---|
+| The other core does nothing | 213,000 | 277,000 |
+| It has emptied the shared cache each time, and external RAM takes three times as long | 224,000 | 323,000 |
+| The same on a delta over an uneven bed, without reading the file | 228,000 | 309,000 |
+
+The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. So a third is left,
+video takes some 5% of what there is, and a millisecond that takes longer than one is made up for
+by the twelve that are ready. **These are estimates.** Only a board can say what is so, and it
+does: see [below](camera.md#what-to-look-at-on-a-real-board).
+
 ## What comes from Klipper
 
 [Klipper](https://www.klipper3d.org) showed what good motion on cheap hardware

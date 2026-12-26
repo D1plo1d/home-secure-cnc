@@ -19,6 +19,7 @@ mod motion;
 mod screen;
 
 use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
@@ -195,7 +196,7 @@ impl hs_device::Machine for Printer {
             .camera
             .filter(|_| self.shop.looks_through().is_none())?;
         // What the machine needs to go on with goes first. Its own core has no part in this.
-        if self.drive.wants().is_some() {
+        if self.drive.is_short() {
             return Some(0);
         }
         Some(ROOM[usize::from(!self.shop.is_busy())])
@@ -322,13 +323,8 @@ async fn main(spawner: Spawner) -> ! {
         onboarding: board::ONBOARDING,
         machine: move || {
             motion::start(moving, core, &LINK);
-            // It says how it stands within a few milliseconds.
-            let drive = loop {
-                if let Some(drive) = Remote::new(&LINK) {
-                    break drive;
-                }
-                core::hint::spin_loop();
-            };
+            // Too much for internal memory, so it is in external RAM.
+            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak());
             Some(Box::new(Printer {
                 // Until the card is found.
                 shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),

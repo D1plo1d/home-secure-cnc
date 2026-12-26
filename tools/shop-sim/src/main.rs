@@ -32,7 +32,7 @@ mod screen;
 
 use bed::Bed;
 use card::Card;
-use hs_cnc::{Command, Kind, Profile, Refusal, Settings, State, Status};
+use hs_cnc::{Ahead, Command, Kind, Profile, Refusal, Settings, State, Status};
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
@@ -47,6 +47,8 @@ use std::time::{Duration, Instant};
 /// A machine as the shop sees it.
 struct Rig {
     machine: Machine,
+    /// The next part of the job, as between the cores of a chip (`firmware/src/link.rs`).
+    ahead: Ahead<'static>,
     bed: Bed,
     making: bool,
     /// Since when somebody has had a hand on its switches.
@@ -74,13 +76,16 @@ impl Drive for Rig {
         self.machine.controller.status()
     }
     fn command(&mut self, command: Command) -> Result<(), Refusal> {
+        if let Command::Start(len) = command {
+            self.ahead.begin(len);
+        }
         self.machine.controller.command(command)
     }
     fn wants(&self) -> Option<(u32, usize)> {
-        self.machine.controller.wants()
+        self.ahead.wants()
     }
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
-        self.machine.controller.feed(at, bytes)
+        self.ahead.put(at, bytes)
     }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let profile = settings.profile;
@@ -174,7 +179,12 @@ impl World {
             rig.machine.hand = rig
                 .hand
                 .is_some_and(|since| since.elapsed().as_millis() < 1500);
+            let mut piece = [0; 2048];
             for _ in 0..ms {
+                if let Some((at, room)) = rig.machine.controller.wants() {
+                    let len = rig.ahead.take(at, &mut piece[..room.min(2048)]);
+                    rig.machine.controller.feed(at, &piece[..len]);
+                }
                 rig.machine.step();
                 rig.bed.watch(&rig.machine, belt);
             }
@@ -533,6 +543,7 @@ fn main() {
             .take(most)
             .map(|machine| Rig {
                 machine,
+                ahead: Ahead::new(vec![0; 256 * 1024].leak()),
                 bed: Bed::default(),
                 making: false,
                 hand: None,
