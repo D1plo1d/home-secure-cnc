@@ -211,7 +211,7 @@ const TROUBLE = {
   "no touch": "the probe touched nothing",
 };
 const REFUSAL = {
-  "old page": "The page around this app is from before labels. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
+  "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
 };
 function stopped(live, station) {
@@ -311,8 +311,12 @@ function runsOut(station) {
   return live.roll !== undefined && roll && short > 0 ? `<p class="small">About ${amount(short, roll.weight)} short: it will wait for another roll.</p>` : "";
 }
 
-// Whether the device's camera looks at this machine: it looks at its first.
-const watched = (station, i) => shop.camera && !station.at.device && i === 0;
+// The camera that looks at this machine, if any: a device's looks at its first. One that is
+// a device of its own (`id`) can be seen from here whichever printer it helps.
+function watched(station, i) {
+  if (!station.at.device) return i ? null : shop.through || shop.camera;
+  return station.at.i ? null : states.get(station.at.device)?.state?.through;
+}
 
 function stationCard(station, i) {
   const { live, work } = station;
@@ -618,7 +622,7 @@ function stationSheet(i) {
       <div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
-    ${watched(station, i) || shop.lapses && !station.at.device ? `<div class="group">${watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
+    ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
     ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">Name, size, nozzle, motors and heaters</p></button>
@@ -636,21 +640,38 @@ function stationSheet(i) {
 let watching = null; // Stops what is shown now.
 let eyeSays = "";
 function leaveEye() { watching?.(); watching = null; eyeSays = ""; if (film) { URL.revokeObjectURL(film.address); film.over = true; film = null; } }
-const filmed = (station, i) => `<div class="row"><div class="grow"><p>Time lapse of every print</p><p class="muted small">${shop.camera.keeps ? "A picture of each layer, kept on the SD card" : "Needs an SD card in the printer"}</p></div><button class="side" role="switch" aria-checked="${station.films}" aria-label="Time lapse of every print" data-act="films" data-i="${i}" ${shop.camera.keeps || station.films ? "" : "disabled"}>${station.films ? "On" : "Off"}</button></div>`;
+const filmed = (station, i, { keeps } = watched(station, i)) => `<div class="row"><div class="grow"><p>Time lapse of every print</p><p class="muted small">${keeps ? "A picture as each layer begins, kept on the SD card" : "Needs an SD card in the printer"}</p></div><button class="side" role="switch" aria-checked="${station.films}" aria-label="Time lapse of every print" data-act="films" data-i="${i}" ${keeps || station.films ? "" : "disabled"}>${station.films ? "On" : "Off"}</button></div>`;
+// Why nothing is to be seen through a camera that is a device of its own.
+const BLIND = { away: "cannot be reached by the printer. Is it on?", off: "is switched off, in its own app.", nothing: "sees nothing. Its own app says why." };
+let blind = false;
 function eyeSheet(i) {
-  const station = shop.stations[i], { camera } = shop, eye = $("eye");
+  const station = shop.stations[i], camera = watched(station, i), eye = $("eye");
   if (!camera) return null;
+  // Once it sees again, so does whoever is looking.
+  if (blind && !BLIND[camera.sees]) queueMicrotask(() => openEye(i));
+  blind = Boolean(BLIND[camera.sees]);
+  const says = BLIND[camera.sees] ? `${camera.name} ${BLIND[camera.sees]}` : eyeSays, size = { width: 1280, height: 720, ...(camera.id ? {} : camera) };
   // The canvas is as large as what is shown on it.
-  return `${heading(esc(station.name))}<div class="eye"><canvas id="eye" width="${eye?.width || camera.width}" height="${eye?.height || camera.height}" role="img" aria-label="What the camera sees now"></canvas>${eyeSays ? `<p>${esc(eyeSays)}</p>` : ""}</div>
+  return `${heading(esc(station.name))}<div class="eye"><canvas id="eye" width="${eye?.width || size.width}" height="${eye?.height || size.height}" role="img" aria-label="What the camera sees now"></canvas>${says ? `<p>${esc(says)}</p>` : ""}</div>
     <p class="muted small figures">${doing(station)}${station.live.job ? ` · ${leftLine(station)}` : ""}</p>
     ${station.live.state === "stopped" || !station.live.job && station.live.state === "idle" ? "" : `<div class="actions">${station.live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}<button class="side danger" data-act="stop" data-i="${i}">Stop everything now</button></div>`}
-    <div class="group">${filmed(station, i)}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>`;
+    ${station.at.device ? "" : `<div class="group">${filmed(station, i)}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>`}`;
+}
+// The page has the person's list of devices: it asks which of them it is to be.
+async function lookThrough(i) {
+  const picked = await askPage({ camera: { of: shop.stations[i].name, now: shop.through?.id || "" } });
+  if (!picked) return;
+  if (picked.id === undefined) throw new Refused("old page");
+  await askHere("lookThrough", { camera: bytesOf(picked.id), name: picked.name });
+  await look();
+  if (picked.id) await openEye(i); else close();
 }
 async function openEye(i) {
+  blind = false;
   open(() => eyeSheet(i));
   const mine = $("eye"), { live } = await script("film.js", "hsFilm");
   // It may have been closed again meanwhile.
-  if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); });
+  if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, watched(shop.stations[i], i)?.id);
 }
 
 let lapses = null, dropping = null; // The list, and the one that somebody may take away.
@@ -1373,7 +1394,7 @@ const ACTS = {
   "setup-done": (d) => command(d.i, { isSetUp: {} }),
   clear: (d) => ask("clear", { machine: d.i, good: d.good }),
   rest: (d) => filament(d.i, { resting: !shop.stations[d.i].resting }),
-  eye: (d) => openEye(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
+  eye: (d) => openEye(+d.i), "look-through": (d) => lookThrough(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
   lapses: () => { open(lapsesSheet); return getLapses(); }, lapse: (d) => { openLapse(+d.id); },
   "lapse-save": async (d) => { const { machine, name } = lapses.find((l) => l.id === +d.id); const answer = await askPage({ picture: film.video, name: `${plain(name)} on ${machine}`, how: "save" }); if (answer?.length) throw new Refused("old page"); },
   "lapse-forget": async (d) => {
@@ -1434,7 +1455,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["eye", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

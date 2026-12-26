@@ -42,6 +42,11 @@ pub(crate) fn member(bytes: &[u8]) -> Option<Member> {
     bytes.try_into().ok()
 }
 
+/// The camera that is meant, and what it is called.
+pub(crate) fn through(from: w::Through) -> Option<(Member, String)> {
+    Some((member(&from.camera)?, cut(&from.name)))
+}
+
 pub(crate) fn shared(bytes: &[u8]) -> Option<Shared> {
     bytes.try_into().ok()
 }

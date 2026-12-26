@@ -521,6 +521,8 @@ pub enum RequestWhat {
     /// One of another device's: from then on it is on its way here, to be read with
     /// `read_file`.
     FetchLapse(u32),
+    /// Another device that is a camera and looks at the first machine; with no `camera`, none.
+    LookThrough(Through),
 }
 
 impl RequestWhat {
@@ -554,6 +556,7 @@ impl RequestWhat {
     pub const FORGET_LAPSE: u32 = 28;
     pub const FORGET_LAPSES_OF: u32 = 29;
     pub const FETCH_LAPSE: u32 = 30;
+    pub const LOOK_THROUGH: u32 = 31;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -564,7 +567,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 30;
+    pub const LAST: u32 = 31;
 }
 
 impl Owned for Request {
@@ -704,6 +707,11 @@ impl Owned for Request {
                 let Some(RequestWhat::FetchLapse(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            250 => {
+                if !matches!(self.what, Some(RequestWhat::LookThrough(_))) { self.what = Some(RequestWhat::LookThrough(Default::default())); }
+                let Some(RequestWhat::LookThrough(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -741,6 +749,7 @@ impl Owned for Request {
             Some(RequestWhat::ForgetLapse(v)) => { put_u64(out, 28, u64::from(*v)); }
             Some(RequestWhat::ForgetLapsesOf(v)) => { put_bytes(out, 29, v); }
             Some(RequestWhat::FetchLapse(v)) => { put_u64(out, 30, u64::from(*v)); }
+            Some(RequestWhat::LookThrough(v)) => { put_message(out, 31, v); }
         }
     }
 }
@@ -2484,11 +2493,12 @@ pub struct State {
     pub screen_locked: bool,
     /// What devices call the file with this device's `Lapses`: 68 bytes.
     pub lapses: Vec<u8>,
+    pub through: Option<Through>,
 }
 
 impl State {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 14;
+    pub const LAST: u32 = 15;
 }
 
 impl Owned for State {
@@ -2508,6 +2518,7 @@ impl Owned for State {
             98 => To::Message(self.release.get_or_insert_with(Default::default)),
             104 => To::Bool(&mut self.screen_locked),
             114 => To::Bytes(&mut self.lapses),
+            122 => To::Message(self.through.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -2527,6 +2538,36 @@ impl Owned for State {
         if let Some(v) = &self.release { put_message(out, 12, v); }
         some_u64(out, 13, u64::from(self.screen_locked));
         some_bytes(out, 14, &self.lapses);
+        if let Some(v) = &self.through { put_message(out, 15, v); }
+    }
+}
+
+/// A camera that is a device of its own, in the group only to help.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Through {
+    /// 8 bytes, as `Machine.device`.
+    pub camera: Vec<u8>,
+    /// What its owner calls it.
+    pub name: String,
+}
+
+impl Through {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for Through {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Bytes(&mut self.camera),
+            18 => To::Text(&mut self.name),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, &self.camera);
+        some_bytes(out, 2, self.name.as_bytes());
     }
 }
 

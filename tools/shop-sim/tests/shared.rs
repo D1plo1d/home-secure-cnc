@@ -371,6 +371,7 @@ impl Workshop {
                     cell,
                     serial: 1,
                     members: codes[..members].iter().map(|code| code.0).collect(),
+                    helpers: Vec::new(),
                 });
                 done(device, Ask::Roster(&roster));
             }

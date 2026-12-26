@@ -155,6 +155,9 @@ struct World {
     started: Instant,
     screen: Option<screen::Screen>,
     eye: hs_shop_device::Eye,
+    /// A camera that is another device.
+    through: hs_shop_device::Through,
+    random: Option<fn(&mut [u8])>,
 }
 
 impl World {
@@ -276,8 +279,19 @@ impl hs_device::Machine for Workshop {
     }
 
     fn event(&mut self) -> Option<Vec<u8>> {
+        let looks_through = {
+            let world = &mut *self.0.lock().expect("no panics");
+            let now = world.started.elapsed().as_millis() as u64;
+            let random = world.random;
+            random.is_some_and(|random| world.through.tend(&mut world.shop, now, random))
+        };
+        if !looks_through {
+            let is = self.1.as_ref().map(camera::Camera::is);
+            self.0.lock().expect("no panics").shop.set_camera(is);
+        }
         // A camera is on while somebody has a use for it.
         if let Some(camera) = &mut self.1
+            && !looks_through
             && self.0.lock().expect("no panics").shop.is_filming()
         {
             camera.take(&self.0, 0);
@@ -303,18 +317,23 @@ impl hs_device::Machine for Workshop {
     // Other devices go by the time of day, however fast the machines run here.
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
         let mut world = self.0.lock().expect("no panics");
-        let now = world.started.elapsed().as_millis() as u32;
-        world.shop.say(now)
+        let now = world.started.elapsed().as_millis();
+        let through = world.through.say(now as u64);
+        through.or_else(|| world.shop.say(now as u32))
     }
 
     fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
         let mut world = self.0.lock().expect("no panics");
-        let now = world.started.elapsed().as_millis() as u32;
-        world.with(|shop, drives| shop.hear(now, from, message, drives));
+        let now = world.started.elapsed().as_millis();
+        if !world.through.hear(now as u64, from, message) {
+            world.with(|shop, drives| shop.hear(now as u32, from, message, drives));
+        }
     }
 
     fn random(&mut self, random: fn(&mut [u8])) {
-        let shop = &mut self.0.lock().expect("no panics").shop;
+        let world = &mut *self.0.lock().expect("no panics");
+        world.random = Some(random);
+        let shop = &mut world.shop;
         hs_shop_device::share(shop, random);
         // A printer is given it by the app, or by another printer. Here there is no need
         // to wait for that, but for who wants to see it (SHOP_SLICER=none).
@@ -523,6 +542,8 @@ fn main() {
             .collect(),
         dir,
         eye: hs_shop_device::Eye::default(),
+        through: hs_shop_device::Through::default(),
+        random: None,
     }));
 
     let running = world.clone();

@@ -506,6 +506,8 @@ pub struct Shop<F> {
     pub screen_locked: bool,
     /// The camera that looks at its machines, if there is one: see [`Self::set_camera`].
     pub camera: Option<crate::Camera>,
+    /// If that is another device: which. See [`Self::look_through`].
+    pub(crate) through: Option<crate::Through>,
     pub(crate) lapses: crate::lapse::Lapses,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
@@ -598,6 +600,7 @@ impl<F: Files> Shop<F> {
             has_screen: false,
             screen_locked: false,
             camera: None,
+            through: None,
             lapses: crate::lapse::Lapses::default(),
             keeps: files.keeps(),
             files,

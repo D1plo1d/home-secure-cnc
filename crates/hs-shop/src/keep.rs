@@ -7,9 +7,10 @@ use crate::share::COPY;
 use crate::shop::{Files, Keeps, Work};
 use crate::slicer::Release;
 use crate::{
-    File, HERE, Job, Key, Material, Names, Package, Part, Queue, Roll, RollId, Share, Shared, Shop,
-    Size, Station, StationConfig, wire,
+    File, HERE, Job, Key, Material, Member, Names, Package, Part, Queue, Roll, RollId, Share,
+    Shared, Shop, Size, Station, StationConfig, wire,
 };
+use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::Ended;
 use hs_wire::{self as w, Message};
@@ -100,6 +101,10 @@ impl<F: Files> Shop<F> {
             release: self.release_here().map(Release::to_wire),
             screen_locked: self.screen_locked,
             lapses: self.lapses.list.map(Vec::from).unwrap_or_default(),
+            through: self.through.as_ref().map(|through| w::Through {
+                camera: through.camera.to_vec(),
+                name: through.name.clone(),
+            }),
         };
         state.to_delimited()
     }
@@ -156,6 +161,9 @@ impl<F: Files> Shop<F> {
         self.rolls = kept.rolls;
         self.label = kept.label;
         self.screen_locked = kept.screen_locked;
+        if kept.through.is_some() {
+            self.look_through(kept.through);
+        }
         self.restore_release(kept.release);
         if let Some(list) = kept.lapses {
             self.restore_lapses(list, &there);
@@ -265,6 +273,7 @@ struct Kept {
     release: Option<Release>,
     screen_locked: bool,
     lapses: Option<Shared>,
+    through: Option<(Member, String)>,
 }
 
 fn from_file(file: &File) -> w::File {
@@ -468,5 +477,6 @@ fn read(state: w::State) -> Option<Kept> {
         release: state.release.as_ref().and_then(Release::from_wire),
         screen_locked: state.screen_locked,
         lapses: wire::shared(&state.lapses),
+        through: state.through.and_then(wire::through),
     })
 }

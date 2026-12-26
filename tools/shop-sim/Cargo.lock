@@ -442,9 +442,12 @@ name = "device-sim"
 version = "0.0.0"
 dependencies = [
  "cpal",
+ "fatfs",
  "getrandom",
+ "hs-camera",
  "hs-device",
  "hs-programs",
+ "hs-shelf",
  "hs-sim",
  "image",
  "openh264",
@@ -735,6 +738,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-camera"
+version = "0.0.0"
+dependencies = [
+ "hs-device",
+ "hs-film",
+ "hs-look",
+ "hs-proto",
+]
+
+[[package]]
 name = "hs-card"
 version = "0.0.0"
 dependencies = [
@@ -818,6 +831,14 @@ dependencies = [
 [[package]]
 name = "hs-film"
 version = "0.0.0"
+
+[[package]]
+name = "hs-look"
+version = "0.0.0"
+dependencies = [
+ "hs-film",
+ "hs-proto",
+]
 
 [[package]]
 name = "hs-lookup"
@@ -929,6 +950,7 @@ version = "0.0.0"
 dependencies = [
  "hs-crypto",
  "hs-device",
+ "hs-look",
  "hs-mldsa",
  "hs-screen",
  "hs-shop",

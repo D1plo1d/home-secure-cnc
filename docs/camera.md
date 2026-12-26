@@ -1,7 +1,8 @@
 # The camera, and time lapses
 
-A printer can show what a USB webcam sees, live in the app, and make a time lapse of every
-print. **None of it has run on a chip or with a real camera yet.** It has been watched in
+A printer can show what a camera sees, live in the app, and make a time lapse of every
+print. The camera is a USB webcam that is plugged into it, or one of Home Secure's own, which
+stands wherever it likes. **None of it has run on a chip or with a real camera yet.** It has been watched in
 the simulator, whose camera draws what the motors' pulses made and encodes that as a real
 one does.
 
@@ -23,6 +24,27 @@ webcam makes JPEGs, which work at up to 720p and take many times that. More in H
 Secure's guide (`home-safe/docs/usb-camera.md`).
 
 It goes on the ESP32-S31's own high-speed USB pins, straight, without a hub, and needs 5 V.
+
+## A camera of its own
+
+Home Secure's own camera (`home-safe/docs/camera.md`) is a device by itself: an ESP32-P4 with a
+sensor, say. Under **Camera** in the printer's menu its owner picks which one looks at the
+printer, with one tap. It has to be in the list on that phone, and on.
+
+- **It joins the printer's group, but only helps** (`home-safe/docs/protocols/cluster.md`). It has
+  no vote and is no printer, so no print ever waits for it, and it goes on recording to its
+  own card as before.
+- **Live**, the phone gets the picture from the camera itself. The printer has nothing to pass
+  on, and so nothing to lose by it. Whoever looks has to be let in by the camera too.
+- **For a time lapse** the printer asks it for a picture as each layer begins, and gets that one
+  only (`home-safe/docs/protocols/look.md`): some 130 kB for each layer. The time lapse is the
+  printer's, on its own card, like any other.
+- If it is off, out of reach, or switched off in its own app, the printer says so, prints on,
+  and leaves the pictures out.
+
+It counts instead of a webcam that is plugged in, until **None** is picked. One camera can look
+at several printers of a group. `crates/hs-shop-device` (`Through`), and
+`tools/shop-sim/through.mjs` for the test in Chrome.
 
 ## The print goes first
 

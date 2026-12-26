@@ -69,6 +69,32 @@ pub struct Camera {
     pub is_film: bool,
 }
 
+/// A camera that is another device of the group's, there to help this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Through {
+    /// Which device.
+    pub camera: Member,
+    /// What its owner calls it.
+    pub name: String,
+    /// How it stands.
+    pub sees: Sees,
+}
+
+/// How a camera stands that is another device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sees {
+    /// It is not to be reached: off, or somewhere else.
+    Away,
+    /// Its owner has switched it off.
+    Off,
+    /// There is something wrong with it.
+    Nothing,
+    /// It is starting.
+    Begins,
+    /// It works.
+    Well(Camera),
+}
+
 /// A time lapse.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Lapse {
@@ -194,6 +220,36 @@ impl<F: Files> Shop<F> {
         if core::mem::replace(&mut self.camera, camera) != camera {
             self.news();
         }
+    }
+
+    /// Which other device is the camera, if one is.
+    pub fn looks_through(&self) -> Option<Member> {
+        self.through.as_ref().map(|through| through.camera)
+    }
+
+    /// Looks through another device of the group from now on, or no longer.
+    pub(crate) fn look_through(&mut self, camera: Option<(Member, String)>) {
+        self.through = camera.map(|(camera, name)| Through {
+            camera,
+            name,
+            sees: Sees::Begins,
+        });
+        self.camera = None;
+        self.changed();
+    }
+
+    /// Says how the camera stands that is another device.
+    pub fn set_sees(&mut self, sees: Sees) {
+        let Some(through) = &mut self.through else {
+            return;
+        };
+        if core::mem::replace(&mut through.sees, sees) != sees {
+            self.news();
+        }
+        self.set_camera(match sees {
+            Sees::Well(camera) => Some(camera),
+            _ => None,
+        });
     }
 
     /// Notices what is printed on a machine, and when it is time for a picture.
