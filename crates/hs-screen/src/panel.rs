@@ -43,6 +43,8 @@ pub enum Page {
     Colours(usize),
     /// Whether to give up what is being made.
     GiveUp,
+    /// The same of what could go on after the power went.
+    TakeOff,
 }
 
 /// How a printer that nobody owns yet stands with being set up.
@@ -355,7 +357,23 @@ impl<F: Files> On<'_, F> {
                     (Look::Stop, "Give up", self.command(CommandWhat::Cancel)),
                     (Look::Side, "No", Act::Show(Page::Home)),
                 ];
-                self.say(&title, "It cannot go on afterwards.", false, &choices);
+                // On the way back to where it was nothing is lost yet.
+                let text = match self.status.state {
+                    State::Returning | State::Waiting(Reason::Height) => {
+                        "You can still have it go on after that."
+                    }
+                    _ => "It cannot go on afterwards.",
+                };
+                self.say(&title, text, false, &choices);
+            }
+            Page::TakeOff => {
+                self.top();
+                let choices: [Choice<'_>; 2] = [
+                    (Look::Main, "It is empty", self.clear(false)),
+                    (Look::Side, "Back", Act::Show(Page::Home)),
+                ];
+                let text = "It cannot go on afterwards. A nozzle that sticks to it has to be warmed up first, in the app.";
+                self.say("Take off what there is", text, false, &choices);
             }
         }
     }
@@ -580,6 +598,24 @@ impl<F: Files> On<'_, F> {
                 let empty = self.clear(true);
                 self.say(&title, text, false, &[(Look::Main, "It is empty", empty)]);
             }
+            Work::Done(job, _) if self.shop.can_go_on(self.i) => {
+                let title = format!("Go on with {}?", or(&self.names(&job).part, "the print"));
+                let done = self.shop.got_to(self.i).unwrap_or(0.0);
+                let text = format!(
+                    "It was cut short at {}%. Look first: does it still stick to the bed, is nothing in the way, is there filament?",
+                    (done * 100.0) as u32
+                );
+                let go_on = self.command(CommandWhat::GoOn);
+                self.say(
+                    &title,
+                    &text,
+                    false,
+                    &[
+                        (Look::Main, "Go on", go_on),
+                        (Look::Side, "Give it up", Act::Show(Page::TakeOff)),
+                    ],
+                );
+            }
             Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
             Work::SetUp(job) => {
                 let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
@@ -749,6 +785,9 @@ impl<F: Files> On<'_, F> {
             State::Resuming if status.heating => "Warming up again",
             State::Resuming => "Going back to it",
             State::Cancelling => "Stopping",
+            State::Returning if status.heat_target == [0.0; 2] => "Reading how far it was",
+            State::Returning if words::warms(status) => "Warming up",
+            State::Returning => "Finding its place",
             _ if status.heating => "Warming up",
             _ if cuts => "Cutting",
             _ => "Printing",
@@ -777,6 +816,8 @@ impl<F: Files> On<'_, F> {
         if status.state == State::Running {
             let pause = self.command(CommandWhat::Pause);
             self.choices(&[(Look::Side, "Pause", pause)]);
+        } else if status.state == State::Returning {
+            self.choices(&[(Look::Side, "Give up", Act::Show(Page::GiveUp))]);
         }
     }
 
@@ -806,6 +847,25 @@ impl<F: Files> On<'_, F> {
         let carry_on = self.filament(FilamentWhat::CarryOn);
         let ran_out = matches!(reason, Reason::RanOut | Reason::Stuck | Reason::Low);
         let is_printer = station.config.can.kind == Kind::Printer;
+        if reason == Reason::Height {
+            let trim = |by| self.command(CommandWhat::Trim(by));
+            let choices: [Choice<'_>; 4] = [
+                (Look::Side, "Down 1 mm", trim(-1.0)),
+                (Look::Side, "Down 0.05 mm", trim(-0.05)),
+                (Look::Side, "Up 0.05 mm", trim(0.05)),
+                (
+                    Look::Main,
+                    "It drags",
+                    self.command(CommandWhat::Touches(words::SHEET)),
+                ),
+            ];
+            return self.say(
+                "How high is it?",
+                "Lay paper on the print. Go down until the nozzle just drags on it.",
+                false,
+                &choices,
+            );
+        }
         if is_printer && !ran_out && (station.loaded.is_none() || status.filament == Some(false)) {
             return self.say(
                 "There is no filament in it",
@@ -886,6 +946,17 @@ impl<F: Files> On<'_, F> {
                     false,
                     &[(Look::Main, "Carry on", resume)],
                 );
+            }
+            // Seen to above.
+            Reason::Height => {}
+            Reason::Returned => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Filament", Act::Show(Page::Filament)),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let text = "It knows where it was. Wipe the nozzle clean, then carry on.";
+                self.say("Ready to go on", text, false, &choices);
             }
             Reason::Asked => {
                 let name = self.making();

@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The power goes, and what was being printed can go on when a person says so.
+
+use hs_cnc::{Command, Ended, Reason, Refusal, State};
+use hs_shop::{Drive, Job, Shop, Store, Work};
+use hs_wire::{self as w, AnswerWhat as Said, CommandWhat as Do, FilamentWhat as On, Message};
+use hs_wire::{RequestWhat as What, State as Kept};
+use motion_sim::machine::{Machine, printer_profile};
+
+mod works;
+use works::*;
+
+/// Ten layers of a square: a minute or so.
+fn tall() -> String {
+    let mut job = gcode("PLA", 0.2, 60);
+    for layer in 2..=10 {
+        let z = 0.2 * f64::from(layer);
+        job = job.replace(
+            "G1 Z10\n",
+            &format!(
+                ";LAYER_CHANGE\nG1 Z{z:.1} F600\nG1 X60 E2 F1500\nG1 Y60 E2\nG1 X10 E2\nG1 Y10 E2\nG1 Z10\n"
+            ),
+        );
+    }
+    job
+}
+
+fn ada() -> Vec<hs_shop::StationConfig> {
+    vec![printer("Ada", 250.0, 100)]
+}
+
+/// A printer in the middle of the second of two.
+fn printing(card: &Card) -> (Works, u32) {
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let file = works.file("ring.gcode", &tall());
+    let ring = package("Ring", 2, vec![part("ring", 1, &[file])]);
+    works.shop.add(ring).unwrap();
+    works.until(300, "the first is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert!(!works.shop.can_go_on(0));
+    works.shop.clear(0, true);
+    works.until(300, "the second is half done", |w| {
+        w.rigs[0].status().laying == 5
+    });
+    for _ in 0..150 {
+        works.step();
+    }
+    (works, file)
+}
+
+/// The same after a restart, with the head where it was left.
+fn again(before: &Works, card: &Card, kept: &[u8]) -> Works {
+    let mut works = Works::with_files(ada(), Store::Card(card.restart()));
+    let [x, y, z, _] = before.rigs[0].0.position();
+    works.rigs[0].0 = Machine::new(printer_profile(), [x, y, z]);
+    works.rigs[0].0.fed = true;
+    assert!(works.shop.restore_bytes(kept));
+    works
+}
+
+fn ask(works: &mut Works, what: What) -> Said {
+    let request = w::Request { what: Some(what) }.to_bytes();
+    let answer = works.with(|shop, drives| shop.request(true, &request, drives));
+    w::Answer::decode(&answer).unwrap().what.unwrap()
+}
+
+fn tell(works: &mut Works, what: Do) -> Said {
+    ask(
+        works,
+        What::Command(w::Command {
+            machine: 0,
+            what: Some(what),
+        }),
+    )
+}
+
+fn look(works: &mut Works) -> String {
+    match ask(works, What::Look) {
+        Said::Json(json) => json,
+        other => panic!("{other:?}"),
+    }
+}
+
+const DONE: Said = Said::Done;
+
+fn job_of(works: &Works) -> Job {
+    works.shop.stations[0].work.job().unwrap()
+}
+
+#[test]
+fn a_print_waits_for_a_person_and_goes_on() {
+    let card = Card::new(1 << 24);
+    let (mut works, file) = printing(&card);
+    // Not everything has to be kept for this all the time.
+    let revision = works.shop.revision();
+    let kept = works.shop.to_bytes();
+    let at = works.rigs[0].status().at;
+    for _ in 0..300 {
+        works.step();
+    }
+    assert_eq!(works.shop.revision(), revision);
+    assert!(works.rigs[0].status().at > at);
+    let last = works.rigs[0].status();
+
+    let mut works = again(&works, &card, &kept);
+    assert!(works.shop.can_go_on(0));
+    let got = works.shop.got_to(0).unwrap() * last.len as f32;
+    let at = last.at as f32;
+    assert!((at - 200.0..=at).contains(&got), "{got} of {at}");
+    let job = job_of(&works);
+    assert_eq!(job.file, file);
+    // Nothing happens by itself, for however long, and nothing that would do harm.
+    let start = works.rigs[0].0.position();
+    for _ in 0..2000 {
+        works.step();
+    }
+    assert_eq!(works.rigs[0].0.position(), start);
+    assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
+    assert!(look(&mut works).contains(r#""ended":"cancelled","goes":"#));
+    for what in [
+        Do::Home(7),
+        Do::Level,
+        Do::Resume,
+        Do::Touches(0.1),
+        Do::Extrude(w::Move {
+            by: 5.0,
+            speed: 1.0,
+        }),
+    ] {
+        assert!(matches!(tell(&mut works, what), Said::Refused(_)));
+    }
+    let change = What::Filament(w::Filament {
+        machine: 0,
+        what: Some(On::Change(w::PutOn::default())),
+    });
+    assert!(matches!(ask(&mut works, change), Said::Refused(_)));
+
+    // They have had a look.
+    assert_eq!(tell(&mut works, Do::GoOn), DONE);
+    assert_eq!(works.shop.stations[0].work, Work::Making(job));
+    assert!(!works.shop.can_go_on(0) && works.shop.is_busy());
+    assert!(matches!(tell(&mut works, Do::GoOn), Said::Refused(_)));
+    let waits = |why| {
+        move |w: &Works| {
+            let status = w.rigs[0].status();
+            status.state == State::Waiting(why) && !status.moving
+        }
+    };
+    works.until(300, "it is over the print", waits(Reason::Height));
+    assert!(look(&mut works).contains(r#""why":"height""#));
+    // Down to a sheet on it.
+    let top = 0.2 * f64::from(last.laying);
+    for _ in 0..200 {
+        if works.rigs[0].0.position()[2] < top + 0.13 {
+            break;
+        }
+        assert_eq!(tell(&mut works, Do::Trim(-0.05)), DONE);
+        works.until(5, "it has moved", waits(Reason::Height));
+    }
+    assert_eq!(tell(&mut works, Do::Touches(0.1)), DONE);
+    works.until(300, "it is ready", waits(Reason::Returned));
+    assert!(look(&mut works).contains(r#""why":"returned""#));
+    assert_eq!(tell(&mut works, Do::Resume), DONE);
+    works.until(600, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+    assert_eq!(works.rigs[0].status().ended, Some(Ended::Done));
+    // Nothing of it is left on the card, and the second counts.
+    assert_eq!(card.ids(), [file]);
+    works.shop.clear(0, true);
+    assert_eq!(works.shop.queue.packages[0].parts[0].made, 2);
+}
+
+#[test]
+fn it_can_be_given_up_and_nothing_old_goes_on() {
+    let card = Card::new(1 << 24);
+    let (before, file) = printing(&card);
+    let kept = before.shop.to_bytes();
+
+    // Somebody takes it off instead.
+    let mut works = again(&before, &card, &kept);
+    assert!(works.shop.can_go_on(0));
+    works.shop.clear(0, false);
+    assert!(!works.shop.can_go_on(0));
+    assert_eq!(card.ids(), [file]);
+    assert!(works.shop.queue.packages[0].parts[0].held);
+    // Even if the power goes before that is written down.
+    let works = again(&before, &card, &kept);
+    assert!(matches!(works.shop.stations[0].work, Work::Done(..)));
+    assert!(!works.shop.can_go_on(0));
+}
+
+#[test]
+fn the_power_can_go_again_on_the_way() {
+    let card = Card::new(1 << 24);
+    let (before, _) = printing(&card);
+    let mut works = again(&before, &card, &before.shop.to_bytes());
+    let got = works.shop.got_to(0);
+    assert_eq!(tell(&mut works, Do::GoOn), DONE);
+    works.until(300, "it is over the print", |w| {
+        w.rigs[0].status().state == State::Waiting(Reason::Height)
+    });
+    let kept = works.shop.to_bytes();
+    let mut works = again(&works, &card, &kept);
+    assert_eq!(works.shop.got_to(0), got);
+    // Given up on the way, it can be tried once more.
+    assert_eq!(tell(&mut works, Do::GoOn), DONE);
+    works.until(300, "it warms up", |w| {
+        w.rigs[0].status().heating || w.rigs[0].status().heat[0] > 50.0
+    });
+    assert_eq!(tell(&mut works, Do::Cancel), DONE);
+    works.until(60, "it has stopped", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Cancelled))
+    });
+    assert_eq!(works.shop.got_to(0), got);
+    assert!(works.shop.can_go_on(0));
+    // Without the card there is no file to go on with.
+    let kept = works.shop.to_bytes();
+    let mut without = Shop::new(ada(), Store::<Card>::Memory(hs_shop::Memory::new(100_000)));
+    assert!(without.restore_bytes(&kept));
+    assert!(!without.can_go_on(0));
+    // Nor if it is another job by now.
+    let mut other = Kept::decode_delimited(&kept).unwrap();
+    other.machines[0].on_bed.as_mut().unwrap().token += 1;
+    let mut works = again(&works, &card, &other.to_delimited());
+    assert!(!works.shop.can_go_on(0));
+    let refused = works.with(|shop, d| shop.take_up(0, d[0]));
+    assert_eq!(refused, Err(Refusal::Nothing));
+}
+
+#[test]
+fn it_goes_on_after_a_stop_but_not_when_a_person_gives_up() {
+    // This takes no card.
+    for (command, goes) in [(Command::Stop, true), (Command::Cancel, false)] {
+        let mut works = Works::new(ada());
+        works.load(0, "PLA", "#ffffff");
+        works.shop.clear(0, true);
+        let file = works.file("ring.gcode", &tall());
+        let ring = package("Ring", 1, vec![part("ring", 1, &[file])]);
+        works.shop.add(ring).unwrap();
+        works.until(300, "it prints", |w| w.rigs[0].status().laying == 4);
+        works.with(|_, d| d[0].command(command)).unwrap();
+        works.until(60, "it has stopped", |w| {
+            matches!(w.shop.stations[0].work, Work::Done(_, Ended::Cancelled))
+        });
+        assert_eq!(works.shop.can_go_on(0), goes, "{command:?}");
+        if goes {
+            assert!(matches!(tell(&mut works, Do::GoOn), Said::Refused(_)));
+            assert_eq!(tell(&mut works, Do::Clear), DONE);
+            assert_eq!(tell(&mut works, Do::GoOn), DONE);
+        }
+    }
+}
+
+/// Another with the same on it.
+fn same(card: &Card) -> Card {
+    let copy = Card::new(1 << 24);
+    copy.0.borrow_mut().0 = card.0.borrow().0.clone();
+    *copy.1.borrow_mut() = card.1.borrow().clone();
+    copy
+}
+
+#[test]
+fn it_is_known_at_every_moment() {
+    let card = Card::new(1 << 24);
+    let (before, _) = printing(&card);
+    let kept = before.shop.to_bytes();
+    // The power goes while something is just being written: at first into the file that there
+    // is, and once it has gone on into the other.
+    for goes_on in [false, true] {
+        for after in 0..9 {
+            let copy = same(&card);
+            let mut works = again(&before, &copy, &kept);
+            let old = works.shop.got_to(0).unwrap();
+            if goes_on {
+                // As if it had been the whole time.
+                assert_eq!(tell(&mut works, Do::GoOn), DONE);
+                works.until(300, "it is over the print", |w| {
+                    let status = w.rigs[0].status();
+                    status.state == State::Waiting(Reason::Height) && !status.moving
+                });
+                assert_eq!(tell(&mut works, Do::Touches(0.1)), DONE);
+                works.until(300, "it is ready", |w| {
+                    w.rigs[0].status().state == State::Waiting(Reason::Returned)
+                });
+            }
+            copy.2.set(Some(after));
+            if goes_on {
+                assert_eq!(tell(&mut works, Do::Resume), DONE);
+                for _ in 0..1000 {
+                    works.step();
+                }
+                assert_eq!(copy.2.get(), Some(0));
+            }
+            let works = again(&works, &copy, &kept);
+            let got = works.shop.got_to(0);
+            assert!(got.is_some_and(|got| got >= old), "{after}: {got:?}, {old}");
+            assert!(got > Some(old) || !goes_on || after < 3, "{after}");
+        }
+    }
+}
+
+#[test]
+fn a_print_longer_than_one_file_of_places_and_a_card_that_fills_up() {
+    // Eight minutes: more than are in a file of them.
+    let card = Card::new(1 << 24);
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    let mut slow = String::from("G28\nM83\nM109 S200\nG1 X10 Y10 Z0.2 F6000\n");
+    for k in 0..300 {
+        // A line a second.
+        let x = if k % 2 == 0 { 12 } else { 10 };
+        slow += &format!(
+            "G1 X{x} E0.1 F120\nG1 Y{:.1} E0.1\n",
+            10.0 + 0.5 * f64::from(k + 1)
+        );
+    }
+    let file = works.file("slow.gcode", &slow);
+    works
+        .shop
+        .add(package("Slow", 1, vec![part("slow", 1, &[file])]))
+        .unwrap();
+    let kept = |works: &Works| works.shop.to_bytes();
+    works.until(300, "it prints", |w| w.rigs[0].status().laying > 0);
+    let bytes = kept(&works);
+    let mut most = 0;
+    // Whenever the power goes, it is known where it was a second before.
+    for n in 0..18 {
+        for _ in 0..1700 {
+            works.step();
+        }
+        let status = works.rigs[0].status();
+        assert!(status.job, "{n}: it is over already");
+        let copy = same(&card);
+        most = most.max(copy.ids().len());
+        let again = again(&works, &copy, &bytes);
+        let got = again.shop.got_to(0).unwrap() * status.len as f32;
+        let behind = status.at as f32 - got;
+        assert!((0.0..60.0).contains(&behind), "{n}: {behind}");
+    }
+    // Now there is no more room. What is known by then is not lost.
+    card.0.borrow_mut().1 = 0;
+    assert!(most <= 2, "{most}");
+    for _ in 0..1000 {
+        works.step();
+    }
+    assert!(works.rigs[0].status().job, "it prints on all the same");
+    let again = again(&works, &card, &bytes);
+    assert!(again.shop.can_go_on(0));
+}

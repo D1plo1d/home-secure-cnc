@@ -183,6 +183,15 @@ impl Files for Card {
     fn list(&self) -> Vec<(u32, u32)> {
         self.ask(|files| files.list().collect())
     }
+    fn save(&mut self, id: u32) -> bool {
+        self.ask(move |files| files.save(id) == Ok(true))
+    }
+    fn cut(&self) -> Vec<(u32, u32)> {
+        self.ask(|files| files.cut().collect())
+    }
+    fn rescue(&mut self, id: u32) -> bool {
+        self.ask(move |files| files.rescue(id))
+    }
     fn keeps(&self) -> Keeps {
         match self.lost.load(Ordering::Relaxed) {
             false => Keeps::Lasting,

@@ -60,6 +60,15 @@ impl Files for Card {
     fn list(&self) -> Vec<(u32, u32)> {
         self.0.list()
     }
+    fn save(&mut self, id: u32) -> bool {
+        self.0.save(id).is_ok()
+    }
+    fn cut(&self) -> Vec<(u32, u32)> {
+        self.0.cut()
+    }
+    fn rescue(&mut self, id: u32) -> bool {
+        self.0.rescue(id)
+    }
     fn keeps(&self) -> Keeps {
         match self.0.is_lost() {
             false => Keeps::Lasting,

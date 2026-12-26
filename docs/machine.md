@@ -96,6 +96,44 @@ back already, so that nothing comes out until the file asks for it.
 Heat and fan change when the head gets to that place in the file, not when the
 line is read, which can be 128 moves earlier.
 
+## After a power cut
+
+`Controller::place` says all that it takes to go on with a print later: how much of the file
+is done, the heat, the fan and the speed as they are now, where zero was, and how uneven the
+bed is, which nobody can measure with a print on it. The shop keeps that once a second
+([`shop.md`](shop.md#a-print-that-was-cut-short)). `Controller::return_to` goes back to there.
+It is never called before a person has said so. Then, in this order:
+
+1. It **reads the file** from the beginning up to the place, without doing any of it. So it
+   knows where the head was, what the extruder counted, and what lies on the bed.
+2. The **bed** gets warm, before anything pulls at the print. Then the **nozzle**, to 40 °C
+   below what it prints at, but hot enough to push filament: it may have stuck, and this is
+   enough to let go. Only then are the motors switched on, as they jump a little when they are.
+3. It goes **straight up**: slowly for the first millimetre, then as far as in a pause, over
+   the highest thing on the bed. All three carriages of a delta go up together, to their
+   switches.
+4. **X and Y home**, up there. So does Z if its switch is at the top.
+5. Where Z finds itself at the bed, it cannot now: the print is in the way. **A person shows
+   it.** The nozzle stops a millimetre above what was laid down last, and somebody takes it
+   down until a sheet of paper on the print just drags (`Trim`, then `Touches`). Nothing goes
+   down by itself any further than it has gone up, so the nozzle cannot run into the print,
+   however the motors stood. They jump by up to two steps when the power comes back, and a
+   heavy bed may have sunk; measured like this, neither matters.
+6. In the corner where a pause goes it gets as hot as it was, and pushes 15 mm of filament
+   through to be full again. There it **waits**, as in any pause, for the nozzle to be wiped or
+   the filament changed.
+
+It begins with the line that was being laid down when the place was noted last. So a line and
+what comes in a second may be laid down twice, and nothing is left out. In simulation the
+power went at random moments of prints on four kinds of machine, with walls, arcs and infill:
+what was on the bed in the end was what is there without that, within 0.06 mm in height and
+0.35 mm sideways, where a line begins from rest instead of on the way
+(`tools/motion-sim/tests/power.rs`).
+
+A **belt** cannot: finding its place would take the head through the print. Nor a mill, whose
+tool stands in the stock, nor a laser, whose stock may have moved. Nor a print of which nothing
+was on the bed yet.
+
 ## G-code
 
 What a slicer has a printer do before and after a print often counts on Marlin,

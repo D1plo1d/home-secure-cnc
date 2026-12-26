@@ -44,6 +44,14 @@ impl Mesh {
         })
     }
 
+    /// The first and the last place, how many there are each way, how high they are, and how
+    /// far up it is followed: what [`Self::new`] takes.
+    #[allow(clippy::type_complexity)]
+    pub fn parts(&self) -> ([[f32; 2]; 2], [usize; 2], &[[f32; MESH]; MESH], [f32; 2]) {
+        let max = [0, 1].map(|i| self.min[i] + (self.count[i] - 1) as f32 / self.per_mm[i]);
+        ([self.min, max], self.count, &self.height, self.fade)
+    }
+
     /// How high the bed is at a place: worked out from the four around it, and
     /// beyond the edge as at the edge.
     pub fn at(&self, x: f32, y: f32) -> f32 {

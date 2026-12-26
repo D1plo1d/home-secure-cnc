@@ -22,11 +22,12 @@ mod sense;
 pub use ahead::Ahead;
 pub use config::{Settings, Why, Wrong};
 pub use controller::{
-    Command, Controller, Ended, Fault, Inputs, Outputs, Reason, Refusal, State, Status, TICK_MS,
-    Trouble,
+    Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, State, Status,
+    TICK_MS, Trouble,
 };
 pub use gcode::{Line, Unreadable};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, Verify};
+pub use hs_motion::{MESH, Mesh};
 pub use profile::{BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile};
 pub use sense::{Scale, Thermistor};
 

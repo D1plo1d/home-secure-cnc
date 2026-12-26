@@ -87,7 +87,8 @@ The printer has a partition table of its own with larger app slots
 ## The SD card
 
 For the files in the queue: with a card in, they and the queue are still there
-after a restart. Without one they are in 8 MB of external RAM, and gone. Any plain
+after a restart, and a print can go on after a power cut
+([how](../docs/shop.md#a-print-that-was-cut-short)). Without one they are in 8 MB of external RAM, and gone. Any plain
 card holder wired for SPI will do, at 3.3 V:
 
 | Holder | Pin |
@@ -101,8 +102,9 @@ The card has to be FAT16 or FAT32. Cards up to 32 GB are sold so; larger ones ha
 to be formatted as FAT32 first. What else is on it stays. Put it in before the
 printer is switched on ([more](../docs/shop.md#where-files-are-kept)).
 
-To try first: does it start at all (400 kHz, then 20 MHz), and does a print go on
-without a gap while a large file is sent.
+To try first: does it start at all (400 kHz, then 20 MHz), does a print go on
+without a gap while a large file is sent, and does it still know where a print is after the
+plug was pulled ten times: some cards need a moment longer than they say.
 
 ## A webcam
 

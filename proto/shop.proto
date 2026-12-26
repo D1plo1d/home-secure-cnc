@@ -328,6 +328,10 @@ message Command {
     Nothing frame = 23;
     // A laser's power, as a share of what the job says.
     float power = 24;
+    // A person has had a look at what was being made when the power went: it goes on.
+    Nothing go_on = 25;
+    // The nozzle touches a sheet on it that is so many mm thick.
+    float touches = 26;
   }
 }
 
@@ -685,4 +689,39 @@ message OnBed {
   string package_name = 7;
   string part_name = 8;
   uint32 seconds = 9;
+}
+
+// Where a print is: one of these about every second in a file of its own, for it to go on
+// after the power has gone.
+message Trail {
+  // Goes up by one with each.
+  uint32 count = 1;
+  // As in `OnBed`, to tell it from another.
+  uint32 file = 2;
+  fixed32 token = 3;
+  // Bytes of the file that are done, and its length.
+  uint32 at = 4;
+  uint32 len = 5;
+  // Of the nozzle and the bed, °C.
+  repeated float heat = 6;
+  // Both 1 for all of it.
+  float fan = 7;
+  float speed = 8;
+  // Where the file's zero was when it began: X, Y and Z.
+  repeated float zero = 9;
+  // If it was measured.
+  BedShape bed = 10;
+}
+
+// How uneven a bed is.
+message BedShape {
+  // The first and the last place, X and Y.
+  repeated float min = 1;
+  repeated float max = 2;
+  // Places along X.
+  uint32 across = 3;
+  // By Y, then X.
+  repeated float height = 4;
+  // Up to where it is followed whole, and from where on not at all.
+  repeated float fade = 5;
 }

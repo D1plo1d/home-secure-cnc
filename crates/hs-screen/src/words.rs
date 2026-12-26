@@ -6,7 +6,7 @@ use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
-use hs_cnc::{BED, Fault, HeatFault, Trouble};
+use hs_cnc::{BED, Fault, HeatFault, Status, Trouble};
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
 /// The colours that filament is said to have.
@@ -172,6 +172,7 @@ pub fn refusal(why: &str) -> &'static str {
     match why {
         "no filament" => "There is no filament in it: put some in first",
         "busy" => "Not while it is doing something else",
+        "unfinished" => "Say first whether the print goes on",
         "not homed" => "It has to find its place first",
         "cold" => "The nozzle is too cold",
         "too hot" => "That is hotter than allowed",
@@ -200,4 +201,13 @@ pub fn setting_up(stands: Setup) -> (&'static str, &'static str) {
             "Scan the code on this screen.",
         ),
     }
+}
+
+/// How thick a sheet of paper is, in millimetres, as in the app.
+pub(crate) const SHEET: f32 = 0.1;
+
+/// Whether a heater is still to get as hot as it should be.
+pub(crate) fn warms(status: &Status) -> bool {
+    let both = status.heat.iter().zip(&status.heat_target);
+    both.into_iter().any(|(now, to)| *to > now + 3.0)
 }

@@ -162,6 +162,19 @@ impl<const N: usize> Engine<N> {
             .push(wanted)
     }
 
+    /// Has the moves queued from now on begin at `place`, in millimetres, as if the machine
+    /// had been held there, although it rests somewhere else. Moves made aside have to
+    /// bring it there before [`Self::release`]. It has to be done with every move.
+    pub fn hold_elsewhere(&mut self, place: [f32; 3]) {
+        self.aside = Some(self.planner.aside());
+        let mut at = self.renderer.position();
+        for i in 0..3 {
+            at[i] = units(place[i]);
+        }
+        self.planner.abandon(at);
+        self.planner.hold();
+    }
+
     /// Where the moves made aside end up, or else where the machine is held, in
     /// millimetres.
     pub fn held_at(&self) -> [f32; 3] {

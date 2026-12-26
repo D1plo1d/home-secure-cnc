@@ -7,7 +7,7 @@
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Probe, Profile, Settings, State, TICK_MS, Verify,
+    Place, Probe, Profile, Settings, State, TICK_MS, Verify,
 };
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -306,6 +306,14 @@ impl Machine {
         self.job = job.as_bytes().to_vec();
         self.controller
             .command(Command::Start(self.job.len() as u32))
+            .expect("the machine is free");
+    }
+
+    /// Goes back to where a job was when the power went.
+    pub fn return_to(&mut self, job: &str, place: &Place) {
+        self.job = job.as_bytes().to_vec();
+        self.controller
+            .return_to(place)
             .expect("the machine is free");
     }
 

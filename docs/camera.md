@@ -118,7 +118,8 @@ memory, and for a group in the record `l` and the device's 8 bytes. Every device
 group fetches the lists, and asks for copies of all that is in them. The film itself is
 fetched when somebody opens it.
 
-A power cut loses the time lapse of the print that it ends.
+A power cut loses the time lapse of the print that it cuts short, also if that goes on: half of
+one is not begun.
 
 The app makes the video (`home-safe/web/film/film.js`): H.264 goes into it as it is, and
 JPEGs are encoded by the browser.

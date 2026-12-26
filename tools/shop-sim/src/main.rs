@@ -14,7 +14,8 @@
 //! - `SHOP_MOST`: how many machines it can drive: one, as a printer's chip, or as
 //!   many as there are from the start.
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
-//! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs.
+//! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs, and where
+//!   the heads are and what is on the beds, for when it is killed in the middle of a print.
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
 //! - `SHOP_SLICER`: `none` to start without the slicer, as a new printer does.
@@ -28,11 +29,12 @@
 mod bed;
 mod camera;
 mod card;
+mod left;
 mod screen;
 
 use bed::Bed;
 use card::Card;
-use hs_cnc::{Ahead, Command, Kind, Profile, Refusal, Settings, State, Status};
+use hs_cnc::{Ahead, Command, Kind, Place, Profile, Refusal, Settings, State, Status};
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
@@ -58,6 +60,9 @@ struct Rig {
     steps: Option<[f32; 4]>,
     /// Where its head was left, if somebody has pushed it there.
     start: Option<[f64; 3]>,
+    /// What the last power cut left, and what the next will.
+    left: Option<left::Left>,
+    leaves: Option<left::Leaves>,
 }
 
 /// Numbers with commas in between, from the environment.
@@ -86,6 +91,14 @@ impl Drive for Rig {
     }
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
         self.ahead.put(at, bytes)
+    }
+    fn place(&self) -> Option<Place> {
+        self.machine.controller.place()
+    }
+    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+        self.machine.controller.return_to(place)?;
+        self.ahead.begin(place.len);
+        Ok(())
     }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let profile = settings.profile;
@@ -122,6 +135,7 @@ impl Drive for Rig {
             }
             _ => start,
         };
+        let (start, lines) = self.left.take().unwrap_or((start, Vec::new()));
         let mut machine = Machine::new(profile, start);
         if let Some(steps) = self.steps {
             machine.really(steps);
@@ -139,7 +153,7 @@ impl Drive for Rig {
             machine.plate = -40.0;
         }
         self.machine = machine;
-        self.bed = Bed::default();
+        self.bed = Bed::with(lines);
         true
     }
 }
@@ -191,10 +205,16 @@ impl World {
             }
             // What a belt has taken away can still be looked at, until the next.
             let making = matches!(station.work, Work::Making(_));
-            if station.work == Work::Clear && !belt || making && !rig.making {
+            let returns = rig.machine.controller.status().state == State::Returning;
+            if station.work == Work::Clear && !belt || making && !rig.making && !returns {
                 rig.bed.clear();
             }
             rig.making = making;
+            if let Some(leaves) = &mut rig.leaves
+                && let Err(why) = leaves.write(rig.machine.position(), &rig.bed)
+            {
+                eprintln!("shop-sim: cannot write down where the head is: {why}");
+            }
         }
         let now = self.rigs[0].machine.ms;
         self.with(|shop, drives| shop.tick(now, drives));
@@ -424,7 +444,8 @@ impl hs_device::Machine for Workshop {
 /// Bytes of the slicer taken in at once.
 const PIECE: usize = 1 << 15;
 
-fn station(name: &str) -> Option<(StationConfig, Machine)> {
+/// `left`: where its head was when it was last on.
+fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine)> {
     let (profile, called, model, cura, start) = match name {
         "ada" => (
             printer_profile(),
@@ -466,7 +487,7 @@ fn station(name: &str) -> Option<(StationConfig, Machine)> {
         slicing: String::new(),
         settings: String::new(),
     };
-    let mut machine = Machine::new(profile, start);
+    let mut machine = Machine::new(profile, left.unwrap_or(start));
     machine.fed = true;
     if profile.kind == Kind::Mill {
         // A plate on the stock.
@@ -487,7 +508,12 @@ fn main() {
     let (configs, machines): (Vec<_>, Vec<_>) = names
         .split(',')
         .filter(|name| !name.trim().is_empty())
-        .map(|name| station(name.trim()).expect("SHOP_MACHINES: ada, bo, router and laser"))
+        .enumerate()
+        .map(|(i, name)| {
+            let left = dir.as_ref().and_then(|dir| left::left(dir, i));
+            let there = station(name.trim(), left.map(|(head, _)| head));
+            there.expect("SHOP_MACHINES: ada, bo, router and laser")
+        })
         .unzip();
     let files = match &dir {
         Some(dir) if setting("SHOP_CARD").as_deref() != Some("none") => {
@@ -545,10 +571,16 @@ fn main() {
                 Machine::new(Profile::nothing(), [5.0; 3])
             }))
             .take(most)
-            .map(|machine| Rig {
+            .enumerate()
+            .map(|(i, machine)| (i, machine, dir.as_ref().and_then(|dir| left::left(dir, i))))
+            .map(|(i, machine, left)| Rig {
                 machine,
+                bed: Bed::with(left.clone().map_or(Vec::new(), |(_, lines)| lines)),
+                left,
+                leaves: dir
+                    .as_ref()
+                    .map(|dir| left::Leaves::new(dir, i).expect("files in SHOP_DIR")),
                 ahead: Ahead::new(vec![0; 256 * 1024].leak()),
-                bed: Bed::default(),
                 making: false,
                 hand: None,
                 steps: None,

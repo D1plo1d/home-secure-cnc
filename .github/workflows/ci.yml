@@ -179,6 +179,8 @@ jobs:
         run: timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The printer's own touch screen
         run: timeout 600 node tools/shop-sim/screen.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: The power goes in the middle of a print, and it goes on
+        run: timeout 400 node tools/shop-sim/power.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The camera, live and as time lapses
         run: timeout 400 node tools/shop-sim/camera.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A camera that is a device of its own

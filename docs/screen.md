@@ -16,6 +16,7 @@ the simulator, with the same program that draws it on the chip.
   colour. How much is on a new roll is not asked: say so in the app, or it is not counted.
 - Asks what has to be asked: whether the bed is empty, how a print came out, whether the
   filament has really run out.
+- After a power cut, asks whether the print goes on, and if so leads through that.
 - **Stop** is there whenever anything is on or moves, and takes one tap.
 
 The words are the app's. Files, printers and settings are left to the app.

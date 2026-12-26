@@ -7,7 +7,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   advance ([`docs/motion.md`](docs/motion.md)).
 - **The machine**: a motor for each axis, CoreXY, deltas and belts; G-code, heaters
   that stop when something is wrong, homing with switches or a probe, uneven beds,
-  pauses that come back to the very place ([`docs/machine.md`](docs/machine.md)).
+  pauses that come back to the very place, and prints that go on after a power cut once you
+  have had a look ([`docs/machine.md`](docs/machine.md)).
 - **Laser cutters**: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
   made in the same pulses as the steps, and there is none without a move
   ([`docs/laser.md`](docs/laser.md), which begins with what it does not keep you safe from).

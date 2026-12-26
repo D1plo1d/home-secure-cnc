@@ -14,7 +14,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Ahead, Command, Refusal, Settings, Status};
+use hs_cnc::{Ahead, Command, Place, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -32,6 +32,10 @@ struct Post {
     command: Option<Command>,
     /// The machine that it is to be from now on.
     settings: Option<Settings>,
+    /// Where in its job it is to go on.
+    back_to: Option<Place>,
+    /// Where the job could go on from now: `hs_cnc::Controller::place`.
+    place: Option<Place>,
     answer: Option<Result<(), Refusal>>,
     status: Option<Status>,
     job: Ahead<'static>,
@@ -47,6 +51,8 @@ impl Link {
         Self(Mutex::new(RefCell::new(Post {
             command: None,
             settings: None,
+            back_to: None,
+            place: None,
             answer: None,
             status: None,
             job: Ahead::none(),
@@ -68,6 +74,16 @@ impl Link {
     /// The machine that it is to be from now on, if that has changed.
     pub fn settings(&self) -> Option<Settings> {
         self.with(|post| post.settings.take())
+    }
+
+    /// Where in its job it is to go on, if somebody has said so.
+    pub fn back_to(&self) -> Option<Place> {
+        self.with(|post| post.back_to.take())
+    }
+
+    /// Says where its job could go on from.
+    pub fn say_place(&self, place: Option<Place>) {
+        self.with(|post| post.place = place);
     }
 
     /// Answers a command, with how things stand after it.
@@ -174,6 +190,22 @@ impl Drive for Remote {
         let answer = self.answer(ANSWER * 4);
         self.link.with(|post| post.settings = None);
         answer == Some(Ok(()))
+    }
+
+    fn place(&self) -> Option<Place> {
+        self.link.with(|post| post.place)
+    }
+
+    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+        self.link.with(|post| {
+            post.answer = None;
+            post.back_to = Some(*place);
+            // It reads the job from its beginning, to know what is done.
+            post.job.begin(place.len);
+        });
+        let answer = self.answer(ANSWER);
+        self.link.with(|post| post.back_to = None);
+        answer.unwrap_or(Err(Refusal::Busy))
     }
 
     fn wants(&self) -> Option<(u32, usize)> {
