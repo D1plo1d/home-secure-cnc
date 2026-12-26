@@ -25,6 +25,11 @@ Secure's guide (`home-safe/docs/usb-camera.md`).
 
 It goes on the ESP32-S31's own high-speed USB pins, straight, without a hub, and needs 5 V.
 
+An ESP32-P4 with a sensor is such a webcam too, with Home Secure's camera firmware: 1080p in
+H.264, and a picture for a time lapse at the moment that it is asked for. The cable goes from
+its high-speed USB port to the printer's, and it needs no network and no setting up
+(`home-safe/docs/camera.md`).
+
 ## A camera of its own
 
 Home Secure's own camera (`home-safe/docs/camera.md`) is a device by itself: an ESP32-P4 with a
@@ -50,17 +55,40 @@ at several printers of a group. `crates/hs-shop-device` (`Through`), and
 
 - **The core that moves the motors has nothing to do with it.** Not a byte of a picture
   passes through it, and it takes nothing that the camera's side could hold.
-- On the other core, what the machine needs to go on with is sent before any picture. While
-  something is printed, pictures take 1 MB a second at most.
+- **The next 256 kB of the job are always in memory**, between the two cores (`hs_cnc::Ahead`):
+  five seconds of the finest curves, and minutes of most prints. While they run short, no
+  picture is sent. So the core with the network may be busy with pictures, a slow card or a
+  browser that connects, and the head does not wait for the next line.
+- While something is printed, pictures take 1 MB a second at most.
 - The chip encrypts them with its own hardware.
 - The camera is off while nobody watches and nothing is filmed.
 - A time lapse waits for nothing. A picture that is not there in time is left out, and the
   card is written a few kilobytes at a time, in between. If the card is full or fails, the
   print goes on and there is no time lapse.
 
-What the two cores do to each other by way of the memory that they share has only been
-estimated. It is one of the things to measure first: whether pulses ever run dry with
-somebody watching.
+### Does it stutter?
+
+Checked on a computer, in three parts:
+
+- **The network's core may stop for seconds.** `tools/motion-sim/tests/stalls.rs` holds it up for
+  a quarter of a second every second and for three seconds now and then, during a print of 1500
+  short lines a second. The motors do exactly what they do without. With only the few kilobytes
+  that the motion holds itself, 0.4 seconds were enough to have the head stand still in the
+  middle of a line; that is what it was like before.
+- **The motors' core has time left.** Some 70% of it goes to the worst job there is, and video on
+  the other core makes that 5% more ([how that was found](motion.md#in-cycles-beside-a-core-that-streams-video)).
+- **The network's core has time left.** 500 kB of H.264 a second take about a twentieth of it for
+  reading the camera and encrypting, going by [counted
+  instructions](../home-safe/docs/device-timings.md), and Wi-Fi comes on top of that.
+
+What this cannot show is how the real chip's memory, its Wi-Fi driver and a real camera get on.
+
+### What to look at on a real board
+
+Start a print with short lines, and open the camera on two phones. If the printer could not
+keep up, it says so when it is tapped in the app: how often the head waited for the file, or
+that fewer than 4 of the 12 milliseconds of steps were left (`waits` and `least` of its
+`live`). Should the steps ever run out, everything goes off and the chip restarts.
 
 ## The moment of a picture
 

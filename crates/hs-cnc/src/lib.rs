@@ -11,6 +11,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod ahead;
 mod config;
 mod controller;
 mod gcode;
@@ -18,6 +19,7 @@ mod heat;
 mod profile;
 mod sense;
 
+pub use ahead::Ahead;
 pub use config::{Settings, Why, Wrong};
 pub use controller::{
     Command, Controller, Ended, Fault, Inputs, Outputs, Reason, Refusal, State, Status, TICK_MS,

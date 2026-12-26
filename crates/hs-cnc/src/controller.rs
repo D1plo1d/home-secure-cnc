@@ -330,7 +330,16 @@ pub struct Status {
     pub tuning: [bool; 2],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
     pub tuned: [Option<[f32; 3]>; 2],
+    /// How often the job did not come in time, since it began, so that the head had to slow
+    /// down for no other reason.
+    pub waits: u32,
+    /// The fewest milliseconds of pulses that were ready since the job began. Not known here:
+    /// whoever plays them can say.
+    pub least: Option<u8>,
 }
+
+/// A job that comes when there are fewer seconds of motion left than this comes late.
+const LATE: f32 = 0.1;
 
 /// More layers than are read ahead, but for those of a line or two.
 const LAYERS: usize = 64;
@@ -579,6 +588,8 @@ pub struct Controller<const N: usize> {
     opens: bool,
     height: f32,
     minutes_left: Option<u16>,
+    /// See [`Status::waits`], and whether it waits now.
+    waits: (u32, bool),
     used_before: f32,
     /// Whether the filament's switch has seen any since the last tick, for how many
     /// ticks it has not, and whether that matters to this job.
@@ -674,6 +685,7 @@ impl<const N: usize> Controller<N> {
             opens: false,
             height: 0.0,
             minutes_left: None,
+            waits: (0, false),
             used_before: 0.0,
             seen: true,
             gone: 0,
@@ -752,6 +764,8 @@ impl<const N: usize> Controller<N> {
                 .map(|t| t.axis),
             tuning: self.heaters.map(|h| h.is_some_and(|h| h.is_tuning())),
             tuned: self.heaters.map(|h| h.and_then(|h| h.tuned())),
+            waits: self.waits.0,
+            least: None,
         }
     }
 
@@ -1408,6 +1422,7 @@ impl<const N: usize> Controller<N> {
         self.laying = 0;
         (self.opens, self.height) = (false, f32::MIN);
         self.minutes_left = None;
+        self.waits = (0, false);
         self.used_before = self.engine.position()[E];
         self.engine.set_mark(0);
         self.state = State::Running;
@@ -1707,6 +1722,9 @@ impl<const N: usize> Controller<N> {
         for _ in 0..256 {
             if self.fed_from == self.fed_to {
                 if self.fed_from < self.len {
+                    let late = self.engine.is_short(LATE);
+                    self.waits.0 += u32::from(late && !self.waits.1);
+                    self.waits.1 |= late;
                     return false;
                 }
                 if self.line_len > 0 {
@@ -1718,6 +1736,7 @@ impl<const N: usize> Controller<N> {
             }
             let byte = self.fed[self.fed_from as usize % FED];
             self.fed_from += 1;
+            self.waits.1 = false;
             if byte == b'\n' {
                 self.read_line();
                 return true;

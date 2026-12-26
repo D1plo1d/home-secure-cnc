@@ -597,6 +597,13 @@ function changesIn(slicing) {
 const slicerLine = () => { const { pack } = shop; return !pack?.here ? "None yet" : `${esc(slicerName(pack))}${pack.next ? `. ${esc(slicerName(pack.next))} ${pack.next.coming ? "is on its way" : "is there for it"}` : ""}`; };
 const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.map((v, k) => Math.round(s.kind === "mill" ? v : v + Math.min(0, s.min[k]))).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
+// Says so if the printer had more to do than it had time for. It never should.
+function behind(live) {
+  const late = live.waits ? `The head had to wait ${many(live.waits, "time")} for the next part of the file.` : "";
+  const close = live.least < 4 ? `The motors were ${live.least} ms from running out of steps.` : "";
+  return late || close ? `<div class="group"><div><p>It could not keep up</p><p class="muted small">${late} ${close} This can leave marks on the print.</p></div></div>` : "";
+}
+
 function stationSheet(i) {
   const station = shop.stations[i], { live } = station, mill = station.kind === "mill";
   const free = live.state === "idle" || (live.state === "waiting" && mill), busy = !free || station.guide;
@@ -613,7 +620,7 @@ function stationSheet(i) {
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
         ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
-    ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]} · Z ${place[2]}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${jog("Z ↑", 0, 0, 1)}${jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span 2">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}

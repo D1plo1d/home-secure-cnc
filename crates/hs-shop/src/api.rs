@@ -1111,6 +1111,12 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
             j.count("left", minutes.into());
         }
         j.number("used", status.used);
+        if status.waits > 0 {
+            j.count("waits", status.waits);
+        }
+        if let Some(least) = status.least {
+            j.count("least", least.into());
+        }
     }
     if let Some(there) = status.filament {
         j.yes("filament", there);

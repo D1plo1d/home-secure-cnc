@@ -47,6 +47,17 @@ const LIMITS: Limits = Limits {
     round: None,
 };
 
+/// Says that a millisecond of work begins (N is odd) or ends, to `s31.c`: to the processor it
+/// is nothing.
+#[inline(always)]
+fn mark<const N: i32>() {
+    #[cfg(target_os = "none")]
+    // SAFETY: it writes to the register that is always zero.
+    unsafe {
+        core::arch::asm!("slti x0, x0, {n}", n = const N, options(nomem, nostack));
+    }
+}
+
 /// Mean and worst of some counts.
 #[derive(Default)]
 struct Tally {
@@ -189,7 +200,7 @@ fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally
         ));
         let mut out = [0u16; SLOTS_PER_SAMPLE];
         let mut render = Tally::default();
-        let mut queued = 0;
+        let (mut queued, mut turn) = (0, 0);
         while queued < count || !engine.is_done() {
             while queued < count && !engine.is_full() {
                 let mut next = pattern(queued);
@@ -197,9 +208,16 @@ fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally
                 engine.push(next).unwrap();
                 queued += 1;
             }
+            if turn % 10 == 0 {
+                mark::<3>();
+            }
             let start = now();
             engine.render(&mut out);
             render.add(now() - start);
+            if turn % 10 == 9 {
+                mark::<4>();
+            }
+            turn += 1;
         }
         assert!(engine.faults() == Default::default());
         report(name, "plan and render 100 us", &render);
@@ -290,6 +308,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     let tallies: [&mut Tally; 4] = [&mut work, &mut turn, &mut tick, &mut feed];
     while controller.status().job {
         // Everything done for a millisecond of pulses, together.
+        mark::<1>();
         let began = now();
         if let Some((at, room)) = controller.wants() {
             let from = at as usize;
@@ -313,6 +332,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         controller.render(&mut out, Inputs::default());
         ms += 1;
         tallies[1].add(now() - began);
+        mark::<2>();
     }
     let status = controller.status();
     assert!(status.ended == Some(hs_cnc::Ended::Done), "{status:?}");

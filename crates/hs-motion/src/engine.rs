@@ -84,6 +84,12 @@ impl<const N: usize> Engine<N> {
         self.planner.is_empty() && self.renderer.is_settled()
     }
 
+    /// Whether it is moving and will come to a stop within so many seconds unless there is
+    /// another move.
+    pub fn is_short(&self, seconds: f32) -> bool {
+        self.running && !self.is_still() && self.planner.queued_seconds() < seconds
+    }
+
     /// What has gone wrong so far.
     pub fn faults(&self) -> Faults {
         self.renderer.faults()

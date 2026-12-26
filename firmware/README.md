@@ -22,13 +22,13 @@ firmware/build.sh
   microsecond from memory, by DMA, without end. Its eight data lines are the
   step and direction pins of four motors. Core 1 keeps 12 ms of bytes ahead, a
   millisecond at a time.
-- **Room.** A millisecond of everything on core 1 takes at most about 112,000
-  instructions of the chip's 320,000 cycles, counted in an emulator
-  (`bench/device`). What the caches cost on a real chip is not in that.
+- **Room.** A millisecond of everything on core 1 takes about 70% of the chip's 320,000
+  cycles for the worst job there is, by an emulator with a model of the caches
+  ([`docs/motion.md`](../docs/motion.md#in-cycles-beside-a-core-that-streams-video)).
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
-- **Between the cores** (`src/link.rs`): one command and its answer, one piece
+- **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
   of the job, how things stand. Each side holds the lock for one short copy.
 - **No `unsafe`** in this repository. It is in the chip's libraries.
 
@@ -110,8 +110,9 @@ On the chip's high-speed USB pins, which the module brings out and which are not
 the serial port, with 5 V of its own. Without one nothing is different. Which one, and what
 it takes: [`docs/camera.md`](../docs/camera.md).
 
-To try first: does the app show it; and with somebody watching during a print, do the pulses
-ever run dry (the chip restarts then).
+To try first: does the app show it; and with somebody watching during a print, does the printer
+say in the app that it could not keep up
+([more](../docs/camera.md#what-to-look-at-on-a-real-board)).
 
 ## A probe
 

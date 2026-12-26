@@ -296,6 +296,9 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut met = started;
     let mut words = [0u16; CHUNK];
     let mut piece = [0u8; PIECE];
+    // The fewest milliseconds of pulses that were ready since the job began.
+    let mut least = AHEAD as u8;
+    let mut had_job = false;
 
     loop {
         // Pulses come first. An empty buffer, or one that nothing leaves any more,
@@ -310,6 +313,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                 core::hint::spin_loop();
             }
         }
+        let ready = AHEAD - (pulses.available_bytes() / CHUNK).min(AHEAD);
+        least = least.min(ready as u8);
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
             let low = [0, 1, 2, 3].map(|i| switches[i].is_low());
@@ -365,7 +370,8 @@ fn run(parts: MotionParts, link: &'static Link) {
             let answer = controller.command(command);
             link.answer(answer, controller.status());
         }
-        if let Some((at, len)) = link.piece(&mut piece) {
+        if let Some((at, room)) = controller.wants() {
+            let len = link.piece(at, &mut piece[..room.min(PIECE)]);
             controller.feed(at, &piece[..len]);
         }
         // A few lines at most between two looks at the buffer.
@@ -397,6 +403,12 @@ fn run(parts: MotionParts, link: &'static Link) {
         if let Some(pin) = &mut pin {
             pin.tend(powers.wanted.probe_out);
         }
-        link.say(controller.status(), controller.wants());
+        let mut status = controller.status();
+        if status.job && !had_job {
+            least = AHEAD as u8;
+        }
+        had_job = status.job;
+        status.least = Some(least);
+        link.say(status);
     }
 }
