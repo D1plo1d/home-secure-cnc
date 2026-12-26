@@ -15,7 +15,8 @@ use crate::{
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why, Wrong,
+    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why,
+    Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -241,7 +242,11 @@ impl<F: Files> Shop<F> {
                 if guided && !matches!(command, Command::Stop | Command::Cancel) {
                     return Some(Err("busy"));
                 }
-                Some(drive.command(command).map_or_else(refused, done))
+                let answer = drive.command(command);
+                if answer.is_ok() && command == Command::Heat(BED, 0.0) && self.can_go_on(i) {
+                    self.let_cool(i);
+                }
+                Some(answer.map_or_else(refused, done))
             }
             What::Filament(filament) => {
                 let i = filament.machine as usize;
@@ -801,6 +806,9 @@ impl<F: Files> Shop<F> {
                     if self.can_go_on(i) {
                         // How far it had got.
                         j.number("goes", self.got_to(i).unwrap_or(0.0));
+                        if let Some(to) = self.bed_waits_at(i) {
+                            j.number("keeps", to);
+                        }
                     }
                     ("done", Some(job))
                 }

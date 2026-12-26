@@ -9,13 +9,14 @@
 //! something in that. The files' numbers are always the same, so nothing else has to be kept
 //! to find them.
 //!
-//! Nothing goes on by itself: [`Shop::take_up`] is for a person who has had a look.
+//! Nothing goes on by itself: [`Shop::take_up`] is for a person who has had a look. Until
+//! then the bed can stay warm: [`Shop::bed_waits_at`].
 
 use crate::Job;
 use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
-use hs_cnc::{Ended, Mesh, Place, Refusal, State, Status};
+use hs_cnc::{BED, Command, Ended, Mesh, Place, Refusal, State, Status};
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
@@ -35,6 +36,8 @@ pub(crate) struct Trail {
     place: Place,
     /// It has not got further since a person had it go on.
     is_old: bool,
+    /// The bed is not kept warm for it: the machine was stopped, or a person let it cool.
+    is_off: bool,
     /// How often it was written down, and when last.
     count: u32,
     last: Option<u32>,
@@ -52,6 +55,7 @@ impl Trail {
         Self {
             place,
             is_old: false,
+            is_off: false,
             count: 0,
             last: None,
             wrote: None,
@@ -87,7 +91,7 @@ pub(crate) fn is_trail(id: u32) -> bool {
     (FIRST..FIRST + 512).contains(&id)
 }
 
-fn write(place: &Place, job: &Job, count: u32) -> Vec<u8> {
+fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
     let bed = place.mesh.as_ref().map(|mesh| {
         let ([min, max], counts, height, fade) = mesh.parts();
         let rows = height[..counts[1]].iter();
@@ -110,6 +114,7 @@ fn write(place: &Place, job: &Job, count: u32) -> Vec<u8> {
         speed: place.speed,
         zero: place.zero.into(),
         bed,
+        off,
     };
     let mut bytes = trail.to_delimited();
     bytes.resize(RECORD, 0);
@@ -160,15 +165,25 @@ impl<F: Files> Shop<F> {
         };
         let now = self.now;
         let station = &mut self.stations[i];
-        let no = station.no;
         let trail = station.trail.get_or_insert_with(|| Trail::new(place));
-        (trail.place, trail.is_old) = (place, false);
+        (trail.place, trail.is_old, trail.is_off) = (place, false, false);
         if self.files.keeps() != Keeps::Lasting || !trail.is_due(now, status) {
             return;
         }
         // Whatever comes of it: a card that is full is asked again in a second.
         trail.last = Some(now);
         (trail.laying, trail.state) = (status.laying, status.state);
+        self.write_place(i, job);
+    }
+
+    /// Writes down what is known of it.
+    fn write_place(&mut self, i: usize, job: &Job) {
+        let station = &mut self.stations[i];
+        let no = station.no;
+        let Some(trail) = &mut station.trail else {
+            return;
+        };
+        let place = trail.place;
         let mut new = false;
         if trail.records == 0 {
             if !self
@@ -180,7 +195,7 @@ impl<F: Files> Shop<F> {
             new = true;
         }
         let id = file(no, trail.which);
-        let bytes = write(&place, job, trail.count + 1);
+        let bytes = write(&place, job, trail.count + 1, trail.is_off);
         let at = trail.records * RECORD as u32;
         if !(self.files.write(id, at, &bytes) && self.files.save(id)) {
             // What there is of it may still be good, so the next goes into the other.
@@ -218,6 +233,45 @@ impl<F: Files> Shop<F> {
         let stopped = matches!(status.state, State::Stopped(_));
         if ended != Ended::Cancelled || !(old || stopped) {
             self.forget_place(i);
+        } else if stopped {
+            self.let_cool(i);
+        }
+    }
+
+    /// The bed is not kept warm any more for what could go on, also after a restart.
+    pub(crate) fn let_cool(&mut self, i: usize) {
+        let station = &mut self.stations[i];
+        let (Some(job), Some(trail)) = (station.work.job(), &mut station.trail) else {
+            return;
+        };
+        if !core::mem::replace(&mut trail.is_off, true) {
+            if self.files.keeps() == Keeps::Lasting {
+                self.write_place(i, &job);
+            }
+            self.changed();
+        }
+    }
+
+    /// How hot the bed of a machine stays until somebody says whether a print goes on that
+    /// the power has cut short, °C: as while one waits for filament, if a person wants that
+    /// ([`Station::bed_rests`](crate::Station)), and never hotter than the print had it.
+    pub fn bed_waits_at(&self, i: usize) -> Option<f32> {
+        let station = self.stations.get(i).filter(|_| self.can_go_on(i))?;
+        let trail = station.trail.as_ref().filter(|trail| !trail.is_off)?;
+        let to = station.bed_rests.min(trail.place.heat[BED]);
+        (to > 0.0).then_some(to)
+    }
+
+    /// Keeps it at that. Nothing else gets warm by itself.
+    pub(crate) fn rest_bed(&mut self, i: usize, drive: &mut dyn Drive) {
+        let status = drive.status();
+        if matches!(status.state, State::Stopped(_)) && self.can_go_on(i) {
+            // Somebody has pressed Stop, or a heater did not do as it should.
+            self.let_cool(i);
+        }
+        let to = self.bed_waits_at(i).unwrap_or(0.0);
+        if status.state == State::Idle && !status.job && status.bed_rests != to {
+            let _ = drive.command(Command::BedRests(to));
         }
     }
 
@@ -225,7 +279,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn restore_place(&mut self, i: usize, job: &Job, there: &[(u32, u32)]) {
         let no = self.stations[i].no;
         let cut = self.files.cut();
-        let mut best: Option<(u32, Place, bool)> = None;
+        let mut best: Option<(w::Trail, Place, bool)> = None;
         for which in [false, true] {
             let id = file(no, which);
             let find = |all: &[(u32, u32)]| all.iter().find(|(there, _)| *there == id).copied();
@@ -245,17 +299,20 @@ impl<F: Files> Shop<F> {
             if let Some((trail, place)) = known
                 && (trail.file, trail.token) == (job.file, job.token)
                 && there.contains(&(job.file, place.len))
-                && best.as_ref().is_none_or(|(count, ..)| trail.count > *count)
+                && best
+                    .as_ref()
+                    .is_none_or(|(other, ..)| trail.count > other.count)
             {
-                best = Some((trail.count, place, which));
+                best = Some((trail, place, which));
             }
         }
         match best {
             None => self.forget_place(i),
-            Some((count, place, which)) => {
+            Some((trail, place, which)) => {
                 self.stations[i].trail = Some(Trail {
                     is_old: true,
-                    count,
+                    is_off: trail.off,
+                    count: trail.count,
                     wrote: Some(place),
                     // This one stays until there is something in the other.
                     which: !which,
@@ -295,7 +352,7 @@ impl<F: Files> Shop<F> {
             return Err(Refusal::Nothing);
         };
         drive.return_to(&trail.place)?;
-        trail.is_old = true;
+        (trail.is_old, trail.is_off) = (true, false);
         station.work = Work::Making(job);
         self.changed();
         Ok(())
@@ -332,10 +389,11 @@ mod tests {
                 zero: [0.0, 1.0, 0.2],
                 mesh,
             };
-            let bytes = write(&place, &job, 9);
+            let bytes = write(&place, &job, 9, mesh.is_some());
             assert_eq!(bytes.len(), RECORD);
             let (trail, back) = read(&bytes).unwrap();
             assert_eq!((trail.count, trail.file, trail.token), (9, 12, 77));
+            assert_eq!(trail.off, mesh.is_some());
             assert_eq!(
                 (back.at, back.len, back.heat),
                 (place.at, place.len, place.heat)

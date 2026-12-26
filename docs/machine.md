@@ -33,7 +33,8 @@ Klipper's names, units and defaults, so a `printer.cfg` can be copied from.
   bed can rest at a temperature that a person has set for the printer (0 at first: it
   goes off as well), so that the print does not come loose. That has no end, and is
   never hotter than the print had it. It warms up again as soon as somebody starts to
-  change the filament.
+  change the filament. A print that waits because the power went has its bed rest at the
+  same temperature, if it was heated ([below](#after-a-power-cut)).
 - The nozzle's own fan runs while the nozzle is on or above 50 °C.
 
 ## What stops the machine
@@ -102,13 +103,16 @@ line is read, which can be 128 moves earlier.
 is done, the heat, the fan and the speed as they are now, where zero was, and how uneven the
 bed is, which nobody can measure with a print on it. The shop keeps that once a second
 ([`shop.md`](shop.md#a-print-that-was-cut-short)). `Controller::return_to` goes back to there.
-It is never called before a person has said so. Then, in this order:
+It is never called before a person has said so. Until then the nozzle and the motors are off;
+the bed too, or it rests as while a print waits for filament, if that is set for the printer
+(`BedRests`). Then, in this order:
 
 1. It **reads the file** from the beginning up to the place, without doing any of it. So it
    knows where the head was, what the extruder counted, and what lies on the bed.
 2. The **bed** gets warm, before anything pulls at the print. Then the **nozzle**, to 40 °C
    below what it prints at, but hot enough to push filament: it may have stuck, and this is
-   enough to let go. Only then are the motors switched on, as they jump a little when they are.
+   enough to let go. Only then are the motors switched on, as they jump a little when they are,
+   and the filament goes back as far as in a pause, so that nothing drips on the print.
 3. It goes **straight up**: slowly for the first millimetre, then as far as in a pause, over
    the highest thing on the bed. All three carriages of a delta go up together, to their
    switches.

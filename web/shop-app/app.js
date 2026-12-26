@@ -245,7 +245,7 @@ function doing(station) {
     case "running": return live.heating ? "Warming up" : station.kind === "printer" ? "Printing" : "Cutting";
     case "pausing": return "Coming to a pause";
     case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
-    case "returning": return !live.want.some(Boolean) ? "Reading how far it was" : live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : "Finding its place";
+    case "returning": return live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : live.want[0] ? "Finding its place" : "Reading how far it was";
     case "cancelling": return "Stopping";
     case "waiting": return "Waiting for you";
     case "stopped": return "Stopped";
@@ -300,8 +300,8 @@ function asks(station, i) {
   if (work.is !== "done") givingUp.delete(keyOf(station));
   if (work.is === "done") {
     const thing = esc(work.name || "It");
-    if (work.goes !== undefined && givingUp.has(keyOf(station))) return box("Take off what there is", "It cannot go on afterwards. If the nozzle sticks to it, warm that up first, under ⋯.", act("clear", "It is empty", 'data-good="0"') + act("keep", "Back", "", false));
-    if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
+    if (work.goes !== undefined && givingUp.has(keyOf(station))) return box("Take off what there is", `It cannot go on afterwards. If the nozzle sticks to it, warm that up first, under ⋯.${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C.` : ""}`, act("clear", "It is empty", 'data-good="0"') + (work.keeps ? act("cool", "Let the bed cool", "", false) : "") + act("keep", "Back", "", false));
+    if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C until then.` : ""}`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
     if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
@@ -648,7 +648,7 @@ function stationSheet(i) {
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
       ${station.belt && !station.hand ? "" : `<div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>`}
-      <div><p>Bed while a print waits for filament</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes, and heats up again before the print goes on.` : "Goes off after 10 minutes. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
+      <div><p>Bed while a print waits</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes without filament, and heats up again before the print goes on. The same if the power goes in a print and comes back, until you say whether it goes on.` : "Goes off after 10 minutes without filament, and stays off after a power cut until you say that the print goes on. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
         ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
@@ -1425,7 +1425,7 @@ const ACTS = {
   slicer: () => aboutSlicer(), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
   "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
   unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask("takeAway", { machine: d.i }); await look(); },
-  "go-on": (d) => command(d.i, { goOn: {} }), trim: (d) => command(d.i, { trim: Number(d.by) }), touches: (d) => command(d.i, { touches: SHEET }),
+  "go-on": (d) => command(d.i, { goOn: {} }), cool: (d) => command(d.i, { heat: { which: 1, to: 0 } }), trim: (d) => command(d.i, { trim: Number(d.by) }), touches: (d) => command(d.i, { touches: SHEET }),
   "give-up": (d) => { givingUp.add(keyOf(shop.stations[d.i])); draw(); }, keep: (d) => { givingUp.delete(keyOf(shop.stations[d.i])); draw(); },
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },

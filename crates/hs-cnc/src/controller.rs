@@ -210,7 +210,8 @@ pub enum Command {
     /// none comes out until the job goes on.
     PullBack,
     /// How hot the bed stays, °C, when the heaters go off in a pause; never hotter than
-    /// the job had it. Zero, as after every pause, has it go off as well.
+    /// the job had it. Zero, as after every pause, has it go off as well. With no job it
+    /// gets that hot now, and stays so until the next one or a zero.
     BedRests(f32),
     /// Take no notice of the filament's switch until the next job.
     NotWatched,
@@ -621,6 +622,8 @@ enum Back {
     Free,
     /// The motors are switched on.
     Grip,
+    /// The filament goes back.
+    Pull,
     /// It goes straight up.
     Up,
     /// The axes home that can with something on the bed.
@@ -1019,6 +1022,18 @@ impl<const N: usize> Controller<N> {
             },
             Command::NotWatched => {
                 self.watched = false;
+                Ok(())
+            }
+            Command::BedRests(to) if self.state == State::Idle && !self.job => {
+                if !(0.0..=1000.0).contains(&to) {
+                    return Err(Refusal::CannotDo);
+                }
+                let now = self.heaters[BED].map_or(0.0, |bed| bed.target());
+                // Somebody may have it hotter, for now.
+                if now < to || (to == 0.0 && now <= self.bed_rests) {
+                    self.heat(BED, to).map_err(|_| Refusal::TooHot)?;
+                }
+                self.bed_rests = to;
                 Ok(())
             }
             Command::BedRests(to) => {
@@ -1624,16 +1639,21 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// How far the job pulls filament back, or printers do if it has not yet.
+    fn pulls(&self) -> f32 {
+        match self.pull {
+            ..0.3 => self.profile.retract,
+            pull => pull,
+        }
+    }
+
     /// Pulls the filament back as far as the job does, or as printers do if it has not
     /// yet.
     fn pull_back(&mut self) {
         if !self.is_warm() {
             return;
         }
-        let pull = match self.pull {
-            ..0.3 => self.profile.retract,
-            pull => pull,
-        };
+        let pull = self.pulls();
         let by = pull - self.back[0];
         if by > 0.0 {
             self.back[0] = pull;
@@ -1653,6 +1673,7 @@ impl<const N: usize> Controller<N> {
         self.job = true;
         self.len = len;
         self.marks = [0; 2];
+        self.bed_rests = 0.0;
         self.zero_before = self.zero;
         self.fed_from = 0;
         self.fed_to = 0;
@@ -2861,6 +2882,31 @@ impl<const N: usize> Controller<N> {
                 if self.now.wrapping_sub(self.since) < GRIPS {
                     return false;
                 }
+                let up = (top + self.profile.lift).min(highest);
+                if !self.is_delta() && up < laid[2] + 1.5 * NEAR {
+                    self.fail(Trouble::OutOfBounds);
+                    return true;
+                }
+                // First of all the filament goes back as far as in a pause, so that nothing
+                // drips on the print until the nozzle is beside it.
+                let back = (now.furthest - now.fed) as f32;
+                self.back = [if back <= PULLS { back } else { 0.0 }; 2];
+                let pull = self.pulls();
+                let by = pull - self.back[0];
+                if by > 0.0 && self.is_warm() {
+                    self.back[0] = pull;
+                    let _ = self.engine.push_anywhere(Move {
+                        to: self.engine.end(),
+                        extrude: -by,
+                        speed: PULL_SPEED,
+                        mark: self.engine.mark(),
+                        beam: Beam::Off,
+                    });
+                    self.engine.go();
+                }
+                Back::Pull
+            }
+            Back::Pull => {
                 if self.is_delta() {
                     // That goes straight up all by itself.
                     self.returning = Some(Returning {
@@ -2871,10 +2917,6 @@ impl<const N: usize> Controller<N> {
                     return true;
                 }
                 let up = (top + self.profile.lift).min(highest);
-                if up < laid[2] + 1.5 * NEAR {
-                    self.fail(Trouble::OutOfBounds);
-                    return true;
-                }
                 // Wherever it stopped, it was no lower than what it had laid down.
                 let [x, y, _] = self.engine.end();
                 self.engine.set_position([x, y, laid[2]]);
@@ -2908,8 +2950,6 @@ impl<const N: usize> Controller<N> {
                 if !warm(NOZZLE) {
                     return false;
                 }
-                let back = (now.furthest - now.fed) as f32;
-                self.back = [0.0, if back <= PULLS { back } else { 0.0 }];
                 let [x, y, _] = self.engine.end();
                 self.engine.hold_elsewhere(now.end);
                 self.aside = Some(now.end);
@@ -2938,7 +2978,8 @@ impl<const N: usize> Controller<N> {
                 if !self.is_hot() {
                     return false;
                 }
-                self.step_aside(self.engine.held_at(), FILLS.0, FILLS.1);
+                let back = core::mem::take(&mut self.back[0]);
+                self.step_aside(self.engine.held_at(), back + FILLS.0, FILLS.1);
                 Back::Filled
             }
             Back::Filled => {
@@ -3663,7 +3704,20 @@ impl<const N: usize> Controller<N> {
         if now.wrapping_sub(self.since) >= IDLE_HOT {
             match self.state {
                 State::Idle => {
-                    self.all_off();
+                    let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
+                    let rests = self.bed_rests.min(bed);
+                    if rests > 0.0 {
+                        self.fan = 0.0;
+                        for (which, to) in [(NOZZLE, 0.0), (BED, rests)] {
+                            if let Some(heater) = &mut self.heaters[which]
+                                && heater.target() > to
+                            {
+                                heater.set(to);
+                            }
+                        }
+                    } else {
+                        self.all_off();
+                    }
                     // Its motor has held for long enough.
                     if self.engine.is_done() {
                         self.turning = None;
