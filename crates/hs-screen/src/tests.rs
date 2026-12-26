@@ -10,7 +10,7 @@ use crate::scene::{BAND_BYTES, BANDS, Rect, Scene, What};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use hs_cnc::{Command, Ended, Fault, HeatFault, Reason, Refusal, State, Status, Trouble};
+use hs_cnc::{Command, Ended, Fault, HeatFault, Place, Reason, Refusal, State, Status, Trouble};
 use hs_shop::*;
 use motion_sim::machine::{Machine, printer_profile};
 use std::println;
@@ -20,6 +20,7 @@ struct Said {
     status: Status,
     asked: Vec<Command>,
     refuses: bool,
+    place: Option<Place>,
 }
 
 impl Drive for Said {
@@ -36,6 +37,14 @@ impl Drive for Said {
     }
     fn wants(&self) -> Option<(u32, usize)> {
         None
+    }
+    fn place(&self) -> Option<Place> {
+        self.place
+    }
+    fn return_to(&mut self, _: &Place) -> Result<(), Refusal> {
+        self.status.state = State::Returning;
+        self.status.job = true;
+        Ok(())
     }
     fn feed(&mut self, _: u32, _: &[u8]) -> usize {
         0
@@ -121,6 +130,7 @@ fn stage(name: &str) -> Stage {
             status,
             asked: Vec::new(),
             refuses: false,
+            place: None,
         },
         panel: Panel::default(),
         now: 1000,
@@ -155,6 +165,29 @@ impl Stage {
         self.look();
         self.touch(Some(self.place(label)));
         self.touch(None);
+    }
+
+    /// It is stopped in the middle of something, and could go on.
+    fn is_cut_short(&mut self) {
+        self.shop.stations[0].work = Work::Making(self.job);
+        self.drive.place = Some(Place {
+            at: 9_990,
+            len: 10_000,
+            heat: [240.0, 80.0],
+            fan: 0.0,
+            speed: 1.0,
+            zero: [0.0; 3],
+            mesh: None,
+        });
+        let status = &mut self.drive.status;
+        (status.state, status.job) = (State::Running, true);
+        self.shop.tick(self.now, &mut [&mut self.drive]);
+        let status = &mut self.drive.status;
+        (status.state, status.job) = (State::Stopped(Fault::Pressed), false);
+        status.ended = Some(Ended::Cancelled);
+        self.shop.tick(self.now, &mut [&mut self.drive]);
+        self.drive.status.state = State::Idle;
+        assert!(self.shop.can_go_on(0));
     }
 
     fn says(&mut self) -> String {
@@ -304,6 +337,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
         ("cancelled", |s| {
             s.shop.stations[0].work = Work::Done(s.job, Ended::Cancelled)
         }),
+        ("cut short", Stage::is_cut_short),
         ("pulled out", |s| {
             let id = s.roll("PLA", "#ffffff", None);
             s.shop.stations[0].off = Some(id);
@@ -330,6 +364,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             State::Running,
             State::Pausing,
             State::Resuming,
+            State::Returning,
             State::Cancelling,
         ] {
             for heating in [false, true] {
@@ -349,6 +384,8 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Reason::RanOut,
             Reason::Stuck,
             Reason::Low,
+            Reason::Height,
+            Reason::Returned,
             Reason::Tool(12),
         ] {
             for rests in [0.0, 100.0] {
@@ -579,6 +616,49 @@ fn giving_up_takes_two_presses() {
     stage.press("Give up");
     stage.press("Give up");
     assert_eq!(stage.drive.asked, [Command::Cancel]);
+}
+
+#[test]
+fn it_asks_before_it_goes_on_after_the_power_went() {
+    let mut stage = stage("lamp");
+    stage.load("PLA", "", None);
+    stage.is_cut_short();
+    let says = stage.says();
+    assert!(
+        says.contains("Go on with lamp?") && says.contains("99%"),
+        "{says}"
+    );
+    // Giving it up takes two presses.
+    stage.press("Give it up");
+    assert!(stage.says().contains("Take off what there is"));
+    stage.press("Back");
+    stage.press("Go on");
+    assert!(stage.says().contains("Reading how far it was"));
+    let status = &mut stage.drive.status;
+    status.heat_target = [200.0, 80.0];
+    assert!(stage.says().contains("Warming up"));
+    stage.drive.status.state = State::Waiting(Reason::Height);
+    stage.press("Down 1 mm");
+    stage.press("Down 0.05 mm");
+    stage.press("Up 0.05 mm");
+    stage.press("It drags");
+    stage.drive.status.state = State::Waiting(Reason::Returned);
+    stage.press("Carry on");
+    let asked = [
+        Command::Trim(-1.0),
+        Command::Trim(-0.05),
+        Command::Trim(0.05),
+        Command::Touches(0.1),
+        Command::Resume,
+    ];
+    assert_eq!(stage.drive.asked, asked);
+
+    let mut stage = self::stage("lamp");
+    stage.is_cut_short();
+    stage.press("Give it up");
+    stage.press("It is empty");
+    assert_eq!(stage.shop.stations[0].work, Work::Clear);
+    assert!(stage.drive.asked.is_empty());
 }
 
 #[test]

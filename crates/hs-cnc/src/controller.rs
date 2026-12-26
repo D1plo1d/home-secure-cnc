@@ -61,6 +61,8 @@ const BELOW: f32 = 4.0;
 /// How much cooler than it prints a nozzle lets go of what it has stuck to, °C, if it is
 /// still hot enough to push filament: that drips less.
 const LETS_GO: f32 = 40.0;
+/// How long the motors have to come to rest where they are switched on, in milliseconds.
+const GRIPS: u32 = 500;
 /// How high above a print the nozzle comes back down before a person takes it to where it
 /// touches, in millimetres.
 const NEAR: f32 = 1.0;
@@ -367,6 +369,10 @@ pub struct Status {
     /// The axis that rests where [`Command::Find`] has found its switch, or has only
     /// gone away from there since. Its motor should hold.
     pub found: Option<usize>,
+    /// Whether the motors should be on. They jump a little when they are switched on, so
+    /// not while the nozzle may stick to a print; and they are let go once nobody knows where
+    /// they are.
+    pub holds: bool,
     /// Which heaters are finding out their settings.
     pub tuning: [bool; 2],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
@@ -559,6 +565,8 @@ enum Back {
     Bed,
     /// The nozzle gets warm enough to let go.
     Free,
+    /// The motors are switched on.
+    Grip,
     /// It goes straight up.
     Up,
     /// The axes home that can with something on the bed.
@@ -846,11 +854,24 @@ impl<const N: usize> Controller<N> {
                 .turning
                 .filter(|t| matches!(t.found, Found::Yes | Found::Left))
                 .map(|t| t.axis),
+            holds: self.holds(),
             tuning: self.heaters.map(|h| h.is_some_and(|h| h.is_tuning())),
             tuned: self.heaters.map(|h| h.and_then(|h| h.tuned())),
             waits: self.waits.0,
             least: None,
         }
+    }
+
+    fn holds(&self) -> bool {
+        let sticks = self
+            .returning
+            .is_some_and(|r| matches!(r.step, Back::Read | Back::Bed | Back::Free));
+        !self.engine.is_still()
+            || self.homed.contains(&true)
+            || (self.job && !sticks)
+            || self
+                .turning
+                .is_some_and(|t| matches!(t.found, Found::Yes | Found::Left))
     }
 
     /// Steps each motor has taken, for tests.
@@ -2625,6 +2646,13 @@ impl<const N: usize> Controller<N> {
             }
             Back::Free => {
                 if !warm(NOZZLE) {
+                    return false;
+                }
+                self.since = self.now;
+                Back::Grip
+            }
+            Back::Grip => {
+                if self.now.wrapping_sub(self.since) < GRIPS {
                     return false;
                 }
                 if self.is_delta() {

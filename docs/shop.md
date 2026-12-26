@@ -119,6 +119,27 @@ is clean. The machine does what it can by itself. The same way serves in the
 middle of a print, when filament runs out or a file asks for a change; the print
 then goes on by itself.
 
+## A print that was cut short
+
+If the power goes in the middle of a print, or somebody presses Stop, the print can go on
+([how](machine.md#after-a-power-cut)). **The printer asks first**, in the app and on its own
+screen: "Go on with …?", and what to look at: whether the print still sticks to the bed,
+whether anything is in the way, whether there is filament. Until then nothing gets warm and
+nothing moves, for however long, and it does nothing else that could run into the print, as
+homing or pushing filament. Somebody can also give it up, and take off what there is.
+
+After a power cut that takes **an SD card**, where the file is. Where the print is goes there
+too, once a second and when a layer begins (`trail.rs`), so the device's flash does not wear
+out. Every record is a block of the card of its own, 4 kB, and outlasts a power cut from the
+moment that it is written. 256 of them are a file; then the next file begins, and the last one
+goes once there is something in the new one. So there is one that is whole at any moment, also
+in the middle of writing (`crates/hs-shop/tests/power.rs` cuts the power after each step of it).
+On a full card the print goes on, and what was known last may be out of date or gone.
+
+The job stays this machine's meanwhile, in a shared queue too: no other printer begins on it.
+If the power goes again on the way back, or somebody stops there, it can be tried once more.
+When a person gives a print up that is running, that is the end of it.
+
 ## By itself, or when somebody says so
 
 Each machine either starts on the next thing it can make by itself, or waits for a person

@@ -299,7 +299,7 @@ fn it_is_known_at_every_moment() {
             let works = again(&works, &copy, &kept);
             let got = works.shop.got_to(0);
             assert!(got.is_some_and(|got| got >= old), "{after}: {got:?}, {old}");
-            assert!(got > Some(old) || !goes_on || after < 4, "{after}");
+            assert!(got > Some(old) || !goes_on || after < 3, "{after}");
         }
     }
 }

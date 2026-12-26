@@ -178,6 +178,11 @@ try {
   await app.locator("#stations .card").first().getByRole("button", { name: /More about/ }).click();
   await lock.click();
   await sheet.getByRole("button", { name: "Done", exact: true }).click();
+  // It could go on from there.
+  await says("Go on with vase");
+  await picture("go-on");
+  await press("Give it up");
+  await picture("give-up");
   await press("It is empty");
   await says("Ready");
   step("the app locks its buttons, and Stop works all the same");

@@ -100,9 +100,10 @@ try {
   await pack("tile").getByText("Bo had begun on it").waitFor({ timeout: 20000 });
   await picture("gone");
   running[1] = await boot("bo", port, "none");
-  await card("Bo").getByText("tile is not finished").waitFor({ timeout: 90000 });
-  await card("Bo").getByRole("button", { name: "It is empty" }).click();
-  await pack("tile").getByRole("button", { name: "Try again" }).click({ timeout: 30000 });
+  // The part is still Bo's, and it can go on with it. (How high it is shown to be does not
+  // matter here: tools/shop-sim/power.mjs.)
+  await card("Bo").getByText("Go on with tile?").waitFor({ timeout: 90000 });
+  for (const name of ["Go on", "It drags", "Carry on"]) await card("Bo").getByRole("button", { name, exact: true }).click({ timeout: 120000 });
   await until("Bo prints again", async () => (await shop()).stations.find((s) => s.name === "Bo")?.work.is === "making");
   check((await its("Bo")).pack.here, "the slicer is on Bo's card still");
   step("a device that goes away is said to be, and one that comes back goes on");

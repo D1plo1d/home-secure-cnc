@@ -103,7 +103,8 @@ impl Files for Card {
         let mut card = self.0.borrow_mut();
         if card.2 {
             let mut saved = self.1.borrow_mut();
-            (saved.0.remove(&id), saved.1.remove(&id));
+            saved.0.remove(&id);
+            saved.1.remove(&id);
             card.0.insert(id, (len, Vec::new()));
         }
         card.2

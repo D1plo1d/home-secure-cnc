@@ -20,6 +20,14 @@ pub struct Bed {
 }
 
 impl Bed {
+    /// What was on it when the power went.
+    pub fn with(lines: Vec<[f32; 5]>) -> Self {
+        Self {
+            lines,
+            ..Self::default()
+        }
+    }
+
     pub fn clear(&mut self) {
         self.lines.clear();
         self.begun += 1;

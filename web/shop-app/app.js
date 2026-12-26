@@ -212,7 +212,7 @@ const TROUBLE = {
 };
 const REFUSAL = {
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
-  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it",
+  "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
 };
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
@@ -244,6 +244,7 @@ function doing(station) {
     case "running": return live.heating ? "Warming up" : station.kind === "mill" ? "Cutting" : "Printing";
     case "pausing": return "Coming to a pause";
     case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
+    case "returning": return !live.want.some(Boolean) ? "Reading how far it was" : live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : "Finding its place";
     case "cancelling": return "Stopping";
     case "waiting": return "Waiting for you";
     case "stopped": return "Stopped";
@@ -258,6 +259,8 @@ function doing(station) {
 // What a machine needs of a person now, if anything: one thing at a time.
 // What becomes of the bed while a print waits for filament.
 const bedWaits = ({ rests }) => ` After 10 minutes the nozzle goes off, and the bed ${rests ? `rests at ${Math.round(rests)} °C` : "with it"}.`;
+// How thick a sheet of paper is, in mm; and whose prints somebody is about to give up.
+const SHEET = 0.1, givingUp = new Set(), keyOf = (station) => `${station.at.device || ""}/${station.at.no}`;
 function asks(station, i) {
   const { live, work, wants } = station, bed = station.kind === "mill" ? "table" : "bed";
   const act = (what, label, more = "", main = true) => `<button class="${main ? "main" : "side"}" data-act="${what}" data-i="${i}" ${more}>${label}</button>`;
@@ -271,6 +274,10 @@ function asks(station, i) {
   if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + labelButtons(station.off) + act("off", "The roll is empty", 'data-empty="1"', false));
   if (live.state === "waiting") {
     const change = act("material", "Change the filament");
+    if (live.why === "height") {
+      const by = (v) => act("trim", `${v < 0 ? "−" : "+"}${Math.abs(v)}`, `style="flex:1 1 3.6rem;padding-inline:.4rem" data-by="${v}" ${live.moving ? "disabled" : ""} aria-label="${Math.abs(v)} mm ${v < 0 ? "down" : "up"}"`, false);
+      return box("How high is it?", `Lay a sheet of paper on the print, under the nozzle. Bring the nozzle down, in mm, until the paper just drags. It is hot.`, `${[-1, -0.1, -0.02, 0.1].map(by).join("")}<span style="flex-basis:100%"></span>${act("touches", "It drags", live.moving ? "disabled" : "")}${act("cancel", "Stop here", "", false)}`);
+    }
     if (station.kind === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
     const on = (main) => act("resume", "Carry on", "", main);
     return {
@@ -280,12 +287,16 @@ function asks(station, i) {
       filament: () => box("Time for another filament", `The print asks for a change here.${bedWaits(station)}`, change + on(false)),
       tool: () => box(`Put in tool ${live.tool}`, "Touch it off on the plate, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       program: () => box("The file asks you to have a look", "", on(true)),
+      returned: () => box("Ready to go on", "It knows where it was, and the nozzle is full again. Wipe it clean, then carry on.", on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
       asked: () => box("Paused", "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
   }
   if (work.is === "unknown") return box(`Is the ${station.belt ? "belt" : bed} empty?`, "It has just been switched on. Take off anything that is on it.", act("clear", "It is empty", 'data-good="1"'));
+  if (work.is !== "done") givingUp.delete(keyOf(station));
   if (work.is === "done") {
     const thing = esc(work.name || "It");
+    if (work.goes !== undefined && givingUp.has(keyOf(station))) return box("Take off what there is", "It cannot go on afterwards. If the nozzle sticks to it, warm that up first, under ⋯.", act("clear", "It is empty", 'data-good="0"') + act("keep", "Back", "", false));
+    if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
     if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
@@ -327,7 +338,7 @@ function stationCard(station, i) {
     ${at ? `<div class="making"><canvas width="208" height="208" data-see="${i}" aria-hidden="true"></canvas><div class="grow"><p>${esc(work.name || "")}</p>
       ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
       <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${runsOut(station)}
-      ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}</div></div>` : ""}
+      ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : live.state === "returning" ? `<button class="side" data-act="cancel" data-i="${i}">Stop here</button>` : ""}</div></div>` : ""}
     ${asks(station, i)}${watched(station, i) ? `<div class="actions"><button class="side" data-act="eye" data-i="${i}">Camera</button></div>` : ""}</div>`;
 }
 function leftLine(station) {
@@ -1386,6 +1397,8 @@ const ACTS = {
   slicer: () => aboutSlicer(), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
   "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
   unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask("takeAway", { machine: d.i }); await look(); },
+  "go-on": (d) => command(d.i, { goOn: {} }), trim: (d) => command(d.i, { trim: Number(d.by) }), touches: (d) => command(d.i, { touches: SHEET }),
+  "give-up": (d) => { givingUp.add(keyOf(shop.stations[d.i])); draw(); }, keep: (d) => { givingUp.delete(keyOf(shop.stations[d.i])); draw(); },
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),

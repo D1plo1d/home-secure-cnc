@@ -370,6 +370,10 @@ fn run(parts: MotionParts, link: &'static Link) {
             let answer = controller.command(command);
             link.answer(answer, controller.status());
         }
+        if let Some(place) = link.back_to() {
+            let answer = controller.return_to(&place);
+            link.answer(answer, controller.status());
+        }
         if let Some((at, room)) = controller.wants() {
             let len = link.piece(at, &mut piece[..room.min(PIECE)]);
             controller.feed(at, &piece[..len]);
@@ -385,13 +389,8 @@ fn run(parts: MotionParts, link: &'static Link) {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
             powers.wanted = controller.tick(ms, sensors.read());
-            // The motors are let go once nobody knows where they are.
-            let status = controller.status();
-            let holding = status.moving
-                || status.homed.contains(&true)
-                || status.job
-                || status.found.is_some();
-            enable.set_level(Level::from(!holding));
+            link.say_place(controller.place());
+            enable.set_level(Level::from(!controller.status().holds));
             if link.is_other_alive() {
                 met = Instant::now();
             }

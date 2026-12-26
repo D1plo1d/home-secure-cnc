@@ -90,9 +90,12 @@ position_endstop: 369.5
 arm_length: 280.4
 ";
 
+/// How high a bed is at a place.
+type Bed = fn(f64, f64) -> f64;
+
 /// Its Z finds itself at the bed, at the top, or with a probe on a bed that is not flat; and
 /// a delta.
-fn kinds() -> [(&'static str, String, [f64; 2], fn(f64, f64) -> f64); 4] {
+fn kinds() -> [(&'static str, String, [f64; 2], Bed); 4] {
     let flat = |_: f64, _: f64| 0.0;
     let warped = |x: f64, y: f64| 0.3 * x / 235.0 - 0.15 * y / 235.0 + 0.05;
     [
@@ -170,7 +173,7 @@ fn job([x0, y0]: [f64; 2], layers: usize) -> String {
     job
 }
 
-fn machine(text: &str, bed: fn(f64, f64) -> f64, start: [f64; 3]) -> Machine {
+fn machine(text: &str, bed: Bed, start: [f64; 3]) -> Machine {
     let settings = Settings::read(text).unwrap_or_else(|why| panic!("{why:?}"));
     let mut machine = Machine::new(settings.profile, start);
     machine.bed = bed;
@@ -179,7 +182,7 @@ fn machine(text: &str, bed: fn(f64, f64) -> f64, start: [f64; 3]) -> Machine {
 }
 
 /// Where the head laid something down on its way: X, Y, Z above the bed, and how much.
-fn laid(path: &[[f64; 4]], bed: fn(f64, f64) -> f64) -> Vec<[f64; 4]> {
+fn laid(path: &[[f64; 4]], bed: Bed) -> Vec<[f64; 4]> {
     // Over five milliseconds: a delta's head trembles by a step while filament that was
     // pulled back comes again.
     path.windows(6)
@@ -198,7 +201,7 @@ struct Print {
     states: Vec<State>,
 }
 
-fn print(text: &str, bed: fn(f64, f64) -> f64, job: &str) -> Print {
+fn print(text: &str, bed: Bed, job: &str) -> Print {
     let mut m = machine(text, bed, [40.0, 30.0, 12.0]);
     m.start(job);
     let (mut places, mut states) = (Vec::new(), Vec::new());
@@ -221,7 +224,7 @@ fn print(text: &str, bed: fn(f64, f64) -> f64, job: &str) -> Print {
 
 /// What the person sees who takes the nozzle down to a sheet on the print: how high what is
 /// under it is.
-fn under(there: &[[f64; 4]], at: [f64; 4], bed: fn(f64, f64) -> f64) -> f64 {
+fn under(there: &[[f64; 4]], at: [f64; 4], bed: Bed) -> f64 {
     let near = there
         .iter()
         .filter(|p| (p[0] - at[0]).hypot(p[1] - at[1]) < 0.25);
@@ -233,7 +236,7 @@ const SHEET: f64 = 0.1;
 /// Switches it on again and goes on from `place`. Returns it once it can go on.
 fn back(
     text: &str,
-    bed: fn(f64, f64) -> f64,
+    bed: Bed,
     job: &str,
     place: &Place,
     left: [f64; 4],
@@ -246,11 +249,15 @@ fn back(
     assert!(m.path.as_ref().unwrap().iter().all(|p| *p == m.position()));
     m.return_to(job, place);
     let top = there.iter().map(|p| p[2]).fold(0.0, f64::max);
-    let (mut before, mut asked) = (m.position(), false);
+    let (mut before, mut asked, mut holds) = (m.position(), false, 0);
     for _ in 0..900_000 {
         let status = m.controller.status();
         let at = m.position();
+        // Switched on, the motors jump by a step or two, so not while it sticks.
+        assert!(!status.holds || status.heat[NOZZLE] > 164.0, "{status:?}");
         let moved = (0..3).any(|i| (at[i] - before[i]).abs() > 1e-9);
+        assert!(!moved || holds > 400, "{holds}");
+        holds = if status.holds { holds + 1 } else { 0 };
         if moved {
             // By then the bed holds the print again, and the nozzle has let go of it.
             assert!(status.heat[BED] > 55.0, "{:?}", status.heat);
