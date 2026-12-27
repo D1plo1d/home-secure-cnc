@@ -25,3 +25,7 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# As in the firmware (firmware/Cargo.toml).
+[profile.release.package.hs-cnc]
+opt-level = "s"

@@ -35,12 +35,13 @@ class Kept(logging.Handler):
     """Keeps what Klipper has to complain about."""
 
     def __init__(self):
-        super().__init__(logging.ERROR)
-        self.said = []
+        super().__init__(logging.WARNING)
+        self.said, self.warned = [], []
 
     def emit(self, record):
         said = self.format(record).strip().splitlines()
-        self.said.append(" / ".join([said[0], said[-1]]))
+        into = self.said if record.levelno >= logging.ERROR else self.warned
+        into.append(" / ".join([said[0], said[-1]]))
 
 
 def expand(stepper):
@@ -221,7 +222,7 @@ def run(klipper, config, job, out):
                 steps[when], steps[what] = (np.array(all) for all in zip(*notes))
     main.finalize()
     if result != "exit" or kept.said:
-        return f"{result}: {'; '.join(kept.said) or printer.get_state_message()}"
+        return f"{result}: {'; '.join((kept.said or kept.warned)[:2]) or printer.get_state_message()}"
     np.savez(out, plan=np.array(rows).reshape(-1, 18), **steps)
     return "ok"
 

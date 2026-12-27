@@ -2969,11 +2969,13 @@ pub struct KeptMachine {
     pub films: bool,
     /// Without it, as if nobody had chosen.
     pub parks: Option<f32>,
+    /// What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
+    pub variables: String,
 }
 
 impl KeptMachine {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 12;
+    pub const LAST: u32 = 13;
 }
 
 impl Owned for KeptMachine {
@@ -2991,6 +2993,7 @@ impl Owned for KeptMachine {
             80 => To::Bool(&mut self.by_hand),
             88 => To::Bool(&mut self.films),
             101 => To::F32(self.parks.get_or_insert_with(Default::default)),
+            106 => To::Text(&mut self.variables),
             _ => return None,
         })
     }
@@ -3008,6 +3011,7 @@ impl Owned for KeptMachine {
         some_u64(out, 10, u64::from(self.by_hand));
         some_u64(out, 11, u64::from(self.films));
         if let Some(v) = &self.parks { put_fixed32(out, 12, v.to_bits()); }
+        some_bytes(out, 13, self.variables.as_bytes());
     }
 }
 

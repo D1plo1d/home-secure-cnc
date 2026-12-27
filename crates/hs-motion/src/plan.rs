@@ -331,6 +331,11 @@ impl<const N: usize> Planner<N> {
         self.leftover.map_or(self.end, |(_, to)| to)
     }
 
+    /// How much filament will have gone in by then, in millimetres.
+    pub fn end_of_filament(&self) -> f64 {
+        self.end_units[E] as f64 / f64::from(UNITS_PER_MM)
+    }
+
     /// Whether everything queued has been handed out.
     pub fn is_empty(&self) -> bool {
         self.len == 0 && self.active.is_none() && self.leftover.is_none()

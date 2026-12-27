@@ -155,7 +155,8 @@ works the other way round.
 | `[probe]`, `[bltouch]` | offsets, speed. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
-| `[input_shaper]`, `[safe_z_home]` | as in Klipper |
+| `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
+| `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |

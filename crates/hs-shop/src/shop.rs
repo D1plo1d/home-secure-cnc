@@ -13,7 +13,10 @@ use crate::{
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Command, Ended, Kind, Place, Reason, Refusal, Settings, State, Status, Wrong};
+use hs_cnc::{
+    Answer, Ask, Command, Ended, Kind, Place, Reason, Refusal, Settings, State, Status, Wrong,
+};
+use hs_macro::Macros;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
@@ -41,6 +44,12 @@ pub trait Drive {
     fn put_aside(&mut self, _place: &Place, _warm: f32) -> Result<(), Refusal> {
         Err(Refusal::CannotDo)
     }
+    /// What it has to know of a macro before its job can go on: `hs_cnc::Controller::asks`.
+    fn asks(&self) -> Option<Ask> {
+        None
+    }
+    /// Tells it: `hs_cnc::Controller::answer`.
+    fn answer(&mut self, _id: u32, _answer: Answer<'_>) {}
     /// Makes it another machine. False if it cannot be, or not now.
     fn set_up(&mut self, _settings: &Settings) -> bool {
         false
@@ -261,8 +270,11 @@ pub struct StationConfig {
     pub settings: String,
 }
 
-/// The longest settings of a machine, and the longest slicing profile, in bytes.
+/// The longest settings of a machine without its macros, and the longest slicing profile, in
+/// bytes.
 pub const LONGEST: usize = 3000;
+/// The longest settings with macros.
+pub const LONGEST_SETTINGS: usize = 9000;
 /// The thinnest layer a printer is trusted with, in micrometres.
 const FINEST: u16 = 80;
 
@@ -316,6 +328,11 @@ impl StationConfig {
         };
         Ok((config, read))
     }
+}
+
+/// The macros in a machine's settings, which were looked at when it was set up.
+fn macros(config: &StationConfig) -> Macros {
+    Macros::read(&config.settings).unwrap_or_default()
 }
 
 /// Why a machine was not added or changed.
@@ -427,6 +444,10 @@ pub struct Station {
     pub resting: bool,
     /// Whether whatever drives it knows its settings.
     pub(crate) installed: bool,
+    /// Its macros.
+    pub(crate) macros: Macros,
+    /// What was wrong with one of them last.
+    pub said: Option<String>,
 }
 
 impl Station {
@@ -440,6 +461,8 @@ impl Station {
         Self {
             no,
             installed: config.settings.is_empty(),
+            macros: macros(&config),
+            said: None,
             config,
             loaded: None,
             roll: None,
@@ -1149,8 +1172,36 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Works out what a job calls.
+    fn see_to_macros(&mut self, i: usize, drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        let mut lines = Vec::new();
+        let mut last = None;
+        // It may ask for more at once, but the queue has to go on as well.
+        for _ in 0..8 {
+            let Some(ask) = drive.asks().filter(|ask| last != Some(ask.id)) else {
+                break;
+            };
+            last = Some(ask.id);
+            let before = station.macros.kept();
+            match station.macros.go_on(ask.call(), &ask.stands, &mut lines) {
+                Ok(is_last) => drive.answer(ask.id, Answer::Lines(&lines, is_last)),
+                Err(why) => {
+                    let mut why = why.0;
+                    why.truncate(why.floor_char_boundary(200));
+                    station.said = Some(why);
+                    drive.answer(ask.id, Answer::Wrong);
+                }
+            }
+            if station.macros.kept() != before {
+                self.revision = self.revision.wrapping_add(1);
+            }
+        }
+    }
+
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
         self.watch_filament(i, drive);
+        self.see_to_macros(i, drive);
         let station = &mut self.stations[i];
         if let Work::Making(job) = station.work {
             let mut bytes = [0; 1024];
@@ -1300,6 +1351,9 @@ impl<F: Files> Shop<F> {
             let station = &mut self.stations[i];
             // It may count from nothing again.
             station.fed = None;
+            let kept = station.macros.kept();
+            station.macros = macros(&config);
+            station.macros.restore(&kept);
             station.config = config;
             station.installed = true;
         }

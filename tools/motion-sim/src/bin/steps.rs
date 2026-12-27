@@ -42,7 +42,8 @@ fn run<const N: usize>() -> Result<(), String> {
         return Err("usage: steps <printer.cfg> <job.gcode> <steps> [X Y Z]".into());
     };
     let read = |name: &String| std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"));
-    let profile = Settings::read(&read(config)?)
+    let config_text = read(config)?;
+    let profile = Settings::read(&config_text)
         .map_err(|why| format!("{config}: {why:?}"))?
         .profile;
     let job = read(job)?;
@@ -67,10 +68,14 @@ fn run<const N: usize>() -> Result<(), String> {
     }
     let stands = machine.controller.stands();
     let before = machine.controller.steps();
+    machine.set_macros(&config_text)?;
     machine.motors.taken = Some(Vec::new());
     machine.start(&job);
     let done = machine.finish(20_000);
     let status = machine.controller.status();
+    if let Some(said) = &machine.said {
+        return Err(format!("a macro: {said}"));
+    }
     let taken = machine.motors.taken.take().unwrap_or_default();
     let mut bytes = Vec::with_capacity(8 * taken.len());
     for (slot, motor, forwards) in taken {

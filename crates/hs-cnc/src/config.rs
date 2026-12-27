@@ -21,8 +21,8 @@
 //! by hand then, and `position_endstop` is where that is.
 
 use crate::{
-    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Retraction,
-    Shaping, Source, Thermistor, Tools, Verify,
+    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Names, Probe, Profile,
+    Retraction, Shaping, Source, Thermistor, Tools, Verify,
 };
 use hs_motion::{
     BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round,
@@ -53,6 +53,8 @@ pub struct Settings {
     pub unchecked: bool,
     /// A person is still going to measure something of it with the machine.
     pub unmeasured: bool,
+    /// The names of its macros.
+    pub names: Names,
 }
 
 /// What is wrong with a machine's settings.
@@ -515,6 +517,7 @@ impl Settings {
             bed: config.pair("home_secure", "bed_size", true)?,
             unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
             unmeasured: is_unmeasured,
+            names: Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?,
         })
     }
 

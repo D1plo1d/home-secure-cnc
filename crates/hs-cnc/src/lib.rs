@@ -20,6 +20,7 @@ mod controller;
 mod gcode;
 mod heat;
 mod profile;
+mod script;
 mod sense;
 
 pub use ahead::Ahead;
@@ -35,6 +36,7 @@ pub use profile::{
     BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile, Retraction, Shaping, Source,
     Tools,
 };
+pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Scale, Thermistor};
 
 /// The nozzle, among the heaters.

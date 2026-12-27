@@ -46,8 +46,6 @@ panic = "abort"
 # chip's library has to be, to run the program from external RAM.
 [profile.release.package.hs-motion]
 opt-level = 3
-[profile.release.package.hs-cnc]
-opt-level = 3
 [profile.release.package.esp-hal]
 opt-level = 3
 [profile.release.package.esp-radio]
@@ -56,6 +54,8 @@ opt-level = 3
 opt-level = 3
 # As in Home Secure's own firmware: messages are small and few, and their code is what counts.
 [profile.release.package.hs-proto]
+opt-level = "z"
+[profile.release.package.hs-macro]
 opt-level = "z"
 [profile.release.package.ml-kem]
 opt-level = 3

@@ -9,12 +9,13 @@
 //! while the core with the network does something else for a while: pictures, a browser that
 //! connects, a card that is slow (`tools/motion-sim/tests/stalls.rs`).
 
+use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Ahead, Command, Place, Refusal, Settings, Status};
+use hs_cnc::{Ahead, Answer, Ask, Command, Place, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -40,8 +41,22 @@ struct Post {
     answer: Option<Result<(), Refusal>>,
     status: Option<Status>,
     job: Ahead<'static>,
+    /// What the controller has to know of a macro, and what it is told.
+    ask: Option<Ask>,
+    told: Option<Told>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
+}
+
+/// An `hs_cnc::Answer`, and to what.
+struct Told {
+    id: u32,
+    /// This core's, and it stays here until there are others: the core with the motors has no
+    /// business with the memory that is shared out.
+    lines: Vec<u8>,
+    /// Nothing if it cannot be worked out.
+    is_last: Option<bool>,
+    is_new: bool,
 }
 
 /// The place where the cores leave things for each other.
@@ -57,6 +72,8 @@ impl Link {
             answer: None,
             status: None,
             job: Ahead::none(),
+            ask: None,
+            told: None,
             alive: false,
         })))
     }
@@ -98,6 +115,26 @@ impl Link {
     /// Takes the next bytes of the job, which are at `at`, and says how many there were.
     pub fn piece(&self, at: u32, out: &mut [u8]) -> usize {
         self.with(|post| post.job.take(at, out))
+    }
+
+    /// Asks for what a macro comes to.
+    pub fn ask(&self, ask: Ask) {
+        self.with(|post| post.ask = Some(ask));
+    }
+
+    /// Hands over what it was told of that, once it was.
+    pub fn answered(&self, id: u32, take: impl FnOnce(Answer<'_>)) {
+        self.with(|post| {
+            let told = post.told.as_mut();
+            let Some(told) = told.filter(|told| told.is_new && told.id == id) else {
+                return;
+            };
+            told.is_new = false;
+            take(match told.is_last {
+                Some(is_last) => Answer::Lines(&told.lines, is_last),
+                None => Answer::Wrong,
+            });
+        });
     }
 
     /// Whether the core with the network has looked in since this was last asked.
@@ -217,6 +254,28 @@ impl Drive for Remote {
         let answer = self.answer(ANSWER);
         self.link.with(|post| post.back_to = None);
         answer.unwrap_or(Err(Refusal::Busy))
+    }
+
+    fn asks(&self) -> Option<Ask> {
+        self.link.with(|post| post.ask)
+    }
+
+    fn answer(&mut self, id: u32, answer: Answer<'_>) {
+        let (lines, is_last) = match answer {
+            Answer::Lines(lines, is_last) => (lines, Some(is_last)),
+            Answer::Wrong => (&[][..], None),
+        };
+        let told = Told {
+            id,
+            lines: lines.into(),
+            is_last,
+            is_new: true,
+        };
+        // What was there before goes once the lock is free again.
+        drop(self.link.with(|post| {
+            post.ask = post.ask.filter(|ask| ask.id != id);
+            post.told.replace(told)
+        }));
     }
 
     fn wants(&self) -> Option<(u32, usize)> {

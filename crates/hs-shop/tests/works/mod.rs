@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use hs_cnc::{Command, Kind, Place, Refusal, Settings, Status, Tools};
+use hs_cnc::{Answer, Ask, Command, Kind, Place, Refusal, Settings, Status, Tools};
 use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Shared, Shop,
     StationConfig, Store,
@@ -40,9 +40,16 @@ impl Drive for Rig {
     fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
         self.0.controller.put_aside(place, warm)
     }
+    fn asks(&self) -> Option<Ask> {
+        self.0.controller.asks()
+    }
+    fn answer(&mut self, id: u32, answer: Answer<'_>) {
+        self.0.controller.answer(id, answer);
+    }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
+        self.0.controller.set_names(&settings.names);
         (self.0.fed, self.0.ms) = (true, ms);
         true
     }

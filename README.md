@@ -9,6 +9,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   that stop when something is wrong, homing with switches or a probe or by a push to the corner, uneven beds,
   pauses that come back to the very place, and prints that go on after a power cut once you
   have had a look ([`docs/machine.md`](docs/machine.md)).
+- **Klipper's G-code**: its commands and the macros of a `printer.cfg`, compared with Klipper itself
+  step by step ([`docs/macros.md`](docs/macros.md)).
 - **Laser cutters**, diode or CO₂, with lid sensors: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
   made in the same pulses as the steps, and there is none without a move
   ([`docs/laser.md`](docs/laser.md), which begins with what it does not keep you safe from).
@@ -75,6 +77,7 @@ it needs a microphone, and both have to be on the same network.
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
+| `crates/hs-macro` | Klipper's macros |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `web/cutter`, `crates/hs-cut` | from a drawing to G-code for a laser, in the app |
 | `tools/assembly`, `examples` | packing an assembly, and one to try |

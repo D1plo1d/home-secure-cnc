@@ -362,6 +362,8 @@ fn run(parts: MotionParts, link: &'static Link) {
     // The fewest milliseconds of pulses that were ready since the job began.
     let mut least = AHEAD as u8;
     let mut had_job = false;
+    // What the other core has been asked last.
+    let mut asked = None;
 
     loop {
         // The machine rests, but its last steps may still be on their way.
@@ -445,6 +447,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             let answer = if resting && !status.moving && !status.job {
                 match renew(&mut controller, &settings.profile, delay) {
                     true => {
+                        controller.set_names(&settings.names);
                         powers.wanted = Outputs::default();
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
@@ -479,6 +482,15 @@ fn run(parts: MotionParts, link: &'static Link) {
             if !controller.work() {
                 break;
             }
+        }
+        // What a macro comes to the other core works out.
+        match controller.asks() {
+            Some(ask) if asked != Some(ask.id) => {
+                asked = Some(ask.id);
+                link.ask(ask);
+            }
+            Some(ask) => link.answered(ask.id, |answer| controller.answer(ask.id, answer)),
+            None => asked = None,
         }
         sensors.tend();
         if next_look <= Instant::now() {
