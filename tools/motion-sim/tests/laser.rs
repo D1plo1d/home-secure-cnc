@@ -3,7 +3,7 @@
 //! A laser cutter that is not there: what its pins make of a job, and that they make nothing
 //! where there should be nothing.
 
-use hs_cnc::{Command, Ended, Kind, Reason, Refusal, Settings, State, Trouble, Why};
+use hs_cnc::{Command, Ended, Kind, Reason, Refusal, Settings, Source, State, Tools, Trouble, Why};
 use motion_sim::machine::{Burn, LASER, Machine, laser_profile, mill_profile};
 
 const ALL: Command = Command::Home([true; 3]);
@@ -155,7 +155,7 @@ fn opening_the_lid_puts_it_out_at_once() {
     machine.start("M4 S800 M8\nG1 X200 F6000\nG1 X0\nM5\nM2\n");
     assert!(machine.until(20, |m| m.position()[0] > 100.0));
     machine.run(200);
-    assert!(machine.lit && machine.outputs.fan == 1.0 && machine.outputs.nozzle_fan);
+    assert!(machine.lit && machine.outputs.air == 1.0 && machine.outputs.exhaust);
     machine.open = true;
     machine.step();
     assert!(!machine.lit && !machine.controller.may_light());
@@ -387,9 +387,9 @@ fn it_goes_round_the_edge_in_the_dark() {
 fn the_fumes_are_drawn_off_for_a_while() {
     let mut machine = cut("M4 S500\nG1 X20 F3000\nM2\n");
     machine.run(30_000);
-    assert!(machine.outputs.nozzle_fan);
+    assert!(machine.outputs.exhaust);
     machine.run(40_000);
-    assert!(!machine.outputs.nozzle_fan);
+    assert!(!machine.outputs.exhaust);
 }
 
 #[test]
@@ -409,9 +409,10 @@ fn its_settings_have_to_say_what_keeps_it_in() {
     let read = |from: &str, to: &str| Settings::read(&LASER.replace(from, to));
     let settings = read("", "").unwrap();
     let profile = settings.profile;
-    assert_eq!(profile.kind, Kind::Laser);
+    assert_eq!(profile.tools, Tools::only(Kind::Laser));
     assert!(profile.is_flat());
-    assert_eq!(profile.spindle, 1000.0);
+    let laser = profile.laser.unwrap();
+    assert_eq!((laser.source, laser.scale), (Source::Co2, 1000.0));
     assert_eq!(profile.engine.machine.beam.unwrap().cycle, 100);
     for (from, to, key, why) in [
         ("lid_pin: ^!PA2\n", "", "lid_pin", Why::Missing),
@@ -428,10 +429,14 @@ fn its_settings_have_to_say_what_keeps_it_in() {
         ("max_power: 0.8\n", "", "max_power", Why::Missing),
         ("max_power: 0.8", "max_power: 80", "max_power", Why::Number),
         ("cycle_time: 0.0001\n", "", "cycle_time", Why::Missing),
+        ("type: co2\n", "", "type", Why::Missing),
+        ("type: co2", "type: yag", "type", Why::Unsupported),
+        // A tube without water cracks.
+        ("^!PA3", "none", "cooling_pin", Why::Missing),
         (
-            "[laser]",
-            "[spindle]\nmax_speed: 1\n[laser]",
-            "scale",
+            "max_power: 0.8",
+            "max_power: 0.1\nmin_power: 0.1",
+            "min_power",
             Why::Clash,
         ),
     ] {
@@ -440,10 +445,13 @@ fn its_settings_have_to_say_what_keeps_it_in() {
     }
     let open = read("^!PA2", "none").unwrap().profile.laser.unwrap();
     assert!(!open.lid && open.cooling);
-    assert_eq!(
-        read("[home", "[probe]\n[home").unwrap_err().section,
-        "probe"
-    );
+    // A diode has a fan of its own.
+    let diode = LASER.replace("type: co2", "type: Diode");
+    let diode = Settings::read(&diode.replace("^!PA3", "none")).unwrap();
+    let laser = diode.profile.laser.unwrap();
+    assert_eq!((laser.source, laser.cooling), (Source::Diode, false));
+    let belt = read("[home_secure]", "[home_secure]\nbelt_clear: 50").unwrap_err();
+    assert_eq!((belt.key, belt.why), ("belt_clear", Why::Unsupported));
 }
 
 #[test]

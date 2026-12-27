@@ -9,9 +9,12 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   that stop when something is wrong, homing with switches or a probe, uneven beds,
   pauses that come back to the very place, and prints that go on after a power cut once you
   have had a look ([`docs/machine.md`](docs/machine.md)).
-- **Laser cutters**: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
+- **Laser cutters**, diode or CO₂, with lid sensors: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
   made in the same pulses as the steps, and there is none without a move
   ([`docs/laser.md`](docs/laser.md), which begins with what it does not keep you safe from).
+- **Several tools on one machine**: a print head, a laser and a spindle in any combination, one at a
+  time. Print a plate, then engrave it where it lies
+  ([how](docs/laser.md#beside-a-print-head-or-a-spindle)).
 - **The shop**: one queue for several machines, also when each has a chip of its own, whole assemblies, loaded
   materials, and a hand through changing them. Files and queue are on an SD card
   ([`docs/shop.md`](docs/shop.md)).
@@ -49,7 +52,8 @@ machine is not there, and is moved by its step pulses alone. Drop in a model
 the printer's own touch screen.
 
 `./try-it.sh fast workshop` is two printers, a router and a laser on one device, which a
-computer has the power for and the printer's chip has not.
+computer has the power for and the printer's chip has not. `./try-it.sh fast both` is one laser
+cutter with a print head on it.
 
 `./try-it.sh fast second` in another terminal is another printer with a device of its
 own: set it up as well, and have the two share a queue.

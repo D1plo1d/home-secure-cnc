@@ -438,7 +438,7 @@ impl<F: Files> On<'_, F> {
         self.scene
             .text(SIDE, 6, wide, Font::Small, colour::INK, &name);
         let (heat, to) = (self.status.heat, self.status.heat_target);
-        let line = match self.station.config.can.kind {
+        let line = match self.status.tool {
             Kind::Printer => {
                 let nozzle = words::heat(heat[NOZZLE], to[NOZZLE]);
                 format!("{nozzle}   bed {} °C", words::heat(heat[BED], to[BED]))
@@ -553,8 +553,7 @@ impl<F: Files> On<'_, F> {
     fn home(&mut self) {
         let (station, status) = (self.station, self.status);
         let is_belt = matches!(station.config.can.shape, Shape::Belt(_));
-        let kind = station.config.can.kind;
-        let cuts = kind != Kind::Printer;
+        let cuts = !station.config.can.tools.has(Kind::Printer);
         let bed = match (is_belt, cuts) {
             (true, _) => "belt",
             (_, true) => "table",
@@ -638,7 +637,7 @@ impl<F: Files> On<'_, F> {
             Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
             Work::SetUp(job) => {
                 let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
-                if status.homed == [true; 3] && kind == Kind::Laser {
+                if status.homed == [true; 3] && status.tool == Kind::Laser {
                     let text = "Put the sheet in, set the zero in the app, and shut the lid. Then stay with it: what it cuts can catch fire.";
                     let start = self.command(CommandWhat::IsSetUp);
                     let round = self.command(CommandWhat::Frame);
@@ -673,7 +672,7 @@ impl<F: Files> On<'_, F> {
     /// Nothing is being made.
     fn ready(&mut self) {
         let (station, status) = (self.station, self.status);
-        let is_printer = station.config.can.kind == Kind::Printer;
+        let is_printer = station.config.can.tools.has(Kind::Printer);
         let change = (Look::Main, "Change the filament", Act::Show(Page::Filament));
         if let Some((job, material)) = &station.wants {
             let names = self.names(job);
@@ -797,7 +796,7 @@ impl<F: Files> On<'_, F> {
             true => format!("{} left", words::duration(left)),
             false => "nearly done".into(),
         };
-        let cuts = station.config.can.kind != Kind::Printer;
+        let cuts = status.tool != Kind::Printer;
         let doing = match status.state {
             State::Homing => "Finding its place",
             State::Pausing => "Coming to a pause",
@@ -808,6 +807,7 @@ impl<F: Files> On<'_, F> {
             State::Returning if status.heat_target[NOZZLE] == 0.0 => "Reading how far it was",
             State::Returning => "Finding its place",
             _ if status.heating => "Warming up",
+            _ if status.cools => "Cooling the nozzle",
             _ if cuts => "Cutting",
             _ => "Printing",
         };
@@ -865,7 +865,7 @@ impl<F: Files> On<'_, F> {
         let resume = self.command(CommandWhat::Resume);
         let carry_on = self.filament(FilamentWhat::CarryOn);
         let ran_out = matches!(reason, Reason::RanOut | Reason::Stuck | Reason::Low);
-        let is_printer = station.config.can.kind == Kind::Printer;
+        let is_printer = status.tool == Kind::Printer;
         if reason == Reason::Height {
             let trim = |by| self.command(CommandWhat::Trim(by));
             let choices: [Choice<'_>; 4] = [

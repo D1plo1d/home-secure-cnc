@@ -70,7 +70,7 @@ fn stage(name: &str) -> Stage {
     let config = StationConfig {
         name: "Ada".into(),
         can: Can {
-            kind: hs_cnc::Kind::Printer,
+            tools: hs_cnc::Tools::only(hs_cnc::Kind::Printer),
             model: String::new(),
             min: limits.min,
             max: limits.max,
@@ -79,7 +79,9 @@ fn stage(name: &str) -> Stage {
             nozzle: 400,
             heat: [290.0, 110.0],
             spindle: 0.0,
+            scale: 0.0,
         },
+        laser: None,
         cura: String::new(),
         way: 120.0,
         levels: false,
@@ -461,8 +463,10 @@ fn every(mut see: impl FnMut(&str, Stage)) {
         let laser = |state: State| {
             let mut s = making(state);
             let station = &mut s.shop.stations[0];
-            (station.config.can.kind, station.loaded) = (hs_cnc::Kind::Laser, None);
+            station.loaded = None;
+            station.config.can.tools = hs_cnc::Tools::only(hs_cnc::Kind::Laser);
             let status = &mut s.drive.status;
+            status.tool = hs_cnc::Kind::Laser;
             (status.heat, status.heat_target, status.layer) = ([0.0; 2], [0.0; 2], 0);
             s
         };

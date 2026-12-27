@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 
 use hs_card::{CarryOn, FleetKey, Roster};
-use hs_cnc::{Command, Kind, Refusal, Status};
+use hs_cnc::{Command, Kind, Refusal, Status, Tools};
 use hs_crypto::identity::Fingerprint;
 use hs_device::proto::Repeated;
 use hs_device::proto::app::{
@@ -121,7 +121,7 @@ impl Printer {
         let config = StationConfig {
             name: name.into(),
             can: Can {
-                kind: Kind::Printer,
+                tools: Tools::only(Kind::Printer),
                 model: String::new(),
                 min: [0.0; 3],
                 max: [250.0; 3],
@@ -130,7 +130,9 @@ impl Printer {
                 nozzle: 400,
                 heat: [290.0, 110.0],
                 spindle: 0.0,
+                scale: 0.0,
             },
+            laser: None,
             cura: String::new(),
             way: 80.0,
             slicing: String::new(),

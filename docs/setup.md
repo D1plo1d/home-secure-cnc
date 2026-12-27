@@ -6,7 +6,9 @@ The app asks.
 ## In the app
 
 1. **Which one.** 617 of Cura's printers by name, any other printer, a CNC
-   mill, or a laser cutter. If Cura has one name for several, which of them exactly.
+   mill, or a laser cutter. What it has can be changed right after, or at any later time: a print
+   head, a laser, a spindle, or several of them. What is known of the rest stays, and only what the
+   new tool brings is asked for and tried. If Cura has one name for several, which of them exactly.
 2. **What is not known about it.** Everything that nobody has written down for
    exactly that printer is asked for, and it is not set up without, unless the
    printer can help to measure it (below). Below that is what is known, to change what is different, and all of the settings as text. A
@@ -133,8 +135,8 @@ works the other way round.
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[input_shaper]`, `[safe_z_home]` | as in Klipper |
-| `[spindle]` | `max_speed`: this is a mill |
-| `[laser]` | this is a laser cutter: [`laser.md`](laser.md#its-settings) |
+| `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
+| `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |

@@ -1,6 +1,7 @@
 # A laser cutter
 
-Add a laser as any other machine: "A laser cutter" in the app's list. It takes G-code from
+Add a laser as any other machine, "A laser cutter" in the app's list, or to a printer or a router
+that is there already, in its settings. It can be a diode or a CO₂ tube. It takes G-code from
 LightBurn and others that write for Grbl, or a drawing (SVG) that the app itself turns into
 cuts and engravings. **Tested in simulation only. No laser has been driven by this yet.**
 
@@ -13,13 +14,54 @@ one chip that nobody has certified for anything. So, whatever is written below:
   chip. The input here is so that the job waits and can go on, and not so that eyes are safe.
 - **Somebody stays with it while it cuts**, with something to put a fire out. The app says so
   each time, and asks twice before it starts. It cannot know whether anybody is there.
-- Without a lid, everybody in the room needs goggles made for that laser's light.
+- Without a lid, everybody in the room needs goggles made for that laser's light: 10,600 nm for
+  a CO₂ tube, and for a diode what its label says.
 - A key, an emergency stop, a flame sensor: anything that should put the beam out goes in one
   loop with the lid's switch.
 
+## A diode or a CO₂ tube
+
+The setup asks which it is, and what differs:
+
+| | Diode | CO₂ |
+|---|---|---|
+| cooling | has a fan of its own; a sensor can be said | **has to have a sensor**: a tube without water cracks within a minute, and settings without `cooling_pin` are refused |
+| the least power that lights it | not asked | asked. Below it a tube stays dark, so where there is to be light at all there is never less than that |
+| the most power | what its maker allows | the same, and the app says that a tube wears out quickly at 100% |
+| what the app warns of | clear plastic lets blue light through | bare metal throws its light back |
+
+## The lid
+
+One input, for a switch or a sensor that connects it to ground while the lid is shut: a
+microswitch, a reed switch, or a Hall sensor with an open collector. Several, of a lid and a door,
+go one after the other on the same wire, and any of them opens it. Setup has a person open and shut
+it once before the machine gets anything to make.
+
+It counts for the laser alone. On a machine that prints as well, a print goes on with the lid open,
+as there can be no light then.
+
+## Beside a print head or a spindle
+
+A machine has a set of tools, and one of them works at a time: what a file is for says which. The
+others are put away, and the rest of this is so that they cannot reach each other:
+
+- **The pin is not connected.** The laser's pulses are on the line that the extruder's steps are on.
+  Each has a pin of its own, and only the one that works is connected to that line, by the chip's
+  own switchboard. It is changed at rest, once every step is out, and the other pin is low from then
+  on. A print's steps cannot become light, and light cannot turn the extruder.
+- **Nothing drips on the sheet.** Taking the laser turns the heaters off. If the nozzle is above
+  100 °C when a cut starts, it pulls its filament back, goes up and to a corner, and waits there
+  until it no longer drips. Then it goes back to where it was put.
+- **A print starts by itself, a cut never does**, on the same machine as well.
+- **Each tool has a zero of its own.** The laser's begins where the print head's is, by how far the
+  beam is from the nozzle (`x_offset`, `y_offset`). So a file cuts at the same place of the bed as
+  a print has it: leave a print where it is, and engrave it. How high it has to be to be sharp is
+  up to a person.
+- How uneven the bed is was measured for the print head, and only that follows it.
+
 ## How the beam is made
 
-Its power is a pin that is high for a share of the time (PWM), and that pin is one of the eight
+Its power is a pin that is high for a share of the time (PWM), and it gets one of the eight lines
 that the motors' pulses leave by. A word of pulses, one for each microsecond, has both the steps
 and the beam, so the two cannot drift apart: what the beam does belongs to where the head is, to
 the microsecond, also with input shaping, which holds the light back by as much as the head.
@@ -59,12 +101,15 @@ the watchdog restarts the chip half a second later.
 
 | Pin (placeholders, `firmware/src/board.rs`) | To |
 |---|---|
-| GPIO20, a printer's extruder step | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
+| GPIO23 | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
 | GPIO1 | what lets it have its power: a relay, or the enable input. Also with a resistor to ground |
-| GPIO39, a printer's filament switch | the lid's switch, to ground |
-| GPIO45, a printer's probe | the flow switch or the chiller's contact, to ground |
-| GPIO42, a printer's fan | air at the nozzle: `M7` and `M8`, `M9` |
-| GPIO44, a printer's nozzle fan | what draws the fumes off: during a job and for a minute after |
+| GPIO24 | the lid's switch or sensor, to ground |
+| GPIO25 | the flow switch or the chiller's contact, to ground |
+| GPIO0 | air at the nozzle: `M7` and `M8`, `M9` |
+| GPIO8 | what draws the fumes off: during a job and for a minute after |
+
+All of them are the laser's alone, so a printer's pins are free for a print head, a probe and a
+filament sensor on the same machine.
 
 - **Off has to be low.** The pins of a chip that starts drive nothing. An input that is on while it
   gets nothing needs an inverter in between; settings that say so (`pwm_pin: !`) are refused.
@@ -78,10 +123,16 @@ The app asks for all of it, and nothing is guessed. Besides the motors (`docs/se
 
 | `[laser]` | |
 |---|---|
+| `type` | `diode` or `co2` |
+| `x_offset`, `y_offset` | how far the beam is to the right of the nozzle, or else of the spindle, and behind it, in mm. Only with one of them |
 | `cycle_time` | how long a cycle of its power input is, in seconds: 0.00002 to 0.002. Its manual says how fast it may be |
 | `max_power` | the most it ever gets, from 0 to 1 |
+| `min_power` | the least where there is any, from 0 to 0.5. 0 unless said otherwise |
 | `scale` | the number behind `S` that is full power. 1000 unless said otherwise, as in Grbl (`$30`) and LightBurn |
 | `lid_pin`, `cooling_pin` | `^!` and any name, or `none`. It has to be said, whichever it is |
+
+With an `[extruder]` in it too this is also a printer, and with a `[spindle]` a router. Then there
+has to be a `[stepper_z]`. A belt does not go with a laser.
 
 Without `[stepper_z]` nothing goes up or down, as in most: Z is 0 for good. With it, it homes and
 is set to zero like the other two. X and Y need switches.
@@ -124,16 +175,21 @@ is set, and there somebody does stand next to it.
 `tools/motion-sim/tests/laser.rs` reads the pins and nothing else: that each millimetre gets the
 same within 5%, a pause included; that engraved lines of 0.2 mm are where they should be at
 200 mm/s in both directions; that the light is gone within the millisecond in which the lid opens,
-the cooling fails or somebody stops it, also if the lid is shut again at once. `tools/shop-sim/laser.mjs`
-does the rest in Chrome, from setting it up to measuring what was cut from a drawing.
+the cooling fails or somebody stops it, also if the lid is shut again at once. `mixed.rs` next to it
+has a machine that prints as well: that not one microsecond of a print lights anything, that
+the filament does not move while it cuts, that what is burnt is within 0.15 mm of what was printed,
+and that the nozzle cools at the side. `tools/shop-sim/laser.mjs` and `mixed.mjs` do the rest in
+Chrome, from setting it up to measuring what was cut from a drawing.
 
 ## To try first on a real one
 
 With the laser unplugged, on a logic analyser: both pins while the chip starts, during a job, and
-when the lid opens. Then with the laser at its lowest power, on something that does not burn.
+when the lid opens. On a machine that prints too, also the extruder's step pin, and both during the
+change from one to the other. Then with the laser at its lowest power, on something that does not burn.
 
 ## Not there yet
 
+- A file that has the print and the cut in one: they are two jobs, and a person starts the second.
 - Axes without switches, as many open diode lasers have: the head is put in a corner by hand there.
 - A weak beam to point with, a rotary axis, focusing by itself, a mirror table (galvo).
 - Making a cut narrower or wider by the width of the beam, tabs, going back over what was not cut

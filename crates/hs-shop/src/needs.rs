@@ -2,7 +2,7 @@
 
 use crate::Which;
 use alloc::string::String;
-use hs_cnc::Kind;
+use hs_cnc::{Kind, Tools};
 
 /// Filament, as it is on a spool.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -49,7 +49,7 @@ pub struct Needs {
     /// The oldest version of what devices say to each other whose machines know enough to
     /// make it: `proto/shop.proto`.
     pub version: u32,
-    /// A printer, a mill or a laser.
+    /// What it is made with: a print head, a spindle or a laser.
     pub kind: Kind,
     /// The model it was made for, in the slicer's words.
     pub model: String,
@@ -109,8 +109,8 @@ pub enum Shape {
 /// What a machine can do.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Can {
-    /// A printer, a mill or a laser.
-    pub kind: Kind,
+    /// What it makes things with: a print head, a spindle, a laser, or several of them.
+    pub tools: Tools,
     /// Its model, as slicers call it.
     pub model: String,
     /// The lowest X, Y and Z it gets to.
@@ -125,14 +125,16 @@ pub struct Can {
     pub nozzle: u16,
     /// How hot the nozzle and the bed may get, °C.
     pub heat: [f32; 2],
-    /// Fastest its spindle turns, turns a minute. For a laser, which `S` is its full power.
+    /// Fastest its spindle turns, turns a minute.
     pub spindle: f32,
+    /// Which `S` is its laser's full power.
+    pub scale: f32,
 }
 
 /// Why a machine will never make something as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Never {
-    /// A printer cannot mill, nor a mill print, nor a laser do either.
+    /// It has not got the tool.
     Kind,
     /// The file is for another model.
     Model,
@@ -209,7 +211,7 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if needs.version > crate::group::VERSION {
         return Some(Never::Version);
     }
-    if needs.kind != can.kind {
+    if !can.tools.has(needs.kind) {
         return Some(Never::Kind);
     }
     if wish.station.is_some_and(|wanted| wanted != station) {
@@ -218,7 +220,7 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if !needs.model.is_empty() && !needs.model.eq_ignore_ascii_case(&can.model) {
         return Some(Never::Model);
     }
-    let fits = |i: usize| match can.kind {
+    let fits = |i: usize| match needs.kind {
         // Slicers write down places on the bed.
         Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
         // Any other job has a zero of its own: only its size matters.
@@ -241,7 +243,11 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if (0..2).any(|i| needs.heat[i] > can.heat[i]) {
         return Some(Never::Heat);
     }
-    if needs.spindle > can.spindle {
+    let most = match needs.kind {
+        Kind::Laser => can.scale,
+        _ => can.spindle,
+    };
+    if needs.spindle > most {
         return Some(Never::Spindle);
     }
     None

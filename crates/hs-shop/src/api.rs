@@ -9,14 +9,14 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
 use crate::slicer::{PACK, Release};
 use crate::{
-    Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
+    Can, Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
     Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, State, Status, Trouble, Why,
-    Wrong,
+    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source, State, Status, Trouble,
+    Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -237,6 +237,12 @@ impl<F: Files> Shop<F> {
                 );
                 if moves && self.can_go_on(i) {
                     return Some(Err("unfinished"));
+                }
+                // Each tool has a zero of its own.
+                if matches!(command, Command::Zero(_) | Command::TouchOff(_))
+                    && let Err(why) = self.take_tool(i, drive)
+                {
+                    return Some(refused(why));
                 }
                 let guided = self.stations[i].guide.is_some();
                 if guided && !matches!(command, Command::Stop | Command::Cancel) {
@@ -745,7 +751,18 @@ impl<F: Files> Shop<F> {
         let can = &station.config.can;
         j.count("no", station.no.into());
         j.text("name", &station.config.name);
-        j.text("kind", kind(can.kind));
+        write_tools(j, can);
+        if let Some(laser) = station.config.laser {
+            j.object("laser", |j| {
+                let source = match laser.source {
+                    Source::Diode => "diode",
+                    Source::Co2 => "co2",
+                };
+                j.text("type", source);
+                j.yes("lid", laser.lid);
+                j.yes("cooling", laser.cooling);
+            });
+        }
         j.text("model", &can.model);
         j.list("size", |j| {
             (0..3).for_each(|i| j.number("", can.max[i] - can.min[i]));
@@ -772,6 +789,7 @@ impl<F: Files> Shop<F> {
         j.number("way", station.config.way);
         j.count("finest", can.finest.into());
         j.number("spindle", can.spindle);
+        j.number("scale", can.scale);
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
             j.object("loaded", |j| write_material(j, loaded));
@@ -1022,6 +1040,14 @@ fn kind(kind: Kind) -> &'static str {
     }
 }
 
+/// What a machine has: `kind` is the one that comes first.
+fn write_tools(j: &mut Json, can: &Can) {
+    j.text("kind", kind(can.tools.first()));
+    j.list("tools", |j| {
+        can.tools.iter().for_each(|tool| j.text("", kind(tool)));
+    });
+}
+
 fn write_material(j: &mut Json, material: &Material) {
     j.text("kind", &material.kind);
     j.text("colour", &material.colour);
@@ -1144,6 +1170,10 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
             );
         }
         _ => {}
+    }
+    j.text("uses", kind(status.tool));
+    if status.cools {
+        j.yes("cools", true);
     }
     j.yes("job", status.job);
     if status.job {

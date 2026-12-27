@@ -6,14 +6,17 @@
 //! interrupts of its own: fill the pulse buffer, read a line or two of the job,
 //! see to the heaters. Each takes well under the time the buffer lasts. The
 //! buffer is played by DMA through the display controller's parallel bus, whose
-//! eight lines are the step and direction pins, one byte a microsecond.
+//! eight lines are the step and direction pins, one byte a microsecond. A laser's light is on the
+//! line of the extruder's steps, and a pin of its own is connected to that line instead while it
+//! is the laser that works.
 
 use esp_hal::Blocking;
 use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
+use esp_hal::dma::DmaTxStreamBuf;
 use esp_hal::dma_tx_stream_buffer;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::lcd_cam::LcdCam;
-use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080};
+use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
 use esp_hal::peripherals::{
     ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, RMT, RMT_CH0, TIMG1,
 };
@@ -62,7 +65,7 @@ pub struct MotionParts {
     pub dma: DMA_AXI_CH0<'static>,
     pub pulses: [AnyPin<'static>; 8],
     pub enable: AnyPin<'static>,
-    pub laser: AnyPin<'static>,
+    pub laser: LaserParts,
     pub switches: [AnyPin<'static>; 4],
     pub probe: AnyPin<'static>,
     pub probe_pin: AnyPin<'static>,
@@ -77,6 +80,66 @@ pub struct MotionParts {
     pub ground: GPIO52<'static>,
     pub half: GPIO53<'static>,
     pub watchdog: TIMG1<'static>,
+}
+
+/// A laser's pins.
+pub struct LaserParts {
+    /// How much light there is, in the pulses.
+    pub pulses: AnyPin<'static>,
+    /// Whether there may be any.
+    pub gate: AnyPin<'static>,
+    pub lid: AnyPin<'static>,
+    pub cooling: AnyPin<'static>,
+    pub air: AnyPin<'static>,
+    pub exhaust: AnyPin<'static>,
+}
+
+/// What the pulses leave by.
+struct Bus {
+    lcd: LCD_CAM<'static>,
+    dma: DMA_AXI_CH0<'static>,
+    pins: [AnyPin<'static>; 8],
+    light: AnyPin<'static>,
+}
+
+impl Bus {
+    /// Starts to play the pulses, beginning with nothing, and with the extruder's motor or the
+    /// laser connected. What is not is low, whatever the pulses say. `None` if the chip will not.
+    fn play(
+        &mut self,
+        mut ahead: DmaTxStreamBuf,
+        lights: bool,
+    ) -> Option<I8080Transfer<'_, DmaTxStreamBuf, Blocking>> {
+        ahead.push_with(|all| {
+            all.fill(0);
+            all.len()
+        });
+        let config = Config::default().with_frequency(Rate::from_hz(SLOT_HZ));
+        // A display that is not there: its data lines are the motors' pins.
+        let lcd = LcdCam::new(self.lcd.reborrow()).lcd;
+        let bus = I8080::new(lcd, self.dma.reborrow(), config).ok()?;
+        let off = |pin| {
+            Output::new(pin, Level::Low, OutputConfig::default());
+        };
+        let [x_step, x_dir, y_step, y_dir, z_step, z_dir, e_step, e_dir] = &mut self.pins;
+        let bus = bus
+            .with_data0(x_step.reborrow())
+            .with_data1(x_dir.reborrow())
+            .with_data2(y_step.reborrow())
+            .with_data3(y_dir.reborrow())
+            .with_data4(z_step.reborrow())
+            .with_data5(z_dir.reborrow());
+        let bus = if lights {
+            off(e_step.reborrow());
+            off(e_dir.reborrow());
+            bus.with_data6(self.light.reborrow())
+        } else {
+            off(self.light.reborrow());
+            bus.with_data6(e_step.reborrow())
+                .with_data7(e_dir.reborrow())
+        };
+        bus.send(BusCommand::<u8>::None, 0, ahead).ok()
+    }
 }
 
 /// Starts the motion on the second core. The scheduler has to be running.
@@ -148,6 +211,8 @@ struct Powers {
     heaters: [Output<'static>; 2],
     fan: Output<'static>,
     nozzle_fan: Output<'static>,
+    air: Output<'static>,
+    exhaust: Output<'static>,
     wanted: Outputs,
     since: Instant,
 }
@@ -166,6 +231,8 @@ impl Powers {
         self.fan.set_level(on(self.wanted.fan));
         self.nozzle_fan
             .set_level(Level::from(self.wanted.nozzle_fan));
+        self.air.set_level(on(self.wanted.air));
+        self.exhaust.set_level(Level::from(self.wanted.exhaust));
     }
 }
 
@@ -220,18 +287,20 @@ fn run(parts: MotionParts, link: &'static Link) {
         heaters: parts.heaters.map(off),
         fan: off(parts.fan),
         nozzle_fan: off(parts.nozzle_fan),
+        air: off(parts.laser.air),
+        exhaust: off(parts.laser.exhaust),
         wanted: Outputs::default(),
         since: Instant::now(),
     };
     let mut enable = Output::new(parts.enable, Level::High, OutputConfig::default());
     // Whether a laser may light at all. How much it does is in the pulses, but if those stand
     // still their pins do too, whatever they are at.
-    let mut laser = off(parts.laser);
-    let switches = parts
-        .switches
-        .map(|pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up)));
+    let mut laser = off(parts.laser.gate);
+    let input = |pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up));
+    let switches = parts.switches.map(input);
+    let (lid, cooling) = (input(parts.laser.lid), input(parts.laser.cooling));
 
-    let probe = Input::new(parts.probe, InputConfig::default().with_pull(Pull::Up));
+    let probe = input(parts.probe);
     let rmt = Rmt::new(parts.servo, RmtConfig::default()).ok();
     // Counts microseconds.
     let config = TxConfig::default().with_tick_rate(Rate::from_mhz(1));
@@ -262,25 +331,15 @@ fn run(parts: MotionParts, link: &'static Link) {
     watchdog.set_timeout(MwdtStage::Stage0, WATCHDOG);
     watchdog.enable();
 
-    // A display that is not there: its data lines are the motors' pins.
-    let mut bus = I8080::new(
-        LcdCam::new(parts.bus).lcd,
-        parts.dma,
-        Config::default().with_frequency(Rate::from_hz(SLOT_HZ)),
-    )
-    .expect("a clock of a megahertz");
-    let [x_step, x_dir, y_step, y_dir, z_step, z_dir, e_step, e_dir] = parts.pulses;
-    bus = bus
-        .with_data0(x_step)
-        .with_data1(x_dir)
-        .with_data2(y_step)
-        .with_data3(y_dir)
-        .with_data4(z_step)
-        .with_data5(z_dir)
-        .with_data6(e_step)
-        .with_data7(e_dir);
+    let mut bus = Bus {
+        lcd: parts.bus,
+        dma: parts.dma,
+        pins: parts.pulses,
+        light: parts.laser.pulses,
+    };
     let ahead = dma_tx_stream_buffer!(CHUNK * AHEAD, CHUNK);
-    let Ok(mut pulses) = bus.send(BusCommand::<u8>::None, 0, ahead) else {
+    let mut lights = false;
+    let Some(mut pulses) = bus.play(ahead, lights) else {
         return;
     };
 
@@ -305,6 +364,29 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut had_job = false;
 
     loop {
+        // The machine rests, but its last steps may still be on their way.
+        if controller.lights() != lights {
+            laser.set_low();
+            let since = Instant::now();
+            while pulses.available_bytes() < CHUNK * AHEAD && since.elapsed() < STUCK {
+                powers.tend();
+            }
+            // The last few are on their way out of the chip.
+            while !pulses.is_done() && since.elapsed() < STUCK {}
+            lights = controller.lights();
+            let (_, ahead) = pulses.cancel();
+            let Some(again) = bus.play(ahead, lights) else {
+                // As when the pulses run dry.
+                powers.wanted = Outputs::default();
+                powers.tend();
+                enable.set_high();
+                loop {
+                    core::hint::spin_loop();
+                }
+            };
+            pulses = again;
+            filled = Instant::now();
+        }
         // Pulses come first. An empty buffer, or one that nothing leaves any more,
         // has run dry: this core was held up for longer than it lasts, and where
         // the motors are is anybody's guess. Everything stops, and the watchdog
@@ -334,8 +416,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                     wheel: low[3],
                     // A laser's lid and its cooling connect their pins to ground while all is
                     // well, so that a wire that has come off is not.
-                    open: !low[3],
-                    uncooled: !felt,
+                    open: lid.is_high(),
+                    uncooled: cooling.is_high(),
                 },
             );
             laser.set_level(Level::from(controller.may_light()));

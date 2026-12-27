@@ -291,13 +291,13 @@ globalThis.hsCut = (() => {
 
   // -------------------------------------------------------------------- the screen
 
-  const lasers = () => shop.stations.map((station, i) => ({ station, i })).filter(({ station }) => station.kind === "laser");
+  const lasers = () => shop.stations.map((station, i) => ({ station, i })).filter(({ station }) => has(station, "laser"));
   /** What somebody has found out about sheets on one laser: it is kept with the machine. */
-  function sheetsOf(station) { try { const { sheets } = JSON.parse(station.slicing || "{}"); return Array.isArray(sheets) ? sheets : []; } catch { return []; } }
+  function sheetsOf(station) { try { const { sheets } = JSON.parse(station.sheets || "{}"); return Array.isArray(sheets) ? sheets : []; } catch { return []; } }
   async function keepSheets(i, sheets) {
-    const { name, model, cura } = shop.stations[i], slicing = () => JSON.stringify({ sheets });
+    const { name, model, cura, slicing: before } = shop.stations[i], slicing = () => slicingWith({ slicing: before, sheets: JSON.stringify({ sheets }) });
     // It takes 3,000 bytes. What was not used for longest goes.
-    while (new TextEncoder().encode(slicing()).length > 2900) sheets.pop();
+    while (sheets.length && new TextEncoder().encode(slicing()).length > 2900) sheets.pop();
     await ask("setUp", { machine: i, name: short(name), model: short(model), cura: short(cura), slicing: slicing(), settings: await ask("settings", { machine: i }) });
   }
 
@@ -347,7 +347,7 @@ globalThis.hsCut = (() => {
         <div class="group"><div><p>What is the sheet?</p>${sheets.length ? `<div class="kinds" role="group" aria-label="Sheets">${sheets.map((s, k) => chip("sheet", k, s.name, made.sheet === s || made.sheet?.name === s.name)).join("")}${chip("sheet", "new", "Another", !made.sheet)}</div>` : ""}
           ${made.sheet ? "" : `<label style="display:block;margin-top:.6rem"><span>What it is, and how thick</span><input type="text" id="cut-title" value="${esc(made.title)}" maxlength="40" placeholder="Birch plywood, 3 mm"></label>`}</div>
           ${used().map((what) => { const [p, v, n] = made.values[what], [label] = COUNT[what]; return `<div><p>${NAMES[what]}</p><div class="three" style="margin-top:.4rem">${field(`${what}-0`, "Power, %", p, made.missed === `${what}-0`)}${field(`${what}-1`, "Speed, mm/s", v, made.missed === `${what}-1`)}${field(`${what}-2`, label, n, made.missed === `${what}-2`)}</div></div>`; }).join("")}
-          <p class="small muted">Nobody can say power and speed for your laser and your sheet, so they are left to you. Many makers have a table to begin with. Try them on a piece that you can throw away; they are remembered for the next time.</p></div>
+          <p class="small muted">Nobody can say power and speed for your laser and your sheet, so they are left to you. Many makers have a table to begin with. Try them on a piece that you can throw away; they are remembered for the next time.</p><p class="small muted">${{ diode: "Light from a blue diode goes through clear plastic, and burns what is behind it.", co2: "Bare metal does not take a CO₂ laser's light, and throws it back." }[station.laser?.type] || ""} Never cut vinyl or PVC: its fumes are poisonous, and eat the machine.</p></div>
         <p class="danger" role="alert" style="margin-top:.8rem">${esc(made.problem)}</p>
         <div class="actions"><button class="main" data-cut ${made.busy || !fits || !used().length ? "disabled" : ""}>${made.busy ? `Sending… ${Math.floor(made.busy * 100)}%` : "Add to the queue"}</button></div>`;
       draw(body.querySelector("canvas"));
@@ -393,7 +393,7 @@ globalThis.hsCut = (() => {
         const [power, speed, n] = made.values[what], shapes = drawing.layers.filter((l) => made.does.get(l.key) === what).flatMap((l) => l.shapes.map((shape) => ({ ...scaled(shape), lines: scaled(shape).lines.map((line) => (l.kind === "area" ? { ...line, closed: true } : line)) })));
         jobs.push({ do: what === "area" ? "area" : "line", shapes, power, speed, passes: what === "area" ? 1 : n, gap: what === "area" ? n : 0 });
       }
-      const { text } = gcode(name, jobs, station.spindle), bytes = new TextEncoder().encode(text);
+      const { text } = gcode(name, jobs, station.scale), bytes = new TextEncoder().encode(text);
       made.busy = 0.001; render();
       let gone = false;
       try {

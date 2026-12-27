@@ -7,7 +7,7 @@
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Place, Probe, Profile, Settings, State, TICK_MS, Verify,
+    Place, Probe, Profile, Settings, State, TICK_MS, Tools, Verify,
 };
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -34,7 +34,8 @@ pub fn printer_profile() -> Profile {
     engine.machine.pressure_advance = 0.04;
     engine.machine.pressure_smooth = 0.04;
     Profile {
-        kind: Kind::Printer,
+        tools: Tools::only(Kind::Printer),
+        offset: [[0.0; 2]; 3],
         engine,
         home_order: [0, 1, 2],
         home: [
@@ -81,7 +82,7 @@ pub fn printer_profile() -> Profile {
 /// A small router with its Z switch at the top.
 pub fn mill_profile() -> Profile {
     let mut profile = printer_profile();
-    profile.kind = Kind::Mill;
+    profile.tools = Tools::only(Kind::Mill);
     profile.sensor = FilamentSensor::None;
     profile.heaters = [None; 2];
     profile.home_order = [2, 0, 1];
@@ -134,6 +135,7 @@ position_endstop: 0
 position_max: 300
 homing_speed: 60
 [laser]
+type: co2
 cycle_time: 0.0001
 max_power: 0.8
 lid_pin: ^!PA2
@@ -147,6 +149,79 @@ shaper_freq_y: 45
 /// What [`LASER`] is.
 pub fn laser_profile() -> Profile {
     Settings::read(LASER)
+        .expect("the settings make sense")
+        .profile
+}
+
+/// The same frame with a table that goes up and down, a print head and a diode laser next to
+/// it. Its nozzle is where the settings are measured from.
+pub const MIXED: &str = "\
+[printer]
+kinematics: corexy
+max_velocity: 300
+max_accel: 3000
+max_z_velocity: 10
+max_z_accel: 100
+minimum_cruise_ratio: 0
+[stepper_x]
+rotation_distance: 40
+microsteps: 16
+endstop_pin: ^!PA0
+position_endstop: 0
+position_max: 400
+homing_speed: 60
+[stepper_y]
+rotation_distance: 40
+microsteps: 16
+endstop_pin: ^!PA1
+position_endstop: 0
+position_max: 300
+homing_speed: 60
+[stepper_z]
+rotation_distance: 8
+microsteps: 16
+endstop_pin: ^!PA5
+position_endstop: 0
+position_max: 200
+homing_speed: 8
+[extruder]
+rotation_distance: 33.5
+microsteps: 16
+nozzle_diameter: 0.4
+sensor_type: EPCOS 100K B57560G104F
+control: pid
+pid_kp: 21.5
+pid_ki: 1.06
+pid_kd: 109
+min_temp: 0
+max_temp: 290
+pressure_advance: 0.04
+[heater_bed]
+sensor_type: EPCOS 100K B57560G104F
+control: pid
+pid_kp: 54
+pid_ki: 0.77
+pid_kd: 948
+min_temp: 0
+max_temp: 110
+[filament_switch_sensor out]
+switch_pin: PA6
+[laser]
+type: diode
+x_offset: 32
+y_offset: -8
+cycle_time: 0.001
+max_power: 1
+min_power: 0.02
+lid_pin: ^!PA2
+cooling_pin: none
+[home_secure]
+filament_path: 60
+";
+
+/// What [`MIXED`] is.
+pub fn mixed_profile() -> Profile {
+    Settings::read(MIXED)
         .expect("the settings make sense")
         .profile
 }
@@ -207,11 +282,15 @@ pub struct Machine {
     pub burns: Option<Vec<Burn>>,
     /// Slots in which the pulses had light and the other pin did not let it through.
     pub kept_in: u32,
+    /// Milliseconds in which that pin let light through although the pulses go to the
+    /// extruder.
+    pub let_out: u32,
     /// Whether somebody else gives it the bytes of its job.
     pub fed: bool,
     /// The job being run.
     job: Vec<u8>,
-    buffer: VecDeque<[u16; MS]>,
+    /// Pulses, and whether they go to the laser and not to the extruder.
+    buffer: VecDeque<([u16; MS], bool)>,
     /// Milliseconds since it was switched on.
     pub ms: u32,
     /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
@@ -251,9 +330,10 @@ impl Machine {
             lit: false,
             burns: None,
             kept_in: 0,
+            let_out: 0,
             fed: false,
             job: Vec::new(),
-            buffer: VecDeque::from([[0; MS]; BEHIND]),
+            buffer: VecDeque::from([([0; MS], false); BEHIND]),
             ms: 0,
             path: None,
         }
@@ -282,7 +362,7 @@ impl Machine {
 
     /// Whether it cuts.
     pub fn is_mill(&self) -> bool {
-        self.profile.kind == Kind::Mill
+        self.profile.tools.has(Kind::Mill)
     }
 
     /// How high its job's zero is, in the machine.
@@ -292,7 +372,7 @@ impl Machine {
 
     /// Whether it is a laser.
     pub fn is_laser(&self) -> bool {
-        self.profile.kind == Kind::Laser
+        self.profile.tools.has(Kind::Laser)
     }
 
     /// Starts keeping [`Self::path`] and [`Self::burns`].
@@ -410,9 +490,9 @@ impl Machine {
         }
         let mut words = [0; MS];
         self.controller.render(&mut words, inputs);
-        self.buffer.push_back(words);
-        let words = self.buffer.pop_front().expect("never empty");
-        self.play(&words);
+        self.buffer.push_back((words, self.controller.lights()));
+        let (words, lights) = self.buffer.pop_front().expect("never empty");
+        self.play(&words, lights);
         self.ms += 1;
         if let Some(path) = &mut self.path {
             let mut at = self.motors.position();
@@ -423,17 +503,24 @@ impl Machine {
         }
     }
 
-    /// Has the motors and the laser do what a millisecond of pulses says.
-    fn play(&mut self, words: &[u16; MS]) {
-        let Some(beam) = self.profile.engine.machine.beam else {
+    /// Has the motors and the laser do what a millisecond of pulses says. Those of the
+    /// extruder or the laser go to one of the two.
+    fn play(&mut self, words: &[u16; MS], lights: bool) {
+        let beam = self.profile.engine.machine.beam;
+        let Some(beam) = beam.filter(|_| lights) else {
+            self.lit = false;
+            self.let_out += u32::from(self.controller.may_light());
             return self.motors.feed(words);
         };
+        let pins = self.profile.engine.machine.steppers[3];
+        let not = !(1 << pins.step_bit | 1 << pins.dir_bit);
         // The one pin is as late as the motors' are, the other is not.
         let may = self.controller.may_light();
         self.lit = false;
         let mut before = self.position();
         for sample in words.chunks(SLOTS_PER_SAMPLE) {
-            self.motors.feed(sample);
+            let motors: Vec<u16> = sample.iter().map(|word| word & not).collect();
+            self.motors.feed(&motors);
             let high = |word: &&u16| **word & (1 << beam.bit) != 0;
             let high = sample.iter().filter(high).count();
             if !may {

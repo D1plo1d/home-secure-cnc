@@ -4,13 +4,13 @@
 
 #![allow(dead_code)]
 
-use hs_cnc::{Command, Kind, Place, Refusal, Settings, Status};
+use hs_cnc::{Command, Kind, Place, Refusal, Settings, Status, Tools};
 use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Share, Shared, Shop,
     StationConfig, Store, Wish,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message};
-use motion_sim::machine::{Machine, laser_profile, mill_profile, printer_profile};
+use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -191,7 +191,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
     StationConfig {
         name: name.into(),
         can: Can {
-            kind: Kind::Printer,
+            tools: Tools::only(Kind::Printer),
             model: String::new(),
             min: [0.0; 3],
             max: [max; 3],
@@ -200,7 +200,9 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             nozzle: 400,
             heat: [290.0, 110.0],
             spindle: 0.0,
+            scale: 0.0,
         },
+        laser: None,
         cura: String::new(),
         way: 80.0,
         levels: false,
@@ -214,17 +216,28 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
 
 pub fn mill() -> StationConfig {
     let mut mill = printer("Router", 200.0, 0);
-    mill.can.kind = Kind::Mill;
+    mill.can.tools = Tools::only(Kind::Mill);
     mill.can.spindle = 24_000.0;
     mill
 }
 
 pub fn laser() -> StationConfig {
     let mut laser = printer("Glow", 0.0, 0);
-    laser.can.kind = Kind::Laser;
+    laser.can.tools = Tools::only(Kind::Laser);
+    laser.laser = laser_profile().laser;
     laser.can.max = laser_profile().engine.limits.max;
-    laser.can.spindle = 1000.0;
+    laser.can.scale = 1000.0;
     laser
+}
+
+/// A laser cutter with a print head on it.
+pub fn mixed() -> StationConfig {
+    let mut both = laser();
+    both.name = "Both".into();
+    both.can.tools = both.can.tools.with(Kind::Printer);
+    both.can.max = mixed_profile().engine.limits.max;
+    both.laser = mixed_profile().laser;
+    both
 }
 
 impl Works {
@@ -236,18 +249,16 @@ impl Works {
         let rigs = stations
             .iter()
             .map(|s| {
-                let profile = match s.can.kind {
+                let tools = s.can.tools;
+                let profile = match tools.first() {
+                    _ if tools.is_mixed() => mixed_profile(),
                     Kind::Printer => printer_profile(),
                     Kind::Mill => mill_profile(),
                     Kind::Laser => laser_profile(),
                 };
                 let mut machine = Machine::new(
                     profile,
-                    [
-                        30.0,
-                        20.0,
-                        if s.can.kind == Kind::Mill { -5.0 } else { 5.0 },
-                    ],
+                    [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],
                 );
                 machine.fed = true;
                 Rig(machine)

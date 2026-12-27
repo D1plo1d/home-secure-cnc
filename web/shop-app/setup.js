@@ -98,8 +98,12 @@ globalThis.hsSetup = (() => {
       need("stepper_x", "position_max", "position_endstop"); need("stepper_y", "position_max", "position_endstop"); need("stepper_z", "position_max");
       if (c.stepper_z && !isBelt(c) && !String(c.stepper_z.endstop_pin).includes("virtual")) need("stepper_z", "position_endstop");
     }
-    if (c.spindle) return need("spindle", "max_speed");
-    if (c.laser) return need("laser", "cycle_time", "max_power", "lid_pin", "cooling_pin");
+    // Where each tool is, seen from the first.
+    const beside = (s, others) => (others ? need(s, "x_offset", "y_offset") : c[s] && (delete c[s].x_offset, delete c[s].y_offset));
+    need("spindle", "max_speed"); beside("spindle", c.extruder);
+    need("laser", "type", "cycle_time", "max_power", "lid_pin", "cooling_pin"); beside("laser", c.extruder || c.spindle);
+    if (c.laser?.type === "co2") need("laser", "min_power");
+    if (!c.extruder) return;
     need("extruder", "nozzle_diameter"); need(feeler(c), "z_offset");
     for (const s of ["extruder", "heater_bed"]) { need(s, "sensor_type", "control", "max_temp"); if (c[s]?.control === "pid") need(s, "pid_kp", "pid_ki", "pid_kd"); }
     c_.filament_path ??= "";
@@ -109,7 +113,7 @@ globalThis.hsSetup = (() => {
   function sizeOf(c) {
     if (isDelta(c)) { const r = known(c.printer.print_radius) ? c.printer.print_radius : known(c.printer.delta_radius) ? c.printer.delta_radius : ""; return [known(r) ? 2 * r : "", known(r) ? 2 * r : "", c.stepper_a.position_endstop]; }
     // What a printer gets to before zero is beside its bed, or below it. A router's Z goes down from zero.
-    const to = (s) => { const { position_max: max, position_min: min } = c[s] || {}; return c.spindle && s === "stepper_z" ? (known(min) ? -min : "") : known(max) ? +(max - (c.spindle ? Math.min(0, min || 0) : 0)).toFixed(2) : ""; };
+    const down = c.spindle && !c.extruder, to = (s) => { const { position_max: max, position_min: min } = c[s] || {}; return down && s === "stepper_z" ? (known(min) ? -min : "") : known(max) ? +(max - (down ? Math.min(0, min || 0) : 0)).toFixed(2) : ""; };
     return [to("stepper_x"), to("stepper_y"), isBelt(c) ? 0 : to("stepper_z")];
   }
   /** Where to measure a bed. */
@@ -136,6 +140,8 @@ globalThis.hsSetup = (() => {
     const who = NAMES[section] || section;
     if (why === "no switch") return `${who} finds its place in a way that is not supported. Fit a switch, and say where it is with position_endstop.`;
     if (key === "kinematics") return "It moves in a way that is not supported yet. Printers with a motor for each axis, CoreXY, deltas and belts are.";
+    if (section === "laser" && key === "type") return "What makes the laser's light has to be said: diode or co2.";
+    if (key === "cooling_pin" && why === "missing") return "A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin. A diode without one says none.";
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
     if (key === "pwm_pin") return "A laser that is on while its wire is low would be on while this chip starts. It needs an inverter in between.";
     if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
@@ -186,11 +192,13 @@ globalThis.hsSetup = (() => {
       // What the printer helps to measure later (`turn-x`, `tune-bed`), what of it could
       // be, and whether a person wants to say it instead.
       todo: new Set(), could: new Set(), typing: false,
+      // Motors that came with a tool that was added.
+      late: new Set(),
       answers: new Map(),
     };
     const old = i === null ? null : shop.stations[i];
     if (old) {
-      Object.assign(made, { cura: old.cura, model: old.model, name: old.name, slicing: old.slicing, config: parse(await ask("settings", { machine: i })) });
+      Object.assign(made, { cura: old.cura, model: old.model, name: old.name, slicing: slicingWith(old), config: parse(await ask("settings", { machine: i })) });
       made.nozzles = nozzlesOf(book.get(old.cura));
       const words = (key) => new Set(String(made.config.home_secure?.[key] || "").split(/\s+/).filter(Boolean));
       made.unsure = words("unchecked"); made.todo = words("unmeasured");
@@ -201,8 +209,39 @@ globalThis.hsSetup = (() => {
       complete(c, true);
       Object.assign(made, { lifts: !!c.stepper_z, blank: !made.cura || made.cura === "custom", heated: !!c.heater_bed, endless: isBelt(c), size: sizeOf(c), hints: {}, far: new Set(), stalls: [] });
     }
-    // Neither of the two has filament, or anything hot.
-    const isMill = () => !!(made.config?.spindle || made.config?.laser), isLaser = () => !!made.config?.laser;
+    // Without a print head there is no filament, or anything hot.
+    const isMill = () => !made.config?.extruder;
+    const TOOLS = { extruder: "A print head", laser: "A laser", spindle: "A spindle" };
+    /** Whether nothing need go up or down: only with a laser alone. */
+    const isLaser = (c = made.config) => !!c?.laser && !c.extruder && !c.spindle;
+    const newLaser = () => ({ type: "", cycle_time: "", max_power: "", scale: 1000, lid_pin: "", cooling_pin: "" });
+    const newExtruder = () => ({ microsteps: "", full_steps_per_rotation: "", rotation_distance: "", nozzle_diameter: "", ...heaterOf() });
+    /** Gives the machine a tool, or takes one away. What there is to know about the rest of it stays. */
+    function withTool(tool) {
+      const c = made.config, had = new Set(motorsOf(c)), size = sizeOf(c), wasDown = !!c.spindle && !c.extruder;
+      if (c[tool]) {
+        if (Object.keys(TOOLS).filter((t) => c[t]).length < 2) throw new Error("It has to have something to make things with");
+        delete c[tool];
+        if (tool === "extruder") { for (const s of ["heater_bed", FILAMENT, WHEEL, "probe", "bltouch", "bed_mesh"]) delete c[s]; delete c.home_secure.filament_path; made.cura = made.model = ""; made.heated = false; made.unsure.delete("height"); }
+      } else {
+        c[tool] = tool === "laser" ? newLaser() : tool === "spindle" ? { max_speed: "" } : newExtruder();
+        made.unsure.add("switches");
+        if (tool === "extruder") {
+          c.home_secure.filament_path = ""; made.cura ||= "custom"; made.model ||= book.get("custom").name; made.heated = ""; made.blank = true;
+          made.nozzles = nozzlesOf(book.get("custom")); made.unsure.add("motors").add("height");
+        }
+      }
+      // Up and down is another matter with a bed than on a router's table, and only a laser alone does without.
+      const { printer: { kinematics }, stepper_x, stepper_y } = c, down = !!c.spindle && !c.extruder, flat = isLaser(c) && !c.stepper_z;
+      if (isDelta(c)) { if (!c.extruder) rebuild(c, "", false, size); } else if (known(kinematics) && (wasDown !== down || !flat && !c.stepper_z)) {
+        rebuild(c, kinematics, false, [size[0], size[1], wasDown === down ? size[2] : ""], down, flat);
+        Object.assign(c, { stepper_x, stepper_y });
+      }
+      for (const s of motorsOf(c)) if (!had.has(s)) made.late.add(s);
+      if (isLaser(c)) made.lifts = !!c.stepper_z;
+      complete(c, false);
+      made.size = sizeOf(c);
+    }
     const number = (id) => { const v = Number($(id).value.trim().replace(",", ".")); return Number.isFinite(v) ? v : NaN; };
 
     function nozzlesOf(printer) {
@@ -299,7 +338,7 @@ globalThis.hsSetup = (() => {
       complete(c, false);
     }
     /** Nobody finds out how big it is by moving its head to the edge: it could run into the frame. */
-    const LOOK_UP = () => `Its maker says so, often as its build volume: look in the manual, or search for “${made.which?.chosen || made.model || "its name"} build volume”. Do not find out by moving the head.`;
+    const LOOK_UP = () => `Its maker says so, often as its build volume: look in the manual, or search for “${made.which?.chosen || (made.cura === "custom" ? "" : made.model) || "its name"} build volume”. Do not find out by moving the head.`;
     function chooseMill() {
       problem = "";
       Object.assign(made, { cura: "", model: "", marlin: null, todo: new Set(), could: new Set(), typing: false, name: made.name || "Router", source: "", stalls: [], blank: true, endless: false, heated: false, hints: {}, far: new Set(), size: ["", "", ""], asked: new Set(), unsure: new Set(["motors", "switches"]) });
@@ -310,7 +349,7 @@ globalThis.hsSetup = (() => {
       chooseMill();
       Object.assign(made, { name: made.name === "Router" ? "Laser" : made.name, lifts: "" });
       // What Grbl and LightBurn have for full power, and changed only by who knows better.
-      made.config = { printer: { kinematics: "", max_velocity: "", max_accel: "" }, laser: { cycle_time: "", max_power: "", scale: 1000, lid_pin: "", cooling_pin: "" }, home_secure: {} };
+      made.config = { printer: { kinematics: "", max_velocity: "", max_accel: "" }, laser: newLaser(), home_secure: {} };
       go("details");
     }
     const go = (to) => { screen = to; shown = ""; draw(); root.scrollTop = 0; };
@@ -352,7 +391,7 @@ globalThis.hsSetup = (() => {
      * `free`: only a help to answer others.
      */
     function questions() {
-      const c = made.config, all = [], mill = isMill(), laser = isLaser(), delta = isDelta(c), endless = isBelt(c), feels = feeler(c), size = sizeOf(c);
+      const c = made.config, all = [], mill = !c.extruder, laser = isLaser(c), delta = isDelta(c), endless = isBelt(c), feels = feeler(c), size = sizeOf(c);
       const add = (part, id, label, more) => all.push({ part, id, label, ...more });
       const at = (paths, more = {}) => {
         const [s, k] = paths[0].split(".");
@@ -361,6 +400,8 @@ globalThis.hsSetup = (() => {
       const number = (part, id, label, paths, min, max, more) => { const q = at(paths, { min, max, ...more }); if (q.there) add(part, id, label, q); };
       const pick = (part, id, label, paths, list, more) => { const q = at(paths, { pick: list, ...more }); if (q.there) add(part, id, label, q); };
 
+      const first = c.extruder ? "the nozzle" : "the spindle";
+      const beside = (part, s, what) => { for (const [axis, where, less] of [["x", "to the right of", "to the left"], ["y", "behind", "in front"]]) number(part, `${s}-${axis}`, `How far ${where} ${first} ${what === "The beam" ? "the beam" : "its middle"} is, in mm`, [`${s}.${axis}_offset`], -500, 500, { always: true, help: `Less than 0 if it is ${less}.${axis === "x" ? " Make a mark with each of them without moving the machine, and measure from one to the other: what is cut on a print is off by as much as this is." : ""}` }); };
       const moves = [["cartesian", "A motor for each axis"], ["corexy", "CoreXY: two motors move the head together"], ...(mill || made.endless ? [] : [["delta", "Three arms (delta)"]])];
       if (made.cura === "custom") add("How it moves", "belt", "What it prints on", { pick: [[false, "A bed"], [true, "A belt without an end"]], always: true, get: () => made.endless, set: (v) => { made.endless = v === "true"; if (made.endless && delta) c.printer.kinematics = ""; rebuild(c, c.printer.kinematics, made.endless, made.size); } });
       if (made.blank && (made.cura !== "custom" || made.endless !== "")) add("How it moves", "how", "How the head moves", { pick: moves, always: true, get: () => c.printer.kinematics, set: (v) => rebuild(c, v, made.endless === true, made.size, mill && !laser, laser && made.lifts !== true) });
@@ -398,10 +439,13 @@ globalThis.hsSetup = (() => {
 
       // Motors.
       if (moving) {
-        const motors = motorsOf(c), every = (key) => motors.map((s) => `${s}.${key}`), few = (list) => list.map((v) => [v, v]);
+        const motors = motorsOf(c), few = (list) => list.map((v) => [v, v]);
         const same = (key) => new Set(motors.map((s) => c[s][key])).size === 1;
-        if (same("microsteps")) pick("The motors", "microsteps", "Microsteps", every("microsteps"), few([1, 2, 4, 8, 16, 32, 64, 128, 256]), { help: "What your motor drivers are set to, by their jumpers or switches." });
-        if (same("full_steps_per_rotation")) pick("The motors", "steps", "Steps in one turn", every("full_steps_per_rotation"), [["200", "200 (1.8° each)"], ["400", "400 (0.9° each)"]], { help: "It is on the motors' labels.", set: (v) => { for (const s of motors) c[s].full_steps_per_rotation = v; turns(); } });
+        // Of those that came with another tool, if the ones that were there have something else.
+        const late = motors.filter((s) => made.late.has(s)), those = (key) => (same(key) ? motors : late), of = (key) => (same(key) ? "" : ` of ${late.map((s) => ({ extruder: "the extruder", stepper_z: "Z" }[s] || s)).join(" and ")}`);
+        if (those("microsteps").length) pick("The motors", "microsteps", `Microsteps${of("microsteps")}`, those("microsteps").map((s) => `${s}.microsteps`), few([1, 2, 4, 8, 16, 32, 64, 128, 256]), { help: "What your motor drivers are set to, by their jumpers or switches." });
+        const turning = those("full_steps_per_rotation");
+        if (turning.length) pick("The motors", "steps", `Steps in one turn${of("full_steps_per_rotation")}`, turning.map((s) => `${s}.full_steps_per_rotation`), [["200", "200 (1.8° each)"], ["400", "400 (0.9° each)"]], { help: "It is on the motors' labels.", set: (v) => { for (const s of turning) c[s].full_steps_per_rotation = v; turns(); } });
         // What Marlin counts says how far a turn goes only with how fine its board made the
         // steps, and that Marlin does not have unless it tells the drivers.
         if (!theirs.microsteps) for (const [id, name, of] of [["xy", "X and Y", counts.slice(0, 2)], ["z", "Z", counts.slice(2)]]) if (of.some(Boolean)) {
@@ -444,16 +488,20 @@ globalThis.hsSetup = (() => {
         number("Speeds", "speed-z", `Fastest ${endless ? "the belt" : "Z"} may move, in mm/s`, ["printer.max_z_velocity"], 0.1, 100000);
         number("Speeds", "accel-z", `Fastest ${endless ? "the belt" : "Z"} may speed up, in mm/s²`, ["printer.max_z_accel"], 1, 100000);
       }
-      if (laser) {
+      if (c.laser) {
+        const tube = c.laser.type === "co2";
+        pick("The laser", "type", "What makes its light", ["laser.type"], [["diode", "Laser diodes"], ["co2", "A CO₂ tube"]], { always: true, set: (v) => { c.laser.type = v; if (v === "co2") c.laser.min_power ??= ""; else delete c.laser.min_power; }, help: "Small modules that shine blue have diodes. A CO₂ laser is a long glass or metal tube with mirrors, and its light cannot be seen." });
+        beside("The laser", "laser", "The beam");
         pick("The laser", "cycle", "How fast its power input may be switched", ["laser.cycle_time"], [["0.001", "1 kHz"], ["0.0002", "5 kHz"], ["0.0001", "10 kHz"], ["0.00005", "20 kHz"]], { always: true, help: "Its manual, or that of its power supply, says so under PWM or TTL. The input has to be one that is off while it gets nothing." });
-        add("The laser", "most", "The most power it may ever have, in %", { always: true, min: 1, max: 100, help: "What its maker allows for long. A CO₂ tube wears out quickly at 100%.", get: () => (known(c.laser.max_power) ? +(c.laser.max_power * 100).toFixed(1) : ""), set: (v) => { c.laser.max_power = known(v) ? +(v / 100).toFixed(4) : ""; } });
+        add("The laser", "most", "The most power it may ever have, in %", { always: true, min: 1, max: 100, help: tube ? "What its maker allows for long. A tube wears out quickly at 100%." : "What its maker allows for long.", get: () => (known(c.laser.max_power) ? +(c.laser.max_power * 100).toFixed(1) : ""), set: (v) => { c.laser.max_power = known(v) ? +(v / 100).toFixed(4) : ""; } });
+        if (tube) add("The laser", "least", "The least power that lights it, in %", { always: true, min: 0, max: 50, help: "A tube stays dark, or flickers, below about a tenth of its power. Find out where that ends with its own panel, or ask its maker. Where there is light at all there is never less. 0 if there is no such limit.", get: () => (known(c.laser.min_power) ? +(c.laser.min_power * 100).toFixed(1) : ""), set: (v) => { c.laser.min_power = known(v) ? +(v / 100).toFixed(4) : ""; } });
         number("The laser", "scale", "What S is full power in your files", ["laser.scale"], 1, 100000, { always: true, help: "1000 in LightBurn and Grbl, unless you changed it there ($30). With another number here everything is too strong or too weak." });
         const guards = (key, id, label, yes, help) => add("What keeps you safe", id, label, { always: true, pick: [["^!", yes], ["none", "No"]], get: () => c.laser[key], set: (v) => { c.laser[key] = v; made.unsure.add("switches"); }, help });
-        guards("lid_pin", "lid", "Does it have a lid with a switch that this board can see?", "Yes", "Opened, the beam goes off at once and the job waits. That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does. Without a lid, whoever is in the room needs goggles made for its light.");
-        guards("cooling_pin", "cooling", "Does something say that it is cooled, a flow switch or the chiller?", "Yes", "A CO₂ tube without water breaks within a minute. A diode laser with only a fan has nothing like that.");
-        return all;
+        guards("lid_pin", "lid", "Does it have a lid with a switch that this board can see?", "Yes", `Opened, the beam goes off at once and the job waits. That is for convenience and not enough for your eyes: the switch has to cut the laser's own power as well, whatever this chip does. Several switches, of a lid and a door, go one after the other on the same wire. ${tube ? "Without a lid, whoever is in the room needs goggles made for 10,600 nm, which is what a CO₂ laser has." : "Without a lid, whoever is in the room needs goggles made for the wavelength on its label."}`);
+        guards("cooling_pin", "cooling", "Does something say that it is cooled, a flow switch or the chiller?", "Yes", tube ? "It has to: a tube without cooling cracks within a minute." : "One with only a fan of its own has nothing like that.");
       }
-      if (mill) { number("The spindle", "spin", "Fastest it turns, in turns a minute", ["spindle.max_speed"], 1, 100000, { always: true }); return all; }
+      if (c.spindle) { beside("The spindle", "spindle", "Its middle"); number("The spindle", "spin", "Fastest it turns, in turns a minute", ["spindle.max_speed"], 1, 100000, { always: true }); }
+      if (mill) return all;
 
       // What is hot.
       const nozzle = c.extruder.nozzle_diameter, widths = [...new Set([...made.nozzles, ...(known(nozzle) ? [Number(nozzle)] : [])])].sort((a, b) => a - b);
@@ -519,7 +567,9 @@ globalThis.hsSetup = (() => {
       };
       const parts = (list) => [...new Set(list.map((q) => q.part))].map((part) => `<h4>${esc(part)}</h4>${list.filter((q) => q.part === part).map(one).join("")}`).join("");
       return `<div class="top"><h3 class="big">${old ? esc(old.name) : esc(made.which?.chosen || made.model || "Your machine")}</h3><button class="side" data-go="${old ? "close" : made.which ? "exactly" : "which"}">${old ? "Cancel" : "Back"}</button></div>
-        <div class="group"><label><span>What do you call it?</span><input type="text" id="su-name" maxlength="40" value="${esc(made.name)}"></label></div>
+        <div class="group"><label><span>What do you call it?</span><input type="text" id="su-name" maxlength="40" value="${esc(made.name)}"></label>
+          <div><p>What it has</p><div class="kinds" role="group" aria-label="What it has" id="su-tools">${Object.entries(TOOLS).map(([tool, name]) => `<button data-tool="${tool}" aria-pressed="${!!c[tool]}">${name}</button>`).join("")}</div>
+            <p class="small muted">${Object.keys(TOOLS).filter((t) => c[t]).length > 1 ? "One of them works at a time, by what a file is for." : "Choose more than one if they are on the same machine."}</p></div></div>
         ${asked.length ? `<div class="needs" id="su-needs"><h3>${open.length ? `Still needed: ${open.length}` : "That is all of it"}</h3><p class="small">${made.cura && made.cura !== "custom" ? "Nobody has written these down for exactly this printer, or it depends on yours." : "It is set up with what you say here."} A wrong value can damage it, so nothing is guessed. Look in its manual, ask its maker, or measure.</p><div class="ask">${parts(asked)}</div></div>` : ""}
         ${could.length ? `<div class="group" id="su-later" data-words="${words.join(" ")}"><div><p>${words.length ? "Measured with the printer" : "Said, and not measured"}</p><p class="small muted">${words.length ? `Next, the app has the printer make small moves and tells you what to measure: ${MEASURED.join(", ")}.` : ""} ${made.typing ? "Say what you know already. What you leave empty is measured." : ""}</p>
           ${made.typing ? `<div class="ask">${parts(could)}</div>` : `<div class="actions" style="margin-top:.6rem"><button class="side" data-typing>I know some of it already</button></div>`}</div></div>` : ""}
@@ -568,6 +618,8 @@ globalThis.hsSetup = (() => {
       const all = questions(), open = blanks(all);
       if (open.length) return amiss(open[0].id, `Still missing: ${open.slice(0, 3).map((q) => q.label.replace(/, in .*/, "").toLowerCase()).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}.`);
       const c = made.config;
+      if (c.laser?.type === "co2" && c.laser.cooling_pin === "none") return amiss("cooling", "A CO₂ tube has to have something that says that it is cooled, such as a flow switch: without water it cracks within a minute.");
+      if (known(c.laser?.min_power) && !(Number(c.laser.min_power) < Number(c.laser.max_power))) return amiss("least", "The least power has to be less than the most.");
       if (isDelta(c)) { if (!(Number(c.stepper_a.arm_length) > Number(c.printer.delta_radius))) return amiss("arm", "The arms have to be longer than it is from the middle to their joints."); } else {
         for (const [s, id, name] of [["stepper_x", "end-x", "X"], ["stepper_y", "end-y", "Y"]]) {
           if (!known(c[s].position_endstop)) continue;
@@ -652,8 +704,8 @@ globalThis.hsSetup = (() => {
         out.push([section, `${name} switch`, live.pressed[k], k]);
       });
       if (feels === "probe" && !out.some(([s]) => s === "probe")) out.push(["probe", "Probe", !!live.felt, 3]);
-      if (c.laser?.lid_pin === "^!") out.push(["lid", "Lid", !live.open, 3]);
-      if (c.laser?.cooling_pin === "^!") out.push(["cooling", "Cooling", !live.uncooled, 4]);
+      if (c.laser?.lid_pin === "^!") out.push(["lid", "Lid", !live.open, 5]);
+      if (c.laser?.cooling_pin === "^!") out.push(["cooling", "Cooling", !live.uncooled, 6]);
       if (c[FILAMENT]) out.push([FILAMENT, "Filament switch", !!live.filament, 4]);
       if (c[WHEEL]) { turned ??= live.wheel; out.push([WHEEL, "Filament wheel", live.wheel !== undefined && live.wheel !== turned, 4]); }
       return out;
@@ -1000,6 +1052,7 @@ globalThis.hsSetup = (() => {
           questions().find((q) => q.id === d.set)?.set(d.v);
           shown = ""; return draw();
         }
+        if (d.tool) { problem = ""; if (!gather()) return amiss(); withTool(d.tool); shown = ""; return draw(); }
         if ("typing" in d) { if (!gather()) return amiss(); made.typing = true; shown = ""; return draw(); }
         if ("save" in d) {
           problem = "";

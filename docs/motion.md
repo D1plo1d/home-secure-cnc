@@ -61,8 +61,8 @@ Everything is done once every 100 µs, for all axes, whatever the plan:
   result with a triangular window. The window is two running averages in a row,
   so its length costs nothing.
 - All axes are delayed to match the slowest filter, so they stay in step.
-- **A laser's beam** goes through the extruder's filter in place of filament, so it is as late as
-  the head, and into the same words as the steps ([`laser.md`](laser.md)).
+- **A laser's beam** goes through the extruder's filter in place of filament while it is the laser
+  that works, so it is as late as the head, and into the same words as the steps ([`laser.md`](laser.md)).
 - **Steps**: between two samples each motor goes at an even speed. At 20 m/s²
   that is at most 0.025 µm off. An adder finds the microsecond of each step.
 - Positions and sums are whole numbers, so errors do not add up over a print.

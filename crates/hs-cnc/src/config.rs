@@ -8,8 +8,9 @@
 //! connects to ground when it is pressed, or while there is filament for a
 //! `[filament_switch_sensor]`; which way round a `[filament_motion_sensor]` is does not
 //! matter. Three sections are not Klipper's:
-//! `[spindle]` with `max_speed`, which makes it a mill, `[laser]`, which makes it a laser
-//! cutter ([`laser`] has what is in it), and `[home_secure]` with
+//! `[spindle]` with `max_speed`, `[laser]` ([`laser`] has what is in it), which with
+//! `[extruder]` say what the machine makes things with: one of them or several; and
+//! `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
 //! that Z moves, and goes on by so many millimetres when something is done. In
 //! `unmeasured` it has what a person is still going to measure with the machine, and
@@ -17,8 +18,8 @@
 //! `turn-e`, `end-x`, `end-y`, `path`.
 
 use crate::{
-    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Thermistor,
-    Verify,
+    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Source,
+    Thermistor, Tools, Verify,
 };
 use hs_motion::{
     BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round,
@@ -195,17 +196,18 @@ impl Settings {
     /// Reads a `printer.cfg`, or the part of it that matters here.
     pub fn read(text: &str) -> Result<Self, Wrong> {
         let config = Config(text);
-        let kind = kind(&config)?;
+        let tools = tools(&config);
+        let prints = tools.has(Kind::Printer);
         let kinematics = match config.get("printer", "kinematics") {
             Some("cartesian") => Kinematics::Cartesian,
             Some("corexy") => Kinematics::CoreXy,
-            Some("delta") if kind == Kind::Printer => return Self::delta(&config),
+            Some("delta") if prints => return Self::delta(&config),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
         let [x, y, z] = AXES;
         // Many lasers have nothing that goes up or down.
-        let flat = kind == Kind::Laser && !config.has(z);
+        let flat = tools == Tools::only(Kind::Laser) && !config.has(z);
         let steppers = [
             stepper(&config, x, 0)?,
             stepper(&config, y, 1)?,
@@ -214,11 +216,9 @@ impl Settings {
                 false => stepper(&config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
-            match kind {
-                Kind::Printer => stepper(&config, "extruder", 3)?,
-                Kind::Mill => motor(3, 100.0, false),
-                // On pins that there are none of: the laser is on the first of its own.
-                Kind::Laser => motor(4, 100.0, false),
+            match prints {
+                true => stepper(&config, "extruder", 3)?,
+                false => motor(3, 100.0, false),
             },
         ];
         let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
@@ -236,16 +236,9 @@ impl Settings {
             // How long its belt is nobody can guess.
             _ => Some(config.number("home_secure", "belt_clear", 1.0..=5000.0)?),
         };
-        if kind == Kind::Laser {
-            for section in ["probe", "bltouch"] {
-                if config.has(section) {
-                    // Its pin is the one that says whether the laser is cooled.
-                    return Err(wrong(section, "pin", Why::Unsupported));
-                }
-            }
-            if belt.is_some() {
-                return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
-            }
+        // Where on a belt a beam or a cutter is to begin nobody can say.
+        if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
+            return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
         let probe = probe(&config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
@@ -320,16 +313,27 @@ impl Settings {
         min: [f32; 3],
         max: [f32; 3],
     ) -> Result<Self, Wrong> {
-        let kind = kind(config)?;
-        let prints = kind == Kind::Printer;
+        let tools = tools(config);
+        let prints = tools.has(Kind::Printer);
         let filament = match prints {
             false => (FilamentSensor::None, false),
             true => filament(config)?,
         };
-        let laser = match kind {
-            Kind::Laser => Some(laser(config)?),
-            _ => None,
+        let laser = match tools.has(Kind::Laser) {
+            true => Some(laser(config)?),
+            false => None,
         };
+        let mut offset = [[0.0; 2]; 3];
+        for (kind, section) in [(Kind::Mill, "spindle"), (Kind::Laser, "laser")] {
+            if tools.has(kind) && tools.first() != kind {
+                for (to, key) in offset[kind as usize]
+                    .iter_mut()
+                    .zip(["x_offset", "y_offset"])
+                {
+                    *to = config.number(section, key, -500.0..=500.0)?;
+                }
+            }
+        }
         let speed = config
             .number("printer", "max_velocity", 1.0..=100_000.0)?
             .min(FASTEST);
@@ -346,14 +350,14 @@ impl Settings {
                     shaper(config, "shaper_freq_y", "shaper_type_y")?,
                 ],
                 pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
-                pressure_smooth: match kind {
-                    // The engine has its light go that way, as it is.
-                    Kind::Laser => 0.0,
+                pressure_smooth: match prints {
+                    // Nothing is late for it then.
+                    false if laser.is_some() => 0.0,
                     _ => config
                         .number_or(e, "pressure_advance_smooth_time", 0.04, 0.0..=0.2)?
                         .min(0.05),
                 },
-                beam: laser.map(|(beam, ..)| beam),
+                beam: laser.map(|(beam, _)| beam),
             },
             limits: Limits {
                 speed,
@@ -418,7 +422,8 @@ impl Settings {
         }
         Ok(Self {
             profile: Profile {
-                kind,
+                tools,
+                offset,
                 engine,
                 home_order: [0, 1, 2],
                 home: [HomeConfig {
@@ -436,12 +441,11 @@ impl Settings {
                 coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
                 lift: 10.0,
                 retract: 2.0,
-                spindle: match (kind, laser) {
-                    (Kind::Mill, _) => config.number("spindle", "max_speed", 1.0..=100_000.0)?,
-                    (_, Some((_, _, scale))) => scale,
-                    _ => 0.0,
+                spindle: match tools.has(Kind::Mill) {
+                    true => config.number("spindle", "max_speed", 1.0..=100_000.0)?,
+                    false => 0.0,
                 },
-                laser: laser.map(|(_, laser, _)| laser),
+                laser: laser.map(|(_, laser)| laser),
                 sensor: filament.0,
                 unmeasured,
             },
@@ -560,31 +564,48 @@ impl Settings {
     }
 }
 
-/// What kind of machine it is, by the section that only that kind has.
-fn kind(config: &Config<'_>) -> Result<Kind, Wrong> {
-    match (config.has("laser"), config.has("spindle")) {
-        (true, true) => Err(wrong("laser", "scale", Why::Clash)),
-        (true, false) => Ok(Kind::Laser),
-        (false, true) => Ok(Kind::Mill),
-        (false, false) => Ok(Kind::Printer),
-    }
+/// What a machine has, by its sections: `[extruder]`, `[spindle]` and `[laser]`, in any
+/// combination. One with none of them is a printer whose extruder has been forgotten.
+fn tools(config: &Config<'_>) -> Tools {
+    [(Kind::Mill, "spindle"), (Kind::Laser, "laser")]
+        .into_iter()
+        .filter(|(_, section)| config.has(section))
+        .fold(None, |all: Option<Tools>, (kind, _)| {
+            Some(all.map_or(Tools::only(kind), |all| all.with(kind)))
+        })
+        .map_or(Tools::only(Kind::Printer), |all| {
+            match config.has("extruder") {
+                true => all.with(Kind::Printer),
+                false => all,
+            }
+        })
 }
 
-/// What a laser's `[laser]` says: how its power is told to it, what keeps its beam in, and
-/// the number behind an `S` that is its full power.
+/// What a laser's `[laser]` says: how its power is told to it, and what keeps its beam in.
 ///
+/// - `type`: `diode` or `co2`.
+/// - `x_offset`, `y_offset`: where its beam is, seen from the print head or the spindle, if
+///   it is not the only tool.
 /// - `cycle_time`: how long one cycle of its power input takes, in seconds, as Klipper has it
 ///   for any pin.
 /// - `max_power`: the most it may ever have, from 0 to 1. A CO₂ tube does not last at 1.
+/// - `min_power`: the least that lights it at all, 0 unless said otherwise. A CO₂ tube
+///   stays dark below a tenth or so.
 /// - `scale`: what `S` is full power, as with Klipper's pins: 1000 unless said otherwise, as
 ///   Grbl and LightBurn have it.
 /// - `lid_pin`: the switch of its lid or door, or `none`. It has to connect its pin to ground
 ///   while it is shut (`!`), so that a wire that has come off counts as open.
-/// - `cooling_pin`: the same for what says that it is cooled.
+/// - `cooling_pin`: the same for what says that it is cooled. A CO₂ tube has to have it.
 ///
 /// The last two have to be there, so that nobody leaves them out without a thought.
-fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser, f32), Wrong> {
+fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
     const L: &str = "laser";
+    let source = match config.get(L, "type") {
+        Some(name) if name.eq_ignore_ascii_case("diode") => Source::Diode,
+        Some(name) if name.eq_ignore_ascii_case("co2") => Source::Co2,
+        Some(_) => return Err(wrong(L, "type", Why::Unsupported)),
+        None => return Err(wrong(L, "type", Why::Missing)),
+    };
     // Low for on would be on while the chip starts.
     if is_reversed(config.get(L, "pwm_pin")) {
         return Err(wrong(L, "pwm_pin", Why::Unsupported));
@@ -596,18 +617,28 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser, f32), Wrong> {
         Some(_) => Err(wrong(L, key, Why::Unsupported)),
     };
     let cycle = config.number(L, "cycle_time", 0.000_02..=0.002)?;
+    let most = config.number(L, "max_power", 0.01..=1.0)?;
     let beam = BeamConfig {
-        // Where a printer has the steps of its extruder.
+        // The one of the extruder's steps. It is on a pin of its own all the same: which of
+        // the two the pulses go to is up to whoever plays them, by `Controller::lights`.
         bit: 6,
         cycle: libm::roundf(cycle * SLOT_HZ as f32) as u16,
-        most: config.number(L, "max_power", 0.01..=1.0)?,
+        most,
+        least: config.number_or(L, "min_power", 0.0, 0.0..=0.5)?,
     };
-    let keeps = Laser {
+    if beam.least >= most {
+        return Err(wrong(L, "min_power", Why::Clash));
+    }
+    let laser = Laser {
+        source,
+        scale: config.number_or(L, "scale", 1000.0, 1.0..=100_000.0)?,
         lid: guard("lid_pin")?,
         cooling: guard("cooling_pin")?,
     };
-    let scale = config.number_or(L, "scale", 1000.0, 1.0..=100_000.0)?;
-    Ok((beam, keeps, scale))
+    if source == Source::Co2 && !laser.cooling {
+        return Err(wrong(L, "cooling_pin", Why::Missing));
+    }
+    Ok((beam, laser))
 }
 
 /// What feels the bed, if anything, and whether its pin is connected to ground when
@@ -1090,7 +1121,7 @@ mod tests {
         assert_eq!(s.sensors, [Thermistor::epcos(); 2]);
         assert_eq!(s.profile.home[0].fast, 50.0);
         assert_eq!((s.nozzle, s.closes), (0.4, [false; 5]));
-        assert_eq!(s.profile.kind, Kind::Printer);
+        assert_eq!(s.profile.tools, Tools::only(Kind::Printer));
     }
 
     fn with(from: &str, to: &str) -> Result<Settings, Wrong> {

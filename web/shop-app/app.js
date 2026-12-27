@@ -95,11 +95,24 @@ function addressed(about) {
 // How long what another device said of itself holds: it goes on saying how its
 // machines stand for a minute after it was asked.
 const FRESH = 40000;
+// With a machine's slicing profile is what a person has found out about the sheets that its laser
+// cuts, behind this.
+const SHEETS = "\n\f";
+function sheetsIn(slicing = "") { const at = slicing.startsWith('{"sheets"') ? 0 : slicing.indexOf(SHEETS); return at < 0 ? { slicing, sheets: "" } : { slicing: slicing.slice(0, at), sheets: slicing.slice(at).trimStart() }; }
+/** The two together, as a device keeps them. */
+const slicingWith = ({ slicing = "", sheets = "" }) => (sheets ? slicing + SHEETS + sheets : slicing);
+const has = (station, tool) => station.tools.includes(tool);
+// What the job on it is made with, or what it is being set up for.
+const toolOf = (station) => shop.files.find((f) => f.id === station.work.file)?.needs.kind || station.live.uses;
 // One shop out of what every device says of itself.
 function together(own) {
   const others = own.group?.others || [], all = { ...own, stations: [], packages: [], files: [], gone: [] };
   const add = (device, state) => {
-    state.stations.forEach((s, i) => all.stations.push({ ...s, at: { device, i, no: s.no }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
+    state.stations.forEach((s, i) => all.stations.push({
+      ...s, ...sheetsIn(s.slicing),
+      // Devices that do not say so yet have one tool.
+      tools: s.tools || [s.kind], scale: s.scale ?? s.spindle, live: { uses: s.kind, ...s.live }, next: s.next && { ...s.next, file: numbered(device, s.next.file) },
+      at: { device, i, no: s.no }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
     all.files.push(...state.files.map((f) => ({ ...f, id: numbered(device, f.id) })));
     const known = new Set(all.packages.map((p) => p.key));
     all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)) })) })));
@@ -117,11 +130,13 @@ function together(own) {
 // ------------------------------------------------------------- the state
 
 let shop = null;       // Everything, as the devices last told it.
-let looking = false, again = false, lost = 0; // How often in a row the device was not reached.
-async function look() {
-  // What changed while it was looking is looked at once more.
-  if (looking) { again = true; return; }
-  looking = true;
+let looking = null, after = null, lost = 0; // How often in a row the device was not reached.
+/** Asks how everything stands. Done once that is known, and not as it was before this was called: whoever asks while it looks already waits for one look more. */
+function look() {
+  if (looking) return (after ||= looking.then(() => { after = null; return look(); }));
+  return (looking = lookNow().finally(() => { looking = null; }));
+}
+async function lookNow() {
   try {
     const own = await ask("look"), here = own.group?.others.filter((o) => o.up) || [];
     for (const { id } of here) if (!devices.includes(id)) devices.push(id);
@@ -135,10 +150,8 @@ async function look() {
     if (lost > 2 || shop) toast(`Could not reach the device: ${e.message}`);
     if (lost < 8) setTimeout(look, Math.min(250 * 2 ** lost, 5000));
   }
-  looking = false;
   if (lost) return;
   draw(); $("files").accept = accept(); tellBench();
-  if (again) { again = false; look(); }
 }
 setInterval(() => { if (shop?.group) look(); }, FRESH / 2);
 
@@ -154,7 +167,7 @@ addEventListener("message", (e) => {
     const { rev, i, live, from = "" } = json(event.slice(1));
     if (!shop) return;
     const station = shop.stations.find((s) => s.at.device === from && s.at.i === i), known = from ? states.get(from) : null;
-    if (station) station.live = live;
+    if (station) station.live = { uses: station.kind, ...live };
     if (known?.state.stations[i]) known.state.stations[i].live = live;
     if (from && known?.state.rev !== rev) { if (known) known.fresh = 0; look(); } else if (!from && rev !== shop.rev) look(); else draw();
   } else if (e.data.name) {
@@ -242,7 +255,7 @@ function doing(station) {
   const { live, work } = station;
   switch (live.state) {
     case "homing": return "Finding its place";
-    case "running": return live.heating ? "Warming up" : station.kind === "printer" ? "Printing" : "Cutting";
+    case "running": return live.heating ? "Warming up" : live.cools ? "Letting the nozzle cool, so that it does not drip" : live.uses === "printer" ? "Printing" : "Cutting";
     case "pausing": return "Coming to a pause";
     case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
     case "returning": return live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : live.want[0] ? "Finding its place" : "Reading how far it was";
@@ -281,7 +294,7 @@ function asks(station, i) {
       const by = (v) => act("trim", `${v < 0 ? "−" : "+"}${Math.abs(v)}`, `style="flex:1 1 3.6rem;padding-inline:.4rem" data-by="${v}" ${live.moving ? "disabled" : ""} aria-label="${Math.abs(v)} mm ${v < 0 ? "down" : "up"}"`, false);
       return box("How high is it?", `Lay a sheet of paper on the print, under the nozzle. Bring the nozzle down, in mm, until the paper just drags. It is hot.`, `${[-1, -0.1, -0.02, 0.1].map(by).join("")}<span style="flex-basis:100%"></span>${act("touches", "It drags", live.moving ? "disabled" : "")}${act("cancel", "Stop here", "", false)}`);
     }
-    if (station.kind === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
+    if (live.uses === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
     const on = (main) => act("resume", "Carry on", "", main);
     return {
       stuck: () => box("The filament does not move", `It has run out, hangs on its roll, or cannot get through the nozzle. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("resume", "It is free again: carry on", "", false) + act("carry-on", "Do not watch it in this print", "", false)),
@@ -302,15 +315,15 @@ function asks(station, i) {
     const thing = esc(work.name || "It");
     if (work.goes !== undefined && givingUp.has(keyOf(station))) return box("Take off what there is", `It cannot go on afterwards. If the nozzle sticks to it, warm that up first, under ⋯.${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C.` : ""}`, act("clear", "It is empty", 'data-good="0"') + (work.keeps ? act("cool", "Let the bed cool", "", false) : "") + act("keep", "Back", "", false));
     if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C until then.` : ""}`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
-    if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
+    if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}${has(station, "printer") && has(station, "laser") ? ", or leave it there for the laser" : ""}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
   }
-  if (work.is === "setup" && station.kind === "laser") {
+  if (work.is === "setup" && toolOf(station) === "laser") {
     const { needs } = shop.files.find((f) => f.id === work.file) || {}, title = `Set up for ${esc(work.name || "the next job")}`;
     if (!live.homed) return box(title, "First let the machine find its place.", act("home", "Home", 'data-axes="7"') + act("open", "Move or set the zero", "", false));
-    const strongest = needs && station.spindle ? ` Its strongest line has ${Math.round(100 * needs.spindle / station.spindle)}% power.` : "", sure = beside === work.file;
-    return box(title, `Lay the sheet in, take the head to where the file has its zero, and set it. The edge it shows without the beam. Then shut the lid.${strongest}</p><p class="small"><strong>Stay with it while it cuts.</strong> What it cuts can catch fire, and an app cannot put that out.`,
+    const strongest = needs && station.scale ? ` Its strongest line has ${Math.round(100 * needs.spindle / station.scale)}% power.` : "", sure = beside === work.file;
+    return box(title, `${has(station, "printer") ? "For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it. For a sheet, lay it in" : "Lay the sheet in"}, take the head to where the file has its zero, and set it. The edge it shows without the beam. ${station.laser?.lid === false ? `Goggles on, everybody in the room: made for ${station.laser.type === "co2" ? "10,600 nm" : "the wavelength on the laser"}.` : "Then shut the lid."}${strongest}${live.heat[0] > 100 ? " The print head is still hot: it cools at the side first, so that it does not drip on the sheet." : ""}</p><p class="small"><strong>Stay with it while it cuts.</strong> What it cuts can catch fire, and an app cannot put that out.`,
       act("laser-start", sure ? "I am next to it: start" : "Start cutting", `data-file="${work.file}"`) + act("frame", "Show the edge", "", false) + act("open", "Move or set the zero", "", false));
   }
   if (work.is === "setup") {
@@ -322,7 +335,7 @@ function asks(station, i) {
     return box("Not enough on the roll", `${esc(wants.name || "The next part")} takes about ${amount(need, on?.weight)}, and the ${material(station.loaded)}${on ? ` (${esc(on.id)}) has ${leftWords(on)}` : ""}. The last ${amount(LAST, on?.weight)} of a roll are not relied on. Put on another roll, or start with this one: when it is empty the print waits for the next.`, act("load-wanted", "Put on another roll") + act("anyway", "Start with this one", "", false));
   }
   if (wants) return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it.`, act("load-wanted", "Change the filament"));
-  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`].filter(Boolean).join(" "), act("go", station.kind === "printer" ? "Print" : "Set it up"));
+  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`].filter(Boolean).join(" "), act("go", shop.files.find((f) => f.id === station.next.file)?.needs.kind === "printer" ? "Print" : "Set it up"));
   if (live.filament && !station.loaded && live.state === "idle") return box("There is filament in it", "Say what it is, and it can print with it.", act("material", "Say what it is"));
   return "";
 }
@@ -361,16 +374,19 @@ function leftLine(station) {
 function liveLine(station) {
   const { live } = station;
   const parts = [doing(station)];
-  if (station.kind === "printer") {
+  const burns = has(station, "laser") && (live.uses === "laser" || !has(station, "printer"));
+  if (has(station, "printer") && !(burns && live.job)) {
     const [nozzle, bed] = live.heat, [n, b] = live.want;
     if (n > 0) parts.push(`<span class="hot">${Math.round(nozzle)}${Math.abs(n - nozzle) > 3 ? ` → ${Math.round(n)}` : ""} °C</span>`);
     else if (nozzle > 50) parts.push(`${Math.round(nozzle)} °C, cooling`);
     if (b > 0) parts.push(`bed <span class="hot">${Math.round(bed)}${Math.abs(b - bed) > 3 ? ` → ${Math.round(b)}` : ""} °C</span>`);
     parts.push(station.loaded ? material(station.loaded) : "nothing loaded");
-  } else if (station.kind === "laser") {
+  }
+  if (burns) {
     if (live.open) parts.push(`<span class="hot">the lid is open</span>`);
     if (live.uncooled) parts.push(`<span class="hot">it is not cooled</span>`);
-  } else if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
+  }
+  if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -637,13 +653,13 @@ function behind(live) {
 }
 
 function stationSheet(i) {
-  const station = shop.stations[i], { live } = station, mill = station.kind !== "printer", laser = station.kind === "laser", flat = laser && !station.size[2];
-  const free = live.state === "idle" || (live.state === "waiting" && station.kind === "mill"), busy = !free || station.guide;
+  const station = shop.stations[i], { live } = station, prints = has(station, "printer"), mill = !prints, laser = has(station, "laser"), cuts = laser || has(station, "mill"), flat = !station.size[2];
+  const free = live.state === "idle" || (live.state === "waiting" && live.uses === "mill"), busy = !free || station.guide;
   const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${busy || !live.homed ? "disabled" : ""}>${label}</button>`;
   const heat = (name, which) => `<div class="row"><div class="grow"><p>${name}</p><p class="muted small figures">${Math.round(live.heat[which])} °C${live.want[which] ? `, set to ${Math.round(live.want[which])}` : ""}</p></div>
     <div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="300" id="heat${which}" placeholder="°C" aria-label="${name}, °C"></div><button class="side" data-act="heat" data-i="${i}" data-which="${which}">Set</button></div>`;
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
-  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model || (laser ? "Laser cutter" : mill ? "CNC machine" : "3D printer"))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && "3D printer", laser && "laser cutter", has(station, "mill") && "CNC machine"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}${live.roll === undefined || !station.roll ? "" : ` · about ${amount(live.roll, station.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
@@ -652,19 +668,19 @@ function stationSheet(i) {
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
         ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
-    ${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${laser ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${flat ? "" : jog("Z ↑", 0, 0, 1) + jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span ${flat ? 4 : 2}">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
       ${station.belt ? `<div class="row"><div class="grow"><p>Belt</p><p class="muted small">Goes on by ${Math.round(station.belt)} mm after each part</p></div><button class="side" data-act="advance" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Go on</button></div>` : ""}
-      ${mill ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">Where the file has its own zero</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button>${flat ? "" : `<button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button>`}</div>
-      ${laser ? "" : `<div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>`}` : ""}</div>`}
+      ${cuts ? `<div class="row"><div class="grow"><p>Zero here</p><p class="muted small">${prints ? `For what it cuts. It is set already so that a file cuts at the same place of the bed as a print has it` : "Where the file has its own zero"}</p></div><button class="side" data-act="zero" data-axes="3" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>X, Y</button>${flat ? "" : `<button class="side" data-act="zero" data-axes="4" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Z</button>`}</div>
+      ${!has(station, "mill") ? "" : `<div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>`}` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
-      ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
+      ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
     ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
-      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${laser ? "Name, size, motors and the laser" : mill ? "Name, size, motors and the spindle" : "Name, size, nozzle, motors and heaters"}</p></button>
+      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
@@ -993,7 +1009,7 @@ const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math
 
 const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf";
 // Phones that do not know these endings go by the kind of file.
-const hasLaser = () => !!shop?.stations.some((s) => s.kind === "laser");
+const hasLaser = () => !!shop?.stations.some((s) => has(s, "laser"));
 const accept = () => (hasLaser() ? ".svg,image/svg+xml," : "") + (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
 
 // A machine by its number here, as devices name it to each other.
@@ -1319,8 +1335,8 @@ async function serve(mine, m, going) {
     return look();
   }
   if (typeof m.keep === "string" && mine.open.machine !== undefined) {
-    const machine = mine.open.machine, { name, model, cura } = shop.stations[machine], settings = await ask("settings", { machine });
-    await ask("setUp", { machine, name, model, cura, slicing: m.keep && `${mine.name}\n${m.keep}`, settings });
+    const machine = mine.open.machine, { name, model, cura, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
+    await ask("setUp", { machine, name, model, cura, slicing: slicingWith({ slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
     return look();
   }
   throw new Error("The app does not know what that is");

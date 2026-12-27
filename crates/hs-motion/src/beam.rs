@@ -11,6 +11,8 @@ pub struct BeamConfig {
     pub cycle: u16,
     /// The most power there is ever to be, from 0 to 1.
     pub most: f32,
+    /// The least there is where there is any: a CO₂ tube does not light with less.
+    pub least: f32,
 }
 
 /// One, as light is counted here.
@@ -24,6 +26,7 @@ pub(crate) struct Laser {
     pin: u16,
     cycle: u32,
     most: f32,
+    least: f32,
     /// What a person has made of the power.
     pub(crate) share: f32,
     /// No light whatever, until somebody says otherwise.
@@ -44,13 +47,15 @@ impl Laser {
         let fits = config.bit < 16
             && (20..=2000).contains(&config.cycle)
             && config.most > 0.0
-            && config.most <= 1.0;
+            && config.most <= 1.0
+            && (0.0..=config.most).contains(&config.least);
         fits.then(|| Self {
             pin: 1 << config.bit,
             cycle: config.cycle.into(),
             most: config.most,
+            least: config.least,
             share: 1.0,
-            dark: false,
+            dark: true,
             at: 0,
             on: 0,
             owed: 0,
@@ -67,6 +72,13 @@ impl Laser {
     pub(crate) fn reset(&mut self) {
         (self.at, self.on, self.owed) = (0, 0, 0);
         self.burn = (0.0, 0);
+    }
+
+    /// The machine does something else from now on, or lights again: with no light in either
+    /// case until somebody says so.
+    pub(crate) fn put_away(&mut self) {
+        self.reset();
+        (self.dark, self.since) = (true, u32::MAX);
     }
 
     /// Lights one place for so many seconds.
@@ -104,6 +116,7 @@ impl Laser {
             return;
         }
         self.since = 0;
+        let light = light.max(self.least * ONE);
         let whole = light as u64 * u64::from(self.cycle);
         if self.cycle > SLOTS_PER_SAMPLE as u32 {
             // Not only when the next cycle begins: that may be many samples away.
@@ -134,6 +147,7 @@ mod tests {
     /// How many slots are high in so many samples.
     fn high(config: BeamConfig, light: f32, samples: usize) -> usize {
         let mut laser = Laser::new(&config).unwrap();
+        laser.dark = false;
         let mut count = 0;
         for _ in 0..samples {
             let mut out = [0; SLOTS_PER_SAMPLE];
@@ -153,6 +167,7 @@ mod tests {
                     bit: 6,
                     cycle,
                     most: 1.0,
+                    least: 0.0,
                 };
                 let share = high(config, light, 2000) as f32 / 200_000.0;
                 assert!((share - light).abs() < 1e-3, "{cycle} {light}: {share}");
@@ -166,9 +181,12 @@ mod tests {
             bit: 6,
             cycle: 100,
             most: 0.8,
+            least: 0.1,
         };
         assert_eq!(high(config, 1.0, 100), 8000);
         assert_eq!(high(config, 0.0, 100), 0);
+        // Nor less than what lights it at all.
+        assert!((999..=1000).contains(&high(config, 0.001, 100)));
         assert_eq!(high(config, f32::NAN, 100), 0);
     }
 
@@ -178,12 +196,17 @@ mod tests {
             bit: 6,
             cycle: 100,
             most: 1.0,
+            least: 0.0,
         };
         assert!(Laser::new(&sound).is_some());
         for wrong in [
             BeamConfig { bit: 16, ..sound },
             BeamConfig { cycle: 0, ..sound },
             BeamConfig { most: 0.0, ..sound },
+            BeamConfig {
+                least: 1.1,
+                ..sound
+            },
             BeamConfig {
                 most: f32::NAN,
                 ..sound

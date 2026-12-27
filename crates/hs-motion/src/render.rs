@@ -35,7 +35,7 @@ pub struct MachineConfig {
     pub pressure_advance: f32,
     /// The window to smooth the extruder over, in seconds, up to 0.05.
     pub pressure_smooth: f32,
-    /// The laser, if it has one. Then it has no extruder: nothing may ask for filament.
+    /// The laser, if it has one. While it is in use the extruder is not.
     pub beam: Option<BeamConfig>,
 }
 
@@ -69,9 +69,11 @@ pub struct Renderer {
     axes: [Shaped; 3],
     extruder: Smoothed,
     pressure_advance: f32,
-    /// Its light goes through the filter of the extruder that it has not got, and so is as
-    /// late as the head.
+    pressure_smooth: f32,
     laser: Option<Laser>,
+    /// Whether it is the laser that works, and not the extruder. Its light goes through the
+    /// extruder's filter then, and so is as late as the head.
+    lights: bool,
     steppers: [Stepper; AXES],
     /// Samples by which the pulses run behind the plan, on average.
     lag: u32,
@@ -114,12 +116,20 @@ impl Renderer {
             Stepper::new(&config.steppers[3])?,
         ];
         let laser = match &config.beam {
-            // Its light is not to be smoothed.
-            Some(beam) if config.pressure_smooth == 0.0 => Some(Laser::new(beam)?),
-            Some(_) => return None,
+            Some(beam) => Some(Laser::new(beam)?),
             None => None,
         };
-        let mut used = laser.as_ref().map_or(0, Laser::pin);
+        // The extruder's may be the same as the laser's: only one of them works at a time,
+        // and who has the pins connects them to the one that does.
+        let light = laser.as_ref().map_or(0, Laser::pin);
+        if steppers[..E]
+            .iter()
+            .flat_map(Stepper::pins)
+            .any(|pin| pin == light)
+        {
+            return None;
+        }
+        let mut used = 0;
         for pin in steppers.iter().flat_map(Stepper::pins) {
             if used & pin != 0 {
                 return None;
@@ -145,7 +155,9 @@ impl Renderer {
             ],
             extruder: Smoothed::new(config.pressure_smooth, lag)?,
             pressure_advance: config.pressure_advance * UNITS_PER_MM,
+            pressure_smooth: config.pressure_smooth,
             laser,
+            lights: false,
             steppers,
             lag: lag as u32,
             tail: 2 * lag as u32 + longest + 2,
@@ -166,9 +178,9 @@ impl Renderer {
         if let Some(laser) = &mut self.laser {
             laser.reset();
         }
-        self.extruder.reset(match self.laser {
-            Some(_) => 0,
-            None => position[E],
+        self.extruder.reset(match self.lights {
+            true => 0,
+            false => position[E],
         });
         for (stepper, position) in self.steppers.iter_mut().zip(motors(
             self.kinematics,
@@ -178,6 +190,19 @@ impl Renderer {
         )) {
             stepper.reset(position);
         }
+    }
+
+    /// Has the laser work, or the extruder. The machine has to rest; say where it is
+    /// afterwards. The light is not smoothed: it belongs to a place.
+    pub(crate) fn set_lights(&mut self, lights: bool) {
+        self.lights = lights && self.laser.is_some();
+        if let Some(laser) = &mut self.laser {
+            laser.put_away();
+        }
+        self.extruder.set_window(match self.lights {
+            true => 0.0,
+            false => self.pressure_smooth,
+        });
     }
 
     /// Has X, Y and Z stand for the first three motors, or for the head again. The
@@ -285,7 +310,12 @@ impl Renderer {
         for out in samples {
             self.sample(out, &mut next);
         }
-        rest.fill(self.steppers.iter().fold(0, |word, s| word | s.level()));
+        let count = if self.lights { E } else { AXES };
+        rest.fill(
+            self.steppers[..count]
+                .iter()
+                .fold(0, |word, s| word | s.level()),
+        );
     }
 
     fn sample(
@@ -300,7 +330,7 @@ impl Renderer {
             *position = axis.next(*position);
         }
         out.fill(0);
-        if let Some(laser) = &mut self.laser {
+        if let Some(laser) = self.laser.as_mut().filter(|_| self.lights) {
             let light = laser.next(light);
             laser.play(self.extruder.next(light), out);
         } else {
@@ -311,7 +341,9 @@ impl Renderer {
         }
 
         let mut overrun = false;
-        for (stepper, position) in self.steppers.iter_mut().zip(motors(
+        // The extruder's pins are not its own while there is light.
+        let count = if self.lights { E } else { AXES };
+        for (stepper, position) in self.steppers[..count].iter_mut().zip(motors(
             self.kinematics,
             self.apart,
             self.mesh.as_ref(),
@@ -320,6 +352,11 @@ impl Renderer {
             overrun |= stepper.follow(position, out);
         }
         self.faults.overrun += u32::from(overrun);
+    }
+
+    /// Whether it is the laser that works.
+    pub(crate) fn lights(&self) -> bool {
+        self.lights
     }
 
     /// The laser, if there is one.
@@ -335,7 +372,7 @@ impl Renderer {
     /// Goes on by one sample of the plan. Returns how fast filament is being
     /// laid down, mm/s, and the light that there is on average, from 0 to 1.
     fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> (f32, f32) {
-        let has_laser = self.laser.is_some();
+        let has_laser = self.lights;
         // Where in its segment the sample begins, and the light so far. A sample may have
         // the end of one line and the beginning of the next.
         let (mut from, mut light) = (self.ticks, 0.0);
