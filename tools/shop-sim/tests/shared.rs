@@ -133,6 +133,7 @@ impl Printer {
                 scale: 0.0,
             },
             laser: None,
+            corner: [None; 3],
             cura: String::new(),
             way: 80.0,
             slicing: String::new(),

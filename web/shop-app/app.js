@@ -224,10 +224,17 @@ const TROUBLE = {
   "no touch": "the probe touched nothing",
 };
 const REFUSAL = {
-  "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
+  "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
   "lid open": "The lid is open: shut it first", "not cooled": "It is not cooled: look at the chiller or the pump",
 };
+// Where a person pushes a machine that has no switches at the ends of some of its axes.
+function placeWords({ corner: ends = [], tools }) {
+  const word = (k, low, high) => (ends[k] ? (ends[k] === "high" ? high : low) : ""), x = word(0, "left", "right"), y = word(1, "front", "back"), z = word(2, "down to where it is 0", "all the way up");
+  const what = tools.includes("printer") || tools.includes("laser") ? "the head" : "the tool", to = x && y ? `to the ${y} ${x} corner` : x ? `all the way to the ${x}` : y && `all the way to the ${y}`;
+  const push = [to && `push ${what} ${to}`, z && `turn Z ${z}`].filter(Boolean).join(", and ");
+  return push && `By hand, ${push}.${y ? ` If ${tools.includes("mill") ? "the table" : "the bed"} moves instead, push that: ${what} has to end up over its ${to.replace(/^(to|all the way to) the /, "")}${x ? "" : " edge"}.` : ""}`;
+}
 function stopped(live, station) {
   const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
   return {
@@ -320,6 +327,7 @@ function asks(station, i) {
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
   }
+  if (live.lost && live.state === "idle" && (work.is === "setup" || station.next)) return box("Where is it?", `It has no switches there to find out by itself. ${placeWords(station)} Its motors are off until you say that it is there.`, act("here", "It is there"));
   if (work.is === "setup" && toolOf(station) === "laser") {
     const { needs } = shop.files.find((f) => f.id === work.file) || {}, title = `Set up for ${esc(work.name || "the next job")}`;
     if (!live.homed) return box(title, "First let the machine find its place.", act("home", "Home", 'data-axes="7"') + act("open", "Move or set the zero", "", false));
@@ -668,12 +676,12 @@ function stationSheet(i) {
       <div><p>Bed while a print waits</p><p class="muted small">${station.rests ? `Rests at ${Math.round(station.rests)} °C after 10 minutes without filament, and heats up again before the print goes on. The same if the power goes in a print and comes back, until you say whether it goes on.` : "Goes off after 10 minutes without filament, and stays off after a power cut until you say that the print goes on. A print can come loose from a cold bed. It can stay warm instead: cooler than for the print is safer, as nobody may be there."}</p>
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="300" id="rests" placeholder="°C" aria-label="Bed while a print waits, °C"></div><button class="side" data-act="rests" data-i="${i}">Keep it at that</button></div>
         ${station.rests ? `<div class="actions"><button class="side" data-act="rests-off" data-i="${i}">Let it go off</button></div>` : ""}</div>
-      ${station.belt ? "" : `<div><p>Nozzle after a power cut</p><p class="muted small">${station.parks ? `If the power comes back in the middle of a print and the nozzle is at most ${Math.round(station.parks)} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks. Nobody is asked first, so keep your hands away.` : "It stays where it is until you say that the print goes on, and may stick to it."}</p>
+      ${station.belt || station.corner ? "" : `<div><p>Nozzle after a power cut</p><p class="muted small">${station.parks ? `If the power comes back in the middle of a print and the nozzle is at most ${Math.round(station.parks)} °C below the print's temperature, the printer takes it off the print and parks it, before it sticks. Nobody is asked first, so keep your hands away.` : "It stays where it is until you say that the print goes on, and may stick to it."}</p>
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="100" id="parks" placeholder="°C below" aria-label="Nozzle after a power cut, °C below the print's"></div><button class="side" data-act="parks" data-i="${i}">Park it</button></div>
         ${station.parks ? `<div class="actions"><button class="side" data-act="parks-off" data-i="${i}">Leave it where it is</button></div>` : ""}</div>`}
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
     ${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
-    ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : "It does not know where it is yet"}</p></div><button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button></div>
+    ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : live.lost ? placeWords(station) : "It does not know where it is yet"}</p></div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : station.corner && live.homed ? `<button class="side" data-act="let-go" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Let go</button>` : ""}${live.lost || station.corner?.every(Boolean) ? "" : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${flat ? "" : jog("Z ↑", 0, 0, 1) + jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span ${flat ? 4 : 2}">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
       ${station.belt ? `<div class="row"><div class="grow"><p>Belt</p><p class="muted small">Goes on by ${Math.round(station.belt)} mm after each part</p></div><button class="side" data-act="advance" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Go on</button></div>` : ""}
@@ -1450,7 +1458,7 @@ const ACTS = {
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
-  home: (d) => command(d.i, { home: d.axes }),
+  home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }),
   level: (d) => command(d.i, { level: {} }),
   advance: (d) => command(d.i, { advance: shop.stations[d.i].belt }),
   jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, { jog: { x: x * reach, y: y * reach, z: z * reach, speed: z ? 10 : 80 } }); },

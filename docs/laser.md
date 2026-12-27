@@ -135,7 +135,8 @@ With an `[extruder]` in it too this is also a printer, and with a `[spindle]` a 
 has to be a `[stepper_z]`. A belt does not go with a laser.
 
 Without `[stepper_z]` nothing goes up or down, as in most: Z is 0 for good. With it, it homes and
-is set to zero like the other two. X and Y need switches.
+is set to zero like the other two. X and Y, and Z, have switches, or are
+pushed to their ends by hand ([how](setup.md#without-switches)), as many open diode lasers are.
 
 ## Its G-code
 
@@ -190,7 +191,6 @@ change from one to the other. Then with the laser at its lowest power, on someth
 ## Not there yet
 
 - A file that has the print and the cut in one: they are two jobs, and a person starts the second.
-- Axes without switches, as many open diode lasers have: the head is put in a corner by hand there.
 - A weak beam to point with, a rotary axis, focusing by itself, a mirror table (galvo).
 - Making a cut narrower or wider by the width of the beam, tabs, going back over what was not cut
   when the lid was opened.

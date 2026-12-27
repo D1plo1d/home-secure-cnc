@@ -47,6 +47,6 @@ pub use rolls::{END, NewRoll, Roll, RollId, Size, roll_id, roll_name};
 pub use scan::Scanner;
 pub use shop::{
     Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, PARKS, Random, Shop,
-    Station, StationConfig, Store, Work,
+    Station, StationConfig, Store, Work, corner,
 };
 pub use slicer::{Interface, Release, Slicer, runs};

@@ -206,6 +206,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             scale: 0.0,
         },
         laser: None,
+        corner: [None; 3],
         cura: String::new(),
         way: 80.0,
         levels: false,
@@ -243,6 +244,13 @@ pub fn mixed() -> StationConfig {
     both
 }
 
+/// A printer without switches on X and Y.
+pub fn by_hand() -> StationConfig {
+    let mut printer = printer("Push", 200.0, 100);
+    printer.corner = [Some(false), Some(false), None];
+    printer
+}
+
 impl Works {
     pub fn new(stations: Vec<StationConfig>) -> Self {
         Self::with_files(stations, Store::Memory(Memory::new(1 << 20)))
@@ -259,6 +267,12 @@ impl Works {
                     Kind::Mill => mill_profile(),
                     Kind::Laser => laser_profile(),
                 };
+                let mut profile = profile;
+                for (home, corner) in profile.home.iter_mut().zip(s.corner) {
+                    if let Some(at_max) = corner {
+                        (home.by_hand, home.at_max, home.at) = (true, at_max, 0.0);
+                    }
+                }
                 let mut machine = Machine::new(
                     profile,
                     [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],

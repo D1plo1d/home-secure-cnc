@@ -332,6 +332,10 @@ message Command {
     Nothing go_on = 25;
     // The nozzle touches a sheet on it that is so many mm thick.
     float touches = 26;
+    // A person has pushed every axis without a switch to its end by hand.
+    Nothing here = 27;
+    // Let the motors go, so that it can be pushed.
+    Nothing let_go = 28;
   }
 }
 

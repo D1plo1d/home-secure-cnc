@@ -198,7 +198,9 @@ try {
 
   // ---- a CoreXY and a delta, whose motors only move the head together
 
-  for (const [how, turns, more] of [["corexy", "-40,-40,-8,23.6", { "side-x": true, "side-y": true, "end-z": true, size0: 300, size1: 250, size2: 280 }], ["delta", "-32,-32,-32,23.6", { size0: 200, size2: 260, arm: 215, radius: 105 }]]) {
+  for (const [how, turns, more] of [["corexy", "-40,-40,-8,23.6", { "side-x": true, "side-y": true, "end-z": true, size0: 300, size1: 250, size2: 280 }], ["delta", "-32,-32,-32,23.6", { size0: 200, size2: 260, arm: 215, radius: 105 }], ["hand", "40,-32,8,23.6", { "side-x": false, "side-y": true, "end-z": false, size0: 300, size1: 250, size2: 280 }]]) {
+    // One without switches on X and Y, which somebody pushes to a corner.
+    const hand = how === "hand";
     delta = how === "delta"; ends = null;
     await browser.close(); running.device.kill(); await new Promise((r) => running.device.once("exit", r));
     rmSync(join(dir, `${how}device.txt`), { force: true });
@@ -208,14 +210,32 @@ try {
     await button("Set up a printer").click();
     await setup().getByRole("button", { name: "Another 3D printer", exact: true }).click();
     await app.locator('[data-set="belt"][data-v="false"]').click();
-    await app.locator(`[data-set="how"][data-v="${how}"]`).click();
+    await app.locator(`[data-set="how"][data-v="${hand ? "cartesian" : how}"]`).click();
     await setup().getByText(/search for .* build volume/).first().waitFor();
+    if (hand) await app.locator('[data-set="ends"][data-v="none"]').click();
     if (how === "corexy") await picture("bed-size");
     const { "side-x": _x, "side-y": _y, "end-z": _z, ...rest } = basics, asks = how === "delta" ? { ...rest, feels: undefined } : basics;
     await basicsOf({ ...asks, ...more, heated: false });
     await button("Set it up").click();
     await setup().getByText("Check Printer").waitFor();
+    if (hand) {
+      await setup().getByText("Z switch").waitFor();
+      check(await setup().getByText("X switch").count() === 0 && await setup().getByText("Y switch").count() === 0, "only the switch that there is is tried");
+    }
     await fetch(`http://localhost:${port}/bed/0/switches`); await letsGo();
+    if (hand) {
+      await measure(0, { finds: false }); await measure(1, { finds: false }); await measure(2);
+      const far = [...(await settings()).matchAll(/\[stepper_\w\][^[]*?rotation_distance: ([\d.]+)/g)].map((m) => m[1]).join();
+      check(far === "40,32,8", `by hand: ${far}`);
+      await app.locator("[data-home]:enabled", { hasText: "It is there" }).waitFor();
+      await setup().getByText("By hand, push the head to the back left corner.").waitFor();
+      await picture("push-it");
+      await fetch(`http://localhost:${port}/bed/0/corner`);
+      await home();
+      const at = (await bed()).at;
+      check(Math.abs(at[0]) < 0.1 && Math.abs(at[1] - 250) < 0.1 && at[2] < 10, `it is in its corner, and Z at its switch (${at})`);
+      continue;
+    }
     await measure(0, { high: true });
     if (how === "corexy") await measure(2, { high: true });
     // The others are seen to go the right way.
@@ -240,7 +260,7 @@ try {
     else check(Math.hypot(at[0], at[1]) < 2 && at[2] > 240, `its head is in the middle, at the top (${at})`);
     check((await bed()).bad === 0, "no pulse was bad");
   }
-  step("so are a CoreXY and a delta, whose motors all turned the other way");
+  step("so are a CoreXY and a delta, whose motors all turned the other way, and one that is pushed to its corner by hand");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

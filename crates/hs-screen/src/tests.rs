@@ -82,6 +82,7 @@ fn stage(name: &str) -> Stage {
             scale: 0.0,
         },
         laser: None,
+        corner: [None; 3],
         cura: String::new(),
         way: 120.0,
         levels: false,
@@ -498,6 +499,18 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             stage.drive.status.homed = [homed; 3];
             stage.shop.stations[0].work = Work::SetUp(stage.job);
             see(&format!("laser to set up {homed}"), stage);
+        }
+        for corner in [
+            [Some(false); 3],
+            [Some(false), Some(true), Some(true)],
+            [None, Some(false), None],
+            [None, None, Some(true)],
+        ] {
+            let mut stage = laser(State::Idle);
+            (stage.drive.status.job, stage.drive.status.lost) = (false, true);
+            stage.shop.stations[0].config.corner = corner;
+            stage.shop.stations[0].work = Work::SetUp(stage.job);
+            see(&format!("pushed by hand {corner:?}"), stage);
         }
         // Each step of a change of filament, before and in the middle of a print.
         for step in [
