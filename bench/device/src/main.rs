@@ -287,6 +287,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         verify: Verify::NOZZLE,
     });
     let home = HomeConfig {
+        by_hand: false,
         at_max: false,
         at: 0.0,
         fast: 100.0,

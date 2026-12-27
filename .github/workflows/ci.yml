@@ -195,6 +195,8 @@ jobs:
         run: timeout 400 node tools/shop-sim/laser.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A laser cutter that gets a print head, and engraves what it has printed
         run: timeout 500 node tools/shop-sim/mixed.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A router without a single switch
+        run: timeout 400 node tools/shop-sim/by-hand.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

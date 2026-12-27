@@ -635,6 +635,7 @@ impl<F: Files> On<'_, F> {
                 );
             }
             Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
+            Work::SetUp(_) if status.lost => self.push_it(),
             Work::SetUp(job) => {
                 let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
                 if status.homed == [true; 3] && status.tool == Kind::Laser {
@@ -667,6 +668,18 @@ impl<F: Files> On<'_, F> {
             }
             Work::Clear | Work::Making(_) => self.ready(),
         }
+    }
+
+    /// Some of its axes have no switch, and it does not know where they are.
+    fn push_it(&mut self) {
+        let text = words::place(self.station.config.corner);
+        let here = self.command(CommandWhat::Here);
+        self.say(
+            "Where is it?",
+            &text,
+            false,
+            &[(Look::Main, "It is there", here)],
+        );
     }
 
     /// Nothing is being made.
@@ -705,6 +718,9 @@ impl<F: Files> On<'_, F> {
             }
             let title = format!("Load {}", words::material(material));
             return self.say(&title, &format!("{name} needs it."), false, &[change]);
+        }
+        if station.next.is_some() && status.lost {
+            return self.push_it();
         }
         if let Some(job) = &station.next {
             let names = self.names(job);

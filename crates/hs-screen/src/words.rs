@@ -108,6 +108,25 @@ pub fn heat(now: f32, to: f32) -> String {
     }
 }
 
+/// Where a person pushes a machine that has no switches at the ends of some of its axes.
+pub fn place(corner: [Option<bool>; 3]) -> String {
+    let end = |i: usize, low, high| corner[i].map(|is_high| if is_high { high } else { low });
+    let x: Option<&str> = end(0, "left", "right");
+    let y: Option<&str> = end(1, "front", "back");
+    let push = match (x, y) {
+        (Some(x), Some(y)) => format!("push the head to the {y} {x} corner"),
+        (Some(end), None) | (None, Some(end)) => format!("push the head all the way to the {end}"),
+        (None, None) => String::new(),
+    };
+    let and = if push.is_empty() || corner[2].is_none() {
+        ""
+    } else {
+        ", and "
+    };
+    let turn = end(2, "turn Z down to 0", "turn Z all the way up").unwrap_or_default();
+    format!("By hand, {push}{and}{turn}. Its motors are off until you say that it is there.")
+}
+
 /// Why everything is off, and what to do about it.
 pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
     let heater = |which: usize| if which == BED { "bed" } else { "nozzle" };

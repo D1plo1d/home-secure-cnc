@@ -16,6 +16,9 @@
 //! `unmeasured` it has what a person is still going to measure with the machine, and
 //! that may be missing: `turn-x`, `turn-y`, `turn-z`, `turn-a` for a delta's towers,
 //! `turn-e`, `end-x`, `end-y`, `path`.
+//!
+//! An axis without a switch has `endstop_pin: none`. A person pushes it to one of its ends
+//! by hand then, and `position_endstop` is where that is.
 
 use crate::{
     BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Source,
@@ -223,6 +226,7 @@ impl Settings {
         ];
         let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
         let mut home = [HomeConfig {
+            by_hand: false,
             at_max: false,
             at: 0.0,
             fast: 5.0,
@@ -258,6 +262,7 @@ impl Settings {
                 Some((probe, closes)) if i == 2 && probe.homes => {
                     let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
                     let home = HomeConfig {
+                        by_hand: false,
                         at_max: false,
                         at: probe.height,
                         fast,
@@ -265,6 +270,10 @@ impl Settings {
                         back_off: 3.0,
                     };
                     (home, closes)
+                }
+                // A belt starts on the next part by itself, and nobody may be there to push.
+                _ if belt.is_some() && is_none(config.get(axis, "endstop_pin")) => {
+                    return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
                 }
                 _ => switch(&config, axis, min[i], max[i])?,
             };
@@ -427,6 +436,7 @@ impl Settings {
                 engine,
                 home_order: [0, 1, 2],
                 home: [HomeConfig {
+                    by_hand: false,
                     at_max: false,
                     at: 0.0,
                     fast: 5.0,
@@ -489,7 +499,7 @@ impl Settings {
             };
             angles[i] = config.number_or(tower, "angle", angles[i], -360.0..=720.0)?;
             let pin = config.get(tower, "endstop_pin");
-            if pin.is_some_and(|pin| pin.contains("virtual_endstop")) {
+            if pin.is_some_and(|pin| pin.contains("virtual_endstop")) || is_none(pin) {
                 return Err(wrong(tower, "endstop_pin", Why::NoSwitch));
             }
             closes[i] = is_reversed(pin);
@@ -506,6 +516,7 @@ impl Settings {
         for (i, home) in home.iter_mut().enumerate() {
             let fast = config.number_or(a, "homing_speed", 5.0, 0.1..=500.0)?;
             *home = Some(HomeConfig {
+                by_hand: false,
                 at_max: true,
                 at: tops[i],
                 fast,
@@ -612,7 +623,7 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
     }
     let guard = |key: &'static str| match config.get(L, key) {
         None => Err(wrong(L, key, Why::Missing)),
-        Some(none) if none.eq_ignore_ascii_case("none") => Ok(false),
+        none if is_none(none) => Ok(false),
         pin if is_reversed(pin) => Ok(true),
         Some(_) => Err(wrong(L, key, Why::Unsupported)),
     };
@@ -730,6 +741,11 @@ fn motor(axis: u8, steps_per_mm: f32, reversed: bool) -> StepperConfig {
         dir_bit: 2 * axis + 1,
         reversed,
     }
+}
+
+/// Whether it is said that there is no such pin.
+fn is_none(pin: Option<&str>) -> bool {
+    pin.is_some_and(|pin| pin.eq_ignore_ascii_case("none"))
 }
 
 /// Whether a pin's name says that it works the other way round.
@@ -853,7 +869,10 @@ fn switch(
     max: f32,
 ) -> Result<(HomeConfig, bool), Wrong> {
     let pin = config.get(axis, "endstop_pin");
-    if pin.is_some_and(|pin| pin.contains("virtual_endstop")) {
+    let by_hand = is_none(pin);
+    // How high a nozzle is a hand cannot say well enough, before every first layer.
+    let vague = by_hand && axis == "stepper_z" && tools(config).has(Kind::Printer);
+    if pin.is_some_and(|pin| pin.contains("virtual_endstop")) || vague {
         return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
     }
     let end = config.get(axis, "homing_positive_dir");
@@ -885,6 +904,7 @@ fn switch(
     };
     let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
     let home = HomeConfig {
+        by_hand,
         at_max,
         at,
         fast,

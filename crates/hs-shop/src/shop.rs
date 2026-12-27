@@ -234,6 +234,8 @@ pub struct StationConfig {
     pub way: f32,
     /// Its laser, if it has one.
     pub laser: Option<hs_cnc::Laser>,
+    /// For each axis that has no switch, whether a person pushes it to its high end.
+    pub corner: [Option<bool>; 3],
     /// Whether it can measure how uneven its bed is.
     pub levels: bool,
     /// How wide and deep its bed is, in millimetres, if the machine gets further.
@@ -255,6 +257,12 @@ pub struct StationConfig {
 pub const LONGEST: usize = 3000;
 /// The thinnest layer a printer is trusted with, in micrometres.
 const FINEST: u16 = 80;
+
+/// For each axis that has no switch, whether a person pushes it to its high end.
+pub fn corner(profile: &hs_cnc::Profile) -> [Option<bool>; 3] {
+    let by_hand = profile.by_hand();
+    [0, 1, 2].map(|i| by_hand[i].then_some(profile.home[i].at_max))
+}
 
 impl StationConfig {
     /// A machine that a person describes: its name, its model in the slicer's
@@ -290,6 +298,7 @@ impl StationConfig {
             cura,
             way: read.path,
             laser: read.profile.laser,
+            corner: corner(&read.profile),
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             bed: read.bed,
             unchecked: read.unchecked,
@@ -1391,7 +1400,12 @@ impl<F: Files> Shop<F> {
                     fit: Fit::Ready,
                     job,
                     ..
-                }) if self.stations[i].by_hand && !self.stations[i].go && !waits => {
+                }) if !waits
+                    && (self.stations[i].by_hand && !self.stations[i].go
+                        // Somebody has to push it to its end first.
+                        || drives[i].status().lost
+                            && self.tool_of(job) == Some(Kind::Printer)) =>
+                {
                     next = Some(job)
                 }
                 Some(Candidate {

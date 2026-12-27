@@ -271,6 +271,16 @@ impl World {
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
             Some("lid") => rig.machine.open = !rig.machine.open,
             Some("chiller") => rig.machine.uncooled = !rig.machine.uncooled,
+            // To where the one who set it up says that it is pushed: the front left corner, and up.
+            Some("corner") => {
+                let [x, y, z, _] = rig.machine.position();
+                let ends = rig.machine.ends;
+                let to = [0, 1, 2].map(|i| match rig.machine.by_hand()[i] {
+                    true => ends[i],
+                    false => [x, y, z][i],
+                });
+                rig.machine.push(to);
+            }
             Some("switches") => rig.hand = Some(Instant::now()),
             _ => {}
         }
@@ -487,6 +497,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             scale: profile.laser.map_or(0.0, |laser| laser.scale),
         },
         laser: profile.laser,
+        corner: hs_shop::corner(&profile),
         cura: cura.into(),
         way: 120.0,
         levels: false,

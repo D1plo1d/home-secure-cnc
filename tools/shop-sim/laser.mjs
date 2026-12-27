@@ -40,7 +40,7 @@ try {
   await app.getByRole("button", { name: "A laser cutter" }).click();
   await picture("asks");
   const asked = await answer(app, {
-    how: "corexy", lifts: "false", size0: 400, size1: 300, microsteps: 16, steps: "200", "turn-x": 40, "turn-y": 40, "end-x": 0, "end-y": 300,
+    how: "corexy", lifts: "false", ends: "xy", size0: 400, size1: 300, microsteps: 16, steps: "200", "turn-x": 40, "turn-y": 40, "end-x": 0, "end-y": 300,
     speed: 400, accel: 3000, type: "co2", cycle: "0.0001", most: 80, least: 5, lid: "^!", cooling: "none",
   });
   check(asked.length >= 15, `it asks for what nobody can know: ${asked}`);
