@@ -170,6 +170,7 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
             .lit
             .map_or(Vec::new(), |[low, high]| [low, high].concat()),
         sheet: cut(&needs.sheet),
+        bits: cut(&needs.bits),
     }
 }
 
@@ -199,6 +200,7 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
             _ => None,
         },
         sheet: short(from.sheet)?,
+        bits: short(from.bits)?,
     })
 }
 

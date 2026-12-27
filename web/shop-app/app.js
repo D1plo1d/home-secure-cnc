@@ -287,6 +287,8 @@ let beside = null;
 const bedWaits = ({ rests }) => ` After 10 minutes the nozzle goes off, and the bed ${rests ? `rests at ${Math.round(rests)} °C` : "with it"}.`;
 // How thick a sheet of paper is, in mm; and whose prints somebody is about to give up.
 const SHEET = 0.1, givingUp = new Set(), keyOf = (station) => `${station.at.device || ""}/${station.at.no}`;
+/** What a mill's tools are called, in the order that a file wants them. */
+const bitsOf = (needs) => (needs?.bits || "").split("\n").filter(Boolean);
 function asks(station, i) {
   const { live, work, wants } = station, bed = station.kind === "printer" ? "bed" : "table";
   const act = (what, label, more = "", main = true) => `<button class="${main ? "main" : "side"}" data-act="${what}" data-i="${i}" ${more}>${label}</button>`;
@@ -311,7 +313,7 @@ function asks(station, i) {
       "ran out": () => box("The filament has run out", `The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "It has not: carry on", "", false)),
       low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "There is more on it: carry on", "", false)),
       filament: () => box("Time for another filament", `The print asks for a change here.${bedWaits(station)}`, change + on(false)),
-      tool: () => box(`Put in tool ${live.tool}`, "Touch it off on the plate, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
+      tool: () => box(`Put in ${bitsOf(shop.files.find((f) => f.id === work.file)?.needs)[live.tool - 1] ? `the ${esc(bitsOf(shop.files.find((f) => f.id === work.file).needs)[live.tool - 1])}` : `tool ${live.tool}`}`, "Touch it off on the plate, on the stock's top where nothing was cut, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       lid: () => box("The lid was opened", "The beam went off at once, and the head came to rest a little further on. So a short piece of a line may not be cut. Shut the lid to carry on.", on(true) + act("cancel", "Give up", "", false)),
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
       program: () => box("The file asks you to have a look", "", on(true)),
@@ -341,7 +343,8 @@ function asks(station, i) {
       act("laser-start", sure ? "I am next to it: start" : "Start cutting", `data-file="${work.file}"`) + act("frame", "Show the edge", "", false) + act("open", "Move or set the zero", "", false));
   }
   if (work.is === "setup") {
-    return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? "Clamp the stock, and set the zero where the file has its own." : "First let the machine find its place.",
+    const { needs } = shop.files.find((f) => f.id === work.file) || {}, [bit, ...later] = bitsOf(needs);
+    return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? `Clamp the stock${needs?.sheet ? `: <strong>${esc(needs.sheet)}</strong>` : ""}${bit ? `, and put in the <strong>${esc(bit)}</strong>. The file has its zero at the front left corner of the stock, on top: set it there.${later.length ? ` Later it asks for the ${later.map(esc).join(", and the ")}.` : ""}` : ", and set the zero where the file has its own."}` : "First let the machine find its place.",
       (live.homed ? act("setup-done", "Start cutting") : act("home", "Home", 'data-axes="7"')) + act("open", "Move or set the zero", "", false));
   }
   if (wants?.short && live.filament !== false) {
@@ -534,7 +537,7 @@ function draw() {
   put("more", moreMachines());
   $("add").parentElement.hidden = !shop.stations.length;
   const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
-  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasLaser() ? "Add a drawing (SVG) for the laser. " : ""}${shop.slicer ? "Add a model (STL, OBJ or 3MF), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
+  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasOne("laser") || hasOne("mill") ? `Add a drawing (SVG or DXF) for the ${hasOne("laser") ? "laser" : "mill"}. ` : ""}${shop.slicer ? "Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
     + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : "")
     + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
@@ -666,7 +669,7 @@ function changesIn(slicing) {
   try { count = by === "Cura" ? Object.keys(JSON.parse(text || "{}").changes || {}).length : 0; } catch { /* None that can be read. */ }
   return text && by !== name ? `Made in ${esc(by)}, which is not the slicer here now` : count ? `Cura's own, with ${many(count, "change")}` : text && by !== "Cura" ? "Changed for this printer" : `${esc(name)}'s own for this printer`;
 }
-const slicerLine = () => { const { pack } = shop; return !pack?.here ? "None yet" : `${esc(slicerName(pack))}${pack.next ? `. ${esc(slicerName(pack.next))} ${pack.next.coming ? "is on its way" : "is there for it"}` : ""}`; };
+const slicerLine = (what = "print") => { const pack = SLICERS[what].is(); return !pack?.here ? "None yet" : `${esc(slicerName(pack))}${pack.next ? `. ${esc(slicerName(pack.next))} ${pack.next.coming ? "is on its way" : "is there for it"}` : ""}`; };
 const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.filter((v, k) => k < 2 || v > 0).map((v, k) => Math.round(s.kind === "printer" ? v + Math.min(0, s.min[k]) : v)).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 // Says so if the printer had more to do than it had time for. It never should.
@@ -705,7 +708,7 @@ function stationSheet(i) {
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
-    ${shop.slicer && station.kind === "printer" && !station.at.device ? `<div class="group"><button style="width:100%;text-align:left" data-act="slicer">Slicer<p class="muted small">${slicerLine()}</p></button></div>` : ""}
+    ${shop.slicer && (prints || has(station, "mill")) && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], has(station, "mill") && ["mill", "Slicer for the mill"], ["step", "STEP files"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
@@ -1045,10 +1048,10 @@ const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math
 
 // --------------------------------------------------------- adding files
 
-const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf";
+const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf,.step,.stp";
 // Phones that do not know these endings go by the kind of file.
-const hasLaser = () => !!shop?.stations.some((s) => has(s, "laser"));
-const accept = () => (hasLaser() ? ".svg,image/svg+xml," : "") + (shop?.slicer ? `.assembly,application/zip,${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
+const hasOne = (tool) => !!shop?.stations.some((s) => has(s, tool));
+const accept = () => (hasOne("laser") || hasOne("mill") ? ".svg,.dxf,image/svg+xml,image/vnd.dxf," : "") + (shop?.slicer ? `.assembly,application/zip,${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
 
 // A machine by its number here, as devices name it to each other.
 const which = (i) => { const { device, no: number } = shop.stations[i].at; return { device: bytesOf(device || shop.group?.me || "0".repeat(16)), number }; };
@@ -1098,16 +1101,16 @@ function slicerFile(name, said = () => {}) {
   return slicerFiles.get(name);
 }
 /** What the slicer is, in pieces as they come: `[of how many bytes, some]`. The browser keeps it, so it only comes from the printer when that has another one. */
-async function* slicerPack(sha) {
+async function* slicerPack(sha, part) {
   const had = await askPage({ kept: sha }).catch(() => null);
   // A page from before this answers with a word.
   if (had?.length > 1000) { yield [had.length, had]; return; }
-  const [all, first] = await slicerPiece("slicer.pack", 0), size = first.length, rest = [], whole = new Uint8Array(all);
+  const [all, first] = await slicerPiece(part, 0), size = first.length, rest = [], whole = new Uint8Array(all);
   if (!size) throw new Error("The printer's SD card cannot be read");
   whole.set(first);
   yield [all, first];
   for (let at = size; at < all; at += size) {
-    const piece = slicerPiece("slicer.pack", at).then(([, bytes]) => { whole.set(bytes, at); return bytes; });
+    const piece = slicerPiece(part, at).then(([, bytes]) => { whole.set(bytes, at); return bytes; });
     piece.catch(() => {});
     rest.push(piece);
   }
@@ -1143,27 +1146,34 @@ function printerBook() {
 // it here. The printer looks at who has signed it, and whether this app can do with it.
 
 const SLICER_FROM = "SLICER_FROM"; // Where there may be a newer one. The build fills this in.
+// One for prints, one for mills, and one that does not slice but reads STEP files as models.
+const SLICERS = {
+  print: { role: 0, is: () => shop.pack, part: "slicer.pack", file: "cura", id: "slicer", none: "This printer has no slicer yet", does: "The slicer makes a model into something to print.", called: "The slicer" },
+  mill: { role: 1, is: () => shop.mills, part: "mill.pack", file: "mill", id: "miller", none: "There is no slicer for mills here yet", does: "It makes models and drawings into something that a mill can cut.", called: "The slicer for mills" },
+  step: { role: 2, is: () => shop.reads, part: "reader.pack", file: "step", id: "reader", none: "What reads STEP files is not here yet", does: "It makes a STEP file into a model that can be printed or milled.", called: "What reads STEP files" },
+};
 let getting = null; // The sheet about it: what is to be done once it is there, and how far it is.
 const slicerName = (s) => `${s.name} ${s.version}`;
 /** Whether there is one. If not, asks for it, and does `then` once it is there. */
-function hasSlicer(then) {
-  if (shop.pack?.here) return true;
-  aboutSlicer(then);
+function hasSlicer(then, what = "print") {
+  if (SLICERS[what].is()?.here) return true;
+  aboutSlicer(then, what);
   return false;
 }
-function aboutSlicer(then = null) {
-  const mine = getting = { then, part: null, wrong: "", doubt: null, there: null, had: shop.pack?.here ? shop.pack.sha : "" };
+function aboutSlicer(then = null, what = "print") {
+  const pack = SLICERS[what].is(), mine = getting = { then, what, part: null, wrong: "", doubt: null, there: null, had: pack?.here ? pack.sha : "" };
   open(slicerSheet);
   watchSlicer(mine);
-  if (shop.pack?.here && SLICER_FROM) lookForSlicer(mine);
+  if (pack?.here && SLICER_FROM) lookForSlicer(mine);
 }
 /** It may come from another printer meanwhile. */
 async function watchSlicer(mine) {
   while (getting === mine && sheet) {
     await pause(1000);
-    if (getting !== mine || mine.part !== null || !(shop.pack?.next || !shop.pack?.here)) continue;
+    const is = SLICERS[mine.what].is;
+    if (getting !== mine || mine.part !== null || !(is()?.next || !is()?.here)) continue;
     await look().catch(() => {});
-    if (mine.then && shop.pack?.here && getting === mine) return slicerCame(mine);
+    if (mine.then && is()?.here && getting === mine) return slicerCame(mine);
     sheet?.();
   }
 }
@@ -1174,7 +1184,7 @@ function slicerCame(mine) {
 }
 function slicerSheet() {
   if (!getting) return null;
-  const { part, wrong, doubt, there } = getting, { pack } = shop, here = pack?.here, next = pack?.next, coming = part === null && next?.coming;
+  const { part, wrong, doubt, there, what } = getting, { is, none, does, called, file } = SLICERS[what], pack = is(), here = pack?.here, next = pack?.next, coming = part === null && next?.coming;
   const size = pack ? `${(pack.len / 1e6).toFixed(1)} MB` : "", kept = shop.card === "in" ? "on its SD card" : "until it is switched off, as it has no SD card";
   const from = SLICER_FROM && new URL(SLICER_FROM).hostname.replace("raw.githubusercontent.com", "GitHub");
   const bar = part !== null || coming ? `<p class="small muted" style="margin-top:1rem">${coming ? `${esc(slicerName(next))} is coming from another printer` : "One moment"}</p><div class="bar"><i style="width:${Math.round(100 * (coming ? next.got / next.len : part))}%"></i></div>` : "";
@@ -1183,11 +1193,11 @@ function slicerSheet() {
   const buttons = doubt ? `<div class="needs bad"><p>${esc(slicerName(doubt.info))}</p><p class="small" style="margin-top:.3rem">${doubt.why === "not newer" ? `This would take the place of ${esc(slicerName(pack))}, and is not a newer version of it.` : "It is not signed by whoever makes this printer's software. It could send anything to your printers that a file you add could. Use it only if you trust where it is from."}</p></div>
       <div class="actions" style="margin-top:1rem"><button class="main" data-act="slicer-anyway">Use it</button><button class="side" data-act="slicer-leave">Leave it</button></div>`
     : `<div class="actions" style="margin-top:1rem">${here ? other : from ? `<button class="main" data-act="slicer-get">Get it from ${esc(from)}</button>` : ""}<button class="side" data-act="slicer-file">Choose a file</button></div>
-      <p class="small muted" style="margin-top:.75rem">${here ? "A file can be another slicer too." : `The file is cura.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to ${newestInterface().replace(/\.\d+$/, "")}.`}</p>`;
-  if (!here) return `${heading("This printer has no slicer yet", "Close")}
-    <p>The slicer makes a model into something to print.${size ? ` It is ${size}, and this printer keeps it ${kept}.` : ""} Your other printers get it from this one by themselves.</p>${bar || trouble + buttons}`;
+      <p class="small muted" style="margin-top:.75rem">${here ? "A file can be another slicer too." : `The file is ${file}.slicer, in web/slicer/releases of this printer's source: the one with the highest number up to ${newestInterface().replace(/\.\d+$/, "")}.`}</p>`;
+  if (!here) return `${heading(none, "Close")}
+    <p>${does}${size ? ` It is ${size}, and this printer keeps it ${kept}.` : ""} Your other printers get it from this one by themselves.</p>${bar || trouble + buttons}`;
   const news = there === null ? "" : there === "looking" ? "Looking for a newer one…" : there.newest ? "There is no newer one." : there.name ? "" : there;
-  return `${heading("The slicer")}<p class="big">${esc(slicerName(pack))}</p>
+  return `${heading(called)}<p class="big">${esc(slicerName(pack))}</p>
     <p class="muted">It is ${size}. This printer keeps it ${kept}, and your browser keeps it too, so that it only comes from the printer when that has another one.</p>
     ${news && !doubt ? `<p style="margin-top:.8rem">${esc(news)}</p>` : ""}${bar || trouble + buttons}`;
 }
@@ -1208,16 +1218,16 @@ const byVersion = (a, b) => { const [x, y] = [numbers(a), numbers(b)]; return x[
 const interfaceFor = (needs) => shop.interfaces.find((has) => numbers(has)[0] === numbers(needs)[0] && byVersion(has, needs) >= 0);
 const newestInterface = () => [...shop.interfaces].sort(byVersion).at(-1);
 /** The newest slicer that this printer can do with, from where they are published. `head`: only what it is. */
-async function fetchSlicer(head) {
+async function fetchSlicer(head, { file, role } = SLICERS[getting?.what || "print"]) {
   // There is a directory for each interface that a slicer has needed, so the first that is there is the newest.
   const places = [...shop.interfaces].sort(byVersion).reverse().flatMap((has) => { const [major, minor] = numbers(has); return Array.from({ length: minor + 1 }, (_, less) => `${major}.${minor - less}`); });
   for (const place of places) {
-    const answer = await fetch(`${SLICER_FROM}${place}/cura.slicer`, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
+    const answer = await fetch(`${SLICER_FROM}${place}/${file}.slicer`, { credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => null);
     if (!answer) break;
     if (!answer.ok) continue;
     const reader = answer.body.getReader(), parts = [];
     const until = async (size) => { for (let got = joined(parts).length; got < size;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; } return joined(parts); };
-    const info = readSlicer(await until(4096)), fits = info && interfaceFor(info.needs);
+    const info = readSlicer(await until(4096)), fits = info && info.role === role && interfaceFor(info.needs);
     if (fits && !head) return until(Infinity);
     reader.cancel().catch(() => {});
     if (fits) return joined(parts);
@@ -1227,7 +1237,7 @@ async function fetchSlicer(head) {
 async function lookForSlicer(mine) {
   mine.there = "looking"; sheet?.();
   try {
-    const { name, version, serial } = readSlicer(await fetchSlicer(true)) || {}, { pack } = shop;
+    const { name, version, serial } = readSlicer(await fetchSlicer(true)) || {}, pack = SLICERS[mine.what].is();
     mine.there = name ? { name, version, newest: name === pack.name && serial <= pack.serial } : "Whether there is a newer one could not be found out just now.";
   } catch (e) { mine.there = e.message; }
   if (getting === mine) sheet?.();
@@ -1241,6 +1251,7 @@ async function giveSlicer(from, approved = false) {
   try {
     file = await from(); info = readSlicer(file);
     if (!info) throw new Error("This is not a slicer for a printer");
+    if (info.role !== SLICERS[mine.what].role) throw new Error(`${slicerName(info)} is for something else`);
     const { release, signature, pack } = info, piece = 12 * 1024;
     const wanted = await ask("offerSlicer", { release, signature, approved });
     for (let at = 0; wanted && at < pack.length; at += piece) {
@@ -1277,19 +1288,19 @@ function chooseSlicer() {
 // takes a moment to unpack.
 
 const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
-// One for printers, and one for laser cutters: that slicer is a file of the app, as it is small.
-const benches = { print: null, cut: null }; // The frame, which slicer is in it, and what it is open for.
-const slicerOf = (what) => (what === "cut" ? { sha: "laser.slicer", name: "Laser", interface: newestInterface() } : shop.pack);
+// One for each, and one for laser cutters: that slicer is a file of the app, as it is small.
+const benches = { print: null, cut: null, mill: null, step: null }; // The frame, which slicer is in it, and what it is open for.
+const slicerOf = (what) => (what === "cut" ? { sha: "laser.slicer", name: "Laser", interface: newestInterface() } : SLICERS[what].is());
 async function* laserPack() { const all = await slicerFile("laser.slicer"); yield [all.length, all]; }
 function newBench(what) {
   benches[what]?.element.remove();
   const { sha, name, interface: needs } = slicerOf(what), element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
   const mine = benches[what] = { what, sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
-  Object.assign(element, { id: what === "cut" ? "cutter" : "slicer", className: "slicer", title: name, hidden: true });
+  Object.assign(element, { id: what === "cut" ? "cutter" : SLICERS[what].id, className: "slicer", title: name, hidden: true });
   element.setAttribute("sandbox", "allow-scripts");
   port.onmessage = ({ data }) => hear(mine, data).catch(() => {});
   mine.ready = (async () => {
-    const pieces = what === "cut" ? laserPack() : slicerPack(sha);
+    const pieces = what === "cut" ? laserPack() : slicerPack(sha, SLICERS[what].part);
     let front = new Uint8Array(0), all = 0;
     const until = async (size) => {
       while (front.length < size()) {
@@ -1317,9 +1328,9 @@ function newBench(what) {
 }
 // What a slicer hears of each machine, and in what words, is part of the interface.
 const machines = (by) => shop.stations.map((s) => ({
-  name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
+  name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, spindle: s.spindle, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
   idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
-  profile: by === "Laser" ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
+  profile: by === "Laser" || by === "Mill" ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
 }));
 // Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
 function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
@@ -1348,17 +1359,26 @@ async function openBench(what, open, more = {}, move = []) {
  * Has a slicer make the G-code of many parts at once, without anybody seeing it unless it has to
  * ask something: docs/slicer.md, "Many parts at once". `doing(part)` hears how far it is.
  */
-async function runJobs(what, { models, jobs }, doing) {
+async function runJobs(what, { models, jobs }, doing = () => {}) {
+  const to = jobs ? "jobs" : "read";
   const mine = benchFor(what);
   try { await mine.ready; } catch (e) { throw new Error(`The slicer could not be fetched: ${e.message}`); }
   if (mine.open) throw new Error("The slicer is at work on something else");
   return new Promise((ok, no) => {
-    mine.open = { open: "jobs", heard: false, made: null, ok, no, doing }; mine.sent.clear();
+    mine.open = { open: to, heard: false, made: null, ok, no, doing }; mine.sent.clear();
     const run = ++mine.run;
     mine.element.classList.add("quiet"); mine.element.hidden = false;
-    mine.port.postMessage({ open: "jobs", models, jobs, machines: machines(mine.name) });
+    mine.port.postMessage({ open: to, models, jobs, machines: machines(mine.name) });
     setTimeout(() => { if (mine.run === run && mine.open && !mine.open.heard) { stopJobs(what); no(new Error(`${mine.name} does not answer`)); } }, 20000);
   });
+}
+/** What is in STEP files, `[{ name, data }]`: for each its bodies, with a name and triangles. */
+async function readStep(models) {
+  toast("Reading the STEP file…");
+  const { models: read, left } = await runJobs("step", { models });
+  if (left.length) throw new Error(left.map(({ name, why }) => `${name}: ${why}`).join(" "));
+  $("toast").classList.remove("on");
+  return read;
 }
 /** Ends that, wherever it is: a slicer cannot be told, only taken away. */
 function stopJobs(what) {
@@ -1375,12 +1395,12 @@ async function hear(mine, m) {
   if (mine.open.ok) {
     const { ok, no, made, doing } = mine.open;
     // One from before there were assemblies says nothing of what it can be opened for.
-    if (m.opened && !m.can?.includes("jobs")) { stopJobs(mine.what); return no(Object.assign(new Error(REFUSAL["old slicer"]), { isOld: true })); }
+    if (m.opened && !m.can?.includes(mine.open.open)) { stopJobs(mine.what); return no(Object.assign(new Error(REFUSAL["old slicer"]), { isOld: true })); }
     if (typeof m.doing === "number") doing(Math.min(1, m.doing));
     if ("shown" in m) mine.element.classList.toggle("quiet", !m.shown);
     if (m.made) mine.open.made = m.made;
     if (m.closed) {
-      const all = made && made.parts.every((p) => p.files.length && p.files.every((id) => mine.sent.has(id)));
+      const all = made && (made.models || made.parts.every((p) => p.files.length && p.files.every((id) => mine.sent.has(id))));
       leaveBench(mine);
       return all ? ok(made) : no(new Error(m.say || "It was left"));
     }
@@ -1417,7 +1437,7 @@ async function serve(mine, m, going) {
   if (typeof m.keep === "string" && machine !== undefined) {
     const { name, model, cura, slicing, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
     // What each slicer knows of a machine is its own.
-    await ask("setUp", { machine, name, model, cura, slicing: slicingWith(mine.what === "cut" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
+    await ask("setUp", { machine, name, model, cura, slicing: slicingWith(mine.what !== "print" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
     return look();
   }
   throw new Error("The app does not know what that is");
@@ -1425,10 +1445,32 @@ async function serve(mine, m, going) {
 
 /** How models are sliced for one printer, whatever they are. */
 function profile(i) { if (hasSlicer(() => profile(i))) return openBench("print", { open: "profile", machine: i }); }
-async function prepare(files) {
-  if (!hasSlicer(() => prepare(files))) return;
-  const models = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
-  return openBench("print", { open: "models" }, { models }, models.map((m) => m.data.buffer));
+async function prepare(files, what = "print") {
+  if (what !== "cut" && !hasSlicer(() => prepare(files, what), what)) return;
+  let models = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  if (what === "mill" && models.some((m) => /\.3mf$/i.test(m.name))) {
+    const { asStl, threeMf } = await script("assembly.js", "hsAssembly");
+    models = await Promise.all(models.map(async (m) => (/\.3mf$/i.test(m.name) ? { name: m.name.replace(/3mf$/i, "stl"), data: asStl(await threeMf(m.data)) } : m)));
+  }
+  return openBench(what, { open: "models" }, { models }, models.map((m) => m.data.buffer));
+}
+/** STEP files as models that everything here reads, all that is in one of them as one. */
+async function converted(files, then) {
+  if (!hasSlicer(() => converted(files, then).catch((e) => toast(e.message)), "step")) return;
+  const { asStl } = await script("assembly.js", "hsAssembly"), read = await readStep(await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
+  return then(read.map(({ name, bodies }) => new File([asStl(joinedUp(bodies))], name.replace(/step|stp$/i, "stl"))));
+}
+const joinedUp = (bodies) => { const all = new Float32Array(bodies.reduce((n, b) => n + b.triangles.length, 0)); let at = 0; for (const { triangles } of bodies) { all.set(triangles, at); at += triangles.length; } return all; };
+let making = null; // Files that could be made in several ways, until somebody says how.
+/** Has files made by the machines that can: `ways` has the slicer for each kind, and what to call it. If there are several a person says which. */
+function makeWith(files, ways, none) {
+  if (!files.length) return;
+  if (!ways.length) return toast(none);
+  // With one of them open they go there.
+  const [what] = ways.find(([one]) => benches[one]?.open?.open === "models") || (ways.length === 1 ? ways[0] : []);
+  if (what) return prepare(files, what);
+  making = { files, ways };
+  open(() => making && `${heading("How is it made?", "Cancel")}<p class="muted">${making.files.map((f) => esc(f.name)).join(", ")}</p><div class="actions" style="margin-top:1rem">${making.ways.map(([what, label], k) => `<button class="${k ? "side" : "main"}" data-act="make-with" data-what="${what}">${label}</button>`).join("")}</div>`);
 }
 
 let adding = null;
@@ -1437,16 +1479,14 @@ async function add(list) {
   if (kits.length) {
     try { await (await script("assembly.js", "hsAssembly")).open(kits[0]); if (kits.length > 1) toast("One assembly at a time: add the other afterwards"); } catch (error) { toast(`${kits[0].name}: ${error.message}`); }
   }
-  const models = all.filter((f) => /\.(stl|obj|3mf)$/i.test(f.name));
-  if (models.length && !shop?.slicer) toast("This device takes G-code, not models");
-  else if (models.length) prepare(models);
-  const drawings = all.filter((f) => /\.svg$/i.test(f.name));
-  if (drawings.length && !hasLaser()) toast("A drawing is for a laser cutter, and there is none here");
-  else if (drawings.length) {
-    const those = await Promise.all(drawings.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
-    await openBench("cut", { open: "models" }, { models: those }, those.map((m) => m.data.buffer));
-  }
-  const files = all.filter((f) => !models.includes(f) && !drawings.includes(f));
+  const of = (kinds) => all.filter((f) => kinds.test(f.name)), models = of(/\.(stl|obj|3mf)$/i), steps = of(/\.(step|stp)$/i), drawings = of(/\.(svg|dxf)$/i);
+  const shape = [hasOne("printer") && ["print", "Print it"], hasOne("mill") && ["mill", "Mill it"]].filter(Boolean), flat = [hasOne("laser") && ["cut", "With the laser"], hasOne("mill") && ["mill", "With the mill"]].filter(Boolean);
+  const shapes = (some) => makeWith(some, shape, "There is neither a printer nor a mill here");
+  if (models.length + steps.length && !shop?.slicer) toast("This device takes G-code, not models");
+  else if (steps.length) await converted(steps, (more) => shapes([...models, ...more]));
+  else shapes(models);
+  await makeWith(drawings, flat, "A drawing is for a laser cutter or a mill, and there is none here");
+  const files = all.filter((f) => ![...models, ...steps, ...drawings].includes(f));
   if (!files.length) return;
   adding ||= { files: [], copies: 1, together: true, name: "", sending: 0 };
   const fresh = files.map((file) => ({ file, name: plain(file.name), copies: 1, sent: 0, id: 0, needs: null, wrong: "" }));
@@ -1523,7 +1563,8 @@ const ACTS = {
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
   setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
   slicing: (d) => profile(+d.i),
-  slicer: () => aboutSlicer(), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
+  "make-with": async (d) => { const { files } = making; making = null; close(); await prepare(files, d.what); },
+  slicer: (d) => aboutSlicer(null, d.what), "slicer-get": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
   "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
   unset: async (d) => { if (leaving !== +d.i) { leaving = +d.i; sheet?.(); return; } leaving = null; close(); await ask("takeAway", { machine: d.i }); await look(); },
   "go-on": (d) => command(d.i, { goOn: {} }), cool: (d) => command(d.i, { heat: { which: 1, to: 0 } }), trim: (d) => command(d.i, { trim: Number(d.by) }), touches: (d) => command(d.i, { touches: SHEET }),
@@ -1622,7 +1663,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "make-with", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

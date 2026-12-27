@@ -7,12 +7,15 @@ it in the queue as one thing, and keeps the file with it. When the parts are the
 through building it, a drawing at a time.
 
 [`examples/pen-box.assembly`](../examples/pen-box.assembly) is one: fourteen parts, printed in two
-materials and cut from plywood, held together by four screws.
+materials and cut from plywood, held together by four screws. In
+[`examples/pen-tray.assembly`](../examples/pen-tray.assembly) a router takes a tray out of a piece of
+walnut, from a STEP file, and a plate with pockets out of a sheet, from a DXF drawing.
 
 ## What happens to it
 
-- **Each part goes to the machines that can make it.** Models (STL, OBJ, 3MF) are printed, and
-  drawings (SVG) are cut by a laser. Of printers it is those that have the material on, and those
+- **Each part goes to the machines that can make it.** What a part is made of
+  decides: models in filament are printed, drawings on a sheet are cut by a laser or a
+  [mill](mill.md), and what is made from a stock is milled, from a model or a drawing. Of printers it is those that have the material on, and those
   that could take it if somebody puts it on ([below](#materials)). Each part is sliced for each kind
   of printer and each kind of filament among them, and the queue picks whoever is free first.
 - **Each print knows which copy it is for.** Of three lamps the first is whole before the second is
@@ -21,7 +24,9 @@ materials and cut from plywood, held together by four screws.
 - **What nothing here can make is said first**: that there is no laser, or no printer that gets hot
   enough. The rest can be made all the same.
 - **A laser asks once for each sheet** how strong and how fast to cut it, and remembers. As
-  everywhere, it never starts by itself ([`laser.md`](laser.md)).
+  everywhere, it never starts by itself ([`laser.md`](laser.md)). A mill asks the same way for its tools.
+- **A sheet can go to the laser or to the mill** if both are here: the laser has it, unless you say
+  otherwise or it has pockets.
 - "Several parts on a bed" puts parts of one material on as few beds as it takes: fewer to clear,
   but if one part goes wrong, all of that bed is made again. Parts from sheets always share them.
 
@@ -46,7 +51,7 @@ A ZIP with `assembly.json` in it and the files that this names. It may end in `.
 
 ```json
 {
-  "assembly": "1.0",
+  "assembly": "1.1",
   "name": "Hook",
   "materials": { "body": { "kind": "PLA" } },
   "parts": { "hook": { "file": "hook.stl", "material": "body", "count": 4 } }
@@ -58,7 +63,7 @@ it in the words that the app would use. All lengths are in mm, angles in degrees
 
 | | |
 |---|---|
-| `assembly` | the version of this format: `"1.0"`. Newer ones that begin with 1 are read as well, without what is new in them |
+| `assembly` | the version of this format: `"1.1"`. Newer ones that begin with 1 are read as well, without what is new in them. 1.1 has `stock`, `body`, depths in `cut`, and STEP and DXF files |
 | `name`, `by`, `licence`, `about` | for people |
 | `view` | from where the drawings look: how far round, and how far above, as `[-32, 28]` |
 | `materials`, `parts`, `hardware` | by names of your own choice, which the rest of the file uses |
@@ -98,18 +103,27 @@ For what is cut from a sheet:
 | `size` | `[600, 400]`, if sheets are smaller than the laser |
 | `colour` | for the drawings |
 
+For what is milled out of something thicker:
+
+| | |
+|---|---|
+| `stock` | what it is: `"Walnut"`. By that name a mill remembers which tools go through it, and how fast |
+| `thick` | how thick it is when it is clamped. A part may be lower: the rest is taken off its top |
+| `size`, `colour` | as of a sheet |
+
 ### Parts
 
 | | |
 |---|---|
-| `file` | an STL, OBJ or 3MF to print, or an SVG to cut, by its place in the ZIP |
+| `file` | by its place in the ZIP: STL, OBJ, 3MF or STEP to print, SVG or DXF for a sheet, any of them for a stock |
+| `body` | which one of a STEP file's bodies it is, by its name there; the first, if several have it. Without it, all that is in the file |
 | `material` | one of the `materials` |
 | `name` | for people |
 | `count` | how many it takes. Without it, as many as the steps use |
 | `colour` | in the drawings, if not the material's |
-| `turn` | how to lay it on the bed: round X, then Y, then Z, as `[180, 0, 0]` |
+| `turn` | how to lay it on the bed, or in the stock: round X, then Y, then Z, as `[180, 0, 0]` |
 | `print` | `layer` (mm), `infill` (%), `walls`, `supports`, `brim`. What is not said is as each printer usually does it |
-| `cut` | what to do with each colour of a drawing: `{ "#ff0000": "cut", "#0000ff": "mark", "#000000": "engrave", "#00ff00": "none" }`. Without it, as in [`laser.md`](laser.md#from-a-drawing) |
+| `cut` | what to do with each colour of a drawing: `{ "#ff0000": "cut", "#0000ff": "mark", "#000000": "engrave", "#00ff00": "none" }`, or with each layer of a DXF file by its name. For a mill also how deep: `{ "Feet": { "pocket": 2 }, "Fold": { "mark": 0.5 } }`; `"mark"` alone is 0.5 mm, and it does not engrave. Without `cut`, as in [`laser.md`](laser.md#from-a-drawing) |
 
 `hardware` is what is bought: `name`, `count`, `colour`, and a `file` to draw it with, if there is one.
 
@@ -129,6 +143,10 @@ For what is cut from a sheet:
 | `at`, `turn` | where the origin of its own file comes to be, and turned how, round X, then Y, then Z. A part out of a sheet has its origin at the front left corner of its outline, and lies flat from there up |
 | `from` | from where it comes, as far from its place. Without it, from above |
 
+The bodies of one STEP file have one origin. So parts that are where they belong in it need no `at`: whole
+assemblies out of a CAD program come together by themselves. Before the file goes to the device the app
+puts each of those bodies in it as an STL, so that nobody needs what reads STEP to open the instructions.
+
 ## What it cannot say
 
 A file may come from anybody. So it has no G-code, no settings of a slicer by name, no start
@@ -146,15 +164,15 @@ says which parts of the assembly are on a bed or a sheet, and `sets` how many ea
 
 `tools/shop-sim/assembly.mjs` has two of a small one made in Chrome, on two simulated printers and a
 laser, by the real slicers: every print says for which it is, a broken one is made again for the one
-that lacks it, and what the laser cut has the size that was drawn. `crates/hs-shop/tests/assembly.rs`
+that lacks it, and what the laser cut has the size that was drawn. `mill.mjs` next to it has one with
+parts out of a STEP file and a DXF drawing for a router. `crates/hs-shop/tests/assembly.rs`
 and `group.rs` have the queue, also with several devices that lose touch. **Nothing was made on a real
 machine yet.**
 
 ## Not there yet
 
-- Parts for a router: they need depths and tools, which no slicer here knows. G-code for one can be
-  added to the queue by itself.
-- DXF and STEP. Save them as SVG and STL or 3MF.
+- Parts that are milled from both sides.
+- Reading a STEP assembly by itself as one of these: which body is made of what has to be written down.
 - Instructions on paper or as a PDF.
 - Which way the grain of a sheet runs: parts are turned by a quarter to save wood.
 - Sheets that several copies share. Each copy has its own, so that the first is whole early.

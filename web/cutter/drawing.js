@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// What is in a drawing (SVG): the lines and the areas of each colour, in millimetres, as they
-// would be seen. The browser itself reads the file, so this is for a page and not a worker.
+// What is in a drawing (SVG or DXF): the lines and the areas of each colour or layer, in
+// millimetres, as they would be seen. The browser itself reads an SVG, so this is for a page and
+// not a worker.
 //
-// The laser's slicer (`screen.js`) has it, and the app, which draws an assembly's sheets with it
+// The slicers for lasers and mills have it (`screen.js`, `web/mill`), and the app, which draws an assembly's sheets with it
 // in the instructions.
 
 // -------------------------------------------------------- from lines to points
@@ -143,11 +144,206 @@ function hexOf(colour, opacity) {
   const n = /^rgba?\(/.test(colour) ? colour.match(/[\d.]+/g).map(Number) : [0, 0, 0];
   return n[3] === 0 ? "" : `#${n.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
+// ------------------------------------------------------------------- DXF
+//
+// As Autodesk's DXF Reference has it: lines of a number, which says what comes, and then that.
+// Only what is drawn flat is read. A layer is what a colour is in an SVG, and has a name.
+
+const DXF = /^(?:\s*999\s*\n.*\n)*\s*0\s*\r?\n\s*SECTION/;
+const SAID = { 1: 25.4, 2: 304.8, 3: 1609344, 4: 1, 5: 10, 6: 1000, 8: 0.0000254, 9: 0.0254, 10: 914.4, 13: 0.001, 14: 100 };
+/** One of AutoCAD's 255 colours. */
+function inked(n) {
+  const hex = (...c) => `#${c.map((v) => Math.floor(v).toString(16).padStart(2, "0")).join("")}`;
+  if (n < 10) return ["#000000", "#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#000000", "#808080", "#c0c0c0"][n] || "#000000";
+  if (n > 249) return hex(...Array(3).fill([0, 101, 102, 153, 204, 255][n - 250]));
+  const most = [255, 165, 127, 76, 38][Math.floor(n % 10 / 2)], least = n % 2 ? most / 2 : 0, turn = Math.floor(n / 10 - 1) / 4;
+  const of = (shift) => { const at = (turn + shift) % 6, up = Math.min(1, Math.max(0, Math.abs(at - 3) - 1)); return least + (most - least) * up; };
+  return hex(of(0), of(4), of(2));
+}
+/** Points along an ellipse from one angle to another, the way it goes; `u` and `v` are its axes, and no piece is further than `fine` from it. */
+function bow([cx, cy], u, v, from, way, fine) {
+  const long = Math.max(Math.hypot(...u), Math.hypot(...v)), count = Math.min(720, Math.max(2, Math.ceil(Math.abs(way) / (2 * Math.acos(Math.max(0, 1 - fine / Math.max(long, fine)))))));
+  return Array.from({ length: count + 1 }, (_, k) => { const a = from + way * k / count, c = Math.cos(a), s = Math.sin(a); return [cx + u[0] * c + v[0] * s, cy + u[1] * c + v[1] * s]; });
+}
+/** From one corner to the next: straight, or an arc if there is a bulge. That is the tangent of a quarter of its angle. */
+function bulged(corners, closed, fine) {
+  const out = [];
+  corners.forEach(([x, y, b], k) => {
+    const next = corners[(k + 1) % corners.length];
+    out.push([x, y]);
+    if (!b || k + 1 === corners.length && !closed) return;
+    const way = 4 * Math.atan(b), dx = next[0] - x, dy = next[1] - y, far = (1 / b - b) / 4, middle = [(x + next[0]) / 2 - dy * far, (y + next[1]) / 2 + dx * far], r = [x - middle[0], y - middle[1]];
+    out.push(...bow(middle, r, [-r[1], r[0]], 0, way, fine).slice(1, -1));
+  });
+  return { points: out, closed };
+}
+/** A NURBS, by de Boor's way. */
+function spline(degree, knots, places, weights, fine) {
+  const n = places.length, out = [], h = places.map(([x, y], k) => { const w = weights[k] ?? 1; return [x * w, y * w, w]; });
+  const at = (t, i) => {
+    const d = Array.from({ length: degree + 1 }, (_, j) => h[i - degree + j]);
+    for (let r = 1; r <= degree; r += 1) for (let j = degree; j >= r; j -= 1) {
+      const low = knots[i - degree + j], a = (t - low) / (knots[i + 1 + j - r] - low || 1);
+      d[j] = d[j].map((v, k) => (1 - a) * d[j - 1][k] + a * v);
+    }
+    const [x, y, w] = d[degree];
+    return [x / w, y / w];
+  };
+  for (let i = degree; i < n; i += 1) {
+    const [a, b] = [knots[i], knots[i + 1]];
+    if (!(b > a)) continue;
+    const split = (t0, p, t1, q, deep) => {
+      const t = (t0 + t1) / 2, m = at(t, i), t2 = (t0 + t) / 2, m2 = at(t2, i), long = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const off = ([x, y]) => Math.abs((x - p[0]) * (q[1] - p[1]) - (y - p[1]) * (q[0] - p[0])) / long;
+      if (deep > 9 || deep > 1 && off(m) < fine && off(m2) < fine) return out.push(q);
+      split(t0, p, t, m, deep + 1); split(t, m, t1, q, deep + 1);
+    };
+    const first = at(a, i);
+    if (!out.length) out.push(first);
+    split(a, first, b, at(b, i), 0);
+  }
+  return out;
+}
+/** Lines that end where others begin, put together: many programs write an outline piece by piece. */
+export function joined(lines, near = 0.02) {
+  const open = lines.filter((l) => !l.closed && l.points.length > 1), out = lines.filter((l) => l.closed), ends = new Map(), used = new Set();
+  const key = (x, y) => `${x},${y}`, cell = ([x, y]) => [Math.round(x / near / 2), Math.round(y / near / 2)];
+  open.forEach((line, k) => [0, 1].forEach((end) => { const at = key(...cell(line.points[end && line.points.length - 1])); if (!ends.has(at)) ends.set(at, []); ends.get(at).push([k, end]); }));
+  const next = (p) => {
+    const [x, y] = cell(p); let best = null, far = near;
+    for (let i = -1; i < 2; i += 1) for (let j = -1; j < 2; j += 1) for (const [k, end] of ends.get(key(x + i, y + j)) || []) {
+      if (used.has(k)) continue;
+      const q = open[k].points[end && open[k].points.length - 1], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d <= far) { far = d; best = [k, end]; }
+    }
+    return best;
+  };
+  open.forEach((line, k) => {
+    if (used.has(k)) return;
+    used.add(k);
+    let points = [...line.points], closed = false;
+    for (let round = 0; round < 2 && !closed; round += 1) {
+      for (let more; !closed; ) {
+        closed = points.length > 2 && Math.hypot(points[0][0] - points.at(-1)[0], points[0][1] - points.at(-1)[1]) <= near;
+        if (closed || !(more = next(points.at(-1)))) break;
+        used.add(more[0]);
+        const { points: add } = open[more[0]];
+        points.push(...(more[1] ? add.toReversed() : add).slice(1));
+      }
+      if (!closed) points = points.toReversed();
+    }
+    if (closed) points.pop();
+    out.push({ points, closed });
+  });
+  return out;
+}
+/** What is in a DXF, as `read` has it. */
+export function readDxf(text) {
+  const lines = text.split(/\r\n|\r|\n/), all = [];
+  for (let k = 0; k + 1 < lines.length; k += 2) {
+    const code = parseInt(lines[k], 10), value = lines[k + 1];
+    if (!Number.isFinite(code)) throw new Error("The DXF is damaged");
+    all.push([code, code === 0 || code === 2 || code === 8 || code === 9 ? value.trim() : value]);
+  }
+  // Things begin with a 0. In the header a 9 does.
+  const things = [], blocks = new Map(), names = new Map(), left = { text: 0, pictures: 0, others: 0 }, sheets = new Map();
+  let section = "", header = "", unit = 0, block = null, table = "", last = null;
+  const one = (e, code) => e.codes.find(([c]) => c === code)?.[1], num = (e, code, or = 0) => { const v = parseFloat(one(e, code)); return Number.isFinite(v) ? v : or; };
+  const many = (e, code) => e.codes.filter(([c]) => c === code).map(([, v]) => parseFloat(v));
+  for (const [code, value] of all) {
+    if (code === 0) {
+      last = { is: value, codes: [], more: [] };
+      if (value === "SECTION" || value === "ENDSEC") { section = ""; block = null; continue; }
+      if (section === "ENTITIES" || section === "BLOCKS") {
+        const to = section === "ENTITIES" ? things : block?.things;
+        if (value === "BLOCK") { block = { ...last, things: [] }; last = block; } else if (value === "ENDBLK") { if (block) blocks.set(one(block, 2), block); block = null; }
+        else if (value === "VERTEX" && to?.at(-1)?.is === "POLYLINE") to.at(-1).more.push(last);
+        else if (value !== "SEQEND") to?.push(last);
+      } else if (section === "TABLES" && value === "LAYER") things.layers = [...(things.layers || []), last];
+      continue;
+    }
+    if (!section && code === 2) { section = value; continue; }
+    if (section === "HEADER") { if (code === 9) header = value; else if (header === "$INSUNITS" && code === 70) unit = parseInt(value, 10); continue; }
+    last?.codes.push([code, value]);
+  }
+  const colourOf = (n) => (n > 0 && n < 256 ? inked(n) : null);
+  for (const l of things.layers || []) names.set(one(l, 2), { colour: one(l, 420) ? `#${(parseInt(one(l, 420), 10) >>> 0).toString(16).slice(-6).padStart(6, "0")}` : colourOf(Math.abs(num(l, 62, 7))), off: num(l, 62, 7) < 0 || num(l, 70) & 1 });
+  const scale = SAID[unit] || 1;
+  /** `m`: where a point goes, as six numbers. */
+  const walk = (some, m, inside, depth) => {
+    // How far a straight piece may be from the curve, in the drawing's own units.
+    const fine = FINE / 2 / Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]), 1e-9);
+    for (const e of some) {
+      const own = one(e, 8) || "0", name = own === "0" && inside ? inside.name : own, layer = names.get(name);
+      if (num(e, 67) || num(e, 60) || layer?.off || /^defpoints$/i.test(name)) continue;
+      const true24 = one(e, 420), colour = (true24 ? `#${(parseInt(true24, 10) >>> 0).toString(16).slice(-6).padStart(6, "0")}` : colourOf(num(e, 62, 256))) || (num(e, 62, 256) === 0 && inside?.colour) || layer?.colour || "#000000";
+      // Seen from below, X goes the other way.
+      const flip = num(e, 230, 1) < 0 ? -1 : 1, to = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]], turned = ([x, y]) => to([flip * x, y]);
+      const put = ({ points, closed }, by = turned) => {
+        const p = points.map(by);
+        if (p.length < 2 || !p.every((q) => q.every(Number.isFinite))) return;
+        if (!sheets.has(name)) sheets.set(name, { name, colour, lines: [] });
+        sheets.get(name).lines.push({ points: p, closed });
+      };
+      const middle = [num(e, 10), num(e, 20)], r = num(e, 40), rad = (d) => d * Math.PI / 180;
+      if (e.is === "LINE") put({ points: [middle, [num(e, 11), num(e, 21)]], closed: false }, to);
+      else if (e.is === "CIRCLE") put({ points: bow(middle, [r, 0], [0, r], 0, 2 * Math.PI, fine).slice(0, -1), closed: true });
+      else if (e.is === "ARC") { const a = rad(num(e, 50)); let way = rad(num(e, 51)) - a; while (way <= 1e-9) way += 2 * Math.PI; put({ points: bow(middle, [r, 0], [0, r], a, way, fine), closed: false }); }
+      else if (e.is === "ELLIPSE") {
+        const u = [num(e, 11), num(e, 21)], a = num(e, 41), v = [-u[1] * r * flip, u[0] * r * flip]; let way = num(e, 42, 2 * Math.PI) - a; while (way <= 1e-9) way += 2 * Math.PI;
+        const whole = way > 2 * Math.PI - 1e-6, points = bow(middle, u, v, a, way, fine);
+        put({ points: whole ? points.slice(0, -1) : points, closed: whole }, to);
+      } else if (e.is === "LWPOLYLINE") {
+        const corners = [];
+        for (const [code, v] of e.codes) if (code === 10) corners.push([parseFloat(v), 0, 0]); else if (code === 20 && corners.length) corners.at(-1)[1] = parseFloat(v); else if (code === 42 && corners.length) corners.at(-1)[2] = parseFloat(v);
+        if (corners.length > 1) put(bulged(corners, !!(num(e, 70) & 1), fine));
+      } else if (e.is === "POLYLINE" && !(num(e, 70) & 80)) {
+        // Of one that is smoothed the corners it was made from are there too.
+        const corners = e.more.filter((v) => !(num(v, 70) & 16)).map((v) => [num(v, 10), num(v, 20), num(v, 42)]);
+        if (corners.length > 1) put(bulged(corners, !!(num(e, 70) & 1), fine));
+      } else if (e.is === "SPLINE") {
+        const xs = many(e, 10), ys = many(e, 20), places = xs.map((x, k) => [x, ys[k]]), knots = many(e, 40), degree = num(e, 71, 3), fits = many(e, 11).map((x, k) => [x, many(e, 21)[k]]);
+        const points = places.length > degree && knots.length >= places.length + degree + 1 ? spline(degree, knots, places, many(e, 41), fine) : fits;
+        if (points.length < 2) { left.others += 1; continue; }
+        const closed = Math.hypot(points[0][0] - points.at(-1)[0], points[0][1] - points.at(-1)[1]) < 1e-6;
+        put({ points: closed ? points.slice(0, -1) : points, closed }, to);
+      } else if (e.is === "INSERT") {
+        const from = blocks.get(one(e, 2));
+        if (!from || depth > 20) continue;
+        const [sx, sy, a] = [num(e, 41, 1), num(e, 42, 1), rad(num(e, 50))], [c, s] = [Math.cos(a), Math.sin(a)], [bx, by] = [num(from, 10), num(from, 20)];
+        for (let i = 0; i < Math.min(500, Math.max(1, num(e, 70, 1))); i += 1) for (let j = 0; j < Math.min(500, Math.max(1, num(e, 71, 1))); j += 1) {
+          const dx = i * num(e, 44), dy = j * num(e, 45), x = middle[0] + c * (dx - bx * sx) - s * (dy - by * sy), y = middle[1] + s * (dx - bx * sx) + c * (dy - by * sy);
+          // Its own turn first, then where it is put, and then what it is in.
+          const k = [flip * c * sx, s * sx, -flip * s * sy, c * sy, flip * x, y];
+          walk(from.things, [m[0] * k[0] + m[2] * k[1], m[1] * k[0] + m[3] * k[1], m[0] * k[2] + m[2] * k[3], m[1] * k[2] + m[3] * k[3], m[0] * k[4] + m[2] * k[5] + m[4], m[1] * k[4] + m[3] * k[5] + m[5]], { name, colour }, depth + 1);
+        }
+      } else if (/^M?TEXT$|^ATTRIB$/.test(e.is)) left.text += 1;
+      else if (e.is === "IMAGE") left.pictures += 1;
+      else if (!/^(ATTDEF|DIMENSION|LEADER|MULTILEADER|VIEWPORT|POINT|XLINE|RAY)$/.test(e.is)) left.others += 1;
+    }
+  };
+  walk(things, [scale, 0, 0, scale, 0, 0], null, 0);
+  // Without its unit it could be anything.
+  left.unit = !SAID[unit];
+  const layers = [...sheets.values()].map(({ name, colour, lines: some }) => ({ key: `line ${name}`, kind: "line", name, colour, shapes: [{ lines: joined(some) }] }));
+  if (!layers.length) throw new Error(left.text ? "There is only text in it. Turn text into lines first" : left.others ? "There is nothing flat in it: only solids, or what this cannot read" : "There is nothing to cut in it");
+  return settled(layers, left);
+}
+/** With zero at the front left of all of it. */
+function settled(all, left) {
+  const low = [Infinity, Infinity], high = [-Infinity, -Infinity], each = (f) => { for (const l of all) for (const s of l.shapes) for (const { points } of s.lines) for (const p of points) f(p); };
+  each((p) => { for (const i of [0, 1]) { low[i] = Math.min(low[i], p[i]); high[i] = Math.max(high[i], p[i]); } });
+  each((p) => { p[0] -= low[0]; p[1] -= low[1]; });
+  return { size: [high[0] - low[0], high[1] - low[1]], layers: all, left };
+}
+
 /**
  * What is in a drawing: its size in mm, and for each colour its lines or its areas, with
  * zero at the front left. `left` counts what cannot be cut as it is.
  */
 export function read(text) {
+  if (DXF.test(text.slice(0, 2000))) return readDxf(text);
+  if (text.startsWith("AutoCAD Binary DXF")) throw new Error("This DXF is a binary one: save it as text (ASCII)");
   const file = new DOMParser().parseFromString(text, "image/svg+xml"), from = file.documentElement;
   if (from.localName !== "svg" || file.querySelector("parsererror")) throw new Error("This is not a drawing that can be read");
   const byId = new Map([...from.querySelectorAll("[id]")].map((e) => [e.id, e])), root = copied(from, byId);
@@ -192,10 +388,7 @@ export function read(text) {
     walk(root);
     const all = [...layers.values()];
     if (!all.length) throw new Error(left.text || left.pictures ? "There is only text or pictures in it. Turn text into paths first" : "There is nothing to cut in it");
-    const low = [Infinity, Infinity], high = [-Infinity, -Infinity], each = (f) => { for (const l of all) for (const s of l.shapes) for (const { points } of s.lines) for (const p of points) f(p); };
-    each((p) => { for (const i of [0, 1]) { low[i] = Math.min(low[i], p[i]); high[i] = Math.max(high[i], p[i]); } });
-    each((p) => { p[0] -= low[0]; p[1] -= low[1]; });
-    return { size: [high[0] - low[0], high[1] - low[1]], layers: all, left };
+    return settled(all, left);
   } finally { host.remove(); }
 }
 

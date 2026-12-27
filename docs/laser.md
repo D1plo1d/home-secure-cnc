@@ -2,7 +2,7 @@
 
 Add a laser as any other machine, "A laser cutter" in the app's list, or to a printer or a router
 that is there already, in its settings. It can be a diode or a CO₂ tube. It takes G-code from
-LightBurn and others that write for Grbl, a drawing (SVG) that the app itself turns into
+LightBurn and others that write for Grbl, a drawing (SVG or DXF) that the app itself turns into
 cuts and engravings, or the parts of an [assembly](assembly.md) that are cut from sheets. **Tested in simulation only. No laser has been driven by this yet.**
 
 ## What this does not keep you safe from
@@ -163,7 +163,7 @@ frame that reaches nothing else. `web/cutter` is its page and reads the drawing,
 `crates/hs-cut`, in WebAssembly, makes the G-code. It is 45 kB, comes with the firmware, and is
 fetched when it is first needed. The drawing stays in the browser.
 
-- Each colour of lines or areas is cut, marked or engraved, or left out. Areas are engraved line by
+- Each colour of lines or areas, or each layer of a DXF file ([what it reads](mill.md#which-files)), is cut, marked or engraved, or left out. Areas are engraved line by
   line, to and fro. What several areas of one colour cover is burnt once.
 - Power, speed and how often are asked for, and kept with the machine by the name of the sheet: what
   is right depends on the laser, its lens and the wood. **Nothing is suggested.**
@@ -206,4 +206,4 @@ change from one to the other. Then with the laser at its lowest power, on someth
 - A weak beam to point with, a rotary axis, focusing by itself, a mirror table (galvo).
 - Tabs, parts laid inside of each other's holes, going back over what was not cut
   when the lid was opened.
-- Pictures (PNG, JPEG) and DXF in the app; a sheet of trial squares to find power and speed with.
+- Pictures (PNG, JPEG) in the app; a sheet of trial squares to find power and speed with.

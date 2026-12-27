@@ -7,6 +7,9 @@
 //! The laser cutter's slicer is in here too ([`LASER`]), as it is small, and there is no other
 //! way to get one. It is `web/cutter`, and speaks to the app as every slicer does.
 //!
+//! The slicer for mills (`web/mill`) and what reads STEP files (`web/step`) are not: they are
+//! released and handed on as the one for printers is.
+//!
 //! The slicer for printers is not in here, but only which one a firmware was made with
 //! ([`RELEASE`]). It is a file that devices get from the app or from each other, and that
 //! can be newer than the firmware: `docs/slicer.md`. It is Cura, ported to WebAssembly in
@@ -43,7 +46,7 @@ pub static LASER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/laser.slicer
 /// The interfaces between the app and a slicer that this app has, by semantic version: of
 /// each major version that it still speaks, the newest that it knows. `docs/slicer.md` says
 /// when to raise which number.
-pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 1, 0)];
+pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 2, 0)];
 
 /// The release of the slicer that this was made with, for `hs_shop::Slicer`.
 pub static RELEASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/release"));
@@ -51,6 +54,14 @@ pub static RELEASE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/release"))
 /// The slicer itself, for those that give it to a device.
 #[cfg(feature = "pack")]
 pub static PACK_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pack"));
+
+/// The slicer for mills, as it is released (`docs/slicer.md`, "The file").
+#[cfg(feature = "pack")]
+pub static MILL: &[u8] = include_bytes!("../../../web/slicer/releases/1.2/mill.slicer");
+
+/// What reads STEP files, as it is released.
+#[cfg(feature = "pack")]
+pub static STEP: &[u8] = include_bytes!("../../../web/slicer/releases/1.2/step.slicer");
 
 /// One of the files, compressed with gzip but for the laser's slicer, by its name.
 pub fn part(name: &str) -> Option<&'static [u8]> {
@@ -94,6 +105,20 @@ mod tests {
             .output()
             .expect("sha256sum");
         let known = include_str!("../../../web/cutter/engine.txt");
+        assert_eq!(std::str::from_utf8(&sums.stdout).unwrap(), known);
+    }
+
+    /// So is the mill's: `web/mill/build.sh`. That it is also in the release, `web/slicer/pack.py
+    /// check` says.
+    #[test]
+    fn the_mills_engine_is_built_from_what_is_here() {
+        extern crate std;
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let sums = std::process::Command::new("web/mill/sources.sh")
+            .current_dir(root)
+            .output()
+            .expect("sha256sum");
+        let known = include_str!("../../../web/mill/engine.txt");
         assert_eq!(std::str::from_utf8(&sums.stdout).unwrap(), known);
     }
 

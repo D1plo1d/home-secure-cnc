@@ -169,6 +169,26 @@ try {
   check(inside(31.2, 38.8, 16.2, 23.8) === 0, "and what is inside of it is not");
   step("a drawing is cut and engraved: its size, its hole first, and nothing where nothing should be");
 
+  // The same out of a DXF file, in inches, by its layers: a plate with a round hole, and a circle that nobody wants.
+  await press("It came out well");
+  const dxf = [0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 1, 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES", 0, "LWPOLYLINE", 8, "Edge", 90, 4, 70, 1, 10, 1, 20, 1, 10, 3, 20, 1, 10, 3, 20, 2, 10, 1, 20, 2,
+    0, "CIRCLE", 8, "Edge", 10, 2, 20, 1.5, 40, 0.25, 0, "CIRCLE", 8, "Guides", 10, 2, 20, 1.5, 40, 0.4, 0, "ENDSEC", 0, "EOF", ""].join("\n");
+  await app.locator("#files").setInputFiles([file("plate.dxf", dxf)]);
+  await cut.getByText("Layer “Guides”").waitFor();
+  await cut.getByRole("group", { name: /Guides/ }).getByRole("button", { name: /Leave/ }).click();
+  check(await cut.locator("#cut-width").inputValue() === "50.8" && await cut.locator("#cut-height").inputValue() === "25.4", "inches are 25.4 mm");
+  await picture("dxf");
+  await cut.locator("[data-cut]").click();
+  await cut.waitFor({ state: "detached", timeout: 30000 });
+  await press("Start cutting");
+  await press("I am next to it: start");
+  await card.getByText("plate is done").waitFor({ timeout: 120000 });
+  const plate = (await bed()).lines.filter((_, k) => k % 5 < 4).map((v, k) => v - at[k % 2]), along = (k) => plate.filter((_, n) => n % 2 === k);
+  near(Math.max(...along(0)) - Math.min(...along(0)), 50.8, "its width"); near(Math.max(...along(1)) - Math.min(...along(1)), 25.4, "its height");
+  const rounds = plate.flatMap((v, k) => (k % 2 ? [] : [Math.hypot(v - 25.4, plate[k + 1] - 12.7)])).filter((r) => r < 12);
+  check(rounds.length > 20 && rounds.every((r) => Math.abs(r - 6.35) < 0.15), `the hole is where it was drawn, and nothing else is: ${Math.min(...rounds)} to ${Math.max(...rounds)}`);
+  step("a DXF drawing is cut by its layers, in the unit that it says");
+
   // Its lines are where Chrome itself draws them, whatever letters a path is written with.
   const astray = await cutter.locator("body").evaluate(() => {
     let seed = 7; const dice = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };

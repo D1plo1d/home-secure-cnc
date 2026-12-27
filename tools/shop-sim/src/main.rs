@@ -20,7 +20,8 @@
 //!   how far the nozzles have cooled.
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
-//! - `SHOP_SLICER`: `none` to start without the slicer, as a new printer does.
+//! - `SHOP_SLICER`: `none` to start without any slicer, as a new printer does, or `cura` for
+//!   only the one that prints.
 //! - `SHOP_SCREEN`: `none` for one without a screen of its own. It is at `/screen`.
 //! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
@@ -395,7 +396,8 @@ impl hs_device::Machine for Workshop {
         hs_shop_device::share(shop, random);
         // A printer is given it by the app, or by another printer. Here there is no need
         // to wait for that, but for who wants to see it (SHOP_SLICER=none).
-        if std::env::var("SHOP_SLICER").as_deref() != Ok("none") {
+        let slicers = std::env::var("SHOP_SLICER");
+        if slicers.as_deref() != Ok("none") {
             for (at, piece) in (0..)
                 .step_by(PIECE)
                 .zip(hs_slicer::PACK_BYTES.chunks(PIECE))
@@ -403,6 +405,13 @@ impl hs_device::Machine for Workshop {
                 if let Err(why) = shop.give_pack(at, piece) {
                     eprintln!("shop-sim: no slicer: {why}");
                     break;
+                }
+            }
+            // With SHOP_SLICER=cura only that one is there.
+            let others = [hs_slicer::MILL, hs_slicer::STEP];
+            for file in others.iter().filter(|_| slicers.as_deref() != Ok("cura")) {
+                if let Err(why) = give(shop, file) {
+                    eprintln!("shop-sim: a slicer is not taken: {why}");
                 }
             }
         }
@@ -529,6 +538,18 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         machine.plate = -40.0;
     }
     Some((config, machine))
+}
+
+/// Gives a workshop a slicer as it is released: length\[2\] ‖ record ‖ signature ‖ pack.
+fn give(shop: &mut Shop<Store<Card>>, file: &[u8]) -> Result<(), &'static str> {
+    let len = usize::from(u16::from_be_bytes([file[0], file[1]]));
+    let (signed, pack) = file[2..].split_at(len);
+    let (record, signature) = signed.split_at(len - 2420);
+    if !shop.offer_slicer(record, signature, false)? {
+        return Ok(());
+    }
+    let mut pieces = (0..).step_by(PIECE).zip(pack.chunks(PIECE));
+    pieces.try_for_each(|(at, piece)| shop.give_pack(at, piece))
 }
 
 fn main() {

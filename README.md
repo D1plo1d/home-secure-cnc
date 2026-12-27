@@ -11,9 +11,12 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   have had a look ([`docs/machine.md`](docs/machine.md)).
 - **Klipper's G-code**: its commands and the macros of a `printer.cfg`, compared with Klipper itself
   step by step ([`docs/macros.md`](docs/macros.md)).
-- **Laser cutters**, diode or CO₂, with lid sensors: G-code from LightBurn, or a drawing (SVG) from the app itself. The beam is
+- **Laser cutters**, diode or CO₂, with lid sensors: G-code from LightBurn, or a drawing (SVG, DXF) from the app itself. The beam is
   made in the same pulses as the steps, and there is none without a move
   ([`docs/laser.md`](docs/laser.md), which begins with what it does not keep you safe from).
+- **Mills and routers**: G-code from your CAM program, or a model (STL, OBJ, 3MF, STEP) or a drawing (SVG, DXF)
+  that the app turns into it, with your tools and a picture of what comes out
+  ([`docs/mill.md`](docs/mill.md)).
 - **Several tools on one machine**: a print head, a laser and a spindle in any combination, one at a
   time. Print a plate, then engrave it where it lies
   ([how](docs/laser.md#beside-a-print-head-or-a-spindle)).
@@ -33,9 +36,10 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   The slicer is updated apart from the firmware, and another one can take its place
   ([`docs/slicer.md`](docs/slicer.md)).
 - **Assemblies**: open one file with all the parts of a thing, what they are made of and how they go
-  together. Every part goes to the printers that have its material on, or to the laser, each print
+  together. Every part goes to the printers that have its material on, to the laser or to the mill, each print
   says which of several copies it belongs to, and the building instructions are drawn from the models
-  ([`docs/assembly.md`](docs/assembly.md)). Try [`examples/pen-box.assembly`](examples/pen-box.assembly).
+  ([`docs/assembly.md`](docs/assembly.md)). Try [`examples/pen-box.assembly`](examples/pen-box.assembly)
+  or [`examples/pen-tray.assembly`](examples/pen-tray.assembly).
 - **Printers of different age work together**: what they say to each other and to the app
   is protocol buffers, by rules that CI checks ([`docs/wire.md`](docs/wire.md)).
 
@@ -54,7 +58,7 @@ git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
 This runs a printer on your computer, for you to set up as any model. The device
 core, the encryption, the app, the queue and the motion are the real ones; the
 machine is not there, and is moved by its step pulses alone. Drop in a model
-(STL, OBJ or 3MF), an assembly, or G-code. `/bed` shows what the pulses made, and `/screen` is
+(STL, OBJ, 3MF or STEP), an assembly, or G-code. `/bed` shows what the pulses made, and `/screen` is
 the printer's own touch screen.
 
 `./try-it.sh fast workshop` is two printers, a router and a laser on one device, which a
@@ -80,8 +84,11 @@ it needs a microphone, and both have to be on the same network.
 | `crates/hs-macro` | Klipper's macros |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `web/cutter`, `crates/hs-cut` | from a drawing to G-code for a laser, in the app |
+| `web/mill`, `crates/hs-mill` | from a model or a drawing to G-code for a mill, in the app |
+| `web/step` | reads STEP files, in the app |
 | `tools/assembly`, `examples` | packing an assembly, and one to try |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
+| `tools/drawings`, `tools/step` | compares how DXF files are read, and makes STEP files for the tests |
 | `tools/klipper` | compares every step with those of Klipper |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
@@ -109,13 +116,15 @@ they use. The app says where that is, at the bottom of its first page. If you
 change this and let others use it, set `HS_SOURCE` to where yours is when you
 build it.
 
-Three parts keep the licences they came with, and may be combined with the rest:
+Some parts keep the licences they came with, and may be combined with the rest:
 
 - `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, and `plan.rs`, `shaper.rs` and `delta.rs` in
   `crates/hs-motion/src`, follow Klipper's code and are under
   version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
+- What reads STEP files is Open CASCADE, by way of occt-import-js, under the LGPL 2.1
+  ([details](web/step/SOURCE.md)).
 - The lists are other people's work: `web/printers/klipper.json` has settings from
   Klipper's examples and from Marlin's (both GPL 3), and `web/filament` has filaments from two databases
   under the MIT licence ([details](web/filament/LICENSES.md)).

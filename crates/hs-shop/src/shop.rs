@@ -5,7 +5,7 @@ use crate::group::{Group, Seat};
 use crate::keep::Away;
 use crate::rolls::END;
 use crate::share::key_of;
-use crate::slicer::{Giving, Release, Slicer};
+use crate::slicer::{Giving, Held, Role, Slicer};
 use crate::{
     Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Package, Queue,
     Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
@@ -610,12 +610,10 @@ pub struct Shop<F> {
     most: usize,
     /// See [`Self::set_slicer`].
     pub(crate) slicer: Option<Slicer>,
-    /// The slicer that is here, or should be; and a newer one, until that is here too.
-    pub(crate) release: Option<Release>,
-    pub(crate) newer: Option<Release>,
-    /// Whether another device has said that it has the one that is wanted.
-    pub(crate) heard: bool,
-    /// The slicer, while the app brings it.
+    /// The slicers that are here, or should be, by their [`Role`].
+    pub(crate) held: [Held; Role::ALL.len()],
+    /// The slicer that the app has offered last, and while it brings it.
+    pub(crate) offered: Role,
     pub(crate) giving: Option<Giving>,
     /// See [`Self::set_naming`].
     pub(crate) naming: Option<(NameFile, Random)>,
@@ -698,9 +696,8 @@ impl<F: Files> Shop<F> {
             away: None,
             most: usize::MAX,
             slicer: None,
-            release: None,
-            newer: None,
-            heard: false,
+            held: Default::default(),
+            offered: Role::Prints,
             giving: None,
             naming: None,
             copies: Vec::new(),

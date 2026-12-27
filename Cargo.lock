@@ -147,6 +147,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-mill"
+version = "0.0.0"
+dependencies = [
+ "hs-cut",
+ "libm",
+]
+
+[[package]]
 name = "hs-motion"
 version = "0.0.0"
 dependencies = [

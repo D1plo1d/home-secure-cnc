@@ -5,7 +5,7 @@
 use crate::agree::{Outcome, Place, Sheet, What};
 use crate::share::COPY;
 use crate::shop::{Files, Keeps, PARKS, Work};
-use crate::slicer::Release;
+use crate::slicer::{Release, Role};
 use crate::trail::is_trail;
 use crate::{
     File, HERE, Job, Key, Material, Member, Names, Package, Part, Queue, Roll, RollId, Share,
@@ -98,7 +98,12 @@ impl<F: Files> Shop<F> {
                 height: height.into(),
             }),
             // One that is not here is asked for anew.
-            release: self.release_here().map(Release::to_wire),
+            release: self.release_here(Role::Prints).map(Release::to_wire),
+            others: self
+                .releases_here()
+                .filter(|release| release.role != Role::Prints)
+                .map(Release::to_wire)
+                .collect(),
             screen_locked: self.screen_locked,
             lapses: self.lapses.list.map(Vec::from).unwrap_or_default(),
             through: self.through.as_ref().map(|through| w::Through {
@@ -167,7 +172,9 @@ impl<F: Files> Shop<F> {
         if kept.through.is_some() {
             self.look_through(kept.through);
         }
-        self.restore_release(kept.release);
+        for release in kept.releases {
+            self.restore_release(release);
+        }
         if let Some(list) = kept.lapses {
             self.restore_lapses(list, &there);
         }
@@ -285,7 +292,7 @@ struct Kept {
     owed: Vec<(Key, u16, u32, Outcome)>,
     rolls: Vec<Roll>,
     label: Option<[u8; 2]>,
-    release: Option<Release>,
+    releases: Vec<Release>,
     screen_locked: bool,
     lapses: Option<Shared>,
     through: Option<(Member, String)>,
@@ -508,7 +515,12 @@ fn read(state: w::State) -> Option<Kept> {
             let (width, height) = (label.width, label.height);
             [width, height].map(wire::u8_of)
         }),
-        release: state.release.as_ref().and_then(Release::from_wire),
+        releases: state
+            .release
+            .iter()
+            .chain(&state.others)
+            .filter_map(Release::from_wire)
+            .collect(),
         screen_locked: state.screen_locked,
         lapses: wire::shared(&state.lapses),
         through: state.through.and_then(wire::through),

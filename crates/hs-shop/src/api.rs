@@ -7,7 +7,7 @@ use crate::group::{Apart, hex};
 use crate::json::Json;
 use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
-use crate::slicer::{PACK, Release};
+use crate::slicer::{Release, Role};
 use crate::{
     Can, Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
     Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
@@ -270,8 +270,10 @@ impl<F: Files> Shop<F> {
                 data.truncate(count);
                 Some(Ok(Said::Piece(w::Piece { data, size: 0 })))
             }
-            What::ReadPart(read) if read.name == PACK => {
-                let Some(pack) = self.pack_here() else {
+            What::ReadPart(read) if read.name.ends_with(".pack") => {
+                let mut all = Role::ALL.into_iter();
+                let role = all.find(|role| role.pack() == read.name);
+                let Some(pack) = role.and_then(|r| self.release_here(r)).map(|r| r.pack) else {
                     return Some(Err("gone"));
                 };
                 let mut data = alloc::vec![0; READ];
@@ -681,13 +683,16 @@ impl<F: Files> Shop<F> {
                 });
             }
             j.count("lapses", self.lapses.all().count() as u32);
-            let (here, wanted) = (self.release_here(), self.release_wanted());
-            if let Some(release) = here.or(wanted) {
-                j.object("pack", |j| {
+            for (role, name) in Role::ALL.into_iter().zip(["pack", "mills", "reads"]) {
+                let (here, wanted) = (self.release_here(role), self.release_wanted(role));
+                let Some(release) = here.or(wanted) else {
+                    continue;
+                };
+                j.object(name, |j| {
                     j.yes("here", here.is_some());
                     write_release(j, release);
                     if let Some(wanted) = wanted {
-                        let (got, coming) = self.pack_stands();
+                        let (got, coming) = self.pack_stands(role);
                         j.object("next", |j| {
                             write_release(j, wanted);
                             j.yes("coming", coming);
@@ -1173,6 +1178,9 @@ fn write_needs(j: &mut Json, needs: &Needs) {
     j.count("tools", needs.tools.into());
     if !needs.sheet.is_empty() {
         j.text("sheet", &needs.sheet);
+    }
+    if !needs.bits.is_empty() {
+        j.text("bits", &needs.bits);
     }
     if let Some(lit) = needs.lit {
         j.list("lit", |j| {

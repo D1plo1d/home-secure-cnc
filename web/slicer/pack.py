@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Puts Cura together as one file for printers: `releases/1.0/cura.slicer`.
+"""Puts slicers together, each as one file for printers: `releases/1.0/cura.slicer` for prints,
+`releases/1.2/mill.slicer` for mills (`web/mill`), and `releases/1.2/step.slicer`, which reads STEP
+(`web/step`).
 
-    web/slicer/pack.py release [<cura-wasm's web/dist>]   after any change to it
-    web/slicer/pack.py check                              whether it is of what is here
+    web/slicer/pack.py release cura [<cura-wasm's web/dist>]    after any change to it
+    web/slicer/pack.py release mill
+    web/slicer/pack.py release step [<occt-import-js's dist>]
+    web/slicer/pack.py check                                    whether all are of what is here
 
 What is in such a file, and what a slicer is to the app, is in `docs/slicer.md`. This is
-Cura's own part of it, which only Cura reads:
+their own part of it, which only they read:
 
     pack  = length[4] ‖ the page, by gzip ‖ rest
     rest  = length[4] ‖ {"name": [length of each block..]..} ‖ blocks
@@ -23,7 +27,8 @@ compiled (2.4 MB), with as many kB a second as a chip may manage:
 In four, as each is unpacked while the next one comes. Brotli is as small, and built into
 Safari and Firefox, but not into Chrome.
 
-Without a build of cura-wasm the engine is taken from the file that there is. Needs zopfli.
+Without a build of cura-wasm or of occt-import-js the engine is taken from the file that there is.
+Needs zopfli.
 """
 
 import gzip, hashlib, json, lzma, os, re, struct, subprocess, sys, tempfile
@@ -31,10 +36,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-# The oldest version of the interface that this can do with: `docs/slicer.md`. When it needs a
-# newer one the file goes to another directory, and the last one that needed less stays.
-INTERFACE = "1.0.0"
-FILE = HERE / "releases" / INTERFACE.rpartition(".")[0] / "cura.slicer"
+# The oldest version of the interface that each can do with: `docs/slicer.md`. When one needs a
+# newer one its file goes to another directory, and the last one that needed less stays.
+INTERFACES = {"cura": "1.0.0", "mill": "1.2.0", "step": "1.2.0"}
+ROLES = {"cura": "prints", "mill": "mills", "step": "reads"}
+FILES = {name: HERE / "releases" / needs.rpartition(".")[0] / f"{name}.slicer" for name, needs in INTERFACES.items()}
 SIGNATURE = 2420
 # Cura's own modules, in the order they need each other.
 MODULES = ["dom", "view", "scene", "tools", "settings", "core"]
@@ -53,8 +59,17 @@ def slim(text):
     return "\n".join(out) + "\n"
 
 
-def page():
-    """The screen: it looks as the app does, and has all that it needs in it."""
+def page_of(title, script):
+    """A page that looks as the app does, and has all that it needs in it."""
+    script = slim(script).replace("</script", "<\\/script")
+    style = re.search(r"<style>(.*?)</style>", (ROOT / "web/shop-app/index.html").read_text(), re.S)[1]
+    return (
+        f'<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<title>{title}</title>\n'
+        f'<style>\n{slim(style)}</style>\n<div class="toast" id="toast" role="status"></div>\n<script>\n{script}</script>\n'
+    ).encode()
+
+
+def cura():
     read = lambda name: (HERE / name).read_text()
     script = '"use strict";\n'
     for module in MODULES:
@@ -63,12 +78,42 @@ def page():
                 script += line.removeprefix("export ") + "\n"
     screen = json.dumps(slim(read("prepare.html")), ensure_ascii=False)
     script += f"const PAGE = {screen};\n" + read("unpack.js") + read("engine.js") + read("prepare.js") + read("frame.js")
-    script = slim(script).replace("</script", "<\\/script")
-    style = re.search(r"<style>(.*?)</style>", (ROOT / "web/shop-app/index.html").read_text(), re.S)[1]
-    return (
-        '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<title>Cura</title>\n'
-        f'<style>\n{slim(style)}</style>\n<div class="toast" id="toast" role="status"></div>\n<script>\n{script}</script>\n'
-    ).encode()
+    return page_of("Cura", script)
+
+
+def other(name, title, *files):
+    """The page of one that has its worker in it."""
+    read = lambda file: re.sub(r"^export ", "", (ROOT / "web" / file).read_text(), flags=re.M)
+    worker = json.dumps(slim(read(f"{name}/worker.js")), ensure_ascii=False)
+    files = ["slicer/unpack.js", "slicer/engine.js", *files, "slicer/frame.js"]
+    return page_of(title, f'"use strict";\nconst WORKER = {worker};\n' + "\n".join(map(read, files)))
+
+
+PAGES = {
+    "cura": cura,
+    "mill": lambda: other("mill", "Mill", "cutter/drawing.js", "mill/models.js", "mill/screen.js"),
+    "step": lambda: other("step", "STEP", "step/reader.js"),
+}
+# What occt-import-js 0.0.23 has: `web/step/SOURCE.md`.
+OCCT = {
+    "occt-import-js.js": "3fb44ce11d00611f9b3f3c5775d520ebab48930c1f08279b7b1316f05f0d3379",
+    "occt-import-js.wasm": "33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952",
+}
+
+
+def without_text_as_code(script):
+    """The reader's script, with two functions that would need `unsafe-eval` as closures."""
+    closures = (ROOT / "web/step/closures.js").read_text()
+    crafts, calls = closures[closures.index("function craft") :].split("var __emval_get_method_caller")
+    for start, end, new in [
+        ("function craftInvokerFunction(", "var ensureOverloadTable=", crafts),
+        ("var __emval_get_method_caller=", "var __emval_get_property=", "var __emval_get_method_caller" + calls),
+    ]:
+        assert script.count(start) == script.count(end) == 1
+        at, to = script.index(start), script.index(end)
+        script = script[:at] + new.strip() + "\n" + script[to:]
+    assert "newFunc(Function" not in script
+    return script
 
 
 def printers():
@@ -155,47 +200,93 @@ def read(file):
     return release[4], release[8].decode(), screen, parts
 
 
-def main():
-    what, *dist = sys.argv[1:] or [""]
-    _, _, screen, parts = read(FILE.read_bytes()) if FILE.exists() else (0, "", b"", {})
-    known = printers()
-    if what == "check":
-        same = screen == page() and b"".join(map(unblock, parts["printers.json"])) == known
-        if not same:
-            sys.exit(f"{FILE.relative_to(ROOT)} is not of what is here: web/slicer/pack.py release")
-        return
-    if what != "release":
-        sys.exit(__doc__)
+def parts_of(name, dist, parts):
+    """What is behind the page: made anew from what is given or here, or else as it was."""
+    if name == "cura":
+        if dist:
+            for part, path, lc, count in [
+                ("worker.js", "cura_single.worker.js", 0, 1),
+                ("base.json", "data/base.json", 3, 1),
+                ("materials.json", "data/materials.json", 3, 1),
+                ("cura.wasm", "cura_single_bg.wasm", 4, 4),
+            ]:
+                parts[part] = list(blocks((dist / path).read_bytes(), lc, count))
+        parts["printers.json"] = list(blocks(printers(), 4, 1))
+    elif name == "mill":
+        parts["engine.wasm"] = list(blocks((ROOT / "web/mill/engine.wasm").read_bytes(), 4, 1))
+    elif dist:
+        both = {file: (dist / file).read_bytes() for file in OCCT}
+        for file, sha in OCCT.items():
+            assert hashlib.sha256(both[file]).hexdigest() == sha, f"{file} is another one"
+        script, wasm = both.values()
+        parts["reader.js"] = list(blocks(without_text_as_code(script.decode()).encode(), 3, 1))
+        parts["reader.wasm"] = list(blocks(wasm, 4, 8))
+    assert parts, "there is nothing to take the engine from"
+    return parts
+
+
+def is_of_what_is_here(name):
+    if not FILES[name].exists():
+        return False
+    _, _, screen, parts = read(FILES[name].read_bytes())
+    whole = lambda part: b"".join(map(unblock, parts[part]))
+    same = screen == PAGES[name]()
+    if name == "cura":
+        same &= whole("printers.json") == printers()
+    elif name == "mill":
+        same &= whole("engine.wasm") == (ROOT / "web/mill/engine.wasm").read_bytes()
+    else:
+        closures = (ROOT / "web/step/closures.js").read_text()
+        crafts, calls = closures[closures.index("function craft") :].split("var __emval_get_method_caller")
+        script = whole("reader.js").decode()
+        same &= crafts.strip() in script and calls.strip() in script
+        same &= hashlib.sha256(whole("reader.wasm")).hexdigest() == OCCT["occt-import-js.wasm"]
+    return same
+
+
+def version_of(name, serial):
+    """What people call it, after what it is made of, and which of our releases of that it is."""
+    if name == "cura":
+        cura = re.search(r"UltiMaker Cura ([\d.]+)", (HERE / "cura/SOURCE.md").read_text())[1].rstrip(".")
+        return "Cura", f"{cura}, release {serial}"
+    return {"mill": "Mill", "step": "STEP"}[name], f"release {serial}"
+
+
+def release(name, dist):
     import zopfli.gzip
 
-    if dist:
-        dist = Path(dist[0])
-        for name, path, lc, count in [
-            ("worker.js", "cura_single.worker.js", 0, 1),
-            ("base.json", "data/base.json", 3, 1),
-            ("materials.json", "data/materials.json", 3, 1),
-            ("cura.wasm", "cura_single_bg.wasm", 4, 4),
-        ]:
-            parts[name] = list(blocks((dist / path).read_bytes(), lc, count))
-    parts["printers.json"] = list(blocks(known, 4, 1))
-    head = json.dumps({name: [len(b) for b in part] for name, part in parts.items()}, separators=(",", ":")).encode()
-    front = zopfli.gzip.compress(page(), numiterations=15)
+    file = FILES[name]
+    _, _, _, parts = read(file.read_bytes()) if file.exists() else (0, "", b"", {})
+    parts = parts_of(name, dist, parts)
+    head = json.dumps({part: [len(b) for b in some] for part, some in parts.items()}, separators=(",", ":")).encode()
+    front = zopfli.gzip.compress(PAGES[name](), numiterations=15)
     pack = struct.pack(">I", len(front)) + front + struct.pack(">I", len(head)) + head
-    pack += b"".join(block for part in parts.values() for block in part)
-    # Cura's version, and which of our releases of it: CURA in SOURCE.md says the first.
-    cura = re.search(r"UltiMaker Cura ([\d.]+)", (HERE / "cura/SOURCE.md").read_text())[1].rstrip(".")
-    FILE.parent.mkdir(parents=True, exist_ok=True)
+    pack += b"".join(block for some in parts.values() for block in some)
+    file.parent.mkdir(parents=True, exist_ok=True)
     # One more than the last that was committed, for whichever interface, however often it is
     # made anew before that.
     git = lambda *what: subprocess.run(["git", *what], cwd=HERE, capture_output=True, check=True).stdout
     committed = git("ls-tree", "-r", "--name-only", "HEAD", "releases").decode().split()
-    serial = 1 + max((read(git("show", f"HEAD:./{name}"))[0] for name in committed), default=0)
+    committed = [path for path in committed if path.endswith(f"/{name}.slicer")]
+    serial = 1 + max((read(git("show", f"HEAD:./{path}"))[0] for path in committed), default=0)
     with tempfile.TemporaryDirectory() as at:
         whole = Path(at) / "pack"
         whole.write_bytes(pack)
         tool = ["cargo", "run", "--quiet", "--release", "--manifest-path", ROOT / "crates/hs-shop-device/Cargo.toml", "--example", "release", "--"]
-        subprocess.run([*tool, INTERFACE, str(serial), "Cura", f"{cura}, release {serial}", whole, FILE], check=True, env=os.environ)
-    print(f"{FILE.relative_to(ROOT)}: release {serial}, {FILE.stat().st_size} bytes, the page {len(front)}")
+        subprocess.run([*tool, ROLES[name], INTERFACES[name], str(serial), *version_of(name, serial), whole, file], check=True, env=os.environ)
+    print(f"{file.relative_to(ROOT)}: release {serial}, {file.stat().st_size} bytes, the page {len(front)}")
+
+
+def main():
+    match sys.argv[1:]:
+        case ["check"]:
+            for name, file in FILES.items():
+                if not is_of_what_is_here(name):
+                    sys.exit(f"{file.relative_to(ROOT)} is not of what is here: web/slicer/pack.py release {name}")
+        case ["release", name, *dist] if name in FILES and len(dist) < 2:
+            release(name, Path(dist[0]) if dist else None)
+        case _:
+            sys.exit(__doc__)
 
 
 main()

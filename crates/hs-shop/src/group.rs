@@ -15,7 +15,7 @@ use crate::api::not_understood;
 use crate::queue::{HERE, Job, Key, Member, Which};
 use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
-use crate::slicer::Release;
+use crate::slicer::{Release, Role};
 use crate::talk::{Heard, Talk};
 use crate::{Can, Material, Shape, Shared, wire};
 use alloc::collections::VecDeque;
@@ -445,6 +445,13 @@ impl<F: Files> Shop<F> {
             return;
         }
         self.group.hello = Some((now, revision));
+        // A packet has no room for all of them.
+        let others: Vec<&Release> = self
+            .releases_here()
+            .filter(|r| r.role != Role::Prints)
+            .collect();
+        let turn = (now / HELLO_EVERY.1) as usize % others.len().max(1);
+        let another = others.get(turn).copied();
         let hello = |station: Option<&Station>| w::Hello {
             lowest: LOWEST,
             highest: VERSION,
@@ -455,7 +462,8 @@ impl<F: Files> Shop<F> {
             // Which machines there are, so that one that was taken away goes.
             machines: self.stations.iter().map(|s| s.no.into()).collect(),
             // And which slicer is here, for those that have none.
-            release: self.release_here().map(Release::to_wire),
+            release: self.release_here(Role::Prints).map(Release::to_wire),
+            another: another.map(Release::to_wire),
             station: station.map(|station| from_station(station, self.left_on(station))),
         };
         let mut hellos: Vec<w::Hello> = self.stations.iter().map(|s| hello(Some(s))).collect();
@@ -510,8 +518,10 @@ impl<F: Files> Shop<F> {
                     None => other.stations.push(station),
                 }
             }
-            if let Some(release) = hello.release.as_ref().and_then(Release::from_wire) {
-                self.hear_of(release);
+            for release in [&hello.release, &hello.another].into_iter().flatten() {
+                if let Some(release) = Release::from_wire(release) {
+                    self.hear_of(release);
+                }
             }
         }
         if news {

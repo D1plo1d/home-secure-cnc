@@ -24,8 +24,8 @@ use hs_device::{
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Shop, StationConfig,
-    Work,
+    Can, Drive, Interface, Material, Memory, Package, Part, Release, Role, Shape, Shop,
+    StationConfig, Work,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 use motion_sim::machine::{Machine, printer_profile};
@@ -684,6 +684,7 @@ fn of_two_one_goes_on_by_itself_and_told_to_both_do_and_are_one_again() {
 fn slicer(name: &str, interface: Interface, serial: u32, len: u32) -> (Vec<u8>, Release) {
     let bytes: Vec<u8> = (0..len).map(|i| (i * i / 7 + serial) as u8).collect();
     let release = Release {
+        role: Role::Prints,
         interface,
         serial,
         sha: [serial as u8; 32],
@@ -810,6 +811,29 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     assert!(state(&workshop, 0).contains("\"version\":\"6.0\""));
     assert!(!state(&workshop, 0).contains("\"version\":\"5.0\""));
     workshop.run(60, "the first has it once more", |w| has(w, 0, "6.0"));
+
+    // One for mills has a place of its own beside it, and a page can ask for either.
+    let (bytes, mut mills) = slicer("Mill", (2, 0, 0), 3, 30_000);
+    mills.role = Role::Mills;
+    assert_eq!(offer(&workshop, 0, &mills, true, false), Ok(true));
+    assert_eq!(give(&mut workshop, 0, &bytes), Ok(()));
+    let has_mills =
+        |w: &Workshop, i: usize| state(w, i).contains("\"mills\":{\"here\":true,\"name\":\"Mill\"");
+    assert!(has_mills(&workshop, 0) && has(&workshop, 0, "6.0"));
+    for (name, size) in [("mill.pack", 30_000), ("slicer.pack", 150_000)] {
+        let name = name.into();
+        let read = What::ReadPart(w::ReadPart { name, at: 0 });
+        let Said::Piece(piece) = workshop.printer(0).ask(read) else {
+            panic!("it is there");
+        };
+        assert_eq!(piece.size, size);
+    }
+    // It is known after a restart. Without a card the others do not get it unasked.
+    let kept = workshop.printer(0).shop.to_bytes();
+    assert!(workshop.printer(0).shop.restore_bytes(&kept));
+    workshop.run(60, "Cura is there again", |w| has(w, 0, "6.0"));
+    assert!(state(&workshop, 0).contains("\"mills\":{\"here\":false"));
+    assert!(!state(&workshop, 1).contains("\"mills\""));
 
     // Another slicer, which nobody has signed, if a person says so.
     let (other, release) = slicer("Blocks", (2, 0, 0), 1, 5000);
