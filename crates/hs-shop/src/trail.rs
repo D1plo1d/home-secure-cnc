@@ -448,6 +448,7 @@ mod tests {
             token: 77,
             package: 3,
             part: 0,
+            set: 0,
             file: 12,
         };
         for mesh in [None, mesh] {

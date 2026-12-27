@@ -15,7 +15,9 @@
 use crate::agree::Outcome;
 use crate::agree::{Change, Claim, Decision, Place, ROOM, Settled, Sheet, Tally, Version, What};
 use crate::group::Group;
-use crate::queue::{File, HERE, Job, Key, Member, Package, Part, Share, Shared, Which};
+use crate::queue::{
+    File, HERE, Job, Key, Member, Package, Part, Piece, Share, Shared, Which, add_to,
+};
 use crate::shop::{Drive, Files, Keeps, Shop, Station, Work};
 use crate::{Names, Wish, wire};
 use alloc::string::String;
@@ -60,6 +62,8 @@ enum Kind {
     Slicer,
     /// A time lapse, or the list of a device's.
     Lapse,
+    /// What somebody wants to look at: an assembly's instructions.
+    Look,
 }
 
 impl Coming {
@@ -84,7 +88,9 @@ pub(crate) const COPY: u32 = 1 << 31;
 struct List {
     name: String,
     files: Vec<File>,
-    parts: Vec<(String, Vec<u16>, Tally)>,
+    parts: Vec<(String, Vec<u16>, Tally, Vec<Piece>)>,
+    /// Which of the files is an assembly's.
+    book: Option<usize>,
 }
 
 impl List {
@@ -107,12 +113,14 @@ impl List {
             let of: Vec<u16> = part.files.iter().map(|at| wire::u16_of(*at)).collect();
             let known = of.iter().all(|at| usize::from(*at) < files.len());
             let name = wire::short(part.name)?;
-            known.then_some((name, of, Tally::read(&part.first)?))
+            let pieces = wire::pieces(part.pieces)?;
+            known.then_some((name, of, Tally::read(&part.first)?, pieces))
         })?;
         Some(Self {
             name: wire::short(list.name)?,
             files,
             parts,
+            book: (list.book as usize).checked_sub(1),
         })
     }
 }
@@ -248,9 +256,9 @@ impl<F: Files> Shop<F> {
         self.group.full = None;
         while let Some(at) = self.queue.packages.iter().position(|package| {
             // One that was added before files had names is this device's alone.
-            let mut files = package.parts.iter().flat_map(|part| &part.files);
+            let mut files = package.files();
             package.share == Share::Own
-                && files.all(|id| self.queue.file(*id).is_some_and(|f| f.shared.is_some()))
+                && files.all(|id| self.queue.file(id).is_some_and(|f| f.shared.is_some()))
         }) {
             if !self.group_has_room() || !self.give_to_group(at) {
                 self.group.full = Some(now.wrapping_add(FULL_FOR));
@@ -306,12 +314,16 @@ impl<F: Files> Shop<F> {
             .zip(&package.parts)
             .map(|(at, part)| {
                 let claims = claims.iter().filter(|(_, job, _)| job.part == at);
+                let claims = claims.map(|(_, job, claim)| Claim {
+                    set: Some(job.set),
+                    ..claim.clone()
+                });
                 Tally::new(
                     part.copies,
                     part.held,
                     self.absolute_wish(&part.wish),
-                    (me, part.made),
-                    claims.map(|(_, _, claim)| claim.clone()).collect(),
+                    (me, part.made, &part.sets),
+                    claims.collect(),
                 )
             })
             .collect();
@@ -362,9 +374,10 @@ impl<F: Files> Shop<F> {
         let id = self.queue.packages[at].id;
         for (i, part) in self.queue.packages[at].parts.iter_mut().enumerate() {
             if let Some(tally) = self.group.board.part(me, key, i as u16) {
-                part.made = tally.made();
+                (part.made, part.sets) = (tally.made(), tally.sets());
             }
             part.making = 0;
+            part.taking.clear();
         }
         self.queue.packages[at].share = Share::Own;
         for i in 0..self.stations.len() {
@@ -381,7 +394,7 @@ impl<F: Files> Shop<F> {
                 station.work.set_job(job);
                 station.guest = None;
                 if let Some(part) = self.queue.part(&job) {
-                    part.making += 1;
+                    part.take(job.set);
                 }
             }
         }
@@ -450,6 +463,7 @@ impl<F: Files> Shop<F> {
             };
             (part.copies, part.held) = (tally.copies, tally.held);
             (part.made, part.making) = (tally.made(), tally.claims.len() as u16);
+            (part.sets, part.taking) = (tally.sets(), tally.taking(sheet.copies));
             part.wish = tally.wish;
             if let Some(which) = &mut part.wish.station {
                 which.device = self.group.relative(which.device);
@@ -497,18 +511,17 @@ impl<F: Files> Shop<F> {
             held: sheet.held,
             rank: sheet.rank,
             share: Share::Given(key),
+            book: list.book.and_then(|at| ids.get(at).copied()),
         };
         let mut first = Vec::new();
-        for (name, files, tally) in list.parts {
+        for (name, files, tally, pieces) in list.parts {
             package.parts.push(Part {
                 id: self.queue.new_id(),
                 name,
                 copies: tally.copies,
                 files: files.iter().map(|at| ids[usize::from(*at)]).collect(),
-                wish: Wish::default(),
-                made: 0,
-                making: 0,
-                held: false,
+                pieces,
+                ..Part::default()
             });
             first.push(tally);
         }
@@ -543,9 +556,9 @@ impl<F: Files> Shop<F> {
 
     fn write_list(&self, package: &Package, first: &[Tally]) -> Vec<u8> {
         let mut files: Vec<u32> = Vec::new();
-        for id in package.parts.iter().flat_map(|part| &part.files) {
-            if !files.contains(id) {
-                files.push(*id);
+        for id in package.files() {
+            if !files.contains(&id) {
+                files.push(id);
             }
         }
         let known = files.iter().filter_map(|id| self.queue.file(*id));
@@ -568,12 +581,17 @@ impl<F: Files> Shop<F> {
                 name: wire::cut(&part.name),
                 files: places.map(|at| at.unwrap_or_default() as u32).collect(),
                 first: tally.bytes(),
+                pieces: wire::from_pieces(&part.pieces),
             }
         });
+        let book = package
+            .book
+            .and_then(|book| files.iter().position(|id| *id == book));
         let list = w::List {
             name: wire::cut(&package.name),
             files: known.collect(),
             parts: parts.collect(),
+            book: book.map_or(0, |at| at as u32 + 1),
         };
         list.to_bytes()
     }
@@ -601,6 +619,8 @@ impl<F: Files> Shop<F> {
             package: package.map(|p| p.name.clone()).unwrap_or_default(),
             part: part.map(|p| p.name.clone()).unwrap_or_default(),
             seconds: self.queue.file(job.file).map_or(0, |f| f.needs.seconds),
+            set: job.set,
+            sets: package.map_or(1, |package| package.copies),
         }
     }
 
@@ -636,6 +656,14 @@ impl<F: Files> Shop<F> {
         };
         let Some(job) = self.stations[i].seat.taking.take() else {
             return;
+        };
+        // For which one it is was settled only now.
+        let known = self.group.board.known(key_of(&job), job.part as u16);
+        let mut claims = known.map_or(&[][..], |tally| &tally.claims).iter();
+        let claim = claims.find(|c| (c.by.device, c.token) == (self.group.me, token));
+        let job = Job {
+            set: claim.and_then(|claim| claim.set).unwrap_or(job.set),
+            ..job
         };
         let names = self.names(&job);
         let until = self.group.now.wrapping_add(SHY_FOR);
@@ -702,9 +730,9 @@ impl<F: Files> Shop<F> {
     pub(crate) fn settle(&mut self, job: &Job, outcome: Outcome) {
         if job.home == HERE {
             if let Some(part) = self.queue.part(job) {
-                part.making = part.making.saturating_sub(1);
+                part.leave(job.set);
                 match outcome {
-                    Outcome::Made => part.made = part.made.saturating_add(1),
+                    Outcome::Made => part.count(job.set, 1),
                     Outcome::Again => {}
                     Outcome::Held => part.held = true,
                 }
@@ -755,22 +783,38 @@ impl<F: Files> Shop<F> {
         true
     }
 
-    /// One more of a part, as one of those made was no good after all.
-    pub(crate) fn one_more(&mut self, id: u32, at: usize) {
+    /// One more of a part, as one of those made was no good after all: one of those for a certain
+    /// copy of the package, or it does not matter which.
+    pub(crate) fn one_more(&mut self, id: u32, at: usize, set: Option<u16>) {
         let me = self.group.me;
         let Some(package) = self.queue.package(id) else {
             return;
         };
+        let copies = package.copies;
         let part = &mut package.parts[at];
+        let sets = part.for_each(copies);
+        // The last that has one.
+        let has = |k: &usize| sets.get(*k).is_some_and(|made| *made > 0);
+        let last = || (0..sets.len()).rev().find(has).unwrap_or(0) as u16;
+        let set = match set {
+            Some(set) if !has(&set.into()) => return,
+            set => set.unwrap_or_else(last),
+        };
         if part.made == 0 {
             return;
         }
         match package.share.key() {
-            None => part.made -= 1,
+            None => {
+                // From now on it is known for all of them.
+                part.sets = sets;
+                part.count(set, -1);
+            }
             Some(key) => {
-                let bad = self.group.board.part(me, key, at as u16);
-                let bad = bad.map_or(0, |tally| tally.bad(me));
-                self.change_part(id, at, What::Bad(bad.saturating_add(1)));
+                let tally = self.group.board.part(me, key, at as u16);
+                let (bad, mut bad_sets) =
+                    tally.map_or_else(Default::default, |t| (t.bad(me), t.bad_sets(me)));
+                add_to(&mut bad_sets, set, 1);
+                self.change_part(id, at, What::Bad(bad.saturating_add(1), bad_sets));
             }
         }
     }
@@ -805,6 +849,18 @@ impl<F: Files> Shop<F> {
     }
 
     // ---- Files ----
+
+    /// Has a file of the group's queue come here, for somebody to look at. False if there is
+    /// none.
+    pub(crate) fn look_for(&mut self, id: u32) -> bool {
+        let Some(file) = self.queue.file(id) else {
+            return false;
+        };
+        if !file.here {
+            self.group.looks_for = Some(id);
+        }
+        true
+    }
 
     /// Makes room for a file, if need be by forgetting copies that can be had again.
     pub(crate) fn create(&mut self, id: u32, len: u32) -> bool {
@@ -845,8 +901,7 @@ impl<F: Files> Shop<F> {
             .filter(|f| f.here && !f.own && !used(f.id));
         let needed = |id: u32| {
             let open = self.queue.packages.iter().filter(|p| !p.is_made());
-            open.flat_map(|p| &p.parts)
-                .any(|part| part.files.contains(&id))
+            open.flat_map(Package::files).any(|used| used == id)
         };
         // Before those a time lapse of another device, which somebody has looked at.
         let lapse = self.copies.iter().find(|id| {
@@ -900,6 +955,7 @@ impl<F: Files> Shop<F> {
                     let next = self.lapse_to_get().map(|(shared, _)| shared);
                     !waiting && next == Some(coming.shared)
                 }
+                Kind::Look => !waiting && self.group.looks_for == Some(coming.id),
             };
             if wanted {
                 return;
@@ -934,7 +990,18 @@ impl<F: Files> Shop<F> {
             let (shared, home) = self.lapse_to_get()?;
             Some((shared, number_of(&shared), home, Kind::Lapse))
         };
-        let next = file.or_else(list).or_else(slicer).or_else(lapse);
+        let look = || {
+            let file = self
+                .queue
+                .file(self.group.looks_for?)
+                .filter(|file| !file.here)?;
+            Some((file.shared?, file.id, HERE, Kind::Look))
+        };
+        let next = file
+            .or_else(list)
+            .or_else(look)
+            .or_else(slicer)
+            .or_else(lapse);
         let Some((shared, id, home, what)) = next else {
             return;
         };
@@ -1020,6 +1087,10 @@ impl<F: Files> Shop<F> {
             Kind::List(key) => self.refresh(key),
             Kind::Slicer => self.pack_came(),
             Kind::Lapse => self.lapse_came(&coming.shared),
+            Kind::Look => {
+                self.group.looks_for = None;
+                self.news();
+            }
             Kind::Job => self.news(),
         }
     }
@@ -1034,6 +1105,10 @@ impl<F: Files> Shop<F> {
             Kind::Slicer => {
                 self.heard = false;
                 LOOK_AGAIN
+            }
+            Kind::Look => {
+                self.group.looks_for = None;
+                0
             }
             _ => MISSING_FOR,
         };
@@ -1064,7 +1139,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn go_on(&mut self, i: usize, job: Job, drive: &mut dyn Drive) {
         let here = self.queue.file(job.file).is_some_and(|file| file.here);
         if here && self.group.board.decides() && self.is_claimed(&job) {
-            self.begin(i, job, drive);
+            self.begin_job(i, job, drive);
         }
     }
 

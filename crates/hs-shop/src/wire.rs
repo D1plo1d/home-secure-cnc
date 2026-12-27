@@ -5,7 +5,7 @@
 //! What comes in may be from a newer device, or make no sense. What is needed to go on is
 //! checked here; the rest stands for nothing if it is not there.
 
-use crate::{HERE, Key, Material, Member, Needs, Roll, RollId, Shared, Size, Which};
+use crate::{HERE, Key, Material, Member, Needs, Piece, Roll, RollId, Shared, Size, Which};
 use crate::{Wish, group::VERSION, roll_id, roll_name};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -73,6 +73,7 @@ pub(crate) fn from_material(material: &Material) -> w::Material {
     w::Material {
         kind: cut(&material.kind),
         colour: cut(&material.colour),
+        finish: cut(&material.finish),
     }
 }
 
@@ -80,6 +81,7 @@ pub(crate) fn material(material: w::Material) -> Option<Material> {
     Some(Material {
         kind: short(material.kind)?.to_ascii_uppercase(),
         colour: short(material.colour)?.to_ascii_lowercase(),
+        finish: short(material.finish)?.to_ascii_lowercase(),
     })
 }
 
@@ -128,6 +130,9 @@ pub(crate) fn from_wish(wish: &Wish) -> w::Wish {
         kind: cut(&wish.kind),
         colour: cut(&wish.colour),
         machine: wish.station.map(from_which),
+        any: wish.any.iter().map(from_material).collect(),
+        near: wish.near.into(),
+        as_loaded: wish.as_loaded,
     }
 }
 
@@ -139,6 +144,9 @@ pub(crate) fn wish(from: w::Wish) -> Option<Wish> {
             None => None,
             Some(machine) => Some(which(&machine)?),
         },
+        any: all(from.any, material)?,
+        near: u16_of(from.near),
+        as_loaded: from.as_loaded,
     })
 }
 
@@ -161,6 +169,7 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
         lit: needs
             .lit
             .map_or(Vec::new(), |[low, high]| [low, high].concat()),
+        sheet: cut(&needs.sheet),
     }
 }
 
@@ -189,7 +198,34 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
             [left, front, right, back] => Some([[left, front], [right, back]]),
             _ => None,
         },
+        sheet: short(from.sheet)?,
     })
+}
+
+pub(crate) fn from_pieces(pieces: &[Piece]) -> Vec<w::OfAssembly> {
+    let pieces = pieces.iter().map(|piece| w::OfAssembly {
+        part: cut(&piece.part),
+        count: piece.count.into(),
+    });
+    pieces.collect()
+}
+
+pub(crate) fn pieces(from: Vec<w::OfAssembly>) -> Option<Vec<Piece>> {
+    all(from, |piece| {
+        Some(Piece {
+            part: short(piece.part)?,
+            count: u16_of(piece.count),
+        })
+    })
+}
+
+/// Counts, one for each of a package.
+pub(crate) fn from_counts(counts: &[u16]) -> Vec<u32> {
+    counts.iter().map(|count| (*count).into()).collect()
+}
+
+pub(crate) fn counts(from: &[u32]) -> Vec<u16> {
+    from.iter().map(|count| u16_of(*count)).collect()
 }
 
 pub(crate) fn from_size(size: Size) -> w::Size {

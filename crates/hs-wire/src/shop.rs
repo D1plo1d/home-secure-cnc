@@ -33,11 +33,13 @@ pub struct Material {
     pub kind: String,
     /// `#rrggbb`, or nothing.
     pub colour: String,
+    /// What is special about how it looks: `silk`, `matte` and so on, or nothing.
+    pub finish: String,
 }
 
 impl Material {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 2;
+    pub const LAST: u32 = 3;
 }
 
 impl Owned for Material {
@@ -45,6 +47,7 @@ impl Owned for Material {
         Some(match tag {
             10 => To::Text(&mut self.kind),
             18 => To::Text(&mut self.colour),
+            26 => To::Text(&mut self.finish),
             _ => return None,
         })
     }
@@ -52,6 +55,7 @@ impl Owned for Material {
     fn write(&self, out: &mut Vec<u8>) {
         some_bytes(out, 1, self.kind.as_bytes());
         some_bytes(out, 2, self.colour.as_bytes());
+        some_bytes(out, 3, self.finish.as_bytes());
     }
 }
 
@@ -112,11 +116,18 @@ pub struct Wish {
     pub kind: String,
     pub colour: String,
     pub machine: Option<Machine>,
+    /// Any of these will do, the first one best, in place of the two above. Those of another kind
+    /// than a file was sliced for are not for that file.
+    pub any: Vec<Material>,
+    /// How far a colour may be from the one that is asked for: 0 for that very one.
+    pub near: u32,
+    /// Only on a machine that has it on. Nobody is asked to change what is on one.
+    pub as_loaded: bool,
 }
 
 impl Wish {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 6;
 }
 
 impl Owned for Wish {
@@ -125,6 +136,9 @@ impl Owned for Wish {
             10 => To::Text(&mut self.kind),
             18 => To::Text(&mut self.colour),
             26 => To::Message(self.machine.get_or_insert_with(Default::default)),
+            34 => { self.any.push(Default::default()); To::Message(self.any.last_mut()?) }
+            40 => To::U32(&mut self.near),
+            48 => To::Bool(&mut self.as_loaded),
             _ => return None,
         })
     }
@@ -133,6 +147,9 @@ impl Owned for Wish {
         some_bytes(out, 1, self.kind.as_bytes());
         some_bytes(out, 2, self.colour.as_bytes());
         if let Some(v) = &self.machine { put_message(out, 3, v); }
+        for v in &self.any { put_message(out, 4, v); }
+        some_u64(out, 5, u64::from(self.near));
+        some_u64(out, 6, u64::from(self.as_loaded));
     }
 }
 
@@ -162,11 +179,13 @@ pub struct Needs {
     pub tools: u32,
     /// Where a laser has its beam on: the lowest X and Y, and the highest.
     pub lit: Vec<f32>,
+    /// What a laser's sheet is, for whoever lays it in.
+    pub sheet: String,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 15;
+    pub const LAST: u32 = 16;
 }
 
 impl Owned for Needs {
@@ -187,6 +206,7 @@ impl Owned for Needs {
             109 => To::F32(&mut self.spindle),
             112 => To::U32(&mut self.tools),
             125 | 122 => To::F32s(&mut self.lit),
+            130 => To::Text(&mut self.sheet),
             _ => return None,
         })
     }
@@ -207,6 +227,7 @@ impl Owned for Needs {
         if self.spindle.to_bits() != 0 { put_fixed32(out, 13, self.spindle.to_bits()); }
         some_u64(out, 14, u64::from(self.tools));
         f32::put_all(out, 15, &self.lit);
+        some_bytes(out, 16, self.sheet.as_bytes());
     }
 }
 
@@ -260,11 +281,16 @@ pub struct Part {
     pub wish: Option<Wish>,
     /// Any one of them makes it.
     pub files: Vec<u32>,
+    /// How many are made for each of the package, the first first. What is missing here of `made`
+    /// is for the first that lacks one.
+    pub sets: Vec<u32>,
+    /// Which parts of an assembly each of it is, if several lie on one bed or sheet.
+    pub pieces: Vec<OfAssembly>,
 }
 
 impl Part {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 7;
+    pub const LAST: u32 = 9;
 }
 
 impl Owned for Part {
@@ -277,6 +303,8 @@ impl Owned for Part {
             40 => To::Bool(&mut self.held),
             50 => To::Message(self.wish.get_or_insert_with(Default::default)),
             56 | 58 => To::U32s(&mut self.files),
+            64 | 66 => To::U32s(&mut self.sets),
+            74 => { self.pieces.push(Default::default()); To::Message(self.pieces.last_mut()?) }
             _ => return None,
         })
     }
@@ -289,6 +317,36 @@ impl Owned for Part {
         some_u64(out, 5, u64::from(self.held));
         if let Some(v) = &self.wish { put_message(out, 6, v); }
         u32::put_all(out, 7, &self.files);
+        u32::put_all(out, 8, &self.sets);
+        for v in &self.pieces { put_message(out, 9, v); }
+    }
+}
+
+/// Some of one part of an assembly: `docs/assembly.md`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OfAssembly {
+    /// As the assembly's file calls it.
+    pub part: String,
+    pub count: u32,
+}
+
+impl OfAssembly {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for OfAssembly {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.part),
+            16 => To::U32(&mut self.count),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.part.as_bytes());
+        some_u64(out, 2, u64::from(self.count));
     }
 }
 
@@ -300,11 +358,13 @@ pub struct Package {
     pub held: bool,
     pub rank: i32,
     pub parts: Vec<Part>,
+    /// The assembly that it was made from, with its instructions: a file, or 0.
+    pub book: u32,
 }
 
 impl Package {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 7;
 }
 
 impl Owned for Package {
@@ -316,6 +376,7 @@ impl Owned for Package {
             32 => To::Bool(&mut self.held),
             40 => To::I32(&mut self.rank),
             50 => { self.parts.push(Default::default()); To::Message(self.parts.last_mut()?) }
+            56 => To::U32(&mut self.book),
             _ => return None,
         })
     }
@@ -327,6 +388,7 @@ impl Owned for Package {
         some_u64(out, 4, u64::from(self.held));
         some_u64(out, 5, unsigned(self.rank));
         for v in &self.parts { put_message(out, 6, v); }
+        some_u64(out, 7, u64::from(self.book));
     }
 }
 
@@ -529,6 +591,9 @@ pub enum RequestWhat {
     FetchLapse(u32),
     /// Another device that is a camera and looks at the first machine; with no `camera`, none.
     LookThrough(Through),
+    /// A file of the group's queue that is not here: from then on it is on its way, to be read
+    /// with `read_file`.
+    FetchFile(u32),
 }
 
 impl RequestWhat {
@@ -563,6 +628,7 @@ impl RequestWhat {
     pub const FORGET_LAPSES_OF: u32 = 29;
     pub const FETCH_LAPSE: u32 = 30;
     pub const LOOK_THROUGH: u32 = 31;
+    pub const FETCH_FILE: u32 = 32;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -573,7 +639,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 31;
+    pub const LAST: u32 = 32;
 }
 
 impl Owned for Request {
@@ -718,6 +784,11 @@ impl Owned for Request {
                 let Some(RequestWhat::LookThrough(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            256 => {
+                if !matches!(self.what, Some(RequestWhat::FetchFile(_))) { self.what = Some(RequestWhat::FetchFile(Default::default())); }
+                let Some(RequestWhat::FetchFile(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -756,6 +827,7 @@ impl Owned for Request {
             Some(RequestWhat::ForgetLapsesOf(v)) => { put_bytes(out, 29, v); }
             Some(RequestWhat::FetchLapse(v)) => { put_u64(out, 30, u64::from(*v)); }
             Some(RequestWhat::LookThrough(v)) => { put_message(out, 31, v); }
+            Some(RequestWhat::FetchFile(v)) => { put_u64(out, 32, u64::from(*v)); }
         }
     }
 }
@@ -923,11 +995,13 @@ pub struct BeginFile {
     pub len: u32,
     /// What it was sliced for. None: anything.
     pub only: Vec<Machine>,
+    /// It is not to be made, but the assembly's own file.
+    pub book: bool,
 }
 
 impl BeginFile {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 4;
 }
 
 impl Owned for BeginFile {
@@ -936,6 +1010,7 @@ impl Owned for BeginFile {
             10 => To::Text(&mut self.name),
             16 => To::U32(&mut self.len),
             26 => { self.only.push(Default::default()); To::Message(self.only.last_mut()?) }
+            32 => To::Bool(&mut self.book),
             _ => return None,
         })
     }
@@ -944,6 +1019,7 @@ impl Owned for BeginFile {
         some_bytes(out, 1, self.name.as_bytes());
         some_u64(out, 2, u64::from(self.len));
         for v in &self.only { put_message(out, 3, v); }
+        some_u64(out, 4, u64::from(self.book));
     }
 }
 
@@ -1131,6 +1207,8 @@ pub enum ChangePartWhat {
     OneMore,
     /// On a device that is gone.
     NotBeingMade,
+    /// One of those made for this one of the package, counted from 0, was no good after all.
+    OneMoreFor(u32),
 }
 
 impl ChangePartWhat {
@@ -1139,6 +1217,7 @@ impl ChangePartWhat {
     pub const WISH: u32 = 5;
     pub const ONE_MORE: u32 = 6;
     pub const NOT_BEING_MADE: u32 = 7;
+    pub const ONE_MORE_FOR: u32 = 8;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1151,7 +1230,7 @@ pub struct ChangePart {
 
 impl ChangePart {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 7;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for ChangePart {
@@ -1172,6 +1251,11 @@ impl Owned for ChangePart {
             }
             50 => { self.what = Some(ChangePartWhat::OneMore); return None }
             58 => { self.what = Some(ChangePartWhat::NotBeingMade); return None }
+            64 => {
+                if !matches!(self.what, Some(ChangePartWhat::OneMoreFor(_))) { self.what = Some(ChangePartWhat::OneMoreFor(Default::default())); }
+                let Some(ChangePartWhat::OneMoreFor(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -1186,6 +1270,7 @@ impl Owned for ChangePart {
             Some(ChangePartWhat::Wish(v)) => { put_message(out, 5, v); }
             Some(ChangePartWhat::OneMore) => put_length(out, 6, 0),
             Some(ChangePartWhat::NotBeingMade) => put_length(out, 7, 0),
+            Some(ChangePartWhat::OneMoreFor(v)) => { put_u64(out, 8, u64::from(*v)); }
         }
     }
 }
@@ -2394,11 +2479,19 @@ pub struct Tally {
     pub wish: Option<Wish>,
     pub counts: Vec<Count>,
     pub claims: Vec<Claim>,
+    /// Which one of the package each claim is for. Of one that is not here nobody knows.
+    pub claimed: Vec<ClaimedFor>,
+    /// How `counts` go over the package's copies.
+    pub placed: Vec<MadeFor>,
+    /// More of the wish, as in `Wish`.
+    pub any: Vec<Material>,
+    pub near: u32,
+    pub as_loaded: bool,
 }
 
 impl Tally {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 5;
+    pub const LAST: u32 = 10;
 }
 
 impl Owned for Tally {
@@ -2409,6 +2502,11 @@ impl Owned for Tally {
             26 => To::Message(self.wish.get_or_insert_with(Default::default)),
             34 => { self.counts.push(Default::default()); To::Message(self.counts.last_mut()?) }
             42 => { self.claims.push(Default::default()); To::Message(self.claims.last_mut()?) }
+            50 => { self.claimed.push(Default::default()); To::Message(self.claimed.last_mut()?) }
+            58 => { self.placed.push(Default::default()); To::Message(self.placed.last_mut()?) }
+            66 => { self.any.push(Default::default()); To::Message(self.any.last_mut()?) }
+            72 => To::U32(&mut self.near),
+            80 => To::Bool(&mut self.as_loaded),
             _ => return None,
         })
     }
@@ -2419,6 +2517,71 @@ impl Owned for Tally {
         if let Some(v) = &self.wish { put_message(out, 3, v); }
         for v in &self.counts { put_message(out, 4, v); }
         for v in &self.claims { put_message(out, 5, v); }
+        for v in &self.claimed { put_message(out, 6, v); }
+        for v in &self.placed { put_message(out, 7, v); }
+        for v in &self.any { put_message(out, 8, v); }
+        some_u64(out, 9, u64::from(self.near));
+        some_u64(out, 10, u64::from(self.as_loaded));
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClaimedFor {
+    pub device: Vec<u8>,
+    pub token: u32,
+    pub set: u32,
+}
+
+impl ClaimedFor {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for ClaimedFor {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Bytes(&mut self.device),
+            21 => To::U32(&mut self.token),
+            24 => To::U32(&mut self.set),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, &self.device);
+        if self.token != 0 { put_fixed32(out, 2, self.token); }
+        some_u64(out, 3, u64::from(self.set));
+    }
+}
+
+/// What one device has made, for each of the package. As with `Count` only that one changes
+/// it, and only upwards.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MadeFor {
+    pub device: Vec<u8>,
+    pub made: Vec<u32>,
+    pub bad: Vec<u32>,
+}
+
+impl MadeFor {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for MadeFor {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Bytes(&mut self.device),
+            16 | 18 => To::U32s(&mut self.made),
+            24 | 26 => To::U32s(&mut self.bad),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, &self.device);
+        u32::put_all(out, 2, &self.made);
+        u32::put_all(out, 3, &self.bad);
     }
 }
 
@@ -2486,11 +2649,13 @@ pub struct List {
     pub name: String,
     pub files: Vec<File>,
     pub parts: Vec<ListPart>,
+    /// Which of the files is the assembly's own, counted from 1.
+    pub book: u32,
 }
 
 impl List {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 4;
 }
 
 impl Owned for List {
@@ -2499,6 +2664,7 @@ impl Owned for List {
             10 => To::Text(&mut self.name),
             18 => { self.files.push(Default::default()); To::Message(self.files.last_mut()?) }
             26 => { self.parts.push(Default::default()); To::Message(self.parts.last_mut()?) }
+            32 => To::U32(&mut self.book),
             _ => return None,
         })
     }
@@ -2507,6 +2673,7 @@ impl Owned for List {
         some_bytes(out, 1, self.name.as_bytes());
         for v in &self.files { put_message(out, 2, v); }
         for v in &self.parts { put_message(out, 3, v); }
+        some_u64(out, 4, u64::from(self.book));
     }
 }
 
@@ -2517,11 +2684,12 @@ pub struct ListPart {
     pub files: Vec<u32>,
     /// How it is at first: a `Tally`, as it was written, for whoever makes its record.
     pub first: Vec<u8>,
+    pub pieces: Vec<OfAssembly>,
 }
 
 impl ListPart {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 4;
 }
 
 impl Owned for ListPart {
@@ -2530,6 +2698,7 @@ impl Owned for ListPart {
             10 => To::Text(&mut self.name),
             16 | 18 => To::U32s(&mut self.files),
             26 => To::Bytes(&mut self.first),
+            34 => { self.pieces.push(Default::default()); To::Message(self.pieces.last_mut()?) }
             _ => return None,
         })
     }
@@ -2538,6 +2707,7 @@ impl Owned for ListPart {
         some_bytes(out, 1, self.name.as_bytes());
         u32::put_all(out, 2, &self.files);
         some_bytes(out, 3, &self.first);
+        for v in &self.pieces { put_message(out, 4, v); }
     }
 }
 
@@ -2853,11 +3023,14 @@ pub struct OnBed {
     pub package_name: String,
     pub part_name: String,
     pub seconds: u32,
+    /// Which one of the package it is for, and of how many.
+    pub set: u32,
+    pub sets: u32,
 }
 
 impl OnBed {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 9;
+    pub const LAST: u32 = 11;
 }
 
 impl Owned for OnBed {
@@ -2872,6 +3045,8 @@ impl Owned for OnBed {
             58 => To::Text(&mut self.package_name),
             66 => To::Text(&mut self.part_name),
             72 => To::U32(&mut self.seconds),
+            80 => To::U32(&mut self.set),
+            88 => To::U32(&mut self.sets),
             _ => return None,
         })
     }
@@ -2886,6 +3061,8 @@ impl Owned for OnBed {
         some_bytes(out, 7, self.package_name.as_bytes());
         some_bytes(out, 8, self.part_name.as_bytes());
         some_u64(out, 9, u64::from(self.seconds));
+        some_u64(out, 10, u64::from(self.set));
+        some_u64(out, 11, u64::from(self.sets));
     }
 }
 

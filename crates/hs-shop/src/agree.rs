@@ -18,7 +18,7 @@
 //! kept as it is (`rest`) when this one changes the record.
 
 use crate::Wish;
-use crate::queue::{Key, Member, Shared, Which};
+use crate::queue::{Key, Member, Shared, Which, add_to, next_set, spread};
 use crate::wire;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -165,6 +165,8 @@ pub(crate) struct Claim {
     pub(crate) token: u32,
     /// The machine's name, or the start of it.
     pub(crate) name: String,
+    /// Which of the package's copies it is for, if anybody knows.
+    pub(crate) set: Option<u16>,
 }
 
 impl Claim {
@@ -174,12 +176,21 @@ impl Claim {
             by,
             token,
             name: name.into(),
+            set: None,
         }
     }
 
     fn is(&self, device: Member, token: u32) -> bool {
         (self.by.device, self.token) == (device, token)
     }
+}
+
+/// The same for each of the package's copies.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Placed {
+    device: Member,
+    made: Vec<u16>,
+    bad: Vec<u16>,
 }
 
 /// What can change about a part.
@@ -190,6 +201,7 @@ pub(crate) struct Tally {
     pub(crate) wish: Wish,
     counts: Vec<Count>,
     pub(crate) claims: Vec<Claim>,
+    placed: Vec<Placed>,
     /// What a newer device has said of it.
     rest: Vec<u8>,
 }
@@ -200,7 +212,7 @@ impl Tally {
         copies: u16,
         held: bool,
         wish: Wish,
-        (device, made): (Member, u16),
+        (device, made, sets): (Member, u16, &[u16]),
         claims: Vec<Claim>,
     ) -> Self {
         let mut tally = Self {
@@ -209,12 +221,54 @@ impl Tally {
             wish,
             counts: Vec::new(),
             claims,
+            placed: Vec::new(),
             rest: Vec::new(),
         };
         if made > 0 {
             tally.of(device).made = made;
+            tally.placed_of(device).made = sets.into();
         }
         tally
+    }
+
+    /// How many are made for each of so many copies of the package, as far as it is known.
+    pub(crate) fn sets(&self) -> Vec<u16> {
+        let long = self.placed.iter().map(|placed| placed.made.len()).max();
+        let sum = |of: fn(&Placed) -> &Vec<u16>, k: usize| {
+            let counts = self.placed.iter().filter_map(|placed| of(placed).get(k));
+            counts.copied().fold(0, u16::saturating_add)
+        };
+        (0..long.unwrap_or(0))
+            .map(|k| sum(|placed| &placed.made, k).saturating_sub(sum(|placed| &placed.bad, k)))
+            .collect()
+    }
+
+    /// Which of so many copies of the package each claim is for.
+    pub(crate) fn taking(&self, packages: u16) -> Vec<u16> {
+        let mut taking: Vec<u16> = self.claims.iter().filter_map(|claim| claim.set).collect();
+        let there = spread(&self.sets(), self.made(), self.copies, packages);
+        while taking.len() < self.claims.len() {
+            taking.push(next_set(&there, &taking, self.copies, packages));
+        }
+        taking
+    }
+
+    fn placed_of(&mut self, device: Member) -> &mut Placed {
+        let there = self.placed.iter().position(|p| p.device == device);
+        let at = there.unwrap_or_else(|| {
+            self.placed.push(Placed {
+                device,
+                ..Placed::default()
+            });
+            self.placed.len() - 1
+        });
+        &mut self.placed[at]
+    }
+
+    /// How many a device has said were no good, for each of the package's copies.
+    pub(crate) fn bad_sets(&self, device: Member) -> Vec<u16> {
+        let placed = self.placed.iter().find(|placed| placed.device == device);
+        placed.map_or_else(Vec::new, |placed| placed.bad.clone())
     }
 
     pub(crate) fn made(&self) -> u16 {
@@ -243,10 +297,20 @@ impl Tally {
 
     pub(crate) fn read(bytes: &[u8]) -> Option<Self> {
         let tally = w::Tally::decode(bytes)?;
+        let set_of = |by: Which, token| {
+            let mut claimed = tally.claimed.iter();
+            let claimed = claimed.find(|c| c.device == by.device && c.token == token)?;
+            Some(wire::u16_of(claimed.set))
+        };
         Some(Self {
             copies: wire::u16_of(tally.copies),
             held: tally.held,
-            wish: wire::wish(tally.wish.unwrap_or_default())?,
+            wish: Wish {
+                any: wire::all(tally.any, wire::material)?,
+                near: wire::u16_of(tally.near),
+                as_loaded: tally.as_loaded,
+                ..wire::wish(tally.wish.unwrap_or_default())?
+            },
             counts: wire::all(tally.counts, |count| {
                 Some(Count {
                     device: wire::member(&count.device)?,
@@ -255,10 +319,19 @@ impl Tally {
                 })
             })?,
             claims: wire::all(tally.claims, |claim| {
+                let by = wire::which(&claim.by?)?;
                 Some(Claim {
-                    by: wire::which(&claim.by?)?,
+                    by,
                     token: claim.token,
                     name: wire::short(claim.name)?,
+                    set: set_of(by, claim.token),
+                })
+            })?,
+            placed: wire::all(tally.placed, |placed| {
+                Some(Placed {
+                    device: wire::member(&placed.device)?,
+                    made: wire::counts(&placed.made),
+                    bad: wire::counts(&placed.bad),
                 })
             })?,
             rest: w::unknown(bytes, w::Tally::LAST),
@@ -276,12 +349,37 @@ impl Tally {
             token: claim.token,
             name: claim.name.clone(),
         });
+        let claimed = self.claims.iter().filter_map(|claim| {
+            Some(w::ClaimedFor {
+                device: claim.by.device.into(),
+                token: claim.token,
+                set: claim.set?.into(),
+            })
+        });
+        let placed = self.placed.iter().map(|placed| w::MadeFor {
+            device: placed.device.into(),
+            made: wire::from_counts(&placed.made),
+            bad: wire::from_counts(&placed.bad),
+        });
+        // What is newer about a wish stands apart from it, as a device from before that
+        // changes this record would leave out what it does not know of what is in it.
+        let wish = wire::from_wish(&self.wish);
         let tally = w::Tally {
             copies: self.copies.into(),
             held: self.held,
-            wish: Some(wire::from_wish(&self.wish)),
+            wish: Some(w::Wish {
+                kind: wish.kind,
+                colour: wish.colour,
+                machine: wish.machine,
+                ..w::Wish::default()
+            }),
             counts: counts.collect(),
             claims: claims.collect(),
+            claimed: claimed.collect(),
+            placed: placed.collect(),
+            any: wish.any,
+            near: wish.near,
+            as_loaded: wish.as_loaded,
         };
         let mut out = tally.to_bytes();
         out.extend_from_slice(&self.rest);
@@ -304,7 +402,13 @@ impl Tally {
                 if self.held || whole.1 || taken >= left {
                     return Err(());
                 }
-                new.claims.push(claim.clone());
+                // Whoever asks may have known of fewer that others make.
+                let there = spread(&self.sets(), self.made(), self.copies, whole.0);
+                let set = next_set(&there, &self.taking(whole.0), self.copies, whole.0);
+                new.claims.push(Claim {
+                    set: Some(set),
+                    ..claim.clone()
+                });
             }
             What::End(token, outcome) => {
                 let Some(at) = self.claims.iter().position(|c| c.is(me, *token)) else {
@@ -312,11 +416,14 @@ impl Tally {
                     // done already, and was changed again before it was known here.
                     return Ok(None);
                 };
-                new.claims.remove(at);
+                let claim = new.claims.remove(at);
                 match outcome {
                     Outcome::Made => {
                         let count = new.of(me);
                         count.made = count.made.saturating_add(1);
+                        if let Some(set) = claim.set {
+                            add_to(&mut new.placed_of(me).made, set, 1);
+                        }
                     }
                     Outcome::Again => {}
                     Outcome::Held => new.held = true,
@@ -325,14 +432,23 @@ impl Tally {
             What::Copies(copies) => new.copies = *copies,
             What::Hold(held) => new.held = *held,
             What::Wish(wish) => new.wish.clone_from(wish),
-            What::Bad(bad) => new.of(me).bad = *bad,
+            What::Bad(bad, sets) => {
+                new.of(me).bad = *bad;
+                if !sets.is_empty() {
+                    new.placed_of(me).bad.clone_from(sets);
+                }
+            }
             What::Forget(gone) => new
                 .claims
                 .retain(|c| !gone.contains(&(c.by.device, c.token))),
             What::Rank(_) | What::Remove => {}
         }
         if new.bytes().len() > LONGEST {
-            return Err(());
+            // Which one each is for matters less than that it is counted.
+            new.placed.clear();
+            if new.bytes().len() > LONGEST {
+                return Err(());
+            }
         }
         Ok((new != *self).then_some(new))
     }
@@ -381,8 +497,9 @@ pub(crate) enum What {
     Rank(i32),
     Remove,
     Wish(Wish),
-    /// So many are no good, by this device's count.
-    Bad(u16),
+    /// So many are no good, by this device's count, and so many of them for each of the
+    /// package's copies.
+    Bad(u16, Vec<u16>),
     /// These copies are not being made.
     Forget(Vec<(Member, u32)>),
 }
@@ -813,6 +930,15 @@ pub fn merge(key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<V
                 let known = tally.of(count.device);
                 known.made = known.made.max(count.made);
                 known.bad = known.bad.max(count.bad);
+            }
+            for placed in other.placed {
+                let known = tally.placed_of(placed.device);
+                for (known, other) in [(&mut known.made, placed.made), (&mut known.bad, placed.bad)]
+                {
+                    known.resize(known.len().max(other.len()), 0);
+                    let pairs = known.iter_mut().zip(other);
+                    pairs.for_each(|(known, other)| *known = other.max(*known));
+                }
             }
             for claim in other.claims {
                 // One that has come out on the other side is taken back by its device,

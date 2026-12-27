@@ -471,23 +471,16 @@ impl Workshop {
 
 fn package(file: u32) -> Package {
     let part = Part {
-        id: 0,
         name: "Bracket".into(),
         copies: 2,
         files: vec![file],
-        wish: Wish::default(),
-        made: 0,
-        making: 0,
-        held: false,
+        ..Part::default()
     };
     Package {
-        id: 0,
         name: "Bracket".into(),
         copies: 1,
         parts: vec![part],
-        held: false,
-        rank: 0,
-        share: Share::Own,
+        ..Package::default()
     }
 }
 

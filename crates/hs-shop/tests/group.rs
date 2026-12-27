@@ -723,6 +723,7 @@ fn any_of_them_changes_what_there_is_to_make() {
             device: id(1).into(),
             number: 0,
         }),
+        ..w::Wish::default()
     });
     assert_eq!(about(&mut yard, 1, wish), DONE);
     yard.run(5);
@@ -793,8 +794,10 @@ fn whatever_happens_each_copy_is_made_once() {
         for (i, copies) in [(0usize, 3u16), (1, 5), (2, 1), (0, 4)] {
             let name = format!("{i}-{copies}");
             let file = yard.devices[i].file(&name, &gcode("PLA", 0.2, 15 + 5 * u32::from(copies)));
-            let parts = vec![part(&name, copies, &[file])];
-            yard.shop(i).add(package(&name, 1, parts)).unwrap();
+            // Some of them are several of the same thing: there it matters which one each is for.
+            let (sets, each) = if i == 0 { (copies, 1) } else { (1, copies) };
+            let parts = vec![part(&name, each, &[file])];
+            yard.shop(i).add(package(&name, sets, parts)).unwrap();
             wanted.push((name, copies));
         }
         // How often each was begun, less those that a power cut has spoilt.
@@ -890,6 +893,16 @@ fn whatever_happens_each_copy_is_made_once() {
                     (part.made, part.making),
                     (*copies, 0),
                     "{name} on {i}, {seed}"
+                );
+                assert_eq!(
+                    part.sets,
+                    one.unwrap().parts[0].for_each(*copies)[..part.sets.len()]
+                );
+                assert_eq!(
+                    part.sets.iter().sum::<u16>(),
+                    *copies,
+                    "{name}: {:?}",
+                    part.sets
                 );
             }
         }
@@ -1011,6 +1024,7 @@ fn a_print_goes_to_the_printer_with_enough_on_its_roll() {
         let material = Material {
             kind: "PLA".into(),
             colour: "#ffffff".into(),
+            finish: String::new(),
         };
         let new = NewRoll {
             left: Some(left),
@@ -1192,7 +1206,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
             ..Default::default()
         })),
     };
-    told(&mut yard, 0, &hello(2, 3));
+    told(&mut yard, 0, &hello(3, 4));
     let says = around(&mut yard);
     assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
@@ -1340,4 +1354,133 @@ fn a_time_lapse_outlives_the_printer_that_took_it() {
 
 fn id_of(i: usize) -> Member {
     id(i)
+}
+
+/// Which copy of the package each printer makes something for.
+fn sets(yard: &Yard) -> Vec<u16> {
+    let work = (0..yard.devices.len()).filter_map(|i| yard.work(i).job());
+    let mut sets: Vec<u16> = work.map(|job| job.set).collect();
+    sets.sort_unstable();
+    sets
+}
+
+#[test]
+fn everybody_knows_which_lamp_each_print_is_for() {
+    let mut yard = Yard::printers(&["Ada", "Bo", "Cy"]);
+    yard.run(6);
+    let arm = yard.devices[0].file("arm", &gcode("PLA", 0.2, 30));
+    let begin = What::BeginFile(w::BeginFile {
+        name: "lamp.assembly".into(),
+        len: 5000,
+        only: Vec::new(),
+        book: true,
+    });
+    let Said::Number(book) = yard.devices[0].with(|shop, drives| ask(shop, drives, begin)) else {
+        panic!("it is not taken");
+    };
+    // It is no G-code, whatever is in it.
+    let bytes = "G1 X900 E5\n".repeat(500).into_bytes();
+    yard.shop(0).piece(book, 0, &bytes[..5000]).unwrap();
+    assert_eq!(yard.shop(0).end_file(book).unwrap().needs.max[0], 0.0);
+    let mut lamp = package("Lamp", 3, vec![part("Arm", 2, &[arm])]);
+    lamp.parts[0].pieces = vec![hs_shop::Piece {
+        part: "arm".into(),
+        count: 4,
+    }];
+    lamp.book = Some(book);
+    yard.shop(0).add(lamp).unwrap();
+    yard.until(60, "all are at work", |y| (0..3).all(|i| y.is_making(i)));
+    // Two for the first lamp, and one for the second.
+    assert_eq!(sets(&yard), [0, 0, 1]);
+    yard.run(6);
+    for i in 0..3 {
+        let part = &yard.first(i).parts[0];
+        let mut taking = part.taking.clone();
+        taking.sort_unstable();
+        assert_eq!((taking, &*part.pieces[0].part), (vec![0, 0, 1], "arm"));
+    }
+    // The next two are for the second and the third.
+    yard.until(300, "all are done", |y| {
+        (0..3).all(|i| matches!(y.work(i), Work::Done(..)))
+    });
+    let of_first = (0..3).find(|i| yard.work(*i).job().unwrap().set == 0);
+    (0..3).for_each(|i| assert!(yard.shop(i).clear(0, true)));
+    yard.until(60, "they go on", |y| (0..3).all(|i| y.is_making(i)));
+    assert_eq!(sets(&yard), [1, 2, 2]);
+    yard.run(6);
+    for i in 0..3 {
+        let lamp = yard.first(i);
+        assert_eq!((lamp.whole(), &lamp.parts[0].sets[..]), (1, &[2, 1][..]));
+    }
+    // One of the first lamp's breaks: the next one is for that.
+    assert_eq!(about(&mut yard, 1, OfPart::OneMoreFor(0)), DONE);
+    assert_eq!(
+        about(&mut yard, 1, OfPart::OneMoreFor(2)),
+        DONE,
+        "it has none"
+    );
+    yard.run(6);
+    assert_eq!(yard.first(2).parts[0].sets, [1, 1]);
+    // One printer loses its power, and what it made is spoilt.
+    yard.restart(2);
+    yard.run(6);
+    assert!(yard.shop(2).clear(0, false));
+    assert_eq!(about(&mut yard, 2, OfPart::GoOn), DONE);
+    yard.tend(4000, |y| (0..3).all(|i| y.first(i).is_made()));
+    yard.run(20);
+    for i in 0..3 {
+        let part = &yard.first(i).parts[0];
+        assert_eq!((part.made, &part.sets[..]), (6, &[2, 2, 2][..]), "{i}");
+    }
+    assert!(of_first.is_some());
+
+    // Its instructions come from whoever has them.
+    let id = yard.first(2).book.unwrap();
+    let here = |y: &Yard| y.devices[2].shop.queue.file(id).unwrap().here;
+    assert!(!here(&yard));
+    let fetch = What::FetchFile(id);
+    assert_eq!(
+        yard.devices[2].with(|shop, drives| ask(shop, drives, fetch)),
+        DONE
+    );
+    yard.until(30, "they are here", here);
+}
+
+#[test]
+fn halves_that_went_on_apart_agree_on_what_each_has_made_for_which() {
+    let record = |device: u8, made: &[u32], bad: &[u32]| {
+        let device = vec![device; 8];
+        let count = w::Count {
+            device: device.clone(),
+            made: made.iter().sum(),
+            bad: bad.iter().sum(),
+        };
+        let placed = w::MadeFor {
+            device,
+            made: made.into(),
+            bad: bad.into(),
+        };
+        w::Tally {
+            copies: 2,
+            counts: vec![count],
+            placed: vec![placed],
+            ..w::Tally::default()
+        }
+    };
+    let key = [&b"q"[..], &[1; 8], &7u32.to_be_bytes(), &[0, 0]].concat();
+    let (mut ours, theirs) = (record(1, &[2, 1], &[]), record(2, &[0, 1, 2], &[0, 0, 1]));
+    ours.placed.push(record(2, &[0, 1], &[]).placed.remove(0));
+    ours.counts.push(record(2, &[0, 1], &[]).counts.remove(0));
+    let one = merge(&key, Some(&ours.to_bytes()), Some(&theirs.to_bytes())).unwrap();
+    let merged = w::Tally::decode(&one).unwrap();
+    let of = |device: u8| {
+        let mut placed = merged.placed.iter();
+        placed.find(|p| p.device == [device; 8]).unwrap().clone()
+    };
+    assert_eq!(of(1).made, [2, 1]);
+    assert_eq!((of(2).made, of(2).bad), (vec![0, 1, 2], vec![0, 0, 1]));
+    assert_eq!(
+        merge(&key, Some(&one), Some(&theirs.to_bytes())).unwrap(),
+        one
+    );
 }
