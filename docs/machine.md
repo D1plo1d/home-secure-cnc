@@ -21,21 +21,31 @@ with the network reads the file; the core with the motors never waits for it.
 ## Heaters
 
 As in Klipper, whose code this follows: PID control every 0.3 s on readings
-smoothed over a second, and the checks of `verify_heater`. The settings have
-Klipper's names, units and defaults, so a `printer.cfg` can be copied from.
+smoothed over a second (`smooth_time`), and the checks of `[verify_heater]`. The settings have
+Klipper's names, units and defaults, so a `printer.cfg` can be copied from. What it does has
+been compared with what Klipper does: [below](#beside-klipper).
 
 - `M109` and `M190` wait until the temperature has settled: within 1 °C, and
   changing by less than 0.1 °C a second.
 - Filament is not pushed through a nozzle below `min_extrude_temp` (170 °C).
 - Nobody can ask for more than `max_temp`.
-- After 10 minutes with nothing to do, also in a pause, the heaters go off. A
+- After 10 minutes with nothing to do (`[idle_timeout] timeout`), also in a pause, the heaters go off. A
   paused print heats up again before it goes on. While a print waits for filament the
   bed can rest at a temperature that a person has set for the printer (0 at first: it
   goes off as well), so that the print does not come loose. That has no end, and is
   never hotter than the print had it. It warms up again as soon as somebody starts to
   change the filament. A print that waits because the power went has its bed rest at the
   same temperature, if it was heated ([below](#after-a-power-cut)).
-- The nozzle's own fan runs while the nozzle is on or above 50 °C.
+- The nozzle's own fan runs while the nozzle is on or above 50 °C, or as `[heater_fan]` says.
+- A fan that starts, or is to go much faster, gets all of its power for 0.1 s first. That, and what
+  is too little for it to turn, is what `[fan]` says: `kick_start_time`, `off_below`, `max_power`.
+
+## The motors
+
+They hold until a print says `M84` or `M18`, or for as long as the heaters may stay on with nothing
+to do. Nobody knows where the head is after that, so it homes before it moves again. They go on
+holding in a pause, on a mill and a laser, on a machine with an axis that a person has to push to its
+end, and while a print that lost its power waits.
 
 ## What stops the machine
 
@@ -53,6 +63,55 @@ The controller turns everything off, and stays so until a person clears it, when
 
 This is as safe as Klipper, and no safer: a transistor that fails closed heats
 whatever the software says. Doing better is for later.
+
+## Beside Klipper
+
+`tools/klipper` has the real Klipper and this firmware run the same settings and G-code, on heaters
+that are simulated alike, and compares everything that is switched on or off. (What the motors do
+is in [`motion.md`](motion.md#beside-klipper-step-by-step).) All of that is simulation.
+
+- **Heaters** (`heat.py`): 3 million readings of 1800 made-up heaters and sensors. How much power each
+  gets, when it is there, when it is noticed that something is wrong with one, and what
+  `PID_CALIBRATE` comes to are the same, but for three readings that were on the edge.
+- **Whole prints** (`outputs.py`): in 520 made-up ones with some 1400 waits both fans went as fast and
+  at the same time, the heaters were asked for the same, every wait was over when Klipper's rule
+  says so, and the motors were let go when they should be.
+- **What is refused** (`refusals.py`): 206 lines, good and bad.
+
+What was different by accident, and is as with Klipper now:
+
+- `M84` was passed over, and the motors held for ever.
+- `[fan]`, `[heater_fan]`, `[verify_heater]`, `[idle_timeout]`, `smooth_time` and `inline_resistor` were not
+  read, and the app left them out without a word. Fans had no kick.
+- With more than eight changes of fan or heat among the next 128 moves the first came too early.
+- A `G4` was up to 0.1 s longer or shorter, as it was counted in tenths of a second.
+- Fans were switched ten times a second, and now a hundred times.
+- `M104 T1` heated the only nozzle there is. Numbers that make no sense were passed over:
+  `G4 P-1`, `M106 S-1`, `F0`, `M220 S0`, `M204 S0`, `SET_VELOCITY_LIMIT ACCEL=-1`, an `X` with nothing
+  after it.
+
+### What is different on purpose
+
+| | Klipper | here |
+|---|---|---|
+| When a print asks for heat | as it is read, a second or two early | when the head is there |
+| A reading that makes no sense | counts until there are four | gives no power until the next one that does |
+| After a wait | up to a second more, to look again and to read on | goes on at once |
+| At the end of a print | what is on stays on | everything is off |
+| In a pause that is too long | motors off too, so that the print is lost | the motors hold |
+| `M109 R`, `M190 R`, `G4 S` | passed over | as in Marlin |
+| Fans | when the head is there | up to 0.1 s later, as they are looked at ten times a second |
+| `G20` | an error | inches |
+| `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
+
+### What Klipper has and this does not
+
+A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
+`[fan_generic]` and `SET_FAN_SPEED`, `[controller_fan]`, `[temperature_fan]`, `[output_pin]` and `SET_PIN`,
+`[led]` and `SET_LED`, `[servo]`, `[temperature_sensor]`, `SET_STEPPER_ENABLE`, `FORCE_MOVE`,
+`SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, `[heater_generic]` and a second extruder. One that
+heats something there is not ends the print. `PID_CALIBRATE` is in the app and not in G-code, and so is
+all that `SAVE_CONFIG` is for.
 
 ## Homing
 
@@ -176,10 +235,11 @@ than it can. A move that does lay something down outside ends the job.
 Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 `G4`, `G10`, `G11`, `G10 L20`, `G20`, `G21`, `G28`, `G38.2`, `G53`, `G90` to `G92`, `M0`, `M1`,
 `M2`, `M3` to `M9`, `M25`, `M30`, `M73`, `M82`, `M83`, `M104`, `M106`, `M107`,
-`M109`, `M140`, `M190`, `M204`, `M220`, `M221`, `M400`, `M600`, `M601`.
+`M18`, `M84`, `M109`, `M140`, `M190`, `M204`, `M220`, `M221`, `M400`, `M600`, `M601`.
 
 - Klipper's own commands that have to do with what is made (`crates/hs-cnc/src/gcode.rs` reads
   them, with quotes, as Klipper does):
+  - when nobody is there: `SET_IDLE_TIMEOUT`;
   - heat: `SET_HEATER_TEMPERATURE`, `TURN_OFF_HEATERS`, `TEMPERATURE_WAIT`, for `extruder` and
     `heater_bed`;
   - how moves are planned: `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `SET_INPUT_SHAPER`,

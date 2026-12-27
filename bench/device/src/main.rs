@@ -298,6 +298,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         pid_ki: 1.06,
         pid_kd: 109.0,
         max_delta: None,
+        smooth_time: hs_cnc::SMOOTH_TIME,
         verify: Verify::NOZZLE,
     });
     let home = HomeConfig {
@@ -327,6 +328,9 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         coldest: 170.0,
         lift: 10.0,
         retract: 2.0,
+        fan: hs_cnc::FanConfig::USUAL,
+        nozzle_fan: hs_cnc::NozzleFan::USUAL,
+        idle: 600.0,
         spindle: 0.0,
         laser: None,
         sensor: hs_cnc::FilamentSensor::Switch,

@@ -331,6 +331,12 @@ impl<const N: usize> Engine<N> {
         self.planner.nearest(place)
     }
 
+    /// How long after the last move that is queued the last pulse is out, in seconds, and
+    /// [`Self::is_done`] says so.
+    pub fn tail(&self) -> f32 {
+        self.renderer.tail()
+    }
+
     /// How far the motors are behind the plan on average, in seconds.
     pub fn lag(&self) -> f32 {
         self.renderer.lag()

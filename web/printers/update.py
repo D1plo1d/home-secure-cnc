@@ -81,15 +81,22 @@ SET = {
 }
 KEEP = {
     "stepper_": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin endstop_pin position_endstop position_min position_max homing_speed second_homing_speed homing_retract_dist homing_positive_dir arm_length angle",
-    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power pressure_advance pressure_advance_smooth_time filament_diameter max_extrude_only_velocity max_extrude_only_accel instantaneous_corner_velocity",
-    "heater_bed": "sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power",
+    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power smooth_time pressure_advance pressure_advance_smooth_time filament_diameter max_extrude_only_velocity max_extrude_only_accel instantaneous_corner_velocity",
+    "heater_bed": "sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power smooth_time",
     "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity minimum_cruise_ratio delta_radius print_radius minimum_z_position",
     "probe": "pin x_offset y_offset z_offset speed",
     "bltouch": "x_offset y_offset z_offset speed",
     "bed_mesh": "mesh_min mesh_max probe_count mesh_radius round_probe_count fade_start fade_end",
     "safe_z_home": "home_xy_position",
+    "fan": "max_power kick_start_time off_below",
+    "heater_fan": "heater heater_temp fan_speed max_power kick_start_time off_below",
+    "verify_heater": "max_error check_gain_time hysteresis heating_gain",
+    "idle_timeout": "timeout",
     "thermistor": "temperature1 resistance1 temperature2 resistance2 temperature3 resistance3 beta",
 }
+
+# What Klipper takes if nothing is said of a fan.
+USUAL = {"heater_fan.heater_temp": "50.0", "heater_fan.fan_speed": "1.0", "heater_fan.max_power": "1.0", "fan.max_power": "1.0", "fan.kick_start_time": "0.100", "heater_fan.kick_start_time": "0.100"}
 
 def short(path):
     out, section, keys, stalls = {}, None, [], []
@@ -97,7 +104,8 @@ def short(path):
         line = re.split(r"\s*[#;]", line)[0].rstrip()
         if m := re.match(r"\[(.+?)\]", line):
             section = m[1] if not re.fullmatch(r"stepper_[^xyzabc].*|stepper_.\d", m[1]) else None
-            name = "stepper_" if section and section.startswith("stepper_") else "thermistor" if section and section.startswith("thermistor ") else section
+            name = "stepper_" if section and section.startswith("stepper_") else section
+            if name and name.split()[0] in ("thermistor", "heater_fan", "verify_heater"): name = name.split()[0]
             keys = KEEP.get(name, "").split()
             if keys: out.setdefault(section, {})
         elif section and keys and (m := re.match(r"(\w+)\s*[:=]\s*(.+)", line)):
@@ -105,6 +113,7 @@ def short(path):
             if key not in keys: continue
             # What everybody has, and what is taken for granted (`hs_cnc::Settings`).
             if key == "filament_diameter" and float(value) == 1.75: continue
+            if key == "heater" and value == "extruder" or value == USUAL.get(f"{name}.{key}"): continue
             if key == "dir_pin": value = "!" if value.lstrip("^~").startswith("!") else ""
             if key in ("endstop_pin", "pin"):
                 if "z_virtual_endstop" in value: value = "probe:z_virtual_endstop"
@@ -112,10 +121,12 @@ def short(path):
                 elif "virtual_endstop" in value: stalls.append(section[-1].upper()); value = "^!"
                 else: value = "^!" if value.lstrip("^~").startswith("!") else "^"
             if value: out[section][key] = value
+    # Of these there is nothing to say if nothing is said.
+    for section in [s for s in out if s.split()[0] in ("fan", "heater_fan", "verify_heater", "idle_timeout") and not out[s]]: del out[section]
     # What a clip-on probe is good for only somebody with one in their hand can say.
     if out["printer"]["kinematics"] == "delta":
         for section in ("probe", "bed_mesh"): out.pop(section, None)
-    order = ["printer", *(f"stepper_{axis}" for axis in "xyzabc"), "extruder", "heater_bed", "probe", "bltouch", "bed_mesh", "safe_z_home", *(s for s in out if s.startswith("thermistor "))]
+    order = ["printer", *(f"stepper_{axis}" for axis in "xyzabc"), "extruder", "heater_bed", "probe", "bltouch", "bed_mesh", "safe_z_home", "fan", "idle_timeout", *(s for s in out if " " in s)]
     text = "".join(f"[{s}]\n" + "".join(f"{k}: {v}\n" for k, v in out[s].items()) for s in order if s in out)
     return text, stalls
 

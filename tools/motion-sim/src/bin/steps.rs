@@ -9,8 +9,16 @@
 //! the motor in bits 1 and 2, and the microsecond in the rest. How it went is a line of
 //! JSON on standard output; `stands` is where the motors stood before the job, as a head
 //! that stands between two steps would take them at other moments.
+//!
+//! With `OUTPUTS=<file>` it also writes down what everything but the motors is told, whenever
+//! that changes, for `tools/klipper/outputs.py`. A row is numbers of 8 bytes each: when, in
+//! milliseconds; the part's fan and the nozzle's; the power of the nozzle and the bed, how hot
+//! they are and are asked to be; whether the motors hold; and how many bytes of the job are
+//! done, or being done; and whether it waits for heat. With `STAYS=<seconds>` it stays on
+//! for so long after the job. With `HEAT_LATE=4` the heaters do
+//! what they are told that many tenths of a second later, as Klipper's do. It gives a job up that takes longer than `LONGEST=<seconds>`.
 
-use hs_cnc::{Ended, Settings};
+use hs_cnc::{Block, Ended, Settings, State};
 use hs_motion::Kinematics;
 use motion_sim::machine::Machine;
 use std::io::Write;
@@ -38,6 +46,47 @@ fn main() -> ExitCode {
     }
 }
 
+/// Runs what it has begun to its end, and goes on for so many seconds. Whether it was done, and
+/// when, in milliseconds.
+fn watch<const N: usize>(machine: &mut Machine<N>, stays: u32, rows: &mut Vec<f64>) -> (bool, u32) {
+    let (mut before, mut stayed) = ([f64::NAN; 10], 0);
+    let (mut done, mut ended) = (false, 0);
+    for _ in 0..1_500_000 {
+        machine.step();
+        let (out, status) = (machine.outputs, machine.controller.status());
+        let now = [
+            f64::from(out.fan),
+            f64::from(out.nozzle_fan),
+            f64::from(status.heat_target[0]),
+            f64::from(status.heat_target[1]),
+            f64::from(u8::from(status.holds)),
+            f64::from(out.heat[0]) + 2.0 * f64::from(out.heat[1]),
+            f64::from(status.at),
+            f64::from(status.heat[0]),
+            f64::from(status.heat[1]),
+            f64::from(u8::from(status.heating)),
+        ];
+        if now != before {
+            before = now;
+            rows.extend([f64::from(machine.ms), now[0], now[1]]);
+            rows.extend(out.heat.map(f64::from));
+            rows.extend(status.heat.map(f64::from));
+            rows.extend([now[2], now[3], now[4], now[6], now[9]]);
+        }
+        if !done && !status.job {
+            ended = machine.ms;
+        }
+        done |= status.state == State::Idle && !status.moving && !status.job;
+        if done || matches!(status.state, State::Stopped(_)) {
+            stayed += 1;
+            if stayed > 20 + stays * 1000 {
+                break;
+            }
+        }
+    }
+    (done, ended)
+}
+
 fn run<const N: usize>() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [config, job, out, place @ ..] = args.as_slice() else {
@@ -61,6 +110,13 @@ fn run<const N: usize>() -> Result<(), String> {
     }
     let [x, y, z] = at;
     let mut machine = Machine::<N>::with_room(profile, [x - 5.0, y + 5.0, z + 10.0].map(f64::from));
+    // How fast the nozzle and the bed get hot, and how much they lose, if not as usual.
+    if let Ok(blocks) = std::env::var("BLOCKS") {
+        let of: Vec<f32> = blocks.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [gain, loss, bed_gain, bed_loss] = of[..] {
+            machine.blocks = [Block::new(gain, loss), Block::new(bed_gain, bed_loss)];
+        }
+    }
     machine.start(&format!("G28\nG90\nG1 X{x} Y{y} Z{z} F3000\nG4 P100\n"));
     if !machine.finish(1000) || machine.controller.status().ended != Some(Ended::Done) {
         return Err(format!(
@@ -73,7 +129,24 @@ fn run<const N: usize>() -> Result<(), String> {
     machine.set_macros(&config_text)?;
     machine.motors.taken = Some(Vec::new());
     machine.start(&job);
-    let done = machine.finish(20_000);
+    if let Ok(late) = std::env::var("HEAT_LATE") {
+        machine.heat_late = late.parse().map_err(|e| format!("HEAT_LATE: {e}"))?;
+    }
+    let longest = std::env::var("LONGEST").map_or(20_000, |s| s.parse().unwrap_or(20_000));
+    let kept = std::env::var("OUTPUTS").ok();
+    let mut ended = machine.ms;
+    let done = match &kept {
+        None => machine.finish(longest),
+        Some(name) => {
+            let stays = std::env::var("STAYS").map_or(0, |s| s.parse().unwrap_or(0));
+            let mut rows = Vec::new();
+            let (done, at) = watch(&mut machine, stays, &mut rows);
+            let bytes: Vec<u8> = rows.into_iter().flat_map(f64::to_le_bytes).collect();
+            std::fs::write(name, bytes).map_err(|e| format!("{name}: {e}"))?;
+            ended = at;
+            done
+        }
+    };
     let status = machine.controller.status();
     if let Some(said) = &machine.said {
         return Err(format!("a macro: {said}"));
@@ -90,10 +163,11 @@ fn run<const N: usize>() -> Result<(), String> {
     let after = machine.controller.steps();
     let steps = [0, 1, 2, 3].map(|i| after[i] - before[i]);
     println!(
-        "{{\"done\":{},\"ended\":\"{:?}\",\"stands\":{stands:?},\"at\":{at:?},\"steps\":{steps:?},\
+        "{{\"done\":{},\"ended\":\"{:?}\",\"ends\":{},\"stands\":{stands:?},\"at\":{at:?},\"steps\":{steps:?},\
          \"bad\":{},\"closest\":{}}}",
         done && status.ended == Some(Ended::Done),
         status.ended,
+        ended,
         machine.motors.bad_pulses,
         machine.motors.closest
     );
