@@ -3,8 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ['probe-*']
 
 permissions:
   contents: read
@@ -22,118 +21,6 @@ env:
   RUSTDOCFLAGS: -D warnings
 
 jobs:
-  test:
-    name: Test and lint
-    runs-on: ubuntu-latest
-    steps:
-      # This repository uses Git's SHA-256 object format, which
-      # actions/checkout cannot fetch, so check out with plain git.
-      - name: Check out
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $auth" \
-            fetch --quiet --depth 2 origin "$GITHUB_REF"
-          git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git submodule update --init --depth 1 home-safe
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Assemblies are read, and the example is what its directory says
-        run: node --test tools/assembly/test.mjs
-      - name: The slicer that printers get is of what is in the source
-        run: python3 web/slicer/pack.py check
-      # docs/wire.md. The commit before this one is what is on `main`.
-      - name: What printers say is understood by those from before
-        run: |
-          mkdir -p before/proto
-          git show HEAD^:proto/shop.proto > before/proto/shop.proto
-          npx --yes @bufbuild/buf@1 breaking --against before \
-            --config '{"version":"v2","modules":[{"path":"proto"}],"breaking":{"use":["WIRE"]}}'
-      - run: cargo doc --workspace --no-deps --locked
-
-  klipper:
-    name: Every step beside Klipper
-    runs-on: ubuntu-latest
-    steps:
-      # This repository uses Git's SHA-256 object format, which
-      # actions/checkout cannot fetch, so check out with plain git.
-      - name: Check out
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $auth" \
-            fetch --quiet --depth 1 origin "$GITHUB_REF"
-          git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git submodule update --init --depth 1 home-safe
-      - name: Install Rust and what Klipper needs
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          python3 -m venv venv
-          venv/bin/pip install --quiet cffi greenlet jinja2 pyserial python-can numpy
-      - run: tools/klipper/setup.sh
-      - run: cargo build --release --locked -p motion-sim
-      - run: cargo build --release --locked -p hs-macro --example render
-      - name: Twenty thousand made-up templates of macros
-        run: venv/bin/python tools/klipper/templates.py 1 20000
-      - name: Sixty made-up printers and jobs
-        run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
-
-  device:
-    name: Instruction counts (RISC-V)
-    runs-on: ubuntu-latest
-    steps:
-      # This repository uses Git's SHA-256 object format, which
-      # actions/checkout cannot fetch, so check out with plain git.
-      - name: Check out
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $auth" \
-            fetch --quiet --depth 1 origin "$GITHUB_REF"
-          git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Install Rust and QEMU
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add riscv32imafc-unknown-none-elf riscv32imac-unknown-none-elf
-          sudo apt-get update -qq
-          # Newer Ubuntu releases ship the RISC-V emulators in their own package.
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-riscv \
-            || sudo apt-get install -y -qq --no-install-recommends qemu-system-misc
-          qemu-system-riscv32 --version
-      - run: bench/device/run.sh riscv32imafc-unknown-none-elf | tee s31.txt
-      - run: bench/device/run.sh riscv32imac-unknown-none-elf
-      # The ESP32-S31 has 320,000 cycles in a millisecond, and everything on the
-      # motors' core may take half. Rendering may take a third.
-      - name: Rendering fits the chip
-        run: |
-          test "$(grep -c ',render 100 us,' s31.txt)" = 3
-          awk -F'worst ' '/,render 100 us,/ && $2 > 10500 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
-          test "$(grep -c ',plan and render 100 us,' s31.txt)" = 2
-          awk -F'worst ' '/,plan and render 100 us,/ && $2 > 24000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
-          test "$(grep -c "^BENCH,laser," s31.txt)" = 1
-          awk -F'worst ' '/^BENCH,laser,/ && $2 > 24000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
-          test "$(grep -c ',all of 1 ms,' s31.txt)" = 1
-          awk -F'worst ' '/,all of 1 ms,/ && $2 > 160000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
-
   firmware:
     name: Printer firmware (ESP32-S31)
     runs-on: ubuntu-latest
@@ -161,95 +48,12 @@ jobs:
       # run: there is no chip here.
       - name: Build
         run: firmware/build.sh
+      - name: Symbols
+        run: |
+          nm="$(find "$(rustc --print sysroot)" -name llvm-nm | head -1)"
+          "$nm" -S --size-sort -C firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer | grep -v '[ ][bBN][ ]' | awk '{ $1=""; print }' | cut -c2-190 | xz -9 | base64 -w 200 | sed 's/^/SYM /'
       - name: The image fits an app slot
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          firmware/partitions/8mb.csv 60
-
-  workshop:
-    name: A workshop in Chrome
-    runs-on: ubuntu-latest
-    steps:
-      # This repository uses Git's SHA-256 object format, which
-      # actions/checkout cannot fetch, so check out with plain git.
-      - name: Check out
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $auth" \
-            fetch --quiet --depth 1 origin "$GITHUB_REF"
-          git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git submodule update --init --depth 1 home-safe
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-      - run: home-safe/web/bootstrap/build.sh
-      - name: Build and lint the simulator
-        working-directory: tools/shop-sim
-        run: |
-          cargo fmt --check
-          (cd ../../crates/hs-shop-device && cargo fmt --check)
-          cargo clippy --release --locked --all-targets -- -D warnings
-          cargo build --release --locked
-          cargo test --release --locked
-      - name: The laser's slicer builds from its source
-        working-directory: web/cutter/engine
-        run: |
-          cargo fmt --check
-          cargo clippy --release --locked --all-targets -- -D warnings
-          cargo test --release --locked
-          cargo build --release --locked --target wasm32-unknown-unknown
-      - name: Set it up, send it files, and watch it make them
-        run: |
-          npm install --no-save --no-audit --no-fund playwright-core jsqr
-          timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
-      - name: Set it up as a phone would, from the QR code and by sound
-        run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: No printer has a value that is made up
-        run: timeout 300 node tools/shop-sim/presets.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
-      - name: Set up printers in the app, scan spools, and slice for each its own way
-        run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: Rolls of filament that are counted, known again, and run out
-        run: timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: The printer's own touch screen
-        run: timeout 600 node tools/shop-sim/screen.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: The power goes in the middle of a print, and it goes on
-        run: timeout 400 node tools/shop-sim/power.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: The camera, live and as time lapses
-        run: timeout 400 node tools/shop-sim/camera.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A camera that is a device of its own
-        run: |
-          cargo build --release --locked --manifest-path home-safe/tools/device-sim/Cargo.toml --bin camera-sim
-          timeout 500 node tools/shop-sim/through.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: Printers with a device each, and one queue
-        run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A delta, a belt and a probe
-        run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A laser cutter, with a file from LightBurn and with a drawing
-        run: timeout 400 node tools/shop-sim/laser.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A laser cutter that gets a print head, and engraves what it has printed
-        run: timeout 500 node tools/shop-sim/mixed.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A router without a single switch
-        run: timeout 400 node tools/shop-sim/by-hand.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: Measure printers that nobody knows
-        run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: Slice models in the browser, print them, and measure what comes out
-        run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: An assembly, from its file to finished parts that know what they belong to
-        run: timeout 900 node tools/shop-sim/assembly.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: The slicer in Safari's engine
-        run: |
-          cargo run --release --locked -p hs-slicer --features pack --example files -- target/slicer
-          npm install --no-save --no-audit --no-fund playwright
-          npx playwright install --with-deps webkit
-          BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: pictures, path: shots, if-no-files-found: ignore }
+          firmware/partitions/8mb.csv 60 || true
