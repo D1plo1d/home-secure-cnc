@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 
 const [dir, pictures] = process.argv.slice(2), name = process.env.BROWSER || "webkit";
 function loadPlaywright() {
@@ -29,7 +30,8 @@ const printer = (called, model, cura, size) => ({
 const shop = { rev: 1, slicer: true, interfaces: ["1.1.0"], pack: { here: true, name: "Cura", version: "5", serial: 1, interface: "1.0.0", sha: "00".repeat(32), len: 9e5 }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 // The app's own way to put what it says into bytes, out of its page.
-const app = readFileSync(join(dir, "app.html"), "utf8"), start = app.indexOf("const { joined, encode, decode }");
+const packed = readFileSync(join(dir, "app.html"), "utf8").match(/unpack\("([^"]+)", \d+\)/)[1];
+const app = inflateRawSync(Buffer.from(packed, "base64")).toString("utf8"), start = app.indexOf("const { joined, encode, decode }");
 const { encode, decode, messages } = new Function(`${app.slice(start, app.indexOf("const pending", start))}; return { encode, decode, messages };`)();
 function device(request) {
   const [what, said] = Object.entries(decode(messages.Request, Uint8Array.from(request.slice(1))))[0], answer = (value) => [...encode(messages.Answer, value)];
