@@ -79,15 +79,15 @@ somewhat more cycles than instructions; that needs a board to measure.
 
 | Worst case | S31 (with FPU) | C5 (without) |
 |---|---|---|
-| Render 100 µs | 8,422 | 9,763 |
-| Plan and render 100 µs, a delta over an uneven bed, on average | 11,756 | 46,340 |
+| Render 100 µs | 8,393 | 9,541 |
+| Plan and render 100 µs, a delta over an uneven bed, on average | 10,953 | 37,806 |
 | Cycles there are in 100 µs | 32,000 | 24,000 |
-| Queue a move | 834 | 6,243 |
-| Next segment, 128 moves queued | 9,178 | 160,406 |
+| Queue a move | 2,686 | 8,899 |
+| Next segment, 128 moves queued | 6,035 | 120,024 |
 
-An idle machine takes 8,403 on the S31, so rendering hardly depends on what is
+An idle machine takes 7,736 on the S31, so rendering hardly depends on what is
 printed. The renderer needs about 18 kB of RAM, a queue of 128 moves about
-10 kB. On the C5, planning fine curves in software floating point would take
+12 kB. On the C5, planning fine curves in software floating point would take
 most of the only core.
 
 ### In cycles, beside a core that streams video
@@ -105,7 +105,9 @@ the cache that both have for data, and to be in the way at the external RAM.
 
 The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. So a third is left,
 video takes some 5% of what there is, and a millisecond that takes longer than one is made up for
-by the twelve that are ready. **These are estimates.** Only a board can say what is so, and it
+by the twelve that are ready. This was reckoned before the planner
+was changed to be as Klipper's, which made the worst millisecond of a job some 5% longer.
+**These are estimates.** Only a board can say what is so, and it
 does: see [below](camera.md#what-to-look-at-on-a-real-board).
 
 ## What comes from Klipper
