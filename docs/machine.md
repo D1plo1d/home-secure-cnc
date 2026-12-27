@@ -85,6 +85,13 @@ print head. All that is said here of a printer, a mill or a laser goes by the on
 rest is put away: heaters and spindle off, and the laser's pin not even connected
 ([more](laser.md#beside-a-print-head-or-a-spindle)).
 
+## Finding its place
+
+`Command::Home` goes to the switches. Axes without one are pushed to their ends by hand while
+nothing holds them; `Command::Here` says that they are there, and homes the others. Until then
+(`Status::lost`) the machine refuses to home, move or begin. `Command::LetGo` lets the motors go
+again ([more](setup.md#without-switches)).
+
 ## Pausing
 
 A pause slows down along the path. A mill does so at once, lifts all the way and stops

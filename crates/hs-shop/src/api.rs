@@ -773,6 +773,14 @@ impl<F: Files> Shop<F> {
             Shape::Round(reach) => j.number("round", reach),
             Shape::Belt(clear) => j.number("belt", clear),
         }
+        if station.config.corner != [None; 3] {
+            j.list("corner", |j| {
+                for end in station.config.corner {
+                    let words = end.map_or("", |high| if high { "high" } else { "low" });
+                    j.text("", words);
+                }
+            });
+        }
         j.yes("levels", station.config.levels);
         if let Some(bed) = station.config.bed {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
@@ -1022,6 +1030,7 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::Busy => "busy",
         Refusal::Nothing => "nothing",
         Refusal::NotHomed => "not homed",
+        Refusal::ByHand => "by hand",
         Refusal::Cold => "cold",
         Refusal::TooHot => "too hot",
         Refusal::OutOfBounds => "out of bounds",
@@ -1217,6 +1226,9 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
         }
     }
     j.yes("homed", status.homed == [true; 3]);
+    if status.lost {
+        j.yes("lost", true);
+    }
     j.yes("moving", status.moving);
     j.list("pressed", |j| {
         status
@@ -1271,6 +1283,8 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         What::Stop => Command::Stop,
         What::Clear => Command::Clear,
         What::Home(which) => Command::Home(axes(which)),
+        What::Here => Command::Here,
+        What::LetGo => Command::LetGo,
         What::Jog(jog) => Command::Jog([jog.x, jog.y, jog.z], jog.speed),
         What::Extrude(by) => Command::Extrude(by.by, by.speed),
         What::Heat(heat) => {

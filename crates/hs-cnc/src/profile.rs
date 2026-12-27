@@ -66,9 +66,13 @@ impl Tools {
 /// How an axis finds out where it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HomeConfig {
-    /// Whether the switch is at the high end.
+    /// There is no switch: a person pushes the axis to its end, with the motors off, and says
+    /// so ([`Command::Here`](crate::Command)).
+    pub by_hand: bool,
+    /// Whether the switch, or where it is pushed to, is at the high end.
     pub at_max: bool,
-    /// Where the axis is when the switch is just pressed, in millimetres.
+    /// Where the axis is when the switch is just pressed, or when it has been pushed to its
+    /// end, in millimetres.
     pub at: f32,
     /// Speed to look for it, mm/s.
     pub fast: f32,
@@ -195,6 +199,12 @@ impl Profile {
         !self.tools.has(Kind::Printer)
             && !self.tools.has(Kind::Mill)
             && limits.min[2] == limits.max[2]
+    }
+
+    /// The axes that a person pushes to their place.
+    pub fn by_hand(&self) -> [bool; 3] {
+        let known = self.known();
+        [0, 1, 2].map(|i| self.home[i].by_hand && !known[i])
     }
 
     /// The axes that know where they are before anything has homed.

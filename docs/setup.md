@@ -26,6 +26,27 @@ make: `unchecked` in its settings has what is left, and the device goes by it.
 All of it can be done again later from the machine's menu, and the settings of a
 machine that is at work do not change under it.
 
+## Without switches
+
+X, Y, and on a router or a laser Z too, can do without a switch at their end: the setup asks which
+have one. A person **pushes those to their end by hand**, with the motors off, and says so in the app or on the
+machine's screen. That is where they are from then on, the motors hold them, and whatever does have a switch goes
+there by itself. In the settings: `endstop_pin: none`, and `position_endstop` for where that end is.
+
+- It has to be done again each time that the machine was switched off or stopped, or when "Let go" has let
+  the motors go. Until then it goes nowhere and begins nothing, and asks for it as soon as there is something to make.
+- **It is as exact as the push.** A motor also jumps to its nearest step when it is switched on, by up to
+  0.4 mm on a usual belt. That hardly matters to what is cut from a zero that is set on the stock, and does to a part
+  that is taken out and put in again.
+- The machine cannot know that it was pushed to the wrong place, and would run into its frame at the other
+  end: "Show the edge", or a first job in the middle, tells.
+- Z of a printer has to have a switch or a probe: nobody turns it down to a tenth of a millimetre before every print.
+  Deltas need their switches, and belts have to have one on X and on Y.
+- A print does not go on after a power cut without switches: where the head is can only be found by pushing it, and
+  the print is in the way.
+
+Finding an end by stalling the motor against it is not supported.
+
 ## Measured with the printer
 
 What nobody knows of a printer and the printer can help to find out is not asked for
