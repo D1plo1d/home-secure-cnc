@@ -16,6 +16,8 @@
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
 //! - `SHOP_DIR`: where to keep the queue and the SD card (`card.img`) between runs, and where
 //!   the heads are and what is on the beds, for when it is killed in the middle of a print.
+//! - `SHOP_OFF`: for how many seconds the power was gone since then, 3600 at first. It is
+//!   how far the nozzles have cooled.
 //!   Without it there is no card, and they are forgotten.
 //! - `SHOP_CARD`: `none` to start without the card.
 //! - `SHOP_SLICER`: `none` to start without the slicer, as a new printer does.
@@ -100,6 +102,9 @@ impl Drive for Rig {
         self.ahead.begin(place.len);
         Ok(())
     }
+    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.machine.controller.put_aside(place, warm)
+    }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let profile = settings.profile;
         let [x, y, z] = profile.engine.limits.max.map(f64::from);
@@ -135,8 +140,11 @@ impl Drive for Rig {
             }
             _ => start,
         };
-        let (start, lines) = self.left.take().unwrap_or((start, Vec::new()));
+        let new = (start, [22.0; 2], Vec::new());
+        let (start, heat, lines) = self.left.take().unwrap_or(new);
         let mut machine = Machine::new(profile, start);
+        machine.blocks[0].set(heat[0]);
+        machine.blocks[1].set(heat[1]);
         if let Some(steps) = self.steps {
             machine.really(steps);
             machine.blocks = self.machine.blocks;
@@ -211,7 +219,7 @@ impl World {
             }
             rig.making = making;
             if let Some(leaves) = &mut rig.leaves
-                && let Err(why) = leaves.write(rig.machine.position(), &rig.bed)
+                && let Err(why) = leaves.write(&rig.machine, &rig.bed)
             {
                 eprintln!("shop-sim: cannot write down where the head is: {why}");
             }
@@ -531,7 +539,7 @@ fn main() {
         .enumerate()
         .map(|(i, name)| {
             let left = dir.as_ref().and_then(|dir| left::left(dir, i));
-            let there = station(name.trim(), left.map(|(head, _)| head));
+            let there = station(name.trim(), left.map(|(head, ..)| head));
             there.expect("SHOP_MACHINES: ada, bo, router, laser and both")
         })
         .unzip();
@@ -593,9 +601,15 @@ fn main() {
             .take(most)
             .enumerate()
             .map(|(i, machine)| (i, machine, dir.as_ref().and_then(|dir| left::left(dir, i))))
+            .map(|(i, mut machine, left)| {
+                for (block, heat) in machine.blocks.iter_mut().zip(left.iter().flat_map(|l| l.1)) {
+                    block.set(heat);
+                }
+                (i, machine, left)
+            })
             .map(|(i, machine, left)| Rig {
                 machine,
-                bed: Bed::with(left.clone().map_or(Vec::new(), |(_, lines)| lines)),
+                bed: Bed::with(left.clone().map_or(Vec::new(), |(.., lines)| lines)),
                 left,
                 leaves: dir
                     .as_ref()

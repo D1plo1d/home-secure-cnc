@@ -4,12 +4,20 @@
 //! written down all the time, as nobody says before it goes: this program is killed.
 
 use crate::bed::Bed;
+use motion_sim::machine::Machine;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// Where the head was, and what lay on the bed.
-pub type Left = ([f64; 3], Vec<[f32; 5]>);
+/// How hot something is now that the power has been gone for `SHOP_OFF` seconds, and that was at
+/// `was` °C: as a nozzle does it. An hour, if nothing is said.
+pub fn cooled(was: f32) -> f32 {
+    let off = std::env::var("SHOP_OFF").map_or(3600.0, |off| off.parse().expect("SHOP_OFF"));
+    22.0 + (was - 22.0) * f32::exp(-0.012 * off)
+}
+
+/// Where the head was, how hot the nozzle and the bed are by now, and what lay on the bed.
+pub type Left = ([f64; 3], [f32; 2], Vec<[f32; 5]>);
 
 /// Files for one machine: `head-0` and `bed-0`.
 pub struct Leaves {
@@ -37,7 +45,9 @@ pub fn left(dir: &Path, i: usize) -> Option<Left> {
     let lines = bed.as_chunks::<20>().0.iter().map(|line| {
         [0, 1, 2, 3, 4].map(|i| f32::from_le_bytes([0, 1, 2, 3].map(|k| line[4 * i + k])))
     });
-    Some(([numbers(0)?, numbers(1)?, numbers(2)?], lines.collect()))
+    let head = [numbers(0)?, numbers(1)?, numbers(2)?];
+    let heat = [numbers(3)?, numbers(4)?].map(|was| cooled(was as f32));
+    Some((head, heat, lines.collect()))
 }
 
 impl Leaves {
@@ -56,8 +66,10 @@ impl Leaves {
         })
     }
 
-    pub fn write(&mut self, at: [f64; 4], bed: &Bed) -> std::io::Result<()> {
-        let bytes: Vec<u8> = at[..3].iter().flat_map(|v| v.to_le_bytes()).collect();
+    pub fn write(&mut self, machine: &Machine, bed: &Bed) -> std::io::Result<()> {
+        let ([x, y, z, _], [nozzle, plate]) = (machine.position(), machine.blocks);
+        let numbers = [x, y, z, nozzle.now.into(), plate.now.into()];
+        let bytes: Vec<u8> = numbers.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.head.seek(SeekFrom::Start(0))?;
         self.head.write_all(&bytes)?;
         if self.lines == usize::MAX || self.begun != bed.begun {

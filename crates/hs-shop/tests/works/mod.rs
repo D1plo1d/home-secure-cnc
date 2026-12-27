@@ -37,6 +37,9 @@ impl Drive for Rig {
     fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
         self.0.controller.return_to(place)
     }
+    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.0.controller.put_aside(place, warm)
+    }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);

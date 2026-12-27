@@ -455,6 +455,11 @@ impl Block {
         }
     }
 
+    /// It has been this hot for a while, and its sensor as well.
+    pub fn set(&mut self, now: f32) {
+        (self.now, self.seen) = (now, now);
+    }
+
     /// Goes on by `seconds` at `power`, and says what its sensor, which is a
     /// little behind, reads.
     pub fn step(&mut self, power: f32, seconds: f32) -> f32 {

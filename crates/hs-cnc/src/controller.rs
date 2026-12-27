@@ -200,6 +200,13 @@ pub struct Place {
     pub zero: [f32; 3],
     /// How uneven the bed is, which cannot be measured with something on it.
     pub mesh: Option<Mesh>,
+    /// Between which corners there is something on the bed, up to how high.
+    pub made: [[f32; 3]; 2],
+    /// How low the head is, or soon will be.
+    pub z: f32,
+    /// How much higher than that it is held, and next to the print: in a pause, or since
+    /// [`Controller::put_aside`]. Zero if it is on the print.
+    pub raised: f32,
 }
 
 /// Something to do.
@@ -635,6 +642,10 @@ enum Lights {
 struct Returning {
     place: Place,
     step: Back,
+    /// It only gets out of the way: [`Controller::put_aside`].
+    parks: bool,
+    /// It is out of the way already, this much higher than it was.
+    put: Option<f32>,
     /// As far as the job has been read: where the head is after that, where it last laid
     /// anything down, how much filament has gone in, and how much at most.
     end: [f32; 3],
@@ -736,6 +747,8 @@ pub struct Controller<const N: usize> {
     homing: Option<Homing>,
     leveling: Option<Leveling>,
     returning: Option<Returning>,
+    /// The print that the head was put aside from, which is not made yet.
+    put: Option<Place>,
     /// Where in the job the last move that was made to its end is, and the one after it.
     marks: [u32; 2],
     /// Where zero was when the job began.
@@ -864,6 +877,7 @@ impl<const N: usize> Controller<N> {
             homing: None,
             leveling: None,
             returning: None,
+            put: None,
             marks: [0; 2],
             zero_before: [0.0; 3],
             tool: profile.tools.first(),
@@ -996,7 +1010,7 @@ impl<const N: usize> Controller<N> {
             .is_some_and(|r| matches!(r.step, Back::Read | Back::Bed | Back::Free));
         !self.engine.is_still()
             || self.homed != self.profile.known()
-            || (self.job && !sticks)
+            || ((self.job || self.returning.is_some()) && !sticks)
             || self
                 .turning
                 .is_some_and(|t| matches!(t.found, Found::Yes | Found::Left))
@@ -1829,6 +1843,7 @@ impl<const N: usize> Controller<N> {
         self.len = len;
         self.marks = [0; 2];
         self.bed_rests = 0.0;
+        self.put = None;
         self.zero_before = self.zero;
         self.fed_from = 0;
         self.fed_to = 0;
@@ -2907,6 +2922,9 @@ impl<const N: usize> Controller<N> {
     ///
     /// What is on a belt cannot: the head would have to go through it to find its place.
     pub fn place(&self) -> Option<Place> {
+        if self.state == State::Idle {
+            return self.put;
+        }
         let goes = matches!(
             self.state,
             State::Running | State::Pausing | State::Waiting(_) | State::Resuming
@@ -2923,7 +2941,14 @@ impl<const N: usize> Controller<N> {
             && begun
             && self.marks[0] > 0
             && heat[NOZZLE] >= self.profile.coldest;
-        can.then(|| Place {
+        // What lies on the bed by the time that all is made which has been read.
+        let (Some(made), true) = (self.laid, can) else {
+            return None;
+        };
+        let (z, end) = (self.engine.position()[2], self.engine.end()[2]);
+        let is_aside =
+            matches!(self.state, State::Waiting(_)) && self.aside.is_some() && z > end + NEAR;
+        Some(Place {
             at: self.marks[0].min(self.len),
             len: self.len,
             heat,
@@ -2931,6 +2956,9 @@ impl<const N: usize> Controller<N> {
             speed: self.speed,
             zero: self.zero_before,
             mesh: self.engine.mesh().copied(),
+            made,
+            z: z.min(end),
+            raised: if is_aside { z - end } else { 0.0 },
         })
     }
 
@@ -2970,15 +2998,23 @@ impl<const N: usize> Controller<N> {
         if !(hot(NOZZLE) && hot(BED)) {
             return Err(Refusal::TooHot);
         }
-        // It was measured before the power went, and nothing since.
-        self.unfollow();
-        self.mesh = place.mesh;
+        // It may have been put aside meanwhile, and still know where it is.
+        let put = self
+            .put
+            .filter(|put| put.at == place.at && self.homed[0] && self.homed[1]);
+        if put.is_none() || self.homed != [true; 3] {
+            // It was measured before the power went, and nothing since.
+            self.unfollow();
+            self.mesh = place.mesh;
+        }
         self.zero = place.zero;
         self.begin(place.len);
         self.engine.set_mark(place.at);
         self.returning = Some(Returning {
             place: *place,
             step: Back::Read,
+            parks: false,
+            put: put.map(|put| put.raised),
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -2987,6 +3023,124 @@ impl<const N: usize> Controller<N> {
         self.has_homed([true; 3]);
         self.state = State::Returning;
         Ok(())
+    }
+
+    /// Takes the nozzle off a print that the power has cut short, if it is still at least
+    /// `warm` °C and so has not stuck: the filament back, straight up, to the switches that it
+    /// can get to, and next to the print, where it cools. Nothing gets warm for it. After that
+    /// [`Self::return_to`] can go on from there.
+    pub fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        if self.state != State::Idle || !self.engine.is_done() {
+            return Err(Refusal::Busy);
+        }
+        self.take(Kind::Printer)?;
+        self.is_measured(Command::Start(place.len))?;
+        let [low, high] = place.made;
+        let sound = place.z.is_finite() && low.iter().chain(&high).all(|v| v.is_finite());
+        if !self.can_return() || place.raised != 0.0 || !sound {
+            return Err(Refusal::CannotDo);
+        }
+        // Less would tear at the print, whatever somebody wants.
+        let warm = warm.max(self.profile.coldest);
+        if !self.heaters[NOZZLE].is_some_and(|h| h.now() >= warm) {
+            return Err(Refusal::Cold);
+        }
+        let up = self.goes_up(place);
+        if !self.is_delta() && place.z + up < high[2] + NEAR {
+            return Err(Refusal::OutOfBounds);
+        }
+        self.unfollow();
+        self.mesh = place.mesh;
+        self.laid = Some(place.made);
+        self.returning = Some(Returning {
+            place: *place,
+            step: Back::Grip,
+            parks: true,
+            put: None,
+            end: [0.0; 3],
+            laid: None,
+            fed: 0.0,
+            furthest: 0.0,
+        });
+        self.since = self.now;
+        self.state = State::Returning;
+        Ok(())
+    }
+
+    /// How far up the head has to go to be over all that is on the bed.
+    fn goes_up(&self, place: &Place) -> f32 {
+        let up = (place.made[1][2] - place.z).max(0.0) + self.profile.lift;
+        up.min(self.profile.engine.limits.max[2] - place.z)
+    }
+
+    /// The filament goes back, wherever the head is.
+    fn pull_here(&mut self, by: f32) {
+        let _ = self.engine.push_anywhere(Move {
+            to: self.engine.end(),
+            extrude: -by,
+            speed: PULL_SPEED,
+            mark: self.engine.mark(),
+            beam: Beam::Off,
+        });
+        self.engine.go();
+    }
+
+    /// Puts the head aside. It hurries, as the nozzle gets colder all the while.
+    fn park_on(&mut self, mut now: Returning) -> bool {
+        if !self.engine.is_still() {
+            return false;
+        }
+        let place = now.place;
+        now.step = match now.step {
+            Back::Grip => {
+                if self.now.wrapping_sub(self.since) < GRIPS {
+                    return false;
+                }
+                self.pull_here(self.profile.retract);
+                Back::Pull
+            }
+            Back::Pull if !self.is_delta() => {
+                let [x, y, _] = self.engine.end();
+                self.engine.set_position([x, y, place.z]);
+                self.move_z(place.z + NEAR, 2.0);
+                self.move_z(place.z + self.goes_up(&place), 10.0);
+                Back::Up
+            }
+            // A delta goes straight up to its switches all by itself.
+            Back::Pull | Back::Up => {
+                self.returning = Some(Returning {
+                    step: Back::Home,
+                    ..now
+                });
+                let z = self.is_delta() || self.profile.home[2].at_max;
+                self.home([true, true, z], false);
+                return true;
+            }
+            Back::Home => {
+                let [x, y, z] = self.engine.end();
+                let z = match self.is_delta() {
+                    true => place.made[1][2] + self.profile.lift,
+                    false => z,
+                };
+                if let Some(side) = self.beside([x, y, z]) {
+                    let _ = self.push_quietly(side, 100.0);
+                    self.engine.go();
+                }
+                Back::Beside
+            }
+            _ => {
+                self.put = Some(Place {
+                    raised: self.goes_up(&place),
+                    ..place
+                });
+                self.returning = None;
+                self.state = State::Idle;
+                self.since = self.now;
+                return false;
+            }
+        };
+        self.returning = Some(now);
+        true
     }
 
     /// Whether a job is only read, to know where it was.
@@ -3070,6 +3224,9 @@ impl<const N: usize> Controller<N> {
             self.state = State::Idle;
             return false;
         };
+        if now.parks {
+            return self.park_on(now);
+        }
         if now.step == Back::Read {
             let more = self.read_on(now.place.at);
             if self.fed_from < now.place.at || self.state != State::Returning {
@@ -3107,6 +3264,20 @@ impl<const N: usize> Controller<N> {
                 if !warm(NOZZLE) {
                     return false;
                 }
+                if let Some(raised) = now.put {
+                    // It has let go already, with the filament back. All that is left is to
+                    // find out how high the print is, if that is not known.
+                    let back = (now.furthest - now.fed) as f32;
+                    let back = if back <= PULLS { back } else { 0.0 };
+                    self.back = [back + self.profile.retract, back];
+                    if self.homed != [true; 3] {
+                        let [x, y, _] = self.engine.end();
+                        self.engine.set_position([x, y, laid[2] + raised]);
+                    }
+                    now.step = Back::Home;
+                    self.returning = Some(now);
+                    return true;
+                }
                 self.since = self.now;
                 Back::Grip
             }
@@ -3127,14 +3298,7 @@ impl<const N: usize> Controller<N> {
                 let by = pull - self.back[0];
                 if by > 0.0 && self.is_warm() {
                     self.back[0] = pull;
-                    let _ = self.engine.push_anywhere(Move {
-                        to: self.engine.end(),
-                        extrude: -by,
-                        speed: PULL_SPEED,
-                        mark: self.engine.mark(),
-                        beam: Beam::Off,
-                    });
-                    self.engine.go();
+                    self.pull_here(by);
                 }
                 Back::Pull
             }
@@ -3273,7 +3437,8 @@ impl<const N: usize> Controller<N> {
         let to = self.engine.end()[2] + by;
         // It may have been held up when the power went, and so be that much higher than it
         // thinks.
-        let lowest = laid[2] - self.profile.lift - BELOW;
+        let held = self.returning.map_or(0.0, |r| r.place.raised);
+        let lowest = laid[2] - self.profile.lift - held - BELOW;
         if !(lowest..=self.profile.engine.limits.max[2]).contains(&to) {
             return Err(Refusal::OutOfBounds);
         }

@@ -67,6 +67,14 @@ try {
   await sheet.getByRole("spinbutton", { name: "Bed while a print waits, °C" }).fill("45");
   await sheet.getByRole("button", { name: "Keep it at that" }).click();
   await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
+  // And the nozzle goes off a print by itself unless it has cooled by more than this.
+  await sheet.getByText("at most 30 °C below").waitFor();
+  await sheet.getByRole("button", { name: "Leave it where it is" }).click();
+  await sheet.getByText("It stays where it is until you say").waitFor();
+  await sheet.getByRole("spinbutton", { name: /Nozzle after a power cut/ }).fill("25");
+  await sheet.getByRole("button", { name: "Park it" }).click();
+  await sheet.getByText("at most 25 °C below").waitFor();
+  await picture("settings");
   await app.locator("body").evaluate(() => close());
   await app.locator("#files").setInputFiles([file("tube.gcode", tube())]);
   await sheet.getByRole("button", { name: /^Make/ }).click({ timeout: 30000 });
@@ -137,8 +145,20 @@ try {
   await press("Make it again");
   await app.getByRole("button", { name: /Try again/ }).click({ timeout: 5000 }).catch(() => {});
   await until(4);
+  // This time it is back after five seconds, and the nozzle has not stuck yet.
+  env.SHOP_OFF = "5";
   await cut();
+  await card.getByText("The nozzle is off the print already").waitFor({ timeout: 30000 });
+  const { at: parked } = await bed();
+  check(parked[2] > 5 && Math.hypot(parked[0] - 80, parked[1] - 80) > 40, `it is beside the print: ${parked}`);
+  check((await live()).want[0] === 0, "the nozzle stays off");
+  await picture("parked");
+  await press("Go on");
+  await card.getByText("How high is it?").waitFor({ timeout: 120000 });
+  check((await bed()).at[2] < 3, "it is over the print again");
+  await press("Stop here");
   await card.getByText("Go on with tube?").waitFor({ timeout: 30000 });
+  step("a nozzle that is still hot goes off the print by itself, and parks");
   await finger("Give it up");
   await finger("Let the bed cool");
   for (let n = 0; (await live()).want[1] !== 0; n += 1) { if (n > 100) throw new Error("failed: the bed stays warm"); await wait(100); }
