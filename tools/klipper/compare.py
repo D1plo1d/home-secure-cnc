@@ -422,7 +422,16 @@ def work(seeds, results):
     results.put(None)
 
 
+def build_helper():
+    """Klipper compiles its C code when it is first used. Two that do so at once get in each
+    other's way, so it is done before there are several."""
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import chelper; chelper.get_ffi()"
+    klippy = os.path.join(KLIPPER, "klippy")
+    subprocess.run([sys.executable, "-c", code, klippy], check=True)
+
+
 def fuzz(first, count):
+    build_helper()
     seeds, results = multiprocessing.Queue(), multiprocessing.Queue()
     workers = os.cpu_count() or 1
     for seed in range(first, first + count):
