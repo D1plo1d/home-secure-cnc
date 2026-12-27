@@ -153,7 +153,8 @@ const QUARTER = [0, -1, 0, 1, 0, 0, 0, 0, 1], STRAIGHT = [1, 0, 0, 0, 1, 0, 0, 0
  * it takes. Of stocks that are alike there is one, with how often it is needed.
  */
 async function layOut(mill, pieces, room, gap) {
-  const put = await mill.call("nest", { room, gap, pieces: pieces.map((p) => p.size.slice(0, 2)) }), all = [], lost = new Set(), like = new Map();
+  // Between two parts there is room for the tool twice, and at the edge once.
+  const put = (await mill.call("nest", { room: room.map((v) => v + gap), gap, pieces: pieces.map((p) => p.size.slice(0, 2)) })).map((at) => at && { ...at, x: at.x - gap / 2, y: at.y - gap / 2 }), all = [], lost = new Set(), like = new Map();
   pieces.forEach((piece, k) => { if (!put[k]) lost.add(piece); else (all[put[k].sheet] ||= []).push({ piece, at: put[k] }); });
   for (const one of all) { const key = JSON.stringify(one.map(({ piece, at: { x, y, turned } }) => [pieces.findIndex((p) => p.of === piece.of), x, y, turned])); if (!like.has(key)) like.set(key, []); like.get(key).push(one); }
   return { stocks: [...like.values()].map((same) => ({ on: same[0], copies: same.length })), lost };
@@ -273,7 +274,7 @@ async function showThing(host, file) {
       const mill = await ready(host), thick = Number(made.thick), size = sizes(), gap = gapFor(made.tools);
       shapes = flat ? shapesOf(drawing, (l) => made.does.get(l.key), thick) : null;
       const piece = { of: made, size, name }, { stocks, lost } = await layOut(mill, Array.from({ length: made.copies }, () => piece), room(), gap);
-      if (lost.size) throw new Error(`It needs ${Math.ceil(size[0] + 2 * gap)} × ${Math.ceil(size[1] + 2 * gap)} mm with room for the tool round it, and there are ${room().map(Math.round).join(" × ")}.`);
+      if (lost.size) throw new Error(`It needs ${Math.ceil(size[0] + gap)} × ${Math.ceil(size[1] + gap)} mm with room for the tool round it, and there are ${room().map(Math.round).join(" × ")}.`);
       const { id } = await mill.call("add", flat ? { shapes } : { triangles: model.triangles });
       const ids = new Map([[made, id]]);
       said = (part) => { if (made.busy) { made.busy.part = part; const button = body.querySelector("[data-work]"); if (button) button.textContent = `Working it out… ${Math.floor(part * 100)}%`; } };

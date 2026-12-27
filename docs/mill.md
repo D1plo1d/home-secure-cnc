@@ -89,6 +89,8 @@ it runs in the locked frames that every slicer gets.
 - The other side. What is cut from below takes a second file, and turning it over by eye.
 - More than three axes, threads, drilling cycles, carving by a V-bit's width, and following the grain.
 - Knowing where the clamps are. The app says where nothing may stand.
+- Quick answers for large reliefs: one of 280 × 180 mm with a 3 mm ball takes 40 s to work out on a computer, and
+  longer on a phone.
 - Speeding up where little is cut, and going in from the side in a bow. Slots are cut at full width: choose
   the depth of a pass for that.
 - Inches in the app: a file may be in them, what is typed is in mm.

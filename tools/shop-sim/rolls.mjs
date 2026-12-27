@@ -178,6 +178,8 @@ try {
   await sheet.locator(".roll", { hasText: letters }).click();
   await sheet.locator('[data-act="roll-forget"]').click();
   await sheet.locator('[data-act="roll-forget"]').click();
+  // Its own page has none of them on it, until the list is there again.
+  await sheet.locator(".roll", { hasText: "red PLA" }).waitFor();
   await sheet.locator(".roll", { hasText: letters }).waitFor({ state: "detached" });
   check(await sheet.locator(".roll").count() === known - 1, "only that one is forgotten");
   step("a roll that somebody pulls out keeps what is on it");
