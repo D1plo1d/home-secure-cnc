@@ -118,6 +118,10 @@ pub struct Round {
 }
 
 impl Round {
+    /// How many times as fast as [`Limits::speed`](crate::Limits::speed) a carriage goes, at
+    /// the most: where it would be more, the head goes slower.
+    pub const STEEPEST: f32 = 3.0;
+
     /// For arms that reach the middle from towers `radius` away and whose
     /// carriages stop at a height of `top`; a bed of radius `bed`.
     pub fn new(delta: &Delta, radius: f32, bed: f32, tops: [f32; 3]) -> Self {
@@ -129,11 +133,11 @@ impl Round {
             .into_iter()
             .fold(f32::MAX, f32::min);
         Self {
-            reach: bed.min(arm - radius).min(at(12.0)).max(1.0),
+            reach: bed.min(arm - radius).min(at(4.0 * Self::STEEPEST)).max(1.0),
             full_to,
             radius,
             arm,
-            slow: [at(3.0), at(6.0)],
+            slow: [at(Self::STEEPEST), at(2.0 * Self::STEEPEST)],
         }
     }
 

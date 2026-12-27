@@ -187,12 +187,15 @@ const BELT: (f32, f32) = (15_000.0, 10_000.0);
 /// As far as the planner reckons, in millimetres.
 const FAR: f32 = 1000.0;
 /// As fast as the planner goes, in mm/s. Settings may say more, and often do.
-const FASTEST: f32 = 1000.0;
+const FASTEST: f32 = hs_motion::FASTEST;
 /// As hard as the planner accelerates, in mm/s².
 const HARDEST: f32 = 200_000.0;
 /// The most steps a second a motor is asked for. A pulse and the gap after it take
-/// two microseconds at least.
-const MOST_STEPS: f32 = 200_000.0;
+/// two microseconds at least. That is what 2 m/s come to across a CoreXY with 160 steps for
+/// a millimetre, when one motor does all of the work, and some to spare.
+const MOST_STEPS: f32 = 460_000.0;
+/// And of the extruder's, for filament that is laid down: pressure advance comes on top.
+const MOST_FEED: f32 = 200_000.0;
 /// What the engine is told that a motor of which nobody knows it moves in one turn, in
 /// millimetres. It is made more if that would be too many steps to count.
 const TURN: f32 = 40.0;
@@ -348,7 +351,19 @@ impl Settings {
             }
         }
         let max_speed = config.number("printer", "max_velocity", 1.0..=100_000.0)?;
-        let speed = max_speed.min(FASTEST);
+        // How much faster than the head a motor may have to go.
+        let most = match kinematics {
+            Kinematics::Cartesian => FASTEST,
+            Kinematics::CoreXy => {
+                let finest = steppers[0].steps_per_mm.max(steppers[1].steps_per_mm);
+                MOST_STEPS / (core::f32::consts::SQRT_2 * finest)
+            }
+            Kinematics::Delta(_) => {
+                let finest = steppers[..3].iter().map(|m| m.steps_per_mm);
+                MOST_STEPS / (Round::STEEPEST * finest.fold(0.0, f32::max))
+            }
+        };
+        let speed = max_speed.min(FASTEST).min(most);
         let accel = config.number("printer", "max_accel", 1.0..=100_000.0)?;
         let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
         let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
@@ -417,7 +432,7 @@ impl Settings {
                         .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
                         .min(HARDEST),
                 ],
-                feed: FASTEST.min(MOST_STEPS / steppers[3].steps_per_mm),
+                feed: FASTEST.min(MOST_FEED / steppers[3].steps_per_mm),
                 corner_speed: config.number_or(
                     "printer",
                     "square_corner_velocity",
@@ -1123,6 +1138,29 @@ mod tests {
 
     /// Klipper's for the Ender 3 V2, with a few comments.
     const ENDER: &str = include_str!("../tests/ender3-v2.cfg");
+
+    #[test]
+    fn it_goes_as_fast_as_its_motors_can_be_stepped() {
+        let limits = |kinematics: &str, micro: u32| {
+            let text: String = ENDER
+                .replace("microsteps: 16", &format!("microsteps: {micro}"))
+                .replace("max_velocity: 300", "max_velocity: 5000")
+                .replace(
+                    "kinematics: cartesian",
+                    &format!("kinematics: {kinematics}"),
+                );
+            Settings::read(&text).unwrap().profile.engine.limits
+        };
+        // 80 and 160 steps for a millimetre, which is what there is.
+        for micro in [16, 32] {
+            assert_eq!(limits("cartesian", micro).speed, 2000.0);
+            assert_eq!(limits("corexy", micro).speed, 2000.0);
+        }
+        // At 320, one motor of a CoreXY takes 1.41 times as many as the head goes across.
+        assert_eq!(limits("cartesian", 64).axis_speed[0], 1437.5);
+        let speed = limits("corexy", 64).speed;
+        assert!((1016.0..1017.0).contains(&speed), "{speed}");
+    }
 
     #[test]
     fn what_is_still_to_be_measured_may_be_missing() {

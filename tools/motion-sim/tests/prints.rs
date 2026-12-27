@@ -104,6 +104,40 @@ fn the_head_keeps_to_the_line() {
     }
 }
 
+/// Across a bed at 2 m/s, which takes one motor of a CoreXY more than 450,000 steps a second.
+#[test]
+fn two_metres_a_second() {
+    for (kinematics, steps, speed) in [
+        (Kinematics::Cartesian, 160.0, 2000.0),
+        (Kinematics::CoreXy, 160.0, 2000.0),
+        (Kinematics::CoreXy, 320.0, 1016.0),
+    ] {
+        let mut config = printer_config();
+        config.machine.kinematics = kinematics;
+        for stepper in &mut config.machine.steppers[..2] {
+            stepper.steps_per_mm = steps;
+        }
+        config.machine.shapers = [Shaper::mzv(58.0, 0.1), Shaper::ei(45.0, 0.1), Shaper::NONE];
+        config.limits.speed = speed;
+        config.limits.axis_speed[..2].fill(speed);
+        config.limits.accel = 50_000.0;
+        config.limits.axis_accel[..2].fill(50_000.0);
+        let moves = [
+            to(240.0, 240.0, 0.0, speed),
+            to(10.0, 10.0, 0.0, speed),
+            to(10.0, 240.0, 0.0, speed),
+            to(240.0, 10.0, 0.0, speed),
+            to(240.0, 240.0, 0.0, speed),
+        ];
+        let outcome = run(&config, [0.0; 3], &moves);
+        sound(&outcome);
+        // It did get there: some steps are as close as they can be.
+        assert!(outcome.printer.closest <= 3 || kinematics == Kinematics::Cartesian);
+        let end = outcome.printer.position();
+        assert!((end[0] - 240.0).abs() < 0.0072 && (end[1] - 240.0).abs() < 0.0072);
+    }
+}
+
 #[test]
 fn a_program_that_falls_behind_slows_the_machine_to_a_stop() {
     let config = printer_config();
