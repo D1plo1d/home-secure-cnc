@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::HeaterConfig;
-use hs_motion::EngineConfig;
+use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +147,60 @@ pub struct Laser {
     pub cooling: bool,
 }
 
+/// How one axis is shaped: Klipper's `[input_shaper]`, for that axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shaping {
+    /// One of [`Shaper::NAMES`].
+    pub name: &'static str,
+    /// The frequency that it is there for, in Hz. Zero for no shaping.
+    pub hertz: f32,
+    /// How soon that dies down by itself, 0.1 for most machines.
+    pub damping: f32,
+}
+
+impl Shaping {
+    /// Of an axis nobody has said anything about.
+    pub const NONE: Self = Self {
+        name: "mzv",
+        hertz: 0.0,
+        damping: 0.1,
+    };
+
+    /// The name as [`Self::name`] has it, however it is written.
+    pub(crate) fn known(name: &str) -> Option<&'static str> {
+        let names = Shaper::NAMES.iter().map(|(name, _)| *name);
+        names.into_iter().find(|n| n.eq_ignore_ascii_case(name))
+    }
+
+    /// What that comes to. `None` for one that takes too long, or makes no sense.
+    pub fn shaper(&self) -> Option<Shaper> {
+        if self.hertz == 0.0 {
+            return Some(Shaper::NONE);
+        }
+        let (_, most) = Shaper::NAMES.iter().find(|(name, _)| *name == self.name)?;
+        // No more than half of what it takes to swing at all.
+        let damping = (0.0..=most.min(0.5)).contains(&self.damping);
+        if !(damping && (15.0..=1000.0).contains(&self.hertz)) {
+            return None;
+        }
+        Shaper::named(self.name, self.hertz, self.damping)
+    }
+}
+
+/// How much filament `G10` pulls back, and `G11` pushes again: Klipper's
+/// `[firmware_retraction]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Retraction {
+    /// How much, in millimetres.
+    pub length: f32,
+    /// How fast, in mm/s.
+    pub speed: f32,
+    /// How much more than that is pushed again, in millimetres.
+    pub extra: f32,
+    /// How fast that is, in mm/s.
+    pub back_speed: f32,
+}
+
 /// Everything about one model of machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
@@ -185,6 +239,13 @@ pub struct Profile {
     pub laser: Option<Laser>,
     /// What says whether there is filament.
     pub sensor: FilamentSensor,
+    /// What the shapers in `engine` are made from, if a job may change them.
+    pub shaping: Option<[Shaping; 3]>,
+    /// What `G10` and `G11` do, if anything.
+    pub retraction: Option<Retraction>,
+    /// How many steps the extruder's motor makes in a turn of the wheel that pushes the
+    /// filament. Zero if that cannot be changed by a job.
+    pub filament_turn: f32,
     /// For X, Y, Z and the filament, if nobody has measured yet how far one turn of its
     /// motor goes: the millimetres that `engine` has for one, which are not true. It
     /// only turns to be measured then.

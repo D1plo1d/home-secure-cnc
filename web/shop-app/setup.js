@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
   // What is the board's, and not the machine's: this board has its own.

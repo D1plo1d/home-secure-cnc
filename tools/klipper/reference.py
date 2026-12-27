@@ -15,8 +15,10 @@ gets. What comes out is a numpy archive:
 - `plan`: a row for each move: when it begins, how long it speeds up, goes on and slows down,
   how fast it begins, goes and ends, its acceleration and its length; where X, Y, Z and E
   begin, how far each goes for a millimetre of it, and the pressure advance.
-- `shaper_x`, `shaper_y`: the impulses of the shapers, a row of shares and one of delays.
-- `smooth`: the window that the extruder is smoothed over, in seconds.
+- `shapers`: the impulses of the shapers of X, Y and Z, a row of shares and one of delays for
+  each, every time that they changed, and `shaped`: from when on.
+- `smooth`: the window that the extruder is smoothed over, in seconds, every time that it
+  changed, and `smoothed`: from when on.
 """
 
 import logging
@@ -125,7 +127,7 @@ def run(klipper, config, job, out):
             },
         )
 
-        rows = []
+        rows, shapers, windows = [], [], []
 
         def watch():
             toolhead = printer.lookup_object("toolhead")
@@ -166,6 +168,41 @@ def run(klipper, config, job, out):
             queue.flush = note_flush
             toolhead._process_lookahead = note_process
 
+            def shapes():
+                found = shaper.get_shapers() if shaper else [None] * 3
+                out = np.zeros((3, 2, 5))
+                out[:, 0, 0] = 1.0
+                for axis, one in zip(out, found):
+                    count, shares, delays = one.get_shaper() if one else (0, [], [])
+                    if count:
+                        axis[0, :count], axis[1, :count] = shares, delays
+                return out
+
+            def window():
+                return pressure.pressure_advance_smooth_time if pressure.pressure_advance else 0.0
+
+            shaper = printer.lookup_object("input_shaper", None)
+            pressure = toolhead.get_extruder().extruder_stepper
+            shapers.append((0.0, shapes()))
+            windows.append((0.0, window()))
+
+            # The jobs here have both rest for two seconds before they change any of it.
+            def watched(what, notes, look):
+                def then(*args):
+                    done = what(*args)
+                    notes.append((toolhead.print_time - 1.0, look()))
+                    return done
+
+                return then
+
+            pressure._set_pressure_advance = watched(
+                pressure._set_pressure_advance, windows, window
+            )
+            if shaper:
+                shaper._update_input_shaping = watched(
+                    shaper._update_input_shaping, shapers, shapes
+                )
+
         printer.register_event_handler("klippy:ready", watch)
         result = printer.run()
         steps = {}
@@ -177,14 +214,11 @@ def run(klipper, config, job, out):
                 steps[name] = expand(stepper)
             extruder = printer.lookup_object("extruder")
             steps["e"] = expand(extruder.extruder_stepper.stepper)
-            pressure = extruder.extruder_stepper
-            steps["smooth"] = np.array(
-                pressure.pressure_advance_smooth_time if pressure.pressure_advance else 0.0
-            )
-            shaper = printer.lookup_object("input_shaper", None)
-            for i, name in enumerate(("shaper_x", "shaper_y")):
-                _, shares, delays = shaper.get_shapers()[i].get_shaper() if shaper else (0, [], [])
-                steps[name] = np.array([shares or [1.0], delays or [0.0]])
+            for when, what, notes in (
+                ("shaped", "shapers", shapers),
+                ("smoothed", "smooth", windows),
+            ):
+                steps[when], steps[what] = (np.array(all) for all in zip(*notes))
     main.finalize()
     if result != "exit" or kept.said:
         return f"{result}: {'; '.join(kept.said) or printer.get_state_message()}"

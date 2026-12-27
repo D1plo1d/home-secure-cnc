@@ -28,6 +28,10 @@ const GAP: u32 = 1;
 /// Slots from setting the direction to the first step.
 const SETTLE: u32 = 2;
 
+fn scale(steps_per_mm: f32) -> i64 {
+    libm::roundf(steps_per_mm * (1 << 20) as f32) as i64
+}
+
 /// Follows a position with whole steps.
 #[derive(Clone, Debug)]
 pub(crate) struct Stepper {
@@ -39,6 +43,8 @@ pub(crate) struct Stepper {
     step: u16,
     dir: u16,
     reversed: bool,
+    /// Whether that is the other way round than it was set up.
+    turned: bool,
     /// The position the steps so far stand for.
     reached: i64,
     /// Steps so far, forwards less backwards.
@@ -57,16 +63,33 @@ impl Stepper {
             return None;
         }
         Some(Self {
-            scale: libm::roundf(config.steps_per_mm * (1 << 20) as f32) as i64,
+            scale: scale(config.steps_per_mm),
             step: 1 << config.step_bit,
             dir: 1 << config.dir_bit,
             reversed: config.reversed,
+            turned: false,
             reached: 0,
             count: 0,
             error: 0,
             forwards: true,
             wait: 0,
         })
+    }
+
+    /// Has the motor take so many steps for a millimetre from now on, and `turned` the other
+    /// way round than it was wired, at rest at `position`. It does not move for that.
+    /// `false` if it cannot be.
+    pub(crate) fn set_scale(&mut self, steps_per_mm: f32, turned: bool, position: i64) -> bool {
+        if !(steps_per_mm > 0.01 && steps_per_mm <= 4000.0) {
+            return false;
+        }
+        self.scale = scale(steps_per_mm);
+        if turned != self.turned {
+            self.turned = turned;
+            self.reversed = !self.reversed;
+        }
+        self.reset(position);
+        true
     }
 
     pub(crate) fn pins(&self) -> [u16; 2] {

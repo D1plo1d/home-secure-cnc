@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
+use crate::gcode::Words;
+use crate::{
+    BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile, Retraction,
+    Shaping,
+};
 use hs_motion::{
     AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, millimetres, units,
 };
@@ -493,6 +497,14 @@ enum Then {
     Probe(usize, f32, f32),
     /// Another pressure advance, smoothed over another window.
     Press(f32, f32),
+    /// The axes are shaped as `Modes::shaping` says.
+    Shape,
+    /// The extruder's motor makes so many steps for a millimetre, the other way round if
+    /// less than nothing.
+    Filament(f32),
+    /// Go by how uneven the bed is, or no longer.
+    Follow(bool),
+    Cancel,
     Finish,
 }
 
@@ -699,6 +711,14 @@ struct Modes {
     flow: f64,
     /// The window that pressure advance is smoothed over, in seconds.
     smooth: f32,
+    /// By how much more than `G92` said zero is moved, for X, Y, Z and the filament
+    /// (`SET_GCODE_OFFSET`). It outlasts homing.
+    offset: [f32; AXES],
+    /// How the axes are shaped, if the job may say so.
+    shaping: Option<[Shaping; 3]>,
+    /// What `G10` and `G11` do, and whether the filament is back.
+    retraction: Option<Retraction>,
+    is_back: bool,
     /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
     lights: Lights,
@@ -713,9 +733,33 @@ const FRESH: Modes = Modes {
     e: 0.0,
     flow: 1.0,
     smooth: 0.0,
+    offset: [0.0; AXES],
+    shaping: None,
+    retraction: None,
+    is_back: false,
     spindle: 0.0,
     lights: Lights::No,
 };
+
+/// How many states a job can have saved at a time, by different names.
+const SAVED: usize = 8;
+
+/// What `SAVE_GCODE_STATE` keeps, and `RESTORE_GCODE_STATE` brings back.
+#[derive(Clone, Copy, Debug)]
+struct Saved {
+    /// Of the name that it goes by.
+    mark: u64,
+    relative: bool,
+    relative_e: bool,
+    feed: f32,
+    speed: f32,
+    flow: f64,
+    e: f64,
+    zero: [f32; 3],
+    offset: [f32; AXES],
+    /// Where the head was.
+    at: [f64; 3],
+}
 
 /// A 3D printer or CNC machine, with room for `N` queued moves.
 ///
@@ -750,6 +794,7 @@ pub struct Controller<const N: usize> {
     ended: Option<Ended>,
     trouble: Option<Trouble>,
     modes: Modes,
+    saved: [Option<Saved>; SAVED],
     hold: Option<Hold>,
     arc: Option<Arc>,
     homing: Option<Homing>,
@@ -882,6 +927,7 @@ impl<const N: usize> Controller<N> {
             ended: None,
             trouble: None,
             modes: FRESH,
+            saved: [None; SAVED],
             hold: None,
             arc: None,
             homing: None,
@@ -1726,6 +1772,7 @@ impl<const N: usize> Controller<N> {
         self.aside = None;
         if self.job {
             self.job = false;
+            self.zero_again();
             self.ended = Some(Ended::Cancelled);
         }
         self.forget();
@@ -1873,12 +1920,24 @@ impl<const N: usize> Controller<N> {
         self.line_no = 0;
         self.ended = None;
         self.trouble = None;
-        self.modes = FRESH;
+        self.modes = Modes {
+            shaping: self.profile.shaping,
+            retraction: self.profile.retraction,
+            ..FRESH
+        };
+        self.saved = [None; SAVED];
         // What the job before this one asked for was for that one.
         let engine = &self.profile.engine;
         self.engine.set_pace(engine.pace());
         self.modes.smooth = engine.machine.pressure_smooth;
-        self.press(engine.machine.pressure_advance, self.modes.smooth);
+        let (advance, steps) = (
+            engine.machine.pressure_advance,
+            engine.machine.steppers[E].steps_per_mm,
+        );
+        self.press(advance, self.modes.smooth);
+        self.shape();
+        self.gear(steps);
+        self.follow_again(false);
         self.speed = 1.0;
         self.layer = 0;
         self.laying = 0;
@@ -2205,9 +2264,18 @@ impl<const N: usize> Controller<N> {
         self.forget();
         self.returning = None;
         self.job = false;
+        self.zero_again();
         self.ended = Some(ended);
         self.state = State::Idle;
         self.since = self.now;
+    }
+
+    /// What a print has said of where its zero is was for that print. A mill's is where its
+    /// stock is, and stays.
+    fn zero_again(&mut self) {
+        if self.tool == Kind::Printer {
+            self.zero = self.zero_before;
+        }
     }
 
     fn fail(&mut self, trouble: Trouble) {
@@ -2338,6 +2406,11 @@ impl<const N: usize> Controller<N> {
             }
             Then::Probe(axis, to, speed) => self.probe(axis, to, speed),
             Then::Press(advance, smooth) => self.press(advance, smooth),
+            Then::Shape => self.shape(),
+            Then::Filament(steps) => self.gear(steps),
+            Then::Follow(true) => self.follow_again(true),
+            Then::Follow(false) => self.unfollow(),
+            Then::Cancel => self.cancel(),
             Then::Finish => self.finish(Ended::Done),
         }
     }
@@ -2351,6 +2424,35 @@ impl<const N: usize> Controller<N> {
             0.0 => 0.0,
             _ => smooth,
         });
+    }
+
+    /// Shapes the axes as the job says, or the machine's settings. The machine rests.
+    fn shape(&mut self) {
+        if let Some(shaping) = self.modes.shaping {
+            let shapers = shaping.map(|axis| axis.shaper().unwrap_or(hs_motion::Shaper::NONE));
+            self.engine.set_shapers(&shapers);
+        }
+    }
+
+    /// Has the extruder's motor make so many steps for a millimetre of filament. The machine
+    /// rests.
+    fn gear(&mut self, steps: f32) {
+        self.engine.set_filament(fabsf(steps), steps < 0.0);
+    }
+
+    /// Goes by how uneven the bed is again. If nobody knows that yet, the probe finds out, if
+    /// a job may wait for it.
+    fn follow_again(&mut self, job: bool) {
+        if !self.follows_bed() || self.homed != [true; 3] || self.engine.mesh().is_some() {
+            return;
+        }
+        match self.mesh.take() {
+            Some(mesh) => self.engine.set_mesh(Some(mesh)),
+            None if job => {
+                self.level(true);
+            }
+            None => {}
+        }
     }
 
     /// How many of so many layers have been read and not begun. `from`: 0 if they begin
@@ -2390,108 +2492,290 @@ impl<const N: usize> Controller<N> {
             self.layer += 1;
             self.opens = true;
         }
-        let done = match Line::read(text) {
-            Ok(line) if line.words().is_empty() => Ok(()),
-            Ok(line) => self.obey(&line),
-            // Klipper's own commands are words. Those for heaters and for how moves are
-            // planned matter; the rest are left out.
-            Err(_)
-                if text.first().is_some_and(|b| b.is_ascii_uppercase())
-                    && text
-                        .get(1)
-                        .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_') =>
-            {
-                self.obey_words(text)
-            }
-            Err(_) => Err(Trouble::Unreadable),
+        let done = match Words::read(text) {
+            // Klipper's own commands are words.
+            Some(words) => self.obey_words(&words),
+            None => match Line::read(text) {
+                Ok(line) if line.words().is_empty() => Ok(()),
+                Ok(line) => self.obey(&line),
+                // Some have words for people, or for something else, behind a number.
+                Err(_) if is_passed_over(text) => Ok(()),
+                Err(_) => Err(Trouble::Unreadable),
+            },
         };
         if let Err(trouble) = done {
             self.fail(trouble);
         }
     }
 
-    /// Obeys those of Klipper's commands that are about heaters, or about how moves are
-    /// planned.
-    fn obey_words(&mut self, text: &[u8]) -> Result<(), Trouble> {
-        let mut words = text
-            .split(|b| b.is_ascii_whitespace())
-            .take_while(|word| !word.starts_with(b";"))
-            .filter(|word| !word.is_empty());
-        let command = words.next().unwrap_or_default();
-        let value = |name: &[u8]| {
-            words.clone().find_map(|word| {
-                let (key, value) = word.split_at(word.iter().position(|b| *b == b'=')?);
-                let value = value[1..].trim_ascii();
-                let bare = value.strip_prefix(b"\"").unwrap_or(value);
-                let bare = bare.strip_suffix(b"\"").unwrap_or(bare);
-                key.eq_ignore_ascii_case(name).then_some(bare)
-            })
+    /// Obeys those of Klipper's commands that have to do with what is made. As with Klipper,
+    /// one that nobody knows is passed over.
+    fn obey_words(&mut self, words: &Words<'_>) -> Result<(), Trouble> {
+        let number = |key: &str| match words.number(key) {
+            Ok(number) => Ok(number.map(|number| number as f32)),
+            Err(_) => Err(Trouble::Unreadable),
         };
-        let number = |name: &[u8]| match value(name) {
-            None => Ok(None),
-            Some(value) => core::str::from_utf8(value)
-                .ok()
-                .and_then(|text| text.parse::<f32>().ok())
-                .filter(|number| number.is_finite())
-                .map(Some)
-                .ok_or(Trouble::Unreadable),
+        let within = |key: &str, range: core::ops::RangeInclusive<f32>| match number(key)? {
+            Some(number) if !range.contains(&number) => Err(Trouble::CannotDo),
+            number => Ok(number),
         };
-        let which = |name: &[u8]| match value(name) {
-            Some(b"extruder") => Ok(NOZZLE),
-            Some(b"heater_bed") => Ok(BED),
+        let which = |key: &str| match words.value(key) {
+            Some(name) if name.is("extruder") => Ok(NOZZLE),
+            Some(name) if name.is("heater_bed") => Ok(BED),
             _ => Err(Trouble::CannotDo),
         };
-        if command.eq_ignore_ascii_case(b"TURN_OFF_HEATERS") {
-            self.change(Change::Heat(NOZZLE, 0.0));
-            self.change(Change::Heat(BED, 0.0));
-        } else if command.eq_ignore_ascii_case(b"SET_HEATER_TEMPERATURE") {
-            let to = number(b"TARGET")?.unwrap_or(0.0);
-            self.heat_later(which(b"HEATER")?, to)?;
-        } else if command.eq_ignore_ascii_case(b"SET_VELOCITY_LIMIT") {
-            let pace = self.engine.pace();
-            self.engine.set_pace(Pace {
-                speed: number(b"VELOCITY")?.unwrap_or(pace.speed),
-                accel: number(b"ACCEL")?.unwrap_or(pace.accel),
-                corner_speed: number(b"SQUARE_CORNER_VELOCITY")?.unwrap_or(pace.corner_speed),
-                cruise_ratio: number(b"MINIMUM_CRUISE_RATIO")?.unwrap_or(pace.cruise_ratio),
-                ..pace
-            });
-        } else if command.eq_ignore_ascii_case(b"SET_PRESSURE_ADVANCE") {
-            if value(b"EXTRUDER").is_some() && which(b"EXTRUDER")? != NOZZLE {
-                return Err(Trouble::CannotDo);
+        // There is one extruder, so naming it is as good as not.
+        let extruder = || match words.value("EXTRUDER") {
+            Some(name) if !name.is("extruder") => Err(Trouble::CannotDo),
+            _ => Ok(()),
+        };
+        // No macro of Klipper's has a longer name.
+        let mut name = [0; 40];
+        let Some(name) = name.get_mut(..words.name.len()) else {
+            return Ok(());
+        };
+        name.copy_from_slice(words.name);
+        name.make_ascii_uppercase();
+        let sound = || words.check().map_err(|_| Trouble::Unreadable);
+        match &*name {
+            b"TURN_OFF_HEATERS" => {
+                self.change(Change::Heat(NOZZLE, 0.0));
+                self.change(Change::Heat(BED, 0.0));
             }
-            let pace = self.engine.pace();
-            let advance = number(b"ADVANCE")?.unwrap_or(pace.advance);
-            let smooth = number(b"SMOOTH_TIME")?.unwrap_or(self.modes.smooth);
-            if !(0.0..=2.0).contains(&advance) || !(0.0..=0.2).contains(&smooth) {
-                return Err(Trouble::CannotDo);
+            b"SET_HEATER_TEMPERATURE" => {
+                sound()?;
+                let to = number("TARGET")?.unwrap_or(0.0);
+                self.heat_later(which("HEATER")?, to)?;
             }
-            let same = smooth == self.modes.smooth && (advance == 0.0) == (pace.advance == 0.0);
-            self.modes.smooth = smooth;
-            if same {
-                self.engine.set_pace(Pace { advance, ..pace });
-            } else if self.is_reading() {
-                self.press(advance, smooth);
-            } else {
-                // Klipper stops for that as well.
-                self.after(Then::Press(advance, smooth));
+            b"TEMPERATURE_WAIT" => {
+                sound()?;
+                let which = which("SENSOR")?;
+                let (low, high) = (number("MINIMUM")?, number("MAXIMUM")?);
+                if self.heaters[which].is_none() {
+                    return Err(Trouble::CannotDo);
+                }
+                if low.is_none() && high.is_none() {
+                    return Err(Trouble::Unreadable);
+                }
+                let (low, high) = (low.unwrap_or(f32::MIN), high.unwrap_or(f32::MAX));
+                self.after(Then::HeatWithin(which, low, high));
             }
-        } else if command.eq_ignore_ascii_case(b"BED_MESH_CALIBRATE") {
-            self.check_homed()?;
-            self.after(Then::Level);
-        } else if command.eq_ignore_ascii_case(b"TEMPERATURE_WAIT") {
-            let which = which(b"SENSOR")?;
-            let (low, high) = (number(b"MINIMUM")?, number(b"MAXIMUM")?);
-            if self.heaters[which].is_none() {
-                return Err(Trouble::CannotDo);
+            b"SET_VELOCITY_LIMIT" => {
+                sound()?;
+                let pace = self.engine.pace();
+                self.engine.set_pace(Pace {
+                    speed: number("VELOCITY")?.unwrap_or(pace.speed),
+                    accel: number("ACCEL")?.unwrap_or(pace.accel),
+                    corner_speed: number("SQUARE_CORNER_VELOCITY")?.unwrap_or(pace.corner_speed),
+                    cruise_ratio: number("MINIMUM_CRUISE_RATIO")?.unwrap_or(pace.cruise_ratio),
+                    ..pace
+                });
             }
-            if low.is_none() && high.is_none() {
-                return Err(Trouble::Unreadable);
+            b"SET_PRESSURE_ADVANCE" => {
+                sound()?;
+                extruder()?;
+                let pace = self.engine.pace();
+                let advance = within("ADVANCE", 0.0..=2.0)?.unwrap_or(pace.advance);
+                let smooth = within("SMOOTH_TIME", 0.0..=0.2)?.unwrap_or(self.modes.smooth);
+                let same = smooth == self.modes.smooth && (advance == 0.0) == (pace.advance == 0.0);
+                self.modes.smooth = smooth;
+                if same {
+                    self.engine.set_pace(Pace { advance, ..pace });
+                } else {
+                    // Klipper stops for that as well.
+                    self.at_rest(Then::Press(advance, smooth));
+                }
             }
-            let (low, high) = (low.unwrap_or(f32::MIN), high.unwrap_or(f32::MAX));
-            self.after(Then::HeatWithin(which, low, high));
+            b"SET_INPUT_SHAPER" => {
+                let Some(mut shaping) = self.modes.shaping else {
+                    return Ok(());
+                };
+                sound()?;
+                if words.told().next().is_none() {
+                    return Ok(());
+                }
+                let keys = [
+                    ["SHAPER_TYPE_X", "SHAPER_FREQ_X", "DAMPING_RATIO_X"],
+                    ["SHAPER_TYPE_Y", "SHAPER_FREQ_Y", "DAMPING_RATIO_Y"],
+                    ["SHAPER_TYPE_Z", "SHAPER_FREQ_Z", "DAMPING_RATIO_Z"],
+                ];
+                for (axis, [kind, hertz, damping]) in shaping.iter_mut().zip(keys) {
+                    if let Some(kind) = words.value("SHAPER_TYPE").or(words.value(kind)) {
+                        let mut room = [0; 12];
+                        let kind = kind.text(&mut room).map_err(|_| Trouble::CannotDo)?;
+                        axis.name = Shaping::known(kind).ok_or(Trouble::CannotDo)?;
+                    }
+                    axis.hertz = number(hertz)?.unwrap_or(axis.hertz);
+                    axis.damping = number(damping)?.unwrap_or(axis.damping);
+                    axis.shaper().ok_or(Trouble::CannotDo)?;
+                }
+                self.modes.shaping = Some(shaping);
+                self.at_rest(Then::Shape);
+            }
+            b"SET_EXTRUDER_ROTATION_DISTANCE" => {
+                sound()?;
+                extruder()?;
+                let Some(turn) = number("DISTANCE")? else {
+                    return Ok(());
+                };
+                let steps = self.profile.filament_turn / turn;
+                if !(0.5..=4000.0).contains(&fabsf(steps)) {
+                    return Err(Trouble::CannotDo);
+                }
+                self.at_rest(Then::Filament(steps));
+            }
+            b"SAVE_GCODE_STATE" => {
+                sound()?;
+                let now = Saved {
+                    mark: mark(words),
+                    relative: self.modes.relative,
+                    relative_e: self.modes.relative_e,
+                    feed: self.modes.feed,
+                    speed: self.speed,
+                    flow: self.modes.flow,
+                    e: self.modes.e,
+                    zero: self.zero,
+                    offset: self.modes.offset,
+                    at: self.exact_end(),
+                };
+                let mut saved = self.saved.iter_mut();
+                let same = |s: &&mut Option<Saved>| s.is_some_and(|s| s.mark == now.mark);
+                let place = match saved.find(same) {
+                    Some(place) => place,
+                    None => {
+                        let free = self.saved.iter_mut().find(|s| s.is_none());
+                        free.ok_or(Trouble::CannotDo)?
+                    }
+                };
+                *place = Some(now);
+            }
+            b"RESTORE_GCODE_STATE" => {
+                sound()?;
+                let wanted = mark(words);
+                let mut saved = self.saved.iter().flatten();
+                let then = *saved
+                    .find(|saved| saved.mark == wanted)
+                    .ok_or(Trouble::CannotDo)?;
+                self.modes.relative = then.relative;
+                self.modes.relative_e = then.relative_e;
+                self.modes.feed = then.feed;
+                self.modes.flow = then.flow;
+                // The filament is where it is, and is called what it was called then.
+                self.modes.e = then.e;
+                self.modes.offset = then.offset;
+                self.speed = then.speed;
+                self.zero = then.zero;
+                if number("MOVE")?.is_some_and(|goes| goes != 0.0) {
+                    self.goes_as_told(then.at, 0.0, within("MOVE_SPEED", 0.0..=1e6)?)?;
+                }
+            }
+            b"SET_GCODE_OFFSET" => {
+                sound()?;
+                let keys = [
+                    ("X", "X_ADJUST"),
+                    ("Y", "Y_ADJUST"),
+                    ("Z", "Z_ADJUST"),
+                    ("E", "E_ADJUST"),
+                ];
+                let mut by = [0.0; AXES];
+                for (i, (key, adjust)) in keys.into_iter().enumerate() {
+                    let is = self.modes.offset[i];
+                    by[i] = match number(key)? {
+                        Some(to) => to - is,
+                        None => number(adjust)?.unwrap_or(0.0),
+                    };
+                    self.modes.offset[i] = is + by[i];
+                }
+                for i in 0..3 {
+                    self.zero[i] += by[i];
+                }
+                let moves = number("MOVE")?.is_some_and(|goes| goes != 0.0);
+                if moves {
+                    let mut to = self.exact_end();
+                    for i in 0..3 {
+                        to[i] += f64::from(by[i]);
+                    }
+                    self.goes_as_told(to, by[E], within("MOVE_SPEED", 0.0..=1e6)?)?;
+                } else {
+                    self.modes.e -= f64::from(by[E]) / self.modes.flow;
+                }
+            }
+            b"SET_RETRACTION" => {
+                let Some(now) = self.modes.retraction else {
+                    return Ok(());
+                };
+                sound()?;
+                self.modes.retraction = Some(Retraction {
+                    length: within("RETRACT_LENGTH", 0.0..=100.0)?.unwrap_or(now.length),
+                    speed: within("RETRACT_SPEED", 1.0..=1000.0)?.unwrap_or(now.speed),
+                    extra: within("UNRETRACT_EXTRA_LENGTH", 0.0..=100.0)?.unwrap_or(now.extra),
+                    back_speed: within("UNRETRACT_SPEED", 1.0..=1000.0)?.unwrap_or(now.back_speed),
+                });
+                self.modes.is_back = false;
+            }
+            b"BED_MESH_CALIBRATE" => {
+                self.check_homed()?;
+                self.after(Then::Level);
+            }
+            b"BED_MESH_CLEAR" => self.after(Then::Follow(false)),
+            // There is one, whatever its name.
+            b"BED_MESH_PROFILE" => {
+                sound()?;
+                if words.value("LOAD").is_some() && self.profile.bed.is_some() {
+                    self.check_homed()?;
+                    self.after(Then::Follow(true));
+                }
+            }
+            b"PAUSE" => self.after(Then::Wait(Reason::Program)),
+            b"CANCEL_PRINT" => self.after(Then::Cancel),
+            _ => {}
         }
         Ok(())
+    }
+
+    /// Does something that says how the machine goes from now on, once it rests. A job that
+    /// is only read again does it at once.
+    fn at_rest(&mut self, then: Then) {
+        match self.is_reading() {
+            true => self.then(then),
+            false => self.after(then),
+        }
+    }
+
+    /// A move that is asked for with a command: at `speed` in mm/s, or else as fast as the
+    /// job goes.
+    fn goes_as_told(
+        &mut self,
+        to: [f64; 3],
+        extrude: f32,
+        speed: Option<f32>,
+    ) -> Result<(), Trouble> {
+        let speed = match speed {
+            Some(0.0) => return Err(Trouble::CannotDo),
+            Some(speed) => speed,
+            None => self.modes.feed * self.speed,
+        };
+        let to = self.allowed(to, extrude, true)?;
+        self.push_exactly(to, extrude, speed, Beam::Off)
+    }
+
+    /// Pulls the filament back or pushes it again, as `G10` and `G11` have it.
+    fn pull_or_push(&mut self, back: bool) -> Result<(), Trouble> {
+        let Some(retraction) = self.modes.retraction else {
+            return Ok(());
+        };
+        if core::mem::replace(&mut self.modes.is_back, back) == back {
+            return Ok(());
+        }
+        let (length, speed) = match back {
+            true => (-retraction.length, retraction.speed),
+            false => (retraction.length + retraction.extra, retraction.back_speed),
+        };
+        // Klipper has this as a line of G-code, with so many digits.
+        let length = libm::round(f64::from(length) * 1e5) / 1e5;
+        let speed = libm::floorf(speed * 60.0) / 60.0 * self.speed;
+        let to = self.exact_end();
+        self.goes_as_told(to, (length * self.modes.flow) as f32, Some(speed))
     }
 
     /// Heats a heater once the head is where the job is now.
@@ -2570,11 +2854,19 @@ impl<const N: usize> Controller<N> {
                     }
                     return Ok(());
                 }
+                (b'G', 100 | 110) if self.tool == Kind::Printer => {
+                    return self.pull_or_push(code == 100);
+                }
                 (b'G', 200) => self.modes.inches = true,
                 (b'G', 210) => self.modes.inches = false,
                 (b'G', 280) => {
                     let axes = b"XYZ".map(|a| line.has(a));
-                    let axes = if axes == [false; 3] { [true; 3] } else { axes };
+                    let axes = if axes == [false; 3] || self.is_delta() {
+                        [true; 3]
+                    } else {
+                        axes
+                    };
+                    self.zero_from_offset(axes);
                     self.after(Then::Home(axes));
                     return Ok(());
                 }
@@ -2607,6 +2899,10 @@ impl<const N: usize> Controller<N> {
                     }
                     if let Some(value) = line.number(b'E') {
                         self.modes.e = value;
+                    }
+                    if self.tool == Kind::Printer && !b"XYZE".iter().any(|l| line.has(*l)) {
+                        // As with Klipper: all of it is zero here.
+                        (self.zero, self.modes.e) = (end, 0.0);
                     }
                     return Ok(());
                 }
@@ -2694,9 +2990,8 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 }
                 (b'M', 2200) => {
-                    if let Some(percent) = line.number(b'S') {
-                        self.speed = (percent as f32 / 100.0).clamp(0.1, 3.0);
-                    }
+                    let percent = line.number(b'S').unwrap_or(100.0);
+                    self.speed = (percent as f32 / 100.0).clamp(0.1, 3.0);
                     return Ok(());
                 }
                 (b'M', 4000) => {
@@ -2705,6 +3000,10 @@ impl<const N: usize> Controller<N> {
                 }
                 (b'M', 6000) => {
                     self.after(Then::Wait(Reason::Filament));
+                    return Ok(());
+                }
+                (b'M', 1120) if !self.is_reading() => {
+                    self.stop(Fault::Pressed);
                     return Ok(());
                 }
                 // Anything else does no harm to leave out.
@@ -2757,6 +3056,17 @@ impl<const N: usize> Controller<N> {
         self.hold = Some(Hold::Moves(then));
     }
 
+    /// Once an axis of a printer has homed, `G92` is forgotten for it, and what
+    /// `SET_GCODE_OFFSET` said is not. A belt's zero is wherever it is.
+    fn zero_from_offset(&mut self, axes: [bool; 3]) {
+        if self.tool == Kind::Printer {
+            let known = self.profile.known();
+            for i in (0..3).filter(|&i| axes[i] && !known[i]) {
+                self.zero[i] = self.modes.offset[i];
+            }
+        }
+    }
+
     fn check_homed(&self) -> Result<(), Trouble> {
         if self.homed == [true; 3] || self.is_reading() {
             Ok(())
@@ -2784,8 +3094,7 @@ impl<const N: usize> Controller<N> {
     }
 
     fn go(&mut self, line: &Line, scale: f64, machine_zero: bool) -> Result<(), Trouble> {
-        let at = self.exact_end();
-        let mut to = self.target(line, scale, machine_zero);
+        let to = self.target(line, scale, machine_zero);
         let mut extrude = 0.0;
         if let Some(value) = line.number(b'E') {
             let value = value * scale;
@@ -2799,24 +3108,10 @@ impl<const N: usize> Controller<N> {
             extrude = ((e - self.modes.e) * self.modes.flow) as f32;
             self.modes.e = e;
         }
-        if extrude != 0.0 && self.tool != Kind::Printer {
-            return Err(Trouble::CannotDo);
-        }
-        if extrude != 0.0 && !self.is_warm() && !self.is_reading() {
-            return Err(Trouble::Cold);
-        }
-        if to != at || self.modes.motion >= 2 {
+        if self.modes.motion >= 2 {
             self.check_homed()?;
         }
-        // What slicers have printers do before and after a print counts on Marlin,
-        // which goes no further than it can. That does no harm as long as nothing is
-        // laid down on the way.
-        if self.tool == Kind::Printer && extrude <= 0.0 && self.modes.motion < 2 {
-            let near = to.map(|to| to as f32);
-            if !self.engine.reaches(near) {
-                to = self.engine.nearest(near).map(f64::from);
-            }
-        }
+        let to = self.allowed(to, extrude, self.modes.motion < 2)?;
         let feed = self.modes.feed * self.speed;
         let beam = self.beam();
         match self.modes.motion {
@@ -2830,6 +3125,29 @@ impl<const N: usize> Controller<N> {
                 self.go_round(line, scale, clockwise_or_not == 2, to, extrude, feed)
             }
         }
+    }
+
+    /// Where the head goes for a move there, if it may go at all. `straight`: it is a line.
+    fn allowed(&self, to: [f64; 3], extrude: f32, straight: bool) -> Result<[f64; 3], Trouble> {
+        if extrude != 0.0 && self.tool != Kind::Printer {
+            return Err(Trouble::CannotDo);
+        }
+        if extrude != 0.0 && !self.is_warm() && !self.is_reading() {
+            return Err(Trouble::Cold);
+        }
+        if to != self.exact_end() {
+            self.check_homed()?;
+        }
+        // What slicers have printers do before and after a print counts on Marlin,
+        // which goes no further than it can. That does no harm as long as nothing is
+        // laid down on the way.
+        if self.tool == Kind::Printer && extrude <= 0.0 && straight {
+            let near = to.map(|to| to as f32);
+            if !self.engine.reaches(near) {
+                return Ok(self.engine.nearest(near).map(f64::from));
+            }
+        }
+        Ok(to)
     }
 
     fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32, beam: Beam) -> Result<(), Trouble> {
@@ -4309,6 +4627,29 @@ impl<const N: usize> Controller<N> {
             }
         }
     }
+}
+
+/// By which name a command of Klipper's means a state.
+fn mark(words: &Words<'_>) -> u64 {
+    match words.value("NAME") {
+        Some(name) => name.mark(),
+        None => 0,
+    }
+}
+
+/// Whether a line that makes no sense as G-code is one that Klipper passes over, too: an `M`
+/// that nobody knows, with anything behind it.
+fn is_passed_over(text: &[u8]) -> bool {
+    const KNOWN: [&[u8]; 14] = [
+        b"104", b"106", b"107", b"109", b"140", b"190", b"204", b"220", b"221", b"3", b"4", b"5",
+        b"6", b"400",
+    ];
+    let Some((b'M' | b'm', rest)) = text.split_first() else {
+        return false;
+    };
+    let end = rest.iter().position(|b| !b.is_ascii_digit());
+    let code = &rest[..end.unwrap_or(rest.len())];
+    !code.is_empty() && !KNOWN.contains(&code)
 }
 
 /// What was measured, with places that could not be felt as high as the nearest that

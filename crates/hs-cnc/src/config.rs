@@ -21,8 +21,8 @@
 //! by hand then, and `position_endstop` is where that is.
 
 use crate::{
-    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Source,
-    Thermistor, Tools, Verify,
+    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Probe, Profile, Retraction,
+    Shaping, Source, Thermistor, Tools, Verify,
 };
 use hs_motion::{
     BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round,
@@ -361,20 +361,26 @@ impl Settings {
                 4.0 * nozzle * nozzle / (core::f32::consts::PI * 0.25 * filament * filament)
             }
         };
+        let shaping = [
+            shaping(
+                config,
+                ["shaper_freq_x", "shaper_type_x", "damping_ratio_x"],
+            )?,
+            shaping(
+                config,
+                ["shaper_freq_y", "shaper_type_y", "damping_ratio_y"],
+            )?,
+            shaping(
+                config,
+                ["shaper_freq_z", "shaper_type_z", "damping_ratio_z"],
+            )?,
+        ];
+        let shapers = shaping.map(|axis| axis.shaper().unwrap_or(Shaper::NONE));
         let engine = EngineConfig {
             machine: MachineConfig {
                 kinematics,
                 steppers,
-                shapers: [
-                    shaper(
-                        config,
-                        ["shaper_freq_x", "shaper_type_x", "damping_ratio_x"],
-                    )?,
-                    shaper(
-                        config,
-                        ["shaper_freq_y", "shaper_type_y", "damping_ratio_y"],
-                    )?,
-                ],
+                shapers,
                 pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
                 pressure_smooth: match prints {
                     // Nothing is late for it then.
@@ -487,6 +493,12 @@ impl Settings {
                 },
                 laser: laser.map(|(_, laser)| laser),
                 sensor: filament.0,
+                shaping: config.has("input_shaper").then_some(shaping),
+                retraction: retraction(config)?,
+                filament_turn: match prints && !config.is_unmeasured("turn-e") {
+                    true if config.get(e, "microsteps").is_some() => steps_in_a_turn(config, e)?,
+                    _ => 0.0,
+                },
                 unmeasured,
             },
             sensors,
@@ -965,24 +977,40 @@ fn home_z_over(
     place.map(Some).ok_or(wrong(section, key, Why::Number))
 }
 
-fn shaper(config: &Config<'_>, [hertz, kind, damping]: [&'static str; 3]) -> Result<Shaper, Wrong> {
+fn shaping(
+    config: &Config<'_>,
+    [hertz, kind, damping]: [&'static str; 3],
+) -> Result<Shaping, Wrong> {
     let section = "input_shaper";
-    let hertz = config.number_or(section, hertz, 0.0, 0.0..=200.0)?;
-    if hertz == 0.0 {
-        return Ok(Shaper::NONE);
-    }
     let name = config
         .get(section, kind)
         .or_else(|| config.get(section, "shaper_type"));
-    if hertz < 15.0 {
-        return Err(wrong(section, kind, Why::Number));
+    let shaping = Shaping {
+        name: match name {
+            None => Shaping::NONE.name,
+            Some(name) => Shaping::known(name).ok_or(wrong(section, kind, Why::Unsupported))?,
+        },
+        hertz: config.number_or(section, hertz, 0.0, 0.0..=200.0)?,
+        damping: config.number_or(section, damping, Shaping::NONE.damping, 0.0..=0.5)?,
+    };
+    match shaping.shaper() {
+        Some(_) => Ok(shaping),
+        None => Err(wrong(section, hertz, Why::Number)),
     }
-    let damping = config.number_or(section, damping, 0.1, 0.0..=0.5)?;
-    Shaper::named(name.unwrap_or("mzv"), hertz, damping).ok_or(wrong(
-        section,
-        kind,
-        Why::Unsupported,
-    ))
+}
+
+/// What `G10` and `G11` do.
+fn retraction(config: &Config<'_>) -> Result<Option<Retraction>, Wrong> {
+    let section = "firmware_retraction";
+    if !config.has(section) {
+        return Ok(None);
+    }
+    Ok(Some(Retraction {
+        length: config.number_or(section, "retract_length", 0.0, 0.0..=100.0)?,
+        speed: config.number_or(section, "retract_speed", 20.0, 1.0..=1000.0)?,
+        extra: config.number_or(section, "unretract_extra_length", 0.0, 0.0..=100.0)?,
+        back_speed: config.number_or(section, "unretract_speed", 10.0, 1.0..=1000.0)?,
+    }))
 }
 
 fn heater(

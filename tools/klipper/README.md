@@ -20,8 +20,9 @@ tools/klipper/compare.py job printer.cfg job.gcode 100 100 10
 - **`printers.py`** makes up printers (Cartesian, CoreXY and delta, with any limits, input
   shaping and pressure advance) and jobs: long lines, zigzags, curves in fine pieces, what
   slicers write around a layer, spirals, wipes, anything after anything, with `M204`,
-  `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `M220`, `M221`, `G92`, and places and filament
-  said from zero or from where it is.
+  `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `SET_INPUT_SHAPER`, `M220`, `M221`, `G92`,
+  `SET_GCODE_OFFSET`, `G10`, `G11`, `SET_RETRACTION`, states that are saved and restored,
+  commands that nobody knows, and places and filament said from zero or from where it is.
 
 A step may be off by 1 µm, by 5 µs and by 2 µs for each second of the job. CI compares sixty
 jobs. `compare.py seed <n>` shows one of them in detail, and `docs/motion.md` has what came out
@@ -38,5 +39,7 @@ that of one in single precision, and one move is some 60 µs quicker with one of
 Jobs here keep away from what is different on purpose, or is chance with Klipper: moves
 shorter than 0.006 mm, a `square_corner_velocity` of exactly 0 (rounding then decides whether
 Klipper stops within a straight line), and smoothing windows that are no multiple of 0.2 ms.
+Both rest before another input shaper or smoothing window: Klipper shapes the end of the last move
+with the new one otherwise, and Print Secure waits until that is over.
 Where the head goes straight back, rounding has Klipper turn at some 0.0006 mm/s instead of
 stopping, which saves it a microsecond or two each time; `compare.py` allows for that.

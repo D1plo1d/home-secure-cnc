@@ -161,8 +161,8 @@ def record(klipper, config, job, at, place):
         kinematics = setting(config, "printer", "kinematics")
         motion = Motion(
             plan,
-            [found["shaper_x"], found["shaper_y"]],
-            found["smooth"],
+            (found["shaped"], found["shapers"]),
+            (found["smoothed"], found["smooth"]),
             list(towers(config)) if kinematics == "delta" else None,
             kinematics == "corexy",
         )

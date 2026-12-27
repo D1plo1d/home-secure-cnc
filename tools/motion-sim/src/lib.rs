@@ -35,7 +35,7 @@ pub fn printer_config() -> EngineConfig {
                 stepper(400.0, 2),
                 stepper(415.3, 3),
             ],
-            shapers: [Shaper::NONE; 2],
+            shapers: [Shaper::NONE; 3],
             pressure_advance: 0.0,
             pressure_smooth: 0.0,
             beam: None,

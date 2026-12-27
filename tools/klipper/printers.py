@@ -26,6 +26,7 @@ def printer(
     e_accel=None,
     jump=1,
     nozzle=0.4,
+    back=None,
 ):
     """A printer.cfg that both read."""
     pins = iter(f"gpio{n}" for n in range(64))
@@ -74,6 +75,8 @@ def printer(
         text += f"max_extrude_only_velocity: {e_speed}\n"
     if e_accel is not None:
         text += f"max_extrude_only_accel: {e_accel}\n"
+    if back:
+        text += "[firmware_retraction]\n" + "".join(f"{k}: {v}\n" for k, v in back.items())
     if shapers:
         kind, x, y, damping = shapers
         text += (
@@ -92,6 +95,53 @@ class Job:
         self.f = None
         # Whether places, and filament, are said from where it is; and what it counts.
         self.from_here, self.e_from_here, self.e = False, True, 0.0
+        # What is taken off places to say them, what of that is `SET_GCODE_OFFSET`'s, and the
+        # states that were saved.
+        self.zero, self.offset, self.saved = [0.0] * 3, [0.0] * 4, {}
+
+    def move_zero(self, by, goes):
+        """`SET_GCODE_OFFSET`."""
+        words = []
+        for i, add in by.items():
+            add = round(add, 3)
+            to = round(self.offset[i] + add, 3)
+            if self.dice.random() < 0.5:
+                words.append(f"{'XYZE'[i]}={to:.3f}")
+            else:
+                words.append(f"{'XYZE'[i]}_ADJUST={add:.3f}")
+            self.offset[i] = to
+            if i < 3:
+                self.zero[i] = round(self.zero[i] + add, 3)
+                if goes:
+                    self.at[i] = round(self.at[i] + add, 3)
+        if goes:
+            words.append("MOVE=1")
+            if self.dice.random() < 0.5:
+                words.append(f"MOVE_SPEED={self.dice.uniform(5, 100):.1f}")
+        self.say("SET_GCODE_OFFSET " + " ".join(words))
+
+    def save(self, name):
+        self.saved[name] = (
+            self.from_here,
+            self.e_from_here,
+            self.e,
+            list(self.zero),
+            list(self.offset),
+            list(self.at),
+            self.f,
+        )
+        self.say(f"SAVE_GCODE_STATE NAME={name}")
+
+    def restore(self, name, goes):
+        (self.from_here, self.e_from_here, self.e, zero, offset, at, self.f) = self.saved[name]
+        self.zero, self.offset = list(zero), list(offset)
+        words = f"RESTORE_GCODE_STATE NAME={name}"
+        if goes:
+            self.at = list(at)
+            words += " MOVE=1"
+            if self.dice.random() < 0.5:
+                words += f" MOVE_SPEED={self.dice.uniform(5, 200):.1f}"
+        self.say(words)
 
     def count(self, from_here, e_from_here):
         """Changes how places and filament are said. After `G91` both are from here, whatever
@@ -123,7 +173,7 @@ class Job:
         for i, (letter, to) in enumerate(zip("XYZ", (x, y, z))):
             if to is not None and round(to, digits) != self.at[i]:
                 before, self.at[i] = self.at[i], round(to, digits)
-                said = self.at[i] - before if self.from_here else self.at[i]
+                said = self.at[i] - (before if self.from_here else self.zero[i])
                 words.append(f"{letter}{said:.{digits}f}")
         if e is not None and round(e, 5):
             self.e = round(self.e + round(e, 5), 5)
@@ -258,9 +308,14 @@ def straight(job, dice, fast):
 KINDS = [lines, infill, curve, slices, vase, wander, straight]
 
 
-def said(job, dice, accel, advance):
-    """Something that is not a move, but has to do with how the next ones are planned."""
-    what = dice.randrange(11)
+def enough(value):
+    """Nothing shorter than what Print Secure joins to the next move, unless it is nothing."""
+    return value if abs(value) >= 0.006 else 0.0
+
+
+def said(job, dice, accel, advance, shaped):
+    """Something that is not a move, but has to do with how the next ones go."""
+    what = dice.randrange(20)
     if what == 0:
         job.say(f"M204 S{round(dice.uniform(0.1, 1) * accel)}")
     elif what == 1:
@@ -276,7 +331,7 @@ def said(job, dice, accel, advance):
     elif what == 4 and advance:
         job.say(f"SET_PRESSURE_ADVANCE ADVANCE={dice.uniform(0.01, 0.1):.4f}")
     elif what == 5:
-        job.say(f"M220 S{dice.randint(50, 150)}")
+        job.say(f"M220 S{dice.randint(50, 150)}" if dice.random() < 0.8 else "M220")
     elif what == 6:
         job.say(f"M221 S{dice.randint(80, 120)}")
     elif what == 7:
@@ -284,6 +339,68 @@ def said(job, dice, accel, advance):
         job.say(f"G92 E{job.e:.3f}")
     elif what in (8, 9):
         job.count(dice.random() < 0.3, dice.random() < 0.5)
+    elif what == 10:
+        axes = dice.sample(range(4), dice.randint(1, 3))
+        goes = dice.random() < 0.5
+        by = {i: enough(dice.uniform(*((-0.5, 0.5) if i > 1 else (-4, 4)))) for i in axes}
+        if not goes and 3 in by:
+            # The filament is called something else from then on.
+            job.e = round(job.e, 5)
+            job.say("G92 E0" if not job.e_from_here else "M221 S100")
+            job.e = 0.0
+            job.say(f"G92 E{job.e:.3f}")
+            by.pop(3)
+        if by:
+            job.move_zero(by, goes)
+    elif what == 11:
+        job.save(dice.choice(["one", "Two", '"a name"', "default"]))
+    elif what == 12 and job.saved:
+        name = dice.choice(list(job.saved))
+        far = math.dist(job.saved[name][5], job.at)
+        job.restore(name, dice.random() < 0.6 and (far == 0 or far > 0.02))
+    elif what == 13:
+        words = []
+        for i in dice.sample(range(3), dice.randint(1, 3)):
+            to = round(dice.uniform(-20, 20), 3)
+            words.append(f"{'XYZ'[i]}{to:.3f}")
+            job.zero[i] = round(job.at[i] - to, 3)
+        job.say("G92 " + " ".join(words))
+    elif what in (14, 15):
+        job.say("G10")
+        if dice.random() < 0.7:
+            wander(job, dice, 60)
+        if dice.random() < 0.3:
+            job.say(
+                f"SET_RETRACTION RETRACT_LENGTH={enough(dice.uniform(0, 4)):.3f}"
+                f" RETRACT_SPEED={dice.uniform(5, 60):.2f}"
+                f" UNRETRACT_EXTRA_LENGTH={dice.choice([0, 0.1])}"
+            )
+        job.say("G11")
+    elif what == 16 and shaped:
+        # Both have to rest for these, or what is changed counts for the end of a move with
+        # Klipper, and with Print Secure it does not.
+        job.say(REST)
+        kind = dice.choice(["zv", "MZV", "zvd", "ei", "2hump_ei", "3hump_ei"])
+        low = 48 if "hump" in kind else 30
+        words = [f"SHAPER_TYPE={kind}"]
+        words += [f"SHAPER_FREQ_{i}={dice.uniform(low, 120):.1f}" for i in "XY"]
+        if dice.random() < 0.4:
+            words.append(f"SHAPER_FREQ_Z={dice.choice([0, round(dice.uniform(50, 100), 1)])}")
+        if dice.random() < 0.5:
+            words.append(f"DAMPING_RATIO_X={dice.uniform(0.02, 0.2):.3f}")
+        dice.shuffle(words)
+        job.say("SET_INPUT_SHAPER " + " ".join(words))
+    elif what == 17:
+        job.say(REST)
+        job.say(
+            f"SET_PRESSURE_ADVANCE ADVANCE={dice.choice([0, round(dice.uniform(0.01, 0.1), 4)])}"
+            f" SMOOTH_TIME={dice.uniform(0.01, 0.05):.3f}"
+        )
+    elif what == 18:
+        job.say(dice.choice([
+            "M486 AStart of part 1", "UNKNOWN_COMMAND A=1", "G29.1", "M118 over there: 1/2",
+            'RESPOND TYPE=echo MSG="half; way"', "T0", "M205 X8 Y8", "M73 P10 R3",
+        ]))
     else:
         job.say(f"M106 S{dice.randrange(256)}")
 
@@ -322,13 +439,23 @@ def made_up(seed):
         e_accel=dice.choice([None, None, round(dice.uniform(300, 10000))]),
         jump=dice.choice([1, 1, round(dice.uniform(0.2, 10), 2)]),
         nozzle=dice.choice([0.4, 0.4, 0.25, 0.8]),
+        back=dice.choice([
+            None,
+            {"retract_length": round(enough(dice.uniform(0, 5)), 3), "retract_speed": dice.randint(5, 60)},
+            {
+                "retract_length": 1.2345678,
+                "retract_speed": 33.33,
+                "unretract_extra_length": 0.05,
+                "unretract_speed": 12.7,
+            },
+        ]),
     )
     at = (0, 0, 10) if delta else (120, 120, 10)
     job = Job(dice, at, (-60, 60) if delta else (10, 240))
     for _ in range(dice.randint(3, 6)):
         dice.choice(KINDS)(job, dice, speed)
         for _ in range(dice.choice([0, 1, 1, 2])):
-            said(job, dice, accel, advance)
+            said(job, dice, accel, advance, shapers)
             if dice.random() < 0.7:
                 dice.choice(KINDS)(job, dice, speed)
         if dice.random() < 0.7:

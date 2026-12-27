@@ -172,15 +172,29 @@ That was by accident, and is as with Klipper now:
 |---|---|---|
 | The first step after a motor has turned round | at half a step | a quarter of a step later, so that it does not tremble. Klipper drops steps to and fro within 0.75 ms instead |
 | Moves shorter than 5 µm on each axis | planned like any other, so the head nearly stops | joined to the next |
-| Look-ahead | by time, any number of moves | 128 moves. Very short ones at high speed come out slower |
+| Look-ahead | by time, any number of moves | 128 moves. Very short ones at high speed come out slower: see below |
 | `M204` and `SET_VELOCITY_LIMIT` | may ask for more than `printer.cfg` has, and count until it is restarted | held to `printer.cfg`, and count for one job |
 | Speed | any | up to 1000 mm/s, and 200,000 steps a second |
 | `M220` | any | 10 to 300% |
 | `pressure_advance_smooth_time` | up to 0.2 s | up to 0.05 s, in steps of 0.2 ms |
-| `G4`, `M400`, pressure advance on or off | go on at once | wait for the motors to rest first, some hundredths of a second |
+| `G4`, `M400`, pressure advance on or off, `SET_INPUT_SHAPER` | go on at once | wait for the motors to rest first, some hundredths of a second |
 | `G2`, `G3` | pieces of 1 mm, by `I` and `J` | pieces that are at most 0.005 mm off, by `R` too |
 | An uneven bed | moves are split | followed every 100 µs |
 | Outside the machine | an error | an error if filament is laid down; otherwise it stops at the edge |
+
+**What 128 moves cost.** The head never goes faster than it could stop within the moves that are
+known, so what counts is how long they are. Circles, on a CoreXY with input shaping:
+
+| Each move | 150 mm/s, 5000 mm/s² | 300, 5000 | 300, 10,000 | 500, 20,000 |
+|---|---|---|---|---|
+| 0.02 mm | 13% slower | 13% | 13% | 13% |
+| 0.05 mm | 0 | 41% | 16% | 31% |
+| 0.1 mm | 0 | 16% | 0 | 0 |
+| 0.2 mm | 0 | 0 | 0 | 0 |
+
+No sliced print came near that. Three finely curved models, sliced by PrusaSlicer at its usual
+resolution and at a twelfth of that, at 150 to 500 mm/s and with 5000 to 20,000 mm/s², took as long
+with 128 moves as with 4096 in all of 24 prints: half of their moves are longer than 0.4 mm.
 
 ## Not built yet
 
