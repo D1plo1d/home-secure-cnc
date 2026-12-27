@@ -106,7 +106,7 @@ the cache that both have for data, and to be in the way at the external RAM.
 The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. So a third is left,
 video takes some 5% of what there is, and a millisecond that takes longer than one is made up for
 by the twelve that are ready. This was reckoned before the planner
-was changed to be as Klipper's, which made the worst millisecond of a job some 5% longer.
+was changed to be as Klipper's, which made the worst millisecond of a job some 7% longer.
 **These are estimates.** Only a board can say what is so, and it
 does: see [below](camera.md#what-to-look-at-on-a-real-board).
 
