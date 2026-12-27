@@ -81,9 +81,9 @@ SET = {
 }
 KEEP = {
     "stepper_": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin endstop_pin position_endstop position_min position_max homing_speed second_homing_speed homing_retract_dist homing_positive_dir arm_length angle",
-    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power pressure_advance",
+    "extruder": "microsteps rotation_distance gear_ratio full_steps_per_rotation dir_pin nozzle_diameter sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power pressure_advance pressure_advance_smooth_time filament_diameter max_extrude_only_velocity max_extrude_only_accel instantaneous_corner_velocity",
     "heater_bed": "sensor_type control pid_kp pid_ki pid_kd max_delta min_temp max_temp max_power",
-    "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity delta_radius print_radius minimum_z_position",
+    "printer": "kinematics max_velocity max_accel max_z_velocity max_z_accel square_corner_velocity minimum_cruise_ratio delta_radius print_radius minimum_z_position",
     "probe": "pin x_offset y_offset z_offset speed",
     "bltouch": "x_offset y_offset z_offset speed",
     "bed_mesh": "mesh_min mesh_max probe_count mesh_radius round_probe_count fade_start fade_end",
@@ -103,6 +103,8 @@ def short(path):
         elif section and keys and (m := re.match(r"(\w+)\s*[:=]\s*(.+)", line)):
             key, value = m[1].lower(), m[2].strip()
             if key not in keys: continue
+            # What everybody has, and what is taken for granted (`hs_cnc::Settings`).
+            if key == "filament_diameter" and float(value) == 1.75: continue
             if key == "dir_pin": value = "!" if value.lstrip("^~").startswith("!") else ""
             if key in ("endstop_pin", "pin"):
                 if "z_virtual_endstop" in value: value = "probe:z_virtual_endstop"

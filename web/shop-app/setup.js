@@ -16,7 +16,7 @@ globalThis.hsSetup = (() => {
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
   // What is the board's, and not the machine's: this board has its own.
-  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|filament_diameter|max_extrude_cross_section|max_extrude_only_distance|smooth_time|extruder_type)$/;
+  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|smooth_time|extruder_type)$/;
   /** The settings that matter here, as sections of names and values. */
   function parse(text) {
     const out = {}; let section = null;

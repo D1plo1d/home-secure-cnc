@@ -73,6 +73,7 @@ it needs a microphone, and both have to be on the same network.
 | `web/shop-app` | the app, served by the device |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
+| `tools/klipper` | compares every step with those of Klipper |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
@@ -101,7 +102,8 @@ build it.
 
 Three parts keep the licences they came with, and may be combined with the rest:
 
-- `crates/hs-cnc/src/heat.rs` and `sense.rs` follow Klipper's code and are under
+- `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, and `plan.rs`, `shaper.rs` and `delta.rs` in
+  `crates/hs-motion/src`, follow Klipper's code and are under
   version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).

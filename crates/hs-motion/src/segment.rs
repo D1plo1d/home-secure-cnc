@@ -15,8 +15,9 @@ pub struct Segment {
     pub(crate) speed: f32,
     /// Half the acceleration, mm/s².
     pub(crate) half_accel: f32,
-    /// Whether filament is being laid down, so that pressure matters.
-    pub(crate) laying: bool,
+    /// How much filament to be ahead by, in millimetres for each mm/s that it moves. Zero
+    /// where none is laid down.
+    pub(crate) advance: f32,
     /// A laser's power, from 0 to 1: that at rest, and what every mm/s adds.
     pub(crate) beam: [f32; 2],
     /// Whether the machine is meant to be moving when it ends.

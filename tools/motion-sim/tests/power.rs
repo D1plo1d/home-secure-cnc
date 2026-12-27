@@ -341,7 +341,8 @@ fn go_on(
                 assert!(at[3] < 0.01 && at[3] > -2.6, "{at:?}");
                 BACKS.with(|backs| backs.set(backs.get().min(at[3])));
                 let gap = at[2] - under(there, at, bed) - SHEET;
-                assert!(gap > -0.02, "{gap}");
+                // It is taken down by 0.05 at a time, for as long as there is more than 0.026.
+                assert!(gap > -0.025, "{gap}");
                 if gap > 0.026 {
                     m.controller.command(Command::Trim(-0.05)).unwrap();
                 } else {
@@ -619,7 +620,8 @@ fn what_cannot_go_on_does_not() {
         .windows(2)
         .position(|w| w[1][3] > w[0][3])
         .unwrap();
-    assert!(first * 100 > begun, "{first} {begun}");
+    // The motors are up to 20 ms behind the plan, whose place it is.
+    assert!(first * 100 + 200 > begun, "{first} {begun}");
     assert_eq!(whole.states[begun], State::Running);
     let place = whole.places[first + 50].unwrap();
     let mut m = machine(&text, bed, [40.0, 30.0, 12.0]);

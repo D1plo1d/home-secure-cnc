@@ -2,6 +2,7 @@
 
 use crate::beam::{BeamConfig, Laser};
 use crate::filter::{Shaped, Smoothed};
+use crate::plan::MOST_ADVANCE;
 use crate::stepper::Stepper;
 use crate::{
     AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
@@ -68,7 +69,7 @@ pub struct Renderer {
     position: [i64; AXES],
     axes: [Shaped; 3],
     extruder: Smoothed,
-    pressure_advance: f32,
+    /// The window that the extruder is smoothed over while there is pressure advance.
     pressure_smooth: f32,
     laser: Option<Laser>,
     /// Whether it is the laser that works, and not the extruder. Its light goes through the
@@ -91,7 +92,7 @@ impl Renderer {
     pub fn new(config: &MachineConfig, position: [f32; 3]) -> Option<Self> {
         let [x, y, z] = position.map(units);
         let position = [x, y, z, 0];
-        let sensible = (0.0..=2.0).contains(&config.pressure_advance)
+        let sensible = (0.0..=MOST_ADVANCE).contains(&config.pressure_advance)
             && (0.0..=0.05).contains(&config.pressure_smooth);
         if !sensible {
             return None;
@@ -154,8 +155,11 @@ impl Renderer {
                 Shaped::new(&Shaper::NONE, lag)?,
             ],
             extruder: Smoothed::new(config.pressure_smooth, lag)?,
-            pressure_advance: config.pressure_advance * UNITS_PER_MM,
-            pressure_smooth: config.pressure_smooth,
+            pressure_smooth: match config.pressure_advance {
+                // Klipper smooths nothing without it, so nor is there anything to smooth.
+                0.0 => 0.0,
+                _ => config.pressure_smooth,
+            },
             laser,
             lights: false,
             steppers,
@@ -165,6 +169,7 @@ impl Renderer {
             faults: Faults::default(),
             mark: 0,
         };
+        renderer.extruder.set_window(renderer.pressure_smooth);
         renderer.reset(position);
         Some(renderer)
     }
@@ -203,6 +208,18 @@ impl Renderer {
             true => 0.0,
             false => self.pressure_smooth,
         });
+    }
+
+    /// Smooths the extruder over another window from now on, in seconds: none for zero, and
+    /// no longer than there is room for, which is what the machine was set up with. The
+    /// machine has to rest.
+    pub(crate) fn set_smooth(&mut self, seconds: f32) {
+        self.pressure_smooth = seconds;
+        if !self.lights {
+            self.extruder.set_window(seconds);
+            // The motor stays where it is.
+            self.extruder.reset(self.position[E]);
+        }
     }
 
     /// Has X, Y and Z stand for the first three motors, or for the head again. The
@@ -300,6 +317,11 @@ impl Renderer {
         [0, 1, 2, 3].map(|i| self.steppers[i].count())
     }
 
+    /// How many steps each motor still has to go to where it is meant to be.
+    pub fn owes(&self) -> [f32; AXES] {
+        [0, 1, 2, 3].map(|i| self.steppers[i].owes())
+    }
+
     /// Fills `out` with pulses, one word for each microsecond, taking segments
     /// from `next` as it goes. With nothing to do the machine is held still.
     ///
@@ -323,7 +345,7 @@ impl Renderer {
         out: &mut [u16; SLOTS_PER_SAMPLE],
         next: &mut impl FnMut() -> Option<Segment>,
     ) {
-        let (feed, light) = self.advance(next);
+        let (ahead, light) = self.advance(next);
 
         let mut position = self.position;
         for (axis, position) in self.axes.iter_mut().zip(&mut position) {
@@ -334,7 +356,7 @@ impl Renderer {
             let light = laser.next(light);
             laser.play(self.extruder.next(light), out);
         } else {
-            let ahead = (feed * self.pressure_advance) as i32;
+            let ahead = (ahead * UNITS_PER_MM) as i32;
             position[E] = self
                 .extruder
                 .next(self.position[E].wrapping_add(i64::from(ahead)));
@@ -369,8 +391,8 @@ impl Renderer {
         self.laser.as_mut()
     }
 
-    /// Goes on by one sample of the plan. Returns how fast filament is being
-    /// laid down, mm/s, and the light that there is on average, from 0 to 1.
+    /// Goes on by one sample of the plan. Returns how far filament is to be ahead of it,
+    /// in millimetres, and the light that there is on average, from 0 to 1.
     fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> (f32, f32) {
         let has_laser = self.lights;
         // Where in its segment the sample begins, and the light so far. A sample may have
@@ -417,8 +439,7 @@ impl Renderer {
         }
         let (position, feed) = segment.at(to);
         self.position = position;
-        let feed = if segment.laying { feed } else { 0.0 };
-        (feed, light / TICKS_PER_SAMPLE as f32)
+        (feed * segment.advance, light / TICKS_PER_SAMPLE as f32)
     }
 }
 

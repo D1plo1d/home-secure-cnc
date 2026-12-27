@@ -176,11 +176,16 @@ than it can. A move that does lay something down outside ends the job.
 Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 `G4`, `G10 L20`, `G20`, `G21`, `G28`, `G38.2`, `G53`, `G90` to `G92`, `M0`, `M1`,
 `M2`, `M3` to `M9`, `M25`, `M30`, `M73`, `M82`, `M83`, `M104`, `M106`, `M107`,
-`M109`, `M140`, `M190`, `M220`, `M400`, `M600`, `M601`.
+`M109`, `M140`, `M190`, `M204`, `M220`, `M221`, `M400`, `M600`, `M601`.
 
 - Of Klipper's own commands, those for heaters: `SET_HEATER_TEMPERATURE`,
-  `TURN_OFF_HEATERS` and `TEMPERATURE_WAIT`, for `extruder` and `heater_bed`.
-- Other `M` codes and word commands are passed over.
+  `TURN_OFF_HEATERS` and `TEMPERATURE_WAIT`, for `extruder` and `heater_bed`; and those for how
+  moves are planned: `SET_VELOCITY_LIMIT` and `SET_PRESSURE_ADVANCE`. Like `M204` and `M221`
+  they count until the end of the job, and get nothing past the machine's limits.
+- As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
+- Other `M` codes and word commands are passed over. Of Klipper's, these would change where or
+  how the head goes: `SAVE_GCODE_STATE`, `RESTORE_GCODE_STATE`, `SET_GCODE_OFFSET`,
+  `SET_INPUT_SHAPER`, and macros.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.
 

@@ -58,6 +58,35 @@ jobs:
             --config '{"version":"v2","modules":[{"path":"proto"}],"breaking":{"use":["WIRE"]}}'
       - run: cargo doc --workspace --no-deps --locked
 
+  klipper:
+    name: Every step beside Klipper
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust and what Klipper needs
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          python3 -m venv venv
+          venv/bin/pip install --quiet cffi greenlet jinja2 pyserial python-can numpy
+      - run: tools/klipper/setup.sh
+      - run: cargo build --release --locked -p motion-sim
+      - name: Sixty made-up printers and jobs
+        run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
+
   device:
     name: Instruction counts (RISC-V)
     runs-on: ubuntu-latest

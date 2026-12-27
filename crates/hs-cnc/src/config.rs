@@ -186,6 +186,8 @@ const BELT: (f32, f32) = (15_000.0, 10_000.0);
 const FAR: f32 = 1000.0;
 /// As fast as the planner goes, in mm/s. Settings may say more, and often do.
 const FASTEST: f32 = 1000.0;
+/// As hard as the planner accelerates, in mm/s².
+const HARDEST: f32 = 200_000.0;
 /// The most steps a second a motor is asked for. A pulse and the gap after it take
 /// two microseconds at least.
 const MOST_STEPS: f32 = 200_000.0;
@@ -343,20 +345,35 @@ impl Settings {
                 }
             }
         }
-        let speed = config
-            .number("printer", "max_velocity", 1.0..=100_000.0)?
-            .min(FASTEST);
+        let max_speed = config.number("printer", "max_velocity", 1.0..=100_000.0)?;
+        let speed = max_speed.min(FASTEST);
         let accel = config.number("printer", "max_accel", 1.0..=100_000.0)?;
         let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
         let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
         let e = "extruder";
+        // What Klipper has an extruder do by itself unless it is told: as much as when the
+        // head goes as fast as it can and lays down a line four nozzles wide and high.
+        let alone = match prints {
+            false => 1.0,
+            true => {
+                let nozzle = config.number(e, "nozzle_diameter", 0.05..=3.0)?;
+                let filament = config.number_or(e, "filament_diameter", 1.75, 1.0..=5.0)?;
+                4.0 * nozzle * nozzle / (core::f32::consts::PI * 0.25 * filament * filament)
+            }
+        };
         let engine = EngineConfig {
             machine: MachineConfig {
                 kinematics,
                 steppers,
                 shapers: [
-                    shaper(config, "shaper_freq_x", "shaper_type_x")?,
-                    shaper(config, "shaper_freq_y", "shaper_type_y")?,
+                    shaper(
+                        config,
+                        ["shaper_freq_x", "shaper_type_x", "damping_ratio_x"],
+                    )?,
+                    shaper(
+                        config,
+                        ["shaper_freq_y", "shaper_type_y", "damping_ratio_y"],
+                    )?,
                 ],
                 pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
                 pressure_smooth: match prints {
@@ -375,14 +392,24 @@ impl Settings {
                     speed,
                     speed,
                     z_speed.min(speed),
-                    config.number_or(e, "max_extrude_only_velocity", 40.0, 1.0..=500.0)?,
+                    config
+                        .number_or(
+                            e,
+                            "max_extrude_only_velocity",
+                            max_speed * alone,
+                            0.1..=100_000.0,
+                        )?
+                        .min(FASTEST),
                 ],
                 axis_accel: [
                     accel,
                     accel,
                     z_accel.min(accel),
-                    config.number_or(e, "max_extrude_only_accel", 1000.0, 1.0..=100_000.0)?,
+                    config
+                        .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
+                        .min(HARDEST),
                 ],
+                feed: FASTEST.min(MOST_STEPS / steppers[3].steps_per_mm),
                 corner_speed: config.number_or(
                     "printer",
                     "square_corner_velocity",
@@ -412,6 +439,9 @@ impl Settings {
             if let Some(turn) = turn {
                 engine.limits.axis_speed[i] = turn * TURNS.0;
                 engine.limits.axis_accel[i] = turn * TURNS.1;
+                if i == 3 {
+                    engine.limits.feed = turn * TURNS.0;
+                }
             }
         }
         for (speed, motor) in engine.limits.axis_speed.iter_mut().zip(&steppers) {
@@ -935,7 +965,7 @@ fn home_z_over(
     place.map(Some).ok_or(wrong(section, key, Why::Number))
 }
 
-fn shaper(config: &Config<'_>, hertz: &'static str, kind: &'static str) -> Result<Shaper, Wrong> {
+fn shaper(config: &Config<'_>, [hertz, kind, damping]: [&'static str; 3]) -> Result<Shaper, Wrong> {
     let section = "input_shaper";
     let hertz = config.number_or(section, hertz, 0.0, 0.0..=200.0)?;
     if hertz == 0.0 {
@@ -947,12 +977,12 @@ fn shaper(config: &Config<'_>, hertz: &'static str, kind: &'static str) -> Resul
     if hertz < 15.0 {
         return Err(wrong(section, kind, Why::Number));
     }
-    match name.unwrap_or("mzv") {
-        "zv" => Ok(Shaper::zv(hertz, 0.1)),
-        "mzv" => Ok(Shaper::mzv(hertz, 0.1)),
-        "ei" => Ok(Shaper::ei(hertz, 0.1)),
-        _ => Err(wrong(section, kind, Why::Unsupported)),
-    }
+    let damping = config.number_or(section, damping, 0.1, 0.0..=0.5)?;
+    Shaper::named(name.unwrap_or("mzv"), hertz, damping).ok_or(wrong(
+        section,
+        kind,
+        Why::Unsupported,
+    ))
 }
 
 fn heater(
@@ -1105,6 +1135,23 @@ mod tests {
         let s = ends("homing_positive_dir: false").unwrap();
         let (home, min) = (s.profile.home, s.profile.engine.limits.min);
         assert!(!home[0].at_max && home[0].at == min[0]);
+    }
+
+    #[test]
+    fn an_extruder_alone_does_what_klipper_has_it_do() {
+        let limits = |text: &str| Settings::read(text).unwrap().profile.engine.limits;
+        let near = |is: f32, should: f32| assert!((is / should - 1.0).abs() < 1e-4, "{is}");
+        // 4 × 0.4² mm² of 1.75 mm filament, as a share of 300 mm/s and 3000 mm/s².
+        let not_said = limits(ENDER);
+        near(not_said.axis_speed[3], 79.824);
+        near(not_said.axis_accel[3], 798.24);
+        let thick = limits(&ENDER.replace("filament_diameter: 1.750", "filament_diameter: 2.85"));
+        near(thick.axis_speed[3], 79.824 * (1.75f32 / 2.85).powi(2));
+        let said = "[extruder]\nmax_extrude_only_velocity: 25\nmax_extrude_only_accel: 1500";
+        let said = limits(&ENDER.replace("[extruder]", said));
+        assert_eq!((said.axis_speed[3], said.axis_accel[3]), (25.0, 1500.0));
+        // While it lays filament down it goes as the head does.
+        assert!(said.feed > 1000.0 * 0.999);
     }
 
     #[test]

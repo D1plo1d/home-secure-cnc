@@ -45,6 +45,7 @@ pub fn printer_config() -> EngineConfig {
             accel: 10_000.0,
             axis_speed: [500.0, 500.0, 20.0, 100.0],
             axis_accel: [10_000.0, 10_000.0, 400.0, 5_000.0],
+            feed: 400.0,
             corner_speed: 5.0,
             cruise_ratio: 0.5,
             extruder_jump: 1.0,
@@ -73,6 +74,11 @@ pub struct Printer {
     /// A delta's head when it was switched on: where its carriages were depends on
     /// that.
     hung: [f64; 3],
+    /// Slots since it was switched on.
+    slots: u64,
+    /// Every step that a motor has taken, if somebody wants to know: when, in slots, which
+    /// motor, and whether forwards.
+    pub taken: Option<Vec<(u64, u8, bool)>>,
 }
 
 impl Printer {
@@ -87,6 +93,8 @@ impl Printer {
             bad_pulses: 0,
             closest: u32::MAX,
             hung: [0.0; 3],
+            slots: 0,
+            taken: None,
         }
     }
 
@@ -131,9 +139,13 @@ impl Printer {
                     self.since_step[i] = 0;
                     let forwards = (word & dir != 0) != pins.reversed;
                     self.steps[i] += if forwards { 1 } else { -1 };
+                    if let Some(taken) = &mut self.taken {
+                        taken.push((self.slots, i as u8, forwards));
+                    }
                 }
             }
             self.before = word;
+            self.slots += 1;
         }
     }
 
