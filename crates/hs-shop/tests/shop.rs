@@ -250,6 +250,7 @@ fn red(works: &mut Works, left: Option<f32>) -> RollId {
     let material = Material {
         kind: "PLA".into(),
         colour: "#c8372d".into(),
+        finish: String::new(),
     };
     let new = NewRoll {
         name: "Prusament Lipstick Red".into(),
@@ -811,6 +812,7 @@ fn a_full_card_and_a_full_queue() {
         works.shop.stations[0].loaded = Some(Material {
             kind: long.clone(),
             colour: long.clone(),
+            finish: String::new(),
         });
         assert!(works.shop.to_bytes().len() <= 16_000);
     }
@@ -945,6 +947,7 @@ fn what_was_sliced_for_some_is_made_by_no_others() {
         Material {
             kind: "PETG".into(),
             colour: "#0000ff".into(),
+            finish: String::new(),
         },
         Size {
             full: 335_000.0,

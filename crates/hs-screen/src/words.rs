@@ -60,11 +60,16 @@ fn colour_name(hex: &str) -> &'static str {
     nearest.map_or("", |(_, name)| name)
 }
 
-/// `black PLA`.
+/// `black PLA`, or `silk black PLA`.
 pub fn material(it: &Material) -> String {
-    let colour = colour_name(&it.colour);
-    let space = if colour.is_empty() { "" } else { " " };
-    format!("{colour}{space}{}", it.kind)
+    let mut words = String::new();
+    for word in [&it.finish, colour_name(&it.colour)] {
+        if !word.is_empty() {
+            words += word;
+            words.push(' ');
+        }
+    }
+    words + &it.kind
 }
 
 /// How much filament so many millimetres are, by what a metre of it weighs in grams.

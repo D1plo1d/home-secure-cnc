@@ -2,8 +2,8 @@
 
 Add a laser as any other machine, "A laser cutter" in the app's list, or to a printer or a router
 that is there already, in its settings. It can be a diode or a CO₂ tube. It takes G-code from
-LightBurn and others that write for Grbl, or a drawing (SVG) that the app itself turns into
-cuts and engravings. **Tested in simulation only. No laser has been driven by this yet.**
+LightBurn and others that write for Grbl, a drawing (SVG) that the app itself turns into
+cuts and engravings, or the parts of an [assembly](assembly.md) that are cut from sheets. **Tested in simulation only. No laser has been driven by this yet.**
 
 ## What this does not keep you safe from
 
@@ -158,18 +158,30 @@ is set, and there somebody does stand next to it.
 
 ## From a drawing
 
-`web/shop-app/cut.js`, 12 kB, fetched when the first SVG is added. The drawing stays in the browser.
+A slicer like the one for printing, behind the same [interface](slicer.md), and in the same kind of
+frame that reaches nothing else. `web/cutter` is its page and reads the drawing, and
+`crates/hs-cut`, in WebAssembly, makes the G-code. It is 45 kB, comes with the firmware, and is
+fetched when it is first needed. The drawing stays in the browser.
 
 - Each colour of lines or areas is cut, marked or engraved, or left out. Areas are engraved line by
   line, to and fro. What several areas of one colour cover is burnt once.
 - Power, speed and how often are asked for, and kept with the machine by the name of the sheet: what
   is right depends on the laser, its lens and the wood. **Nothing is suggested.**
+- **How wide a cut is** can be said for each sheet, 0 unless somebody measures it. The beam then goes
+  beside the line by half of that, outside of a part and inside of a hole, so that what was drawn as
+  50 mm is 50 mm, and what plugs together fits.
 - First what is engraved, then what is marked, then the cuts, holes before what they are in.
 - Its size is what the file says, and 96 units to an inch if it has none. It can be changed.
 - Only shapes are taken over from a file: no scripts, no links to anywhere, and its styles do not
   reach the app.
 - Text has to be paths already, and pictures, clips and masks are left out. The app says so for text
   and pictures.
+
+## Parts of an assembly
+
+Those of one sheet are laid out together, turned by a quarter if that saves some, 2 mm and the width
+of a cut apart, on as few sheets as it finds. That is not always the fewest there could be: they are
+laid by the rectangles that they take. The queue says which sheet to lay in.
 
 ## What was tested
 
@@ -192,6 +204,6 @@ change from one to the other. Then with the laser at its lowest power, on someth
 
 - A file that has the print and the cut in one: they are two jobs, and a person starts the second.
 - A weak beam to point with, a rotary axis, focusing by itself, a mirror table (galvo).
-- Making a cut narrower or wider by the width of the beam, tabs, going back over what was not cut
+- Tabs, parts laid inside of each other's holes, going back over what was not cut
   when the lid was opened.
 - Pictures (PNG, JPEG) and DXF in the app; a sheet of trial squares to find power and speed with.

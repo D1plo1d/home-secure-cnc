@@ -26,7 +26,10 @@ use hs_wire::{self as w, Message};
 
 /// The version of what devices say to each other and agree on, and the oldest one that this
 /// device can still do with. `docs/wire.md` says when it goes up: hardly ever.
-pub(crate) const VERSION: u32 = 1;
+///
+/// 2: of a part's filament there can be several kinds to choose from, colours that are only
+/// near, and nobody who is asked for it.
+pub(crate) const VERSION: u32 = 2;
 const LOWEST: u32 = 1;
 
 /// Milliseconds between looking whether there is anything to say.
@@ -49,6 +52,10 @@ pub struct Names {
     pub part: String,
     /// How long it takes.
     pub seconds: u32,
+    /// Which one of the package it is for, counted from 0, and of how many.
+    pub set: u16,
+    /// See [`Self::set`].
+    pub sets: u16,
 }
 
 /// What a machine has to do with the group's queue.
@@ -125,6 +132,8 @@ pub(crate) struct Group {
     pub(crate) board: Board,
     /// The file on its way here.
     pub(crate) coming: Option<Coming>,
+    /// One that somebody wants to look at.
+    pub(crate) looks_for: Option<u32>,
     /// Files that nobody had who could be reached, and until when to do without.
     pub(crate) missing: Vec<(Shared, u32)>,
     /// The group has no room for more, and is asked again then.
@@ -158,6 +167,7 @@ impl Default for Group {
             others: Vec::new(),
             board: Board::default(),
             coming: None,
+            looks_for: None,
             missing: Vec::new(),
             full: None,
             since: None,

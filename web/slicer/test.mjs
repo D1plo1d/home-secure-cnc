@@ -26,7 +26,7 @@ const printer = (called, model, cura, size) => ({
   name: called, kind: "printer", model, cura, size, min: [0, 0, 0], nozzle: 400, finest: 80, heat: [290, 110], slicing: "", own: true, way: 100, resting: false, loaded: { kind: "PETG", colour: "#2f6fc4" }, work: { is: "clear" },
   live: { state: "idle", heat: [22, 22], want: [0, 0], homed: true, pos: [0, 0, 0], zero: [0, 0, 0], at: 0, len: 0, speed: 1, layer: 0, job: false, pressed: 0 },
 });
-const shop = { rev: 1, slicer: true, interfaces: ["1.0.0"], pack: { here: true, name: "Cura", version: "5", serial: 1, interface: "1.0.0", sha: "00".repeat(32), len: 9e5 }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
+const shop = { rev: 1, slicer: true, interfaces: ["1.1.0"], pack: { here: true, name: "Cura", version: "5", serial: 1, interface: "1.0.0", sha: "00".repeat(32), len: 9e5 }, most: 2, stations: [printer("Ada", "Creality Ender-3", "creality_ender3", [250, 250, 250]), printer("Bo", "Homemade", "custom", [180, 180, 180])], packages: [], files: [] };
 const files = [], packages = [];
 // The app's own way to put what it says into bytes, out of its page.
 const app = readFileSync(join(dir, "app.html"), "utf8"), start = app.indexOf("const { joined, encode, decode }");

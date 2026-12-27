@@ -18,6 +18,10 @@ use hs_wire::{self as w, CommandWhat, FilamentWhat, RequestWhat};
 
 /// What pressing something does.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there are a few of them at a time"
+)]
 pub enum Act {
     /// Shows something else.
     Show(Page),
@@ -641,7 +645,7 @@ impl<F: Files> On<'_, F> {
                     ],
                 );
             }
-            Work::Done(job, ended) => self.done(&self.names(&job).part, ended, bed, is_belt),
+            Work::Done(job, ended) => self.done(&self.names(&job), ended, bed, is_belt),
             Work::SetUp(_) if status.lost => self.push_it(),
             Work::SetUp(job) => {
                 let title = format!("Set up for {}", or(&self.names(&job).part, "the next job"));
@@ -1018,11 +1022,16 @@ impl<F: Files> On<'_, F> {
         }
     }
 
-    fn done(&mut self, name: &str, ended: Ended, bed: &str, is_belt: bool) {
-        let name = or(name, "It");
+    fn done(&mut self, names: &Names, ended: Ended, bed: &str, is_belt: bool) {
+        let name = or(&names.part, "It");
         let (good, bad) = (self.clear(true), self.clear(false));
         if ended == Ended::Done {
-            let text = format!("Take it off the {bed}. How did it come out?");
+            // Of several of the same, which one it belongs to.
+            let whose = match names.sets {
+                0 | 1 => String::new(),
+                sets => format!(", for no. {} of {sets}", names.set + 1),
+            };
+            let text = format!("Take it off the {bed}{whose}. How did it come out?");
             return self.say(
                 &format!("{name} is done"),
                 &text,
@@ -1201,6 +1210,7 @@ impl<F: Files> On<'_, F> {
         let material = material.map(|it| w::Material {
             kind: it.kind,
             colour: it.colour,
+            finish: it.finish,
         });
         let roll = roll.map(w::PutOnRoll::Known);
         let to = w::PutOn { material, roll };
@@ -1338,6 +1348,7 @@ impl<F: Files> On<'_, F> {
             let material = Material {
                 kind: kind.into(),
                 colour: (*hex).into(),
+                finish: String::new(),
             };
             let act = self.put_on(Some(material), None);
             let pressed = self.scene.pressed.as_ref() == Some(&act);

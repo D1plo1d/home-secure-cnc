@@ -6,7 +6,7 @@ use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
 use crate::share::number_of;
-use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, Work};
+use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{PACK, Release};
 use crate::{
     Can, Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
@@ -104,7 +104,10 @@ impl<F: Files> Shop<F> {
                 let name = wire::short(file.name)?;
                 let only = wire::all(file.only, |which| self.read_which(&which))?;
                 let only = Some(only).filter(|only| !only.is_empty());
-                let begun = self.begin_file(&name, file.len, only);
+                let begun = match file.book {
+                    true => self.begin_book(&name, file.len),
+                    false => self.begin_file(&name, file.len, only),
+                };
                 Some(begun.map(number).map_err(not_taken))
             }
             What::FilePiece(piece) => {
@@ -167,17 +170,20 @@ impl<F: Files> Shop<F> {
                     What::Copies(copies) => Change::Copies(wire::u16_of(copies).max(1)),
                     What::Wish(wish) => {
                         let wish = self.relative_wish(wire::wish(wish)?);
-                        // A record has room for a word or two.
-                        if wish.kind.len() + wish.colour.len() > 80
-                            || !self.has_room(wish.kind.len() + wish.colour.len())
-                        {
+                        if wish.words() > WORDS || !self.has_room(wish.words()) {
                             return Some(Err(not_taken(NotTaken::QueueFull)));
                         }
                         Change::Wish(wish)
                     }
                     // One more, as one of those made was no good after all.
                     What::OneMore => {
-                        self.one_more(id, at);
+                        self.one_more(id, at, None);
+                        self.changed();
+                        return Some(Ok(DONE));
+                    }
+                    // The same, and which one of the package it was for.
+                    What::OneMoreFor(set) => {
+                        self.one_more(id, at, Some(wire::u16_of(set)));
                         self.changed();
                         return Some(Ok(DONE));
                     }
@@ -377,6 +383,7 @@ impl<F: Files> Shop<F> {
                 no(self.forget_lapses_of(wire::member(&device)?), "not now")
             }
             What::FetchLapse(id) => no(self.want_lapse(id), "gone"),
+            What::FetchFile(id) => no(self.look_for(id), "gone"),
             What::LookThrough(through) => {
                 let none = through.camera.is_empty();
                 self.look_through(if none {
@@ -913,6 +920,8 @@ impl<F: Files> Shop<F> {
             j.text("packageName", &names.package);
             j.text("name", &names.part);
             j.count("seconds", names.seconds);
+            j.count("set", names.set.into());
+            j.count("sets", names.sets.into());
         }
     }
 
@@ -924,6 +933,9 @@ impl<F: Files> Shop<F> {
         j.count("whole", package.whole().into());
         j.yes("made", package.is_made());
         j.yes("held", package.held);
+        if let Some(book) = package.book {
+            j.count("book", book);
+        }
         // Nobody but this device has it, or nobody knows, or the group has.
         let (home, no) = package.called();
         let home = hex(&self.group.absolute(home));
@@ -950,10 +962,40 @@ impl<F: Files> Shop<F> {
         j.count("made", part.made.into());
         j.count("making", part.making.into());
         j.yes("held", part.held);
+        // Which of the package's copies those are for.
+        let sets = part.for_each(package.copies);
+        j.list("sets", |j| {
+            sets.iter().for_each(|made| j.count("", (*made).into()))
+        });
+        j.list("taking", |j| {
+            part.taking
+                .iter()
+                .for_each(|set| j.count("", (*set).into()))
+        });
+        j.list("pieces", |j| {
+            for piece in &part.pieces {
+                j.object("", |j| {
+                    j.text("part", &piece.part);
+                    j.count("count", piece.count.into());
+                });
+            }
+        });
         j.list("files", |j| part.files.iter().for_each(|f| j.count("", *f)));
         j.object("wish", |j| {
             j.text("kind", &part.wish.kind);
             j.text("colour", &part.wish.colour);
+            if !part.wish.any.is_empty() {
+                j.list("any", |j| {
+                    let any = part.wish.any.iter();
+                    any.for_each(|material| j.object("", |j| write_material(j, material)));
+                });
+            }
+            if part.wish.near > 0 {
+                j.count("near", part.wish.near.into());
+            }
+            if part.wish.as_loaded {
+                j.yes("asLoaded", true);
+            }
             if let Some(which) = part.wish.station {
                 j.text("device", &hex(&self.group.absolute(which.device)));
                 j.count("station", which.i.into());
@@ -972,6 +1014,10 @@ impl<F: Files> Shop<F> {
             Fit::Ready => j.text("fit", "ready"),
             Fit::Load(material) => {
                 j.text("fit", "load");
+                j.object("load", |j| write_material(j, &material));
+            }
+            Fit::Wait(material) => {
+                j.text("fit", "wait");
                 j.object("load", |j| write_material(j, &material));
             }
             Fit::Never(why) => {
@@ -1071,6 +1117,9 @@ fn write_tools(j: &mut Json, can: &Can) {
 fn write_material(j: &mut Json, material: &Material) {
     j.text("kind", &material.kind);
     j.text("colour", &material.colour);
+    if !material.finish.is_empty() {
+        j.text("finish", &material.finish);
+    }
 }
 
 fn write_roll(j: &mut Json, roll: &Roll) {
@@ -1107,6 +1156,9 @@ fn write_needs(j: &mut Json, needs: &Needs) {
     j.count("seconds", needs.seconds);
     j.number("spindle", needs.spindle);
     j.count("tools", needs.tools.into());
+    if !needs.sheet.is_empty() {
+        j.text("sheet", &needs.sheet);
+    }
     if let Some(lit) = needs.lit {
         j.list("lit", |j| {
             lit.as_flattened().iter().for_each(|v| j.number("", *v));

@@ -114,6 +114,7 @@ impl Scanner {
                 spindle: 0.0,
                 tools: 0,
                 lit: None,
+                sheet: String::new(),
             },
             said_seconds: None,
             said_filament: None,
@@ -221,6 +222,7 @@ impl Scanner {
                 needs.material.colour = first.to_ascii_lowercase();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
+            "sheet" if self.is_laser => needs.sheet = value.into(),
             "filament used [mm]" | "total filament used [mm]" => {
                 // One number for each extruder.
                 self.said_filament = Some(value.split(',').filter_map(|v| number(v.trim())).sum());

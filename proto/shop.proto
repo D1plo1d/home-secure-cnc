@@ -20,6 +20,8 @@ message Material {
   string kind = 1;
   // `#rrggbb`, or nothing.
   string colour = 2;
+  // What is special about how it looks: `silk`, `matte` and so on, or nothing.
+  string finish = 3;
 }
 
 enum Kind {
@@ -42,6 +44,13 @@ message Wish {
   string kind = 1;
   string colour = 2;
   Machine machine = 3;
+  // Any of these will do, the first one best, in place of the two above. Those of another kind
+  // than a file was sliced for are not for that file.
+  repeated Material any = 4;
+  // How far a colour may be from the one that is asked for: 0 for that very one.
+  uint32 near = 5;
+  // Only on a machine that has it on. Nobody is asked to change what is on one.
+  bool as_loaded = 6;
 }
 
 // What a file asks of a machine. Lengths in millimetres.
@@ -69,6 +78,8 @@ message Needs {
   uint32 tools = 14;
   // Where a laser has its beam on: the lowest X and Y, and the highest.
   repeated float lit = 15;
+  // What a laser's sheet is, for whoever lays it in.
+  string sheet = 16;
 }
 
 message File {
@@ -91,6 +102,18 @@ message Part {
   Wish wish = 6;
   // Any one of them makes it.
   repeated uint32 files = 7;
+  // How many are made for each of the package, the first first. What is missing here of `made`
+  // is for the first that lacks one.
+  repeated uint32 sets = 8;
+  // Which parts of an assembly each of it is, if several lie on one bed or sheet.
+  repeated OfAssembly pieces = 9;
+}
+
+// Some of one part of an assembly: `docs/assembly.md`.
+message OfAssembly {
+  // As the assembly's file calls it.
+  string part = 1;
+  uint32 count = 2;
 }
 
 message Package {
@@ -100,6 +123,8 @@ message Package {
   bool held = 4;
   sint32 rank = 5;
   repeated Part parts = 6;
+  // The assembly that it was made from, with its instructions: a file, or 0.
+  uint32 book = 7;
 }
 
 message Size {
@@ -198,6 +223,9 @@ message Request {
     uint32 fetch_lapse = 30;
     // Another device that is a camera and looks at the first machine; with no `camera`, none.
     Through look_through = 31;
+    // A file of the group's queue that is not here: from then on it is on its way, to be read
+    // with `read_file`.
+    uint32 fetch_file = 32;
   }
 }
 
@@ -236,6 +264,8 @@ message BeginFile {
   uint32 len = 2;
   // What it was sliced for. None: anything.
   repeated Machine only = 3;
+  // It is not to be made, but the assembly's own file.
+  bool book = 4;
 }
 
 message FilePiece {
@@ -280,6 +310,8 @@ message ChangePart {
     Nothing one_more = 6;
     // On a device that is gone.
     Nothing not_being_made = 7;
+    // One of those made for this one of the package, counted from 0, was no good after all.
+    uint32 one_more_for = 8;
   }
 }
 
@@ -576,6 +608,28 @@ message Tally {
   Wish wish = 3;
   repeated Count counts = 4;
   repeated Claim claims = 5;
+  // Which one of the package each claim is for. Of one that is not here nobody knows.
+  repeated ClaimedFor claimed = 6;
+  // How `counts` go over the package's copies.
+  repeated MadeFor placed = 7;
+  // More of the wish, as in `Wish`.
+  repeated Material any = 8;
+  uint32 near = 9;
+  bool as_loaded = 10;
+}
+
+message ClaimedFor {
+  bytes device = 1;
+  fixed32 token = 2;
+  uint32 set = 3;
+}
+
+// What one device has made, for each of the package. As with `Count` only that one changes
+// it, and only upwards.
+message MadeFor {
+  bytes device = 1;
+  repeated uint32 made = 2;
+  repeated uint32 bad = 3;
 }
 
 message Count {
@@ -595,6 +649,8 @@ message List {
   string name = 1;
   repeated File files = 2;
   repeated ListPart parts = 3;
+  // Which of the files is the assembly's own, counted from 1.
+  uint32 book = 4;
 }
 
 message ListPart {
@@ -603,6 +659,7 @@ message ListPart {
   repeated uint32 files = 2;
   // How it is at first: a `Tally`, as it was written, for whoever makes its record.
   bytes first = 3;
+  repeated OfAssembly pieces = 4;
 }
 
 // ---------------------------------------------------------------- what a device keeps
@@ -705,6 +762,9 @@ message OnBed {
   string package_name = 7;
   string part_name = 8;
   uint32 seconds = 9;
+  // Which one of the package it is for, and of how many.
+  uint32 set = 10;
+  uint32 sets = 11;
 }
 
 // Where a print is: one of these about every second in a file of its own, for it to go on

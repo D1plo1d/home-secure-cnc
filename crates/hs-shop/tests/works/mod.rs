@@ -6,8 +6,8 @@
 
 use hs_cnc::{Command, Kind, Place, Refusal, Settings, Status, Tools};
 use hs_shop::{
-    Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Share, Shared, Shop,
-    StationConfig, Store, Wish,
+    Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Shared, Shop,
+    StationConfig, Store,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
@@ -346,6 +346,7 @@ impl Works {
         self.shop.stations[i].loaded = Some(Material {
             kind: kind.into(),
             colour: colour.into(),
+            finish: String::new(),
         });
     }
 }
@@ -365,10 +366,7 @@ pub fn part(name: &str, copies: u16, files: &[u32]) -> Part {
         name: name.into(),
         copies,
         files: files.to_vec(),
-        wish: Wish::default(),
-        made: 0,
-        making: 0,
-        held: false,
+        ..Part::default()
     }
 }
 
@@ -378,9 +376,7 @@ pub fn package(name: &str, copies: u16, parts: Vec<Part>) -> Package {
         name: name.into(),
         copies,
         parts,
-        held: false,
-        rank: 0,
-        share: Share::Own,
+        ..Package::default()
     }
 }
 

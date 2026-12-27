@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="77.6mm" height="96mm" viewBox="0 -96 77.6 96">
+  <g fill="none" stroke="#ff0000" stroke-width="0.1">
+    <path d="M0 0L77.6 0L77.6 -96L0 -96Z"/>
+    <path d="M18.8 -30L26.8 -30L26.8 -60L22.8 -71L18.8 -60Z"/>
+    <path d="M34.8 -30L42.8 -30L42.8 -72L38.8 -83L34.8 -72Z"/>
+    <path d="M50.8 -30L58.8 -30L58.8 -54L54.8 -65L50.8 -54Z"/>
+  </g>
+  <g fill="#000000">
+    <path d="M14.8 -20L62.8 -20L62.8 -24L14.8 -24Z"/>
+  </g>
+</svg>

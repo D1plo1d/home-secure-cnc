@@ -24,8 +24,8 @@ use hs_device::{
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Share, Shop,
-    StationConfig, Wish, Work,
+    Can, Drive, Interface, Material, Memory, Package, Part, Release, Shape, Shop, StationConfig,
+    Work,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 use motion_sim::machine::{Machine, printer_profile};
@@ -147,6 +147,7 @@ impl Printer {
         shop.stations[0].loaded = Some(Material {
             kind: "PLA".into(),
             colour: "#ffffff".into(),
+            finish: String::new(),
         });
         Self {
             shop,
@@ -471,23 +472,16 @@ impl Workshop {
 
 fn package(file: u32) -> Package {
     let part = Part {
-        id: 0,
         name: "Bracket".into(),
         copies: 2,
         files: vec![file],
-        wish: Wish::default(),
-        made: 0,
-        making: 0,
-        held: false,
+        ..Part::default()
     };
     Package {
-        id: 0,
         name: "Bracket".into(),
         copies: 1,
         parts: vec![part],
-        held: false,
-        rank: 0,
-        share: Share::Own,
+        ..Package::default()
     }
 }
 

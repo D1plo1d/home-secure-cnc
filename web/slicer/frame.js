@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// This slicer's end of what is between the app and any slicer: `docs/slicer.md`. The
+// A slicer's end of what is between the app and any slicer: `docs/slicer.md`. The
 // slicer is a page of its own, in a frame that reaches nothing. The app gives it a port,
 // and everything goes through that.
+//
+// Cura has this, and the laser cutter's slicer (`web/cutter`). Each says in `OPENS` what it
+// can be opened for, and in `ACCEPT` which files it takes.
 
 addEventListener("message", function begin(e) {
-  // The app says which version of the interface it has. Nothing newer than the first is used here.
+  // The app says which version of the interface it has. What is newer than the first is only used
+  // if the app asks for it.
   if (e.source !== parent || !/^1\./.test(e.data?.homeSecureSlicer)) return;
   removeEventListener("message", begin);
   const [port] = e.ports, waiting = new Map(), pieces = [];
@@ -26,10 +30,15 @@ addEventListener("message", function begin(e) {
     pack,
     machines: () => machines,
     colour: (hex) => machines.map((m) => m.loaded).find((l) => l?.colour === hex)?.called ?? hex,
-    accept: ".stl,.obj,.3mf,model/stl,model/obj,model/3mf,application/octet-stream",
+    accept: ACCEPT,
     send: (name, data, said, on) => ask({ send: { name, data, machines: on } }, said),
     queue: (what) => ask({ queue: what }),
     save: (text) => ask({ keep: text }),
+    keep: (text, machine) => ask({ keep: text, machine }),
+    // For `open: "jobs"`.
+    doing: (part) => port.postMessage({ doing: part }),
+    made: (what) => port.postMessage({ made: what }),
+    shown: (yes) => port.postMessage({ shown: yes }),
     closed: (say) => {
       screen = null;
       // Whoever still waits has nobody to tell.
@@ -37,7 +46,7 @@ addEventListener("message", function begin(e) {
       port.postMessage({ closed: true, say });
     },
   };
-  const add = (models) => screen?.add(models.map(({ name, data }) => new File([data], name)));
+  const add = (models) => screen?.add?.(models.map(({ name, data }) => new File([data], name)));
   port.onmessage = ({ data: m }) => {
     if (m.machines) machines = m.machines;
     if ("pack" in m) { all = m.size ?? all; pieces.push(m.pack); more(); }
@@ -48,12 +57,13 @@ addEventListener("message", function begin(e) {
       waiting.delete(m.answer);
       if (m.error === undefined) call?.ok(m.value); else call?.no(new Error(m.error));
     }
-    if (m.open === "models") screen = prepare(host);
-    if (m.open === "profile") profile(host, m.machine);
-    if (m.open) port.postMessage({ opened: true });
-    if (m.models) add(m.models);
+    if (m.open) {
+      port.postMessage({ opened: true, can: Object.keys(OPENS) });
+      screen = OPENS[m.open]?.(host, m);
+    }
+    if (m.models && m.open !== "jobs") add(m.models);
   };
   // More models, picked or dropped here.
-  document.addEventListener("change", (e) => { if (e.target.id === "prep-file") { screen?.add(e.target.files); e.target.value = ""; } });
-  for (const name of ["dragover", "drop"]) document.addEventListener(name, (e) => { e.preventDefault(); if (name === "drop") screen?.add(e.dataTransfer.files); });
+  document.addEventListener("change", (e) => { if (e.target.id === "prep-file") { screen?.add?.(e.target.files); e.target.value = ""; } });
+  for (const name of ["dragover", "drop"]) document.addEventListener(name, (e) => { e.preventDefault(); if (name === "drop") screen?.add?.(e.dataTransfer.files); });
 });

@@ -2,6 +2,7 @@
 
 use crate::Which;
 use alloc::string::String;
+use alloc::vec::Vec;
 use hs_cnc::{Kind, Tools};
 
 /// Filament, as it is on a spool.
@@ -11,9 +12,36 @@ pub struct Material {
     pub kind: String,
     /// Its colour, `#rrggbb`, or nothing if nobody said.
     pub colour: String,
+    /// What is special about how it looks: `silk`, `matte` and so on, or nothing.
+    pub finish: String,
+}
+
+/// How far apart two colours look, from 0 to 765, or `None` if one is none. Red, green and
+/// blue count for as much as they do to the eye, about.
+fn apart(a: &str, b: &str) -> Option<u32> {
+    let read = |colour: &str| {
+        let digits = colour.strip_prefix('#').filter(|d| d.len() == 6)?;
+        i64::from_str_radix(digits, 16).ok()
+    };
+    let (a, b) = (read(a)?, read(b)?);
+    let of = |colour: i64, i: i64| (colour >> (16 - 8 * i)) & 255;
+    let square = |i| (of(a, i) - of(b, i)).pow(2);
+    let red = i64::midpoint(of(a, 0), of(b, 0));
+    let far = (((512 + red) * square(0)) >> 8) + 4 * square(1) + (((767 - red) * square(2)) >> 8);
+    Some(far.isqrt() as u32)
 }
 
 impl Material {
+    /// Whether this will do where `wanted` is asked for: what that does not say does not
+    /// matter. `near`: how far the colour may be from it.
+    pub fn serves(&self, wanted: &Self, near: u16) -> bool {
+        let same = |a: &str, b: &str| b.is_empty() || a.eq_ignore_ascii_case(b);
+        same(&self.kind, &wanted.kind)
+            && same(&self.finish, &wanted.finish)
+            && (same(&self.colour, &wanted.colour)
+                || apart(&self.colour, &wanted.colour).is_some_and(|far| far <= near.into()))
+    }
+
     /// How hot the nozzle and the bed should be for it, °C.
     pub fn heat(&self) -> [f32; 2] {
         // By the start of the name, so that `PLA+` and `PA-CF` are known too.
@@ -79,6 +107,8 @@ pub struct Needs {
     /// Where a laser has its beam on: the lowest and the highest X and Y. The head may go
     /// further than that.
     pub lit: Option<[[f32; 2]; 2]>,
+    /// What a laser's sheet is, for whoever lays it in.
+    pub sheet: String,
 }
 
 /// What a person asks for on top of what the file says, for one part.
@@ -90,6 +120,50 @@ pub struct Wish {
     pub colour: String,
     /// Only on this machine.
     pub station: Option<Which>,
+    /// Any of these will do, the first one best, in place of `kind` and `colour`. Those of
+    /// another kind than a file was sliced for are not for that file.
+    pub any: Vec<Material>,
+    /// How far a colour may be from the one asked for.
+    pub near: u16,
+    /// Only on a machine that has it on: nobody is asked to change what is on one.
+    pub as_loaded: bool,
+}
+
+impl Wish {
+    /// How many bytes of words there are in it.
+    pub(crate) fn words(&self) -> usize {
+        let any = self.any.iter();
+        let any = any.map(|m| m.kind.len() + m.colour.len() + m.finish.len() + 8);
+        self.kind.len() + self.colour.len() + any.sum::<usize>()
+    }
+
+    /// Whether it says something that devices of before the end of December 2026 pass over.
+    pub(crate) fn is_newer(&self) -> bool {
+        !self.any.is_empty() || self.near > 0 || self.as_loaded
+    }
+
+    /// What will do for a file of `kind`, the best first.
+    fn options(&self, kind: &str) -> Vec<Material> {
+        let or = |mine: &str| String::from(if mine.is_empty() { kind } else { mine });
+        if self.any.is_empty() {
+            return [Material {
+                kind: or(&self.kind),
+                // The file's own colour is only what the slicer drew it in.
+                colour: self.colour.clone(),
+                finish: String::new(),
+            }]
+            .into();
+        }
+        let suits = |m: &&Material| {
+            m.kind.is_empty() || kind.is_empty() || m.kind.eq_ignore_ascii_case(kind)
+        };
+        let any = self.any.iter().filter(suits);
+        any.map(|m| Material {
+            kind: or(&m.kind),
+            ..m.clone()
+        })
+        .collect()
+    }
 }
 
 /// What a machine makes things on.
@@ -164,6 +238,8 @@ pub enum Fit {
     Ready,
     /// Once this is loaded.
     Load(Material),
+    /// Once somebody has loaded this, and nobody is asked to.
+    Wait(Material),
     /// Not as it is.
     Never(Never),
 }
@@ -183,27 +259,19 @@ pub fn fit(
     if needs.kind != Kind::Printer {
         return Fit::Ready;
     }
-    let kind = if wish.kind.is_empty() {
-        &needs.material.kind
-    } else {
-        &wish.kind
+    let options = wish.options(&needs.material.kind);
+    if loaded.is_some_and(|on| options.iter().any(|m| on.serves(m, wish.near))) {
+        return Fit::Ready;
+    }
+    let Some(mut best) = options.into_iter().next() else {
+        return Fit::Never(Never::Sliced);
     };
-    // The file's own colour is only what the slicer drew it in.
-    let colour = &wish.colour;
-    let same = |loaded: &Material| {
-        (kind.is_empty() || loaded.kind.eq_ignore_ascii_case(kind))
-            && (colour.is_empty() || loaded.colour.eq_ignore_ascii_case(colour))
-    };
-    match loaded {
-        Some(loaded) if same(loaded) => Fit::Ready,
-        _ => Fit::Load(Material {
-            kind: if kind.is_empty() {
-                "PLA".into()
-            } else {
-                kind.clone()
-            },
-            colour: colour.clone(),
-        }),
+    if best.kind.is_empty() {
+        best.kind = "PLA".into();
+    }
+    match wish.as_loaded {
+        true => Fit::Wait(best),
+        false => Fit::Load(best),
     }
 }
 

@@ -25,6 +25,8 @@ and there is no other server to trust. Models never leave the browser.
   All of Cura's settings are behind "More settings".
 - For a laser it takes drawings (SVG) in place of models, without a slicer
   ([`laser.md`](laser.md#from-a-drawing)).
+- An **assembly** is a file with many models and drawings, and how they go together. All of them are
+  sliced at once ([`assembly.md`](assembly.md)).
 - Each machine says which of Cura's printers it is (`StationConfig::cura`), or
   `custom` for one that Cura does not know. Its size, nozzle, bed and model are
   what the machine says, whatever Cura thinks. Filament is 1.75 mm.
@@ -88,6 +90,13 @@ A package is one thing made of parts, each in some number: a lamp of one base an
 two arms. Several of a package are made one after the other, so that the first is
 whole as early as can be.
 
+The queue counts what each of them has (`sets`), and a print is for one of them from the moment it is
+begun: the lowest that lacks it. It says so when it is done, "put it with Lamp no. 2 of 3". What turns
+out badly later is taken off the one that it was for, and made again for that one.
+
+A package that came from an assembly keeps that file (`book`) as long as it is in the queue, for the
+instructions, and says of each bed which parts of it are on it (`pieces`).
+
 A part may have several files, any of which will do. The app puts the same part
 sliced for different models of machine together as one part that any of those
 machines can make.
@@ -103,8 +112,10 @@ next. What went wrong there, a person looks at first.
 A machine can make a part if it is of the right kind and model, the part fits (on a
 round bed that is without the corners),
 its layers are not too thin for it, the nozzle is the same, it gets hot enough,
-and the right material is on. If only the material is wrong, and no other machine
-has it, one machine asks for it. If nothing here could ever make it, the queue
+and the right material is on. That can be one of up to eight (`any`), each a kind, a colour and
+perhaps a finish, and a colour can be allowed to be somewhat off (`near`). If only the material is wrong, and no other machine
+has it, one machine asks for it; or none does, if the part is only for machines that have it on
+already (`as_loaded`), and it waits. If nothing here could ever make it, the queue
 says why.
 
 A mill's job waits for a person to clamp the stock and set the zero, and a laser's for one to

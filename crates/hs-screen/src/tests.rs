@@ -99,21 +99,14 @@ fn stage(name: &str) -> Stage {
     let part = Part {
         name: name.into(),
         files: [file].into(),
-        wish: Wish::default(),
         copies: 1,
-        id: 0,
-        made: 0,
-        making: 0,
-        held: false,
+        ..Part::default()
     };
     let package = Package {
         name: name.into(),
         parts: [part].into(),
         copies: 1,
-        id: 0,
-        share: Share::Own,
-        held: false,
-        rank: 0,
+        ..Package::default()
     };
     let package = shop.add(package).unwrap();
     let mut status = Machine::new(printer_profile(), [5.0; 3])
@@ -126,6 +119,7 @@ fn stage(name: &str) -> Stage {
             token: 0,
             package,
             part: 0,
+            set: 0,
             file,
         },
         shop,
@@ -225,6 +219,7 @@ impl Stage {
         let material = Material {
             kind: kind.into(),
             colour: colour.into(),
+            finish: String::new(),
         };
         let size = Size {
             full: 330_000.0,
@@ -333,6 +328,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             let wanted = Material {
                 kind: "PETG".into(),
                 colour: "#7a4fb3".into(),
+                finish: String::new(),
             };
             s.shop.stations[0].wants = Some((s.job, wanted));
         }),
@@ -588,6 +584,7 @@ fn what_can_be_opened_is_whole() {
     let wanted = Material {
         kind: "PETG".into(),
         colour: "#ffffff".into(),
+        finish: String::new(),
     };
     stage.shop.stations[0].wants = Some((stage.job, wanted));
     stage.drive.status.heat_target = [200.0, 60.0];

@@ -534,6 +534,8 @@ pub(crate) struct Upload {
     pub(crate) got: u32,
     only: Option<Vec<Which>>,
     scanner: Scanner,
+    /// It is an assembly's, and not G-code.
+    is_book: bool,
     /// Finds out what devices are to call it.
     naming: Option<Box<dyn Naming>>,
 }
@@ -545,6 +547,9 @@ const UPLOADS: usize = 4;
 const SPARE: usize = 1500;
 /// Barcodes remembered.
 const CODES: usize = 60;
+/// The most bytes of words in what a person asks for of one part: a record of the group's has
+/// room for that.
+pub(crate) const WORDS: usize = 200;
 /// Packages taken away that can still be had back.
 const REMOVED: usize = 3;
 
@@ -714,6 +719,21 @@ impl<F: Files> Shop<F> {
         len: u32,
         only: Option<Vec<Which>>,
     ) -> Result<u32, NotTaken> {
+        self.begin(name, len, only, false)
+    }
+
+    /// Starts taking in the file of an assembly, for a package that is made from it.
+    pub fn begin_book(&mut self, name: &str, len: u32) -> Result<u32, NotTaken> {
+        self.begin(name, len, None, true)
+    }
+
+    fn begin(
+        &mut self,
+        name: &str,
+        len: u32,
+        only: Option<Vec<Which>>,
+        is_book: bool,
+    ) -> Result<u32, NotTaken> {
         let naming = self.naming.map(|(name, random)| {
             let mut key = [0; 32];
             random(&mut key);
@@ -743,6 +763,7 @@ impl<F: Files> Shop<F> {
             got: 0,
             only,
             scanner: Scanner::new(),
+            is_book,
             naming,
         });
         Ok(id)
@@ -773,7 +794,9 @@ impl<F: Files> Shop<F> {
             return Err(self.no_room());
         }
         let upload = &mut self.uploads[place];
-        upload.scanner.feed(bytes);
+        if !upload.is_book {
+            upload.scanner.feed(bytes);
+        }
         if let Some(naming) = &mut upload.naming {
             naming.feed(bytes);
         }
@@ -809,9 +832,9 @@ impl<F: Files> Shop<F> {
         let here = |file: &File| file.here.then_some(file.id);
         let before: Vec<u32> = self.queue.files.iter().filter_map(here).collect();
         let gone = self.queue.tidy(|id| {
-            let mut parts = removed.iter().flat_map(|(_, package)| &package.parts);
+            let mut files = removed.iter().flat_map(|(_, package)| package.files());
             loose.contains(&id)
-                || parts.any(|part| part.files.contains(&id))
+                || files.any(|used| used == id)
                 || stations
                     .iter()
                     .any(|s| s.work.job().is_some_and(|job| job.file == id))
@@ -830,6 +853,8 @@ impl<F: Files> Shop<F> {
         let known = |id: &u32| self.queue.file(*id).is_some();
         let sound = package.copies > 0
             && !package.parts.is_empty()
+            && package.book.as_ref().is_none_or(known)
+            && package.parts.iter().all(|p| p.wish.words() <= WORDS)
             && package
                 .parts
                 .iter()
@@ -844,8 +869,16 @@ impl<F: Files> Shop<F> {
         for part in &mut package.parts {
             part.id = self.queue.new_id();
             (part.made, part.making, part.held) = (0, 0, false);
-            self.loose.retain(|id| !part.files.contains(id));
+            (part.sets, part.taking) = (Vec::new(), Vec::new());
+            // Older devices would make them of whatever is on.
+            let newer = part.wish.is_newer();
+            let files = self.queue.files.iter_mut();
+            for file in files.filter(|file| newer && part.files.contains(&file.id)) {
+                file.needs.version = file.needs.version.max(2);
+            }
         }
+        let used: Vec<u32> = package.files().collect();
+        self.loose.retain(|id| !used.contains(id));
         // Whatever is given to the group is in its records, and they have only so much
         // room.
         if self.group.board.standing.is_some() && !self.group_has_room() {
@@ -949,8 +982,9 @@ impl<F: Files> Shop<F> {
         for file in part.files.iter().filter_map(|id| self.queue.file(*id)) {
             let fit = view.fit_now(file, part);
             let rank = |fit: &Fit| match fit {
-                Fit::Ready => 3,
-                Fit::Load(_) => 2,
+                Fit::Ready => 4,
+                Fit::Load(_) => 3,
+                Fit::Wait(_) => 2,
                 // The nearest miss says most.
                 Fit::Never(Never::Kind) => 0,
                 Fit::Never(_) => 1,
@@ -968,7 +1002,8 @@ impl<F: Files> Shop<F> {
         for view in self.views(false) {
             match (self.fit_part(&view, part).0, &best) {
                 (Fit::Ready, _) => return Fit::Ready,
-                (fit @ Fit::Load(_), Fit::Never(_)) => best = fit,
+                (fit @ Fit::Load(_), Fit::Never(_) | Fit::Wait(_))
+                | (fit @ Fit::Wait(_), Fit::Never(_)) => best = fit,
                 (fit @ Fit::Never(_), Fit::Never(Never::Kind)) => best = fit,
                 _ => {}
             }
@@ -1023,6 +1058,7 @@ impl<F: Files> Shop<F> {
                     token: 0,
                     package: no,
                     part: at,
+                    set: part.next_set(package.copies),
                     file,
                 },
                 share: package.share,
@@ -1432,11 +1468,11 @@ impl<F: Files> Shop<F> {
                             return;
                         }
                         self.unclaim(i);
-                        if !self.begin(i, job, drives[i]) {
+                        if !self.begin_job(i, job, drives[i]) {
                             return;
                         }
                         if let Some(part) = self.queue.part(&job) {
-                            part.making += 1;
+                            part.take(job.set);
                         }
                     }
                     _ if !waits => self.claim(i, job),
@@ -1473,7 +1509,7 @@ impl<F: Files> Shop<F> {
 
     /// Starts on something whose file is here, or has a spindle or a laser set up for it:
     /// neither ever begins by itself.
-    pub(crate) fn begin(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
+    pub(crate) fn begin_job(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
         let Some(tool) = self.tool_of(job) else {
             return false;
         };

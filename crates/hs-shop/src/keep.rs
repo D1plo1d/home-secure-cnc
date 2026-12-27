@@ -43,8 +43,7 @@ impl<F: Files> Shop<F> {
         let used = |id: u32, own: bool| {
             let packages = queue.packages.iter();
             let packages = packages.filter(|p| (p.share == Share::Own) == own);
-            let mut parts = packages.flat_map(|package| &package.parts);
-            parts.any(|part| part.files.contains(&id))
+            packages.flat_map(Package::files).any(|used| used == id)
         };
         let (files, others): (Vec<&File>, _) = queue.files.iter().partition(|f| used(f.id, true));
         let others = others
@@ -156,6 +155,9 @@ impl<F: Files> Shop<F> {
                     .retain(|id| files.iter().any(|file| file.id == *id));
             }
             package.parts.retain(|part| !part.files.is_empty());
+            package
+                .book
+                .take_if(|book| !files.iter().any(|file| file.id == *book));
         }
         self.queue.packages.retain(|p| !p.parts.is_empty());
         self.codes = kept.codes;
@@ -202,7 +204,7 @@ impl<F: Files> Shop<F> {
             if job.home != HERE {
                 (station.work, station.guest) = (Work::Done(job, ended), Some(guest));
             } else if let Some(part) = self.queue.part(&job) {
-                part.making += 1;
+                part.take(job.set);
                 station.work = Work::Done(job, ended);
             } else {
                 continue;
@@ -323,6 +325,8 @@ fn from_package(package: &Package) -> w::Package {
         held: part.held,
         wish: Some(wire::from_wish(&part.wish)),
         files: part.files.clone(),
+        sets: wire::from_counts(&part.sets),
+        pieces: wire::from_pieces(&part.pieces),
     });
     w::Package {
         id: package.id,
@@ -331,6 +335,7 @@ fn from_package(package: &Package) -> w::Package {
         held: package.held,
         rank: package.rank,
         parts: parts.collect(),
+        book: package.book.unwrap_or(0),
     }
 }
 
@@ -352,9 +357,13 @@ pub(crate) fn package(from: w::Package) -> Option<Package> {
                 held: part.held,
                 wish: wire::wish(part.wish.unwrap_or_default())?,
                 files: part.files,
+                sets: wire::counts(&part.sets),
+                taking: Vec::new(),
+                pieces: wire::pieces(part.pieces)?,
             })
         })?,
         share: Share::Own,
+        book: (from.book > 0).then_some(from.book),
     })
 }
 
@@ -391,6 +400,8 @@ fn from_station(station: &Station) -> w::KeptMachine {
                 package_name: wire::cut(&names.package),
                 part_name: wire::cut(&names.part),
                 seconds: names.seconds,
+                set: job.set.into(),
+                sets: names.sets.into(),
             }
         }),
         // One that is halfway on is not on.
@@ -421,6 +432,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
                 token: on.token,
                 package: on.package,
                 part: on.part,
+                set: wire::u16_of(on.set),
                 file: on.file,
             };
             let ended = match on.done {
@@ -431,6 +443,8 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
                 package: on.package_name,
                 part: on.part_name,
                 seconds: on.seconds,
+                set: job.set,
+                sets: wire::u16_of(on.sets),
             };
             Some((job, ended, names))
         }

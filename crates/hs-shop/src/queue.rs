@@ -97,8 +97,55 @@ impl Share {
     }
 }
 
+/// Some of one part of an assembly: `docs/assembly.md`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// As the assembly's file calls it.
+    pub part: String,
+    /// How many.
+    pub count: u16,
+}
+
+/// Of how many copies of a package it is known which of them each thing is for. Those after
+/// that get theirs in turn.
+pub(crate) const SETS: u16 = 250;
+
+/// How many are made for each of a package's copies, at most [`SETS`] of them, and no more for
+/// any than it needs. `sets`: as far as that is known. What nobody knows of, or is over because
+/// somebody wants fewer now, is for the first that lacks one, as one is like the other.
+pub(crate) fn spread(sets: &[u16], made: u16, copies: u16, packages: u16) -> Vec<u16> {
+    let known = |k: u16| sets.get(usize::from(k)).copied().unwrap_or(0);
+    let mut out: Vec<u16> = (0..packages.min(SETS))
+        .map(|k| known(k).min(copies))
+        .collect();
+    let sum = out.iter().copied().map(u32::from).sum::<u32>();
+    let mut over = sum.saturating_sub(made.into()) as u16;
+    for count in out.iter_mut().rev() {
+        let less = over.min(*count);
+        (*count, over) = (*count - less, over - less);
+    }
+    let mut left = u32::from(made).saturating_sub(sum) as u16;
+    for count in &mut out {
+        let more = left.min(copies - *count);
+        (*count, left) = (*count + more, left - more);
+    }
+    out
+}
+
+/// Which of a package's copies the next one is for: the first that lacks one, if those that are
+/// being made (`taking`) come out well.
+pub(crate) fn next_set(there: &[u16], taking: &[u16], copies: u16, packages: u16) -> u16 {
+    let coming = |k: u16| taking.iter().filter(|set| **set == k).count();
+    let lacks = |k: &u16| usize::from(there[usize::from(*k)]) + coming(*k) < copies.into();
+    let last = packages.saturating_sub(1);
+    // Or all of those have theirs.
+    (0..there.len() as u16)
+        .find(lacks)
+        .unwrap_or(SETS.min(last))
+}
+
 /// One part of a package.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     /// Its number.
     pub id: u32,
@@ -115,12 +162,67 @@ pub struct Part {
     pub made: u16,
     /// How many are being made.
     pub making: u16,
+    /// How many are made for each of the package's copies, as far as anybody knows:
+    /// [`Self::for_each`].
+    pub sets: Vec<u16>,
+    /// Which of the copies those are for that are being made.
+    pub taking: Vec<u16>,
+    /// Which parts of an assembly each of it is. Several may lie on one bed or one sheet.
+    pub pieces: Vec<Piece>,
     /// Left alone after something went wrong, until a person says to go on.
     pub held: bool,
 }
 
+impl Part {
+    /// How many are made for each of a package's copies, up to the 250th.
+    pub fn for_each(&self, packages: u16) -> Vec<u16> {
+        spread(&self.sets, self.made, self.copies, packages)
+    }
+
+    /// Which of the package's copies the next one is for.
+    pub(crate) fn next_set(&self, packages: u16) -> u16 {
+        next_set(
+            &self.for_each(packages),
+            &self.taking,
+            self.copies,
+            packages,
+        )
+    }
+
+    /// One more is being made.
+    pub(crate) fn take(&mut self, set: u16) {
+        self.making += 1;
+        self.taking.push(set);
+    }
+
+    /// One is not being made any more.
+    pub(crate) fn leave(&mut self, set: u16) {
+        self.making = self.making.saturating_sub(1);
+        if let Some(at) = self.taking.iter().position(|taken| *taken == set) {
+            self.taking.swap_remove(at);
+        }
+    }
+
+    /// One more is made, or `by` less.
+    pub(crate) fn count(&mut self, set: u16, by: i32) {
+        self.made = self.made.saturating_add_signed(by as i16);
+        add_to(&mut self.sets, set, by);
+    }
+}
+
+/// Counts something for one of a package's copies.
+pub(crate) fn add_to(sets: &mut Vec<u16>, set: u16, by: i32) {
+    if set < SETS {
+        let at = usize::from(set);
+        if sets.len() <= at {
+            sets.resize(at + 1, 0);
+        }
+        sets[at] = sets[at].saturating_add_signed(by as i16);
+    }
+}
+
 /// Parts that belong together, such as everything for one lamp.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Package {
     /// Its number.
     pub id: u32,
@@ -136,6 +238,8 @@ pub struct Package {
     pub rank: i32,
     /// Whose it is.
     pub share: Share,
+    /// The file of the assembly that it was made from, with its instructions, if it was.
+    pub book: Option<u32>,
 }
 
 impl Package {
@@ -148,11 +252,27 @@ impl Package {
 
     /// How many whole packages are made: every part of them.
     pub fn whole(&self) -> u16 {
-        self.parts
+        if self.copies > SETS {
+            let parts = self.parts.iter();
+            let whole = parts.map(|part| part.made / part.copies.max(1)).min();
+            return whole.unwrap_or(0);
+        }
+        let parts = self.parts.iter();
+        let made: Vec<_> = parts.map(|p| (p.for_each(self.copies), p.copies)).collect();
+        let is_whole = |k: &usize| made.iter().all(|(sets, copies)| sets[*k] >= *copies);
+        match made.is_empty() {
+            true => 0,
+            false => (0..self.copies.into()).filter(is_whole).count() as u16,
+        }
+    }
+
+    /// The files that it needs.
+    pub(crate) fn files(&self) -> impl Iterator<Item = u32> {
+        let parts = self
+            .parts
             .iter()
-            .map(|part| part.made / part.copies.max(1))
-            .min()
-            .unwrap_or(0)
+            .flat_map(|part| part.files.iter().copied());
+        parts.chain(self.book)
     }
 
     /// Whether all of it is made.
@@ -165,10 +285,13 @@ impl Package {
     /// About how many bytes it takes to keep it, and no less.
     pub(crate) fn kept(&self) -> usize {
         let parts = self.parts.iter().map(|part| {
-            let words = part.name.len() + part.wish.kind.len() + part.wish.colour.len();
-            46 + words + 5 * part.files.len()
+            let pieces = part.pieces.iter().map(|piece| piece.part.len() + 7);
+            let words = part.name.len() + part.wish.words() + pieces.sum::<usize>();
+            // Which of the copies each is for takes a byte or two.
+            let sets = usize::from(self.copies.min(SETS)) * if part.copies > 127 { 2 } else { 1 };
+            58 + words + 5 * part.files.len() + sets
         });
-        24 + self.name.len() + parts.sum::<usize>()
+        30 + self.name.len() + parts.sum::<usize>()
     }
 
     fn is_making(&self) -> bool {
@@ -188,6 +311,8 @@ pub struct Job {
     pub package: u32,
     /// Which of the package's parts, counted from 0.
     pub part: u32,
+    /// Which of the package's copies it is for, counted from 0.
+    pub set: u16,
     /// The file to make it from, here.
     pub file: u32,
 }
@@ -254,7 +379,7 @@ impl Queue {
                     })
                     .collect();
                 // Which package, of several the same, the next one is for.
-                parts.sort_by_key(|(_, part)| (part.made + part.making) / part.copies.max(1));
+                parts.sort_by_cached_key(|(_, part)| part.next_set(package.copies));
                 parts.into_iter().map(move |(at, part)| (package, at, part))
             })
     }
@@ -264,10 +389,7 @@ impl Queue {
         let mut gone = Vec::new();
         let packages = &self.packages;
         self.files.retain(|file| {
-            let used = keep(file.id)
-                || packages
-                    .iter()
-                    .any(|p| p.parts.iter().any(|part| part.files.contains(&file.id)));
+            let used = keep(file.id) || packages.iter().any(|p| p.files().any(|id| id == file.id));
             if !used {
                 gone.push(file.id);
             }

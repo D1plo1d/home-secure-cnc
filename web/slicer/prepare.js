@@ -63,36 +63,14 @@ function printerOf(id) {
 }
 
 /** One slicer, in a worker of its own. It has one core: a frame like this one gets no shared memory. */
-class Slicer {
-  calls = new Map(); next = 1; dead = false;
+class Slicer extends Engine {
+  constructor() { super(files.address); }
   async start() {
-    this.worker = new Worker(files.address);
-    this.worker.onmessage = ({ data: { id, value, error, crash } }) => {
-      this.dead ||= !!crash;
-      const call = this.calls.get(id);
-      this.calls.delete(id);
-      if (error === undefined) call?.ok(value); else call?.no(new Error(error));
-    };
-    this.worker.onerror = (e) => this.end(e.message || "The slicer could not start.");
     await this.call("load", { threaded: false, module: files.module });
     await this.call("open", { base: files.base, materials: files.materials });
     // Cura's own G-code does not say what it is for, and the queue goes by that.
     await this.call("note", true);
     return this;
-  }
-  call(name, args) {
-    return new Promise((ok, no) => {
-      if (this.dead) return no(new Error("Stopped."));
-      const id = this.next++;
-      this.calls.set(id, { ok, no });
-      this.worker.postMessage({ id, name, args });
-    });
-  }
-  end(why = "Stopped.") {
-    this.dead = true;
-    this.worker?.terminate();
-    for (const call of this.calls.values()) call.no(new Error(why));
-    this.calls.clear();
   }
 }
 
@@ -148,6 +126,35 @@ const fixed = (group) => ({
 /** What suits a printer that Cura does not know better than Cura's own choice: a brim on everything is a nuisance. */
 const usual = (group) => (group.cura === "custom" && !group.bed.belt ? { adhesion_type: "skirt" } : {});
 
+/** Gets the slicer ready for a kind of machine and a filament. `want`: `{ kind, quality, changes }`. */
+async function tune(engine, g, want, more = {}) {
+  g.definition ??= definitionOf(g);
+  if (!g.definition) throw new Error("The slicer does not know this printer.");
+  await engine.call("printer", g.definition);
+  await engine.call("changes", fixed(g));
+  let d = await engine.call("describe");
+  const variant = d.variants.find(([v]) => parseFloat(v) === g.nozzle)?.[0], out = new Set(d.exclude_materials), name = `generic_${FILAMENTS[want.kind] || "pla"}`;
+  const material = [name, `${name}_175`, "generic_pla", "generic_pla_175"].find((id) => !out.has(id) && files.list.some((m) => m.id === id));
+  await engine.call("choose", { material: material || "", ...(variant ? { variant } : {}) });
+  d = await engine.call("describe");
+  const quality = [want.quality, g.own.quality].find((wanted) => d.qualities.some(([q]) => q === wanted)) ?? d.choice.quality;
+  await engine.call("choose", { quality });
+  await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more });
+  return engine.call("describe");
+}
+/** How thick each quality's layers are, which says more than its name: those that a printer can do. `d`: what the slicer said last. */
+async function heightsOf(engine, g, d, changed = false) {
+  const heights = [];
+  for (const [q, name] of d.qualities) {
+    await engine.call("choose", { quality: q });
+    const height = (await engine.call("describe")).settings.find((s) => s.key === "layer_height");
+    heights.push({ q, name: name.replace(/ quality$/i, ""), height: height?.original !== undefined && changed ? height.original : height?.value });
+  }
+  return heights.filter((h, i) => h.height >= g.finest - 1e-6 && h.height <= g.nozzle * 0.81 && heights.findIndex((o) => o.height === h.height) === i).sort((a, b) => a.height - b.height);
+}
+/** The one whose layers are nearest to so many mm. */
+const nearest = (heights, aim) => heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q;
+
 /** Which ways a model's outline is measured, and how far from the front of a belt it begins, in mm. */
 const WAYS = Array.from({ length: 72 }, (_, i) => [Math.cos(i * Math.PI / 36), Math.sin(i * Math.PI / 36)]);
 const FRONT = 5;
@@ -199,42 +206,15 @@ function prepare(host) {
     if (group) await setUp(group);
     return engine;
   }
-  const filament = (exclude) => {
-    const out = new Set(exclude), name = `generic_${FILAMENTS[want.kind] || "pla"}`;
-    return [name, `${name}_175`, "generic_pla", "generic_pla_175"].find((id) => !out.has(id) && files.list.some((m) => m.id === id));
-  };
-  /** Gets the slicer ready for a kind of machine. */
-  async function setUp(g, more = {}) {
-    g.definition ??= definitionOf(g);
-    if (!g.definition) throw new Error("The slicer does not know this printer.");
-    await engine.call("printer", g.definition);
-    await engine.call("changes", fixed(g));
-    let d = await engine.call("describe");
-    const variant = d.variants.find(([v]) => parseFloat(v) === g.nozzle)?.[0];
-    await engine.call("choose", { material: filament(d.exclude_materials) || "", ...(variant ? { variant } : {}) });
-    d = await engine.call("describe");
-    const quality = [want.quality, g.own.quality].find((wanted) => d.qualities.some(([q]) => q === wanted)) ?? d.choice.quality;
-    await engine.call("choose", { quality });
-    await engine.call("changes", { ...usual(g), ...g.own.changes, ...fixed(g), ...want.changes, ...more });
-    return engine.call("describe");
-  }
+  const setUp = (g, more) => tune(engine, g, want, more);
   async function describe(whole = false) {
     await ready();
     about = await setUp(group);
     if (whole || !heights.length) {
-      // How thick each quality's layers are, which says more than its name.
-      heights = [];
-      for (const [q, name] of about.qualities) {
-        await engine.call("choose", { quality: q });
-        const d = await engine.call("describe");
-        const height = d.settings.find((s) => s.key === "layer_height");
-        heights.push({ q, name: name.replace(/ quality$/i, ""), height: height?.original !== undefined && "layer_height" in want.changes ? height.original : height?.value });
-      }
-      heights = heights.filter((h, i) => h.height >= group.finest - 1e-6 && h.height <= group.nozzle * 0.81 && heights.findIndex((o) => o.height === h.height) === i).sort((a, b) => a.height - b.height);
+      heights = await heightsOf(engine, group, about, "layer_height" in want.changes);
       if (!want.quality) {
         // The usual one, or the nearest that this printer does.
-        const aim = group.nozzle / 2;
-        want.quality = heights.some((h) => h.q === group.own.quality) ? group.own.quality : heights.length ? heights.reduce((a, b) => (Math.abs(b.height - aim) < Math.abs(a.height - aim) - 1e-6 ? b : a)).q : about.choice.quality;
+        want.quality = heights.some((h) => h.q === group.own.quality) ? group.own.quality : heights.length ? nearest(heights, group.nozzle / 2) : about.choice.quality;
       }
       about = await setUp(group);
     }
@@ -787,3 +767,146 @@ async function profile(host, i) {
     await tell();
   } catch (e) { fail(e); }
 }
+
+// ---------------------------------------------------------- many parts at once
+
+/** What a part of an assembly may say of how it is printed, in Cura's words. */
+const SAYS = { infill: "infill_sparse_density", walls: "wall_line_count", supports: "support_enable", layer: "layer_height" };
+/**
+ * Slices the parts of an assembly: `docs/slicer.md`, "Many parts at once". Nobody is asked
+ * anything. Parts that say the same in `with` share beds, and each bed is sliced for every kind
+ * of printer that is named for them, with the filament that it says.
+ */
+async function batch(host, { models, jobs }) {
+  files ??= await fetchAll(host.pack());
+  const engine = await new Slicer().start(), parts = [], left = [], known = new Map(), lots = new Map();
+  try {
+    const leave = (job, why, machine) => { if (!left.some((l) => l.job === job.id && l.machine === machine)) left.push({ job: job.id, why, machine }); };
+    for (const job of jobs) {
+      try {
+        const { name, data } = models[job.model];
+        if (!known.has(job.model)) {
+          const { id, triangles } = await engine.call("add", { name, data: data.slice().buffer });
+          if (!triangles.length) throw new Error("It has no surfaces in it.");
+          known.set(job.model, { id, triangles });
+        }
+        const key = JSON.stringify([job.with ?? job.id, job.on, job.settings || {}]);
+        if (!lots.has(key)) lots.set(key, { on: job.on, settings: job.settings || {}, jobs: [] });
+        lots.get(key).jobs.push({ job, ...known.get(job.model), ...reaches(known.get(job.model).triangles, job.turn || [1, 0, 0, 0, 1, 0, 0, 0, 1]) });
+      } catch (e) {
+        if (engine.dead) throw new Error("It is too much for this browser's memory.");
+        leave(job, e.message);
+      }
+    }
+    // What there is to do, so that it can be said how much of it is done.
+    const work = [], machines = host.machines();
+    for (const lot of lots.values()) {
+      // A way to make it: a kind of printer, and what is on it.
+      const ways = [];
+      for (const { machine, kind } of lot.on) {
+        const [group] = groupsOf([machines[machine]]);
+        if (!group) { lot.jobs.forEach(({ job }) => leave(job, "It is not said what printer this is", machine)); continue; }
+        const same = ways.find((w) => w.kind === kind && groupsOf([machines[w.stations[0]], machines[machine]]).length === 1);
+        if (same) same.stations.push(machine); else ways.push({ group, kind, stations: [machine] });
+      }
+      for (const way of ways) {
+        const want = way.want = { kind: way.kind, quality: null, changes: {} }, { settings } = lot;
+        for (const [say, key] of Object.entries(SAYS)) if (settings[say] !== undefined) want.changes[key] = settings[say];
+        if (settings.brim !== undefined) want.changes.adhesion_type = settings.brim ? "brim" : "skirt";
+        let told = await tune(engine, way.group, want);
+        const heights = await heightsOf(engine, way.group, told, true), { quality } = way.group.own;
+        want.quality = settings.layer === undefined && heights.some((h) => h.q === quality) ? quality : heights.length ? nearest(heights, settings.layer ?? way.group.nozzle / 2) : null;
+        told = way.told = await tune(engine, way.group, want);
+        const of = way.of = (key) => told.settings.find((x) => x.key === key)?.value, { hot, heated, finest } = way.group;
+        way.cannot = Math.max(of("material_print_temperature"), of("material_print_temperature_layer_0")) > hot[0] || (heated && of("material_bed_temperature_layer_0") > hot[1]) ? `does not get hot enough for ${way.kind}` : of("layer_height") < finest - 1e-6 ? "does no layers this thin" : "";
+        const type = of("adhesion_type");
+        way.margin = type === "brim" ? of("brim_width") : type === "raft" ? of("raft_margin") : 0;
+        if (way.cannot) lot.jobs.forEach(({ job }) => way.stations.forEach((machine) => leave(job, way.cannot, machine)));
+      }
+      const able = ways.filter((w) => !w.cannot), beds = [];
+      const lone = lot.jobs.length === 1 && !lot.jobs[0].job.with;
+      const objects = lot.jobs.filter((one) => {
+        const where = able.filter((w) => fitsAlone(w, one));
+        able.filter((w) => !where.includes(w)).forEach((w) => w.stations.forEach((machine) => leave(one.job, "size", machine)));
+        return where.length;
+      });
+      // What only some of them have room for is laid out by itself, so that the others get the rest.
+      const sorts = new Map();
+      for (const one of objects) { const where = able.filter((w) => fitsAlone(w, one)), key = where.map((w) => able.indexOf(w)).join(); if (!sorts.has(key)) sorts.set(key, { where, some: [] }); sorts.get(key).some.push(one); }
+      for (const { where, some } of sorts.values()) {
+        // By itself each copy is a bed of its own; and otherwise as few beds as the smallest printer can do with.
+        const smallest = [...where].sort((a, b) => a.group.size[0] * a.group.size[1] - b.group.size[0] * b.group.size[1])[0];
+        const all = lone ? [[some[0]]] : layOut(smallest, some.flatMap((one) => Array.from({ length: one.job.count }, () => one))).map((bed) => bed.map(({ one }) => one));
+        for (const bed of all) {
+          const holds = [...new Set(bed)].map((one) => ({ job: one.job.id, count: bed.filter((o) => o === one).length })), like = JSON.stringify(holds);
+          const same = beds.find((b) => b.like === like);
+          if (same) same.part.copies += 1; else beds.push({ like, bed, where, part: { name: "", copies: lone ? some[0].job.count : 1, files: [], holds } });
+        }
+      }
+      for (const [n, bed] of beds.entries()) {
+        const names = [...new Set(bed.bed.map((one) => one.job.name))];
+        bed.part.name = names.length === 1 ? names[0] : `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
+        if (beds.some((o, k) => k < n && o.part.name === bed.part.name)) bed.part.name += ` (${n + 1})`;
+        for (const way of bed.where) work.push({ bed, way });
+        parts.push(bed.part);
+      }
+    }
+    for (const [n, { bed, way }] of work.entries()) {
+      const { group: g, want, of } = way, laid = layOut(way, bed.bed);
+      if (laid.length !== 1) { bed.bed.forEach((one) => way.stations.forEach((machine) => leave(one.job, "size", machine))); continue; }
+      const skirt = of("adhesion_type") === "skirt", wide = skirt ? of("skirt_gap") + (of("skirt_line_count") + 6) * of("skirt_brim_line_width") : 0;
+      // A skirt that would run off the bed is left out.
+      await tune(engine, g, want, skirt && !hasRoom(g, laid[0], wide) ? { adhesion_type: "none" } : {});
+      await engine.call("slice", laid[0].map(({ one, at }) => [one.id, [...one.turn, ...at]]));
+      // Cura has names of its own for some filaments, and the queue goes by the last that is said.
+      const gcode = await new Blob([await engine.call("gcode"), `;filament_type = ${way.kind}\n`]).arrayBuffer().then((b) => new Uint8Array(b));
+      host.doing((n + 0.7) / work.length);
+      bed.part.files.push(await host.send(`${bed.part.name}${g.model ? ` ${g.model}` : ""} ${way.kind}.gcode`, gcode, (some) => host.doing((n + 0.7 + 0.3 * some) / work.length), way.stations));
+    }
+    host.made({ parts: parts.filter((p) => p.files.length), left });
+  } catch (e) {
+    if (engine.dead) throw new Error("The slicer ran out of memory. Try fewer parts, or simpler ones.");
+    throw e;
+  } finally { engine.end(); }
+}
+/** How far a model reaches once it is turned: the lowest and the highest, and how far from its middle. */
+function reaches(t, turn) {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], at = (i, r) => turn[r] * t[i] + turn[r + 1] * t[i + 1] + turn[r + 2] * t[i + 2];
+  for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k += 1) { const v = at(i, 3 * k); if (v < low[k]) low[k] = v; if (v > high[k]) high[k] = v; }
+  const x = (low[0] + high[0]) / 2, y = (low[1] + high[1]) / 2;
+  let around = 0;
+  for (let i = 0; i < t.length; i += 3) around = Math.max(around, Math.hypot(at(i, 0) - x, at(i, 3) - y));
+  return { turn, low, high, around, size: low.map((v, k) => high[k] - v) };
+}
+const fitsAlone = ({ group: g, margin }, one) => one.size.every((v, k) => v + (k < 2 ? 2 * margin : 0) <= g.size[k] + 0.05) && (!g.bed.round || one.around + margin <= g.bed.x[1] + 0.05);
+/** Lays things out in rows on a way's beds, the deepest first: for each bed a list of `{ one, at }`. */
+function layOut({ group: g, margin }, objects) {
+  // In a round bed, the largest square that there is room for.
+  const [w, d] = g.size.map((v) => (g.bed.round ? v * Math.SQRT1_2 : v) - 2 * margin + 0.05), beds = [];
+  for (const one of [...objects].sort((a, b) => b.size[1] - a.size[1] || b.size[0] - a.size[0])) {
+    const [ow, od] = one.size;
+    let row = beds.flatMap((b) => b.rows).find((r) => r.end + ow <= w);
+    if (!row) {
+      let bed = ow <= w && beds.find((b) => !b.full && b.end + od <= d);
+      // What only fits by itself is alone.
+      if (!bed) beds.push(bed = { rows: [], end: 0, full: ow > w });
+      bed.rows.push(row = { y: bed.end, end: 0, on: [] });
+      bed.end += od + GAP;
+    }
+    row.on.push([one, row.end + ow / 2, row.y + od / 2]);
+    row.end += ow + GAP;
+  }
+  return beds.map(({ rows, end }) => rows.flatMap((r) => r.on.map(([one, x, y]) => {
+    const [px, py] = [x - (r.end - GAP) / 2, g.bed.belt ? y + FRONT + margin : y - (end - GAP) / 2];
+    return { one, at: [px - (one.low[0] + one.high[0]) / 2, py - (one.low[1] + one.high[1]) / 2, -one.low[2]] };
+  })));
+}
+/** Whether there is so much room around everything on a bed. */
+const hasRoom = (g, laid, wide) => laid.every(({ one, at }) => [0, 1].every((k) => { const [least, most] = k ? g.bed.y : g.bed.x; return one.low[k] + at[k] - wide >= least && one.high[k] + at[k] + wide <= most; }) && (!g.bed.round || Math.hypot(...[0, 1].map((k) => at[k] + (one.low[k] + one.high[k]) / 2)) + one.around + wide <= g.bed.x[1]));
+
+const OPENS = {
+  models: (host) => prepare(host),
+  profile: (host, m) => { profile(host, m.machine); },
+  jobs: (host, m) => { batch(host, m).then(() => host.closed(), (e) => host.closed(e.message)); },
+};
+const ACCEPT = ".stl,.obj,.3mf,model/stl,model/obj,model/3mf,application/octet-stream";
