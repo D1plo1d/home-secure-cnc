@@ -73,7 +73,7 @@ const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 // which device they are of. The queue that they share every one of them has, so it is
 // this device's that is shown, and of the others' only what nobody else has yet.
 
-const PER_DEVICE = 1e8; // More packages and files than any device ever has.
+const PER_DEVICE = 2 ** 32; // Copies of what other devices have are numbered from 2 ** 31.
 const devices = [""];   // Their names, in the order they were met; this one first.
 const states = new Map(); // What each of the others last said of itself.
 const numbered = (device, id) => devices.indexOf(device) * PER_DEVICE + id;
@@ -115,7 +115,7 @@ function together(own) {
       at: { device, i, no: s.no }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
     all.files.push(...state.files.map((f) => ({ ...f, id: numbered(device, f.id) })));
     const known = new Set(all.packages.map((p) => p.key));
-    all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)) })) })));
+    all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), book: p.book && numbered(device, p.book), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)), sets: part.sets || [], taking: part.taking || [], pieces: part.pieces || [] })) })));
   };
   add("", own);
   for (const { id, up, names, apart } of others) {
@@ -201,7 +201,10 @@ function colourName(hex) {
   return COLOURS[Object.keys(COLOURS).sort((a, b) => far(a) - far(b))[0]];
 }
 const colourOf = (hex) => /^#[0-9a-f]{6}$/i.test(hex || "") ? hex : "transparent";
-const materialName = (m) => [colourName(m.colour), m.kind].filter(Boolean).join(" ");
+const materialName = (m) => [m.finish, colourName(m.colour), m.kind].filter(Boolean).join(" ");
+// What is special about how a filament looks, by its maker's name for it.
+const FINISHES = { silk: /silk|satin/i, matte: /\bmatt?e?\b/i, clear: /transparent|translucent|\bclear\b|crystal/i, glow: /glow/i, sparkle: /sparkl|glitter|galaxy/i, wood: /wood/i, marble: /marble/i, carbon: /carbon|\bCF\b/i };
+const finishOf = (name = "") => Object.keys(FINISHES).find((f) => FINISHES[f].test(name)) || "";
 // The end of a roll that the device does not count on, in millimetres: END in crates/hs-shop.
 const LAST = 3000;
 // How much filament so many millimetres are, by what a metre of it weighs in grams.
@@ -226,7 +229,7 @@ const TROUBLE = {
 const REFUSAL = {
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
-  "lid open": "The lid is open: shut it first", "not cooled": "It is not cooled: look at the chiller or the pump",
+  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "not cooled": "It is not cooled: look at the chiller or the pump",
 };
 // Where a person pushes a machine that has no switches at the ends of some of its axes.
 function placeWords({ corner: ends = [], tools }) {
@@ -323,7 +326,9 @@ function asks(station, i) {
     if (work.goes !== undefined && live && ["returning", "homing"].includes(live.state)) return box("One moment", "The nozzle is still hot, so the printer takes it off the print before it sticks.", "");
     if (work.goes !== undefined && givingUp.has(keyOf(station))) return box("Take off what there is", `It cannot go on afterwards.${work.aside ? "" : " If the nozzle sticks to it, warm that up first, under ⋯."}${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C.` : ""}`, act("clear", "It is empty", 'data-good="0"') + (work.keeps ? act("cool", "Let the bed cool", "", false) : "") + act("keep", "Back", "", false));
     if (work.goes !== undefined) return box(`Go on with ${esc(work.name || "the print")}?`, `It was cut short at ${Math.floor(work.goes * 100)}%. Have a look first: does it still stick to the bed, is nothing in the way, and is there filament? Then it warms up and finds its place.${work.aside ? " The nozzle is off the print already." : ""}${work.keeps ? ` The bed is kept at ${Math.round(work.keeps)} °C until then.` : ""}`, act("go-on", "Go on") + act("give-up", "Give it up", "", false));
-    if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}${has(station, "printer") && has(station, "laser") ? ", or leave it there for the laser" : ""}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
+    // Of several of the same thing, which one this is for.
+    const whose = work.sets > 1 ? ` and put it with <strong>${esc(work.packageName)} no. ${work.set + 1}</strong> of ${work.sets}` : "";
+    if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}${whose}${has(station, "printer") && has(station, "laser") ? ", or leave it there for the laser" : ""}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
     const why = work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
   }
@@ -332,7 +337,7 @@ function asks(station, i) {
     const { needs } = shop.files.find((f) => f.id === work.file) || {}, title = `Set up for ${esc(work.name || "the next job")}`;
     if (!live.homed) return box(title, "First let the machine find its place.", act("home", "Home", 'data-axes="7"') + act("open", "Move or set the zero", "", false));
     const strongest = needs && station.scale ? ` Its strongest line has ${Math.round(100 * needs.spindle / station.scale)}% power.` : "", sure = beside === work.file;
-    return box(title, `${has(station, "printer") ? "For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it. For a sheet, lay it in" : "Lay the sheet in"}, take the head to where the file has its zero, and set it. The edge it shows without the beam. ${station.laser?.lid === false ? `Goggles on, everybody in the room: made for ${station.laser.type === "co2" ? "10,600 nm" : "the wavelength on the laser"}.` : "Then shut the lid."}${strongest}${live.heat[0] > 100 ? " The print head is still hot: it cools at the side first, so that it does not drip on the sheet." : ""}</p><p class="small"><strong>Stay with it while it cuts.</strong> What it cuts can catch fire, and an app cannot put that out.`,
+    return box(title, `${has(station, "printer") ? "For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it. For a sheet, lay it in" : "Lay the sheet in"}${needs?.sheet ? `: <strong>${esc(needs.sheet)}</strong>. Then` : ","} take the head to where the file has its zero${needs?.sheet ? ", its front left" : ""}, and set it. The edge it shows without the beam. ${station.laser?.lid === false ? `Goggles on, everybody in the room: made for ${station.laser.type === "co2" ? "10,600 nm" : "the wavelength on the laser"}.` : "Then shut the lid."}${strongest}${live.heat[0] > 100 ? " The print head is still hot: it cools at the side first, so that it does not drip on the sheet." : ""}</p><p class="small"><strong>Stay with it while it cuts.</strong> What it cuts can catch fire, and an app cannot put that out.`,
       act("laser-start", sure ? "I am next to it: start" : "Start cutting", `data-file="${work.file}"`) + act("frame", "Show the edge", "", false) + act("open", "Move or set the zero", "", false));
   }
   if (work.is === "setup") {
@@ -403,8 +408,12 @@ function liveLine(station) {
 
 function packageCard(pack, place) {
   const wanted = (part) => part.copies * pack.copies;
-  const made = pack.parts.reduce((n, p) => n + Math.min(p.made, wanted(p)), 0), all = pack.parts.reduce((n, p) => n + wanted(p), 0);
+  // Several parts of an assembly may lie on one bed or sheet.
+  const made = pack.parts.reduce((n, p) => n + Math.min(p.made, wanted(p)) * holds(p), 0), all = pack.parts.reduce((n, p) => n + wanted(p) * holds(p), 0);
   const lone = pack.parts.length === 1;
+  const act = (what, label) => `<button class="side" data-act="${what}" data-id="${pack.id}">${label}</button>`;
+  // Of several of the same, how each stands. More than this nobody can tell apart.
+  const each = pack.copies > 1 && pack.copies <= 60 ? `<div class="sets" role="group" aria-label="How each of them stands">${Array.from({ length: pack.copies }, (_, k) => { const [there, whole] = setStands(pack, k); return `<button data-act="set" data-id="${pack.id}" data-set="${k}" style="--part:${Math.floor(100 * there / whole)}%" class="${there >= whole ? "whole" : ""}" aria-label="No. ${k + 1}: ${there >= whole ? "all made" : `${there} of ${whole} made`}">${k + 1}</button>`; }).join("")}</div>` : "";
   const say = (part) => {
     if (part.made >= wanted(part)) return "";
     if (part.held) return `<p class="small"><span class="danger">Did not come out.</span> <button class="danger" data-act="retry" data-id="${pack.id}" data-part="${part.id}"><u>Try again</u></button></p>`;
@@ -415,15 +424,19 @@ function packageCard(pack, place) {
       return `<p class="small danger">${strong?.kind === "laser" ? `Written for a laser whose full power is at least S${Math.round(strong.spindle)}, which is more than here. It would burn too much` : NEVER[part.why] || "No machine here can make it"}</p>`;
     }
     if (part.fit === "load" && !part.making) return `<p class="small muted">Waits for ${material(part.load)}</p>`;
+    if (part.fit === "wait" && !part.making) return `<p class="small muted">Waits until ${material(part.load)} is on a printer. <button data-act="may-ask" data-id="${pack.id}" data-part="${part.id}"><u>Have one ask for it</u></button></p>`;
     return "";
   };
   const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}, making ${part.making}` : `${part.made} of ${wanted(part)}`;
   return `<div class="card package"><div class="top"><h3>${esc(pack.name)}</h3><button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
     <p class="muted small">${pack.made ? "All made" : lone ? count(pack.parts[0]) : pack.copies > 1 ? `${pack.whole} of ${pack.copies} complete · ${made} of ${many(all, "part")}` : `${made} of ${many(all, "part")}`}${pack.held ? " · held back" : ""}</p>
     ${shop.group && !shop.group.decides && pack.share === "own" ? `<p class="small muted">The others do not know of it yet.</p>` : ""}
-    ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}
-    ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}</div>`;
+    ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}${each}
+    ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}${pack.book ? `<div class="actions">${act("book", pack.whole ? "Build it" : "Instructions")}</div>` : ""}</div>`;
 }
+// How much of one of a package's copies is made, and of how much.
+const holds = (part) => part.pieces.reduce((n, piece) => n + piece.count, 0) || 1;
+const setStands = (pack, k) => pack.parts.reduce(([there, whole], p) => [there + Math.min(p.sets[k] || 0, p.copies) * holds(p), whole + p.copies * holds(p)], [0, 0]);
 
 const last = {};
 // Makes what is in `old` like what is in `now`, and leaves alone what is so already.
@@ -434,6 +447,8 @@ function become(old, now) {
   to.forEach((want, k) => {
     const have = from[k];
     if (!have) old.append(want);
+    // What a script has drawn stays.
+    else if (have.dataset?.keep !== undefined && want.dataset?.keep !== undefined) return;
     else if (have.isEqualNode(want)) return;
     else if (have.nodeName !== want.nodeName || have.id !== want.id || (have.nodeName === "BUTTON" && does(have) !== does(want))) have.replaceWith(want);
     else if (have.nodeType !== Node.ELEMENT_NODE) have.data = want.data;
@@ -519,11 +534,11 @@ function draw() {
   put("more", moreMachines());
   $("add").parentElement.hidden = !shop.stations.length;
   const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
-  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasLaser() ? "Add a drawing (SVG) for the laser. " : ""}${shop.slicer ? "Add a model (STL, OBJ or 3MF), or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
+  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasLaser() ? "Add a drawing (SVG) for the laser. " : ""}${shop.slicer ? "Add a model (STL, OBJ or 3MF), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
     + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : "")
     + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
-  globalThis.hsSetup?.redraw?.();
+  globalThis.hsSetup?.redraw?.(); globalThis.hsAssembly?.redraw();
 }
 
 // ------------------------------------------------- a look at what is made
@@ -901,7 +916,7 @@ async function scan(photo) {
       if (found) found.grams = Math.round(found.full / 1000 * found.weight);
       else { if (!reader.isOpen()) reader.open(JSON.parse(await slicerText("filaments.json"))); found = reader.look(code); }
       scanned = { code, found };
-      if (found) choice = { kind: found.kind, colour: found.colour, size: found.grams || null, roll: null };
+      if (found) choice = { kind: found.kind, colour: found.colour, finish: found.finish || finishOf(found.name), size: found.grams || null, roll: null, wanted: choice.wanted };
     }
   } catch (e) { scanned = { problem: `That picture could not be read: ${e.message}` }; }
   sheet?.();
@@ -918,8 +933,8 @@ function newRoll() {
 // The roll that is chosen, for a machine: as its device knows it, or with all that there is
 // to say of it.
 function chosen(i) {
-  const { roll } = choice, { kind, colour } = roll || choice, { id, name = "", full, weight, left } = roll || newRoll();
-  const material = { kind, colour };
+  const { roll } = choice, { kind, colour, finish = "" } = roll || choice, { id, name = "", full, weight, left } = roll || newRoll();
+  const material = { kind, colour, finish };
   return roll && roll.device === shop.stations[i].at.device ? { material, known: id } : { material, new: { id, name: short(name), size: { full, weight }, left } };
 }
 async function putOn(i, what) {
@@ -935,7 +950,7 @@ async function putOn(i, what) {
 // Remembers what a barcode is that no table knows, or says something else of.
 async function learn() {
   const { code, found } = scanned || {};
-  if (code && !choice.roll && !(found && found.kind === choice.kind && found.colour === choice.colour)) { const { full, weight } = newRoll(); await ask("barcode", { code, material: { kind: choice.kind, colour: choice.colour }, size: { full, weight } }).catch(() => {}); }
+  if (code && !choice.roll && !(found && found.kind === choice.kind && found.colour === choice.colour)) { const { full, weight } = newRoll(); await ask("barcode", { code, material: { kind: choice.kind, colour: choice.colour, finish: choice.finish }, size: { full, weight } }).catch(() => {}); }
   scanned = null;
 }
 function scanLine() {
@@ -975,6 +990,7 @@ function materialSheet(i) {
       ${rolls.some((r) => !r.on) ? `<label class="field"><span>A roll that was on before: the letters on it</span><input type="text" id="roll-id" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><div id="roll-list" class="group">${rollList()}</div>${roll ? "" : `<p class="small muted" style="margin-top:1rem">Or a new one</p>`}` : ""}
       ${roll ? `<div class="actions"><button class="side" data-act="roll-none">It is another</button></div>` : `${shop.slicer ? scanLine() : ""}<div class="kinds">${[...new Set([...KINDS, choice.kind])].map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
       <p class="small muted">Colour</p><div class="kinds">${Object.entries({ ...(choice.colour && !COLOURS[choice.colour] ? { [choice.colour]: colourName(choice.colour) } : {}), ...COLOURS }).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
+      ${choice.wanted?.finish || choice.finish ? `<p class="small muted">How it looks</p><div class="kinds">${["", ...new Set([choice.wanted?.finish, choice.finish].filter(Boolean))].map((f) => `<button data-act="finish" data-finish="${esc(f)}" aria-pressed="${(choice.finish || "") === f}">${f ? esc(f.replace(/^./, (c) => c.toUpperCase())) : "Plain"}</button>`).join("")}</div>` : ""}
       ${sizes()}`}
       <div class="actions"><button class="${inside ? "side" : "main"}" data-act="load" data-i="${i}">Load ${roll ? esc(roll.id) : esc(materialName(choice))}</button>${inside ? there("main") : ""}</div>
       <div class="actions">${inside ? "" : there("side")}${station.loaded ? `<button class="side" data-act="unload" data-i="${i}">Only take out the ${esc(materialName(station.loaded))}</button>` : ""}</div>`;
@@ -1006,30 +1022,40 @@ function packageSheet(id) {
   const making = pack.parts.some((p) => p.making);
   return `${heading(esc(pack.name))}<div class="group"><div class="row"><div class="grow">How many</div>${stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
       ${pack.parts.length > 1 ? pack.parts.map((p) => `<div class="row"><div class="grow">${esc(p.name)}<p class="muted small">in each</p></div>${stepper(p.copies, "part-copies", `data-id="${id}" data-part="${p.id}"`)}</div>`).join("") : ""}</div>
-    <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div><button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.colour || p.wish.kind ? material({ kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) : "Any colour"}</button></div>` : ""; }).join("")}</div>
+    <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div>${file.needs.kind === "printer" ? `<button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.any?.[0].colour || p.wish.colour || p.wish.kind ? material({ kind: file.needs.material.kind, ...(p.wish.any?.[0] || { kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) }) : "Any colour"}</button>` : ""}</div>` : ""; }).join("")}</div>
     <div class="actions">${place > 0 ? `<button class="side" data-act="first" data-id="${id}">Make it first</button>` : ""}<button class="side" data-act="hold" data-id="${id}">${pack.held ? "Let it go ahead" : "Hold it back"}</button>
     <button class="side danger" data-act="remove" data-id="${id}" ${making ? "disabled" : ""}>Remove</button></div>`;
 }
+/** One of a package's copies: what there is of it, and what is still to come. */
+function setSheet(id, k) {
+  const pack = shop.packages.find((p) => p.id === id);
+  if (!pack || k >= pack.copies) return null;
+  const [there, whole] = setStands(pack, k), work = (p) => shop.stations.filter(({ work: w }) => w.is !== "clear" && w.set === k && w.name === p.name && w.packageName === pack.name).map((s) => esc(s.name));
+  return `${heading(`${esc(pack.name)} no. ${k + 1}`)}<p class="muted">${there >= whole ? "All of it is made." : `${there} of ${many(whole, "part")} made.`}</p>
+    <div class="group">${pack.parts.map((p) => { const made = Math.min(p.sets[k] || 0, p.copies), coming = p.taking.filter((t) => t === k).length, on = work(p); return `<div class="row"><div class="grow"><p>${p.copies > 1 ? `${p.copies} × ` : ""}${esc(p.name)}</p><p class="muted small">${made >= p.copies ? "Made" : `${made ? `${made} made, ` : ""}${coming ? `${coming > 1 ? `${coming} ` : ""}being made${on.length ? ` on ${on.join(" and ")}` : ""}` : "still to come"}`}</p></div>${made ? `<button class="side" data-act="spoilt" data-id="${id}" data-part="${p.id}" data-set="${k}">${spoiling === `${id} ${p.id} ${k}` ? "Yes, make another" : "It is no good"}</button>` : ""}</div>`; }).join("")}</div>
+    ${pack.book ? `<div class="actions"><button class="main" data-act="book" data-id="${id}" data-set="${k}">${there >= whole ? "Build it" : "Instructions"}</button></div>` : ""}`;
+}
+let spoiling = null; // What somebody has said once to be no good.
 function wishSheet(id, partId) {
   const part = shop.packages.find((p) => p.id === id)?.parts.find((p) => p.id === partId);
   if (!part) return null;
   return `${heading(`${esc(part.name)}: colour`)}<div class="kinds"><button data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="" aria-pressed="${!part.wish.colour}">Any</button>${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="${hex}" aria-pressed="${part.wish.colour === hex}" aria-label="${name}"></button>`).join("")}</div>`;
 }
-const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math.round(n.lit[3] - n.lit[1])} mm, for a laser`, n.material.kind, n.layer && `${n.layer / 1000} mm layers`, n.tools > 1 && many(n.tools, "tool"), n.seconds && duration(n.seconds)].filter(Boolean).join(" · ");
+const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math.round(n.lit[3] - n.lit[1])} mm${n.sheet ? ` of ${n.sheet}` : ""}, for a laser`, n.material.kind, n.layer && `${n.layer / 1000} mm layers`, n.tools > 1 && many(n.tools, "tool"), n.seconds && duration(n.seconds)].filter(Boolean).join(" · ");
 
 // --------------------------------------------------------- adding files
 
 const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf";
 // Phones that do not know these endings go by the kind of file.
 const hasLaser = () => !!shop?.stations.some((s) => has(s, "laser"));
-const accept = () => (hasLaser() ? ".svg,image/svg+xml," : "") + (shop?.slicer ? `${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
+const accept = () => (hasLaser() ? ".svg,image/svg+xml," : "") + (shop?.slicer ? `.assembly,application/zip,${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
 
 // A machine by its number here, as devices name it to each other.
 const which = (i) => { const { device, no: number } = shop.stations[i].at; return { device: bytesOf(device || shop.group?.me || "0".repeat(16)), number }; };
 // Puts a file on the device in pieces, and gives its number there. `going`
 // says whether it is still wanted.
-async function putFile(name, bytes, said, going, stations = []) {
-  const id = await ask("beginFile", { name: short(name), len: bytes.length, only: stations.map(which) });
+async function putFile(name, bytes, said, going, stations = [], book = false) {
+  const id = await ask("beginFile", { name: short(name), len: bytes.length, only: stations.map(which), book });
   const piece = 12 * 1024;
   for (let at = 0; at < bytes.length; at += piece) {
     if (!going()) return id;
@@ -1038,10 +1064,10 @@ async function putFile(name, bytes, said, going, stations = []) {
   }
   return id;
 }
-async function putPackage({ name, copies, parts }) {
-  await ask("add", { name: short(name), copies, parts: parts.map((p) => ({
-    name: short(p.name), copies: p.copies, files: p.files,
-    wish: { kind: p.wish?.kind, colour: p.wish?.colour, machine: p.wish?.station === undefined || p.wish.station === null ? undefined : which(p.wish.station) },
+async function putPackage({ name, copies, parts, book }) {
+  await ask("add", { name: short(name), copies, book: book ? book % PER_DEVICE : undefined, parts: parts.map((p) => ({
+    name: short(p.name), copies: p.copies, files: p.files, pieces: p.pieces,
+    wish: { kind: p.wish?.kind, any: p.wish?.any, near: p.wish?.near, asLoaded: p.wish?.asLoaded, colour: p.wish?.colour, machine: p.wish?.station === undefined || p.wish.station === null ? undefined : which(p.wish.station) },
   })) });
 }
 
@@ -1251,16 +1277,19 @@ function chooseSlicer() {
 // takes a moment to unpack.
 
 const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
-let bench = null; // The frame, which slicer is in it, and what it is open for.
-function newBench() {
-  bench?.element.remove();
-  const { sha, name, interface: needs } = shop.pack, element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
-  const mine = bench = { sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
-  Object.assign(element, { id: "slicer", title: name, hidden: true });
+// One for printers, and one for laser cutters: that slicer is a file of the app, as it is small.
+const benches = { print: null, cut: null }; // The frame, which slicer is in it, and what it is open for.
+const slicerOf = (what) => (what === "cut" ? { sha: "laser.slicer", name: "Laser", interface: newestInterface() } : shop.pack);
+async function* laserPack() { const all = await slicerFile("laser.slicer"); yield [all.length, all]; }
+function newBench(what) {
+  benches[what]?.element.remove();
+  const { sha, name, interface: needs } = slicerOf(what), element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
+  const mine = benches[what] = { what, sha, name, element, port, open: null, run: 0, sent: new Set(), spoilt: false };
+  Object.assign(element, { id: what === "cut" ? "cutter" : "slicer", className: "slicer", title: name, hidden: true });
   element.setAttribute("sandbox", "allow-scripts");
   port.onmessage = ({ data }) => hear(mine, data).catch(() => {});
   mine.ready = (async () => {
-    const pieces = slicerPack(sha);
+    const pieces = what === "cut" ? laserPack() : slicerPack(sha);
     let front = new Uint8Array(0), all = 0;
     const until = async (size) => {
       while (front.length < size()) {
@@ -1283,25 +1312,26 @@ function newBench() {
     (async () => { for await (const [, bytes] of pieces) hand(bytes); hand(null); })()
       .catch((e) => { mine.spoilt = true; port.postMessage({ failed: e.message }); });
   })();
-  mine.ready.catch(() => { if (bench === mine) bench = null; element.remove(); });
+  mine.ready.catch(() => { if (benches[what] === mine) benches[what] = null; element.remove(); });
   return mine;
 }
 // What a slicer hears of each machine, and in what words, is part of the interface.
 const machines = (by) => shop.stations.map((s) => ({
-  name: s.name, kind: s.kind, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
+  name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
   idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
-  profile: profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
+  profile: by === "Laser" ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
 }));
 // Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
 function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
-function tellBench() { if (bench?.open) bench.port.postMessage({ machines: machines(bench.name) }); }
-async function openBench(open, more = {}, move = []) {
+function tellBench() { for (const mine of Object.values(benches)) if (mine?.open) mine.port.postMessage({ machines: machines(mine.name) }); }
+const benchFor = (what) => { const mine = benches[what]; return mine?.sha === slicerOf(what).sha && !mine.spoilt ? mine : newBench(what); };
+async function openBench(what, open, more = {}, move = []) {
   close();
-  const mine = bench?.sha === shop.pack.sha && !bench.spoilt ? bench : newBench();
-  if (!mine.open) toast("Fetching the slicer…");
+  const mine = benchFor(what);
+  if (!mine.open) toast(what === "cut" ? "One moment…" : "Fetching the slicer…");
   try { await mine.ready; } catch (e) { return toast(`The slicer could not be fetched: ${e.message}`); }
   $("toast").classList.remove("on");
-  if (mine.open) { mine.port.postMessage(more, move); return; }
+  if (mine.open) { if (mine.open.ok) return toast("The slicer is at work on an assembly"); mine.port.postMessage(more, move); return; }
   mine.open = { ...open, heard: false }; mine.sent.clear();
   const run = ++mine.run;
   mine.element.hidden = false;
@@ -1310,14 +1340,51 @@ async function openBench(open, more = {}, move = []) {
   // One that shows nothing cannot be left by its own button either.
   setTimeout(() => {
     if (mine.run !== run || !mine.open || mine.open.heard) return;
-    leaveBench(mine); mine.element.remove(); bench = null;
+    leaveBench(mine); mine.element.remove(); benches[what] = null;
     toast(`${mine.name} does not answer`);
   }, 20000);
 }
-function leaveBench(mine) { mine.open = null; mine.run += 1; mine.element.hidden = true; }
+/**
+ * Has a slicer make the G-code of many parts at once, without anybody seeing it unless it has to
+ * ask something: docs/slicer.md, "Many parts at once". `doing(part)` hears how far it is.
+ */
+async function runJobs(what, { models, jobs }, doing) {
+  const mine = benchFor(what);
+  try { await mine.ready; } catch (e) { throw new Error(`The slicer could not be fetched: ${e.message}`); }
+  if (mine.open) throw new Error("The slicer is at work on something else");
+  return new Promise((ok, no) => {
+    mine.open = { open: "jobs", heard: false, made: null, ok, no, doing }; mine.sent.clear();
+    const run = ++mine.run;
+    mine.element.classList.add("quiet"); mine.element.hidden = false;
+    mine.port.postMessage({ open: "jobs", models, jobs, machines: machines(mine.name) });
+    setTimeout(() => { if (mine.run === run && mine.open && !mine.open.heard) { stopJobs(what); no(new Error(`${mine.name} does not answer`)); } }, 20000);
+  });
+}
+/** Ends that, wherever it is: a slicer cannot be told, only taken away. */
+function stopJobs(what) {
+  const mine = benches[what];
+  if (!mine?.open?.ok) return;
+  const { no } = mine.open;
+  leaveBench(mine); mine.element.remove(); benches[what] = null;
+  no(new Error("Stopped"));
+}
+function leaveBench(mine) { mine.open = null; mine.run += 1; mine.element.hidden = true; mine.element.classList.remove("quiet"); }
 async function hear(mine, m) {
   if (!mine.open) return;
   if (m.opened) mine.open.heard = true;
+  if (mine.open.ok) {
+    const { ok, no, made, doing } = mine.open;
+    // One from before there were assemblies says nothing of what it can be opened for.
+    if (m.opened && !m.can?.includes("jobs")) { stopJobs(mine.what); return no(Object.assign(new Error(REFUSAL["old slicer"]), { isOld: true })); }
+    if (typeof m.doing === "number") doing(Math.min(1, m.doing));
+    if ("shown" in m) mine.element.classList.toggle("quiet", !m.shown);
+    if (m.made) mine.open.made = m.made;
+    if (m.closed) {
+      const all = made && made.parts.every((p) => p.files.length && p.files.every((id) => mine.sent.has(id)));
+      leaveBench(mine);
+      return all ? ok(made) : no(new Error(m.say || "It was left"));
+    }
+  }
   if (m.closed) { leaveBench(mine); if (m.say) toast(String(m.say).slice(0, 200)); return; }
   if (!m.ask) return;
   const run = mine.run, answer = (what) => { if (mine.run === run) mine.port.postMessage({ answer: m.ask, ...what }); };
@@ -1346,32 +1413,38 @@ async function serve(mine, m, going) {
     await putPackage({ name: text(m.queue.name), copies: m.queue.copies, parts });
     return look();
   }
-  if (typeof m.keep === "string" && mine.open.machine !== undefined) {
-    const machine = mine.open.machine, { name, model, cura, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
-    await ask("setUp", { machine, name, model, cura, slicing: slicingWith({ slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
+  const machine = m.machine === undefined ? mine.open.machine : known(m.machine);
+  if (typeof m.keep === "string" && machine !== undefined) {
+    const { name, model, cura, slicing, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
+    // What each slicer knows of a machine is its own.
+    await ask("setUp", { machine, name, model, cura, slicing: slicingWith(mine.what === "cut" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
     return look();
   }
   throw new Error("The app does not know what that is");
 }
 
 /** How models are sliced for one printer, whatever they are. */
-function profile(i) { if (hasSlicer(() => profile(i))) return openBench({ open: "profile", machine: i }); }
+function profile(i) { if (hasSlicer(() => profile(i))) return openBench("print", { open: "profile", machine: i }); }
 async function prepare(files) {
   if (!hasSlicer(() => prepare(files))) return;
   const models = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
-  return openBench({ open: "models" }, { models }, models.map((m) => m.data.buffer));
+  return openBench("print", { open: "models" }, { models }, models.map((m) => m.data.buffer));
 }
 
 let adding = null;
 async function add(list) {
-  const all = [...list].filter((f) => f.size > 0), models = all.filter((f) => /\.(stl|obj|3mf)$/i.test(f.name));
+  const every = [...list].filter((f) => f.size > 0), kits = every.filter((f) => /\.(assembly|zip)$/i.test(f.name)), all = every.filter((f) => !kits.includes(f));
+  if (kits.length) {
+    try { await (await script("assembly.js", "hsAssembly")).open(kits[0]); if (kits.length > 1) toast("One assembly at a time: add the other afterwards"); } catch (error) { toast(`${kits[0].name}: ${error.message}`); }
+  }
+  const models = all.filter((f) => /\.(stl|obj|3mf)$/i.test(f.name));
   if (models.length && !shop?.slicer) toast("This device takes G-code, not models");
   else if (models.length) prepare(models);
   const drawings = all.filter((f) => /\.svg$/i.test(f.name));
   if (drawings.length && !hasLaser()) toast("A drawing is for a laser cutter, and there is none here");
   else if (drawings.length) {
-    const cut = await script("cut.js", "hsCut");
-    for (const drawing of drawings) { try { await cut.open(drawing); } catch (error) { toast(`${drawing.name}: ${error.message}`); } }
+    const those = await Promise.all(drawings.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+    await openBench("cut", { open: "models" }, { models: those }, those.map((m) => m.data.buffer));
   }
   const files = all.filter((f) => !models.includes(f) && !drawings.includes(f));
   if (!files.length) return;
@@ -1496,7 +1569,7 @@ const ACTS = {
   },
   "lock-screen": (d) => askHere("lockScreen", +d.lock),
   guide: (d) => open(() => materialSheet(+d.i)),
-  material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, finish: m.finish || "", size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
   label: putLabel, labels: () => { drawn = null; getRolls().catch(() => {}); open(labelSheet); },
   "label-size": (d) => ask("label", { width: d.w, height: d.h }),
   "label-other": async () => { const [w, h] = ["width", "height"].map((what) => Math.round(typedGrams(`label-${what}`) || 0)); if (!w || !h) return; if (![w, h].every((v) => v >= 10 && v <= 200)) return toast("Labels are from 10 to 200 mm"); document.activeElement?.blur?.(); await ask("label", { width: w, height: h }); },
@@ -1512,6 +1585,12 @@ const ACTS = {
   hand: (d) => filament(d.i, { byHand: d.hand }), go: (d) => filament(d.i, { go: {} }),
   swaps: (d) => filament(d.i, { swaps: !shop.stations[d.i].swaps }), anyway: (d) => filament(d.i, { startAnyway: {} }), "carry-on": (d) => filament(d.i, { carryOn: {} }),
   off: (d) => filament(d.i, { offSeen: d.empty }), "guide-keep": () => { keeps = true; sheet?.(); },
+  finish: (d) => { choice.finish = d.finish; sheet?.(); },
+  book: async (d) => { close(); await (await script("assembly.js", "hsAssembly")).build(+d.id, d.set === undefined ? undefined : +d.set); },
+  set: (d) => { spoiling = null; open(() => setSheet(+d.id, +d.set)); },
+  // Twice, as it means that something is made again.
+  spoilt: async (d) => { const it = `${d.id} ${d.part} ${d.set}`; if (spoiling !== it) { spoiling = it; sheet?.(); return; } spoiling = null; await changePart(d.id, d.part, { oneMoreFor: +d.set }); toast("Another is made"); },
+  "may-ask": (d) => { const { wish } = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return changePart(d.id, d.part, { wish: { ...sameWish(wish), asLoaded: false } }); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
   load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "isLoaded"); close(); return done; }, unload: (d) => filament(d.i, { change: {} }),
   "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted } = shop.stations[d.i].wants; choice = { ...wanted, size: null, roll: null, wanted }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
@@ -1528,12 +1607,14 @@ const ACTS = {
   share: async () => { await askPage({ share: true }); states.clear(); },
   retry: (d) => changePart(d.id, d.part, { goOn: {} }),
   wish: (d) => open(() => wishSheet(+d.id, +d.part)),
-  "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await changePart(d.id, d.part, { wish: { kind: p.wish.kind, colour: d.colour, machine: p.wish.device ? { device: bytesOf(p.wish.device), number: p.wish.station } : undefined } }); open(() => packageSheet(+d.id)); },
+  "wish-set": async (d) => { const p = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); await changePart(d.id, d.part, { wish: { ...sameWish(p.wish), any: [], near: 0, colour: d.colour } }); open(() => packageSheet(+d.id)); },
   "add-stop": () => { adding = null; close(); }, "add-done": addDone,
   together: () => { adding.together = !adding.together; sheet?.(); },
   "pack-copies": (d) => { adding.copies = Math.max(1, adding.copies + +d.by); sheet?.(); },
   "file-copies": (d) => { const f = adding.files[d.k]; f.copies = Math.max(1, f.copies + +d.by); sheet?.(); },
 };
+// What somebody asks for of a part, to send it back with something else about it.
+const sameWish = ({ kind, colour, any, near, asLoaded, device, station }) => ({ kind, colour, any, near, asLoaded, machine: device ? { device: bytesOf(device), number: station } : undefined });
 // A tap on + or − counts from the one before, which the device may not have told of yet.
 const asked = new Map(); // What was counted, up to where, and when.
 async function counted(what, now, next, request) {
@@ -1541,7 +1622,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "package", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "slicer", "slicer-get", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

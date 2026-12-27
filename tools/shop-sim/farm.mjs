@@ -6,6 +6,7 @@
 //   node tools/shop-sim/farm.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
 import { check, dir, file, fillIn, picture as shoot, start, step, visit } from "./harness.mjs";
+import { zip } from "../assembly/pack.mjs";
 
 let browser, page, app, failed = false;
 const running = [];
@@ -153,6 +154,16 @@ try {
   }
   step("a roll that moves to another device's printer is known there by its name");
 
+  // An assembly that waits for a filament that is on neither.
+  const wedge = Buffer.alloc(84 + 50 * 4);
+  wedge.writeUInt32LE(4, 80);
+  [[[0, 0, 0], [0, 15, 0], [20, 0, 0]], [[0, 0, 0], [20, 0, 0], [0, 0, 8]], [[0, 0, 0], [0, 0, 8], [0, 15, 0]], [[20, 0, 0], [0, 15, 0], [0, 0, 8]]].forEach((t, k) => t.flat().forEach((v, n) => wedge.writeFloatLE(v, 84 + 50 * k + 12 + 4 * n)));
+  const stop = { assembly: "1.0", name: "Door stop", materials: { soft: { flexible: true } }, parts: { wedge: { name: "Wedge", file: "wedge.stl", material: "soft" } }, steps: [{ say: "Push it under the door.", add: [{ part: "wedge" }] }] };
+  await app.locator("#files").setInputFiles([{ name: "stop.assembly", mimeType: "application/zip", buffer: zip([["assembly.json", Buffer.from(JSON.stringify(stop))], ["wedge.stl", wedge]]) }]);
+  await app.locator("#kit").getByRole("switch", { name: "Ask for filament that is not on" }).click({ timeout: 30000 });
+  await app.locator("#kit").getByRole("button", { name: "Make 1 part" }).click();
+  await pack("Door stop").getByText("Waits until").waitFor({ timeout: 120000 });
+
   // From Bo's own app the queue is the same.
   await page.goto(origin + `/?room=${encodeURIComponent(origin)}`);
   await page.click("#unlock");
@@ -161,7 +172,13 @@ try {
   await card("Ada").waitFor({ timeout: 30000 });
   await pack("tile").getByText("All made").waitFor({ timeout: 20000 });
   await picture("from-another");
-  step("the queue is the same from another printer's app");
+  await pack("Door stop").getByRole("button", { name: "Instructions" }).click({ timeout: 30000 });
+  await app.locator("#book").getByRole("button", { name: "Next" }).click({ timeout: 60000 });
+  await app.locator("#book").getByText("0 of 1 made").waitFor();
+  await app.locator("#book").getByRole("button", { name: "Close" }).click();
+  await pack("Door stop").getByRole("button", { name: /More about/ }).click();
+  await app.locator("#sheet").getByRole("button", { name: /^Remove/ }).first().click();
+  step("the queue is the same from another printer's app, with the instructions of an assembly");
 
   // What is added on Bo's device does not need it any more.
   await until("both are free", async () => (await shop()).stations.filter((s) => s.work.is === "clear").length === 2);

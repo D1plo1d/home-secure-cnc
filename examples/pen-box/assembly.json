@@ -1,0 +1,53 @@
+{
+  "assembly": "1.0",
+  "name": "Pen box",
+  "by": "Home Secure CNC",
+  "licence": "CC0",
+  "about": "Holds pens. Four sides of plywood in four printed posts, on rubber feet.",
+  "materials": {
+    "posts": {"kind":["PLA","PETG"],"colour":"black"},
+    "rim": {"kind":["PLA","PETG"],"colour":"#c8372d"},
+    "feet": {"flexible":true},
+    "ply": {"sheet":"Birch plywood","thick":3}
+  },
+  "parts": {
+    "post": {"name":"Post","file":"parts/post.stl","material":"posts","count":4,"print":{"walls":3}},
+    "rim": {"name":"Rim","file":"parts/rim.stl","material":"rim"},
+    "foot": {"name":"Foot","file":"parts/foot.stl","material":"feet","count":4,"print":{"infill":30}},
+    "base": {"name":"Bottom","file":"parts/base.svg","material":"ply"},
+    "front": {"name":"Front","file":"parts/front.svg","material":"ply"},
+    "side": {"name":"Side","file":"parts/side.svg","material":"ply","count":3}
+  },
+  "hardware": {
+    "screw": {"name":"Screw, M3 × 16","file":"parts/screw.stl","count":4}
+  },
+  "tools": ["Hex key, 2.5 mm"],
+  "steps": [
+    { "say": "Stand a post on each corner of the bottom, with its slots facing the next ones.", "add": [
+      {"part":"base","at":[0,0,6],"from":[0,0,0]},
+      {"at":[0,0,9],"part":"post","turn":[0,0,0],"from":[0,0,34]},
+      {"at":[90,0,9],"part":"post","turn":[0,0,90],"from":[0,0,34]},
+      {"at":[90,90,9],"part":"post","turn":[0,0,180],"from":[0,0,34]},
+      {"at":[0,90,9],"part":"post","turn":[0,0,-90],"from":[0,0,34]}
+    ] },
+    { "say": "Screw them on from below, each through a foot.", "mind": "Stop when the foot gives. The screw cuts its own thread, and tears it out if you go on.", "view": [-32,-28], "add": [
+      {"part":"foot","at":[2.2,16.2,6],"turn":[180,0,0],"from":[0,0,-16]},
+      {"part":"foot","at":[73.8,16.2,6],"turn":[180,0,0],"from":[0,0,-16]},
+      {"part":"foot","at":[73.8,87.8,6],"turn":[180,0,0],"from":[0,0,-16]},
+      {"part":"foot","at":[2.2,87.8,6],"turn":[180,0,0],"from":[0,0,-16]},
+      {"at":[9.2,9.2,0.4],"hardware":"screw","from":[0,0,-40]},
+      {"at":[80.8,9.2,0.4],"hardware":"screw","from":[0,0,-40]},
+      {"at":[80.8,80.8,0.4],"hardware":"screw","from":[0,0,-40]},
+      {"at":[9.2,80.8,0.4],"hardware":"screw","from":[0,0,-40]}
+    ] },
+    { "say": "Slide the front and the sides down into the slots.", "add": [
+      {"at":[6.2,6.1,9],"part":"front","turn":[90,0,0],"from":[0,0,74]},
+      {"at":[83.9,6.2,9],"part":"side","turn":[90,0,90],"from":[0,0,74]},
+      {"at":[83.8,83.9,9],"part":"side","turn":[90,0,180],"from":[0,0,74]},
+      {"at":[6.1,83.8,9],"part":"side","turn":[90,0,-90],"from":[0,0,74]}
+    ] },
+    { "say": "Press the rim on. Its pegs go into the holes in the posts.", "add": [
+      {"part":"rim","at":[-2,92,110],"turn":[180,0,0],"from":[0,0,32]}
+    ] }
+  ]
+}

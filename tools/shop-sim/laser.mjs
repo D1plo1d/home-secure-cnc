@@ -8,6 +8,7 @@
 // The laser is not there: what it burns is what its pins say (`tools/motion-sim`).
 
 import { answer, check, dir, file, picture as shoot, pictures, start, step, tryOut, visit } from "./harness.mjs";
+import { zip } from "../assembly/pack.mjs";
 import { join } from "node:path";
 
 const picture = (name) => shoot(page, name);
@@ -136,11 +137,11 @@ try {
 
   await press("It came out well");
   await app.locator("#files").setInputFiles([{ name: "tag.svg", mimeType: "image/svg+xml", buffer: Buffer.from(tag) }]);
-  const cut = app.locator("#cut");
+  const cutter = app.frameLocator("#cutter"), cut = cutter.locator("#cut");
   await cut.waitFor({ timeout: 20000 });
   check(await cut.locator("#cut-width").inputValue() === "60" && await cut.locator("#cut-height").inputValue() === "40", "it is as large as the drawing says");
   await cut.getByText("1 piece of text is left out").waitFor();
-  check(!await app.locator("body").evaluate(() => globalThis.gotcha), "nothing in a drawing runs");
+  check(!await app.locator("body").evaluate(() => globalThis.gotcha) && !await cutter.locator("body").evaluate(() => globalThis.gotcha), "nothing in a drawing runs");
   await cut.locator("[data-cut]").click();
   await cut.getByText("The power is from 1 to 100%").waitFor();
   await picture("drawing");
@@ -169,7 +170,7 @@ try {
   step("a drawing is cut and engraved: its size, its hole first, and nothing where nothing should be");
 
   // Its lines are where Chrome itself draws them, whatever letters a path is written with.
-  const astray = await app.locator("body").evaluate(() => {
+  const astray = await cutter.locator("body").evaluate(() => {
     let seed = 7; const dice = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const n = () => `${dice(2) ? "-" : ""}${dice(90)}${dice(2) ? `.${dice(99)}` : ""}`, wrong = [];
     const LONG = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2 };
@@ -183,7 +184,7 @@ try {
         else d += letter + Array.from({ length: LONG[what] || 0 }, n).join(dice(2) ? "," : " ");
       }
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", d);
-      const lines = hsCut.flatten(d, (x, y) => [x, y]);
+      const lines = flatten(d, (x, y) => [x, y]);
       const long = lines.reduce((sum, { points, closed }) => points.reduce((s, p, i) => s + (i ? Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : closed ? Math.hypot(p[0] - points.at(-1)[0], p[1] - points.at(-1)[1]) : 0), sum), 0), really = path.getTotalLength();
       const there = []; for (let at = 0; at <= really + 0.1; at += 0.1) { const { x, y } = path.getPointAtLength(at); there.push([x, y]); }
       const off = lines.some(({ points }) => points.length > 1 && points.some(([x, y]) => !there.some(([a, b]) => Math.hypot(a - x, b - y) < 0.15)));
@@ -204,6 +205,19 @@ try {
   check(Math.abs(Number(await cut.locator("#cut-height").inputValue()) - 333.333) < 0.01, "its height goes with it");
   await cut.getByRole("button", { name: "Cancel" }).click();
   step("the sheet's numbers are remembered, and what is too large is not taken");
+
+  // Nor is anybody asked for them if the sheet is in an assembly, and as many parts as fit are cut from one.
+  const square = `<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="90mm" viewBox="0 0 90 90"><rect width="90" height="90" fill="none" stroke="red"/></svg>`;
+  await app.locator("#files").setInputFiles([{ name: "tiles.assembly", mimeType: "application/zip", buffer: zip([["assembly.json", Buffer.from(JSON.stringify({ assembly: "1.0", name: "Tiles", materials: { birch: { sheet: "Birch", thick: 3 } }, parts: { tile: { name: "Tile", file: "tile.svg", material: "birch", count: 26 } } }))], ["tile.svg", Buffer.from(square)]]) }]);
+  await app.locator("#kit").getByText("knows how to cut it").waitFor({ timeout: 20000 });
+  await app.locator("#kit").getByRole("button", { name: "Make 26 parts" }).click();
+  await app.getByText("0 of 26 parts").waitFor({ timeout: 30000 });
+  // 4 by 3 of them on each of two sheets that are alike, and the other two on a third one.
+  await app.getByText("Tile, sheet 1", { exact: true }).first().waitFor();
+  await app.getByText("Tile, sheet 2", { exact: true }).first().waitFor();
+  await picture("sheets");
+  await card.getByText("Lay the sheet in: Birch, 3 mm").waitFor({ timeout: 20000 });
+  step("an assembly's parts are laid out on as few sheets as it takes, and a sheet that is known is not asked for");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

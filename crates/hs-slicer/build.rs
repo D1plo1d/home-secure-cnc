@@ -56,13 +56,17 @@ fn main() {
     )
     .expect("room");
 
-    // What the app fetches to set a printer up, to read a spool's barcode, and to have a laser
-    // cut a drawing.
+    laser(&from.join("../cutter"), from, &out);
+
+    // What the app fetches to set a printer up, to read a spool's barcode, and to open an
+    // assembly.
     let web = Path::new("../../web");
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
         ("scan.js", "shop-app/scan.js"),
-        ("cut.js", "shop-app/cut.js"),
+        ("drawing.js", "cutter/drawing.js"),
+        ("assembly.js", "shop-app/assembly.js"),
+        ("book.js", "shop-app/book.js"),
         ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
     ] {
@@ -75,14 +79,47 @@ fn main() {
         } else {
             text = slim(&text);
         }
-        if name == "film.js" {
-            text = global_script("hsFilm", &text);
+        for (module, global) in [("film.js", "hsFilm"), ("drawing.js", "hsDrawing")] {
+            if name == module {
+                text = global_script(global, &text);
+            }
         }
         fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
     }
     let filaments = web.join("filament/filaments.json.gz");
     println!("cargo:rerun-if-changed={}", filaments.display());
     fs::copy(filaments, out.join("filaments.json.gz")).expect("the filaments");
+}
+
+/// The laser cutter's slicer: its page looks as the app does, and has its worker in it. The
+/// same as `web/slicer/pack.py` does for Cura's.
+fn laser(cutter: &Path, slicer: &Path, out: &Path) {
+    println!("cargo:rerun-if-changed={}", cutter.display());
+    let read = |path: PathBuf| fs::read_to_string(&path).expect("a part of the laser's slicer");
+    let worker = json!(slim(&read(cutter.join("worker.js"))));
+    let drawing = read(cutter.join("drawing.js")).replace("\nexport ", "\n");
+    let toast = "function toast(text) { const t = $(\"toast\"); t.textContent = text; t.classList.add(\"on\"); setTimeout(() => t.classList.remove(\"on\"), 4000); }";
+    let script = [
+        format!("\"use strict\";\nconst WORKER = {worker};"),
+        drawing,
+        read(slicer.join("engine.js")),
+        read(cutter.join("screen.js")),
+        toast.into(),
+        read(slicer.join("frame.js")),
+    ];
+    let script = slim(&script.join("\n")).replace("</script", "<\\/script");
+    let app = read(slicer.join("../shop-app/index.html"));
+    let style = app.split("<style>").nth(1).expect("the style");
+    let style = slim(style.split("</style>").next().expect("its end"));
+    let page = format!(
+        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Laser</title>\n\
+         <style>\n{style}</style>\n<div class=\"toast\" id=\"toast\" role=\"status\"></div>\n\
+         <script>\n{script}</script>\n"
+    );
+    let page = gzip(page.as_bytes());
+    let engine = gzip(&fs::read(cutter.join("engine.wasm")).expect("the laser's engine"));
+    let pack = [&(page.len() as u32).to_be_bytes()[..], &page, &engine].concat();
+    fs::write(out.join("laser.slicer"), pack).expect("room");
 }
 
 /// A module as a script, whose exports are in one global object.

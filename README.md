@@ -30,6 +30,10 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   has a slicing profile, and a model is sliced for every one that could make it.
   The slicer is updated apart from the firmware, and another one can take its place
   ([`docs/slicer.md`](docs/slicer.md)).
+- **Assemblies**: open one file with all the parts of a thing, what they are made of and how they go
+  together. Every part goes to the printers that have its material on, or to the laser, each print
+  says which of several copies it belongs to, and the building instructions are drawn from the models
+  ([`docs/assembly.md`](docs/assembly.md)). Try [`examples/pen-box.assembly`](examples/pen-box.assembly).
 - **Printers of different age work together**: what they say to each other and to the app
   is protocol buffers, by rules that CI checks ([`docs/wire.md`](docs/wire.md)).
 
@@ -48,7 +52,7 @@ git clone https://github.com/D1plo1d/home-secure-cnc && cd home-secure-cnc
 This runs a printer on your computer, for you to set up as any model. The device
 core, the encryption, the app, the queue and the motion are the real ones; the
 machine is not there, and is moved by its step pulses alone. Drop in a model
-(STL, OBJ or 3MF) or G-code. `/bed` shows what the pulses made, and `/screen` is
+(STL, OBJ or 3MF), an assembly, or G-code. `/bed` shows what the pulses made, and `/screen` is
 the printer's own touch screen.
 
 `./try-it.sh fast workshop` is two printers, a router and a laser on one device, which a
@@ -72,6 +76,8 @@ it needs a microphone, and both have to be on the same network.
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
+| `web/cutter`, `crates/hs-cut` | from a drawing to G-code for a laser, in the app |
+| `tools/assembly`, `examples` | packing an assembly, and one to try |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |

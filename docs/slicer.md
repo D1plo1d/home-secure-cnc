@@ -8,12 +8,13 @@ and says all that it has to say to it through a small interface with a
 - any slicer that speaks the interface can take the place of the one that is there;
 - no slicer reaches the printer, the queue or the network but through that interface.
 
-The one that comes with this is Cura (`web/slicer`).
+Two come with this: Cura (`web/slicer`) for what is printed, and one for laser cutters
+(`web/cutter`), which cuts and engraves drawings.
 
 ## Which slicers run
 
 A slicer says the oldest version of the interface that it can do with. Firmware says which
-versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.0.0): the newest that it knows of
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.1.0): the newest that it knows of
 each major version that it still speaks. A slicer runs if the app has **the same major version,
 and at least the minor and patch that the slicer needs**.
 
@@ -36,7 +37,14 @@ opening that the app has it. Raise, in `INTERFACES` and in the heading below,
 
 What a slicer does not know it passes over; the app answers what it does not know with an `error`.
 
+**The versions so far.** 1.0.0 was the first. 1.1.0 has [many parts at once](#many-parts-at-once),
+`can`, `keep` with a `machine`, and `tools`, `scale` and `laser` of a machine.
+
 ## Which slicer a printer has
+
+This is about the one for printing. The laser's is 45 kB and part of the firmware (`laser.slicer`),
+so it is always there, and is of the same version as the app. It speaks the same interface, in a
+frame of its own beside the other, and gets no `pack`.
 
 The file is on the printer's SD card, or in memory without one, as a file of the DHT like
 something to print. The firmware does not have it, only the release that it was built with
@@ -99,7 +107,7 @@ can do with. The app looks in its own version first, and then in each minor belo
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1.0.0
+## The interface, version 1.1.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -108,7 +116,7 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: "1.0.0" }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.1.0" }, "*", [port])
 ```
 
 That is the version that the app has, of the major version that the slicer needs. Everything else
@@ -118,7 +126,8 @@ goes through the port. The app says
 |---|---|
 | `{ pack, size }` | the next bytes of the `rest`, a `Uint8Array`, and how many there are in all; `pack: null` after the last |
 | `{ failed }` | the rest will not come, and why |
-| `{ open: "models", machines, models }` | somebody wants to print these: a list of `{ name, data }`, STL, OBJ or 3MF |
+| `{ open: "models", machines, models }` | somebody wants to print these: a list of `{ name, data }`, STL, OBJ or 3MF, or for a laser SVG |
+| `{ open: "jobs", machines, models, jobs }` | make G-code of all this: [below](#many-parts-at-once) |
 | `{ open: "profile", machine, machines }` | somebody wants to change how things are sliced for the machine of that number |
 | `{ models }` | more of them, while it is open |
 | `{ machines }` | something about them has changed, while it is open |
@@ -130,11 +139,12 @@ kept. The slicer says
 
 | | |
 |---|---|
-| `{ opened: true }` | it has heard `open`. Within 20 seconds, or the app takes it away |
+| `{ opened: true, can }` | it has heard `open`. Within 20 seconds, or the app takes it away. `can` is a list of what it can be opened for; without it, `["models", "profile"]` |
 | `{ closed: true, say }` | it is done; the app is seen again, and may show a sentence |
 | `{ ask, send: { name, data, machines } }` | put this G-code on the printer, a `Uint8Array`, for these machines by number (none: any). The answer is the file's number |
 | `{ ask, queue: { name, copies, parts } }` | print it. A part is `{ name, copies, files, wish }`: the numbers of files that are each one way to make it, and a wish of `{ kind, colour, machine }`, all of which may be left out |
-| `{ ask, keep }` | after `open: "profile"`: keep this text for the machine. It is given back as `profile`, and to no other slicer |
+| `{ ask, keep, machine }` | keep this text for the machine of that number, or else for the one that `open: "profile"` was about. It is given back as `profile`, and to no other slicer |
+| `{ doing }`, `{ shown }`, `{ made }` | after `open: "jobs"`: [below](#many-parts-at-once) |
 
 `ask` is a number that the slicer chooses, a new one each time. Files can only be queued by the
 slicer that sent them, and while it is open.
@@ -144,7 +154,9 @@ A machine is found by its place in the list:
 | | |
 |---|---|
 | `name`, `model` | what people call it, and what it is |
-| `kind` | `printer` or `mill`, and there may be more. A slicer passes over what it cannot do |
+| `kind` | `printer`, `mill` or `laser`, and there may be more. A slicer passes over what it cannot do |
+| `tools` | all of those that it is, if it has several tools: `["printer", "laser"]` |
+| `scale`, `laser` | of a laser: the number behind `S` that is full power, and `{ type }`, `diode` or `co2` |
 | `cura` | the name of its definition in Cura, `custom` if it has none there, or empty |
 | `size`, `min` | how far it goes, and from where, in mm: `[x, y, z]` |
 | `area` | what there is to print on, in mm, if that is less |
@@ -155,6 +167,37 @@ A machine is found by its place in the list:
 | `loaded` | what is in it, if known: `{ kind, colour, called }`, such as `PLA`, `#2f6fc4`, `blue` |
 | `idle` | it is doing nothing now |
 | `profile` | the text that this slicer has kept for it, or empty |
+
+### Many parts at once
+
+`open: "jobs"` is how an [assembly](assembly.md) is sliced. Nobody looks at the slicer meanwhile: the
+app keeps it out of sight and shows how far it is. `models` is as above, and a job is
+
+| | |
+|---|---|
+| `id`, `name` | what the app calls it, and what people do |
+| `model` | which of the `models`, by its place |
+| `count` | how many are needed |
+| `turn` | how it lies on the bed: nine numbers, a matrix by rows, in front of a point |
+| `with` | jobs that say the same here, and have the same `on` and `settings`, may share a bed or a sheet. Without it each copy is one by itself |
+| `on` | the ways to make it, each a `{ machine, kind }` with a kind of filament, or `{ machine, sheet, size }` with the name of a sheet and how large one is |
+| `settings` | what the assembly says: `layer` (mm), `infill` (%), `walls`, `supports`, `brim`; or `does`, what to do with each colour of a drawing (`cut`, `mark`, `area`, `none`) |
+
+The slicer sends each file with `ask`, `send`, as ever: one for each way that needs one of its own.
+What it queues it does not say itself, as the app has more to say of it. While it is at it, it says
+
+| | |
+|---|---|
+| `{ doing }` | how much of it is done, 0 to 1 |
+| `{ shown }` | `true` if it has to ask a person something, and is to be seen; `false` when it knows |
+| `{ made: { parts, left } }` | that is all, right before `closed` |
+
+A part of `made` is one bed or sheet: `{ name, copies, files, holds }`, with `holds` a list of
+`{ job, count }`. `left` is what it could not do: `{ job, why, machine }`, for all of its ways without
+a `machine`, and `why` is `size`, `left out` by a person, or a sentence.
+
+A slicer that has no `jobs` in `can` answers `open` as before. The app then says that it has to be
+updated.
 
 What the G-code should say so that the queue knows what it needs is in
 [`shop.md`](shop.md) ("What a file needs").

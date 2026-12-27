@@ -96,12 +96,16 @@
   .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
   .open ~ .toast { bottom: auto; top: calc(1rem + env(safe-area-inset-top)); }
   .toast button { font-weight: 700; padding: .3rem .4rem; }
-  #slicer { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; border: 0; background: var(--ground); }
+  .slicer { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; border: 0; background: var(--ground); } .slicer.quiet { opacity: 0; pointer-events: none; z-index: -1; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 <style>
-  /* The camera. Apart, as the slicer has the styles above in it. */
+  /* Which of several of the same thing are made. Apart, as the slicers have the styles above in them. */
+  .sets { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+  .sets button { min-width: 2.5rem; height: 2.5rem; padding: 0 .4rem; border-radius: .7rem; font-weight: 650; font-variant-numeric: tabular-nums; background: linear-gradient(to top, color-mix(in srgb, var(--spruce) 28%, transparent) var(--part), transparent var(--part)) var(--sunk); }
+  .sets .whole { background: var(--spruce); color: var(--on-spruce); }
+  /* The camera. */
   .eye { position: relative; margin: .6rem 0 .5rem; border-radius: 1rem; overflow: hidden; background: #14181c; }
   .eye canvas, .eye video { display: block; width: 100%; height: auto; } .eye video { max-height: 70dvh; }
   .eye p { color: #e8eeea; padding: 3.5rem 1rem; text-align: center; } .eye canvas + p { position: absolute; inset: auto 0 0; padding: 1rem; background: rgb(0 0 0 / .6); }

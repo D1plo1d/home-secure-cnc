@@ -62,7 +62,7 @@ def page():
             if not (line.startswith("import ") and line.endswith(";")):
                 script += line.removeprefix("export ") + "\n"
     screen = json.dumps(slim(read("prepare.html")), ensure_ascii=False)
-    script += f"const PAGE = {screen};\n" + read("unpack.js") + read("prepare.js") + read("frame.js")
+    script += f"const PAGE = {screen};\n" + read("unpack.js") + read("engine.js") + read("prepare.js") + read("frame.js")
     script = slim(script).replace("</script", "<\\/script")
     style = re.search(r"<style>(.*?)</style>", (ROOT / "web/shop-app/index.html").read_text(), re.S)[1]
     return (
