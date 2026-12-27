@@ -17,12 +17,14 @@ use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let far = std::env::var("LOOK_AHEAD").is_ok_and(|how| how == "far");
+    let ahead = std::env::var("LOOK_AHEAD").unwrap_or_default();
     // So many moves do not fit on the main thread's stack.
     let thread = std::thread::Builder::new().stack_size(64 << 20);
-    let thread = thread.spawn(move || match far {
-        true => run::<4096>(),
-        false => run::<128>(),
+    let thread = thread.spawn(move || match ahead.as_str() {
+        "far" => run::<4096>(),
+        "512" => run::<512>(),
+        "256" => run::<256>(),
+        _ => run::<128>(),
     });
     let done = thread
         .map(|thread| thread.join())

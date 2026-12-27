@@ -98,6 +98,8 @@ class Job:
         # What is taken off places to say them, what of that is `SET_GCODE_OFFSET`'s, and the
         # states that were saved.
         self.zero, self.offset, self.saved = [0.0] * 3, [0.0] * 4, {}
+        # Pressure advance.
+        self.advance = 0
 
     def move_zero(self, by, goes):
         """`SET_GCODE_OFFSET`."""
@@ -408,6 +410,10 @@ def said(job, dice, accel, advance, shaped, macros):
     elif what == 3:
         job.say(f"SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO={dice.choice([0, 0.3, 0.5, 0.8])}")
     elif what == 4 and advance:
+        if job.advance == 0:
+            # Turned on, it waits for the motors to rest first (docs/motion.md).
+            job.say(REST)
+        job.advance = 1
         job.say(f"SET_PRESSURE_ADVANCE ADVANCE={dice.uniform(0.01, 0.1):.4f}")
     elif what == 5:
         job.say(f"M220 S{dice.randint(50, 150)}" if dice.random() < 0.8 else "M220")
@@ -471,8 +477,9 @@ def said(job, dice, accel, advance, shaped, macros):
         job.say("SET_INPUT_SHAPER " + " ".join(words))
     elif what == 17:
         job.say(REST)
+        job.advance = dice.choice([0, round(dice.uniform(0.01, 0.1), 4)])
         job.say(
-            f"SET_PRESSURE_ADVANCE ADVANCE={dice.choice([0, round(dice.uniform(0.01, 0.1), 4)])}"
+            f"SET_PRESSURE_ADVANCE ADVANCE={job.advance}"
             f" SMOOTH_TIME={dice.uniform(0.01, 0.05):.3f}"
         )
     elif what == 18:
@@ -509,6 +516,10 @@ def made_up(seed):
     kinematics = dice.choice(["cartesian", "cartesian", "corexy", "corexy", "delta"])
     speed, accel = round(spread(dice, 60, 600)), round(spread(dice, 500, 20000))
     delta = kinematics == "delta"
+    if dice.random() < 0.3:
+        # As fast as any there is, and faster. A delta's carriages go three times as fast.
+        speed = round(spread(dice, 600, 1500 if delta else 2000))
+        accel = round(spread(dice, 5000, 100000))
     advance = dice.choice([0, round(dice.uniform(0.01, 0.1), 4)])
     most = lambda value, limit: round(min(value, limit), 3)
     shapers = None
@@ -529,10 +540,11 @@ def made_up(seed):
         # Print Secure rounds the window to a fifth of a millisecond.
         smooth=dice.choice([0.04, 0.04, round(dice.uniform(0.01, 0.05), 3)]),
         shapers=shapers,
-        microsteps=dice.choice([16, 16, 32, 64] if speed < 300 else [16, 32]),
-        turn=dice.choice([32, 40, 40, 39.87]),
+        microsteps=dice.choice([16, 16, 32, 64] if speed < 300 else [16] if delta and speed > 600 else [16, 32]),
+        turn=dice.choice([32, 40, 40, 39.87] if speed <= 1600 else [40, 40, 39.87]),
         z_turn=dice.choice([2, 8, 4]),
-        e_turn=dice.choice([33.5, 22.6789511, 7.82]),
+        # A geared extruder would be asked for more steps than there are (docs/motion.md).
+        e_turn=dice.choice([33.5, 22.6789511, 7.82] if speed <= 600 else [33.5, 22.6789511]),
         e_speed=dice.choice([None, None, round(dice.uniform(20, 120))]),
         e_accel=dice.choice([None, None, round(dice.uniform(300, 10000))]),
         jump=dice.choice([1, 1, round(dice.uniform(0.2, 10), 2)]),
@@ -553,6 +565,7 @@ def made_up(seed):
         config += MACROS
     at = (0, 0, 10) if delta else (120, 120, 10)
     job = Job(dice, at, (-60, 60) if delta else (10, 240))
+    job.advance = advance
     for _ in range(dice.randint(3, 6)):
         dice.choice(KINDS)(job, dice, speed)
         for _ in range(dice.choice([0, 1, 1, 2])):

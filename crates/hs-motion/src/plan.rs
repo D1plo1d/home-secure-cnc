@@ -24,7 +24,7 @@ const TINY: f32 = 0.01;
 /// a number of single precision is not exact enough.
 const LONGEST: f32 = 16_000.0;
 /// The fastest a limit may allow, mm/s.
-const FASTEST: f32 = 1000.0;
+pub const FASTEST: f32 = 2000.0;
 
 /// The largest [`Limits::cruise_ratio`].
 const MOST_CRUISE: f32 = 0.95;

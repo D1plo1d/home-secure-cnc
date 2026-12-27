@@ -5,7 +5,9 @@
 
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
-use hs_cnc::{Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Tools, Verify};
+use hs_cnc::{
+    Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Tools, Verify,
+};
 use hs_motion::{
     Beam, BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh,
     Move, Planner, Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
@@ -36,9 +38,9 @@ fn machine() -> MachineConfig {
 }
 
 const LIMITS: Limits = Limits {
-    speed: 500.0,
+    speed: 2000.0,
     accel: 20_000.0,
-    axis_speed: [500.0, 500.0, 20.0, 100.0],
+    axis_speed: [2000.0, 2000.0, 20.0, 100.0],
     axis_accel: [20_000.0, 20_000.0, 400.0, 5_000.0],
     feed: 400.0,
     corner_speed: 10.0,
@@ -79,15 +81,26 @@ impl Tally {
 /// What is drawn: `n` moves of a pattern.
 type Pattern = fn(u32) -> Move;
 
-/// Long diagonals, back and forth at full tilt: the most steps.
+/// Long diagonals, back and forth at up to 2 m/s, which is 450,000 steps a second for one of
+/// the motors: the most steps.
 fn fast(i: u32) -> Move {
     let far = if i % 2 == 0 { 100.0 } else { -100.0 };
     Move {
-        to: [AT[0] + far, AT[1] + 0.3 * far, 0.0],
+        to: [AT[0] + far, AT[1] + far, 0.0],
         extrude: 4.0,
-        speed: 500.0,
+        speed: 2000.0,
         beam: Beam::Off,
         mark: i,
+    }
+}
+
+/// The same where a delta gets to, whose carriages go three times as fast as that.
+fn fast_delta(i: u32) -> Move {
+    let Move { to: [x, y, z], .. } = fast(i);
+    Move {
+        to: [x, AT[1] + 0.3 * (y - AT[1]), z],
+        speed: 500.0,
+        ..fast(i)
     }
 }
 
@@ -191,7 +204,7 @@ fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally
         }
     }
     for (name, pattern, count) in [
-        ("delta fast", fast as Pattern, 12),
+        ("delta fast", fast_delta as Pattern, 12),
         ("delta fine", fine as Pattern, 3000),
     ] {
         let mut engine = Engine::<128>::new(&config, [0.0; 3]).unwrap();

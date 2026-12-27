@@ -36,7 +36,7 @@ pub use beam::BeamConfig;
 pub use delta::{Delta, Round};
 pub use engine::{Engine, EngineConfig};
 pub use mesh::{MESH, Mesh};
-pub use plan::{Beam, Limits, Move, Pace, Planner, Refused};
+pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
 pub use render::{Faults, Kinematics, MachineConfig, Renderer};
 pub use segment::Segment;
 pub use shaper::Shaper;

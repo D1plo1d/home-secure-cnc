@@ -79,14 +79,14 @@ somewhat more cycles than instructions; that needs a board to measure.
 
 | Worst case | S31 (with FPU) | C5 (without) |
 |---|---|---|
-| Render 100 µs | 8,393 | 9,541 |
-| Plan and render 100 µs, a delta over an uneven bed, on average | 10,953 | 37,806 |
+| Render 100 µs, at up to 2 m/s | 8,791 | 9,559 |
+| Plan and render 100 µs, a delta over an uneven bed, on average | 10,951 | 37,804 |
 | Cycles there are in 100 µs | 32,000 | 24,000 |
-| Queue a move | 2,686 | 8,899 |
-| Next segment, 128 moves queued | 6,035 | 120,024 |
+| Queue a move | 2,684 | 8,897 |
+| Next segment, 128 moves queued | 6,031 | 120,020 |
 
-An idle machine takes 7,736 on the S31, so rendering hardly depends on what is
-printed. The renderer needs about 18 kB of RAM, a queue of 128 moves about
+An idle machine takes 7,720 on the S31, so rendering hardly depends on what is
+printed, or how fast. The renderer needs about 18 kB of RAM, a queue of 128 moves about
 12 kB. On the C5, planning fine curves in software floating point would take
 most of the only core.
 
@@ -174,7 +174,7 @@ That was by accident, and is as with Klipper now:
 | Moves shorter than 5 µm on each axis | planned like any other, so the head nearly stops | joined to the next |
 | Look-ahead | by time, any number of moves | 128 moves. Very short ones at high speed come out slower: see below |
 | `M204` and `SET_VELOCITY_LIMIT` | may ask for more than `printer.cfg` has, and count until it is restarted | held to `printer.cfg`, and count for one job |
-| Speed | any | up to 1000 mm/s, and 200,000 steps a second |
+| Speed | any | up to 2000 mm/s, and as many steps as a pin can make: [see below](#how-fast) |
 | `M220` | any | 10 to 300% |
 | `pressure_advance_smooth_time` | up to 0.2 s | up to 0.05 s, in steps of 0.2 ms |
 | `G4`, `M400`, pressure advance on or off, `SET_INPUT_SHAPER` | go on at once | wait for the motors to rest first, some hundredths of a second |
@@ -192,9 +192,42 @@ known, so what counts is how long they are. Circles, on a CoreXY with input shap
 | 0.1 mm | 0 | 16% | 0 | 0 |
 | 0.2 mm | 0 | 0 | 0 | 0 |
 
-No sliced print came near that. Three finely curved models, sliced by PrusaSlicer at its usual
-resolution and at a twelfth of that, at 150 to 500 mm/s and with 5000 to 20,000 mm/s², took as long
-with 128 moves as with 4096 in all of 24 prints: half of their moves are longer than 0.4 mm.
+Those have a radius of 60 mm. This is one that fills the bed, with a radius of 100 mm, at 20,000 mm/s²:
+
+| Each move | 500 mm/s | 1000 mm/s | 2000 mm/s |
+|---|---|---|---|
+| 0.1 mm | 0 | 81% slower | 81% |
+| 0.2 mm | 0 | 39% | 70% |
+| 0.5 mm | 0 | 0 | 22% |
+| 1 mm | 0 | 0 | 0 |
+
+However fast the machine is, a curve can only be taken as fast as its radius lets it, and to stop from
+that takes less than the radius. So 128 moves are enough if each is longer than a 128th of the
+radius, and a slicer makes them longer the wider the curve is: at PrusaSlicer's usual resolution,
+0.0125 mm, 32 moves are a radius of 100 mm. No sliced print was slower than with 4096 moves. Three
+finely curved models of 60 mm, at that resolution and at a twelfth of it, took the same time in all of
+54 prints at 150 to 2000 mm/s and with 5000 to 100,000 mm/s², and so did the same models at some 150 mm
+in 18 prints at 2000 mm/s.
+
+### How fast
+
+Up to 2 m/s. What sets that is how many steps a pin can make: a pulse and the gap after it take 2 µs,
+so 500,000 a second at the most, of which 460,000 are used. One motor of a CoreXY does all of
+the work on one of the diagonals, and goes 1.41 times as fast as the head:
+
+| Steps for a millimetre | for example | Cartesian | CoreXY | Delta |
+|---|---|---|---|---|
+| 80 | 1.8°, 16 microsteps, 20 teeth | 2000 mm/s | 2000 | 1916 |
+| 160 | 32 microsteps, or 0.9° | 2000 | 2000 | 958 |
+| 320 | 64 microsteps, or 0.9° and 32 | 1437 | 1016 | 479 |
+
+If `printer.cfg` asks for more, it goes that fast. On a delta a carriage may go three times as fast as the
+head, near the edge. The extruder gets 200,000 a second for what it lays down, as pressure
+advance comes on top.
+
+Three in ten of the made-up printers that are compared with Klipper go at 600 to
+2000 mm/s, with up to 100,000 mm/s². Whether a motor has the torque for that, and whether its driver
+takes pulses of 1 µs, is not for a simulation to say.
 
 ## Not built yet
 
