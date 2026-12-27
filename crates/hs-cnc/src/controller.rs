@@ -2,7 +2,7 @@
 
 use crate::{BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile};
 use hs_motion::{
-    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Refused, SLOT_HZ, millimetres, units,
+    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
@@ -472,6 +472,8 @@ enum Then {
     Wait(Reason),
     Spin(f32),
     Probe(usize, f32, f32),
+    /// Another pressure advance, smoothed over another window.
+    Press(f32, f32),
     Finish,
 }
 
@@ -670,6 +672,10 @@ struct Modes {
     /// The extruder, as the job counts it. In double precision, because it
     /// counts up over a whole job.
     e: f64,
+    /// How much filament to push for each millimetre that the job asks for (`M221`).
+    flow: f64,
+    /// The window that pressure advance is smoothed over, in seconds.
+    smooth: f32,
     /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
     lights: Lights,
@@ -682,6 +688,8 @@ const FRESH: Modes = Modes {
     feed: 25.0,
     motion: 0,
     e: 0.0,
+    flow: 1.0,
+    smooth: 0.0,
     spindle: 0.0,
     lights: Lights::No,
 };
@@ -776,6 +784,8 @@ pub struct Controller<const N: usize> {
     wheel: (bool, u32, i64),
     /// Why it is to come to a pause at a good place.
     due: Option<Due>,
+    /// Whether the head went across without laying anything down when last looked at.
+    across: bool,
     /// Where the motors were meant to be last, how far the filament has been, and how far
     /// back the job has pulled it at most.
     was: [i64; AXES],
@@ -885,6 +895,7 @@ impl<const N: usize> Controller<N> {
             wheel: (false, 0, 0),
             due: None,
             was: [0; AXES],
+            across: false,
             furthest: 0,
             pull: 0.0,
             back: [0.0; 2],
@@ -992,6 +1003,14 @@ impl<const N: usize> Controller<N> {
     /// Steps each motor has taken, for tests.
     pub fn steps(&self) -> [i64; AXES] {
         self.engine.steps()
+    }
+
+    /// Where each motor stands, in millimetres, for tests: at rest that is less than a step
+    /// from where the head is meant to be.
+    pub fn stands(&self) -> [f32; AXES] {
+        let (at, owes) = (self.engine.motors(), self.engine.owes());
+        let motors = &self.profile.engine.machine.steppers;
+        [0, 1, 2, 3].map(|i| at[i] - owes[i] / motors[i].steps_per_mm)
     }
 
     // ---- Commands ----
@@ -1677,6 +1696,7 @@ impl<const N: usize> Controller<N> {
 
     fn pause(&mut self, reason: Reason) {
         self.due = None;
+        self.across = false;
         self.engine.hold();
         self.reason = reason;
         self.parked = false;
@@ -1728,7 +1748,10 @@ impl<const N: usize> Controller<N> {
             Reason::Low => waited >= 60_000,
             _ => waited >= 2_000,
         };
-        if (goes && at[E] <= before[E]) || enough || self.engine.is_still() {
+        // Twice in a row: a line may end and the filament be pulled back between two looks.
+        let across = goes && at[E] <= before[E];
+        let twice = core::mem::replace(&mut self.across, across) && across;
+        if twice || enough || self.engine.is_still() {
             self.pause(due.reason);
         }
     }
@@ -1775,6 +1798,11 @@ impl<const N: usize> Controller<N> {
         self.ended = None;
         self.trouble = None;
         self.modes = FRESH;
+        // What the job before this one asked for was for that one.
+        let engine = &self.profile.engine;
+        self.engine.set_pace(engine.pace());
+        self.modes.smooth = engine.machine.pressure_smooth;
+        self.press(engine.machine.pressure_advance, self.modes.smooth);
         self.speed = 1.0;
         self.layer = 0;
         self.laying = 0;
@@ -2233,8 +2261,20 @@ impl<const N: usize> Controller<N> {
                 self.hold = Some(Hold::Until(self.now.wrapping_add(wait)));
             }
             Then::Probe(axis, to, speed) => self.probe(axis, to, speed),
+            Then::Press(advance, smooth) => self.press(advance, smooth),
             Then::Finish => self.finish(Ended::Done),
         }
+    }
+
+    /// Has filament be ahead by that much for the moves that are queued next. The machine has
+    /// to rest if the window is another one, or if there was no pressure advance and now is.
+    fn press(&mut self, advance: f32, smooth: f32) {
+        let pace = self.engine.pace();
+        self.engine.set_pace(Pace { advance, ..pace });
+        self.engine.set_smooth(match advance {
+            0.0 => 0.0,
+            _ => smooth,
+        });
     }
 
     /// How many of so many layers have been read and not begun. `from`: 0 if they begin
@@ -2277,8 +2317,8 @@ impl<const N: usize> Controller<N> {
         let done = match Line::read(text) {
             Ok(line) if line.words().is_empty() => Ok(()),
             Ok(line) => self.obey(&line),
-            // Klipper's own commands are words. Those for heaters matter; the
-            // rest are left out.
+            // Klipper's own commands are words. Those for heaters and for how moves are
+            // planned matter; the rest are left out.
             Err(_)
                 if text.first().is_some_and(|b| b.is_ascii_uppercase())
                     && text
@@ -2294,7 +2334,8 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// Obeys Klipper's commands for heaters.
+    /// Obeys those of Klipper's commands that are about heaters, or about how moves are
+    /// planned.
     fn obey_words(&mut self, text: &[u8]) -> Result<(), Trouble> {
         let mut words = text
             .split(|b| b.is_ascii_whitespace())
@@ -2330,6 +2371,35 @@ impl<const N: usize> Controller<N> {
         } else if command.eq_ignore_ascii_case(b"SET_HEATER_TEMPERATURE") {
             let to = number(b"TARGET")?.unwrap_or(0.0);
             self.heat_later(which(b"HEATER")?, to)?;
+        } else if command.eq_ignore_ascii_case(b"SET_VELOCITY_LIMIT") {
+            let pace = self.engine.pace();
+            self.engine.set_pace(Pace {
+                speed: number(b"VELOCITY")?.unwrap_or(pace.speed),
+                accel: number(b"ACCEL")?.unwrap_or(pace.accel),
+                corner_speed: number(b"SQUARE_CORNER_VELOCITY")?.unwrap_or(pace.corner_speed),
+                cruise_ratio: number(b"MINIMUM_CRUISE_RATIO")?.unwrap_or(pace.cruise_ratio),
+                ..pace
+            });
+        } else if command.eq_ignore_ascii_case(b"SET_PRESSURE_ADVANCE") {
+            if value(b"EXTRUDER").is_some() && which(b"EXTRUDER")? != NOZZLE {
+                return Err(Trouble::CannotDo);
+            }
+            let pace = self.engine.pace();
+            let advance = number(b"ADVANCE")?.unwrap_or(pace.advance);
+            let smooth = number(b"SMOOTH_TIME")?.unwrap_or(self.modes.smooth);
+            if !(0.0..=2.0).contains(&advance) || !(0.0..=0.2).contains(&smooth) {
+                return Err(Trouble::CannotDo);
+            }
+            let same = smooth == self.modes.smooth && (advance == 0.0) == (pace.advance == 0.0);
+            self.modes.smooth = smooth;
+            if same {
+                self.engine.set_pace(Pace { advance, ..pace });
+            } else if self.is_reading() {
+                self.press(advance, smooth);
+            } else {
+                // Klipper stops for that as well.
+                self.after(Then::Press(advance, smooth));
+            }
         } else if command.eq_ignore_ascii_case(b"BED_MESH_CALIBRATE") {
             self.check_homed()?;
             self.after(Then::Level);
@@ -2439,7 +2509,7 @@ impl<const N: usize> Controller<N> {
                 }
                 (b'G', 382 | 383) => {
                     self.check_homed()?;
-                    let to = self.target(line, scale, false);
+                    let to = self.target(line, scale, false).map(|to| to as f32);
                     let at = self.end();
                     let mut moved = (0..3).filter(|&i| to[i] != at[i]);
                     let axis = moved.next().ok_or(Trouble::CannotDo)?;
@@ -2450,10 +2520,8 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 }
                 (b'G', 530) => machine_zero = true,
-                (b'G', 900) => {
-                    (self.modes.relative, self.modes.relative_e) = (false, false);
-                }
-                (b'G', 910) => (self.modes.relative, self.modes.relative_e) = (true, true),
+                (b'G', 900) => self.modes.relative = false,
+                (b'G', 910) => self.modes.relative = true,
                 (b'G', 920) => {
                     let end = self.end();
                     for i in 0..3 {
@@ -2530,6 +2598,25 @@ impl<const N: usize> Controller<N> {
                     self.change(Change::Fan(to));
                     return Ok(());
                 }
+                (b'M', 2040) => {
+                    // As Klipper has it: the lower one if there are two.
+                    let two = line.number(b'P').zip(line.number(b'T'));
+                    let accel = line.number(b'S').or(two.map(|(p, t)| p.min(t)));
+                    let pace = self.engine.pace();
+                    self.engine.set_pace(Pace {
+                        accel: accel.map_or(pace.accel, |accel| accel as f32),
+                        ..pace
+                    });
+                    return Ok(());
+                }
+                (b'M', 2210) => {
+                    let percent = line.number(b'S').unwrap_or(100.0);
+                    if !(percent > 0.0 && percent <= 1000.0) {
+                        return Err(Trouble::CannotDo);
+                    }
+                    self.modes.flow = percent / 100.0;
+                    return Ok(());
+                }
                 (b'M', 2200) => {
                     if let Some(percent) = line.number(b'S') {
                         self.speed = (percent as f32 / 100.0).clamp(0.1, 3.0);
@@ -2603,17 +2690,17 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Where a line goes, in the machine.
-    fn target(&self, line: &Line, scale: f64, machine_zero: bool) -> [f32; 3] {
-        let mut to = self.end();
+    fn target(&self, line: &Line, scale: f64, machine_zero: bool) -> [f64; 3] {
+        let mut to = self.exact_end();
         for i in 0..3 {
             if let Some(value) = line.number(b'X' + i as u8) {
-                let value = (value * scale) as f32;
+                let value = value * scale;
                 to[i] = if self.modes.relative {
                     to[i] + value
                 } else if machine_zero {
                     value
                 } else {
-                    value + self.zero[i]
+                    value + f64::from(self.zero[i])
                 };
             }
         }
@@ -2621,17 +2708,19 @@ impl<const N: usize> Controller<N> {
     }
 
     fn go(&mut self, line: &Line, scale: f64, machine_zero: bool) -> Result<(), Trouble> {
-        let at = self.end();
+        let at = self.exact_end();
         let mut to = self.target(line, scale, machine_zero);
         let mut extrude = 0.0;
         if let Some(value) = line.number(b'E') {
             let value = value * scale;
-            let e = if self.modes.relative_e {
+            // As with Klipper, everything is relative after `G91`, and after `G90` filament
+            // is what `M82` or `M83` last said.
+            let e = if self.modes.relative_e || self.modes.relative {
                 self.modes.e + value
             } else {
                 value
             };
-            extrude = (e - self.modes.e) as f32;
+            extrude = ((e - self.modes.e) * self.modes.flow) as f32;
             self.modes.e = e;
         }
         if extrude != 0.0 && self.tool != Kind::Printer {
@@ -2647,23 +2736,44 @@ impl<const N: usize> Controller<N> {
         // which goes no further than it can. That does no harm as long as nothing is
         // laid down on the way.
         if self.tool == Kind::Printer && extrude <= 0.0 && self.modes.motion < 2 {
-            to = self.engine.nearest(to);
+            let near = to.map(|to| to as f32);
+            if !self.engine.reaches(near) {
+                to = self.engine.nearest(near).map(f64::from);
+            }
         }
         let feed = self.modes.feed * self.speed;
         let beam = self.beam();
         match self.modes.motion {
             // Mills go as fast as they can when they are not cutting.
             0 if self.tool != Kind::Printer => {
-                self.push(to, extrude, self.profile.engine.limits.speed, beam)
+                self.push_exactly(to, extrude, self.profile.engine.limits.speed, beam)
             }
-            0 | 1 => self.push(to, extrude, feed, beam),
+            0 | 1 => self.push_exactly(to, extrude, feed, beam),
             clockwise_or_not => {
+                let to = to.map(|to| to as f32);
                 self.go_round(line, scale, clockwise_or_not == 2, to, extrude, feed)
             }
         }
     }
 
     fn push(&mut self, to: [f32; 3], extrude: f32, speed: f32, beam: Beam) -> Result<(), Trouble> {
+        // An axis that stays where it is does so exactly.
+        let end = self.exact_end();
+        let to = [0, 1, 2].map(|i| match to[i] == end[i] as f32 {
+            true => end[i],
+            false => f64::from(to[i]),
+        });
+        self.push_exactly(to, extrude, speed, beam)
+    }
+
+    fn push_exactly(
+        &mut self,
+        exact: [f64; 3],
+        extrude: f32,
+        speed: f32,
+        beam: Beam,
+    ) -> Result<(), Trouble> {
+        let to = exact.map(|to| to as f32);
         if extrude > 0.0 && self.job {
             let from = self.end();
             self.note_layer(from, to);
@@ -2684,7 +2794,7 @@ impl<const N: usize> Controller<N> {
             beam,
             mark: self.fed_from,
         };
-        match self.engine.push(wanted) {
+        match self.engine.push_exactly(wanted, exact) {
             Ok(()) => Ok(()),
             Err(Refused::OutOfBounds) => Err(Trouble::OutOfBounds),
             Err(Refused::Nonsense | Refused::Full) => Err(Trouble::CannotDo),
@@ -2935,6 +3045,14 @@ impl<const N: usize> Controller<N> {
         match &self.returning {
             Some(returning) if returning.step == Back::Read => returning.end,
             _ => self.engine.end(),
+        }
+    }
+
+    /// The same, as exactly as the job said it.
+    fn exact_end(&self) -> [f64; 3] {
+        match self.is_reading() {
+            true => self.end().map(f64::from),
+            false => self.engine.exact_end(),
         }
     }
 

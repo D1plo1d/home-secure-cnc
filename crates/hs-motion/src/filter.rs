@@ -44,36 +44,52 @@ impl<const N: usize> Past<N> {
 #[derive(Clone, Debug)]
 pub(crate) struct Shaped {
     past: Past<KEPT>,
-    /// How many samples ago, and what share in 2^-30.
-    taps: [(usize, i32); IMPULSES],
+    /// How many samples ago, and what share in 2^-30. An impulse that comes between two
+    /// samples is shared between them, so that it comes at its very moment.
+    taps: [(usize, i32); 2 * IMPULSES],
+    /// How many of them there are.
+    count: usize,
 }
 
 impl Shaped {
     /// `lag` is how late the axis should run on average, in samples.
     /// `None` if the shaper takes longer than the samples kept.
     pub(crate) fn new(shaper: &Shaper, lag: usize) -> Option<Self> {
+        const WHOLE: i32 = 1 << 30;
         let early = lag as f32 - shaper.lag();
-        let mut taps = [(0, 0); IMPULSES];
-        let mut rest = 1 << 30;
-        // The first impulse takes what rounding leaves, so that the shares add
-        // up to exactly one and an axis at rest is exactly where it should be.
-        for i in (0..IMPULSES).rev() {
-            let (delay, share) = shaper.impulses[i];
-            let samples = roundf(early + delay * SAMPLE_HZ as f32);
-            if !(samples >= 0.0 && samples < KEPT as f32) {
+        let mut taps = [(0, 0); 2 * IMPULSES];
+        let mut count = 0;
+        let mut rest = WHOLE;
+        for (delay, share) in shaper
+            .impulses
+            .into_iter()
+            .filter(|(_, share)| *share > 0.0)
+        {
+            let samples = early + delay * SAMPLE_HZ as f32;
+            if !(samples >= 0.0 && samples < (KEPT - 1) as f32) {
                 return None;
             }
-            let share = if i == 0 {
-                rest
-            } else {
-                roundf(share * (1 << 30) as f32) as i32
-            };
-            rest -= share;
-            taps[i] = (samples as usize, share);
+            let before = samples as usize;
+            let between = samples - before as f32;
+            for (ago, share) in [
+                (before, share * (1.0 - between)),
+                (before + 1, share * between),
+            ] {
+                let share = roundf(share * WHOLE as f32) as i32;
+                if share > 0 {
+                    taps[count] = (ago, share);
+                    count += 1;
+                    rest -= share;
+                }
+            }
         }
+        // The first takes what rounding leaves, so that the shares add up to exactly one
+        // and an axis at rest is exactly where it should be.
+        taps[0].1 += rest;
         Some(Self {
             past: Past::new(),
             taps,
+            count,
         })
     }
 
@@ -85,7 +101,7 @@ impl Shaped {
         self.past.push(position);
         let now = position as i32;
         let mut sum = 0i64;
-        for (ago, share) in self.taps {
+        for &(ago, share) in &self.taps[..self.count] {
             let behind = self.past.ago(ago).wrapping_sub(now);
             sum = sum.wrapping_add(i64::from(behind) * i64::from(share));
         }
@@ -135,7 +151,8 @@ impl Smoothed {
 
     /// The same with another window, at rest: say where it is afterwards.
     pub(crate) fn set_window(&mut self, seconds: f32) {
-        let half = Self::half(seconds).min(self.delay + self.half);
+        let room = (self.delay + self.half).min(HALF_WINDOW - 1);
+        let half = Self::half(seconds).min(room);
         // It stays as late as it was.
         self.delay = self.delay + self.half - half;
         self.half = half;
@@ -164,5 +181,34 @@ impl Smoothed {
         let change = self.middle.ago(0).wrapping_sub(self.middle.ago(self.half));
         self.second = self.second.wrapping_add(i64::from(change));
         average(self.second)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At an even speed a shaped axis is just as late as the others, also where its impulses
+    /// come between two samples.
+    #[test]
+    fn every_axis_is_as_late_as_the_others() {
+        // 300 mm/s, in units for each sample.
+        let speed = 31_457i64;
+        for (name, hertz) in [
+            ("mzv", 43.7),
+            ("zv", 61.3),
+            ("ei", 38.9),
+            ("3hump_ei", 71.0),
+        ] {
+            let shaper = Shaper::named(name, hertz, 0.1).unwrap();
+            let lag = 220;
+            let mut axis = Shaped::new(&shaper, lag).unwrap();
+            for i in 0..2000 {
+                let shaped = axis.next(i * speed);
+                let off = shaped - (i - lag as i64) * speed;
+                // A nanometre is about a unit.
+                assert!(i < 1000 || off.abs() < 20, "{name}: {off}");
+            }
+        }
     }
 }

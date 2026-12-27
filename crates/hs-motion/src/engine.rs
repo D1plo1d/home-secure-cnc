@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::plan::{Limits, Move, Planner, Refused};
+use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
 use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, millimetres, units};
 
@@ -16,6 +16,16 @@ pub struct EngineConfig {
     pub start: f32,
     /// Set off anyway after this many seconds.
     pub patience: f32,
+}
+
+impl EngineConfig {
+    /// How moves are planned unless a program says otherwise.
+    pub fn pace(&self) -> Pace {
+        Pace {
+            advance: self.machine.pressure_advance,
+            ..self.limits.pace()
+        }
+    }
 }
 
 /// Planner and renderer together, with room for `N` queued moves.
@@ -46,7 +56,8 @@ impl<const N: usize> Engine<N> {
         if !(config.start >= 0.0 && config.patience >= 0.0) {
             return None;
         }
-        let planner = Planner::new(config.limits, position)?;
+        let mut planner = Planner::new(config.limits, position)?;
+        planner.set_pace(config.pace());
         let renderer = Renderer::new(&config.machine, position)?;
         Some(Self {
             planner,
@@ -64,6 +75,31 @@ impl<const N: usize> Engine<N> {
         self.planner.push(wanted)
     }
 
+    /// Queues a move after the others, to exactly there instead of [`Move::to`].
+    pub fn push_exactly(&mut self, wanted: Move, to: [f64; 3]) -> Result<(), Refused> {
+        self.planner.push_exactly(wanted, to)
+    }
+
+    /// How the moves queued next are planned.
+    pub fn pace(&self) -> Pace {
+        self.planner.pace()
+    }
+
+    /// Plans the moves queued from now on in another way, within the machine's limits.
+    /// Pressure advance also takes a window to smooth it over: see [`Self::set_smooth`].
+    pub fn set_pace(&mut self, pace: Pace) {
+        self.planner.set_pace(pace);
+    }
+
+    /// Smooths the extruder over a window of so many seconds from now on, or not at all, as
+    /// is right without pressure advance. No longer than the machine was set up with.
+    /// Nothing happens unless it is done with every move.
+    pub fn set_smooth(&mut self, seconds: f32) {
+        if self.is_done() {
+            self.renderer.set_smooth(seconds.max(0.0));
+        }
+    }
+
     /// Whether [`Self::push`] would refuse a move for want of room.
     pub fn is_full(&self) -> bool {
         self.planner.is_full()
@@ -72,6 +108,11 @@ impl<const N: usize> Engine<N> {
     /// Where the machine is going to end up, in millimetres.
     pub fn end(&self) -> [f32; 3] {
         self.planner.end()
+    }
+
+    /// The same, as exactly as it was given to [`Self::push_exactly`].
+    pub fn exact_end(&self) -> [f64; 3] {
+        self.planner.exact_end()
     }
 
     /// Sets off without waiting for more moves.
@@ -98,6 +139,12 @@ impl<const N: usize> Engine<N> {
     /// Steps each motor has taken, forwards less backwards.
     pub fn steps(&self) -> [i64; AXES] {
         self.renderer.steps()
+    }
+
+    /// How many steps each motor still has to go to where it is meant to be: less than
+    /// one at rest, as a motor stands at whole steps only.
+    pub fn owes(&self) -> [f32; AXES] {
+        self.renderer.owes()
     }
 
     /// The mark of the move being made, or made last.
@@ -274,7 +321,7 @@ impl<const N: usize> Engine<N> {
     /// Has the laser work, or the extruder: one of the two at a time. Nothing happens unless
     /// it is done with every move. Without any light, until [`Self::set_dark`] allows some.
     pub fn use_laser(&mut self, laser: bool) {
-        if self.is_done() {
+        if laser != self.lights() && self.is_done() {
             self.renderer.set_lights(laser);
             let at = self.renderer.position();
             self.renderer.reset(at);

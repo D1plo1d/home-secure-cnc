@@ -40,6 +40,7 @@ const LIMITS: Limits = Limits {
     accel: 20_000.0,
     axis_speed: [500.0, 500.0, 20.0, 100.0],
     axis_accel: [20_000.0, 20_000.0, 400.0, 5_000.0],
+    feed: 400.0,
     corner_speed: 10.0,
     cruise_ratio: 0.5,
     extruder_jump: 5.0,

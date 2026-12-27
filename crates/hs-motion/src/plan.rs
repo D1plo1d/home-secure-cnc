@@ -1,6 +1,13 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2016-2025  Kevin O'Connor <kevin@koconnor.net>
+//
+// How fast a corner may be taken, what limits a move, and how the speeds of the moves
+// queued are worked out are Klipper's, from klippy/toolhead.py, klippy/kinematics/cartesian.py
+// and klippy/kinematics/extruder.py (https://www.klipper3d.org), rewritten in Rust for single
+// precision and for settling one move at a time. `tools/klipper` checks that the steps
+// that come out are Klipper's.
 
-use crate::{AXES, E, Round, SAMPLE_HZ, Segment, TICK_HZ, millimetres, units};
+use crate::{AXES, E, Round, SAMPLE_HZ, Segment, TICK_HZ, UNITS_PER_MM, units};
 use libm::{fabsf, sqrtf};
 
 /// The longest piece a move is cut into, in seconds. It keeps time and
@@ -18,6 +25,11 @@ const TINY: f32 = 0.01;
 const LONGEST: f32 = 16_000.0;
 /// The fastest a limit may allow, mm/s.
 const FASTEST: f32 = 1000.0;
+
+/// The largest [`Limits::cruise_ratio`].
+const MOST_CRUISE: f32 = 0.95;
+/// The most pressure advance, in millimetres for each mm/s.
+pub(crate) const MOST_ADVANCE: f32 = 2.0;
 
 /// What a laser does along a move. With the head at rest there is no beam, whatever a move
 /// said: there is nothing here to ask for one with.
@@ -76,10 +88,15 @@ pub struct Limits {
     pub speed: f32,
     /// Hardest it may accelerate, mm/s².
     pub accel: f32,
-    /// Fastest each axis may go, mm/s.
+    /// Fastest each axis may go, mm/s. That of the extruder counts where it works alone
+    /// or pulls back, as with Klipper; see [`Self::feed`] for the rest.
     pub axis_speed: [f32; AXES],
-    /// Hardest each axis may accelerate, mm/s².
+    /// Hardest each axis may accelerate, mm/s². The extruder's as in
+    /// [`Self::axis_speed`].
     pub axis_accel: [f32; AXES],
+    /// Fastest filament may go in while the head goes across, mm/s: as fast as its motor
+    /// can be stepped.
+    pub feed: f32,
     /// Speed at which to take a right-angled corner, mm/s.
     pub corner_speed: f32,
     /// The share of a move that should be spent at an even speed, from 0 to
@@ -104,8 +121,9 @@ impl Limits {
             && accel(self.accel)
             && self.axis_speed.iter().all(|&v| speed(v))
             && self.axis_accel.iter().all(|&a| accel(a))
+            && speed(self.feed)
             && (0.0..=FASTEST).contains(&self.corner_speed)
-            && (0.0..=0.95).contains(&self.cruise_ratio)
+            && (0.0..=MOST_CRUISE).contains(&self.cruise_ratio)
             && (0.0..=FASTEST).contains(&self.extruder_jump)
             && (0..3).all(|i| self.min[i] <= self.max[i])
             && self.min.iter().all(|p| fabsf(*p) <= 1000.0)
@@ -113,6 +131,36 @@ impl Limits {
             // A belt goes on and on.
             && fabsf(self.max[2]) <= LONGEST
     }
+}
+
+impl Limits {
+    /// How moves are planned before a program says otherwise, without pressure advance.
+    pub(crate) fn pace(&self) -> Pace {
+        Pace {
+            speed: self.speed,
+            accel: self.accel,
+            corner_speed: self.corner_speed,
+            cruise_ratio: self.cruise_ratio,
+            advance: 0.0,
+        }
+    }
+}
+
+/// What a program may change about how the moves after it are planned, within the
+/// [`Limits`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    /// As in [`Limits`], and no more than there.
+    pub speed: f32,
+    /// As in [`Limits`], and no more than there.
+    pub accel: f32,
+    /// As in [`Limits`].
+    pub corner_speed: f32,
+    /// As in [`Limits`].
+    pub cruise_ratio: f32,
+    /// Pressure advance: how much filament to be ahead by, in millimetres for each mm/s
+    /// that it moves.
+    pub advance: f32,
 }
 
 /// Why a move was not queued.
@@ -133,20 +181,24 @@ struct Queued {
     start: [i64; AXES],
     direction: [f32; AXES],
     length: f32,
-    laying: bool,
+    /// As in [`Segment`].
+    advance: f32,
     /// As in [`Segment`].
     beam: [f32; 2],
     accel: f32,
+    /// The acceleration of the gentler plan (`cruise_ratio`).
+    gentle: f32,
     /// Fastest it may go.
     top2: f32,
-    /// Fastest it may be entered, by the shape of the corner.
-    corner2: f32,
-    /// Fastest it may go without breaking up into jerks (`cruise_ratio`).
-    smooth2: f32,
-    /// How fast that gentler plan leaves it.
-    gentle_exit2: f32,
+    /// Fastest it can be entered, by the shape of the corner and what comes before.
+    most2: f32,
+    /// The same in the gentler plan.
+    gentle_most2: f32,
     /// Fastest it may be entered and still stop by the end of the queue.
     entry2: f32,
+    /// How fast it is to go. Less than nothing if it only slows down: then as the one
+    /// before it.
+    cruise2: f32,
 }
 
 const EMPTY: Queued = Queued {
@@ -154,15 +206,19 @@ const EMPTY: Queued = Queued {
     start: [0; AXES],
     direction: [0.0; AXES],
     length: 0.0,
-    laying: false,
+    advance: 0.0,
     beam: [0.0; 2],
     accel: 1.0,
+    gentle: 1.0,
     top2: 0.0,
-    corner2: 0.0,
-    smooth2: 0.0,
-    gentle_exit2: 0.0,
+    most2: 0.0,
+    gentle_most2: 0.0,
     entry2: 0.0,
+    cruise2: 0.0,
 };
+
+/// As [`Queued::cruise2`] of a move that only slows down.
+const AS_BEFORE: f32 = -1.0;
 
 /// The move being cut into segments.
 #[derive(Clone, Copy, Debug)]
@@ -186,20 +242,24 @@ struct Active {
 #[derive(Clone, Debug)]
 pub struct Planner<const N: usize> {
     limits: Limits,
+    /// What counts for the moves that are queued next.
+    pace: Pace,
+    /// How fast the move queued last could take a right angle at its acceleration, squared.
+    square2: f32,
     queue: [Queued; N],
     head: usize,
     len: usize,
     /// Whether moves were queued since the last look ahead.
     stale: bool,
     /// Where the queue ends.
-    end: [f32; 3],
+    end: [f64; 3],
     end_units: [i64; AXES],
-    /// A move too short to queue by itself: where to, how much, how fast.
-    leftover: Option<Move>,
+    /// A move too short to queue by itself, and exactly where to.
+    leftover: Option<(Move, [f64; 3])>,
     /// Speed at the start of the queue, squared, as settled.
     speed2: f32,
-    /// The same in the gentler plan behind `cruise_ratio`.
-    gentle2: f32,
+    /// How fast the move settled last goes, squared.
+    cruise2: f32,
     active: Option<Active>,
     held: bool,
 }
@@ -209,13 +269,15 @@ impl<const N: usize> Planner<N> {
     /// make no sense or the position is outside them.
     pub fn new(limits: Limits, position: [f32; 3]) -> Option<Self> {
         const { assert!(N >= 3, "looking ahead takes at least two moves") };
-        let mut planner = Self {
+        let planner = Self {
             limits,
+            pace: limits.pace(),
+            square2: 0.0,
             queue: [EMPTY; N],
             head: 0,
             len: 0,
             stale: false,
-            end: position,
+            end: position.map(f64::from),
             end_units: [
                 units(position[0]),
                 units(position[1]),
@@ -224,19 +286,49 @@ impl<const N: usize> Planner<N> {
             ],
             leftover: None,
             speed2: 0.0,
-            gentle2: 0.0,
+            cruise2: 0.0,
             active: None,
             held: false,
         };
-        (limits.valid() && planner.inside(position)).then(|| {
-            planner.end = position;
-            planner
-        })
+        (limits.valid() && planner.inside(position)).then_some(planner)
+    }
+
+    /// What counts for the moves queued next.
+    pub fn pace(&self) -> Pace {
+        self.pace
+    }
+
+    /// Changes how the moves queued from now on are planned. Nothing gets past the
+    /// [`Limits`], and what is not a sensible number stays as it was.
+    pub fn set_pace(&mut self, pace: Pace) {
+        let limits = &self.limits;
+        let now = &mut self.pace;
+        if pace.speed > 0.0 {
+            now.speed = pace.speed.min(limits.speed);
+        }
+        if pace.accel > 0.0 {
+            now.accel = pace.accel.min(limits.accel);
+        }
+        if (0.0..=FASTEST).contains(&pace.corner_speed) {
+            now.corner_speed = pace.corner_speed;
+        }
+        if (0.0..1.0).contains(&pace.cruise_ratio) {
+            now.cruise_ratio = pace.cruise_ratio.min(MOST_CRUISE);
+        }
+        if (0.0..=MOST_ADVANCE).contains(&pace.advance) {
+            now.advance = pace.advance;
+        }
     }
 
     /// Where the machine is going to end up, in millimetres.
     pub fn end(&self) -> [f32; 3] {
-        self.leftover.map_or(self.end, |m| m.to)
+        self.exact_end().map(|at| at as f32)
+    }
+
+    /// The same as it was given to [`Self::push_exactly`]. Far from zero, single precision
+    /// is not enough to tell the direction of very short moves as well as a file does.
+    pub fn exact_end(&self) -> [f64; 3] {
+        self.leftover.map_or(self.end, |(_, to)| to)
     }
 
     /// Whether everything queued has been handed out.
@@ -276,6 +368,18 @@ impl<const N: usize> Planner<N> {
         limits.round.map_or(to, |round| round.nearest(to))
     }
 
+    /// Queues a move after the others, to exactly there instead of [`Move::to`].
+    pub fn push_exactly(&mut self, wanted: Move, to: [f64; 3]) -> Result<(), Refused> {
+        let wanted = Move {
+            to: to.map(|to| to as f32),
+            ..wanted
+        };
+        if Self::is_sense(&wanted) && !self.inside(wanted.to) {
+            return Err(Refused::OutOfBounds);
+        }
+        self.push_there(wanted, to)
+    }
+
     /// Queues a move after the others.
     pub fn push(&mut self, wanted: Move) -> Result<(), Refused> {
         if Self::is_sense(&wanted) && !self.inside(wanted.to) {
@@ -286,21 +390,31 @@ impl<const N: usize> Planner<N> {
 
     /// Queues a move that may end outside the machine, for finding out where
     /// the machine is. It has to stay within reason all the same.
-    pub fn push_anywhere(&mut self, mut wanted: Move) -> Result<(), Refused> {
+    pub fn push_anywhere(&mut self, wanted: Move) -> Result<(), Refused> {
+        // An axis that stays where it is does so exactly.
+        let end = self.exact_end();
+        let to = [0, 1, 2].map(|i| match wanted.to[i] == end[i] as f32 {
+            true => end[i],
+            false => f64::from(wanted.to[i]),
+        });
+        self.push_there(wanted, to)
+    }
+
+    fn push_there(&mut self, mut wanted: Move, to: [f64; 3]) -> Result<(), Refused> {
         if !Self::is_sense(&wanted) {
             return Err(Refused::Nonsense);
         }
         if self.is_full() {
             return Err(Refused::Full);
         }
-        if let Some(short) = self.leftover {
+        if let Some((short, _)) = self.leftover {
             wanted.extrude += short.extrude;
         }
-        if self.is_tiny(&wanted) {
-            self.leftover = Some(wanted);
+        if self.is_tiny(to, wanted.extrude) {
+            self.leftover = Some((wanted, to));
         } else {
             self.leftover = None;
-            self.queue(wanted);
+            self.queue(wanted, to);
         }
         Ok(())
     }
@@ -314,15 +428,15 @@ impl<const N: usize> Planner<N> {
             && wanted.beam.is_sense()
     }
 
-    fn is_tiny(&self, wanted: &Move) -> bool {
-        (0..3).all(|i| fabsf(wanted.to[i] - self.end[i]) < TINY / 2.0)
-            && fabsf(wanted.extrude) < TINY / 2.0
+    fn is_tiny(&self, to: [f64; 3], extrude: f32) -> bool {
+        (0..3).all(|i| fabsf((to[i] - self.end[i]) as f32) < TINY / 2.0)
+            && fabsf(extrude) < TINY / 2.0
     }
 
-    fn queue(&mut self, wanted: Move) {
+    fn queue(&mut self, wanted: Move, to: [f64; 3]) {
         let mut travel = [0.0; AXES];
         for i in 0..3 {
-            travel[i] = wanted.to[i] - self.end[i];
+            travel[i] = (to[i] - self.end[i]) as f32;
         }
         travel[E] = wanted.extrude;
         let head_travel =
@@ -341,46 +455,76 @@ impl<const N: usize> Planner<N> {
         let limits = &self.limits;
         let mut top = wanted.speed.min(length / SHORTEST);
         let mut accel = f32::MAX;
+        // The gentler plan knows nothing of what holds this move alone back, but that it
+        // cannot be harder than the real one.
+        let mut gentle = self.pace.accel * (1.0 - self.pace.cruise_ratio);
         if moves_head {
-            let pace = limits.round.map_or(1.0, |r| r.pace(self.end, wanted.to));
-            top = top.min(limits.speed * pace);
-            accel = limits.accel * pace;
+            top = top.min(self.pace.speed);
+            accel = self.pace.accel;
+            let pace = limits
+                .round
+                .map_or(1.0, |r| r.pace(self.end.map(|at| at as f32), wanted.to));
+            if pace < 1.0 {
+                top = top.min(limits.speed * pace);
+                accel = accel.min(limits.accel * pace);
+            }
         }
         for i in 0..AXES {
             let share = fabsf(direction[i]);
-            if share > 1e-6 {
-                top = top.min(limits.axis_speed[i] / share);
-                accel = accel.min(limits.axis_accel[i] / share);
+            if share <= 1e-6 {
+                continue;
             }
+            // Filament that is laid down goes in as the head goes: only what the extruder
+            // does alone, and what it pulls back, is held to what it can do.
+            if i == E && travel[E] > 0.0 && (travel[0] != 0.0 || travel[1] != 0.0) {
+                top = top.min(limits.feed / share);
+                continue;
+            }
+            top = top.min(limits.axis_speed[i] / share);
+            accel = accel.min(limits.axis_accel[i] / share);
         }
+        gentle = gentle.min(accel);
 
+        let lays = travel[E] > 0.0 && (travel[0] != 0.0 || travel[1] != 0.0);
         let mut queued = Queued {
             mark: wanted.mark,
             start: self.end_units,
             direction,
             length,
-            laying: moves_head && direction[E] > 0.0 && (travel[0] != 0.0 || travel[1] != 0.0),
+            advance: match lays {
+                true => self.pace.advance,
+                false => 0.0,
+            },
             beam: match moves_head {
                 true => wanted.beam.line(),
                 false => [0.0; 2],
             },
             accel,
+            gentle,
             top2: top * top,
-            corner2: 0.0,
-            smooth2: 0.0,
-            gentle_exit2: 0.0,
+            most2: 0.0,
+            gentle_most2: 0.0,
             entry2: 0.0,
+            cruise2: 0.0,
         };
+        const SQRT_2_LESS_1: f32 = core::f32::consts::SQRT_2 - 1.0;
+        let square2 = self.pace.corner_speed * self.pace.corner_speed * SQRT_2_LESS_1 * accel
+            / self.pace.accel;
         if self.len > 0 {
             let before = &self.queue[(self.head + self.len - 1) % N];
-            queued.corner2 = self.corner(before, &queued);
+            let most2 = self
+                .corner(before, &queued, self.square2.min(square2))
+                .min(before.most2 + before.gain());
+            queued.gentle_most2 = most2.min(before.gentle_most2 + before.gentle_gain());
+            queued.most2 = most2;
         }
+        self.square2 = square2;
         self.queue[(self.head + self.len) % N] = queued;
         self.len += 1;
         self.stale = true;
-        self.end = wanted.to;
+        self.end = to;
         for i in 0..3 {
-            self.end_units[i] = units(wanted.to[i]);
+            self.end_units[i] = libm::round(to[i] * f64::from(UNITS_PER_MM)) as i64;
         }
         self.end_units[E] += units(wanted.extrude);
     }
@@ -389,8 +533,9 @@ impl<const N: usize> Planner<N> {
     ///
     /// The corner is taken as if rounded off by a circle that touches both
     /// lines, held to the same sideways acceleration as any other. The circle
-    /// is as large as makes a right angle come out at `corner_speed`.
-    fn corner(&self, before: &Queued, after: &Queued) -> f32 {
+    /// is as large as makes a right angle come out at `corner_speed`, for a move with all
+    /// of the machine's acceleration; `square2` is that for the weaker of the two.
+    fn corner(&self, before: &Queued, after: &Queued, square2: f32) -> f32 {
         let head = |m: &Queued| m.direction[..3].iter().any(|&d| d != 0.0);
         if !head(before) || !head(after) {
             return 0.0;
@@ -403,64 +548,56 @@ impl<const N: usize> Planner<N> {
             fastest = fastest.min(speed * speed);
         }
 
-        let along: f32 = (0..3)
-            .map(|i| before.direction[i] * after.direction[i])
-            .sum();
-        // Half the angle between the lines: 1 is straight on, 0 straight back.
-        let sine = sqrtf((0.5 * (1.0 + along)).clamp(0.0, 1.0));
-        let cosine = sqrtf((0.5 * (1.0 - along)).clamp(0.0, 1.0));
-        if cosine > 1e-3 {
-            const SQRT_2_LESS_1: f32 = core::f32::consts::SQRT_2 - 1.0;
-            let square = self.limits.corner_speed * self.limits.corner_speed;
-            fastest = fastest.min(square * SQRT_2_LESS_1 * sine / (1.0 - sine));
+        // Half the angle between the lines: the sine is 1 straight on, and 0 straight
+        // back. From the sum and the difference of the two directions, as a cosine near 1
+        // says little about an angle in single precision.
+        let half = |sign: f32| {
+            let parts = [0, 1, 2].map(|i| after.direction[i] + sign * before.direction[i]);
+            0.5 * sqrtf(parts[0] * parts[0] + parts[1] * parts[1] + parts[2] * parts[2])
+        };
+        let (sine, cosine) = (half(1.0), half(-1.0));
+        if cosine > 1e-7 {
+            // The same as sine / (1 - sine).
+            let round = sine * (1.0 + sine) / (cosine * cosine);
+            fastest = fastest.min(square2 * round);
             // Short moves along a curve: the circle must fit in half of each.
-            let radius = 0.5 * before.length.min(after.length) * sine / cosine;
-            fastest = fastest.min(before.accel.min(after.accel) * radius);
+            let fits = 0.5 * (before.accel * before.length).min(after.accel * after.length);
+            fastest = fastest.min(fits * sine / cosine);
         }
         fastest
     }
 
-    /// Works out how fast each queued move may be entered.
+    /// Works out how fast each queued move may be entered, and how fast it is to go.
     ///
-    /// Everything here can only go up as moves are added behind, so what was
-    /// settled earlier stays possible.
+    /// Both go backwards from a standstill at the end of the queue. How fast to go comes
+    /// from a gentler plan, with less acceleration, whose only use is the speed that it
+    /// peaks at between one slowing down and the next. No move goes faster than that, but
+    /// all of them get there with all of the acceleration.
+    ///
+    /// [`Queued::entry2`] can only go up as moves are added behind, so what was settled
+    /// earlier stays possible.
     fn look_ahead(&mut self) {
-        let at = |head: usize, i: usize| (head + i) % N;
-        let gentle = 1.0 - self.limits.cruise_ratio;
-
-        // First a gentler plan, with less acceleration, whose only use is the
-        // peak speed it reaches in each move. Moves too short to get up to
-        // speed in it are held to that peak.
-        let mut entry2 = 0.0;
+        let (mut next2, mut gentle_next2, mut peak2) = (0.0f32, 0.0f32, 0.0f32);
+        let mut slowing = 0u32;
         for i in (0..self.len).rev() {
-            let m = &mut self.queue[at(self.head, i)];
-            m.gentle_exit2 = entry2;
-            entry2 = m.corner2.min(entry2 + 2.0 * m.accel * gentle * m.length);
-        }
-        let mut speed2 = self.gentle2;
-        for i in 0..self.len {
-            let m = &mut self.queue[at(self.head, i)];
-            let gain = 2.0 * m.accel * gentle * m.length;
-            m.gentle_exit2 = m.gentle_exit2.min(speed2 + gain);
-            m.smooth2 = m.top2.min(0.5 * (speed2 + m.gentle_exit2 + gain));
-            speed2 = m.gentle_exit2;
-        }
-
-        // Then the real one, backwards from a standstill at the end.
-        let mut entry2 = 0.0;
-        for i in (0..self.len).rev() {
-            let before2 = if i > 0 {
-                self.queue[at(self.head, i - 1)].smooth2
-            } else {
-                f32::MAX
-            };
-            let m = &mut self.queue[at(self.head, i)];
-            entry2 = m
-                .corner2
-                .min(m.smooth2)
-                .min(before2)
-                .min(entry2 + 2.0 * m.accel * m.length);
+            let m = &mut self.queue[(self.head + i) % N];
+            let reach2 = next2 + m.gain();
+            let entry2 = m.most2.min(reach2);
+            let gentle_reach2 = gentle_next2 + m.gentle_gain();
+            let gentle2 = m.gentle_most2.min(gentle_reach2);
+            m.cruise2 = AS_BEFORE;
+            slowing += 1;
+            if gentle2 < gentle_reach2 {
+                // It can speed up. If it can also slow down, or the next ones do, this is
+                // where the gentler plan peaks.
+                if gentle2 + m.gentle_gain() > gentle_next2 || slowing > 1 {
+                    peak2 = 0.5 * (gentle2 + gentle_reach2);
+                }
+                m.cruise2 = (0.5 * (entry2 + reach2)).min(m.top2).min(peak2);
+                slowing = 0;
+            }
             m.entry2 = entry2;
+            (next2, gentle_next2) = (entry2, gentle2);
         }
         self.stale = false;
     }
@@ -521,11 +658,11 @@ impl<const N: usize> Planner<N> {
         self.active = None;
         self.leftover = None;
         self.speed2 = 0.0;
-        self.gentle2 = 0.0;
+        self.cruise2 = 0.0;
         self.held = false;
         self.end_units = at;
         for i in 0..3 {
-            self.end[i] = millimetres(at[i]);
+            self.end[i] = at[i] as f64 / f64::from(UNITS_PER_MM);
         }
     }
 
@@ -534,6 +671,8 @@ impl<const N: usize> Planner<N> {
     pub(crate) fn aside<const M: usize>(&self) -> Planner<M> {
         let mut aside = Planner {
             limits: self.limits,
+            pace: self.pace,
+            square2: 0.0,
             queue: [EMPTY; M],
             head: 0,
             len: 0,
@@ -542,7 +681,7 @@ impl<const N: usize> Planner<N> {
             end_units: self.end_units,
             leftover: None,
             speed2: 0.0,
-            gentle2: 0.0,
+            cruise2: 0.0,
             active: None,
             held: false,
         };
@@ -576,7 +715,6 @@ impl<const N: usize> Planner<N> {
         active.phase = 2;
         active.ends_moving = exit2 > 0.0;
         self.speed2 = exit2;
-        self.gentle2 = self.gentle2.min(exit2);
     }
 
     /// Queues what a hold left of a move again, in front.
@@ -590,7 +728,8 @@ impl<const N: usize> Planner<N> {
         self.queue[self.head] = Queued {
             start: done.of.start_at(done.along),
             length: left,
-            corner2: 0.0,
+            most2: 0.0,
+            gentle_most2: 0.0,
             ..done.of
         };
         self.stale = true;
@@ -598,9 +737,9 @@ impl<const N: usize> Planner<N> {
 
     fn settle(&mut self) {
         if self.len == 0
-            && let Some(short) = self.leftover.take()
+            && let Some((short, to)) = self.leftover.take()
         {
-            self.queue(short);
+            self.queue(short, to);
         }
         if self.len == 0 {
             return;
@@ -609,17 +748,27 @@ impl<const N: usize> Planner<N> {
             self.look_ahead();
         }
         let m = self.queue[self.head];
-        let gain = 2.0 * m.accel * m.length;
+        let gain = m.gain();
+        let cruise2 = match m.cruise2 {
+            AS_BEFORE => self.cruise2.min(m.entry2),
+            cruise2 => cruise2,
+        };
         let exit2 = if self.len > 1 {
             let next = &self.queue[(self.head + 1) % N];
-            next.entry2.min(self.speed2 + gain)
+            let most2 = match next.cruise2 {
+                AS_BEFORE => next.entry2,
+                cruise2 => next.entry2.min(cruise2),
+            };
+            // No slower than it can get: that is slow enough for the next, or it would
+            // not have been entered as fast.
+            let least2 = (self.speed2 - gain).min(next.entry2).max(0.0);
+            most2.min(cruise2).min(self.speed2 + gain).max(least2)
         } else {
             0.0
         };
         // Rounding may leave the move a hair too short for its change of
         // speed: then it is all one ramp.
-        let peak2 = m
-            .smooth2
+        let peak2 = cruise2
             .min(0.5 * (self.speed2 + exit2 + gain))
             .max(self.speed2)
             .max(exit2);
@@ -643,13 +792,23 @@ impl<const N: usize> Planner<N> {
             braking: false,
         });
         self.speed2 = exit2;
-        self.gentle2 = m.gentle_exit2;
+        self.cruise2 = cruise2;
         self.head = (self.head + 1) % N;
         self.len -= 1;
     }
 }
 
 impl Queued {
+    /// How much its speed, squared, can change along it.
+    fn gain(&self) -> f32 {
+        2.0 * self.accel * self.length
+    }
+
+    /// The same in the gentler plan.
+    fn gentle_gain(&self) -> f32 {
+        2.0 * self.gentle * self.length
+    }
+
     /// Where the axes are `along` millimetres into it.
     fn start_at(&self, along: f32) -> [i64; AXES] {
         let mut start = self.start;
@@ -679,7 +838,7 @@ impl Active {
                 direction: self.of.direction,
                 speed: self.speed,
                 half_accel: 0.5 * accel,
-                laying: self.of.laying,
+                advance: self.of.advance,
                 beam: self.of.beam,
                 mark: self.of.mark,
                 ends_moving: self.ends_moving
@@ -704,6 +863,7 @@ mod tests {
         accel: 5_000.0,
         axis_speed: [300.0, 300.0, 20.0, 100.0],
         axis_accel: [5_000.0, 5_000.0, 400.0, 5_000.0],
+        feed: 500.0,
         corner_speed: 5.0,
         cruise_ratio: 0.5,
         extruder_jump: 1.0,
@@ -775,6 +935,88 @@ mod tests {
             .find(|s| s.direction[1] > 0.5)
             .unwrap();
         assert!((first.speed - 5.0).abs() < 1e-3, "{}", first.speed);
+    }
+
+    /// How long all that is queued takes.
+    fn seconds<const N: usize>(planner: &mut Planner<N>) -> f32 {
+        core::iter::from_fn(|| planner.next_segment())
+            .map(|s| s.seconds())
+            .sum()
+    }
+
+    /// The gentler plan is about how fast to go, and not about how hard to get there: cut up
+    /// into pieces, a line takes no longer.
+    #[test]
+    fn a_line_in_pieces_takes_as_long_as_in_one() {
+        let mut whole = Planner::<128>::new(LIMITS, [0.0; 3]).unwrap();
+        whole.push(to(20.0, 0.0, 200.0)).unwrap();
+        let mut pieces = Planner::<128>::new(LIMITS, [0.0; 3]).unwrap();
+        for i in 1..=100 {
+            pieces.push(to(0.2 * i as f32, 0.0, 200.0)).unwrap();
+        }
+        let (whole, pieces) = (seconds(&mut whole), seconds(&mut pieces));
+        assert!((whole - pieces).abs() < 1e-5, "{whole} {pieces}");
+    }
+
+    /// The gentler plan has the head's acceleration, which is harder than this already.
+    #[test]
+    fn filament_is_pulled_back_with_all_that_the_extruder_has() {
+        let mut limits = LIMITS;
+        limits.axis_accel[E] = 1000.0;
+        let mut planner = Planner::<4>::new(limits, [0.0; 3]).unwrap();
+        let pull = Move {
+            extrude: -0.8,
+            ..to(0.0, 0.0, 100.0)
+        };
+        planner.push(pull).unwrap();
+        let took = seconds(&mut planner);
+        assert!((took - 2.0 * sqrtf(0.8 / 1000.0)).abs() < 1e-6, "{took}");
+        // That is no limit for what is laid down on the way.
+        let laid = Move {
+            extrude: 40.0,
+            ..to(40.0, 0.0, 100.0)
+        };
+        planner.push(laid).unwrap();
+        let took = seconds(&mut planner);
+        assert!((took - (0.4 + 0.02)).abs() < 1e-5, "{took}");
+    }
+
+    #[test]
+    fn a_corner_with_a_weak_axis_is_taken_slower() {
+        let mut planner = Planner::<4>::new(LIMITS, [0.0; 3]).unwrap();
+        planner.push(to(50.0, 0.0, 100.0)).unwrap();
+        let up = Move {
+            to: [50.0, 0.0, 10.0],
+            ..to(50.0, 0.0, 20.0)
+        };
+        planner.push(up).unwrap();
+        let first = core::iter::from_fn(|| planner.next_segment())
+            .find(|s| s.direction[2] > 0.5)
+            .unwrap();
+        let should = 5.0 * sqrtf(400.0 / 5000.0);
+        assert!((first.speed - should).abs() < 1e-3, "{}", first.speed);
+    }
+
+    #[test]
+    fn a_program_may_ask_for_less_but_not_for_more() {
+        let mut planner = Planner::<4>::new(LIMITS, [0.0; 3]).unwrap();
+        let pace = planner.pace();
+        planner.set_pace(Pace {
+            speed: 1e6,
+            accel: 1e6,
+            corner_speed: -1.0,
+            cruise_ratio: f32::NAN,
+            advance: f32::INFINITY,
+        });
+        assert_eq!(planner.pace(), pace);
+        planner.set_pace(Pace {
+            accel: 1000.0,
+            cruise_ratio: 0.0,
+            ..pace
+        });
+        planner.push(to(50.0, 0.0, 100.0)).unwrap();
+        let took = seconds(&mut planner);
+        assert!((took - 0.6).abs() < 1e-5, "{took}");
     }
 
     /// Whatever is queued, and however the queue runs dry and fills again, the

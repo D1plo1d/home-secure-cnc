@@ -101,6 +101,7 @@ pub fn mill_profile() -> Profile {
         accel: 500.0,
         axis_speed: [80.0, 80.0, 20.0, 1.0],
         axis_accel: [500.0, 500.0, 200.0, 100.0],
+        feed: 1.0,
         corner_speed: 2.0,
         cruise_ratio: 0.0,
         extruder_jump: 1.0,
@@ -235,10 +236,11 @@ pub struct Burn {
     pub light: f64,
 }
 
-/// A machine that is not there, running as fast as the computer can.
-pub struct Machine {
+/// A machine that is not there, running as fast as the computer can. `N` is how many moves it
+/// keeps, which is 128 on the chip.
+pub struct Machine<const N: usize = 128> {
     /// Its brain.
-    pub controller: Controller<128>,
+    pub controller: Controller<N>,
     profile: Profile,
     /// Its motors.
     pub motors: Printer,
@@ -301,6 +303,13 @@ pub struct Machine {
 impl Machine {
     /// A machine whose head was left at `start`.
     pub fn new(profile: Profile, start: [f64; 3]) -> Self {
+        Self::with_room(profile, start)
+    }
+}
+
+impl<const N: usize> Machine<N> {
+    /// The same with room for any number of moves.
+    pub fn with_room(profile: Profile, start: [f64; 3]) -> Self {
         Self {
             controller: Controller::new(&profile, BEHIND as f32 / 1000.0)
                 .expect("the profile makes sense"),

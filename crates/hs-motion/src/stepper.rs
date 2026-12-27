@@ -91,10 +91,23 @@ impl Stepper {
         self.count
     }
 
-    /// Calls the place it is at `position`, without moving.
+    /// How many steps the motor still has to go to where it was last asked to be: less
+    /// than one, unless it has been left behind.
+    pub(crate) fn owes(&self) -> f32 {
+        self.error as f32 / STEP as f32
+    }
+
+    /// Calls the place that it was last asked to be at `position`, without moving. It stands
+    /// at a whole step next to that, and still does: forgetting by how much would put the
+    /// machine off by a part of a step each time.
     pub(crate) fn reset(&mut self, position: i64) {
-        self.reached = position.wrapping_mul(self.scale);
-        self.error = 0;
+        if !self.is_there() {
+            // It was stopped on the way, and has lost its place.
+            self.error = 0;
+        }
+        self.reached = position
+            .wrapping_mul(self.scale)
+            .wrapping_sub(i64::from(self.error) << 16);
     }
 
     /// Goes on to `position` over one sample, adding its pins to `out`.

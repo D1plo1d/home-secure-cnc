@@ -578,3 +578,74 @@ fn mills_a_pocket_with_two_tools() {
     near(&machine, [100.0, 50.0, -45.0], 0.05);
     sound(&machine);
 }
+
+/// Where the nozzle is after a job, and how much filament it took.
+fn after(machine: &mut Machine, job: &str) -> [f64; 4] {
+    machine.start(job);
+    assert!(machine.finish(300));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    sound(machine);
+    machine.position()
+}
+
+#[test]
+fn what_is_from_here_and_what_is_not_is_as_with_klipper() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    after(&mut machine, "G28\nG1 Z10 X50 Y50 F6000\nM109 S210\n");
+    let before = machine.position()[3];
+    // `G90` says nothing about filament, and after `G91` all of it is from here.
+    let at = after(
+        &mut machine,
+        "M83\nG1 X60 E1 F3000\nG91\nG1 Z2 F600\nG1 X5 E1\nG90\nG1 X70 E1\nM82\nG92 E5\nG1 X80 E6\n\
+         M221 S50\nG1 X90 E8\nG91\nG1 X1 E2\n",
+    );
+    let wanted = [91.0, 50.0, 12.0, before + 3.0 + 1.0 + 1.0 + 1.0];
+    for i in 0..4 {
+        assert!((at[i] - wanted[i]).abs() < 0.02, "{at:?}, not {wanted:?}");
+    }
+}
+
+#[test]
+fn a_job_says_how_hard_the_moves_after_it_accelerate() {
+    let took = |said: &str| {
+        let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+        after(&mut machine, "G28\nG1 Z10 X50 Y50 F6000\n");
+        let before = machine.ms;
+        after(&mut machine, &format!("{said}\nG1 X100 F12000\n"));
+        let limited = machine.ms - before;
+        // It was for that job alone.
+        after(&mut machine, "G1 X50 F12000\n");
+        (limited, machine.ms - before - limited)
+    };
+    let (usual, _) = took("");
+    for said in [
+        "M204 S1000",
+        "M204 P1000 T4000",
+        "SET_VELOCITY_LIMIT ACCEL=1000 VELOCITY=500",
+    ] {
+        let (slow, next) = took(said);
+        // It gets to 200 mm/s at 10,000 mm/s². At 1000 only to 158, so that half of the way
+        // is left to go at an even speed: 270 and 474 ms.
+        assert!(
+            (195..215).contains(&(slow - usual)),
+            "{said}: {slow} {usual}"
+        );
+        assert!(next.abs_diff(usual) < 5, "{said}: {next} {usual}");
+    }
+    // More than the machine can do is not to be had.
+    assert!(took("M204 S50000").0.abs_diff(usual) < 5);
+}
+
+#[test]
+fn motors_keep_their_place_from_one_job_to_the_next() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    after(&mut machine, "G28\nG1 Z10.0011 X50.0051 Y50.0049 F6000\n");
+    let (stood, steps) = (machine.controller.stands(), machine.controller.steps());
+    for _ in 0..50 {
+        after(&mut machine, "G1 Z10.0011 X50.0051 Y50.0049 F6000\n");
+    }
+    assert_eq!(machine.controller.steps(), steps);
+    for (now, stood) in machine.controller.stands().into_iter().zip(stood) {
+        assert!((now - stood).abs() < 1e-4, "{now} {stood}");
+    }
+}

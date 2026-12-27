@@ -33,14 +33,19 @@ ahead, so the deadline is "refill the buffer in time", not "make this pulse now"
 
 ## Planning
 
+All of this is as Klipper does it, move by move ([below](#beside-klipper-step-by-step)).
+
 - **Corners** are taken as if rounded off by a circle that touches both lines,
   at the usual acceleration. One number sets the size of all of them: the speed
-  for a right angle (`corner_speed`).
+  for a right angle (`corner_speed`). It is less where an axis that accelerates
+  less has a part in it.
 - **Curves in fine pieces** are held to the acceleration of the circle that fits
   in half of each piece.
 - **Zigzags**: a second, gentler plan, with part of the acceleration, says how
-  fast each move may peak (`cruise_ratio`). Short moves then spend part of their
-  length at an even speed and do not shake the machine.
+  fast the head may go between one slowing down and the next (`cruise_ratio`). Short
+  moves then spend part of their length at an even speed and do not shake the machine.
+  To get there it has all of the acceleration.
+- **The extruder** has limits of its own for what it does alone or pulls back.
 - **Always able to stop.** The plan assumes that nothing will follow the queue,
   and only the oldest move is ever settled. If a program stalls or is replaced
   while printing, the machine slows down along its path and waits.
@@ -55,8 +60,8 @@ Everything is done once every 100 µs, for all axes, whatever the plan:
 - **Position** from the current segment.
 - **The bed's height** there, if it was measured, and on a **delta** where the three
   carriages are for it. Nothing is cut into short lines for that.
-- **Input shaping** (ZV, MZV or EI) is two or three taps on a line of past
-  positions.
+- **Input shaping** (all of Klipper's shapers) is two to five taps on a line of past
+  positions, or between two of them.
 - **Pressure advance** adds filament in proportion to its speed, and smooths the
   result with a triangular window. The window is two running averages in a row,
   so its length costs nothing.
@@ -106,16 +111,13 @@ does: see [below](camera.md#what-to-look-at-on-a-real-board).
 ## What comes from Klipper
 
 [Klipper](https://www.klipper3d.org) showed what good motion on cheap hardware
-looks like, and its documentation is the source of several ideas here: setting
-corners by the speed for a right angle, the minimum cruise ratio, pressure
-advance smoothed over a triangular window, the MZV shaper, and planning well
-ahead of simple step output.
+looks like. How fast to go is worked out as it does: `plan.rs` follows its look-ahead and its
+limits, `shaper.rs` has its shapers, and `delta.rs` its deltas. Rendering was written from its
+documentation and from the mathematics.
 
-Apart from what deltas need, all of the motion was written from that documentation and from the mathematics,
-without opening Klipper's source. Klipper's code may be used too: it is under
-version 3 of the GPL, which may be combined with the AGPL that this repository is
-under. A file with any in it (so far `heat.rs` and `sense.rs` in `hs-cnc`, and `delta.rs`
-here) says
+Klipper's code is under version 3 of the GPL, which may be combined with the AGPL that this
+repository is under. A file with any in it (those three, and `heat.rs` and `sense.rs` in
+`hs-cnc`) says
 so, keeps Klipper's copyright notices, and is under version 3 of the GPL alone.
 
 It also works differently where the hardware does:
@@ -125,6 +127,58 @@ It also works differently where the hardware does:
 | Where it plans | on a separate computer | on the chip |
 | Finding steps | solves for the time of each step | samples every 100 µs |
 | Making steps | a timer interrupt for each | DMA plays a buffer |
+
+## Beside Klipper, step by step
+
+[`tools/klipper`](../tools/klipper/README.md) gives Klipper and this firmware the same settings
+and G-code, and compares when every motor takes every step. (Checked in simulation, against
+Klipper of 22 December 2026.)
+
+**What came out.** 400 made-up printers and jobs, 7 hours of motion and 179 million steps: half
+of the steps come within 1 µs of Klipper's, 99% within 18 µs, and in 399 of the jobs every motor
+is where Klipper has it to within some 1 µm, but for what two clocks drift apart in a minute. The
+one that is left has a move that is 60 µs slower by a rounding. Prints of 15 minutes, sliced by
+PrusaSlicer for Klipper, with input shaping and pressure advance on a CoreXY:
+
+| | Klipper | here, before | now |
+|---|---|---|---|
+| A vase with infill | 891.6 s | 62 s quicker | 28 µs slower |
+| A gear | 1037.5 s | 177 s quicker | 115 µs slower |
+| A fine-toothed disc | 1023.5 s | 128 s quicker | 23 µs slower |
+
+That was by accident, and is as with Klipper now:
+
+- `M204`, `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE` and `M221` were passed over. Walls were
+  printed as hard as infill. Without `M204` in the files it was 1 to 12 s slower than Klipper.
+- Curves in fine pieces got up to speed with half of the acceleration (`minimum_cruise_ratio`),
+  and so did filament that was pulled back or pushed again.
+- Corners in which Z has a part were taken faster than Klipper takes them.
+- Lines with much filament were held to what the extruder may do alone.
+- Without `max_extrude_only_velocity` and `max_extrude_only_accel` it had 40 mm/s and
+  1000 mm/s², not what Klipper works out. Four of the app's printers had lost these or
+  `minimum_cruise_ratio`.
+- Impulses of input shaping were rounded to 100 µs, so that X and Y were up to 50 µs apart. EI
+  had a textbook's impulses instead of Klipper's, and `damping_ratio_x` and `_y` were not read.
+- Filament was smoothed also without pressure advance.
+- After `G90` filament was taken to be said from zero, also after `M83`.
+- Every job began with up to three quarters of a step of each motor forgotten.
+- Places were in single precision, too coarse for the direction of very short moves.
+
+### What is different on purpose
+
+| | Klipper | here |
+|---|---|---|
+| The first step after a motor has turned round | at half a step | a quarter of a step later, so that it does not tremble. Klipper drops steps to and fro within 0.75 ms instead |
+| Moves shorter than 5 µm on each axis | planned like any other, so the head nearly stops | joined to the next |
+| Look-ahead | by time, any number of moves | 128 moves. Very short ones at high speed come out slower |
+| `M204` and `SET_VELOCITY_LIMIT` | may ask for more than `printer.cfg` has, and count until it is restarted | held to `printer.cfg`, and count for one job |
+| Speed | any | up to 1000 mm/s, and 200,000 steps a second |
+| `M220` | any | 10 to 300% |
+| `pressure_advance_smooth_time` | up to 0.2 s | up to 0.05 s, in steps of 0.2 ms |
+| `G4`, `M400`, pressure advance on or off | go on at once | wait for the motors to rest first, some hundredths of a second |
+| `G2`, `G3` | pieces of 1 mm, by `I` and `J` | pieces that are at most 0.005 mm off, by `R` too |
+| An uneven bed | moves are split | followed every 100 µs |
+| Outside the machine | an error | an error if filament is laid down; otherwise it stops at the edge |
 
 ## Not built yet
 
