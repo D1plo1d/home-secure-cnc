@@ -57,6 +57,11 @@ try {
   await kit.getByText("Screw, M3 × 16").waitFor();
   await kit.locator("canvas[data-drawn]").waitFor();
   await picture("opened");
+  // Opened again, or in a window of another size, it is there once and not stretched.
+  await open("pen-box.assembly", readFileSync(join(import.meta.dirname, "../../examples/pen-box.assembly")));
+  await page.setViewportSize({ width: 700, height: 844 });
+  await app.locator("body").evaluate(async () => { for (let n = 0; n < 40; n += 1) { const c = document.querySelector("#kit .look canvas"); if (document.querySelectorAll("#kit").length === 1 && c.dataset.drawn && Math.abs(c.width / c.height - c.clientWidth / c.clientHeight) < 0.02) return; await new Promise((ok) => { setTimeout(ok, 100); }); } throw new Error("the drawing is stretched"); });
+  await page.setViewportSize({ width: 390, height: 844 });
   await kit.getByRole("button", { name: "Look at the instructions" }).click();
   /** What there is on a drawing: how much of it is ink, how much is a colour, and up to where. */
   const drawn = () => book.locator(".scene canvas").evaluate((canvas) => {
@@ -212,6 +217,7 @@ try {
   await kit.getByRole("button", { name: "Make 5 parts" }).click();
   await cut.getByRole("button", { name: "Leave these parts out" }).click({ timeout: 30000 });
   await kit.waitFor({ state: "detached", timeout: 120000 });
+  await queue.nth(1).waitFor();
   const again = (await packages()).at(-1), beds = again.parts.map((p) => p.pieces.map((x) => `${x.count} ${x.part}`).join(" and "));
   check(beds.sort().join() === "1 arm,2 foot", `parts of one material share a bed: ${beds}`);
   check(again.parts.find((p) => p.pieces[0].part === "foot").wish.any[0].colour === "#c8372d", "in the colour that somebody chose");

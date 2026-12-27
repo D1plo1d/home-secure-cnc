@@ -275,11 +275,12 @@ globalThis.hsAssembly = (() => {
     #kit .part { padding: .55rem 0 0; } #kit .part:first-child { padding: 0; }
     #kit h2 { margin: 1.6rem 0 0; }
   </style><div></div><div class="go"><div></div></div>`;
-  let shown = null; // Draws the open one again.
+  let shown = null, away = null; // Draws the open one again, and takes it away.
 
   /** Opens an assembly: what it is, what will make it, and off it goes. */
   async function open(file) {
     const bytes = new Uint8Array(await file.arrayBuffer()), kit = await read(bytes), draws = await script("book.js", "hsBook");
+    away?.();
     const root = document.createElement("div");
     root.id = "kit"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", kit.name);
     root.innerHTML = STYLE;
@@ -322,8 +323,10 @@ globalThis.hsAssembly = (() => {
       const canvas = body.querySelector("canvas[data-keep]");
       if (canvas && !canvas.dataset.drawn) { canvas.dataset.drawn = "true"; draws.drawWhole(canvas, kit).catch(() => {}); }
     }
+    const again = () => { const canvas = body.querySelector("canvas[data-keep]"); if (canvas) draws.drawWhole(canvas, kit).catch(() => {}); };
     shown = render;
-    function leave() { root.remove(); shown = null; stopJobs("print"); stopJobs("cut"); document.removeEventListener("keydown", keys); }
+    away = leave;
+    function leave() { root.remove(); shown = away = null; stopJobs("print"); stopJobs("cut"); document.removeEventListener("keydown", keys); removeEventListener("resize", again); }
     const keys = (e) => { if (e.key === "Escape" && !sheet && !document.getElementById("book")) leave(); };
 
     async function make() {
@@ -390,6 +393,7 @@ globalThis.hsAssembly = (() => {
       render();
     });
     document.addEventListener("keydown", keys);
+    addEventListener("resize", again);
     render();
   }
 
