@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Puts the app's script into its page, as a device serves one document.
+//! Puts the app's script into its page, as a device serves one document. It is packed there,
+//! which makes the page less than half as long.
 
+use flate2::{Compression, write::DeflateEncoder};
+use std::io::Write;
 use std::{env, fs, path::Path, process::Command};
 
 include!("../../web/slim.rs");
@@ -16,20 +19,47 @@ fn main() {
     let strict = "\"use strict\";\n";
     assert_eq!(script.matches(strict).count(), 1);
     let script = script.replace(strict, &format!("{strict}{wire}"));
-    assert!(
-        !script.contains("</script"),
-        "it would end the script early"
-    );
     let filled = "const SLICER_FROM = \"SLICER_FROM\";";
     assert_eq!(script.matches(filled).count(), 1);
     let script = script.replace(filled, &format!("const SLICER_FROM = {:?};", slicer()));
     let link = "<script src=\"app.js\"></script>";
     assert_eq!(page.matches(link).count(), 1, "one script");
-    let page = page.replace(link, &format!("<script>\n{script}</script>"));
     // The AGPL asks that whoever uses the app can get the source of what they use.
     let page = page.replace("SOURCE</p>", &format!("{}</p>", source()));
+    // A script of its own, so that what it calls something is known to all of the page.
+    let start = "const app = document.createElement(\"script\");\napp.textContent =";
+    let page = page.replace(
+        link,
+        &format!(
+            "<script>\n\"use strict\";\n{{\n{}{start} unpack(\"{}\", {});\ndocument.body.append(app);\n}}\n</script>",
+            read("unpack.js"),
+            packed(&script),
+            script.len()
+        ),
+    );
     let out = env::var("OUT_DIR").expect("set by cargo");
     fs::write(Path::new(&out).join("app.html"), page).expect("room for the app");
+}
+
+/// By deflate, in base64: `web/shop-app/unpack.js` undoes it.
+fn packed(script: &str) -> String {
+    let mut out = DeflateEncoder::new(Vec::new(), Compression::best());
+    out.write_all(script.as_bytes()).expect("memory");
+    let bytes = out.finish().expect("memory");
+    let sign = |bits: u32| {
+        const SIGNS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        char::from(SIGNS[(bits & 63) as usize])
+    };
+    let mut text = String::with_capacity(bytes.len() / 3 * 4 + 4);
+    for three in bytes.chunks(3) {
+        let byte = |i: usize| three.get(i).map_or(0, |b| u32::from(*b));
+        let all = byte(0) << 16 | byte(1) << 8 | byte(2);
+        text.extend([sign(all >> 18), sign(all >> 12)]);
+        text.push(if three.len() > 1 { sign(all >> 6) } else { '=' });
+        text.push(if three.len() > 2 { sign(all) } else { '=' });
+    }
+    text
 }
 
 /// The app's messages and Home Secure's reader and writer of such, as the page has them: in
