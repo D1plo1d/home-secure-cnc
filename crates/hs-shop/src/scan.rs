@@ -82,6 +82,8 @@ pub struct Scanner {
     on: bool,
     /// Whether the file says that it is for a laser.
     is_laser: bool,
+    /// Whether it says that it is from the app's own slicer for mills.
+    is_mill: bool,
     speed: f32,
     tools: [u16; 16],
 }
@@ -115,6 +117,7 @@ impl Scanner {
                 tools: 0,
                 lit: None,
                 sheet: String::new(),
+                bits: String::new(),
             },
             said_seconds: None,
             said_filament: None,
@@ -132,6 +135,7 @@ impl Scanner {
             spins: false,
             on: false,
             is_laser: false,
+            is_mill: false,
             speed: 0.0,
             tools: [0; 16],
         }
@@ -177,6 +181,8 @@ impl Scanner {
         needs.seconds = self.said_seconds.unwrap_or(self.travelled as u32);
         needs.filament = self.said_filament.unwrap_or(self.e_high as f32);
         needs.tools = self.tools.iter().map(|t| t.count_ones() as u8).sum();
+        // The first is in the machine already when the file begins.
+        needs.tools = needs.tools.max(needs.bits.lines().count() as u8);
         needs
     }
 
@@ -196,6 +202,7 @@ impl Scanner {
     fn comment(&mut self, text: &str) {
         // LightBurn's first line, and that of the app's own.
         self.is_laser |= text.starts_with("LightBurn ") || text == "for a laser cutter";
+        self.is_mill |= text == "for a mill";
         // `key = value` or `key: value`.
         let Some((key, value)) = text.split_once(['=', ':']) else {
             return;
@@ -222,7 +229,16 @@ impl Scanner {
                 needs.material.colour = first.to_ascii_lowercase();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
-            "sheet" if self.is_laser => needs.sheet = value.into(),
+            "sheet" if self.is_laser || self.is_mill => needs.sheet = value.into(),
+            // `tool 2 = ball nose, 3 mm`, of the app's own mill. One after the other.
+            _ if self.is_mill && key.starts_with("tool ") => {
+                if needs.bits.len() + value.len() < 200 {
+                    if !needs.bits.is_empty() {
+                        needs.bits.push('\n');
+                    }
+                    needs.bits += value;
+                }
+            }
             "filament used [mm]" | "total filament used [mm]" => {
                 // One number for each extruder.
                 self.said_filament = Some(value.split(',').filter_map(|v| number(v.trim())).sum());
@@ -497,6 +513,17 @@ mod tests {
         assert_eq!(lit("G2 X0 Y10 I-10 J0"), [[-10.0, -10.0], [10.0, 10.0]]);
         assert_eq!(lit("G2 X-10 Y0 I-10 J0"), [[-10.0, -10.0], [10.0, 0.0]]);
         assert_eq!(lit("G3 X-10 Y0 I-10 J0"), [[-10.0, 0.0], [10.0, 10.0]]);
+    }
+
+    #[test]
+    fn a_mills_tools_have_names() {
+        let needs = scan(
+            "; for a mill\n;TIME:90\n; sheet = Birch plywood, 9 mm\n; tool 1 = end mill, 6 mm\n\
+             ; tool 2 = ball nose, 3 mm\nG21\nG90\nG0 Z5\nM3 S9000\nG1 X5 Z-3 F300\nM5\nM6 T2\nM2",
+        );
+        assert_eq!((needs.kind, needs.tools), (Kind::Mill, 2));
+        assert_eq!(needs.bits, "end mill, 6 mm\nball nose, 3 mm");
+        assert_eq!(needs.sheet, "Birch plywood, 9 mm");
     }
 
     #[test]

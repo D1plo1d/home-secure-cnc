@@ -1,0 +1,32 @@
+{
+  "assembly": "1.1",
+  "name": "Pen tray",
+  "by": "Home Secure CNC",
+  "licence": "CC0",
+  "about": "A tray for pens, milled out of one piece of wood, on a plate with four rubber feet.",
+  "view": [-32, 34],
+  "materials": {
+    "wood": { "stock": "Walnut", "thick": 18, "colour": "#a5764e" },
+    "plate": { "sheet": "Birch plywood", "thick": 6 },
+    "feet": { "flexible": true, "colour": "black" }
+  },
+  "parts": {
+    "tray": { "name": "Tray", "file": "parts/tray.step", "body": "Tray", "material": "wood" },
+    "bottom": { "name": "Bottom", "file": "parts/bottom.dxf", "material": "plate", "cut": { "Outline": "cut", "Feet": { "pocket": 2 } } },
+    "foot": { "name": "Foot", "file": "parts/tray.step", "body": "Foot", "material": "feet", "count": 4 }
+  },
+  "tools": ["Wood glue", "Two clamps", "Glue for rubber"],
+  "steps": [
+    { "say": "Glue the bottom under the tray, with its round pockets to the outside. Clamp it until it holds.", "view": [-32, -34], "add": [
+      { "part": "tray" },
+      { "part": "bottom", "at": [0, 80, 6], "turn": [180, 0, 0], "from": [0, 0, -40] }
+    ] },
+    { "say": "Glue a foot into each pocket.", "view": [-32, -34], "add": [
+      { "part": "foot", "from": [0, 0, -20] },
+      { "part": "foot", "at": [168, 0, 0], "from": [0, 0, -20] },
+      { "part": "foot", "at": [0, 48, 0], "from": [0, 0, -20] },
+      { "part": "foot", "at": [168, 48, 0], "from": [0, 0, -20] }
+    ] },
+    { "say": "Oil it. It is done.", "add": [] }
+  ]
+}

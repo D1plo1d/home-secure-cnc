@@ -9,12 +9,12 @@ is `web/shop-app`. It took ideas from PrintSpool (packages of parts), and no cod
 A file is read as it arrives. From the slicer's comments (PrusaSlicer,
 OrcaSlicer, Bambu Studio, SuperSlicer, Cura) and from the moves themselves come:
 printer, mill or laser, model of machine, size of what is laid down or cut, layer height, nozzle, material,
-temperatures, filament, time, spindle speed, number of tools. Nobody types these
+temperatures, filament, time, spindle speed, number of tools and what they are called. Nobody types these
 in.
 
 ## From a model
 
-The app takes models (STL, OBJ, 3MF) as well as G-code, and slices them itself, in
+The app takes models (STL, OBJ, 3MF, STEP) as well as G-code, and slices them itself, in
 the browser: `web/slicer`, with Cura ported to WebAssembly
 ([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The device gives the app the
 slicer when somebody has a model, 0.9 MB, so it works without the internet
@@ -23,8 +23,8 @@ and there is no other server to trust. Models never leave the browser.
 
 - What is loaded is chosen already, and the layers that are usual for the nozzle.
   All of Cura's settings are behind "More settings".
-- For a laser it takes drawings (SVG) in place of models, without a slicer
-  ([`laser.md`](laser.md#from-a-drawing)).
+- For a laser it takes drawings (SVG, DXF) in place of models ([`laser.md`](laser.md#from-a-drawing)).
+- For a mill it takes both, and has a slicer of its own ([`mill.md`](mill.md)).
 - An **assembly** is a file with many models and drawings, and how they go together. All of them are
   sliced at once ([`assembly.md`](assembly.md)).
 - Each machine says which of Cura's printers it is (`StationConfig::cura`), or

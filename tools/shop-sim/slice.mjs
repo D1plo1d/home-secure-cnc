@@ -32,6 +32,10 @@ try {
   running = await start(0, [], "", { SHOP_SLICER: "none" });
   const port = running.manifest.control_port;
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
+  // There is a router too, so that it is asked how a model is made.
+  let how = "Print it";
+  const asks = app.locator("#sheet").getByText("How is it made?");
+  await page.addLocatorHandler(asks, () => app.locator("#sheet").getByRole("button", { name: how }).click());
   const card = (name) => app.locator("#stations .card", { hasText: name }).first();
   const slicer = app.frameLocator("#slicer"), prep = slicer.locator("#prepare"), group = (name) => prep.getByRole("group", { name, exact: true });
   const button = (name) => prep.locator("#prep-actions").getByRole("button", { name });
@@ -192,7 +196,7 @@ try {
   // A newer one is published, signed by the same people: the printer's firmware stays as it is.
   const tool = (serial, version, pack, to, called = "Cura", of = "1.0.0") => {
     writeFileSync(join(dir, "pack"), pack);
-    execFileSync("cargo", ["run", "--quiet", "--release", "--manifest-path", join(import.meta.dirname, "../../crates/hs-shop-device/Cargo.toml"), "--example", "release", "--", of, serial, called, version, join(dir, "pack"), join(dir, to)].map(String));
+    execFileSync("cargo", ["run", "--quiet", "--release", "--manifest-path", join(import.meta.dirname, "../../crates/hs-shop-device/Cargo.toml"), "--example", "release", "--", "prints", of, serial, called, version, join(dir, "pack"), join(dir, to)].map(String));
     return readFileSync(join(dir, to));
   };
   // The blocks at the end of it are not read any further than they go.
@@ -263,8 +267,8 @@ try {
   const other = tool(1, "0.1", Buffer.concat([front, page2, Buffer.from("and what else there is in the file")]), "lines.slicer", "Lines");
   other[200] ^= 1; // Nobody has signed that.
   await about();
-  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.2.0"));
-  await sheet.getByText("needs newer printer software: version 1.2.0 of the slicer interface, and this printer has 1.1.0").waitFor();
+  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.3.0"));
+  await sheet.getByText("needs newer printer software: version 1.3.0 of the slicer interface, and this printer has 1.2.0").waitFor();
   await choose(other);
   await sheet.getByText("It is not signed by whoever makes this printer's software").waitFor();
   await picture("slicer-unsigned");
@@ -272,12 +276,28 @@ try {
   await sheet.locator(".big", { hasText: "Lines 0.1" }).waitFor({ timeout: 30000 });
   await sheet.getByRole("button", { name: "Done" }).click();
   await app.locator("#files").setInputFiles(hook);
-  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.1.0").waitFor({ timeout: 30000 });
+  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.2.0").waitFor({ timeout: 30000 });
   await picture("another-slicer");
   await slicer.getByRole("button", { name: "Print" }).click();
   await app.locator("#toast").getByText("The net is shut, the app is shut, There is no such file").waitFor({ timeout: 30000 });
   await app.locator("body").getByText("A line").first().waitFor();
   step("another slicer takes Cura's place, and reaches nothing but the queue");
+
+  // The mill has one of its own, which comes from the same place and is no other's.
+  how = "Mill it";
+  await app.locator("#files").setInputFiles(hook);
+  await sheet.getByText("There is no slicer for mills here yet").waitFor();
+  await choose(release);
+  await sheet.getByText(/^Cura .* is for something else$/).waitFor({ timeout: 30000 });
+  await page.route(`${front3}1.2/mill.slicer`, (r) => r.fulfill({ body: readFileSync(join(import.meta.dirname, "../../web/slicer/releases/1.2/mill.slicer")), headers: cors }));
+  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
+  await app.frameLocator("#miller").locator("#mill").getByText("24 × 16 × 5 mm").waitFor({ timeout: 30000 });
+  await picture("mill");
+  await app.frameLocator("#miller").getByRole("button", { name: "Cancel" }).click();
+  await about();
+  await sheet.locator(".big", { hasText: "Lines 0.1" }).waitFor();
+  await sheet.getByRole("button", { name: "Done" }).click();
+  step("a mill has a slicer of its own beside the one that prints");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

@@ -945,7 +945,7 @@ impl<F: Files> Shop<F> {
         if let Some(coming) = &self.group.coming {
             let wanted = match coming.what {
                 // A job does not wait for it.
-                Kind::Slicer => self.pack_wanted() == Some(coming.shared) && !waiting,
+                Kind::Slicer => !waiting && self.packs_wanted().any(|pack| pack == coming.shared),
                 Kind::List(key) => {
                     let mut lists = self.group.board.lists();
                     lists.any(|(known, list)| known == key && *list == coming.shared)
@@ -982,9 +982,9 @@ impl<F: Files> Shop<F> {
                 })
             };
         let slicer = || {
-            let pack = self.pack_wanted()?;
-            let missing = self.group.missing.iter().any(|(known, _)| *known == pack);
-            (!missing).then(|| (pack, number_of(&pack), HERE, Kind::Slicer))
+            let missing = |pack: &Shared| self.group.missing.iter().any(|(known, _)| known == pack);
+            let pack = self.packs_wanted().find(|pack| !missing(pack))?;
+            Some((pack, number_of(&pack), HERE, Kind::Slicer))
         };
         let lapse = || {
             let (shared, home) = self.lapse_to_get()?;
@@ -1103,7 +1103,10 @@ impl<F: Files> Shop<F> {
         let pause = match coming.what {
             // The app may bring it any time.
             Kind::Slicer => {
-                self.heard = false;
+                for held in &mut self.held {
+                    let mut all = [&held.release, &held.newer].into_iter().flatten();
+                    held.heard &= all.all(|release| release.pack != coming.shared);
+                }
                 LOOK_AGAIN
             }
             Kind::Look => {
@@ -1148,9 +1151,9 @@ impl<F: Files> Shop<F> {
     pub fn own_files(&self) -> impl Iterator<Item = &Shared> {
         let files = self.queue.files.iter();
         let lists = self.group.board.lists().map(|(_, list)| list);
-        let slicer = self.release_here().map(|release| &release.pack);
+        let slicers = self.releases_here().map(|release| &release.pack);
         let files = files.filter_map(|file| file.shared.as_ref());
-        files.chain(lists).chain(slicer).chain(self.lapses.files())
+        files.chain(lists).chain(slicers).chain(self.lapses.files())
     }
 
     /// Reads bytes of a file for another device, which asks for it by the start of
@@ -1159,8 +1162,10 @@ impl<F: Files> Shop<F> {
         let is = |shared: &Shared| shared[..32] == *id;
         let files = self.queue.files.iter().filter(|file| file.here);
         let mut files = files.filter_map(|file| Some((file.id, file.shared?)));
-        let slicer = || Some(self.pack_here().filter(is)).flatten();
-        let slicer = || slicer().map(|pack| (number_of(&pack), pack));
+        let slicer = || {
+            let mut all = self.releases_here().map(|release| release.pack);
+            all.find(is).map(|pack| (number_of(&pack), pack))
+        };
         let found = files
             .find(|(_, shared)| is(shared))
             .or_else(slicer)

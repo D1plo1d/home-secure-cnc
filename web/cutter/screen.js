@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const many = (n, one, more = one + "s") => `${n} ${n === 1 ? one : more}`;
 const number = (v) => String(+v.toFixed(3));
-const nameOf = (file) => file.replace(/\.svg$/i, "").replace(/_+/g, " ").trim();
+const nameOf = (file) => file.replace(/\.(svg|dxf)$/i, "").replace(/_+/g, " ").trim();
 
 /** The engine, started once. */
 let engine = null;
@@ -39,7 +39,9 @@ async function ready(host) {
 const isLaser = (machine) => (machine.tools || [machine.kind]).includes("laser");
 function sheetsOf(machine) { try { const { sheets } = JSON.parse(machine.profile || "{}"); return Array.isArray(sheets) ? sheets : []; } catch { return []; } }
 async function keepSheet(host, i, sheet) {
-  const sheets = [sheet, ...sheetsOf(host.machines()[i]).filter((s) => s.name !== sheet.name)], text = () => JSON.stringify({ sheets });
+  let all = {}; try { all = JSON.parse(host.machines()[i].profile || "{}"); } catch { /* Nothing that is worth keeping. */ }
+  // A mill on the same machine has its own beside them.
+  const sheets = [sheet, ...sheetsOf(host.machines()[i]).filter((s) => s.name !== sheet.name)], text = () => JSON.stringify({ ...all, sheets });
   // It takes 3,000 bytes. What was not used for longest goes.
   while (sheets.length && new TextEncoder().encode(text()).length > 2700) sheets.pop();
   await host.keep(text(), i);
@@ -125,10 +127,10 @@ function openDrawings(host) {
   };
   return {
     add(files) {
-      const all = [...files], drawings = all.filter((f) => /\.svg$/i.test(f.name));
-      if (drawings.length < all.length) toast("A laser takes drawings: SVG");
+      const all = [...files], drawings = all.filter((f) => /\.(svg|dxf)$/i.test(f.name));
+      if (drawings.length < all.length) toast("A laser takes drawings: SVG or DXF");
       waiting.push(...drawings); count += drawings.length;
-      if (!showing && count) { showing = {}; next(); } else if (!count) host.closed("A laser takes drawings: SVG");
+      if (!showing && count) { showing = {}; next(); } else if (!count) host.closed("A laser takes drawings: SVG or DXF");
     },
   };
 }
@@ -148,14 +150,14 @@ async function showDrawing(host, file) {
   function render() {
     const station = machine(), sheets = sheetsOf(station), [w, h] = size(), { left } = drawing;
     const fits = w <= station.size[0] + 0.01 && h <= station.size[1] + 0.01;
-    const notes = [left.text && `${many(left.text, "piece")} of text ${left.text === 1 ? "is" : "are"} left out: turn text into paths in the program that you draw with.`, left.pictures && `${many(left.pictures, "picture")} in it ${left.pictures === 1 ? "is" : "are"} left out.`].filter(Boolean);
+    const notes = [left.text && `${many(left.text, "piece")} of text ${left.text === 1 ? "is" : "are"} left out: turn text into paths in the program that you draw with.`, left.pictures && `${many(left.pictures, "picture")} in it ${left.pictures === 1 ? "is" : "are"} left out.`, left.others && `${many(left.others, "thing")} in it that this cannot read ${left.others === 1 ? "is" : "are"} left out.`, left.unit && "The drawing does not say in which unit it is. Millimetres are assumed: look at its width."].filter(Boolean);
     body.innerHTML = `<div class="top"><h3 class="big">${esc(name)}</h3><button class="side" data-leave>Cancel</button></div>
       <canvas width="640" height="${Math.round(Math.min(640, Math.max(160, 640 * (h || 1) / (w || 1))))}" aria-label="What is cut and engraved"></canvas>
       ${notes.length ? `<div class="needs"><p class="small">${notes.join(" ")}</p></div>` : ""}
       ${known.length > 1 ? `<div class="kinds" role="group" aria-label="On which laser">${known.map((l) => chip("laser", l.i, l.station.name, l.i === made.i)).join("")}</div>` : ""}
       <div class="group"><div><div class="two">${fieldOf("width", "Width, mm", number(wide ? w : 0))}${fieldOf("height", "Height, mm", number(h))}</div>${fits ? "" : `<p class="small danger" style="margin-top:.4rem">${esc(station.name)} cuts ${Math.round(station.size[0])} × ${Math.round(station.size[1])} mm at most.</p>`}</div></div>
-      <div class="group">${drawing.layers.map((l) => `<div><div class="layer"><i class="dot" style="background:${l.kind === "area" ? l.colour : "transparent"};border:${l.kind === "area" ? "1px" : "4px"} solid ${l.kind === "area" ? "var(--line)" : l.colour}"></i><span>${l.kind === "area" ? "Areas" : "Lines"} of this colour <span class="muted small">(${l.shapes.length})</span></span></div>
-        <div class="kinds" role="group" aria-label="What to do with ${l.kind === "area" ? "areas" : "lines"} in ${l.colour}">${OF[l.kind].map((v) => `<button data-do="${v}" data-layer="${l.key}" aria-pressed="${made.does.get(l.key) === v}">${NAMES[v] ? (v !== "area" && l.kind === "area" ? `${NAMES[v]} round it` : NAMES[v]) : "Leave out"}</button>`).join("")}</div></div>`).join("")}</div>
+      <div class="group">${drawing.layers.map((l) => `<div><div class="layer"><i class="dot" style="background:${l.kind === "area" ? l.colour : "transparent"};border:${l.kind === "area" ? "1px" : "4px"} solid ${l.kind === "area" ? "var(--line)" : l.colour}"></i><span>${l.name ? `Layer “${esc(l.name)}”` : `${l.kind === "area" ? "Areas" : "Lines"} of this colour`} <span class="muted small">(${l.shapes.length})</span></span></div>
+        <div class="kinds" role="group" aria-label="What to do with ${l.name ? `layer ${esc(l.name)}` : `${l.kind === "area" ? "areas" : "lines"} in ${l.colour}`}">${OF[l.kind].map((v) => `<button data-do="${v}" data-layer="${esc(l.key)}" aria-pressed="${made.does.get(l.key) === v}">${NAMES[v] ? (v !== "area" && l.kind === "area" ? `${NAMES[v]} round it` : NAMES[v]) : "Leave out"}</button>`).join("")}</div></div>`).join("")}</div>
       <div class="group"><div><p>What is the sheet?</p>${sheets.length ? `<div class="kinds" role="group" aria-label="Sheets">${sheets.map((s, k) => chip("sheet", k, s.name, made.sheet?.name === s.name)).join("")}${chip("sheet", "new", "Another", !made.sheet)}</div>` : ""}
         ${made.sheet ? "" : `<label style="display:block;margin-top:.6rem"><span>What it is, and how thick</span><input type="text" id="cut-title" value="${esc(made.title)}" maxlength="40" placeholder="Birch plywood, 3 mm"></label>`}</div>
         ${sheetFields(made.values, used(), made.missed, fieldOf)}${advice(station.laser?.type)}</div>
@@ -224,13 +226,14 @@ const GAP = 2;
  * Cuts parts of an assembly: `docs/slicer.md`, "Many parts at once". Those that say the same in
  * `with` share sheets. A part is one sheet, or several that are alike.
  */
+const doesOf = (what) => { const [is] = [what].flat(); if (is === "pocket") throw new Error("It has pockets, which a laser does not cut"); return is; };
 async function openJobs(host, { models, jobs }) {
   const parts = [], left = [], known = new Map(), lots = new Map();
   for (const job of jobs) {
     try {
       const model = models[job.model], drawing = known.get(job.model) || read(new TextDecoder().decode(model.data));
       known.set(job.model, drawing);
-      const does = (l) => job.settings?.does?.[l.colour] ?? usualFor(l), shapes = shapesOf(drawing, does);
+      const does = (l) => doesOf(job.settings?.does?.[l.name] ?? job.settings?.does?.[l.colour] ?? usualFor(l)), shapes = shapesOf(drawing, does);
       if (!shapes.length) throw new Error("There is nothing to cut in it");
       const key = JSON.stringify([job.with ?? job.id, job.on]);
       if (!lots.has(key)) lots.set(key, { on: job.on, jobs: [] });
@@ -321,8 +324,9 @@ function askSheet(host, i, title, lot, before) {
         const wrong = wrongIn(values, used);
         if (!wrong) {
           const kept = { name: title, ...Object.fromEntries(ORDER.map((what) => [what, used.includes(what) ? values[what].map(Number) : EMPTY()[what]])), kerf: Number(values.kerf || 0) };
-          keepSheet(host, i, kept).catch(() => {});
-          return over(resolve, values);
+          // Before the next one is asked for, which may be as this one.
+          b.disabled = true;
+          return void keepSheet(host, i, kept).catch(() => {}).then(() => over(resolve, values));
         }
         [missed, problem] = wrong;
       }
@@ -336,4 +340,4 @@ const OPENS = {
   models: (host) => openDrawings(host),
   jobs: (host, m) => { openJobs(host, m).catch((e) => { document.getElementById("cut")?.remove(); host.closed(e.message); }); },
 };
-const ACCEPT = ".svg,image/svg+xml";
+const ACCEPT = ".svg,.dxf,image/svg+xml";

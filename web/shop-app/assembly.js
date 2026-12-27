@@ -41,6 +41,24 @@ globalThis.hsAssembly = (() => {
     return out;
   }
 
+  const CRC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? c >>> 1 ^ 0xedb88320 : c >>> 1; return c >>> 0; });
+  /** A ZIP of `[name, bytes]`. */
+  async function zip(files) {
+    const parts = [], list = [], text = new TextEncoder();
+    let at = 0, room = 0;
+    for (const [name, bytes] of files) {
+      const called = text.encode(name), packed = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()), head = new DataView(new ArrayBuffer(30)), entry = new DataView(new ArrayBuffer(46));
+      let sum = 0xffffffff; for (const b of bytes) sum = CRC[(sum ^ b) & 255] ^ sum >>> 8;
+      for (const [v, from] of [[head, 0], [entry, 2]]) { v.setUint32(0, from ? 0x02014b50 : 0x04034b50, true); v.setUint16(4 + from, 20, true); v.setUint16(6 + from, 0x0800, true); v.setUint16(8 + from, 8, true); v.setUint16(12 + from, 0x21, true); v.setUint32(14 + from, ~sum >>> 0, true); v.setUint32(18 + from, packed.length, true); v.setUint32(22 + from, bytes.length, true); v.setUint16(26 + from, called.length, true); }
+      entry.setUint16(4, 20, true); entry.setUint32(42, at, true);
+      parts.push(head, called, packed); list.push(entry, called);
+      at += 30 + called.length + packed.length; room += 46 + called.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, room, true); end.setUint32(16, at, true);
+    return new Uint8Array(await new Blob([...parts, ...list, end]).arrayBuffer());
+  }
+
   // What a filament can do, about: up to how many °C it keeps its shape, and whether it bends or lasts outside.
   const KEEPS = { PLA: 50, PVB: 50, PETG: 70, PCTG: 70, CPE: 70, HIPS: 85, ABS: 90, ASA: 90, PC: 110 }, BENDS = ["TPU", "TPE", "TPC", "PEBA"], OUTSIDE = ["ASA", "PETG", "PCTG"], ANY = ["PLA", "PETG", "PCTG", "ABS", "ASA"];
   // How hot the nozzle and the bed have to be for it, as crates/hs-shop has it.
@@ -60,10 +78,11 @@ globalThis.hsAssembly = (() => {
   }
   function materialOf(id, m) {
     const where = `The material “${id}”`;
-    if (m.sheet !== undefined) {
-      const thick = Number(m.thick), sheet = words(m.sheet, 60);
-      if (!sheet || !(thick > 0 && thick <= 100)) throw wrong(where, "needs to say what the sheet is, and how thick in mm");
-      return { id, sheet: `${sheet}, ${+thick.toFixed(2)} mm`.replaceAll(/[=:;]/g, " "), thick, size: m.size === undefined ? undefined : numbersOf(m.size, 2, `${where}: size`), colour: hexIn(listOf(m.colour)[0], where) || "#d9b98a" };
+    // A sheet is cut through, by a laser or a mill. Of a stock a mill takes away whatever is too much.
+    if (m.sheet !== undefined || m.stock !== undefined) {
+      const thick = Number(m.thick), stock = m.sheet === undefined, title = words(stock ? m.stock : m.sheet, stock ? 40 : 60).replaceAll(/[=:;]/g, " ");
+      if (!title || !(thick > 0 && thick <= (stock ? 300 : 100))) throw wrong(where, `needs to say what the ${stock ? "stock" : "sheet"} is, and how thick in mm`);
+      return { id, sheet: `${title}, ${+thick.toFixed(2)} mm`, title, stock, thick, size: m.size === undefined ? undefined : numbersOf(m.size, 2, `${where}: size`), colour: hexIn(listOf(m.colour)[0], where) || "#d9b98a" };
     }
     const colours = listOf(m.colour).map((c) => hexIn(c, where)), finish = words(m.finish, 20).toLowerCase();
     let kinds = listOf(m.kind).map((k) => words(k, 12).toUpperCase()).filter(Boolean);
@@ -85,7 +104,14 @@ globalThis.hsAssembly = (() => {
     for (const key of ["supports", "brim"]) if (p[key] !== undefined) out[key] = p[key] === true;
     return out;
   }
-  const DOES = { cut: "cut", mark: "mark", engrave: "area", none: "none" };
+  const DOES = { cut: "cut", mark: "mark", engrave: "area", none: "none" }, FLAT = /\.(svg|dxf)$/i, STEP = /\.(step|stp)$/i, MODEL = /\.(stl|obj|3mf|step|stp)$/i;
+  /** What is done with a layer: a word, or for a mill also how deep, as `["pocket", 3]`. */
+  function doesOf(what, thick, where) {
+    if (DOES[what]) return DOES[what];
+    const [is, deep, ...more] = Object.entries(what || {}).flat();
+    if (!["pocket", "mark"].includes(is) || more.length || !(deep > 0 && deep <= thick)) throw wrong(where, 'may be "cut", "mark", "engrave", "none", {"pocket": 3} or {"mark": 0.5}, no deeper than it is thick');
+    return [is, deep];
+  }
 
   /** What `assembly.json` says, looked through: whatever makes no sense is said in words. */
   function readBook(text, files) {
@@ -101,11 +127,12 @@ globalThis.hsAssembly = (() => {
       const where = `The part “${id}”`, material = materials[p.material];
       if (id.length > 40) throw wrong(where, "has too long a name: 40 letters at most, and `name` for more");
       if (!material) throw wrong(where, "does not say what it is made of");
-      const does = p.cut && Object.fromEntries(Object.entries(p.cut).map(([colour, what]) => { if (!DOES[what]) throw wrong(where, `wants to do something that is not known with ${words(colour, 20)}`); return [hexIn(colour, where), DOES[what]]; }));
-      parts[id] = { id, sort: "part", name: words(p.name) || id, file: there(p.file, where, material.sheet ? /\.svg$/i : /\.(stl|obj|3mf)$/i), material, colour: hexIn(p.colour, where) || material.colour, count: whole(p.count, 0, `${where}: count`), turn: turnOf(p.turn, `${where}: turn`), settings: material.sheet ? { does } : printOf(p.print, where), madeOf: material.sheet || materialName(material.any[0]) };
+      const flat = FLAT.test(p.file), does = flat && p.cut ? Object.fromEntries(Object.entries(p.cut).map(([of, what]) => [/\.dxf$/i.test(p.file) && !/^#[0-9a-f]{6}$/i.test(of) ? of : hexIn(of, where), doesOf(what, material.thick, `${where}: what to do with ${words(of, 20)}`)])) : undefined;
+      if (does && Object.values(does).some((d) => d[0] === "pocket")) material.pockets = true;
+      parts[id] = { id, sort: "part", name: words(p.name) || id, file: there(p.file, where, material.stock ? /\.(svg|dxf|stl|obj|3mf|step|stp)$/i : material.sheet ? FLAT : MODEL), body: words(p.body), flat, material, colour: hexIn(p.colour, where) || material.colour, count: whole(p.count, 0, `${where}: count`), turn: turnOf(p.turn, `${where}: turn`), settings: flat ? { does } : material.sheet ? {} : printOf(p.print, where), madeOf: material.sheet || materialName(material.any[0]) };
     }
     if (!Object.keys(parts).length) throw new Error("There are no parts in it");
-    for (const [id, h] of Object.entries(said.hardware || {})) hardware[id] = { id, sort: "hardware", name: words(h.name) || id, file: h.file && there(h.file, `“${id}”`, /\.(stl|obj|3mf)$/i), colour: hexIn(h.colour, `“${id}”`) || "#b9bec4", count: whole(h.count, 0, `“${id}”: count`) };
+    for (const [id, h] of Object.entries(said.hardware || {})) hardware[id] = { id, sort: "hardware", name: words(h.name) || id, file: h.file && there(h.file, `“${id}”`, MODEL), body: words(h.body), colour: hexIn(h.colour, `“${id}”`) || "#b9bec4", count: whole(h.count, 0, `“${id}”: count`) };
     const placed = new Map(), steps = listOf(said.steps).map((s, n) => ({
       say: words(s.say, 400), mind: words(s.mind, 300), view: s.view === undefined ? undefined : numbersOf(s.view, 2, `Step ${n + 1}: view`),
       add: listOf(s.add).map((one) => {
@@ -120,7 +147,7 @@ globalThis.hsAssembly = (() => {
       if (what.count && used > what.count) throw wrong(`“${what.name}”`, `is used ${used} times, and there ${what.count === 1 ? "is one" : `are ${what.count}`}`);
       what.count ||= Math.max(1, used);
     }
-    return { name, by: words(said.by), licence: words(said.licence), about: words(said.about, 300), tools: listOf(said.tools).map((t) => words(t)).filter(Boolean), view: said.view === undefined ? undefined : numbersOf(said.view, 2, "view"), materials, parts, hardware, steps };
+    return { name, by: words(said.by), licence: words(said.licence), about: words(said.about, 300), tools: listOf(said.tools).map((t) => words(t)).filter(Boolean), view: said.view === undefined ? undefined : numbersOf(said.view, 2, "view"), materials, parts, hardware, steps, said };
   }
 
   // ----------------------------------------------------------- the shapes
@@ -206,19 +233,32 @@ globalThis.hsAssembly = (() => {
     }
     return out;
   }
+  /** Triangles as an STL file. */
+  function asStl(triangles) {
+    const count = triangles.length / 9, view = new DataView(new ArrayBuffer(84 + 50 * count));
+    view.setUint32(80, count, true);
+    for (let i = 0; i < count; i += 1) for (let k = 0; k < 9; k += 1) view.setFloat32(96 + 50 * i + 4 * k, triangles[9 * i + k], true);
+    return new Uint8Array(view.buffer);
+  }
   /** What is cut out of a sheet so thick, lying flat with its front left corner at zero. */
   function sheetOf(drawing, does, thick) {
-    const doesWith = (l) => does?.[l.colour] ?? hsDrawing.usualFor(l), lines = drawing.layers.filter((l) => doesWith(l) === "cut").flatMap((l) => l.shapes.flatMap((s) => s.lines.filter((line) => line.closed || l.kind === "area").map(({ points }) => {
+    const doesWith = (l) => does?.[l.name] ?? does?.[l.colour] ?? hsDrawing.usualFor(l), closed = (l) => l.shapes.flatMap((s) => s.lines.filter((line) => line.closed || l.kind === "area").map(({ points }) => {
       const p = points.filter((q, k) => !k || Math.hypot(q[0] - points[k - 1][0], q[1] - points[k - 1][1]) > 1e-4);
       while (p.length > 1 && Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]) < 1e-4) p.pop();
       return p;
-    }))).filter((p) => p.length > 2);
+    })).filter((p) => p.length > 2), lines = drawing.layers.filter((l) => doesWith(l) === "cut").flatMap(closed);
+    // Pockets are drawn if they are what most are: one outline each, that nothing else crosses.
+    const pockets = drawing.layers.filter((l) => doesWith(l)[0] === "pocket").flatMap((l) => closed(l).map((edge) => ({ edge, floor: thick - doesWith(l)[1] }))).filter(({ edge }, k, all) => ![...lines, ...all.map((p) => p.edge)].some((q) => q !== edge && q.some((c) => inside(c, edge))) && all.every((p) => p.edge === edge || !edge.some((c) => inside(c, p.edge))));
+    const walls = (ring, low, high, out) => ring.forEach((a, n) => { const b = ring[(n + 1) % ring.length]; out.push(...a, low, ...b, low, ...b, high, ...a, low, ...b, high, ...a, high); });
     const depth = lines.map((p) => lines.filter((q) => q !== p && inside(p[0], q)).length), out = [];
     lines.forEach((edge, k) => {
       if (depth[k] % 2) return;
-      const holes = lines.filter((p, n) => depth[n] === depth[k] + 1 && inside(p[0], edge));
-      for (const [a, b, c] of triangulate(edge, holes)) out.push(...a, thick, ...b, thick, ...c, thick, ...a, 0, ...c, 0, ...b, 0);
-      for (const ring of [areaOf(edge) > 0 ? edge : edge.toReversed(), ...holes.map((h) => (areaOf(h) < 0 ? h : h.toReversed()))]) ring.forEach((a, n) => { const b = ring[(n + 1) % ring.length]; out.push(...a, 0, ...b, 0, ...b, thick, ...a, 0, ...b, thick, ...a, thick); });
+      const holes = lines.filter((p, n) => depth[n] === depth[k] + 1 && inside(p[0], edge)), hollow = (h) => (areaOf(h) < 0 ? h : h.toReversed());
+      const mine = pockets.filter((p) => p.floor > 0 && p.edge.every((c) => inside(c, edge) && !holes.some((h) => inside(c, h))));
+      for (const [a, b, c] of triangulate(edge, [...holes, ...mine.map((p) => p.edge)])) out.push(...a, thick, ...b, thick, ...c, thick);
+      for (const [a, b, c] of triangulate(edge, holes)) out.push(...a, 0, ...c, 0, ...b, 0);
+      for (const ring of [areaOf(edge) > 0 ? edge : edge.toReversed(), ...holes.map(hollow)]) walls(ring, 0, thick, out);
+      for (const { edge: pocket, floor } of mine) { for (const [a, b, c] of triangulate(pocket, [])) out.push(...a, floor, ...b, floor, ...c, floor); walls(hollow(pocket), floor, thick, out); }
     });
     return Float32Array.from(out);
   }
@@ -234,9 +274,26 @@ globalThis.hsAssembly = (() => {
     const mesh = async ({ file, material, settings }) => {
       if (!file) return null;
       const some = await data(file), ending = file.toLowerCase().split(".").pop();
-      return meshOf(ending === "stl" ? stl(some) : ending === "obj" ? obj(some) : ending === "3mf" ? await threeMf(some) : sheetOf((await script("drawing.js", "hsDrawing")).read(new TextDecoder().decode(some)), settings.does, material.thick));
+      return meshOf(ending === "stl" ? stl(some) : ending === "obj" ? obj(some) : ending === "3mf" ? await threeMf(some) : STEP.test(file) ? new Float32Array(0) : sheetOf((await script("drawing.js", "hsDrawing")).read(new TextDecoder().decode(some)), settings.does, material.thick));
     };
-    return { ...kit, data, mesh: (what) => { const key = `${what.sort} ${what.id}`; if (!meshes.has(key)) meshes.set(key, mesh(what)); return meshes.get(key); } };
+    return { ...kit, files: own, data, mesh: (what) => { const key = `${what.sort} ${what.id}`; if (!meshes.has(key)) meshes.set(key, mesh(what)); return meshes.get(key); } };
+  }
+
+  /**
+   * The same assembly with each model out of a STEP file as an STL of its own: whoever opens the
+   * instructions later does not need what reads STEP. Nothing if there are none in it.
+   */
+  async function withoutStep(kit) {
+    const { said, files } = kit, those = [...Object.values(kit.parts), ...Object.values(kit.hardware)].filter((what) => STEP.test(what.file || "")), names = [...new Set(those.map((what) => what.file))];
+    if (!names.length) return null;
+    const read = await readStep(await Promise.all(names.map(async (name) => ({ name, data: Uint8Array.from(await kit.data(name)) })))), made = new Map(), now = structuredClone(said);
+    for (const { sort, id, name, file, body } of those) {
+      const { bodies } = read[names.indexOf(file)], some = body ? bodies.filter((b) => b.name === body).slice(0, 1) : bodies, called = `step/${names.indexOf(file)}-${body ? bodies.indexOf(some[0]) : "all"}.stl`;
+      if (!some.length) throw wrong(`“${name}”`, `needs “${body}”, which is not in ${words(file)}. In it: ${[...new Set(bodies.map((b) => b.name))].slice(0, 12).join(", ") || "nothing with a name"}`);
+      if (!made.has(called)) made.set(called, asStl(joinedUp(some)));
+      const what = now[sort === "part" ? "parts" : "hardware"][id]; what.file = called; delete what.body;
+    }
+    return zip([["assembly.json", new TextEncoder().encode(JSON.stringify(now, null, 1))], ...await Promise.all([...files].filter(([n]) => n !== "assembly.json" && !names.includes(n)).map(async ([n, get]) => [n, await get()])), ...made]);
   }
 
   // --------------------------------------------- what is here, and what will do
@@ -250,7 +307,7 @@ globalThis.hsAssembly = (() => {
   }
   const serves = (on, wanted, near) => (!wanted.kind || on.kind.toUpperCase() === wanted.kind) && (!wanted.finish || on.finish === wanted.finish) && (!wanted.colour || on.colour === wanted.colour || apart(on.colour, wanted.colour) <= near);
   const printers = () => shop.stations.map((s, i) => ({ s, i })).filter(({ s }) => has(s, "printer") && s.cura && !s.unchecked);
-  const lasers = () => shop.stations.map((s, i) => ({ s, i })).filter(({ s }) => has(s, "laser") && !s.unchecked);
+  const those = (tool) => shop.stations.map((s, i) => ({ s, i })).filter(({ s }) => has(s, tool) && !s.unchecked), lasers = () => those("laser"), mills = () => those("mill");
   /** For each printer which filament it would print a material with, and whether that is on. */
   function waysOf({ any, near }) {
     return printers().map(({ s, i }) => {
@@ -279,14 +336,21 @@ globalThis.hsAssembly = (() => {
 
   /** Opens an assembly: what it is, what will make it, and off it goes. */
   async function open(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer()), kit = await read(bytes), draws = await script("book.js", "hsBook");
+    let bytes = new Uint8Array(await file.arrayBuffer()), kit = await read(bytes);
+    const draws = await script("book.js", "hsBook");
+    if ([...Object.values(kit.parts), ...Object.values(kit.hardware)].some((what) => STEP.test(what.file || ""))) {
+      if (!hasSlicer(() => open(file).catch((e) => toast(e.message)), "step")) return;
+      kit = await read(bytes = await withoutStep(kit));
+    }
     away?.();
     const root = document.createElement("div");
     root.id = "kit"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", kit.name);
     root.innerHTML = STYLE;
     $("layer").before(root);
     const [, body, foot] = root.children, few = printers().length < 2;
-    const made = { copies: 1, asks: false, together: few, problem: "", busy: null, changes: null };
+    const made = { copies: 1, asks: false, together: few, problem: "", busy: null, changes: null, with: {} };
+    /** What makes something flat or milled: `cut` for a laser, or `mill`. Of a sheet somebody may choose. */
+    const maker = (m) => (m.stock || m.pockets ? "mill" : made.with[m.id] || (lasers().length || !mills().length ? "cut" : "mill"));
     const madeOf = (sheet) => Object.values(kit.parts).filter((p) => !!p.material.sheet === sheet), using = (m) => Object.values(kit.parts).filter((p) => p.material === m);
     const used = Object.values(kit.materials).filter((m) => using(m).length), filaments = used.filter((m) => !m.sheet), sheets = used.filter((m) => m.sheet);
     const name = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
@@ -300,10 +364,13 @@ globalThis.hsAssembly = (() => {
       return `<div><div class="row"><div class="grow"><p>${first.colour ? material(first) : `${esc(first.kind)}, any colour`}${more.length ? ` <span class="muted small">or ${name(more.map(esc))}</span>` : ""}</p><p class="small ${on.length ? "muted" : "hot"}">${stands}</p><p class="muted small">For ${name(using(m).map((p) => `${p.count > 1 ? `${p.count} × ` : ""}${esc(p.name)}`))}${m.why ? `. It ${esc(m.why)}` : ""}</p></div><button class="side" data-kit="change" data-id="${esc(m.id)}" aria-expanded="${made.changes === m.id}">${made.changes === m.id ? "Done" : "Change"}</button></div>${pick}</div>`;
     }
     function sheetRow(m) {
-      const all = lasers(), knows = all.filter(({ s }) => { try { return JSON.parse(s.sheets || "{}").sheets?.some((x) => x.name.toLowerCase() === m.sheet.toLowerCase()); } catch { return false; } });
-      return `<div><p class="chip"><i class="dot" style="background:${colourOf(m.colour)}"></i>${esc(m.sheet)}</p><p class="small ${all.length ? "muted" : "hot"}">${all.length ? knows.length ? `${name(knows.map(({ s }) => esc(s.name)))} knows how to cut it` : `You are asked how strong and how fast ${esc(all[0].s.name)} cuts it` : "There is no laser cutter here, so these parts are left out"}</p><p class="muted small">For ${name(using(m).map((p) => `${p.count > 1 ? `${p.count} × ` : ""}${esc(p.name)}`))}</p></div>`;
+      const by = maker(m), mill = by === "mill", all = mill ? mills() : lasers(), knows = all.filter(({ s }) => { try { const { sheets, mill: { stocks } = {} } = JSON.parse(s.sheets || "{}"); return mill ? stocks?.some(([x]) => x.toLowerCase() === m.title.toLowerCase()) : sheets?.some((x) => x.name.toLowerCase() === m.sheet.toLowerCase()); } catch { return false; } });
+      const either = !m.stock && !m.pockets && lasers().length && mills().length ? `<div class="kinds" role="group" aria-label="What cuts it">${[["cut", "With the laser"], ["mill", "With the mill"]].map(([v, label]) => `<button data-kit="with" data-id="${esc(m.id)}" data-v="${v}" aria-pressed="${by === v}">${label}</button>`).join("")}</div>` : "";
+      return `<div><p class="chip"><i class="dot" style="background:${colourOf(m.colour)}"></i>${esc(m.sheet)}</p><p class="small ${all.length ? "muted" : "hot"}">${all.length ? knows.length ? `${name(knows.map(({ s }) => esc(s.name)))} knows how to ${mill ? "mill" : "cut"} it` : mill ? `You are asked which tools ${esc(all[0].s.name)} has for it, and how fast they go` : `You are asked how strong and how fast ${esc(all[0].s.name)} cuts it` : `There is no ${mill ? "mill" : "laser cutter"} here, so these parts are left out`}</p>${either}<p class="muted small">For ${name(using(m).map((p) => `${p.count > 1 ? `${p.count} × ` : ""}${esc(p.name)}`))}</p></div>`;
     }
-    const able = () => (printers().length ? madeOf(false).length : 0) + (lasers().length ? madeOf(true).length : 0);
+    /** What each kind of machine here makes of it. */
+    const split = () => { const by = (what) => madeOf(true).filter((p) => maker(p.material) === what); return { print: printers().length ? madeOf(false) : [], cut: lasers().length ? by("cut") : [], mill: mills().length ? by("mill") : [] }; };
+    const able = () => Object.values(split()).flat().length;
     function render() {
       if (!root.isConnected) { shown = null; return; }
       const hardware = Object.values(kit.hardware), yes = (on, what, label) => `<button class="side" role="switch" aria-checked="${on}" aria-label="${label}" data-kit="${what}">${on ? "On" : "Off"}</button>`;
@@ -315,7 +382,7 @@ globalThis.hsAssembly = (() => {
         ${filaments.length ? `<h2>Printed</h2><div class="group">${filaments.map(filamentRow).join("")}
           <div class="row"><div class="grow"><p>Ask for filament that is not on</p><p class="muted small">${made.asks ? "Printers that can use it ask you to put it on" : "Only printers that have it on make these parts"}</p></div>${yes(made.asks, "asks", "Ask for filament that is not on")}</div>
           <div class="row"><div class="grow"><p>Several parts on a bed</p><p class="muted small">${made.together ? "Fewer beds to clear. If one goes wrong, all that is on it is made again" : "Each part is a print of its own, so that all printers work at once"}</p></div>${yes(made.together, "together", "Several parts on a bed")}</div></div>` : ""}
-        ${sheets.length ? `<h2>Cut from sheets</h2><div class="group">${sheets.map(sheetRow).join("")}</div>` : ""}
+        ${sheets.length ? `<h2>${sheets.some((m) => m.stock) ? "Cut and milled" : "Cut from sheets"}</h2><div class="group">${sheets.map(sheetRow).join("")}</div>` : ""}
         ${hardware.length || kit.tools.length ? `<h2>Not made here</h2><div class="group">${hardware.map((h) => `<div class="row"><div class="grow">${esc(h.name)}</div><span class="muted">${h.count * made.copies}</span></div>`).join("")}${kit.tools.length ? `<div><p class="muted small">To build it: ${kit.tools.map(esc).join(", ")}</p></div>` : ""}</div>` : ""}`);
       const { busy } = made;
       refit(foot.firstElementChild, `${made.problem ? `<div class="needs bad" style="margin:0 0 .7rem"><p class="small" role="alert">${esc(made.problem)}</p></div>` : ""}${busy ? `<div class="row"><div class="grow"><p>${esc(busy.words)}</p><div class="bar"><i style="width:${Math.round(100 * busy.part)}%"></i></div></div><button class="side" data-kit="stop">Stop</button></div>`
@@ -326,30 +393,32 @@ globalThis.hsAssembly = (() => {
     const again = () => { const canvas = body.querySelector("canvas[data-keep]"); if (canvas) draws.drawWhole(canvas, kit).catch(() => {}); };
     shown = render;
     away = leave;
-    function leave() { root.remove(); shown = away = null; stopJobs("print"); stopJobs("cut"); document.removeEventListener("keydown", keys); removeEventListener("resize", again); }
+    function leave() { root.remove(); shown = away = null; stopAll(); document.removeEventListener("keydown", keys); removeEventListener("resize", again); }
+    const stopAll = () => { for (const what of ["print", "cut", "mill"]) stopJobs(what); };
     const keys = (e) => { if (e.key === "Escape" && !sheet && !document.getElementById("book")) leave(); };
 
     async function make() {
       made.problem = ""; made.changes = null;
-      const prints = printers().length ? madeOf(false) : [], cuts = lasers().length ? madeOf(true) : [];
-      if (prints.length && !shop.slicer) throw new Error("This device takes G-code, not models");
-      if (prints.length && !hasSlicer(make0)) return;
-      const run = made.run = {}, going = () => made.run === run && root.isConnected, parts = { print: 0, cut: 0 }, share = prints.length / (prints.length + cuts.length);
-      const stands = () => { if (going()) { made.busy = { part: 0.92 * (share * parts.print + (1 - share) * parts.cut), words: "Slicing, and sending it to the machines" }; render(); } };
+      const some = split(), { print: prints, cut: cuts, mill: milled } = some;
+      if (prints.length + milled.length && !shop.slicer) throw new Error("This device takes G-code, not models");
+      if (prints.length && !hasSlicer(make0) || milled.length && !hasSlicer(make0, "mill")) return;
+      const run = made.run = {}, going = () => made.run === run && root.isConnected, parts = { print: 0, cut: 0, mill: 0 };
+      const stands = () => { if (going()) { made.busy = { part: 0.92 * Object.keys(parts).reduce((sum, k) => sum + parts[k] * some[k].length, 0) / able(), words: "Slicing, and sending it to the machines" }; render(); } };
       stands();
       const jobsOf = async (some, on) => {
-        const files = [...new Set(some.map((p) => p.file))], models = await Promise.all(files.map(async (f) => ({ name: f.split("/").pop(), data: await kit.data(f) })));
-        return { models, jobs: some.map((p) => ({ id: p.id, name: p.name, model: files.indexOf(p.file), count: p.count, turn: p.turn, settings: p.settings, on: on(p.material), ...(made.together || p.material.sheet ? { with: p.material.id } : {}) })) };
+        const files = [...new Set(some.map((p) => p.file))], models = await Promise.all(files.map(async (f) => (on.stl && /\.3mf$/i.test(f) ? { name: f.split("/").pop().replace(/3mf$/i, "stl"), data: asStl(await threeMf(await kit.data(f))) } : { name: f.split("/").pop(), data: await kit.data(f) })));
+        return { models, jobs: some.map((p) => ({ id: p.id, name: p.name, model: files.indexOf(p.file), count: p.count, turn: p.turn, settings: on.stl && p.settings.does ? { does: Object.fromEntries(Object.entries(p.settings.does).map(([k, v]) => [k, v === "mark" ? ["mark", 0.5] : v])) } : p.settings, on: on(p.material), ...(made.together || p.material.sheet ? { with: p.material.id } : {}) })) };
       };
       try {
         const results = await Promise.all([
           prints.length && jobsOf(prints, (m) => chosenFor(m, made.asks).map(({ i, kind }) => ({ machine: i, kind }))).then((jobs) => runJobs("print", jobs, (part) => { parts.print = part; stands(); })),
+          milled.length && jobsOf(milled, Object.assign((m) => mills().map(({ i }) => ({ machine: i, stock: m.title, thick: m.thick, size: m.size })), { stl: true })).then((jobs) => runJobs("mill", jobs, (part) => { parts.mill = part; stands(); })),
           cuts.length && jobsOf(cuts, (m) => lasers().map(({ i }) => ({ machine: i, sheet: m.sheet, size: m.size }))).then((jobs) => runJobs("cut", jobs, (part) => { parts.cut = part; stands(); })),
         ]);
         if (!going()) return;
         const all = results.filter(Boolean), done = all.flatMap((r) => r.parts), left = all.flatMap((r) => r.left);
         const lost = Object.values(kit.parts).filter((p) => !done.some((d) => d.holds.some((h) => h.job === p.id)));
-        const nowhere = lost.filter((p) => (p.material.sheet ? cuts : prints).includes(p));
+        const nowhere = lost.filter((p) => Object.values(some).some((list) => list.includes(p)));
         if (!done.length) throw new Error(whyNot(nowhere, left) || "No machine here can make any of it");
         // Something that nobody saw coming: a person says whether the rest is worth making. What they left out themselves they know of.
         if (nowhere.some((p) => left.find((l) => l.job === p.id)?.why !== "left out") && !made.without) { made.without = true; made.busy = null; made.problem = `${whyNot(nowhere, left)} Press Make again to make the rest.`; render(); return; }
@@ -366,7 +435,7 @@ globalThis.hsAssembly = (() => {
         await look();
       } catch (e) {
         if (!going()) return;
-        stopJobs("print"); stopJobs("cut");
+        stopAll();
         made.busy = null; made.problem = e instanceof Refused ? REFUSAL[e.message] || e.message : e.message;
         render();
         if (e.isOld) { toast("The slicer here is from before assemblies. Update it first"); aboutSlicer(); }
@@ -381,13 +450,14 @@ globalThis.hsAssembly = (() => {
       const d = { ...b.dataset };
       if (d.kit === "leave") return leave();
       if (d.kit === "book") return void draws.open(kit);
-      if (d.kit === "stop") { made.run = null; stopJobs("print"); stopJobs("cut"); made.busy = null; return render(); }
+      if (d.kit === "stop") { made.run = null; stopAll(); made.busy = null; return render(); }
       if (made.busy) return;
       if (d.kit === "make") return make0();
       made.without = false; made.problem = "";
       if (d.kit === "kit-copies") made.copies = Math.max(1, Math.min(250, made.copies + +d.by));
       if (d.kit === "asks") made.asks = !made.asks;
       if (d.kit === "together") made.together = !made.together;
+      if (d.kit === "with") made.with[d.id] = d.v;
       if (d.kit === "change") made.changes = made.changes === d.id ? null : d.id;
       if (d.kit === "take") { const m = kit.materials[d.id]; m.said ||= { any: m.any }; const own = m.said.any.find((o) => materialName(o) === materialName({ kind: d.kind, colour: d.colour, finish: d.finish })); m.any = own ? m.said.any : [{ kind: d.kind, colour: d.colour, finish: d.finish }]; for (const p of using(m)) p.colour = d.colour || m.colour; }
       render();
@@ -430,5 +500,5 @@ globalThis.hsAssembly = (() => {
     (await script("book.js", "hsBook")).open(kit, { stands, title: pack.copies > 1 ? `no. ${(set ?? 0) + 1} of ${pack.copies}` : "" });
   }
 
-  return { open, build, read, triangulate, areaOf, serves, redraw: () => shown?.() };
+  return { open, build, read, threeMf, asStl, triangulate, areaOf, serves, redraw: () => shown?.() };
 })();

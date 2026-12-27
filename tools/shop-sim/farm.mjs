@@ -73,7 +73,9 @@ try {
     await card(name).getByText("white PLA").waitFor({ timeout: 20000 });
   }
   await until("Bo has the slicer from Ada", async () => (await its("Bo")).pack.here, 60);
-  step("a printer without a slicer gets it from another");
+  // What mills, and what reads STEP files, come the same way: whoever has a card keeps them for all.
+  await until("the router has them all", async () => { const { pack, mills, reads } = await its("Router"); return pack?.here && mills?.here && reads?.here; }, 240);
+  step("a printer without a slicer gets it from another, and the router the one that it cuts with");
   await send(print("tile", 60));
   await pack("tile").getByRole("button", { name: /More about/ }).click();
   for (let i = 0; i < 3; i += 1) await app.locator("#sheet").getByRole("button", { name: "More", exact: true }).first().click();

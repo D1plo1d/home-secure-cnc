@@ -27,7 +27,12 @@ fn main() {
         .filter_map(|dir| {
             let dir = dir.ok()?.file_name().into_string().ok()?;
             let (major, minor) = dir.split_once('.')?;
-            Some((major.parse::<u16>().ok()?, minor.parse::<u16>().ok()?))
+            let has = from
+                .join("releases")
+                .join(&dir)
+                .join("cura.slicer")
+                .exists();
+            has.then_some((major.parse::<u16>().ok()?, minor.parse::<u16>().ok()?))
         })
         .max()
         .map(|(major, minor)| format!("releases/{major}.{minor}/cura.slicer"));

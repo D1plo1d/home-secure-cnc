@@ -37,7 +37,7 @@ export function zip(files) {
 
 /** Everything in a directory that belongs to an assembly, `assembly.json` first. */
 export function filesIn(dir) {
-  const all = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith(".") && /\.(json|stl|obj|3mf|svg)$/i.test(f.name)).map((f) => join(f.parentPath, f.name));
+  const all = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith(".") && /\.(json|stl|obj|3mf|svg|dxf|step|stp)$/i.test(f.name)).map((f) => join(f.parentPath, f.name));
   const named = all.map((path) => [relative(dir, path).split(sep).join("/"), readFileSync(path)]);
   return named.sort(([a], [b]) => (b === "assembly.json") - (a === "assembly.json") || (a < b ? -1 : 1));
 }
@@ -48,8 +48,8 @@ if (process.argv[1] === import.meta.filename) {
   const packed = zip(filesIn(dir)), file = to || `${basename(join(process.cwd(), dir))}.assembly`;
   try {
     const kit = await reader().read(new Uint8Array(packed)), parts = Object.values(kit.parts), sheets = parts.filter((p) => p.material.sheet);
-    // Drawings take a browser to read.
-    for (const what of [...parts.filter((p) => !p.material.sheet), ...Object.values(kit.hardware)]) await kit.mesh(what).catch((e) => { throw new Error(`${what.file}: ${e.message}`); });
+    // Drawings take a browser to read, and STEP files what the app has for them.
+    for (const what of [...parts, ...Object.values(kit.hardware)].filter((p) => !/\.(svg|dxf|step|stp)$/i.test(p.file || ""))) await kit.mesh(what).catch((e) => { throw new Error(`${what.file}: ${e.message}`); });
     writeFileSync(file, packed);
     console.log(`${file}: ${kit.name}, ${parts.reduce((n, p) => n + p.count, 0)} parts of ${parts.length} kinds, ${sheets.length} of them cut from sheets, ${kit.steps.length} steps, ${packed.length} bytes`);
   } catch (e) { console.error(e.message); process.exit(1); }

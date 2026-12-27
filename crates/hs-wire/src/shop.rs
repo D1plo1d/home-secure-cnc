@@ -18,6 +18,19 @@ impl Kind {
     pub const LASER: Self = Self(2);
 }
 
+/// What a slicer is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Role(pub u32);
+
+impl Role {
+    /// From models to prints.
+    pub const ROLE_PRINTS: Self = Self(0);
+    /// From models and drawings to the G-code of a mill.
+    pub const ROLE_MILLS: Self = Self(1);
+    /// Not one that slices: it reads files that others do not, such as STEP, as models.
+    pub const ROLE_READS: Self = Self(2);
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome(pub u32);
 
@@ -181,11 +194,13 @@ pub struct Needs {
     pub lit: Vec<f32>,
     /// What a laser's sheet is, for whoever lays it in.
     pub sheet: String,
+    /// Of a mill: what its tools are called, in their order, each on a line.
+    pub bits: String,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 16;
+    pub const LAST: u32 = 17;
 }
 
 impl Owned for Needs {
@@ -207,6 +222,7 @@ impl Owned for Needs {
             112 => To::U32(&mut self.tools),
             125 | 122 => To::F32s(&mut self.lit),
             130 => To::Text(&mut self.sheet),
+            138 => To::Text(&mut self.bits),
             _ => return None,
         })
     }
@@ -228,6 +244,7 @@ impl Owned for Needs {
         some_u64(out, 14, u64::from(self.tools));
         f32::put_all(out, 15, &self.lit);
         some_bytes(out, 16, self.sheet.as_bytes());
+        some_bytes(out, 17, self.bits.as_bytes());
     }
 }
 
@@ -501,11 +518,13 @@ pub struct Release {
     pub pack: Vec<u8>,
     pub name: String,
     pub version: String,
+    /// There is one of each at most on a device.
+    pub role: Role,
 }
 
 impl Release {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 8;
+    pub const LAST: u32 = 9;
 }
 
 impl Owned for Release {
@@ -519,6 +538,7 @@ impl Owned for Release {
             50 => To::Bytes(&mut self.pack),
             58 => To::Text(&mut self.name),
             66 => To::Text(&mut self.version),
+            72 => To::U32(&mut self.role.0),
             _ => return None,
         })
     }
@@ -532,6 +552,7 @@ impl Owned for Release {
         some_bytes(out, 6, &self.pack);
         some_bytes(out, 7, self.name.as_bytes());
         some_bytes(out, 8, self.version.as_bytes());
+        some_u64(out, 9, u64::from(self.role.0));
     }
 }
 
@@ -2237,11 +2258,13 @@ pub struct Hello {
     /// The slicer that is here.
     pub release: Option<Release>,
     pub station: Option<Station>,
+    /// One of the others that are here, a different one each time.
+    pub another: Option<Release>,
 }
 
 impl Hello {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 7;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for Hello {
@@ -2254,6 +2277,7 @@ impl Owned for Hello {
             40 | 42 => To::U32s(&mut self.machines),
             50 => To::Message(self.release.get_or_insert_with(Default::default)),
             58 => To::Message(self.station.get_or_insert_with(Default::default)),
+            66 => To::Message(self.another.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -2266,6 +2290,7 @@ impl Owned for Hello {
         u32::put_all(out, 5, &self.machines);
         if let Some(v) = &self.release { put_message(out, 6, v); }
         if let Some(v) = &self.station { put_message(out, 7, v); }
+        if let Some(v) = &self.another { put_message(out, 8, v); }
     }
 }
 
@@ -2729,11 +2754,13 @@ pub struct State {
     /// What devices call the file with this device's `Lapses`: 68 bytes.
     pub lapses: Vec<u8>,
     pub through: Option<Through>,
+    /// Those that do not print.
+    pub others: Vec<Release>,
 }
 
 impl State {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 15;
+    pub const LAST: u32 = 16;
 }
 
 impl Owned for State {
@@ -2754,6 +2781,7 @@ impl Owned for State {
             104 => To::Bool(&mut self.screen_locked),
             114 => To::Bytes(&mut self.lapses),
             122 => To::Message(self.through.get_or_insert_with(Default::default)),
+            130 => { self.others.push(Default::default()); To::Message(self.others.last_mut()?) }
             _ => return None,
         })
     }
@@ -2774,6 +2802,7 @@ impl Owned for State {
         some_u64(out, 13, u64::from(self.screen_locked));
         some_bytes(out, 14, &self.lapses);
         if let Some(v) = &self.through { put_message(out, 15, v); }
+        for v in &self.others { put_message(out, 16, v); }
     }
 }
 

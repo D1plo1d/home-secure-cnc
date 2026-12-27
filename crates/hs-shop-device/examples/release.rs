@@ -3,20 +3,28 @@
 //! Makes a slicer into a file that printers take (`docs/slicer.md`):
 //!
 //! ```sh
-//! cargo run --example release -- <interface> <serial> <name> <version> <pack> <to>
+//! cargo run --example release -- <role> <interface> <serial> <name> <version> <pack> <to>
 //! ```
 //!
-//! The interface is the oldest version of it that the slicer can do with, such as `1.0.0`.
+//! The role is `prints`, `mills` or `reads`. The interface is the oldest version of it that the slicer can do with, such as `1.0.0`.
 //! `HS_RELEASE_SEED` is a file with the 32 bytes that the release key is made from.
 //! Without it, it is signed with the development key, which only firmware that was built
 //! without a key takes.
 
 use hs_mldsa::SigningKey;
+use hs_shop::Role;
 use std::{env, fs};
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [interface, serial, name, version, pack, to] = args.try_into().expect("six arguments");
+    let [role, interface, serial, name, version, pack, to] =
+        args.try_into().expect("seven arguments");
+    let role = match role.as_str() {
+        "prints" => Role::Prints,
+        "mills" => Role::Mills,
+        "reads" => Role::Reads,
+        _ => panic!("the role: prints, mills or reads"),
+    };
     let seed: [u8; 32] = match env::var("HS_RELEASE_SEED") {
         Ok(path) => fs::read(path)
             .expect("the seed")
@@ -33,6 +41,7 @@ fn main() {
     };
     let pack = fs::read(pack).expect("the pack");
     let release = hs_shop::Release {
+        role,
         interface: (major, minor, patch),
         serial: serial.parse().expect("the serial: a number"),
         sha: hs_crypto::kdf::sha256(&[&pack]),

@@ -109,6 +109,8 @@ pub struct Needs {
     pub lit: Option<[[f32; 2]; 2]>,
     /// What a laser's sheet is, for whoever lays it in.
     pub sheet: String,
+    /// What a mill's tools are called, in their order, each on a line.
+    pub bits: String,
 }
 
 /// What a person asks for on top of what the file says, for one part.

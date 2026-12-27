@@ -59,6 +59,28 @@ test("whatever is wrong is said in words", async () => {
   assert.deepEqual(odd.parts.a.settings, { walls: 4, supports: false });
 });
 
+test("parts are milled as deep as it says, and never deeper than there is", async () => {
+  const drawing = new TextEncoder().encode("<svg/>"), files = [["a.stl", cube], ["b.dxf", drawing], ["c.svg", drawing], ["d.step", drawing]];
+  const parts = (b, materials = {}) => ({ assembly: "1.1", materials: { m: { kind: "PLA" }, oak: { stock: "Oak", thick: 18, size: [300, 200] }, ply: { sheet: "Ply", thick: 6 }, ...materials }, parts: { a: { file: "a.stl", material: "oak" }, b } });
+  const it = await read(kit(parts({ file: "b.dxf", material: "ply", cut: { "Outline 1": "cut", "#FF0000": { mark: 0.5 }, Cups: { pocket: 6 } } }), files));
+  assert.deepEqual(it.parts.b.settings.does, { "Outline 1": "cut", "#ff0000": ["mark", 0.5], Cups: ["pocket", 6] });
+  assert.ok(it.materials.ply.pockets && !it.materials.ply.stock && it.materials.oak.stock && !it.materials.oak.pockets);
+  assert.equal(it.materials.oak.sheet, "Oak, 18 mm");
+  assert.deepEqual(it.parts.a.settings, {});
+  assert.equal((await read(kit(parts({ file: "d.step", body: "Leg", material: "m" }), files))).parts.b.body, "Leg");
+  for (const [b, words] of [
+    [{ file: "b.dxf", material: "ply", cut: { Cups: { pocket: 7 } } }, /what to do with Cups may be/], [{ file: "b.dxf", material: "ply", cut: { Cups: { pocket: "deep" } } }, /may be/], [{ file: "b.dxf", material: "ply", cut: { Cups: { cut: 3 } } }, /may be/],
+    [{ file: "c.svg", material: "ply", cut: { Cups: "cut" } }, /a colour that is none/], [{ file: "a.stl", material: "ply" }, /kind that is not known/], [{ file: "c.svg", material: "m" }, /kind that is not known/],
+  ]) await assert.rejects(async () => read(kit(parts(b), files)), (e) => { assert.match(e.message, words); return true; });
+  await assert.rejects(async () => read(kit(parts({ file: "a.stl", material: "x" }, { x: { stock: "Oak", thick: 0 } }), files)), /what the stock is, and how thick/);
+});
+
+test("the pen tray is what its directory says", async () => {
+  const tray = join(import.meta.dirname, "../../examples/pen-tray"), packed = readFileSync(`${tray}.assembly`);
+  assert.deepEqual(packed, zip(filesIn(tray)), "node tools/assembly/pack.mjs examples/pen-tray examples/pen-tray.assembly makes it anew");
+  assert.deepEqual(Object.values((await read(new Uint8Array(packed))).parts).map((p) => [p.id, p.count, p.body]), [["tray", 1, "Tray"], ["bottom", 1, ""], ["foot", 4, "Foot"]]);
+});
+
 test("a material asks for what a filament can do", async () => {
   const kinds = async (m) => (await read(kit({ materials: { m } }))).parts.a.material.any.map((o) => o.kind + o.colour);
   assert.deepEqual(await kinds({ heat: 80 }), ["ABS", "ASA"]);

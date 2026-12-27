@@ -8,13 +8,14 @@ and says all that it has to say to it through a small interface with a
 - any slicer that speaks the interface can take the place of the one that is there;
 - no slicer reaches the printer, the queue or the network but through that interface.
 
-Two come with this: Cura (`web/slicer`) for what is printed, and one for laser cutters
-(`web/cutter`), which cuts and engraves drawings.
+Three come with this: Cura (`web/slicer`) for what is printed, one for laser cutters
+(`web/cutter`), which cuts and engraves drawings, and one for [mills](mill.md) (`web/mill`). A fourth
+page has the same interface and slices nothing: it reads STEP files (`web/step`).
 
 ## Which slicers run
 
 A slicer says the oldest version of the interface that it can do with. Firmware says which
-versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.1.0): the newest that it knows of
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.2.0): the newest that it knows of
 each major version that it still speaks. A slicer runs if the app has **the same major version,
 and at least the minor and patch that the slicer needs**.
 
@@ -38,11 +39,15 @@ opening that the app has it. Raise, in `INTERFACES` and in the heading below,
 What a slicer does not know it passes over; the app answers what it does not know with an `error`.
 
 **The versions so far.** 1.0.0 was the first. 1.1.0 has [many parts at once](#many-parts-at-once),
-`can`, `keep` with a `machine`, and `tools`, `scale` and `laser` of a machine.
+`can`, `keep` with a `machine`, and `tools`, `scale` and `laser` of a machine. 1.2.0 has
+[reading other files](#reading-other-files), and what a mill needs: `spindle` of a machine, `stock` and
+`thick` in `on`, and `does` with depths and with layers.
 
 ## Which slicer a printer has
 
-This is about the one for printing. The laser's is 45 kB and part of the firmware (`laser.slicer`),
+A device has room for three, one for each thing that they do: what prints, what mills, and what reads
+files (`Role` in `proto/shop.proto`). All of this is the same for each of them. The last two are only taken
+from another device by one with an SD card, as they would fill the memory of one without. The laser's is 45 kB and part of the firmware (`laser.slicer`),
 so it is always there, and is of the same version as the app. It speaks the same interface, in a
 frame of its own beside the other, and gets no `pack`.
 
@@ -52,7 +57,8 @@ something to print. The firmware does not have it, only the release that it was 
 
 - **A printer without a slicer** takes one from any other device of its owner that has it. The
   first is given it by the app, when somebody first drops a model: from this repository's
-  `main` (`HS_SLICER` changes where), or a file that a person chooses.
+  `main` (`HS_SLICER` changes where), or a file that a person chooses. The others when somebody first
+  wants to mill something, or drops a STEP file.
 - **A newer one** is offered under *Slicer* in a printer's menu. The app looks for it when
   somebody opens that, and at no other time. The other printers that share its queue take it
   from there. The old one is used until the new one is here, and then removed.
@@ -94,20 +100,22 @@ document with all that it needs in it. What is in the `rest` is the slicer's own
 
 ```sh
 cd crates/hs-shop-device
-cargo run --example release -- <major.minor.patch> <serial> <name> <version> <pack> <file>
+cargo run --example release -- <prints, mills or reads> <major.minor.patch> <serial> <name> <version> <pack> <file>
 ```
 
 makes a file out of a pack, signed with the key whose seed is in the file `HS_RELEASE_SEED`, or
 else with the development key.
 
-Cura's is `web/slicer/releases/1.0/cura.slicer`, where `1.0` is the major and minor version of the
+`role` in the record says what it is for. Cura's is `web/slicer/releases/1.0/cura.slicer`, the mill's
+`1.2/mill.slicer`, and what reads STEP `1.2/step.slicer`, where `1.0` is the major and minor version of the
 interface that it needs. Once it needs a newer one it goes to a directory of that name, and the
 last one that needed less stays where it is, so older firmware goes on finding the newest that it
-can do with. The app looks in its own version first, and then in each minor below. `web/slicer/pack.py release` makes it after any change to `web/slicer`, and
+can do with. The app looks in its own version first, and then in each minor below. `web/slicer/pack.py release cura` makes it after any change to `web/slicer`, `release mill` after one to
+`web/mill`, `release step` as [`web/step/SOURCE.md`](../web/step/SOURCE.md) says, and
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1.1.0
+## The interface, version 1.2.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -116,7 +124,7 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: "1.1.0" }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.2.0" }, "*", [port])
 ```
 
 That is the version that the app has, of the major version that the slicer needs. Everything else
@@ -126,8 +134,9 @@ goes through the port. The app says
 |---|---|
 | `{ pack, size }` | the next bytes of the `rest`, a `Uint8Array`, and how many there are in all; `pack: null` after the last |
 | `{ failed }` | the rest will not come, and why |
-| `{ open: "models", machines, models }` | somebody wants to print these: a list of `{ name, data }`, STL, OBJ or 3MF, or for a laser SVG |
+| `{ open: "models", machines, models }` | somebody wants to print these: a list of `{ name, data }`, STL, OBJ or 3MF, or for a laser SVG and DXF, or for a mill all of these but 3MF |
 | `{ open: "jobs", machines, models, jobs }` | make G-code of all this: [below](#many-parts-at-once) |
+| `{ open: "read", machines, models }` | make models of these: [below](#reading-other-files) |
 | `{ open: "profile", machine, machines }` | somebody wants to change how things are sliced for the machine of that number |
 | `{ models }` | more of them, while it is open |
 | `{ machines }` | something about them has changed, while it is open |
@@ -143,7 +152,7 @@ kept. The slicer says
 | `{ closed: true, say }` | it is done; the app is seen again, and may show a sentence |
 | `{ ask, send: { name, data, machines } }` | put this G-code on the printer, a `Uint8Array`, for these machines by number (none: any). The answer is the file's number |
 | `{ ask, queue: { name, copies, parts } }` | print it. A part is `{ name, copies, files, wish }`: the numbers of files that are each one way to make it, and a wish of `{ kind, colour, machine }`, all of which may be left out |
-| `{ ask, keep, machine }` | keep this text for the machine of that number, or else for the one that `open: "profile"` was about. It is given back as `profile`, and to no other slicer |
+| `{ ask, keep, machine }` | keep this text for the machine of that number, or else for the one that `open: "profile"` was about. It is given back as `profile`, and to no other slicer but the laser's and the mill's, which share one: each leaves alone what is not its own |
 | `{ doing }`, `{ shown }`, `{ made }` | after `open: "jobs"`: [below](#many-parts-at-once) |
 
 `ask` is a number that the slicer chooses, a new one each time. Files can only be queued by the
@@ -156,6 +165,7 @@ A machine is found by its place in the list:
 | `name`, `model` | what people call it, and what it is |
 | `kind` | `printer`, `mill` or `laser`, and there may be more. A slicer passes over what it cannot do |
 | `tools` | all of those that it is, if it has several tools: `["printer", "laser"]` |
+| `spindle` | of a mill: the most turns a minute, 0 if nobody said |
 | `scale`, `laser` | of a laser: the number behind `S` that is full power, and `{ type }`, `diode` or `co2` |
 | `cura` | the name of its definition in Cura, `custom` if it has none there, or empty |
 | `size`, `min` | how far it goes, and from where, in mm: `[x, y, z]` |
@@ -180,8 +190,8 @@ app keeps it out of sight and shows how far it is. `models` is as above, and a j
 | `count` | how many are needed |
 | `turn` | how it lies on the bed: nine numbers, a matrix by rows, in front of a point |
 | `with` | jobs that say the same here, and have the same `on` and `settings`, may share a bed or a sheet. Without it each copy is one by itself |
-| `on` | the ways to make it, each a `{ machine, kind }` with a kind of filament, or `{ machine, sheet, size }` with the name of a sheet and how large one is |
-| `settings` | what the assembly says: `layer` (mm), `infill` (%), `walls`, `supports`, `brim`; or `does`, what to do with each colour of a drawing (`cut`, `mark`, `area`, `none`) |
+| `on` | the ways to make it, each a `{ machine, kind }` with a kind of filament, or `{ machine, sheet, size }` with the name of a sheet and how large one is, or for a mill `{ machine, stock, thick, size }` |
+| `settings` | what the assembly says: `layer` (mm), `infill` (%), `walls`, `supports`, `brim`; or `does`, what to do with each layer of a drawing by its name, or else by its colour: `cut`, `mark`, `area`, `none`, and for a mill also `["pocket", 3]` and `["mark", 0.5]`, with how deep |
 
 The slicer sends each file with `ask`, `send`, as ever: one for each way that needs one of its own.
 What it queues it does not say itself, as the app has more to say of it. While it is at it, it says
@@ -198,6 +208,16 @@ a `machine`, and `why` is `size`, `left out` by a person, or a sentence.
 
 A slicer that has no `jobs` in `can` answers `open` as before. The app then says that it has to be
 updated.
+
+### Reading other files
+
+`open: "read"` has files made into models that every slicer can take: each of the `models` is
+`{ name, data }`, for now a STEP file. Nothing is seen of it. It says `doing` as above, and at the end
+
+    { made: { models: [{ name, bodies: [{ name, colour, triangles }] }], left: [{ name, why }] } }
+
+`triangles` is a `Float32Array` of nine numbers for each, in mm, `colour` is `#2f6fc4` or empty, and a body
+has the name that it has in the file. `left` is what could not be read, with a sentence for people.
 
 What the G-code should say so that the queue knows what it needs is in
 [`shop.md`](shop.md) ("What a file needs").

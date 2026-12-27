@@ -49,7 +49,12 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Assemblies are read, and the example is what its directory says
         run: node --test tools/assembly/test.mjs
-      - name: The slicer that printers get is of what is in the source
+      - name: Three hundred drawings, read as ezdxf reads them
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install --quiet ezdxf
+          venv/bin/python tools/drawings/dxf.py 300
+      - name: The slicers that machines get are of what is in the source
         run: python3 web/slicer/pack.py check
       # docs/wire.md. The commit before this one is what is on `main`.
       - name: What printers say is understood by those from before
@@ -212,6 +217,13 @@ jobs:
           cargo clippy --release --locked --all-targets -- -D warnings
           cargo test --release --locked
           cargo build --release --locked --target wasm32-unknown-unknown
+      - name: The mill's slicer builds from its source
+        working-directory: web/mill/engine
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked --all-targets -- -D warnings
+          cargo test --release --locked
+          cargo build --release --locked --target wasm32-unknown-unknown
       - name: Set it up, send it files, and watch it make them
         run: |
           npm install --no-save --no-audit --no-fund playwright-core jsqr
@@ -244,6 +256,8 @@ jobs:
         run: timeout 500 node tools/shop-sim/mixed.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A router without a single switch
         run: timeout 400 node tools/shop-sim/by-hand.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A router that cuts parts out of STEP and DXF files, and measure them
+        run: timeout 600 node tools/shop-sim/mill.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

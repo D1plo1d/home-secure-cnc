@@ -80,6 +80,8 @@ message Needs {
   repeated float lit = 15;
   // What a laser's sheet is, for whoever lays it in.
   string sheet = 16;
+  // Of a mill: what its tools are called, in their order, each on a line.
+  string bits = 17;
 }
 
 message File {
@@ -164,6 +166,18 @@ message Release {
   bytes pack = 6;
   string name = 7;
   string version = 8;
+  // There is one of each at most on a device.
+  Role role = 9;
+}
+
+// What a slicer is for.
+enum Role {
+  // From models to prints.
+  ROLE_PRINTS = 0;
+  // From models and drawings to the G-code of a mill.
+  ROLE_MILLS = 1;
+  // Not one that slices: it reads files that others do not, such as STEP, as models.
+  ROLE_READS = 2;
 }
 
 // ---------------------------------------------------------------- the app to a device
@@ -535,6 +549,8 @@ message Hello {
   // The slicer that is here.
   Release release = 6;
   Station station = 7;
+  // One of the others that are here, a different one each time.
+  Release another = 8;
 }
 
 // A machine, and how it stands.
@@ -684,6 +700,8 @@ message State {
   // What devices call the file with this device's `Lapses`: 68 bytes.
   bytes lapses = 14;
   Through through = 15;
+  // Those that do not print.
+  repeated Release others = 16;
 }
 
 // A camera that is a device of its own, in the group only to help.
