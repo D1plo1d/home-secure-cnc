@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::HeaterConfig;
+use crate::{FanConfig, HeaterConfig, NozzleFan};
 use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
@@ -227,6 +227,13 @@ pub struct Profile {
     pub belt: Option<f32>,
     /// The nozzle and the bed.
     pub heaters: [Option<HeaterConfig>; 2],
+    /// The part's fan.
+    pub fan: FanConfig,
+    /// The nozzle's own.
+    pub nozzle_fan: NozzleFan,
+    /// After so many seconds in which nobody uses it the heaters go off, and a printer's
+    /// motors with them: Klipper's `[idle_timeout]`.
+    pub idle: f32,
     /// Filament is not pushed through a nozzle colder than this, °C.
     pub coldest: f32,
     /// How far to lift out of the way in a pause, in millimetres.

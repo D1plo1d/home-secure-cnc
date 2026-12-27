@@ -13,6 +13,8 @@ const KELVIN: f64 = 273.15;
 pub struct Thermistor {
     /// Klipper's `pullup_resistor`: to the supply, in ohms.
     pull_up: f64,
+    /// Klipper's `inline_resistor`: between the pin and the thermistor, in ohms.
+    inline: f64,
     /// Steinhart and Hart's.
     c: [f64; 3],
 }
@@ -64,6 +66,7 @@ impl Thermistor {
         let c1 = inv[0] - c2 * ln[0] - c3 * ln3[0];
         Self {
             pull_up,
+            inline: 0.0,
             c: [c1, c2, c3],
         }
     }
@@ -72,15 +75,24 @@ impl Thermistor {
     pub fn beta(pull_up: f64, (t, r): (f64, f64), beta: f64) -> Self {
         Self {
             pull_up,
+            inline: 0.0,
             c: [1.0 / (t + KELVIN) - log(r) / beta, 1.0 / beta, 0.0],
         }
+    }
+
+    /// The same with a resistor of so many ohms between it and the pin.
+    #[must_use]
+    pub fn behind(self, inline: f64) -> Self {
+        Self { inline, ..self }
     }
 
     /// The temperature, °C, from the pin's share of the supply voltage, 0 to 1.
     /// Unplugged it is far below zero, and shorted far too hot.
     pub fn read(&self, share: f32) -> f32 {
         let share = f64::from(share).clamp(1e-5, 1.0 - 1e-5);
-        let ln = log(self.pull_up * share / (1.0 - share));
+        // As good as shorted if there is less than the resistor alone.
+        let ohms = self.pull_up * share / (1.0 - share) - self.inline;
+        let ln = log(ohms.max(1e-3));
         let [c1, c2, c3] = self.c;
         (1.0 / (c1 + c2 * ln + c3 * ln * ln * ln) - KELVIN) as f32
     }

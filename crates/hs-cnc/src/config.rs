@@ -21,8 +21,8 @@
 //! by hand then, and `position_endstop` is where that is.
 
 use crate::{
-    BedArea, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Names, Probe, Profile,
-    Retraction, Shaping, Source, Thermistor, Tools, Verify,
+    BedArea, FanConfig, FilamentSensor, HeaterConfig, HomeConfig, Kind, Laser, Names, NozzleFan,
+    Probe, Profile, Retraction, SMOOTH_TIME, Shaping, Source, Thermistor, Tools, Verify,
 };
 use hs_motion::{
     BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round,
@@ -115,13 +115,26 @@ impl<'a> Config<'a> {
         otherwise: f32,
         range: core::ops::RangeInclusive<f32>,
     ) -> Result<f32, Wrong> {
+        self.number_in(section, section, key, otherwise, range)
+    }
+
+    /// The same of a section that has a name that people give it. If it is wrong it is called
+    /// `known`.
+    fn number_in(
+        &self,
+        section: &str,
+        known: &'static str,
+        key: &'static str,
+        otherwise: f32,
+        range: core::ops::RangeInclusive<f32>,
+    ) -> Result<f32, Wrong> {
         match self.get(section, key) {
             None => Ok(otherwise),
             Some(value) => value
                 .parse()
                 .ok()
                 .filter(|value| range.contains(value))
-                .ok_or(wrong(section, key, Why::Number)),
+                .ok_or(wrong(known, key, Why::Number)),
         }
     }
 
@@ -194,6 +207,8 @@ const HARDEST: f32 = 200_000.0;
 /// two microseconds at least. That is what 2 m/s come to across a CoreXY with 160 steps for
 /// a millimetre, when one motor does all of the work, and some to spare.
 const MOST_STEPS: f32 = 460_000.0;
+/// Seconds until the heaters of a machine that nobody uses go off, as with Klipper.
+const IDLE: f32 = 600.0;
 /// And of the extruder's, for filament that is laid down: pressure advance comes on top.
 const MOST_FEED: f32 = 200_000.0;
 /// What the engine is told that a motor of which nobody knows it moves in one turn, in
@@ -501,6 +516,9 @@ impl Settings {
                 bed: None,
                 belt: None,
                 heaters,
+                fan: fan(config, "fan")?,
+                nozzle_fan: nozzle_fan(config)?,
+                idle: config.number_or("idle_timeout", "timeout", IDLE, 0.1..=1e6)?,
                 coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
                 lift: 10.0,
                 retract: 2.0,
@@ -1038,7 +1056,7 @@ fn heater(
     let bed = section == "heater_bed";
     let max_temp = config.number(section, "max_temp", 30.0..=500.0)?;
     let min_temp = config.number_or(section, "min_temp", 0.0, -50.0..=50.0)?;
-    let verify = if bed { Verify::BED } else { Verify::NOZZLE };
+    let verify = verify(config, bed)?;
     let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
         Some("pid") => {
             let kp = config.number(section, "pid_kp", 0.0..=10_000.0)?;
@@ -1058,11 +1076,10 @@ fn heater(
         config
             .get(section, "sensor_type")
             .ok_or(wrong(section, "sensor_type", Why::Missing))?;
-    let sensor = thermistor(config, sensor, f64::from(pull_up)).ok_or(wrong(
-        section,
-        "sensor_type",
-        Why::Unsupported,
-    ))?;
+    let inline = config.number_or(section, "inline_resistor", 0.0, 0.0..=10_000.0)?;
+    let sensor = thermistor(config, sensor, f64::from(pull_up))
+        .ok_or(wrong(section, "sensor_type", Why::Unsupported))?
+        .behind(f64::from(inline));
     let heater = HeaterConfig {
         min_temp,
         max_temp,
@@ -1071,9 +1088,63 @@ fn heater(
         pid_ki: ki,
         pid_kd: kd,
         max_delta,
+        smooth_time: config.number_or(section, "smooth_time", SMOOTH_TIME, 0.01..=60.0)?,
         verify,
     };
     Ok((Some(heater), sensor))
+}
+
+/// How a fan behaves: `[fan]`, or the same of a `[heater_fan]`.
+fn fan(config: &Config<'_>, section: &str) -> Result<FanConfig, Wrong> {
+    let usual = FanConfig::USUAL;
+    let known = if section == "fan" {
+        "fan"
+    } else {
+        "heater_fan"
+    };
+    let or = |key, usual, range| config.number_in(section, known, key, usual, range);
+    Ok(FanConfig {
+        max_power: or("max_power", usual.max_power, 0.01..=1.0)?,
+        kick_start_time: or("kick_start_time", usual.kick_start_time, 0.0..=60.0)?,
+        off_below: or("off_below", usual.off_below, 0.0..=1.0)?,
+    })
+}
+
+/// The first `[heater_fan]` that is the nozzle's. Without one it is as if there were: there is
+/// a fan on every nozzle, or the filament melts above it.
+fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
+    let usual = NozzleFan::USUAL;
+    let is_its = |name: &&str| {
+        name.split_ascii_whitespace().next() == Some("heater_fan")
+            && config
+                .get(name, "heater")
+                .is_none_or(|all| all.split(',').any(|one| one.trim() == "extruder"))
+    };
+    let Some(section) = config.0.lines().filter_map(heading).find(is_its) else {
+        return Ok(usual);
+    };
+    let or = |key, usual, range| config.number_in(section, "heater_fan", key, usual, range);
+    Ok(NozzleFan {
+        fan: fan(config, section)?,
+        above: or("heater_temp", usual.above, -50.0..=500.0)?,
+        speed: or("fan_speed", usual.speed, 0.0..=1.0)?,
+    })
+}
+
+/// How it is noticed that a heater does not do as it should: Klipper's `[verify_heater]`,
+/// each setting by itself.
+fn verify(config: &Config<'_>, bed: bool) -> Result<Verify, Wrong> {
+    let (usual, section) = match bed {
+        true => (Verify::BED, "verify_heater heater_bed"),
+        false => (Verify::NOZZLE, "verify_heater extruder"),
+    };
+    let or = |key, usual, least| config.number_or(section, key, usual, least..=100_000.0);
+    Ok(Verify {
+        max_error: or("max_error", usual.max_error, 0.0)?,
+        check_gain_time: or("check_gain_time", usual.check_gain_time, 1.0)?,
+        hysteresis: or("hysteresis", usual.hysteresis, 0.0)?,
+        heating_gain: or("heating_gain", usual.heating_gain, 0.001)?,
+    })
 }
 
 /// The thermistor of that name: one with a `[thermistor name]` of its own, or one
@@ -1417,6 +1488,48 @@ mod tests {
         .unwrap();
         let [nozzle, bed] = s.profile.heaters.map(|h| h.unwrap().max_delta);
         assert_eq!((nozzle, bed), (None, Some(2.0)));
+    }
+
+    #[test]
+    fn reads_what_is_about_fans_and_heat() {
+        let usual = Settings::read(ENDER).unwrap().profile;
+        assert_eq!(usual.fan, FanConfig::USUAL);
+        assert_eq!(usual.nozzle_fan, NozzleFan::USUAL);
+        assert_eq!(usual.idle, 600.0);
+        let more = "\n[fan]\npin: PA0\nmax_power: 0.8\nkick_start_time: 0.5\noff_below: 0.1\n\
+                    [heater_fan bed]\nheater: heater_bed\nheater_temp: 70\n\
+                    [heater_fan hotend]\npin: PC1\nheater: extruder\nheater_temp: 60\nfan_speed: 0.7\n\
+                    [verify_heater heater_bed]\ncheck_gain_time: 240\n[idle_timeout]\ntimeout: 360\n";
+        let profile = Settings::read(&format!("{ENDER}{more}")).unwrap().profile;
+        let fan = FanConfig {
+            max_power: 0.8,
+            kick_start_time: 0.5,
+            off_below: 0.1,
+        };
+        assert_eq!(profile.fan, fan);
+        let nozzle_fan = NozzleFan {
+            above: 60.0,
+            speed: 0.7,
+            ..NozzleFan::USUAL
+        };
+        assert_eq!((profile.nozzle_fan, profile.idle), (nozzle_fan, 360.0));
+        let [nozzle, bed] = profile.heaters.map(|heater| heater.unwrap().verify);
+        assert_eq!(nozzle, Verify::NOZZLE);
+        let slow = Verify {
+            check_gain_time: 240.0,
+            ..Verify::BED
+        };
+        assert_eq!(bed, slow);
+        for (section, key, value) in [
+            ("fan", "off_below", "2"),
+            ("fan", "max_power", "0"),
+            ("heater_fan hotend", "fan_speed", "fast"),
+            ("idle_timeout", "timeout", "0"),
+        ] {
+            let bad = format!("{ENDER}\n[{section}]\n{key}: {value}\n");
+            let wrong = Settings::read(&bad).unwrap_err();
+            assert_eq!((wrong.key, wrong.why), (key, Why::Number), "{section}");
+        }
     }
 
     #[test]

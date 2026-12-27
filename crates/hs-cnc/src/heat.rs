@@ -17,8 +17,8 @@ pub const HEAT_STEP: f32 = 0.3;
 const RANGE_CHECK_COUNT: u8 = 4;
 /// What the PID settings are parts of.
 const PID_PARAM_BASE: f32 = 255.0;
-/// Seconds over which readings are smoothed.
-const SMOOTH_TIME: f32 = 1.0;
+/// Seconds over which readings are smoothed, if nothing else is said.
+pub const SMOOTH_TIME: f32 = 1.0;
 /// This near the target, °C, and changing no faster than the next, °C a second,
 /// a heater has settled.
 const PID_SETTLE_DELTA: f32 = 1.0;
@@ -42,6 +42,8 @@ pub struct HeaterConfig {
     /// Instead of all that, all of the power until it is this much above its target,
     /// °C, and none until it is as much below: Klipper's `control: watermark`.
     pub max_delta: Option<f32>,
+    /// Over how long its readings are smoothed, in seconds: [`SMOOTH_TIME`].
+    pub smooth_time: f32,
     /// How it is watched.
     pub verify: Verify,
 }
@@ -170,7 +172,9 @@ impl Tuner {
             order[count] = at;
             count += 1;
         }
-        order[..count].sort_unstable_by(|a, b| cycle(*a).total_cmp(&cycle(*b)));
+        // Of two that are as long, the first is first.
+        order[..count]
+            .sort_unstable_by_key(|at| (libm::roundf(cycle(*at) / HEAT_STEP) as i32, *at));
         let at = order[count / 2];
         // Åström and Hägglund's way to find how much power makes it swing by itself
         // and how fast, and Ziegler and Nichols's to make settings of that.
@@ -337,7 +341,7 @@ impl Heater {
             (None, Some(delta)) => self.switch(temp, delta),
             (None, None) => self.pid(temp),
         };
-        self.smoothed += (temp - self.smoothed) * (HEAT_STEP / SMOOTH_TIME);
+        self.smoothed += (temp - self.smoothed) * (HEAT_STEP / self.config.smooth_time).min(1.0);
         self.check_in -= HEAT_STEP;
         if self.check_in <= 0.0 {
             self.check_in += 1.0;
@@ -366,8 +370,11 @@ impl Heater {
         let config = &self.config;
         let [kp, ki, kd] =
             [config.pid_kp, config.pid_ki, config.pid_kd].map(|k| k / PID_PARAM_BASE);
-        let deriv =
-            (self.prev_deriv * (SMOOTH_TIME - HEAT_STEP) + (temp - self.prev_temp)) / SMOOTH_TIME;
+        let (smooth, change) = (config.smooth_time, temp - self.prev_temp);
+        let deriv = match HEAT_STEP >= smooth {
+            true => change / HEAT_STEP,
+            false => (self.prev_deriv * (smooth - HEAT_STEP) + change) / smooth,
+        };
         let error = self.target - temp;
         let most = if ki > 0.0 { config.max_power / ki } else { 0.0 };
         let integ = (self.prev_integ + error * HEAT_STEP).clamp(0.0, most);
@@ -484,6 +491,7 @@ mod tests {
         pid_ki: 1.063,
         pid_kd: 108.982,
         max_delta: None,
+        smooth_time: SMOOTH_TIME,
         verify: Verify::NOZZLE,
     };
 

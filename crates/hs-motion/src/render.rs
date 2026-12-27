@@ -313,6 +313,11 @@ impl Renderer {
         self.position
     }
 
+    /// How long after the end of the plan the last pulse is out, in seconds.
+    pub fn tail(&self) -> f32 {
+        self.tail as f32 / SAMPLE_HZ as f32
+    }
+
     /// How far the motors are behind the plan on average, in seconds.
     pub fn lag(&self) -> f32 {
         self.lag as f32 / SAMPLE_HZ as f32

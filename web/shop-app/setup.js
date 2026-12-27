@@ -12,23 +12,26 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "display_status", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "display_status", "fan", "idle_timeout", "verify_heater extruder", "verify_heater heater_bed", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
+  /** Of these only what the firmware knows is kept (`hs_cnc::Settings`): it is long enough as it is. */
+  const isFan = (name) => name.startsWith("heater_fan ");
+  const ONLY = (name) => name === "fan" || isFan(name) ? /^(max_power|kick_start_time|off_below|heater|heater_temp|fan_speed)$/ : name === "idle_timeout" ? /^timeout$/ : null;
   // These are kept as they are written, line by line, but for what is only said about them.
   const isMacro = (name) => name.startsWith("gcode_macro ");
   /** The longest settings that the device keeps: `hs_shop::LONGEST` and `LONGEST_SETTINGS`. */
   const LONGEST = { plain: 3000, macros: 9000 };
   // What is the board's, and not the machine's: this board has its own.
-  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|smooth_time|extruder_type)$/;
+  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   /** The settings that matter here, as sections of names and values. */
   function parse(text) {
-    const out = {}; let section = null, macro = null;
+    const out = {}; let section = null, only = null, macro = null;
     // What Klipper found out itself it keeps at the end, behind a mark.
     for (const line of text.replace(/^#\*# ?/gm, "").split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
       // Klipper's people give it any name.
-      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) ? (out[name] ||= {}) : null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isFan(name) ? (out[name] ||= {}) : null; only = ONLY(name); macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
       if (macro) {
         // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
         const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();
@@ -43,7 +46,7 @@ globalThis.hsSetup = (() => {
       // Only shut or not counts, and shut is connected to ground.
       if (section === out.laser && /^(lid|cooling)_pin$/.test(key)) { section[key] = value.toLowerCase() === "none" ? "none" : value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (section === out.probe && key === "pin") { section.pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
-      if (DROP.test(key) || !value) continue;
+      if (DROP.test(key) || !value || (only && !only.test(key))) continue;
       // Of a pin only whether it works the other way round: the rest is the board's.
       if (key === "dir_pin") { if (value.replace(/^[\^~]+/, "")[0] !== "!") { delete section[key]; continue; } value = "!"; }
       if (key === "endstop_pin") value = value.toLowerCase() === "none" ? "none" : value.includes("z_virtual_endstop") ? "probe:z_virtual_endstop" : value.includes("virtual_endstop") ? "^!" : value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^";
@@ -56,7 +59,7 @@ globalThis.hsSetup = (() => {
   /** What is not known yet ("") is not written. */
   const known = (v) => v !== "" && v !== undefined;
   function write(config) {
-    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter(isSensor)];
+    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter((s) => isSensor(s) || isFan(s))];
     const macros = Object.keys(config).filter(isMacro).map((s) => `[${s}]\n${config[s].lines.join("\n")}\n`).join("");
     return macros + names.map((s) => `[${s}]\n${Object.entries(config[s]).filter(([, v]) => known(v)).map(([k, v]) => `${k}: ${v}\n`).join("")}`).join("");
   }

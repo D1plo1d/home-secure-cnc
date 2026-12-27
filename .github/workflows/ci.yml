@@ -96,6 +96,12 @@ jobs:
         run: venv/bin/python tools/klipper/templates.py 1 20000
       - name: Sixty made-up printers and jobs
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
+      - name: Eighty made-up heaters and sensors
+        run: venv/bin/python tools/klipper/heat.py 1 80
+      - name: Sixty made-up prints with fans, heat and waits
+        run: venv/bin/python tools/klipper/outputs.py 1 60
+      - name: What is refused
+        run: venv/bin/python tools/klipper/refusals.py
 
   device:
     name: Instruction counts (RISC-V)

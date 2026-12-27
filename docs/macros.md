@@ -60,7 +60,7 @@ printer's own ([`machine.md`](machine.md)).
 | | Klipper | here |
 |---|---|---|
 | What a job changes: variables, limits, offsets | lasts until a restart | is for that job |
-| `[delayed_gcode]`, `[homing_override]`, `[idle_timeout]`'s `gcode` | there | not there |
+| `[delayed_gcode]`, `[homing_override]`, `[idle_timeout]`'s `gcode` | there | not there (its `timeout` is) |
 | Numbers | whole ones of any size | up to 18 digits, or it is wrong |
 | How long one may take | any | so many steps that a loop without an end is found, and 64 kB of lines |
 | `printer.configfile.settings` | with what Klipper takes where nothing is said | only what is said |
