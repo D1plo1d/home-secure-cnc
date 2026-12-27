@@ -57,6 +57,14 @@ opt-level = 3
 opt-level = "z"
 [profile.release.package.hs-macro]
 opt-level = "z"
+[profile.release.package.hs-shop]
+opt-level = "z"
+[profile.release.package.hs-wire]
+opt-level = "z"
+[profile.release.package.hs-device]
+opt-level = "z"
+[profile.release.package.hs-cluster]
+opt-level = "z"
 [profile.release.package.ml-kem]
 opt-level = 3
 [profile.release.package.chacha20]
