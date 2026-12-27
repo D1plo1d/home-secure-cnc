@@ -128,6 +128,11 @@ impl<const N: usize> Engine<N> {
         self.planner.exact_end()
     }
 
+    /// How much filament will have gone in by then, in millimetres.
+    pub fn end_of_filament(&self) -> f64 {
+        self.planner.end_of_filament()
+    }
+
     /// Sets off without waiting for more moves.
     pub fn go(&mut self) {
         self.running = true;

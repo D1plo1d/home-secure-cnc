@@ -305,6 +305,85 @@ def straight(job, dice, fast):
         job.go(x, y, e=far * 0.05, f=f)
 
 
+# What people have in their printer.cfg. Each of them leaves the head and how places are said as
+# it was, so that it is known where the job goes on.
+MACROS = '''
+[gcode_macro PURGE_LINE]
+description: Lays down a line as long as there is room for
+variable_count: 0
+variable_speeds: [1200, 2400.5, 900]
+gcode:
+    {% set LENGTH = params.LENGTH|default(20)|float %}  # so long
+    {% set AMOUNT = params.AMOUNT|default(0.04)|float %}
+    {% set at = printer.toolhead.position %}
+    {% set way = -1 if at.x > 0 else 1 %}
+    {% if at.x + way * LENGTH > printer.toolhead.axis_maximum.x - 1
+          or at.x + way * LENGTH < printer.toolhead.axis_minimum.x + 1 %}
+        {% set way = -way %}
+    {% endif %}
+    SAVE_GCODE_STATE NAME=purge
+    G91
+    M83
+    {% for speed in speeds %}
+        G1 X{way * LENGTH} Y0.4 E{LENGTH * AMOUNT} F{speed}
+        {% if not loop.last %}
+            G1 X{ -way * LENGTH } Y{'%.2f' % 0.3} F{ (speed * 2)|int }
+        {% endif %}
+    {% endfor %}
+    SET_GCODE_VARIABLE MACRO=PURGE_LINE VARIABLE=count VALUE={count + 1}
+    _RETURN NAME=purge
+
+[gcode_macro _RETURN]
+gcode:
+    {% set count = printer["gcode_macro PURGE_LINE"].count|int %}
+    {% if 'NAME' not in params %}
+        { action_raise_error("where to?") }
+    {% endif %}
+    RESTORE_GCODE_STATE NAME={params.NAME} MOVE=1 MOVE_SPEED={ [20 + 10 * count, 100]|min }
+
+[gcode_macro SPIRAL]
+variable_state: {'turns': 1, "way": -1}
+gcode:
+    {% set r = params.R|default(3)|float %}
+    {% set n = params.N|default(12)|int %}
+    {% set f = (printer.toolhead.max_velocity * 60 * 0.3)|round(1) %}
+    {% set x, y = printer.gcode_move.gcode_position.x, printer.gcode_move.gcode_position[1] %}
+    {% set ns = namespace(dx=r, dy=0.0) %}
+    SAVE_GCODE_STATE NAME="around it"
+    G90
+    {% for i in range(n * state.turns) %}
+        {% set k = 1.0 / n %}
+        {% set ns.dx = (ns.dx - ns.dy * state.way * 6.2 * k) %}
+        {% set ns.dy = (ns.dy + ns.dx * state.way * 6.2 * k)|round(4) %}
+        G1 X{ x + ns.dx - r } Y{ "%.4f" % (y + ns.dy) } F{f}
+    {% else %}
+        M118 nothing to do
+    {% endfor %}
+    SET_GCODE_VARIABLE MACRO=SPIRAL VARIABLE=state VALUE="{ {'turns': 2, 'way': -state.way} }"
+    _RETURN NAME='"around it"'
+
+[gcode_macro G4]
+rename_existing: G4.1
+gcode:
+    {% if params.P is defined and params.P|int > 5000 %}
+        G4.1 P5000
+    {% else %}
+        G4.1 {rawparams}
+    {% endif %}
+
+[gcode_macro M900]
+gcode:
+    {% if 'K' in params and printer.extruder.pressure_advance > 0 %}
+        SET_PRESSURE_ADVANCE ADVANCE={params.K}
+    {% endif %}
+
+[gcode_macro set_accel]
+gcode:
+    {% set most = printer.configfile.settings.printer.max_accel %}
+    SET_VELOCITY_LIMIT ACCEL={ [params.ACCEL|float, most]|min } {% if params.SCV %}SQUARE_CORNER_VELOCITY={params.SCV}{% endif %}
+'''
+
+
 KINDS = [lines, infill, curve, slices, vase, wander, straight]
 
 
@@ -313,9 +392,9 @@ def enough(value):
     return value if abs(value) >= 0.006 else 0.0
 
 
-def said(job, dice, accel, advance, shaped):
+def said(job, dice, accel, advance, shaped, macros):
     """Something that is not a move, but has to do with how the next ones go."""
-    what = dice.randrange(20)
+    what = dice.randrange(25 if macros else 20)
     if what == 0:
         job.say(f"M204 S{round(dice.uniform(0.1, 1) * accel)}")
     elif what == 1:
@@ -401,6 +480,25 @@ def said(job, dice, accel, advance, shaped):
             "M486 AStart of part 1", "UNKNOWN_COMMAND A=1", "G29.1", "M118 over there: 1/2",
             'RESPOND TYPE=echo MSG="half; way"', "T0", "M205 X8 Y8", "M73 P10 R3",
         ]))
+    elif what in (20, 21, 22, 23):
+        # Where there is room for it.
+        low, high = job.reach
+        middle = 0 if low < 0 else (low + high) / 2
+        job.go(*(middle + dice.uniform(-20, 20) for _ in "xy"), f=6000)
+        if what > 21:
+            how = ["SPIRAL", f"spiral R={dice.uniform(0.5, 5):.1f}", "SPIRAL N=40 R=4"]
+            return job.say(dice.choice(how))
+        length = f" LENGTH={dice.uniform(2, 40):.2f}" if dice.random() < 0.7 else ""
+        amount = f" amount='{dice.choice([0, 0.03, 0.08])}'" if dice.random() < 0.7 else ""
+        job.say(f"PURGE_LINE{length}{amount} ; one")
+    elif what == 24:
+        job.say(
+            dice.choice([
+                f"M900 K{dice.uniform(0.01, 0.08):.3f}",
+                f"SET_ACCEL ACCEL={round(dice.uniform(0.2, 2) * accel)}",
+                f"Set_Accel ACCEL={round(dice.uniform(0.2, 1) * accel)} SCV={dice.uniform(1, 9):.1f}",
+            ])
+        )
     else:
         job.say(f"M106 S{dice.randrange(256)}")
 
@@ -450,12 +548,15 @@ def made_up(seed):
             },
         ]),
     )
+    macros = dice.random() < 0.6
+    if macros:
+        config += MACROS
     at = (0, 0, 10) if delta else (120, 120, 10)
     job = Job(dice, at, (-60, 60) if delta else (10, 240))
     for _ in range(dice.randint(3, 6)):
         dice.choice(KINDS)(job, dice, speed)
         for _ in range(dice.choice([0, 1, 1, 2])):
-            said(job, dice, accel, advance, shapers)
+            said(job, dice, accel, advance, shapers, macros)
             if dice.random() < 0.7:
                 dice.choice(KINDS)(job, dice, speed)
         if dice.random() < 0.7:

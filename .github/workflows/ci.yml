@@ -86,6 +86,9 @@ jobs:
           venv/bin/pip install --quiet cffi greenlet jinja2 pyserial python-can numpy
       - run: tools/klipper/setup.sh
       - run: cargo build --release --locked -p motion-sim
+      - run: cargo build --release --locked -p hs-macro --example render
+      - name: Twenty thousand made-up templates of macros
+        run: venv/bin/python tools/klipper/templates.py 1 20000
       - name: Sixty made-up printers and jobs
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
 

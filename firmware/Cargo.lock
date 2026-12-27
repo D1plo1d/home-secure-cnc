@@ -1810,6 +1810,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-macro"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+]
+
+[[package]]
 name = "hs-mldsa"
 version = "0.0.0"
 dependencies = [
@@ -1915,12 +1923,16 @@ name = "hs-shop"
 version = "0.0.0"
 dependencies = [
  "hs-cnc",
+ "hs-macro",
  "hs-wire",
 ]
 
 [[package]]
 name = "hs-shop-app"
 version = "0.0.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "hs-shop-device"

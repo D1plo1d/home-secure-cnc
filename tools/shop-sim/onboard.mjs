@@ -98,12 +98,18 @@ try {
   check((await answer(app, { microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is one thing, and one that can be measured");
   // Something that makes no sense is said in words.
   await setup().getByText("All settings, or a printer.cfg").click();
+  const macro = "[gcode_macro START_PRINT]\ndescription: never read\nvariable_x: 1 ; one\ngcode:\n    # home, and so on\n    {% if params.BED %}M140 S{params.BED}{% endif %}{x}\n\n      G28  # never read\n";
   const settings = app.locator("#su-config"), good = await settings.inputValue();
   await settings.fill(good.replace("kinematics: cartesian", "kinematics: polar"));
   await button("Set it up").click();
   await setup().getByText("not supported yet").waitFor();
   await picture("wrong");
-  await settings.fill(`# My own\n[mcu]\nserial: /dev/x\n${good.replace("[extruder]", "[extruder]\nstep_pin: PB4\n")}\n[filament_switch_sensor runout]\npause_on_runout: False\nswitch_pin: !PC5\n`);
+  await settings.fill(`# My own\n[mcu]\nserial: /dev/x\n${good.replace("[extruder]", "[extruder]\nstep_pin: PB4\n")}\n[filament_switch_sensor runout]\npause_on_runout: False\nswitch_pin: !PC5\n${macro.replace("{% endif %}", "")}`);
+  await button("Set it up").click();
+  await setup().getByText("there is no endif").waitFor();
+  await settings.fill((await settings.inputValue()).replace("BED}{", "BED}{% endif %}{"));
+  const pasted = await settings.inputValue();
+  check(pasted.includes("[gcode_macro START_PRINT]\nvariable_x: 1\ngcode:\n {% if params.BED %}M140 S{params.BED}{% endif %}{x}\n G28\n") && !pasted.includes("never read"), `macros are kept, and what is only said about them is not: ${pasted.slice(0, 300)}`);
   await button("Set it up").click();
   await setup().getByText("Check Ada").waitFor();
   step("a printer is found by its name, its settings are Klipper's, and what makes no sense is said in words");

@@ -197,6 +197,7 @@ impl<F: Files> Shop<F> {
             (station.bed_rests, station.by_hand) = (kept.bed_rests, kept.by_hand);
             station.films = kept.films;
             station.parks = kept.parks;
+            station.macros.restore(&kept.variables);
             station.resting = kept.resting;
             let Some((job, ended, guest)) = kept.on_bed else {
                 continue;
@@ -271,6 +272,7 @@ struct OfStation {
     by_hand: bool,
     films: bool,
     parks: f32,
+    variables: String,
 }
 
 struct Kept {
@@ -412,6 +414,10 @@ fn from_station(station: &Station) -> w::KeptMachine {
         by_hand: station.by_hand,
         films: station.films,
         parks: Some(station.parks),
+        variables: match station.macros.kept() {
+            none if none == "{}" => String::new(),
+            kept => kept,
+        },
     }
 }
 
@@ -465,6 +471,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         parks: kept.parks.unwrap_or(PARKS),
         by_hand: kept.by_hand,
         films: kept.films,
+        variables: kept.variables,
     })
 }
 

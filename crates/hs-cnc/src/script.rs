@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the controller has to do with macros: Klipper's `[gcode_macro]`.
+//!
+//! Working one out takes a language of its own, and memory (`crates/hs-macro`), which the core
+//! with the motors does without. The controller knows their names only. When a job comes to
+//! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
+//! ([`Answer`]).
+
+use crate::Retraction;
+use hs_motion::{AXES, Pace};
+
+/// The longest line read, comment aside.
+pub(crate) const LINE: usize = 512;
+/// The most bytes of lines in one [`Answer`].
+pub const LINES: usize = 1024;
+/// The most names of macros.
+pub const NAMES: usize = 96;
+
+/// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
+/// next letter. A line's number is not it.
+pub fn command(line: &[u8]) -> &[u8] {
+    let is_letter = |b: u8| b.is_ascii_alphabetic() || b == b'_';
+    let end = line.iter().position(|b| *b == b';');
+    let mut line = line[..end.unwrap_or(line.len())].trim_ascii();
+    let split = |line: &[u8]| -> usize {
+        let letters = line.iter().position(|b| !is_letter(*b));
+        let letters = letters.unwrap_or(line.len());
+        let rest = line[letters..].iter();
+        letters + rest.take_while(|b| !is_letter(**b) && **b != b'*').count()
+    };
+    let end = split(line);
+    if line.first().is_some_and(|b| b.eq_ignore_ascii_case(&b'N')) && !is_letter_at(line, 1) {
+        line = &line[end..];
+    }
+    // What is behind a space belongs to it for Klipper, too, but is never part of a name.
+    line[..split(line)].trim_ascii()
+}
+
+fn is_letter_at(line: &[u8], at: usize) -> bool {
+    line.get(at)
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+}
+
+/// The names that a job may call something by that is not the controller's: macros, and what
+/// has to do with them. Only a number of each is kept (FNV-1a).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Names {
+    marks: [u32; NAMES],
+    len: usize,
+}
+
+impl Names {
+    /// None.
+    pub const NONE: Self = Self {
+        marks: [0; NAMES],
+        len: 0,
+    };
+
+    fn mark(name: &[u8]) -> u32 {
+        name.iter().fold(0x811c_9dc5, |mark, byte| {
+            (mark ^ u32::from(byte.to_ascii_uppercase())).wrapping_mul(0x0100_0193)
+        })
+    }
+
+    /// Adds one. `false` if there is no room for it.
+    pub fn add(&mut self, name: &[u8]) -> bool {
+        if self.has(name) {
+            return true;
+        }
+        let Some(free) = self.marks.get_mut(self.len) else {
+            return false;
+        };
+        (*free, self.len) = (Self::mark(name), self.len + 1);
+        true
+    }
+
+    /// Whether this is one of them, in capitals or not.
+    pub fn has(&self, name: &[u8]) -> bool {
+        self.len > 0 && self.marks[..self.len].contains(&Self::mark(name))
+    }
+
+    /// Those of a `printer.cfg`. `None` if there are too many.
+    pub fn read(text: &str) -> Option<Self> {
+        let mut names = Self::NONE;
+        let mut inside = false;
+        for line in text.lines() {
+            if let Some(head) = line.strip_prefix('[') {
+                let name = head.split(']').next().unwrap_or("").trim();
+                inside = false;
+                if let Some(name) = name.strip_prefix("gcode_macro ") {
+                    inside = true;
+                    if !names.add(name.trim().as_bytes()) {
+                        return None;
+                    }
+                }
+            } else if inside
+                && let Some((key, name)) = line.split_once([':', '='])
+                && key.trim_end().eq_ignore_ascii_case("rename_existing")
+                && !names.add(
+                    name.split(['#', ';'])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .as_bytes(),
+                )
+            {
+                return None;
+            }
+        }
+        let own = ["SET_GCODE_VARIABLE", "SAVE_VARIABLE"];
+        let fits = names.len == 0 || own.iter().all(|name| names.add(name.as_bytes()));
+        fits.then_some(names)
+    }
+}
+
+/// A job has come to a macro, or to the end of what it was given of one.
+#[derive(Clone, Copy, Debug)]
+pub struct Ask {
+    /// For [`Controller::answer`](crate::Controller::answer): each has another.
+    pub id: u32,
+    /// The line of the job that calls it. Nothing for the lines that follow.
+    call: Option<([u8; LINE], usize)>,
+    /// How the machine stands now.
+    pub stands: Stands,
+}
+
+impl Ask {
+    pub(crate) fn new(id: u32, call: Option<&[u8]>, stands: Stands) -> Self {
+        let call = call.map(|line| {
+            let mut all = [0; LINE];
+            let len = line.len().min(LINE);
+            all[..len].copy_from_slice(&line[..len]);
+            (all, len)
+        });
+        Self { id, call, stands }
+    }
+
+    /// The line of the job that calls it, or nothing if more of the same is wanted.
+    pub fn call(&self) -> Option<&[u8]> {
+        self.call.as_ref().map(|(line, len)| &line[..*len])
+    }
+}
+
+/// What a macro comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer<'a> {
+    /// So many lines, [`LINES`] bytes at most, and whether these are the last. They are the
+    /// controller's to obey: there is no macro among them.
+    Lines(&'a [u8], bool),
+    /// It cannot be worked out.
+    Wrong,
+}
+
+/// How the machine stands where a job has got to, for its macros to see. It may still be on
+/// its way there.
+#[derive(Clone, Copy, Debug)]
+pub struct Stands {
+    /// Another number for each job: a macro's variables last for one.
+    pub job: u32,
+    /// Where the head goes, and how much filament has gone in.
+    pub at: [f64; AXES],
+    /// The same as the job counts.
+    pub said: [f64; AXES],
+    /// What `SET_GCODE_OFFSET` said.
+    pub offset: [f32; AXES],
+    /// The last `F`, in mm/s, and by what that is multiplied.
+    pub feed: f32,
+    /// See [`Self::feed`].
+    pub speed: f32,
+    /// By what filament is multiplied.
+    pub flow: f64,
+    /// Whether places are said from where it is, and filament.
+    pub relative: [bool; 2],
+    /// How hot the nozzle and the bed are, how hot they should be, and the share of their
+    /// power that they get, if they are there.
+    pub heat: [Option<[f32; 3]>; 2],
+    /// Filament is not pushed through a nozzle colder than this, °C.
+    pub coldest: f32,
+    /// The part's fan, from 0 to 1.
+    pub fan: f32,
+    /// The axes that know where they are.
+    pub homed: [bool; 3],
+    /// How far X, Y and Z go.
+    pub reach: [[f32; 3]; 2],
+    /// How moves are planned, and the window of pressure advance.
+    pub pace: Pace,
+    /// See [`Self::pace`].
+    pub smooth: f32,
+    /// What `G10` and `G11` do, if anything.
+    pub retraction: Option<Retraction>,
+    /// Where in the job it is, and how long that is, in bytes.
+    pub byte: u32,
+    /// See [`Self::byte`].
+    pub len: u32,
+    /// Seconds since the job began, and millimetres of filament.
+    pub seconds: f32,
+    /// See [`Self::seconds`].
+    pub used: f32,
+    /// Whether there is filament, if anything says so.
+    pub filament: Option<bool>,
+    /// Whether the job has said to pause.
+    pub paused: bool,
+    /// Whether the head goes by how uneven the bed is.
+    pub follows: bool,
+}
+
+/// The lines of a macro that are being obeyed.
+#[derive(Clone, Debug)]
+pub(crate) struct Script {
+    /// Whether there is one.
+    pub(crate) is_on: bool,
+    /// What is wanted, if anything: `true` for what the job's line calls, and `false` for more.
+    pub(crate) asks: Option<bool>,
+    pub(crate) id: u32,
+    /// Whether what is here is all.
+    is_last: bool,
+    text: [u8; LINES],
+    len: usize,
+    at: usize,
+}
+
+impl Script {
+    pub(crate) const fn new() -> Self {
+        Self {
+            is_on: false,
+            asks: None,
+            id: 0,
+            is_last: false,
+            text: [0; LINES],
+            len: 0,
+            at: 0,
+        }
+    }
+
+    /// The job's line calls one.
+    pub(crate) fn call(&mut self) {
+        (self.is_on, self.asks) = (true, Some(true));
+        (self.len, self.at) = (0, 0);
+        self.id = self.id.wrapping_add(1);
+    }
+
+    pub(crate) fn forget(&mut self) {
+        (self.is_on, self.asks) = (false, None);
+    }
+
+    /// `false` if that is too long.
+    pub(crate) fn give(&mut self, lines: &[u8], is_last: bool) -> bool {
+        let Some(room) = self.text.get_mut(..lines.len()) else {
+            return false;
+        };
+        room.copy_from_slice(lines);
+        (self.len, self.at, self.is_last) = (lines.len(), 0, is_last);
+        self.asks = None;
+        true
+    }
+
+    /// The next line. Without one, more is asked for, or it is over.
+    pub(crate) fn next(&mut self, line: &mut [u8; LINE]) -> Option<usize> {
+        let rest = &self.text[self.at..self.len];
+        if rest.is_empty() {
+            match self.is_last {
+                true => self.is_on = false,
+                false => {
+                    self.asks = Some(false);
+                    self.id = self.id.wrapping_add(1);
+                }
+            }
+            return None;
+        }
+        let end = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+        let len = end.min(LINE);
+        line[..len].copy_from_slice(&rest[..len]);
+        self.at = (self.at + end + 1).min(self.len);
+        Some(len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_names_of_macros() {
+        for (line, name) in [
+            ("START_PRINT BED=60", "START_PRINT"),
+            ("  load2 X=1 ; T", "load2"),
+            ("G28.1 X", "G28.1"),
+            ("N12 M600 X5*33", "M600"),
+            ("G1X10", "G1"),
+            ("NEXT", "NEXT"),
+            ("; START", ""),
+        ] {
+            assert_eq!(command(line.as_bytes()), name.as_bytes(), "{line}");
+        }
+        let names = Names::read(
+            "[printer]\nrename_existing: no\n[gcode_macro Start_Print]\ngcode:\n  G28\n\
+             [gcode_macro G28]\nRename_Existing: G28.1 # as it was\ngcode:\n  rename_existing: x\n",
+        )
+        .unwrap();
+        let has = ["start_print", "g28", "G28.1", "SET_GCODE_VARIABLE"];
+        assert!(has.iter().all(|name| names.has(name.as_bytes())));
+        assert!(
+            ["no", "x", "G1", ""]
+                .iter()
+                .all(|name| !names.has(name.as_bytes()))
+        );
+        assert_eq!(Names::read("[printer]\n"), Some(Names::NONE));
+    }
+}

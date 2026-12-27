@@ -295,13 +295,24 @@ impl<F: Files> Shop<F> {
             What::SetUp(it) => {
                 let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
                 let cura = wire::short(it.cura)?;
-                let long = |text: &str| text.len() > crate::LONGEST;
+                let with_macros = it.settings.contains("[gcode_macro ");
+                let most = match with_macros {
+                    true => crate::LONGEST_SETTINGS,
+                    false => crate::LONGEST,
+                };
                 if name.trim().is_empty()
                     || it.settings.is_empty()
-                    || long(&it.settings)
-                    || long(&it.slicing)
+                    || it.settings.len() > most
+                    || it.slicing.len() > crate::LONGEST
                 {
                     return None;
+                }
+                if let Err(why) = hs_macro::Macros::read(&it.settings) {
+                    return Some(Ok(Said::Wrong(w::Wrong {
+                        section: "gcode_macro".into(),
+                        key: why.0,
+                        why: "macro".into(),
+                    })));
                 }
                 let machine = StationConfig::read(name, model, cura, it.slicing, it.settings);
                 let machine = match machine {
@@ -846,6 +857,10 @@ impl<F: Files> Shop<F> {
                 Work::Making(job) => ("making", Some(job)),
                 Work::Done(job, ended) => {
                     write_ended(j, ended);
+                    let macro_failed = matches!(ended, Ended::Failed(Trouble::Macro, _));
+                    if let Some(said) = station.said.as_ref().filter(|_| macro_failed) {
+                        j.text("said", said);
+                    }
                     if self.can_go_on(i) {
                         // How far it had got.
                         j.number("goes", self.got_to(i).unwrap_or(0.0));
@@ -1183,6 +1198,7 @@ fn write_ended(j: &mut Json, ended: Ended) {
                     Trouble::TooHot => "too hot",
                     Trouble::CannotDo => "cannot",
                     Trouble::NoTouch => "no touch",
+                    Trouble::Macro => "macro",
                 },
             );
         }

@@ -749,6 +749,8 @@ message KeptMachine {
   bool films = 11;
   // Without it, as if nobody had chosen.
   optional float parks = 12;
+  // What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
+  string variables = 13;
 }
 
 message OnBed {

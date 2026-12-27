@@ -251,6 +251,30 @@ def gains(plan, begin):
     return lambda t: np.r_[0.0, saved][np.searchsorted(when, t)]
 
 
+def settle(us, shift, begin, motion):
+    """What is still wrong with how much later ours are, by the first steps of all motors: a
+    quick one tells the time better than a slow one."""
+    late, speed = [np.zeros(0)], [np.zeros(0)]
+    for i, (t, d, n) in enumerate(us):
+        t, d = begin + t[:400] - shift, d[:400]
+        if len(t) < 2:
+            continue
+        there, before, after = (motion.motor(i, t + by) for by in (0, -5e-6, 5e-6))
+        going = (after - before) / 1e-5
+        steady = np.r_[False, d[1:] == d[:-1]] & (np.abs(going) > 1.0)
+        off = there - motion.stands[i] - (n[:400] - 0.5 * d) * motion.length[i]
+        late.append(off[steady] / going[steady])
+        speed.append(np.abs(going[steady]))
+    late, speed = np.concatenate(late), np.concatenate(speed)
+    if not len(late):
+        return 0.0
+    order = np.argsort(late)
+    share = np.cumsum(speed[order]) / speed.sum()
+    found = float(late[order][np.searchsorted(share, 0.5)])
+    # Anything else is no matter of a few steps.
+    return found if abs(found) < 2e-4 else 0.0
+
+
 def compare(us, them, scenes, motion, length):
     """What is different in each scene. `length` is that of each motor's steps."""
     ours, theirs = parts(us), parts(them)
@@ -261,6 +285,7 @@ def compare(us, them, scenes, motion, length):
         theirs = theirs[1:]
     if len(theirs) != len(ours):
         raise RuntimeError(f"{len(ours)} scenes, {len(theirs)} of Klipper's")
+    motion.length = length
     us, them = ([(t, d, np.cumsum(d)) for t, d in motors] for motors in (us, them))
     for index, ((a0, a1), (b0, b1)) in enumerate(zip(ours, theirs)):
 
@@ -274,6 +299,7 @@ def compare(us, them, scenes, motion, length):
         # Everything is as late as the slowest filter, by design.
         begin = np.concatenate([late[:400] for late in matches])
         shift = float(np.median(begin)) if len(begin) else 0.0
+        shift += settle(us_now, shift, b0, motion)
         plan = next(
             (s for s in scenes if s[0, 0] - 0.5 < b0 and b1 < s[-1, :4].sum() + 0.5), None
         )

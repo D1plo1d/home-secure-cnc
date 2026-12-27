@@ -191,14 +191,14 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
   - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`. There is one
     mesh, whatever its name. If none is known, the last one measures it;
   - the job: `PAUSE`, `CANCEL_PRINT`, and `M112`, which turns everything off.
+- Macros from the machine's `printer.cfg`: [`macros.md`](macros.md).
 - All that a job says like that is for that job alone, `M204`, `M220`, `M221` and `G92` too, and
   gets nothing past the machine's limits. With Klipper it lasts until a restart.
 - Homing an axis makes its zero what it was before `G92`, but for `SET_GCODE_OFFSET`, as with
   Klipper.
 - As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
 - Other `M` codes and word commands are passed over, as Klipper passes over what it does not
-  know. Of Klipper's, these would change where or how the head goes: macros,
-  `SET_KINEMATIC_POSITION`, `FORCE_MOVE`, `MANUAL_STEPPER`, `SYNC_EXTRUDER_MOTION`, `SET_SKEW`,
+  know. Of Klipper's, these would change where or how the head goes: `SET_KINEMATIC_POSITION`, `FORCE_MOVE`, `MANUAL_STEPPER`, `SYNC_EXTRUDER_MOTION`, `SET_SKEW`,
   `BED_MESH_OFFSET` and `TUNING_TOWER`.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.

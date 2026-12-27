@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a macro sees of the printer: `printer.toolhead` and the like, with Klipper's names.
+
+use alloc::rc::Rc;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+use hs_cnc::{BED, NOZZLE, Stands};
+
+use crate::Macros;
+use crate::config::typed;
+use crate::eval::Sees;
+use crate::value::Value;
+
+pub(crate) struct Printer<'a> {
+    pub(crate) macros: &'a Macros,
+    pub(crate) stands: &'a Stands,
+}
+
+/// Those that are always there.
+const ALWAYS: [&str; 15] = [
+    "configfile",
+    "extruder",
+    "fan",
+    "gcode",
+    "gcode_move",
+    "heaters",
+    "idle_timeout",
+    "pause_resume",
+    "print_stats",
+    "system_stats",
+    "toolhead",
+    "virtual_sdcard",
+    "webhooks",
+    "heater_bed",
+    "firmware_retraction",
+];
+
+fn float(value: impl Into<f64>) -> Value {
+    Value::Float(value.into())
+}
+
+/// A number in single precision that was one with a few digits is that again.
+fn short(value: f32) -> Value {
+    Value::Float(value.to_string().parse().unwrap_or(value.into()))
+}
+
+fn place(at: [f64; 4]) -> Value {
+    Value::Place(Rc::new(at.map(float).into()))
+}
+
+impl Printer<'_> {
+    fn heater(&self, which: usize) -> Option<Vec<(Value, Value)>> {
+        let [now, target, power] = self.stands.heat[which]?;
+        let now = libm::round(f64::from(now) * 100.0) / 100.0;
+        Some(vec![
+            (Value::text("temperature"), float(now)),
+            (Value::text("target"), short(target)),
+            (Value::text("power"), short(power)),
+        ])
+    }
+
+    fn settings(&self, typed_too: bool) -> Value {
+        let section = |section: &crate::config::Section| {
+            let all = section.all.iter().map(|(key, value)| {
+                let value = match typed_too {
+                    true => typed(key, value),
+                    false => Value::text(&**value),
+                };
+                (Value::text(&**key), value)
+            });
+            (Value::text(&*section.name), Value::dict(all.collect()))
+        };
+        Value::dict(self.macros.sections.iter().map(section).collect())
+    }
+
+    fn known(&self, name: &str) -> Option<Value> {
+        let now = self.stands;
+        let made = f64::from(now.byte) / f64::from(now.len.max(1));
+        Some(match name {
+            "toolhead" => {
+                let homed = "xyz".chars().zip(now.homed).filter(|(_, homed)| *homed);
+                let reach = |end: usize| {
+                    let [x, y, z] = now.reach[end];
+                    let whole = [x, y, z].map(f64::from);
+                    place([whole[0], whole[1], whole[2], 0.0])
+                };
+                Value::named([
+                    (
+                        "homed_axes",
+                        Value::text(homed.map(|(axis, _)| axis).collect::<String>()),
+                    ),
+                    ("axis_minimum", reach(0)),
+                    ("axis_maximum", reach(1)),
+                    ("print_time", float(now.seconds)),
+                    ("stalls", Value::Int(0)),
+                    ("estimated_print_time", float(now.seconds)),
+                    ("extruder", Value::text("extruder")),
+                    ("position", place(now.at)),
+                    ("max_velocity", short(now.pace.speed)),
+                    ("max_accel", short(now.pace.accel)),
+                    ("minimum_cruise_ratio", short(now.pace.cruise_ratio)),
+                    ("square_corner_velocity", short(now.pace.corner_speed)),
+                ])
+            }
+            "gcode_move" => Value::named([
+                ("speed_factor", short(now.speed)),
+                ("speed", short(now.feed * 60.0)),
+                ("extrude_factor", Value::Float(now.flow)),
+                ("absolute_coordinates", Value::Bool(!now.relative[0])),
+                ("absolute_extrude", Value::Bool(!now.relative[1])),
+                (
+                    "homing_origin",
+                    Value::Place(Rc::new(now.offset.map(short).into())),
+                ),
+                ("position", place(now.at)),
+                ("gcode_position", place(now.said)),
+            ]),
+            "extruder" => {
+                let mut all = self.heater(NOZZLE)?;
+                let warm = now.heat[NOZZLE].is_some_and(|[is, ..]| is >= now.coldest);
+                all.push((Value::text("can_extrude"), Value::Bool(warm)));
+                all.push((Value::text("pressure_advance"), short(now.pace.advance)));
+                all.push((Value::text("smooth_time"), short(now.smooth)));
+                all.push((Value::text("motion_queue"), Value::text("extruder")));
+                Value::dict(all)
+            }
+            "heater_bed" => Value::dict(self.heater(BED)?),
+            "heaters" => {
+                let names = ["extruder", "heater_bed"].into_iter().zip(now.heat);
+                let names = names.filter(|(_, heat)| heat.is_some());
+                let names: Vec<Value> = names.map(|(name, _)| Value::text(name)).collect();
+                Value::named([
+                    ("available_heaters", Value::list(names.clone())),
+                    ("available_sensors", Value::list(names)),
+                    ("available_monitors", Value::list(Vec::new())),
+                ])
+            }
+            "fan" => Value::named([("speed", short(now.fan)), ("rpm", Value::None)]),
+            "configfile" => Value::named([
+                ("config", self.settings(false)),
+                ("settings", self.settings(true)),
+                ("warnings", Value::list(Vec::new())),
+                ("save_config_pending", Value::Bool(false)),
+                ("save_config_pending_items", Value::dict(Vec::new())),
+            ]),
+            "gcode" => {
+                let own = self.macros.all.iter().map(|one| &*one.command);
+                let all = own.chain(COMMANDS);
+                let all = all.map(|name| (Value::text(name), Value::dict(Vec::new())));
+                Value::named([("commands", Value::dict(all.collect()))])
+            }
+            "idle_timeout" => Value::named([
+                ("state", Value::text("Printing")),
+                ("printing_time", float(now.seconds)),
+                ("idle_timeout", Value::Float(600.0)),
+            ]),
+            "pause_resume" => Value::named([("is_paused", Value::Bool(now.paused))]),
+            "print_stats" => Value::named([
+                ("filename", Value::text("")),
+                ("total_duration", float(now.seconds)),
+                ("print_duration", float(now.seconds)),
+                ("filament_used", short(now.used)),
+                (
+                    "state",
+                    Value::text(if now.paused { "paused" } else { "printing" }),
+                ),
+                ("message", Value::text("")),
+                (
+                    "info",
+                    Value::named([("total_layer", Value::None), ("current_layer", Value::None)]),
+                ),
+            ]),
+            "virtual_sdcard" => Value::named([
+                ("file_path", Value::None),
+                ("progress", Value::Float(made)),
+                ("is_active", Value::Bool(!now.paused)),
+                ("file_position", Value::Int(now.byte.into())),
+                ("file_size", Value::Int(now.len.into())),
+            ]),
+            "webhooks" => Value::named([
+                ("state", Value::text("ready")),
+                ("state_message", Value::text("Printer is ready")),
+            ]),
+            "system_stats" => Value::named([
+                ("sysload", Value::Float(0.0)),
+                ("cputime", Value::Float(0.0)),
+                ("memavail", Value::Int(0)),
+            ]),
+            "firmware_retraction" => {
+                let all = now.retraction?;
+                Value::named([
+                    ("retract_length", short(all.length)),
+                    ("retract_speed", short(all.speed)),
+                    ("unretract_extra_length", short(all.extra)),
+                    ("unretract_speed", short(all.back_speed)),
+                ])
+            }
+            _ => return None,
+        })
+    }
+
+    /// What is there if `printer.cfg` has a section of that name.
+    fn section(&self, name: &str) -> Option<Value> {
+        let has = |name: &str| self.macros.sections.iter().any(|s| s.name == name);
+        if let Some(of) = name.strip_prefix("gcode_macro ") {
+            let one = self.macros.all.iter().find(|one| one.name == of)?;
+            return Some(Value::dict(one.names()));
+        }
+        if !has(name) {
+            return None;
+        }
+        Some(match name {
+            "save_variables" => Value::named([("variables", self.macros.saved())]),
+            "bed_mesh" => {
+                let follows = if self.stands.follows { "default" } else { "" };
+                Value::named([
+                    ("profile_name", Value::text(follows)),
+                    ("profiles", Value::dict(Vec::new())),
+                ])
+            }
+            "probe" | "bltouch" => Value::named([
+                ("last_query", Value::Bool(false)),
+                ("last_z_result", Value::Float(0.0)),
+            ]),
+            "display_status" => {
+                let done = f64::from(self.stands.byte) / f64::from(self.stands.len.max(1));
+                Value::named([("progress", Value::Float(done)), ("message", Value::None)])
+            }
+            "exclude_object" => Value::named([
+                ("objects", Value::list(Vec::new())),
+                ("excluded_objects", Value::list(Vec::new())),
+                ("current_object", Value::None),
+            ]),
+            _ if name.starts_with("filament_switch_sensor ")
+                || name.starts_with("filament_motion_sensor ") =>
+            {
+                Value::named([
+                    (
+                        "filament_detected",
+                        Value::Bool(self.stands.filament.unwrap_or(true)),
+                    ),
+                    ("enabled", Value::Bool(true)),
+                ])
+            }
+            _ => return None,
+        })
+    }
+}
+
+impl Sees for Printer<'_> {
+    fn object(&self, name: &str) -> Option<Value> {
+        self.known(name).or_else(|| self.section(name))
+    }
+
+    fn objects(&self) -> Vec<String> {
+        let sections = self.macros.sections.iter().map(|section| &*section.name);
+        let all = ALWAYS.into_iter().chain(sections);
+        let mut names: Vec<String> = Vec::new();
+        for name in all {
+            if !names.iter().any(|n| n == name) && self.object(name).is_some() {
+                names.push(name.into());
+            }
+        }
+        names
+    }
+}
+
+/// The commands that are there without any macro, for `printer.gcode.commands`.
+const COMMANDS: [&str; 42] = [
+    "BED_MESH_CALIBRATE",
+    "BED_MESH_CLEAR",
+    "BED_MESH_PROFILE",
+    "CANCEL_PRINT",
+    "G0",
+    "G1",
+    "G10",
+    "G11",
+    "G2",
+    "G28",
+    "G3",
+    "G4",
+    "G90",
+    "G91",
+    "G92",
+    "M104",
+    "M106",
+    "M107",
+    "M109",
+    "M112",
+    "M114",
+    "M140",
+    "M18",
+    "M190",
+    "M204",
+    "M220",
+    "M221",
+    "M400",
+    "M82",
+    "M83",
+    "M84",
+    "PAUSE",
+    "RESTORE_GCODE_STATE",
+    "RESUME",
+    "SAVE_GCODE_STATE",
+    "SET_GCODE_OFFSET",
+    "SET_HEATER_TEMPERATURE",
+    "SET_INPUT_SHAPER",
+    "SET_PRESSURE_ADVANCE",
+    "SET_VELOCITY_LIMIT",
+    "TEMPERATURE_WAIT",
+    "TURN_OFF_HEATERS",
+];

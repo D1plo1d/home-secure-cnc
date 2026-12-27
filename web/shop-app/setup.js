@@ -12,19 +12,29 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "display_status", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
+  // These are kept as they are written, line by line, but for what is only said about them.
+  const isMacro = (name) => name.startsWith("gcode_macro ");
+  /** The longest settings that the device keeps: `hs_shop::LONGEST` and `LONGEST_SETTINGS`. */
+  const LONGEST = { plain: 3000, macros: 9000 };
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|smooth_time|extruder_type)$/;
   /** The settings that matter here, as sections of names and values. */
   function parse(text) {
-    const out = {}; let section = null;
+    const out = {}; let section = null, macro = null;
     // What Klipper found out itself it keeps at the end, behind a mark.
     for (const line of text.replace(/^#\*# ?/gm, "").split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
       // Klipper's people give it any name.
-      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) ? (out[name] ||= {}) : null; continue; }
+      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) ? (out[name] ||= {}) : null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      if (macro) {
+        // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
+        const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();
+        if (bare.trim() && !/^description\s*[:=]/i.test(bare)) macro.push(bare.replace(/^\s+/, " "));
+        continue;
+      }
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
@@ -47,7 +57,8 @@ globalThis.hsSetup = (() => {
   const known = (v) => v !== "" && v !== undefined;
   function write(config) {
     const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter(isSensor)];
-    return names.map((s) => `[${s}]\n${Object.entries(config[s]).filter(([, v]) => known(v)).map(([k, v]) => `${k}: ${v}\n`).join("")}`).join("");
+    const macros = Object.keys(config).filter(isMacro).map((s) => `[${s}]\n${config[s].lines.join("\n")}\n`).join("");
+    return macros + names.map((s) => `[${s}]\n${Object.entries(config[s]).filter(([, v]) => known(v)).map(([k, v]) => `${k}: ${v}\n`).join("")}`).join("");
   }
 
   // Nothing about a machine is made up here. A setting that nobody has written down
@@ -144,6 +155,7 @@ globalThis.hsSetup = (() => {
     if (why === "no switch" && section === "stepper_z") return "Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.";
     if (why === "no switch") return `${who} finds its place in a way that is not supported. Fit a switch, and say where it is with position_endstop.`;
     if (key === "kinematics") return "It moves in a way that is not supported yet. Printers with a motor for each axis, CoreXY, deltas and belts are.";
+    if (why === "macro") return `A macro does not work: ${key}`;
     if (section === "laser" && key === "type") return "What makes the laser's light has to be said: diode or co2.";
     if (key === "cooling_pin" && why === "missing") return "A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin. A diode without one says none.";
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
@@ -598,7 +610,7 @@ globalThis.hsSetup = (() => {
           ${made.typing ? `<div class="ask">${parts(could)}</div>` : `<div class="actions" style="margin-top:.6rem"><button class="side" data-typing>I know some of it already</button></div>`}</div></div>` : ""}
         ${made.stalls.length ? `<div class="needs"><h3>${made.stalls.join(" and ")} ${made.stalls.length > 1 ? "have" : "has"} no switch</h3><p class="small">This printer notices when it hits the end. That is not supported yet: fit a switch there${made.stalls.includes("Z") ? "" : ", or say below that there is none, and push it to its end by hand each time"}.</p></div>` : ""}
         ${rest.length ? `<div class="group"><div><p>What is known</p><p class="small muted">${esc(made.source)} Change what is different on yours.</p><div class="ask">${parts(rest)}</div></div></div>` : ""}
-        <div class="group"><details><summary>All settings, or a printer.cfg</summary><p class="small muted">If this machine ran Klipper, paste its whole printer.cfg here: what matters is taken out of it.</p>
+        <div class="group"><details><summary>All settings, or a printer.cfg</summary><p class="small muted">If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.</p>
           <textarea id="su-config" spellcheck="false" autocapitalize="none" autocomplete="off" aria-label="Settings" style="margin:.6rem 0">${esc(write(c))}</textarea></details></div>
         <p class="danger" id="su-problem" role="alert" style="margin-top:.8rem">${esc(problem)}</p>
         <div class="foot"><button class="main" data-save ${busy ? "disabled" : ""}>${old ? "Save" : "Set it up"}</button></div>`;
@@ -677,7 +689,8 @@ globalThis.hsSetup = (() => {
     async function save() {
       note();
       const settings = write(made.config);
-      if (settings.length > 3000) throw new Error("Those are more settings than there is room for.");
+      const macros = Object.keys(made.config).some(isMacro), size = new TextEncoder().encode(settings).length;
+      if (size > (macros ? LONGEST.macros : LONGEST.plain)) throw new Error(macros ? `With its macros those are ${size} bytes of settings, and there is room for ${LONGEST.macros}. Leave out macros that no file calls.` : "Those are more settings than there is room for.");
       const answer = await ask("setUp", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
       if (answer.why) throw new Error(wrong(answer));
       // This device's machines are numbered first.

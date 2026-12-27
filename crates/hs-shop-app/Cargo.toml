@@ -9,5 +9,8 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
 [lints]
 workspace = true

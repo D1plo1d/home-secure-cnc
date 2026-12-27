@@ -188,6 +188,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::TooHot => "the file wants more heat than allowed",
         Trouble::CannotDo => "the file asks for something this machine cannot do",
         Trouble::NoTouch => "the probe touched nothing",
+        Trouble::Macro => "a macro went wrong",
     }
 }
 

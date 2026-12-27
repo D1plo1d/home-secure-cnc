@@ -36,7 +36,7 @@ mod screen;
 
 use bed::Bed;
 use card::Card;
-use hs_cnc::{Ahead, Command, Kind, Place, Profile, Refusal, Settings, State, Status};
+use hs_cnc::{Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Settings, State, Status};
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
@@ -105,6 +105,12 @@ impl Drive for Rig {
     fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
         self.machine.controller.put_aside(place, warm)
     }
+    fn asks(&self) -> Option<Ask> {
+        self.machine.controller.asks()
+    }
+    fn answer(&mut self, id: u32, answer: Answer<'_>) {
+        self.machine.controller.answer(id, answer);
+    }
     fn set_up(&mut self, settings: &Settings) -> bool {
         let profile = settings.profile;
         let [x, y, z] = profile.engine.limits.max.map(f64::from);
@@ -155,6 +161,7 @@ impl Drive for Rig {
         if profile.bed.is_some() {
             machine.bed = uneven;
         }
+        machine.controller.set_names(&settings.names);
         machine.fed = true;
         machine.ms = self.machine.ms;
         if settings.profile.tools.has(Kind::Mill) {

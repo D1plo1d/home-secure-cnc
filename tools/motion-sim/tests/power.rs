@@ -120,17 +120,51 @@ fn kinds() -> [(&'static str, String, [f64; 2], Bed); 4] {
     ]
 }
 
+/// What it starts with, and says of each layer.
+const MACROS: &str = "
+[gcode_macro START]
+gcode:
+    M140 S{params.BED}
+    M104 S205
+    G28
+    G90
+    M82
+    M190 S{params.BED}
+    M109 S205
+    _READY
+[gcode_macro _READY]
+gcode:
+    G92 E0
+    G1 Z0.2 F1200
+    M220 S90
+[gcode_macro LAYER]
+variable_seen: 0
+gcode:
+    SET_GCODE_VARIABLE MACRO=LAYER VARIABLE=seen VALUE={seen + 1}
+    {% if params.N|int == seen + 1 %}
+        ; as many as there were
+        SAVE_GCODE_STATE NAME=layer
+        G91
+        G92 X0
+        RESTORE_GCODE_STATE NAME=layer
+    {% else %}
+        { action_raise_error('it has lost count') }
+    {% endif %}
+";
+
 /// Something with walls, arcs, infill, retractions and hops, in all the ways to say it.
 fn job([x0, y0]: [f64; 2], layers: usize) -> String {
-    let mut job = String::from(
-        "M140 S60\nM104 S205\nG28\nG90\nM82\nM190 S60\nM109 S205\nG92 E0\n\
-         G1 Z0.2 F1200\nM220 S90\n",
-    );
+    let mut job = String::from("START BED=60\n");
     let mut e = 0.0;
     for layer in 1..=layers {
         let z = 0.2 * layer as f64;
         let (l, h) = (-20.0, 20.0);
-        writeln!(job, ";LAYER_CHANGE\nG1 Z{:.2} F1200", z + 0.6).unwrap();
+        writeln!(
+            job,
+            ";LAYER_CHANGE\nG1 Z{:.2} F1200\nLAYER N={layer}",
+            z + 0.6
+        )
+        .unwrap();
         writeln!(job, "G0 X{} Y{} F9000\nG1 Z{z:.2} F1200", x0 + l, y0 + l).unwrap();
         if layer > 1 {
             // Undoes the retraction.
@@ -185,6 +219,7 @@ fn job([x0, y0]: [f64; 2], layers: usize) -> String {
 fn machine(text: &str, bed: Bed, start: [f64; 3]) -> Machine {
     let settings = Settings::read(text).unwrap_or_else(|why| panic!("{why:?}"));
     let mut machine = Machine::new(settings.profile, start);
+    machine.set_macros(MACROS).unwrap();
     machine.bed = bed;
     machine.watch();
     machine

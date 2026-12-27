@@ -6,9 +6,10 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Place, Probe, Profile, Refusal, Settings, State, TICK_MS, Tools, Verify,
+    Answer, Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind,
+    Names, Outputs, Place, Probe, Profile, Refusal, Settings, State, TICK_MS, Tools, Verify,
 };
+use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
 
@@ -297,6 +298,10 @@ pub struct Machine<const N: usize = 128> {
     pub fed: bool,
     /// The job being run.
     job: Vec<u8>,
+    /// The macros it has, and what was wrong with one last.
+    macros: Macros,
+    /// See [`Self::set_macros`].
+    pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
     buffer: VecDeque<([u16; MS], bool)>,
     /// Milliseconds since it was switched on.
@@ -348,6 +353,8 @@ impl<const N: usize> Machine<N> {
             let_out: 0,
             fed: false,
             job: Vec::new(),
+            macros: Macros::default(),
+            said: None,
             buffer: VecDeque::from([([0; MS], false); BEHIND]),
             ms: 0,
             path: None,
@@ -412,6 +419,36 @@ impl<const N: usize> Machine<N> {
     pub fn watch(&mut self) {
         self.path = Some(Vec::new());
         self.burns = Some(Vec::new());
+    }
+
+    /// Has it know the macros of a `printer.cfg`.
+    pub fn set_macros(&mut self, config: &str) -> Result<(), String> {
+        self.macros = Macros::read(config).map_err(|why| why.0)?;
+        let names = Names::read(config).ok_or("too many macros")?;
+        self.controller.set_names(&names);
+        Ok(())
+    }
+
+    /// Does for the controller what the other core does: works macros out. Whether there was
+    /// anything to do.
+    fn see_to_macros(&mut self) -> bool {
+        // Without any, somebody else sees to it.
+        let asks = self.controller.asks().filter(|_| !self.macros.is_empty());
+        let Some(ask) = asks else {
+            return false;
+        };
+        let mut lines = Vec::new();
+        match self.macros.go_on(ask.call(), &ask.stands, &mut lines) {
+            Ok(is_last) => {
+                let answer = Answer::Lines(&lines, is_last);
+                self.controller.answer(ask.id, answer);
+            }
+            Err(why) => {
+                self.said = Some(why.0);
+                self.controller.answer(ask.id, Answer::Wrong);
+            }
+        }
+        true
     }
 
     /// Starts a job.
@@ -522,7 +559,7 @@ impl<const N: usize> Machine<N> {
             self.controller.feed(at, &self.job[from..to]);
         }
         for _ in 0..64 {
-            if !self.controller.work() {
+            if !self.controller.work() && !self.see_to_macros() {
                 break;
             }
         }

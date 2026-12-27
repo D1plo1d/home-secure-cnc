@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::gcode::Words;
+use crate::script::{LINE, Script};
 use crate::{
-    BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Profile, Retraction,
-    Shaping,
+    Answer, Ask, BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Names,
+    Profile, Retraction, Shaping, Stands, command,
 };
 use hs_motion::{
     AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, millimetres, units,
@@ -12,8 +13,6 @@ use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
 /// Bytes of the job kept at hand.
 const FED: usize = 8192;
-/// The longest line read, comment aside.
-const LINE: usize = 160;
 /// The furthest a motor turns to show which way it does, in millimetres.
 const NUDGE: f32 = 20.0;
 /// The most turns to measure one by, and the most in a second.
@@ -172,6 +171,8 @@ pub enum Trouble {
     CannotDo,
     /// The probe touched nothing.
     NoTouch,
+    /// One of the machine's macros cannot be worked out, or says that something is wrong.
+    Macro,
 }
 
 /// How the last job ended.
@@ -741,6 +742,23 @@ const FRESH: Modes = Modes {
     lights: Lights::No,
 };
 
+/// What a macro says of the job. The rest of its lines come first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    /// It is to pause.
+    Pauses,
+    /// It goes on after that, with a macro for it if there is one.
+    Resumes,
+    /// Things have to be as they were before.
+    GoesBack,
+    Cancels,
+}
+
+/// How fast the head goes back to where it was before a pause: Klipper's `recover_velocity`.
+const RECOVER: f32 = 50.0;
+/// The state that a pause saves.
+const PAUSED: &[u8] = b"RESUME NAME=PAUSE_STATE";
+
 /// How many states a job can have saved at a time, by different names.
 const SAVED: usize = 8;
 
@@ -788,6 +806,16 @@ pub struct Controller<const N: usize> {
     line: [u8; LINE],
     line_len: usize,
     line_no: u32,
+    /// The names of the machine's macros, the one that a job is in, and what that has said of
+    /// the job as a whole.
+    names: Names,
+    script: Script,
+    ends: Option<Ends>,
+    /// How long the line is that called it.
+    called: usize,
+    /// When the job began, and how many there were by then.
+    began: u32,
+    jobs: u32,
 
     job: bool,
     len: u32,
@@ -922,6 +950,12 @@ impl<const N: usize> Controller<N> {
             line: [0; LINE],
             line_len: 0,
             line_no: 0,
+            names: Names::NONE,
+            script: Script::new(),
+            ends: None,
+            called: 0,
+            began: 0,
+            jobs: 0,
             job: false,
             len: 0,
             ended: None,
@@ -1799,6 +1833,8 @@ impl<const N: usize> Controller<N> {
         self.arc = None;
         self.fed_from = self.fed_to;
         self.line_len = 0;
+        self.script.forget();
+        self.ends = None;
     }
 
     fn cancel(&mut self) {
@@ -1918,6 +1954,8 @@ impl<const N: usize> Controller<N> {
         self.fed_from = 0;
         self.fed_to = 0;
         self.line_no = 0;
+        self.began = self.now;
+        self.jobs = self.jobs.wrapping_add(1);
         self.ended = None;
         self.trouble = None;
         self.modes = Modes {
@@ -2071,6 +2109,9 @@ impl<const N: usize> Controller<N> {
             // As far back as the job has it already.
             let back = millimetres(self.furthest - self.engine.place()[E]);
             self.back = [if back <= PULLS { back } else { 0.0 }; 2];
+            if self.has_parked(at) {
+                return false;
+            }
             self.pull_back();
         }
         if self.tool == Kind::Laser {
@@ -2089,6 +2130,19 @@ impl<const N: usize> Controller<N> {
             self.spindle = 0.0;
         }
         false
+    }
+
+    /// Whether a macro of the machine's own for a pause has taken the head somewhere. Then
+    /// that is where it waits, with the filament as that left it.
+    fn has_parked(&self, at: [f32; 3]) -> bool {
+        if self.ends != Some(Ends::Resumes) {
+            return false;
+        }
+        let paused = Words::read(PAUSED).as_ref().map_or(0, mark);
+        let mut saved = self.saved.iter().flatten();
+        saved
+            .find(|saved| saved.mark == paused)
+            .is_some_and(|saved| (0..3).any(|i| fabsf(saved.at[i] as f32 - at[i]) > 0.5))
     }
 
     /// The way off what is being made: up, or for a belt a little further on, and then
@@ -2334,6 +2388,9 @@ impl<const N: usize> Controller<N> {
         if self.engine.is_full() {
             return false;
         }
+        if let Some(more) = self.script_on() {
+            return more;
+        }
         // At most so many bytes at a time, so as not to take long over a
         // comment that goes on for ever.
         for _ in 0..256 {
@@ -2483,8 +2540,9 @@ impl<const N: usize> Controller<N> {
 
     fn read_line(&mut self) {
         self.line_no += 1;
-        let text = self.line;
-        let text = text[..self.line_len].trim_ascii();
+        let line = self.line;
+        let text = line[..self.line_len].trim_ascii();
+        let is_whole = self.line_len < LINE;
         self.line_len = 0;
         if text.starts_with(b";LAYER_CHANGE") || text.starts_with(b";LAYER:") {
             self.layers.rotate_right(1);
@@ -2492,6 +2550,17 @@ impl<const N: usize> Controller<N> {
             self.layer += 1;
             self.opens = true;
         }
+        if self.names.has(command(text)) {
+            match is_whole {
+                true => self.call(text),
+                false => self.fail(Trouble::Unreadable),
+            }
+            return;
+        }
+        self.obey_text(text);
+    }
+
+    fn obey_text(&mut self, text: &[u8]) {
         let done = match Words::read(text) {
             // Klipper's own commands are words.
             Some(words) => self.obey_words(&words),
@@ -2505,6 +2574,135 @@ impl<const N: usize> Controller<N> {
         };
         if let Err(trouble) = done {
             self.fail(trouble);
+        }
+    }
+
+    // ---- Macros ----
+
+    /// From now on lines that begin with one of these are somebody else's to work out: see
+    /// [`Self::asks`].
+    pub fn set_names(&mut self, names: &Names) {
+        self.names = *names;
+    }
+
+    /// What it has to know of a macro before it can go on, if anything.
+    pub fn asks(&self) -> Option<Ask> {
+        let call = self.script.asks.filter(|_| self.script.is_on)?;
+        let call = call.then(|| &self.line[..self.called]);
+        Some(Ask::new(self.script.id, call, self.stands_for_macros()))
+    }
+
+    /// Tells it. Nothing happens unless `id` is what it asked last.
+    pub fn answer(&mut self, id: u32, answer: Answer<'_>) {
+        if !self.script.is_on || self.script.asks.is_none() || self.script.id != id {
+            return;
+        }
+        let fits = match answer {
+            Answer::Lines(lines, is_last) => self.script.give(lines, is_last),
+            Answer::Wrong => false,
+        };
+        if !fits {
+            self.fail(Trouble::Macro);
+        }
+    }
+
+    /// Asks for what a line comes to, which stays here meanwhile.
+    fn call(&mut self, line: &[u8]) {
+        self.line[..line.len()].copy_from_slice(line);
+        self.called = line.len();
+        self.script.call();
+    }
+
+    /// Goes on with a macro, or with what it has said of the job. `None` if there is nothing
+    /// of the kind, and otherwise whether there is more to do at once.
+    fn script_on(&mut self) -> Option<bool> {
+        if self.script.is_on {
+            if self.script.asks.is_some() {
+                return Some(false);
+            }
+            let mut line = [0; LINE];
+            if let Some(len) = self.script.next(&mut line) {
+                self.obey_text(line[..len].trim_ascii());
+            }
+            return Some(true);
+        }
+        match self.ends? {
+            Ends::Pauses => {
+                self.ends = Some(Ends::Resumes);
+                self.after(Then::Wait(Reason::Program));
+            }
+            Ends::Cancels => {
+                self.ends = None;
+                self.after(Then::Cancel);
+            }
+            Ends::Resumes if self.names.has(b"RESUME") => {
+                // If that does not go back by itself, it is done afterwards.
+                self.ends = Some(Ends::GoesBack);
+                self.call(b"RESUME");
+            }
+            Ends::Resumes | Ends::GoesBack => self.go_back(None),
+        }
+        Some(true)
+    }
+
+    /// Has everything be as it was before a pause.
+    fn go_back(&mut self, speed: Option<f32>) {
+        self.ends = None;
+        if let Some(words) = Words::read(PAUSED)
+            && let Err(trouble) = self.restore(&words, Some(speed.unwrap_or(RECOVER)))
+        {
+            self.fail(trouble);
+        }
+    }
+
+    fn stands_for_macros(&self) -> Stands {
+        let at = self.exact_end();
+        let used = self.engine.end_of_filament() - f64::from(self.used_before);
+        let waiting = &self.changes[..self.changes_waiting];
+        // What the job has said already, although the head is not there yet.
+        let target = |which: usize| {
+            waiting.iter().rev().find_map(|(_, change)| match change {
+                Change::Heat(of, to) if *of == which => Some(*to),
+                _ => None,
+            })
+        };
+        let fan = waiting.iter().rev().find_map(|(_, change)| match change {
+            Change::Fan(to) => Some(*to),
+            _ => None,
+        });
+        let limits = &self.profile.engine.limits;
+        Stands {
+            job: self.jobs,
+            at: [at[0], at[1], at[2], used],
+            said: core::array::from_fn(|i| match i {
+                E => self.modes.e,
+                _ => at[i] - f64::from(self.zero[i]),
+            }),
+            offset: self.modes.offset,
+            feed: self.modes.feed,
+            speed: self.speed,
+            flow: self.modes.flow,
+            relative: [self.modes.relative, self.modes.relative_e],
+            heat: [NOZZLE, BED].map(|i| {
+                let heater = self.heaters[i].as_ref()?;
+                let target = target(i).unwrap_or(heater.target());
+                Some([heater.now(), target, self.power[i]])
+            }),
+            coldest: self.profile.coldest,
+            fan: fan.unwrap_or(self.fan),
+            homed: self.homed,
+            reach: [limits.min, limits.max],
+            pace: self.engine.pace(),
+            smooth: self.modes.smooth,
+            retraction: self.modes.retraction,
+            byte: self.fed_from,
+            len: self.len,
+            seconds: self.now.wrapping_sub(self.began) as f32 / 1000.0,
+            used: used as f32,
+            filament: (self.profile.sensor == FilamentSensor::Switch)
+                .then_some(self.gone < GONE_FOR),
+            paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
+            follows: self.engine.mesh().is_some(),
         }
     }
 
@@ -2626,48 +2824,14 @@ impl<const N: usize> Controller<N> {
             }
             b"SAVE_GCODE_STATE" => {
                 sound()?;
-                let now = Saved {
-                    mark: mark(words),
-                    relative: self.modes.relative,
-                    relative_e: self.modes.relative_e,
-                    feed: self.modes.feed,
-                    speed: self.speed,
-                    flow: self.modes.flow,
-                    e: self.modes.e,
-                    zero: self.zero,
-                    offset: self.modes.offset,
-                    at: self.exact_end(),
-                };
-                let mut saved = self.saved.iter_mut();
-                let same = |s: &&mut Option<Saved>| s.is_some_and(|s| s.mark == now.mark);
-                let place = match saved.find(same) {
-                    Some(place) => place,
-                    None => {
-                        let free = self.saved.iter_mut().find(|s| s.is_none());
-                        free.ok_or(Trouble::CannotDo)?
-                    }
-                };
-                *place = Some(now);
+                self.save(mark(words))?;
             }
             b"RESTORE_GCODE_STATE" => {
                 sound()?;
-                let wanted = mark(words);
-                let mut saved = self.saved.iter().flatten();
-                let then = *saved
-                    .find(|saved| saved.mark == wanted)
-                    .ok_or(Trouble::CannotDo)?;
-                self.modes.relative = then.relative;
-                self.modes.relative_e = then.relative_e;
-                self.modes.feed = then.feed;
-                self.modes.flow = then.flow;
-                // The filament is where it is, and is called what it was called then.
-                self.modes.e = then.e;
-                self.modes.offset = then.offset;
-                self.speed = then.speed;
-                self.zero = then.zero;
-                if number("MOVE")?.is_some_and(|goes| goes != 0.0) {
-                    self.goes_as_told(then.at, 0.0, within("MOVE_SPEED", 0.0..=1e6)?)?;
-                }
+                let goes = number("MOVE")?.is_some_and(|goes| goes != 0.0);
+                let speed = within("MOVE_SPEED", 0.0..=1e6)?;
+                let speed = speed.unwrap_or(f32::INFINITY);
+                self.restore(words, goes.then_some(speed))?;
             }
             b"SET_GCODE_OFFSET" => {
                 sound()?;
@@ -2726,11 +2890,71 @@ impl<const N: usize> Controller<N> {
                     self.after(Then::Follow(true));
                 }
             }
+            // In a macro the rest of that comes first.
+            b"PAUSE" if self.script.is_on => {
+                if self.ends.is_none() {
+                    self.save(Words::read(PAUSED).as_ref().map_or(0, mark))?;
+                    self.ends = Some(Ends::Pauses);
+                }
+            }
             b"PAUSE" => self.after(Then::Wait(Reason::Program)),
+            b"RESUME" if self.ends == Some(Ends::GoesBack) => {
+                self.go_back(within("VELOCITY", 0.1..=1e6)?);
+            }
+            b"CANCEL_PRINT" if self.script.is_on => self.ends = Some(Ends::Cancels),
             b"CANCEL_PRINT" => self.after(Then::Cancel),
             _ => {}
         }
         Ok(())
+    }
+
+    /// Keeps how places are said, to go back to that.
+    fn save(&mut self, mark: u64) -> Result<(), Trouble> {
+        let now = Saved {
+            mark,
+            relative: self.modes.relative,
+            relative_e: self.modes.relative_e,
+            feed: self.modes.feed,
+            speed: self.speed,
+            flow: self.modes.flow,
+            e: self.modes.e,
+            zero: self.zero,
+            offset: self.modes.offset,
+            at: self.exact_end(),
+        };
+        let mut saved = self.saved.iter_mut();
+        let place = match saved.find(|s| s.is_some_and(|s| s.mark == mark)) {
+            Some(place) => place,
+            None => {
+                let free = self.saved.iter_mut().find(|s| s.is_none());
+                free.ok_or(Trouble::CannotDo)?
+            }
+        };
+        *place = Some(now);
+        Ok(())
+    }
+
+    /// Has places be said again as when that was kept, and if `goes` brings the head back at
+    /// so many mm/s, or as fast as it was going then if that is without end.
+    fn restore(&mut self, words: &Words<'_>, goes: Option<f32>) -> Result<(), Trouble> {
+        let wanted = mark(words);
+        let mut saved = self.saved.iter().flatten();
+        let then = *saved
+            .find(|saved| saved.mark == wanted)
+            .ok_or(Trouble::CannotDo)?;
+        self.modes.relative = then.relative;
+        self.modes.relative_e = then.relative_e;
+        self.modes.feed = then.feed;
+        self.modes.flow = then.flow;
+        // The filament is where it is, and is called what it was called then.
+        self.modes.e = then.e;
+        self.modes.offset = then.offset;
+        self.speed = then.speed;
+        self.zero = then.zero;
+        match goes {
+            Some(speed) => self.goes_as_told(then.at, 0.0, Some(speed).filter(|s| s.is_finite())),
+            None => Ok(()),
+        }
     }
 
     /// Does something that says how the machine goes from now on, once it rests. A job that
@@ -3630,7 +3854,14 @@ impl<const N: usize> Controller<N> {
     /// Reads a few more lines of what is done. Whether there is more to do at once.
     fn read_on(&mut self, to: u32) -> bool {
         let mut lines = 0;
-        while self.fed_from < to {
+        while self.fed_from < to || self.script.is_on || self.ends.is_some() {
+            if let Some(more) = self.script_on() {
+                lines += 1;
+                if !more || self.state != State::Returning || lines == 8 {
+                    return more;
+                }
+                continue;
+            }
             if self.fed_from == self.fed_to {
                 return false;
             }
@@ -3665,7 +3896,8 @@ impl<const N: usize> Controller<N> {
         }
         if now.step == Back::Read {
             let more = self.read_on(now.place.at);
-            if self.fed_from < now.place.at || self.state != State::Returning {
+            let is_through = self.fed_from >= now.place.at && !self.script.is_on;
+            if !is_through || self.ends.is_some() || self.state != State::Returning {
                 return more;
             }
             now = self.returning.unwrap_or(now);

@@ -45,10 +45,11 @@ fn main() {
         .expect("the printers");
     let all: Map<String, Value> = serde_json::from_str(&text).expect("the printers");
     let mut table = Table::default();
-    let printers: Map<String, Value> = all
+    let mut printers: Map<String, Value> = all
         .into_iter()
         .map(|(id, printer)| (id, table.shorten(printer)))
         .collect();
+    table.sort(printers.values_mut());
     let printers = json!({ "t": table.pairs, "p": printers });
     fs::write(
         out.join("printers.json.gz"),
@@ -141,6 +142,8 @@ fn global_script(global: &str, module: &str) -> String {
 struct Table {
     pairs: Vec<Value>,
     known: HashMap<String, usize>,
+    /// How each pair is to be sorted: how much is inside of what is inside of it, and itself.
+    order: Vec<(usize, String)>,
 }
 
 impl Table {
@@ -153,6 +156,9 @@ impl Table {
                         return *at;
                     }
                     let value = self.shorten(value);
+                    let mut deep = 0;
+                    each(&value, &mut |pair| deep = deep.max(self.order[pair].0 + 1));
+                    self.order.push((deep, key.clone()));
                     self.pairs.push(json!([name, value]));
                     self.known.insert(key, self.pairs.len() - 1);
                     self.pairs.len() - 1
@@ -162,6 +168,50 @@ impl Table {
             Value::Array(list) => list.into_iter().map(|v| self.shorten(v)).collect(),
             other => other,
         }
+    }
+}
+
+impl Table {
+    /// Puts pairs that are alike beside each other: gzip then takes a quarter less.
+    fn sort<'a>(&mut self, printers: impl Iterator<Item = &'a mut Value>) {
+        let mut order: Vec<usize> = (0..self.pairs.len()).collect();
+        order.sort_by_key(|&pair| &self.order[pair]);
+        let mut now = vec![0; order.len()];
+        for (to, from) in order.iter().enumerate() {
+            now[*from] = to;
+        }
+        self.pairs = order.iter().map(|&pair| self.pairs[pair].take()).collect();
+        for value in &mut self.pairs {
+            renumber(value, &now);
+        }
+        printers.for_each(|value| renumber(value, &now));
+    }
+}
+
+/// The numbers of the pairs in what [`Table::shorten`] made.
+fn each(value: &Value, seen: &mut impl FnMut(usize)) {
+    match value {
+        Value::Object(object) => {
+            let pairs = object["d"].as_array().expect("only those are left");
+            pairs
+                .iter()
+                .filter_map(Value::as_u64)
+                .for_each(|pair| seen(pair as usize));
+        }
+        Value::Array(list) => list.iter().for_each(|value| each(value, seen)),
+        _ => {}
+    }
+}
+
+fn renumber(value: &mut Value, now: &[usize]) {
+    match value {
+        Value::Object(object) => {
+            for pair in object["d"].as_array_mut().expect("only those are left") {
+                *pair = now[pair.as_u64().expect("a number") as usize].into();
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(|value| renumber(value, now)),
+        _ => {}
     }
 }
 

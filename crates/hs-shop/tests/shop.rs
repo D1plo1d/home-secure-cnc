@@ -2,7 +2,7 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, Settings, State};
+use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, Settings, State, Trouble};
 use hs_shop::{
     Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken, RollId, Shape,
     Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
@@ -1096,6 +1096,88 @@ fn setting_up_as_the_app_asks_for_it() {
     works.until(10, "it has moved", |w| {
         (w.rigs[0].0.motors.position()[2] - 10.0).abs() < 0.01
     });
+}
+
+#[test]
+fn a_machine_has_its_macros() {
+    let start = "\
+[gcode_macro START]
+variable_z: 0.2
+gcode:
+  {% set to = printer.save_variables.variables.nozzle|default(200) %}
+  G28
+  M83
+  M109 S{to}
+  G1 Z{z + params.LIFT|default(0)|float}
+  SAVE_VARIABLE VARIABLE=nozzle VALUE={to + 1}
+  {% if to > 201 %}
+    { action_raise_error('that is <enough>') }
+  {% endif %}
+[save_variables]
+";
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.shop.set_most_kept(16_000);
+    let set_up = |settings: &str, machine: Option<u32>| {
+        What::SetUp(w::SetUp {
+            machine,
+            name: "Ada".into(),
+            model: "Creality Ender-3".into(),
+            cura: "creality_ender3".into(),
+            slicing: "{}".into(),
+            settings: settings.into(),
+        })
+    };
+    let mut say = |what: What| works.with(|shop, drives| ask(shop, drives, what));
+    let whole = format!("{start}{ENDER}");
+    let wrong = say(set_up(&whole.replace("{% endif %}", ""), None));
+    assert_eq!(
+        wrong,
+        Said::Wrong(w::Wrong {
+            section: "gcode_macro".into(),
+            key: "[gcode_macro START]: line 9: there is no endif".into(),
+            why: "macro".into(),
+        })
+    );
+    assert_eq!(say(set_up(&whole, None)), Said::Number(0));
+    let long = format!("{whole}#{}", "x".repeat(9000));
+    assert_ne!(say(set_up(&long, Some(0))), Said::Number(0));
+
+    works.load(0, "PLA", "#ffffff");
+    let head = "; filament_type = PLA\n; layer_height = 0.2\n; nozzle_diameter = 0.4\n";
+    let job = format!("{head}START LIFT=0.1\nG1 X20 Y10 F9000\nG1 X60 E2 F3000\nG1 Z10\n");
+    let id = works.file("one", &job);
+    let parts = vec![part("one", 3, &[id])];
+    works.shop.add(package("One", 1, parts)).unwrap();
+    works.shop.clear(0, true);
+    let ends = |works: &mut Works| {
+        works.until(300, "it ends", |w| {
+            matches!(w.shop.stations[0].work, Work::Done(..))
+        });
+        let Work::Done(_, ended) = works.shop.stations[0].work else {
+            unreachable!()
+        };
+        ended
+    };
+    assert_eq!(ends(&mut works), Ended::Done);
+    // What it has saved is there after a restart, and the next job goes by it.
+    let kept = works.shop.to_bytes();
+    let mut again = Shop::new(Vec::new(), works.shop_files());
+    again.set_most_machines(1);
+    assert!(again.restore_bytes(&kept));
+    let saved = b"{'nozzle': 201}";
+    let again = again.to_bytes();
+    assert!(
+        [kept, again]
+            .iter()
+            .all(|all| all.windows(saved.len()).any(|w| w == saved))
+    );
+    works.shop.clear(0, true);
+    assert_eq!(ends(&mut works), Ended::Done);
+    works.shop.clear(0, true);
+    assert_eq!(ends(&mut works), Ended::Failed(Trouble::Macro, 4));
+    let all = works.with(look);
+    let said = "\"said\":\"START: line 9: that is \\u003cenough>\"";
+    assert!(all.contains(said), "{all}");
 }
 
 /// `ENDER`'s hot end on a machine that moves in another way.
