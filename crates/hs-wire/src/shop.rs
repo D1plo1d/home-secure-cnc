@@ -1281,6 +1281,10 @@ pub enum CommandWhat {
     GoOn,
     /// The nozzle touches a sheet on it that is so many mm thick.
     Touches(f32),
+    /// A person has pushed every axis without a switch to its end by hand.
+    Here,
+    /// Let the motors go, so that it can be pushed.
+    LetGo,
 }
 
 impl CommandWhat {
@@ -1309,6 +1313,8 @@ impl CommandWhat {
     pub const POWER: u32 = 24;
     pub const GO_ON: u32 = 25;
     pub const TOUCHES: u32 = 26;
+    pub const HERE: u32 = 27;
+    pub const LET_GO: u32 = 28;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1320,7 +1326,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 26;
+    pub const LAST: u32 = 28;
 }
 
 impl Owned for Command {
@@ -1416,6 +1422,8 @@ impl Owned for Command {
                 let Some(CommandWhat::Touches(v)) = &mut self.what else { return None };
                 To::F32(v)
             }
+            218 => { self.what = Some(CommandWhat::Here); return None }
+            226 => { self.what = Some(CommandWhat::LetGo); return None }
             _ => return None,
         })
     }
@@ -1449,6 +1457,8 @@ impl Owned for Command {
             Some(CommandWhat::Power(v)) => { put_fixed32(out, 24, v.to_bits()); }
             Some(CommandWhat::GoOn) => put_length(out, 25, 0),
             Some(CommandWhat::Touches(v)) => { put_fixed32(out, 26, v.to_bits()); }
+            Some(CommandWhat::Here) => put_length(out, 27, 0),
+            Some(CommandWhat::LetGo) => put_length(out, 28, 0),
         }
     }
 }

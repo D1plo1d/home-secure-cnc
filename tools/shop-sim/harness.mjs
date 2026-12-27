@@ -114,12 +114,9 @@ export async function answer(app, answers) {
   }
   throw new Error("failed: it goes on asking");
 }
-/** Tries the motors and switches of machine `i` as a person would, and lets it find its place. */
-export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], paper = true } = {}) {
-  await fetch(`http://localhost:${port}/bed/${i}/switches`);
-  // Until it has let go of them.
-  await new Promise((r) => setTimeout(r, 2200));
-  for (const k of right.filter((k) => k < motors)) {
+/** Has each of these motors move, and says that it went the right way. */
+export async function tryMotors(app, motors) {
+  for (const k of motors) {
     const right = app.locator(`[data-right="${k}"]`);
     // A tap just as the last one still turns does nothing, and a person taps again.
     for (let n = 0; n < 5 && !await right.count(); n += 1) {
@@ -128,6 +125,13 @@ export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], p
     }
     await right.click({ timeout: 20000 });
   }
+}
+/** Tries the motors and switches of machine `i` as a person would, and lets it find its place. */
+export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], paper = true } = {}) {
+  await fetch(`http://localhost:${port}/bed/${i}/switches`);
+  // Until it has let go of them.
+  await new Promise((r) => setTimeout(r, 2200));
+  await tryMotors(app, right.filter((k) => k < motors));
   // A tap just as the last motor still turns does nothing, and a person taps again.
   for (let n = 0; n < 5; n += 1) {
     await app.locator("[data-home]:enabled").click({ timeout: 30000 });

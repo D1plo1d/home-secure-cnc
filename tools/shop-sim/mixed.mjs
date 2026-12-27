@@ -36,7 +36,7 @@ try {
   await app.getByRole("button", { name: "Set up a printer" }).click();
   await app.getByRole("button", { name: "A laser cutter" }).click();
   const asked = await answer(app, {
-    how: "corexy", lifts: "false", size0: 400, size1: 300, microsteps: 16, steps: "200", "turn-x": 40, "turn-y": 40, "end-x": 0, "end-y": 0,
+    how: "corexy", lifts: "false", ends: "xy", size0: 400, size1: 300, microsteps: 16, steps: "200", "turn-x": 40, "turn-y": 40, "end-x": 0, "end-y": 0,
     speed: 300, accel: 3000, type: "diode", cycle: "0.001", most: 100, lid: "^!", cooling: "none",
   });
   check(!asked.includes("least") && !asked.includes("laser-x"), `a diode alone is not asked how little lights a tube, nor where it is: ${asked}`);

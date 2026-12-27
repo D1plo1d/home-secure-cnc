@@ -230,6 +230,12 @@ pub enum Command {
     Clear,
     /// Home these axes: X, Y, Z.
     Home([bool; 3]),
+    /// A person has pushed every axis that has no switch to its end by hand: that is where
+    /// they are. The others home after it, if they have not.
+    Here,
+    /// Let the motors go, so that a person can push the machine. It does not know where it is
+    /// from then on.
+    LetGo,
     /// Move by this much, in millimetres, at this speed, mm/s.
     Jog([f32; 3], f32),
     /// Push this much filament, in millimetres, at this speed, mm/s.
@@ -292,6 +298,9 @@ pub enum Refusal {
     Nothing,
     /// The machine does not know where it is: home it first.
     NotHomed,
+    /// The same, and it has axes without a switch: push them to their ends first, and say so
+    /// with [`Command::Here`].
+    ByHand,
     /// The nozzle is too cold.
     Cold,
     /// Hotter than allowed.
@@ -397,6 +406,9 @@ pub struct Status {
     pub uncooled: bool,
     /// Which axes know where they are.
     pub homed: [bool; 3],
+    /// Whether an axis without a switch does not know where it is, so that nothing works
+    /// before [`Command::Here`].
+    pub lost: bool,
     /// Where the head is, in the machine, in millimetres.
     pub position: [f32; 3],
     /// Where the job's zero is, in the machine, in millimetres.
@@ -962,6 +974,7 @@ impl<const N: usize> Controller<N> {
             open: self.is_open(),
             uncooled: self.is_uncooled(),
             homed: self.homed,
+            lost: self.is_lost(),
             position: [x, y, z],
             zero: self.zero,
             used: e - self.used_before,
@@ -993,11 +1006,25 @@ impl<const N: usize> Controller<N> {
             .returning
             .is_some_and(|r| matches!(r.step, Back::Read | Back::Bed | Back::Free));
         !self.engine.is_still()
-            || self.homed.contains(&true)
+            || self.homed != self.profile.known()
             || (self.job && !sticks)
             || self
                 .turning
                 .is_some_and(|t| matches!(t.found, Found::Yes | Found::Left))
+    }
+
+    fn is_lost(&self) -> bool {
+        let by_hand = self.profile.by_hand();
+        (0..3).any(|i| by_hand[i] && !self.homed[i])
+    }
+
+    /// Refuses what moves the machine by itself, until every axis without a switch has been
+    /// pushed to its end.
+    fn is_placed(&self) -> Result<(), Refusal> {
+        match self.is_lost() {
+            true => Err(Refusal::ByHand),
+            false => Ok(()),
+        }
     }
 
     /// Steps each motor has taken, for tests.
@@ -1043,6 +1070,7 @@ impl<const N: usize> Controller<N> {
                 if self.state != State::Idle || !self.engine.is_done() {
                     return Err(Refusal::Busy);
                 }
+                self.is_placed()?;
                 self.is_shut()?;
                 self.belt_starts_here();
                 self.begin(len);
@@ -1137,7 +1165,39 @@ impl<const N: usize> Controller<N> {
                 if !self.is_free() || !self.engine.is_done() {
                     return Err(Refusal::Busy);
                 }
+                self.is_placed()?;
                 self.home(axes, false);
+                Ok(())
+            }
+            Command::Here => {
+                let by_hand = self.profile.by_hand();
+                if by_hand == [false; 3] {
+                    return Err(Refusal::CannotDo);
+                }
+                if self.state != State::Idle || self.job || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                self.turning = None;
+                self.unfollow();
+                let mut at = self.engine.end();
+                for i in (0..3).filter(|&i| by_hand[i]) {
+                    at[i] = self.profile.home[i].at;
+                    self.homed[i] = true;
+                }
+                self.engine.set_position(at);
+                self.since = self.now;
+                self.home(self.homed.map(|homed| !homed), false);
+                Ok(())
+            }
+            Command::LetGo => {
+                if self.state != State::Idle || self.job || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                self.turning = None;
+                match self.is_delta() {
+                    true => self.part(),
+                    false => self.homed = self.profile.known(),
+                }
                 Ok(())
             }
             Command::Jog(by, speed) => {
@@ -1456,6 +1516,7 @@ impl<const N: usize> Controller<N> {
             Command::Start(_) => head || (filament && self.tool == Kind::Printer),
             Command::Extrude(..) | Command::Nudge(3, _) => filament,
             Command::Home(_)
+            | Command::Here
             | Command::Jog(..)
             | Command::Nudge(..)
             | Command::Trim(_)
@@ -2984,7 +3045,10 @@ impl<const N: usize> Controller<N> {
     }
 
     fn can_return(&self) -> bool {
-        self.tool == Kind::Printer && self.profile.belt.is_none()
+        // Where the head is without a switch nobody can say with a print in the way.
+        self.tool == Kind::Printer
+            && self.profile.belt.is_none()
+            && self.profile.by_hand() == [false; 3]
     }
 
     /// Goes back to where a job was when the power went, with what it had made still on the
@@ -3373,6 +3437,9 @@ impl<const N: usize> Controller<N> {
         if self.profile.known()[2] {
             // A belt begins wherever it is, and what does not move is there.
             axes[2] = false;
+        }
+        for (axis, by_hand) in axes.iter_mut().zip(self.profile.by_hand()) {
+            *axis &= !by_hand;
         }
         self.homing = Some(Homing {
             axes,

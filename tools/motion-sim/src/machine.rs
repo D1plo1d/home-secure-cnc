@@ -20,6 +20,7 @@ const MS: usize = 10 * SLOTS_PER_SAMPLE;
 /// A quick bed-slinger.
 pub fn printer_profile() -> Profile {
     let home = |at, fast, slow| HomeConfig {
+        by_hand: false,
         at_max: false,
         at,
         fast,
@@ -88,6 +89,7 @@ pub fn mill_profile() -> Profile {
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;
     profile.home[2] = HomeConfig {
+        by_hand: false,
         at_max: true,
         at: 0.0,
         fast: 15.0,
@@ -360,6 +362,19 @@ impl<const N: usize> Machine<N> {
         self.motors.hang(self.start);
     }
 
+    /// Somebody pushes the head, or tries to: it only goes while the motors are off. Whether
+    /// it did.
+    pub fn push(&mut self, to: [f64; 3]) -> bool {
+        let still = !self.controller.status().holds;
+        if still {
+            let at = self.position();
+            for i in 0..3 {
+                self.start[i] += to[i] - at[i];
+            }
+        }
+        still
+    }
+
     /// Where the head really is, and how much filament has gone in.
     pub fn position(&self) -> [f64; 4] {
         let mut at = self.motors.position();
@@ -367,6 +382,11 @@ impl<const N: usize> Machine<N> {
             at[i] += self.start[i];
         }
         at
+    }
+
+    /// The axes that have no switch.
+    pub fn by_hand(&self) -> [bool; 3] {
+        self.profile.by_hand()
     }
 
     /// Whether it cuts.
@@ -460,7 +480,7 @@ impl<const N: usize> Machine<N> {
             } else {
                 at <= self.ends[i]
             };
-            inputs.home[i] = self.switches && there;
+            inputs.home[i] = self.switches && there && !home.by_hand;
         }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);

@@ -1399,3 +1399,28 @@ fn one_machine_prints_and_cuts() {
     });
     assert_eq!(works.rigs[0].0.let_out, 0);
 }
+
+#[test]
+fn a_printer_that_was_not_pushed_to_its_corner_waits_for_that() {
+    let mut works = Works::new(vec![by_hand()]);
+    works.load(0, "PLA", "#ffffff");
+    let plate = works.file("plate", &gcode("PLA", 0.2, 50));
+    let plate = part("plate", 2, &[plate]);
+    works.shop.add(package("plate", 1, vec![plate])).unwrap();
+    works.shop.clear(0, true);
+    for _ in 0..300 {
+        works.step();
+    }
+    // It says what it would make, and does not begin.
+    let station = &works.shop.stations[0];
+    assert!(station.next.is_some() && station.work == Work::Clear);
+    assert!(works.rigs[0].status().lost);
+    assert!(works.rigs[0].0.push([0.0, 0.0, 30.0]));
+    let here = works.with(|_, drives| drives[0].command(Command::Here));
+    assert_eq!(here, Ok(()));
+    let printed = |w: &Works| matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done));
+    works.until(600, "it prints by itself", printed);
+    // And the next one too: it still knows where it is.
+    works.shop.clear(0, true);
+    works.until(600, "so does the next", printed);
+}
