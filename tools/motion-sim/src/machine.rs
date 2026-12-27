@@ -6,8 +6,9 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Answer, Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind,
-    Names, Outputs, Place, Probe, Profile, Refusal, Settings, State, TICK_MS, Tools, Verify,
+    Answer, Block, Command, Controller, FanConfig, FilamentSensor, HeaterConfig, HomeConfig,
+    Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile, Refusal, Settings, State,
+    TICK_MS, Tools, Verify,
 };
 use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -59,6 +60,7 @@ pub fn printer_profile() -> Profile {
                 pid_ki: 1.06,
                 pid_kd: 109.0,
                 max_delta: None,
+                smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::NOZZLE,
             }),
             Some(HeaterConfig {
@@ -69,9 +71,13 @@ pub fn printer_profile() -> Profile {
                 pid_ki: 0.77,
                 pid_kd: 948.0,
                 max_delta: None,
+                smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::BED,
             }),
         ],
+        fan: FanConfig::USUAL,
+        nozzle_fan: NozzleFan::USUAL,
+        idle: 600.0,
         coldest: 170.0,
         lift: 10.0,
         retract: 2.0,
@@ -257,6 +263,10 @@ pub struct Machine<const N: usize = 128> {
     pub ends: [f64; 3],
     /// Its nozzle and bed.
     pub blocks: [Block; 2],
+    /// How many times [`TICK_MS`] it takes until they get the power that they are to have.
+    /// None on a real one.
+    pub heat_late: usize,
+    powers: VecDeque<[f32; 2]>,
     /// What everything but the motors does.
     pub outputs: Outputs,
     /// How high what the probe touches is, in the machine.
@@ -333,6 +343,8 @@ impl<const N: usize> Machine<N> {
             profile,
             start,
             blocks: [Block::new(5.0, 0.012), Block::new(1.2, 0.006)],
+            heat_late: 0,
+            powers: VecDeque::new(),
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
             bed: |_, _| 0.0,
@@ -544,7 +556,12 @@ impl<const N: usize> Machine<N> {
             inputs.probe |= !pin;
         }
         if self.ms.is_multiple_of(TICK_MS) {
-            let powers = self.outputs.heat;
+            self.powers.push_back(self.outputs.heat);
+            let late = self.powers.len() > self.heat_late;
+            let powers = match late {
+                true => self.powers.pop_front().unwrap_or_default(),
+                false => [0.0; 2],
+            };
             let readings = [0, 1].map(|i| {
                 let seen = self.blocks[i].step(powers[i], TICK_MS as f32 / 1000.0);
                 (i == 1 || self.sensor).then_some(seen)

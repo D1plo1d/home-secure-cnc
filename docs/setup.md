@@ -155,6 +155,8 @@ works the other way round.
 | `[probe]`, `[bltouch]` | offsets, speed. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
+| `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |
+| `[verify_heater extruder]`, `heater_bed`, `[idle_timeout]` | as in Klipper, but for `gcode` |
 | `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |

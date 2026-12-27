@@ -17,6 +17,7 @@ extern crate std;
 mod ahead;
 mod config;
 mod controller;
+mod fan;
 mod gcode;
 mod heat;
 mod profile;
@@ -29,8 +30,9 @@ pub use controller::{
     Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, State, Status,
     TICK_MS, Trouble,
 };
+pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};
-pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, Verify};
+pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use profile::{
     BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile, Retraction, Shaping, Source,

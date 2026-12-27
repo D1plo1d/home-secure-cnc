@@ -25,7 +25,9 @@ use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_rtos::CurrentThreadHandle;
-use hs_cnc::{Controller, Inputs, Outputs, Profile, Refusal, Scale, State, TICK_MS, Thermistor};
+use hs_cnc::{
+    Controller, Inputs, Outputs, Profile, Refusal, Scale, Share, State, TICK_MS, Thermistor,
+};
 use hs_motion::SLOT_HZ;
 use static_cell::StaticCell;
 
@@ -37,8 +39,10 @@ const CHUNK: usize = 1000;
 const AHEAD: usize = 12;
 /// A buffer that has not made room for this long is not being played.
 const STUCK: Duration = Duration::from_millis(2 * AHEAD as u64);
-/// The heaters and the fan are switched on for a share of this long.
-const PWM: Duration = Duration::from_millis(100);
+/// What is hot is switched on for a share of so many microseconds, and a fan of as many as with
+/// Klipper: it would be heard to stutter.
+const SLOW: u32 = 100_000;
+const QUICK: u32 = 10_000;
 /// The highest there is.
 const PRIORITY: usize = 31;
 /// The chip restarts if this core stops for this long. Restarting turns every
@@ -208,10 +212,9 @@ impl Sensors {
 
 /// Everything that is switched on for a share of the time.
 struct Powers {
-    heaters: [Output<'static>; 2],
-    fan: Output<'static>,
-    nozzle_fan: Output<'static>,
-    air: Output<'static>,
+    /// The nozzle, the bed, the part's fan, the nozzle's own and a laser's air, with how each is
+    /// shared out.
+    shared: [(Output<'static>, Share); 5],
     exhaust: Output<'static>,
     wanted: Outputs,
     since: Instant,
@@ -220,19 +223,15 @@ struct Powers {
 impl Powers {
     /// To be called every millisecond or so.
     fn tend(&mut self) {
-        let gone = self.since.elapsed();
-        if gone >= PWM {
-            self.since = Instant::now();
+        let passed = self.since.elapsed().as_micros() as u32;
+        self.since += Duration::from_micros(u64::from(passed));
+        let wanted = &self.wanted;
+        let [nozzle, bed] = wanted.heat;
+        let shares = [nozzle, bed, wanted.fan, wanted.nozzle_fan, wanted.air];
+        for ((pin, share), wanted) in self.shared.iter_mut().zip(shares) {
+            pin.set_level(Level::from(share.look(passed, wanted)));
         }
-        let share = gone.as_micros() as f32 / PWM.as_micros() as f32;
-        let on = |wanted: f32| Level::from(share < wanted);
-        self.heaters[0].set_level(on(self.wanted.heat[0]));
-        self.heaters[1].set_level(on(self.wanted.heat[1]));
-        self.fan.set_level(on(self.wanted.fan));
-        self.nozzle_fan
-            .set_level(Level::from(self.wanted.nozzle_fan));
-        self.air.set_level(on(self.wanted.air));
-        self.exhaust.set_level(Level::from(self.wanted.exhaust));
+        self.exhaust.set_level(Level::from(wanted.exhaust));
     }
 }
 
@@ -284,10 +283,16 @@ fn run(parts: MotionParts, link: &'static Link) {
 
     let off = |pin| Output::new(pin, Level::Low, OutputConfig::default());
     let mut powers = Powers {
-        heaters: parts.heaters.map(off),
-        fan: off(parts.fan),
-        nozzle_fan: off(parts.nozzle_fan),
-        air: off(parts.laser.air),
+        shared: {
+            let [nozzle, bed] = parts.heaters;
+            [
+                (off(nozzle), Share::new(SLOW)),
+                (off(bed), Share::new(SLOW)),
+                (off(parts.fan), Share::new(QUICK)),
+                (off(parts.nozzle_fan), Share::new(QUICK)),
+                (off(parts.laser.air), Share::new(SLOW)),
+            ]
+        },
         exhaust: off(parts.laser.exhaust),
         wanted: Outputs::default(),
         since: Instant::now(),

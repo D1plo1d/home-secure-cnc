@@ -453,7 +453,7 @@ fn cancelling_leaves_everything_off() {
     machine.run(200);
     // The nozzle's own fan goes on until it has cooled down.
     let off = Outputs {
-        nozzle_fan: true,
+        nozzle_fan: 1.0,
         ..Outputs::default()
     };
     assert_eq!(machine.outputs, off);
@@ -827,4 +827,73 @@ fn a_file_can_end_the_job_or_stop_everything() {
     // But what it does know has to make sense.
     let status = run("SET_VELOCITY_LIMIT ACCEL=\"1000");
     assert_eq!(status.ended, Some(Ended::Failed(Trouble::Unreadable, 1)));
+}
+
+#[test]
+fn a_job_can_let_go_of_the_motors() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start("G28\nG1 X100 Y100 F6000\nM84\nG4 P3000\n");
+    assert!(machine.until(100, |m| m.controller.status().homed == [true; 3]));
+    assert!(machine.until(100, |m| !m.controller.status().holds));
+    let status = machine.controller.status();
+    assert!(status.job && status.homed == [false; 3], "{status:?}");
+    assert!(machine.finish(100));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+
+    // Nobody knows where the head is then.
+    machine.start("G28\nM18\nG1 X50\n");
+    assert!(machine.finish(100));
+    let failed = Some(Ended::Failed(Trouble::NotHomed, 3));
+    assert_eq!(machine.controller.status().ended, failed);
+    machine.start("G28\nM84\nG28\nG1 X50 F6000\n");
+    assert!(machine.finish(200));
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    assert!(machine.controller.status().holds);
+    sound(&machine);
+}
+
+#[test]
+fn the_motors_do_not_hold_for_ever() {
+    let mut profile = printer_profile();
+    profile.idle = 30.0;
+    let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+    machine.controller.command(ALL).unwrap();
+    assert!(machine.finish(120));
+    machine.run(28_000);
+    assert!(machine.controller.status().holds);
+    machine.run(4_000);
+    let status = machine.controller.status();
+    assert!(!status.holds && status.homed == [false; 3], "{status:?}");
+    // A job goes on however long it takes, and one that waits holds the head where it is.
+    machine.start("G28\nG4 P60000\nM0\n");
+    assert!(machine.until(100, |m| m.controller.status().state
+        == State::Waiting(Reason::Program)));
+    machine.run(60_000);
+    let status = machine.controller.status();
+    assert!(status.holds && status.homed == [true; 3], "{status:?}");
+}
+
+#[test]
+fn the_fan_starts_with_a_kick_and_when_the_head_is_there() {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    // Many more changes than there is room for, each a millimetre after the last.
+    let mut job = "G28\nG1 X10 Y10 F6000\nG1 F600\n".to_string();
+    for i in 0..60 {
+        job += &format!("M106 S{}\nG1 X{}\n", 60 + i, 11 + i);
+    }
+    machine.start(&job);
+    assert!(machine.until(100, |m| m.outputs.fan > 0.0));
+    assert_eq!(machine.outputs.fan, 1.0);
+    machine.run(200);
+    let mut seen = 0;
+    while machine.controller.status().job {
+        machine.run(20);
+        let fan = f64::from(machine.outputs.fan);
+        if fan > 0.0 {
+            let meant = machine.position()[0] - 10.0 + 60.0;
+            assert!((fan * 255.0 - meant).abs() < 3.0, "{fan} at {meant}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 250, "{seen}");
 }

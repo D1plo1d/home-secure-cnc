@@ -44,6 +44,22 @@ with the new one otherwise, and Print Secure waits until that is over.
 Where the head goes straight back, rounding has Klipper turn at some 0.0006 mm/s instead of
 stopping, which saves it a microsecond or two each time; `compare.py` allows for that.
 
+## Everything but the steps
+
+These run Klipper as on a printer (`live.py`), with a clock that is not real and with heaters that are
+simulated as Print Secure's are, where `reference.py` runs it without.
+
+- `heat.py 1 100` makes up heaters, sensors and what those read, also when something is wrong, and
+  compares every reading: the power, when it is there, what is noticed, what `PID_CALIBRATE` comes to. It
+  needs `target/release/heat`, which is built with `steps`.
+- `outputs.py 1 100` makes up prints, and compares both fans, what the heaters are asked for, how long
+  everything waits, and when the motors are let go. Klipper reads ahead, so two simulated
+  heaters never get hot at quite the same moment: each wait is held against how hot its own heater was.
+- `refusals.py` gives both some 200 lines, one at a time. What only one refuses is in there, with why.
+
+`outputs.py show <seed>` and `heat.py show <seed>` show one of them. What came out is in
+[`docs/machine.md`](../../docs/machine.md#beside-klipper).
+
 ## Templates
 
 `templates.py 1 20000` makes up templates, works them out with Jinja as Klipper sets it up and with

@@ -3,11 +3,12 @@
 use crate::gcode::Words;
 use crate::script::{LINE, Script};
 use crate::{
-    Answer, Ask, BED, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Names,
+    Answer, Ask, BED, Fan, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Names,
     Profile, Retraction, Shaping, Stands, command,
 };
 use hs_motion::{
-    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, millimetres, units,
+    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, SLOTS_PER_SAMPLE,
+    millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
@@ -23,20 +24,22 @@ const FIND: [f32; 3] = [40.0, 40.0, 400.0];
 /// The most turns of a motor that may be near the end that has no switch.
 const NEARBY: f32 = 1.0;
 /// Changes that can wait for the head to get there.
-const CHANGES: usize = 8;
+const CHANGES: usize = 16;
 /// How far an arc's pieces may be from the arc, in millimetres.
 const ARC_ERROR: f32 = 0.005;
-/// Heaters nobody uses are turned off after this long, in milliseconds, also in
-/// a pause: Klipper's `[idle_timeout]`. The bed may rest instead: [`Command::BedRests`].
-const IDLE_HOT: u32 = 10 * 60_000;
+/// The longest that a machine waits for somebody before it lets go of what it holds, in
+/// seconds: twenty days. See [`Profile::idle`].
+const IDLE: f32 = 20.0 * 86_400.0;
+/// How long the motors rest before they are switched off by `M84`, and after, in
+/// milliseconds: Klipper's `DISABLE_STALL_TIME`.
+const LETS: u32 = 100;
+/// In a millisecond: see `Controller::moments`.
+const MOMENTS: u32 = SLOT_HZ / SLOTS_PER_SAMPLE as u32 / 1000;
 /// Milliseconds between two calls of [`Controller::tick`].
 pub const TICK_MS: u32 = 100;
 /// Those between two looks at the heaters.
 const LOOK_EVERY: u32 = 3;
 const _: () = assert!(HEAT_STEP == 0.3 && LOOK_EVERY * TICK_MS == 300);
-/// The nozzle's own fan runs while the nozzle is on or hotter than this, °C:
-/// Klipper's `[heater_fan]`.
-const FAN_ABOVE: f32 = 50.0;
 /// A nozzle hotter than this drips, °C: plastic that is printed is too stiff to run by itself
 /// long before.
 const DRIPS: f32 = 100.0;
@@ -353,8 +356,8 @@ pub struct Outputs {
     pub heat: [f32; 2],
     /// The part's fan, from 0 to 1.
     pub fan: f32,
-    /// The nozzle's own fan, which keeps the heat out of the filament above it.
-    pub nozzle_fan: bool,
+    /// The nozzle's own fan, which keeps the heat out of the filament above it, from 0 to 1.
+    pub nozzle_fan: f32,
     /// A laser's air, from 0 to 1, which keeps the smoke off the lens and the fire down.
     pub air: f32,
     /// What draws a laser's fumes off.
@@ -489,6 +492,8 @@ enum Then {
     Cool,
     Home([bool; 3]),
     Dwell(u32),
+    /// The motors are switched off, and nobody knows any more where the head is.
+    LetGo,
     /// A laser burns where it is, with this power, for so many milliseconds.
     Burn(f32, u32),
     Heat(usize),
@@ -522,7 +527,9 @@ enum Change {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hold {
     Moves(Then),
-    Until(u32),
+    /// So many milliseconds after [`Controller::moments`] was this. The motors let go then,
+    /// if that is what it is for.
+    Until(u32, u32, bool),
     Heat(usize),
     HeatWithin(usize, f32, f32),
     /// The nozzle still drips.
@@ -723,6 +730,8 @@ struct Modes {
     /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
     lights: Lights,
+    /// How many seconds nobody may use it before the heaters go off, in this job.
+    idle: f32,
 }
 
 const FRESH: Modes = Modes {
@@ -740,6 +749,7 @@ const FRESH: Modes = Modes {
     is_back: false,
     spindle: 0.0,
     lights: Lights::No,
+    idle: 0.0,
 };
 
 /// What a macro says of the job. The rest of its lines come first.
@@ -896,6 +906,12 @@ pub struct Controller<const N: usize> {
     laid: Option<[[f32; 3]; 2]>,
 
     fan: f32,
+    /// The part's and the nozzle's.
+    fans: [Fan; 2],
+    /// How many times 100 µs of pulses have been made, which may wrap round.
+    moments: u32,
+    /// Whether the motors have been let go of since they moved last.
+    loose: bool,
     changes: [(u32, Change); CHANGES],
     changes_waiting: usize,
     spindle: f32,
@@ -1007,6 +1023,9 @@ impl<const N: usize> Controller<N> {
             back: [0.0; 2],
             laid: None,
             fan: 0.0,
+            fans: [Fan::new(profile.fan), Fan::new(profile.nozzle_fan.fan)],
+            moments: 0,
+            loose: false,
             changes: [(0, Change::Fan(0.0)); CHANGES],
             changes_waiting: 0,
             spindle: 0.0,
@@ -1101,7 +1120,7 @@ impl<const N: usize> Controller<N> {
             .is_some_and(|r| matches!(r.step, Back::Read | Back::Bed | Back::Free));
         !self.engine.is_still()
             || self.homed != self.profile.known()
-            || ((self.job || self.returning.is_some()) && !sticks)
+            || ((self.job || self.returning.is_some()) && !sticks && !self.loose)
             || self
                 .turning
                 .is_some_and(|t| matches!(t.found, Found::Yes | Found::Left))
@@ -1288,10 +1307,7 @@ impl<const N: usize> Controller<N> {
                     return Err(Refusal::Busy);
                 }
                 self.turning = None;
-                match self.is_delta() {
-                    true => self.part(),
-                    false => self.homed = self.profile.known(),
-                }
+                self.let_go();
                 Ok(())
             }
             Command::Jog(by, speed) => {
@@ -1961,6 +1977,7 @@ impl<const N: usize> Controller<N> {
         self.modes = Modes {
             shaping: self.profile.shaping,
             retraction: self.profile.retraction,
+            idle: self.profile.idle,
             ..FRESH
         };
         self.saved = [None; SAVED];
@@ -2351,11 +2368,14 @@ impl<const N: usize> Controller<N> {
                 self.then(then);
                 return true;
             }
-            Some(Hold::Until(until)) => {
-                if (self.now.wrapping_sub(until) as i32) < 0 {
+            Some(Hold::Until(from, ms, lets)) => {
+                if self.moments.wrapping_sub(from) < ms.saturating_mul(MOMENTS) {
                     return false;
                 }
-                self.hold = None;
+                self.hold = lets.then(|| {
+                    self.let_go();
+                    self.waits(LETS)
+                });
             }
             Some(Hold::Cool) => {
                 if self.heaters[NOZZLE].is_some_and(|h| h.now() > DRIPS) {
@@ -2386,6 +2406,11 @@ impl<const N: usize> Controller<N> {
             None => {}
         }
         if self.engine.is_full() {
+            return false;
+        }
+        // It reads on once some are made, so that none is made too early. A line has a few.
+        if self.changes_waiting + 4 > CHANGES {
+            self.engine.go();
             return false;
         }
         if let Some(more) = self.script_on() {
@@ -2431,7 +2456,12 @@ impl<const N: usize> Controller<N> {
             Then::Level => {
                 self.level(true);
             }
-            Then::Dwell(ms) => self.hold = Some(Hold::Until(self.now.wrapping_add(ms))),
+            // It counts from the end of the last move, which was a little before this.
+            Then::Dwell(ms) => {
+                let gone = (self.engine.tail() * 1000.0) as u32;
+                self.hold = Some(self.waits(ms.saturating_sub(gone)));
+            }
+            Then::LetGo => self.hold = Some(Hold::Until(self.moments, LETS, true)),
             Then::Burn(power, ms) => {
                 self.engine.burn(power, ms as f32 / 1000.0);
                 self.hold = Some(Hold::Moves(Then::Nothing));
@@ -2459,7 +2489,7 @@ impl<const N: usize> Controller<N> {
             Then::Spin(speed) => {
                 let wait = if speed == 0.0 { 0 } else { SPIN_UP };
                 self.spindle = speed;
-                self.hold = Some(Hold::Until(self.now.wrapping_add(wait)));
+                self.hold = Some(self.waits(wait));
             }
             Then::Probe(axis, to, speed) => self.probe(axis, to, speed),
             Then::Press(advance, smooth) => self.press(advance, smooth),
@@ -2740,6 +2770,14 @@ impl<const N: usize> Controller<N> {
                 self.change(Change::Heat(NOZZLE, 0.0));
                 self.change(Change::Heat(BED, 0.0));
             }
+            b"SET_IDLE_TIMEOUT" => {
+                sound()?;
+                match number("TIMEOUT")? {
+                    Some(seconds) if seconds > 0.0 => self.modes.idle = seconds,
+                    Some(_) => return Err(Trouble::CannotDo),
+                    None => {}
+                }
+            }
             b"SET_HEATER_TEMPERATURE" => {
                 sound()?;
                 let to = number("TARGET")?.unwrap_or(0.0);
@@ -2756,16 +2794,22 @@ impl<const N: usize> Controller<N> {
                     return Err(Trouble::Unreadable);
                 }
                 let (low, high) = (low.unwrap_or(f32::MIN), high.unwrap_or(f32::MAX));
+                if low >= high {
+                    return Err(Trouble::CannotDo);
+                }
                 self.after(Then::HeatWithin(which, low, high));
             }
             b"SET_VELOCITY_LIMIT" => {
+                const LEAST: f32 = f32::MIN_POSITIVE;
                 sound()?;
                 let pace = self.engine.pace();
                 self.engine.set_pace(Pace {
-                    speed: number("VELOCITY")?.unwrap_or(pace.speed),
-                    accel: number("ACCEL")?.unwrap_or(pace.accel),
-                    corner_speed: number("SQUARE_CORNER_VELOCITY")?.unwrap_or(pace.corner_speed),
-                    cruise_ratio: number("MINIMUM_CRUISE_RATIO")?.unwrap_or(pace.cruise_ratio),
+                    speed: within("VELOCITY", LEAST..=1e6)?.unwrap_or(pace.speed),
+                    accel: within("ACCEL", LEAST..=1e9)?.unwrap_or(pace.accel),
+                    corner_speed: within("SQUARE_CORNER_VELOCITY", 0.0..=1e6)?
+                        .unwrap_or(pace.corner_speed),
+                    cruise_ratio: within("MINIMUM_CRUISE_RATIO", 0.0..=0.999_999)?
+                        .unwrap_or(pace.cruise_ratio),
                     ..pace
                 });
             }
@@ -3031,6 +3075,17 @@ impl<const N: usize> Controller<N> {
                 _ => true,
             }),
         };
+        // A print that says nothing after a letter, or what makes no sense, is refused as
+        // Klipper does. What is written for mills and lasers is not as strict.
+        let strict = self.tool == Kind::Printer;
+        let number = |letter: u8| match line.number(letter) {
+            None if strict && line.has(letter) => Err(Trouble::Unreadable),
+            value => Ok(value),
+        };
+        let over = |letter: u8| match number(letter)? {
+            Some(value) if strict && value <= 0.0 => Err(Trouble::CannotDo),
+            value => Ok(value),
+        };
         // `M3 S9000` is as good as `S9000 M3`.
         if let Some(power) = line.number(b'S').filter(|_| has_power) {
             self.modes.spindle = power as f32;
@@ -3044,8 +3099,11 @@ impl<const N: usize> Controller<N> {
             match (letter, code) {
                 (b'G', 0 | 10 | 20 | 30) => motion = Some((code / 10) as u8),
                 (b'G', 40) => {
-                    let seconds = line.number(b'S').unwrap_or(0.0);
-                    let ms = line.number(b'P').unwrap_or(0.0) + seconds * 1000.0;
+                    let seconds = number(b'S')?.unwrap_or(0.0);
+                    let ms = number(b'P')?.unwrap_or(0.0) + seconds * 1000.0;
+                    if strict && ms < 0.0 {
+                        return Err(Trouble::CannotDo);
+                    }
                     // Mills count P in seconds.
                     let ms = if self.tool == Kind::Printer {
                         ms
@@ -3115,6 +3173,9 @@ impl<const N: usize> Controller<N> {
                 (b'G', 900) => self.modes.relative = false,
                 (b'G', 910) => self.modes.relative = true,
                 (b'G', 920) => {
+                    for letter in *b"XYZE" {
+                        number(letter)?;
+                    }
                     let end = self.end();
                     for i in 0..3 {
                         if let Some(value) = line.number(b'X' + i as u8) {
@@ -3178,7 +3239,11 @@ impl<const N: usize> Controller<N> {
                 (b'M', 830) => self.modes.relative_e = true,
                 (b'M', 1040 | 1090 | 1400 | 1900) => {
                     let which = if code < 1400 { NOZZLE } else { BED };
-                    let to = line.number(b'S').or(line.number(b'R')).unwrap_or(0.0) as f32;
+                    let to = number(b'S')?.or(line.number(b'R')).unwrap_or(0.0) as f32;
+                    if code < 1400 && line.number(b'T').is_some_and(|tool| tool != 0.0) {
+                        // Another nozzle, of which there is none. That may be off.
+                        return (to <= 0.0).then_some(()).ok_or(Trouble::CannotDo);
+                    }
                     self.heat_later(which, to)?;
                     if matches!(code, 1090 | 1900) && to > 0.0 {
                         self.after(Then::Heat(which));
@@ -3186,8 +3251,9 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 }
                 (b'M', 1060 | 1070) => {
-                    let to = match line.number(b'S') {
+                    let to = match number(b'S')? {
                         _ if code == 1070 => 0.0,
+                        Some(value) if strict && value < 0.0 => return Err(Trouble::CannotDo),
                         Some(value) => (value as f32 / 255.0).clamp(0.0, 1.0),
                         None => 1.0,
                     };
@@ -3196,8 +3262,8 @@ impl<const N: usize> Controller<N> {
                 }
                 (b'M', 2040) => {
                     // As Klipper has it: the lower one if there are two.
-                    let two = line.number(b'P').zip(line.number(b'T'));
-                    let accel = line.number(b'S').or(two.map(|(p, t)| p.min(t)));
+                    let two = over(b'P')?.zip(over(b'T')?);
+                    let accel = over(b'S')?.or(two.map(|(p, t)| p.min(t)));
                     let pace = self.engine.pace();
                     self.engine.set_pace(Pace {
                         accel: accel.map_or(pace.accel, |accel| accel as f32),
@@ -3206,7 +3272,7 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 }
                 (b'M', 2210) => {
-                    let percent = line.number(b'S').unwrap_or(100.0);
+                    let percent = number(b'S')?.unwrap_or(100.0);
                     if !(percent > 0.0 && percent <= 1000.0) {
                         return Err(Trouble::CannotDo);
                     }
@@ -3214,8 +3280,12 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 }
                 (b'M', 2200) => {
-                    let percent = line.number(b'S').unwrap_or(100.0);
+                    let percent = over(b'S')?.unwrap_or(100.0);
                     self.speed = (percent as f32 / 100.0).clamp(0.1, 3.0);
+                    return Ok(());
+                }
+                (b'M', 180 | 840) if self.may_let_go() => {
+                    self.after(Then::LetGo);
                     return Ok(());
                 }
                 (b'M', 4000) => {
@@ -3236,6 +3306,10 @@ impl<const N: usize> Controller<N> {
             }
         }
         if let Some(motion) = motion {
+            for letter in *b"XYZE" {
+                number(letter)?;
+            }
+            over(b'F')?;
             self.modes.motion = motion;
         }
         let goes = b"XYZE".map(|l| line.number(l).is_some());
@@ -3266,6 +3340,27 @@ impl<const N: usize> Controller<N> {
             Lights::Steady => Beam::Steady(power),
             Lights::Even => Beam::Even(power, self.modes.feed),
         }
+    }
+
+    /// Waits for so many milliseconds from now on, as the pulses have it.
+    fn waits(&self, ms: u32) -> Hold {
+        Hold::Until(self.moments, ms, false)
+    }
+
+    /// Switches the motors off as soon as everything rests. What has a switch has to home again.
+    fn let_go(&mut self) {
+        self.loose = true;
+        match self.is_delta() {
+            true => self.part(),
+            false => self.homed = self.profile.known(),
+        }
+    }
+
+    /// Whether its motors may be switched off by a job, or because nobody is there. Not if a
+    /// person would have to push it to its place again. A mill or a laser may have a zero that
+    /// somebody has taken pains with.
+    fn may_let_go(&self) -> bool {
+        self.tool == Kind::Printer && self.profile.by_hand() == [false; 3]
     }
 
     /// Does something once every move queued so far is done.
@@ -3538,7 +3633,7 @@ impl<const N: usize> Controller<N> {
             return;
         }
         if self.changes_waiting == CHANGES {
-            // Too many at once: the oldest is a little early.
+            // More in one line than there is room for: the oldest is a little early.
             self.next_change();
         }
         self.changes[self.changes_waiting] = (self.fed_from, change);
@@ -4668,6 +4763,8 @@ impl<const N: usize> Controller<N> {
             self.follow();
         }
         self.engine.render(out);
+        let samples = out.len() / SLOTS_PER_SAMPLE;
+        self.moments = self.moments.wrapping_add(samples as u32);
         self.connected = match self.engine.lights() {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
@@ -4779,7 +4876,12 @@ impl<const N: usize> Controller<N> {
         if self.heaters.iter().flatten().any(Heater::is_tuning) {
             self.since = now;
         }
-        if now.wrapping_sub(self.since) >= IDLE_HOT {
+        // What a job says of it is for that job.
+        let idle = match self.job {
+            true => self.modes.idle,
+            false => self.profile.idle,
+        };
+        if now.wrapping_sub(self.since) >= (idle.min(IDLE) * 1000.0) as u32 {
             match self.state {
                 State::Idle => {
                     let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
@@ -4796,9 +4898,14 @@ impl<const N: usize> Controller<N> {
                     } else {
                         self.all_off();
                     }
-                    // Its motor has held for long enough.
+                    // Its motors have held for long enough. A nozzle that has gone out of the
+                    // way of a print which is to go on stays there.
                     if self.engine.is_done() {
                         self.turning = None;
+                        let only = !self.profile.tools.is_mixed();
+                        if only && self.may_let_go() && self.put.is_none() && !self.loose {
+                            self.let_go();
+                        }
                     }
                 }
                 State::Waiting(_) => {
@@ -4819,17 +4926,23 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.make_changes();
+        self.loose &= self.engine.is_still();
         let is_laser = self.tool == Kind::Laser;
         if self.job && is_laser {
             self.burnt = Some(now);
         }
         self.burnt = self.burnt.filter(|burnt| now.wrapping_sub(*burnt) < FUMES);
+        let [fan, own] = &mut self.fans;
+        let wanted = if is_laser { 0.0 } else { self.fan };
+        let nozzle = self.profile.nozzle_fan;
+        let warm = self.heaters[NOZZLE].is_some_and(|h| h.target() > 0.0 || h.now() > nozzle.above);
+        let fan = fan.step(wanted, TICK_MS);
+        let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         Outputs {
             heat: self.power,
-            fan: if is_laser { 0.0 } else { self.fan },
-            nozzle_fan: self.heaters[NOZZLE]
-                .is_some_and(|h| h.target() > 0.0 || h.now() > FAN_ABOVE),
+            fan,
+            nozzle_fan,
             air: match is_laser {
                 true if air => 1.0,
                 true => self.fan,
