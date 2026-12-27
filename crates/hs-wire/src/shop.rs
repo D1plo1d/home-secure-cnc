@@ -1610,6 +1610,9 @@ pub enum FilamentWhat {
     /// Every print is filmed for a time lapse. (Not filament, but as much a switch of a
     /// machine's as the others here.)
     Films(bool),
+    /// After a power cut it takes its nozzle off the print by itself, if that is at most so
+    /// many °C below what it was meant to be. 0: never.
+    Parks(f32),
 }
 
 impl FilamentWhat {
@@ -1628,6 +1631,7 @@ impl FilamentWhat {
     pub const BY_HAND: u32 = 14;
     pub const GO: u32 = 15;
     pub const FILMS: u32 = 16;
+    pub const PARKS: u32 = 17;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1639,7 +1643,7 @@ pub struct Filament {
 
 impl Filament {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 16;
+    pub const LAST: u32 = 17;
 }
 
 impl Owned for Filament {
@@ -1697,6 +1701,11 @@ impl Owned for Filament {
                 let Some(FilamentWhat::Films(v)) = &mut self.what else { return None };
                 To::Bool(v)
             }
+            141 => {
+                if !matches!(self.what, Some(FilamentWhat::Parks(_))) { self.what = Some(FilamentWhat::Parks(Default::default())); }
+                let Some(FilamentWhat::Parks(v)) = &mut self.what else { return None };
+                To::F32(v)
+            }
             _ => return None,
         })
     }
@@ -1720,6 +1729,7 @@ impl Owned for Filament {
             Some(FilamentWhat::ByHand(v)) => { put_u64(out, 14, u64::from(*v)); }
             Some(FilamentWhat::Go) => put_length(out, 15, 0),
             Some(FilamentWhat::Films(v)) => { put_u64(out, 16, u64::from(*v)); }
+            Some(FilamentWhat::Parks(v)) => { put_fixed32(out, 17, v.to_bits()); }
         }
     }
 }
@@ -2787,11 +2797,13 @@ pub struct KeptMachine {
     pub bed_rests: f32,
     pub by_hand: bool,
     pub films: bool,
+    /// Without it, as if nobody had chosen.
+    pub parks: Option<f32>,
 }
 
 impl KeptMachine {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 11;
+    pub const LAST: u32 = 12;
 }
 
 impl Owned for KeptMachine {
@@ -2808,6 +2820,7 @@ impl Owned for KeptMachine {
             77 => To::F32(&mut self.bed_rests),
             80 => To::Bool(&mut self.by_hand),
             88 => To::Bool(&mut self.films),
+            101 => To::F32(self.parks.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -2824,6 +2837,7 @@ impl Owned for KeptMachine {
         if self.bed_rests.to_bits() != 0 { put_fixed32(out, 9, self.bed_rests.to_bits()); }
         some_u64(out, 10, u64::from(self.by_hand));
         some_u64(out, 11, u64::from(self.films));
+        if let Some(v) = &self.parks { put_fixed32(out, 12, v.to_bits()); }
     }
 }
 
@@ -2898,11 +2912,16 @@ pub struct Trail {
     pub bed: Option<BedShape>,
     /// Somebody pressed Stop, or something was wrong: the bed is not to be kept warm.
     pub off: bool,
+    /// The corners between which there is something on the bed: X, Y and Z of both.
+    pub made: Vec<f32>,
+    /// How low the head is, and how much higher it is held next to the print.
+    pub z: f32,
+    pub raised: f32,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 11;
+    pub const LAST: u32 = 14;
 }
 
 impl Owned for Trail {
@@ -2919,6 +2938,9 @@ impl Owned for Trail {
             77 | 74 => To::F32s(&mut self.zero),
             82 => To::Message(self.bed.get_or_insert_with(Default::default)),
             88 => To::Bool(&mut self.off),
+            101 | 98 => To::F32s(&mut self.made),
+            109 => To::F32(&mut self.z),
+            117 => To::F32(&mut self.raised),
             _ => return None,
         })
     }
@@ -2935,6 +2957,9 @@ impl Owned for Trail {
         f32::put_all(out, 9, &self.zero);
         if let Some(v) = &self.bed { put_message(out, 10, v); }
         some_u64(out, 11, u64::from(self.off));
+        f32::put_all(out, 12, &self.made);
+        if self.z.to_bits() != 0 { put_fixed32(out, 13, self.z.to_bits()); }
+        if self.raised.to_bits() != 0 { put_fixed32(out, 14, self.raised.to_bits()); }
     }
 }
 

@@ -181,6 +181,9 @@ impl Stage {
             speed: 1.0,
             zero: [0.0; 3],
             mesh: None,
+            made: [[0.0; 3], [100.0, 100.0, 20.0]],
+            z: 20.0,
+            raised: 0.0,
         });
         let status = &mut self.drive.status;
         (status.state, status.job) = (State::Running, true);
@@ -355,6 +358,10 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             s.shop.stations[0].work = Work::Done(s.job, Ended::Cancelled)
         }),
         ("cut short", Stage::is_cut_short),
+        ("cut short, on its way off the print", |s| {
+            s.is_cut_short();
+            s.drive.status.state = State::Returning;
+        }),
         ("cut short, warm", Stage::is_cut_short_and_warm),
         ("cut short, warm, given up", |s| {
             s.is_cut_short_and_warm();

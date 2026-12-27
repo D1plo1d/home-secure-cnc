@@ -32,8 +32,9 @@ struct Post {
     command: Option<Command>,
     /// The machine that it is to be from now on.
     settings: Option<Settings>,
-    /// Where in its job it is to go on.
-    back_to: Option<Place>,
+    /// Where in its job it is to go on, or if there is a temperature only to take its nozzle
+    /// off that, if it is that hot.
+    back_to: Option<(Place, Option<f32>)>,
     /// Where the job could go on from now: `hs_cnc::Controller::place`.
     place: Option<Place>,
     answer: Option<Result<(), Refusal>>,
@@ -76,8 +77,8 @@ impl Link {
         self.with(|post| post.settings.take())
     }
 
-    /// Where in its job it is to go on, if somebody has said so.
-    pub fn back_to(&self) -> Option<Place> {
+    /// Where in its job it is to go on, if somebody has said so, or what to get off.
+    pub fn back_to(&self) -> Option<(Place, Option<f32>)> {
         self.with(|post| post.back_to.take())
     }
 
@@ -199,9 +200,19 @@ impl Drive for Remote {
     fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
         self.link.with(|post| {
             post.answer = None;
-            post.back_to = Some(*place);
+            post.back_to = Some((*place, None));
             // It reads the job from its beginning, to know what is done.
             post.job.begin(place.len);
+        });
+        let answer = self.answer(ANSWER);
+        self.link.with(|post| post.back_to = None);
+        answer.unwrap_or(Err(Refusal::Busy))
+    }
+
+    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.link.with(|post| {
+            post.answer = None;
+            post.back_to = Some((*place, Some(warm)));
         });
         let answer = self.answer(ANSWER);
         self.link.with(|post| post.back_to = None);

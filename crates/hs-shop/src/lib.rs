@@ -46,7 +46,7 @@ pub use queue::{File, HERE, Job, Key, Member, Naming, Package, Part, Queue, Shar
 pub use rolls::{END, NewRoll, Roll, RollId, Size, roll_id, roll_name};
 pub use scan::Scanner;
 pub use shop::{
-    Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, Random, Shop, Station,
-    StationConfig, Store, Work, corner,
+    Drive, Files, Keeps, LONGEST, Memory, NameFile, NotSetUp, NotTaken, PARKS, Random, Shop,
+    Station, StationConfig, Store, Work, corner,
 };
 pub use slicer::{Interface, Release, Slicer, runs};

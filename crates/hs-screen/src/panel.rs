@@ -616,6 +616,13 @@ impl<F: Files> On<'_, F> {
                 let empty = self.clear(true);
                 self.say(&title, text, false, &[(Look::Main, "It is empty", empty)]);
             }
+            Work::Done(..)
+                if self.shop.can_go_on(self.i)
+                    && matches!(status.state, State::Returning | State::Homing) =>
+            {
+                let text = "The nozzle is still hot, so it goes off the print before it sticks.";
+                self.say("One moment", text, false, &[]);
+            }
             Work::Done(job, _) if self.shop.can_go_on(self.i) => {
                 let title = format!("Go on with {}?", or(&self.names(&job).part, "the print"));
                 let done = self.shop.got_to(self.i).unwrap_or(0.0);

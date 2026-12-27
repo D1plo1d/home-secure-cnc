@@ -396,6 +396,9 @@ message Filament {
     // Every print is filmed for a time lapse. (Not filament, but as much a switch of a
     // machine's as the others here.)
     bool films = 16;
+    // After a power cut it takes its nozzle off the print by itself, if that is at most so
+    // many °C below what it was meant to be. 0: never.
+    float parks = 17;
   }
 }
 
@@ -687,6 +690,8 @@ message KeptMachine {
   float bed_rests = 9;
   bool by_hand = 10;
   bool films = 11;
+  // Without it, as if nobody had chosen.
+  optional float parks = 12;
 }
 
 message OnBed {
@@ -724,6 +729,11 @@ message Trail {
   BedShape bed = 10;
   // Somebody pressed Stop, or something was wrong: the bed is not to be kept warm.
   bool off = 11;
+  // The corners between which there is something on the bed: X, Y and Z of both.
+  repeated float made = 12;
+  // How low the head is, and how much higher it is held next to the print.
+  float z = 13;
+  float raised = 14;
 }
 
 // How uneven a bed is.

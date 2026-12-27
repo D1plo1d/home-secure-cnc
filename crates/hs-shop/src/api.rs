@@ -450,6 +450,15 @@ impl<F: Files> Shop<F> {
                 self.changed();
                 true
             }
+            What::Parks(within) => {
+                // More than this makes no sense: it does nothing below what melts plastic.
+                if !(0.0..=100.0).contains(&within) {
+                    return Some(Err("not now"));
+                }
+                self.stations.get_mut(i)?.parks = within;
+                self.changed();
+                true
+            }
             What::BedRests(to) => {
                 let station = self.stations.get_mut(i)?;
                 if !(0.0..=station.config.can.heat[1]).contains(&to) {
@@ -814,6 +823,7 @@ impl<F: Files> Shop<F> {
             j.object("next", |j| self.write_job(j, job, None));
         }
         j.number("rests", station.bed_rests);
+        j.number("parks", station.parks);
         j.object("work", |j| {
             let (is, job) = match station.work {
                 Work::Unknown => ("unknown", None),
@@ -835,6 +845,7 @@ impl<F: Files> Shop<F> {
                         if let Some(to) = self.bed_waits_at(i) {
                             j.number("keeps", to);
                         }
+                        j.yes("aside", self.is_aside(i));
                     }
                     ("done", Some(job))
                 }

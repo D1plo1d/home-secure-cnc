@@ -104,7 +104,8 @@ printer is switched on ([more](../docs/shop.md#where-files-are-kept)).
 
 To try first: does it start at all (400 kHz, then 20 MHz), does a print go on
 without a gap while a large file is sent, and does it still know where a print is after the
-plug was pulled ten times: some cards need a moment longer than they say.
+plug was pulled ten times: some cards need a moment longer than they say. And how long it takes
+from the plug until a hot nozzle goes off the print.
 
 ## A webcam
 

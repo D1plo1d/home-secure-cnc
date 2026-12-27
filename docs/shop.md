@@ -130,9 +130,14 @@ then goes on by itself.
 If the power goes in the middle of a print, or somebody presses Stop, the print can go on
 ([how](machine.md#after-a-power-cut)). **The printer asks first**, in the app and on its own
 screen: "Go on with …?", and what to look at: whether the print still sticks to the bed,
-whether anything is in the way, whether there is filament. Until then nothing moves and the
-nozzle stays cold, for however long, and it does nothing else that could run into the print, as
-homing or pushing filament. Somebody can also give it up, and take off what there is.
+whether anything is in the way, whether there is filament. Until then the nozzle stays
+off and nothing moves, but for a nozzle that is still hot (below), for however long. It does
+nothing else that could run into the print either, as homing or pushing filament. Somebody can also give it up, and take off what there is.
+
+**The nozzle** goes off the print by itself, before anybody is asked, if the power is back so
+soon that it is still hot ([how](machine.md#after-a-power-cut)). That is the one thing that
+moves without a person. The printer looks once, right after it is switched on, so it does not
+move later when somebody warms the nozzle by hand.
 
 **The bed** can be kept warm meanwhile, so that the print does not come loose: at the
 temperature that it rests at while a print waits for filament, if that is set for the printer
