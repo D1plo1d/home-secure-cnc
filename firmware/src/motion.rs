@@ -463,8 +463,11 @@ fn run(parts: MotionParts, link: &'static Link) {
             laser.set_level(Level::from(controller.may_light()));
             link.answer(answer, controller.status());
         }
-        if let Some(place) = link.back_to() {
-            let answer = controller.return_to(&place);
+        if let Some((place, warm)) = link.back_to() {
+            let answer = match warm {
+                None => controller.return_to(&place),
+                Some(warm) => controller.put_aside(&place, warm),
+            };
             link.answer(answer, controller.status());
         }
         if let Some((at, room)) = controller.wants() {

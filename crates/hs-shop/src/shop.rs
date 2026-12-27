@@ -15,6 +15,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Command, Ended, Kind, Place, Reason, Refusal, Settings, State, Status, Wrong};
 
+/// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
+pub const PARKS: f32 = 30.0;
+
 /// A machine, however it is reached.
 pub trait Drive {
     /// How it stands.
@@ -31,6 +34,11 @@ pub trait Drive {
     }
     /// Goes back to there: `hs_cnc::Controller::return_to`.
     fn return_to(&mut self, _place: &Place) -> Result<(), Refusal> {
+        Err(Refusal::CannotDo)
+    }
+    /// Takes its nozzle off the print, if it is still at least so many °C:
+    /// `hs_cnc::Controller::put_aside`.
+    fn put_aside(&mut self, _place: &Place, _warm: f32) -> Result<(), Refusal> {
         Err(Refusal::CannotDo)
     }
     /// Makes it another machine. False if it cannot be, or not now.
@@ -374,6 +382,9 @@ pub struct Station {
     /// off, or for somebody to say whether it goes on after the power went, °C. Zero for not
     /// at all.
     pub bed_rests: f32,
+    /// When the power comes back in the middle of a print, the nozzle goes off that by itself
+    /// if it is at most so many °C below what it was meant to be. Zero for never.
+    pub parks: f32,
     /// A person starts every job, and nothing goes off a belt before they have seen it.
     pub by_hand: bool,
     /// Its prints are filmed for a time lapse, if there is a camera.
@@ -425,6 +436,7 @@ impl Station {
             roll: None,
             swaps: false,
             bed_rests: 0.0,
+            parks: PARKS,
             by_hand: false,
             films: false,
             go: false,
@@ -1128,6 +1140,7 @@ impl<F: Files> Shop<F> {
             }
         }
         self.rest_bed(i, drive);
+        self.put_aside(i, drive);
         let station = &mut self.stations[i];
         let Some(guide) = &mut station.guide else {
             return;

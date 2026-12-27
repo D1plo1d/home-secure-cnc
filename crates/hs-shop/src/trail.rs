@@ -16,7 +16,7 @@ use crate::Job;
 use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
-use hs_cnc::{BED, Command, Ended, Mesh, Place, Refusal, State, Status};
+use hs_cnc::{BED, Command, Ended, Mesh, NOZZLE, Place, Refusal, State, Status};
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
@@ -29,6 +29,9 @@ const FIRST: u32 = 0x7fff_fe00;
 /// or the print stops.
 const EVERY: u32 = 1000;
 const LEAST: u32 = 200;
+/// For how long the nozzle's temperature has to be known before anything moves for it, in
+/// milliseconds.
+const SURE: u32 = 300;
 
 /// Where a print is.
 #[derive(Clone, Debug)]
@@ -38,6 +41,10 @@ pub(crate) struct Trail {
     is_old: bool,
     /// The bed is not kept warm for it: the machine was stopped, or a person let it cool.
     is_off: bool,
+    /// The power has just come back: the nozzle may still be hot enough to go off the print.
+    is_new: bool,
+    /// Since when its temperature is known.
+    known: Option<u32>,
     /// How often it was written down, and when last.
     count: u32,
     last: Option<u32>,
@@ -56,6 +63,8 @@ impl Trail {
             place,
             is_old: false,
             is_off: false,
+            is_new: false,
+            known: None,
             count: 0,
             last: None,
             wrote: None,
@@ -115,6 +124,9 @@ fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
         zero: place.zero.into(),
         bed,
         off,
+        made: place.made.concat(),
+        z: place.z,
+        raised: place.raised,
     };
     let mut bytes = trail.to_delimited();
     bytes.resize(RECORD, 0);
@@ -153,6 +165,12 @@ fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
         speed: trail.speed,
         zero: trail.zero[..].try_into().ok()?,
         mesh,
+        made: [
+            trail.made.get(..3)?.try_into().ok()?,
+            trail.made.get(3..)?.try_into().ok()?,
+        ],
+        z: trail.z,
+        raised: trail.raised,
     };
     Some((trail, place))
 }
@@ -275,6 +293,54 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Right after the power has come back: takes the nozzle off the print while that is still
+    /// soft, if a person wants that ([`Station::parks`](crate::Station)). It is seen to once:
+    /// later somebody may warm the nozzle by hand, and does not expect it to move.
+    pub(crate) fn put_aside(&mut self, i: usize, drive: &mut dyn Drive) {
+        let can = self.can_go_on(i);
+        let (now, station) = (self.now, &mut self.stations[i]);
+        let (Some(job), Some(trail)) = (station.work.job(), &mut station.trail) else {
+            return;
+        };
+        if let Some(put) = drive.place()
+            && can
+            && put.at == trail.place.at
+            && put.raised > 0.0
+            && trail.place.raised == 0.0
+        {
+            // It is next to it now. That is worth knowing if the power goes again.
+            trail.place.raised = put.raised;
+            if self.files.keeps() == Keeps::Lasting {
+                self.write_place(i, &job);
+            }
+            self.changed();
+            return;
+        }
+        if !trail.is_new {
+            return;
+        }
+        let status = drive.status();
+        let nozzle = status.heat[NOZZLE];
+        if !can || trail.is_off || trail.place.raised > 0.0 || station.parks <= 0.0 {
+            trail.is_new = false;
+        } else if station.installed && status.state == State::Idle && nozzle > 0.0 {
+            // One reading may be wrong.
+            let known = *trail.known.get_or_insert(now);
+            if now.wrapping_sub(known) >= SURE {
+                trail.is_new = false;
+                let warm = trail.place.heat[NOZZLE] - station.parks;
+                // It is too cold, or cannot: then it stays where it is.
+                let _ = drive.put_aside(&trail.place, warm);
+            }
+        }
+    }
+
+    /// Whether the nozzle is off the print already that could go on.
+    pub fn is_aside(&self, i: usize) -> bool {
+        let trail = self.stations.get(i).and_then(|s| s.trail.as_ref());
+        self.can_go_on(i) && trail.is_some_and(|trail| trail.place.raised > 0.0)
+    }
+
     /// After a restart: finds out where the print was that is on a machine's bed.
     pub(crate) fn restore_place(&mut self, i: usize, job: &Job, there: &[(u32, u32)]) {
         let no = self.stations[i].no;
@@ -312,6 +378,7 @@ impl<F: Files> Shop<F> {
                 self.stations[i].trail = Some(Trail {
                     is_old: true,
                     is_off: trail.off,
+                    is_new: true,
                     count: trail.count,
                     wrote: Some(place),
                     // This one stays until there is something in the other.
@@ -352,8 +419,12 @@ impl<F: Files> Shop<F> {
             return Err(Refusal::Nothing);
         };
         drive.return_to(&trail.place)?;
-        (trail.is_old, trail.is_off) = (true, false);
+        (trail.is_old, trail.is_off, trail.is_new) = (true, false, false);
         station.work = Work::Making(job);
+        if core::mem::take(&mut trail.place.raised) > 0.0 && self.files.keeps() == Keeps::Lasting {
+            // It goes back over the print.
+            self.write_place(i, &job);
+        }
         self.changed();
         Ok(())
     }
@@ -388,6 +459,9 @@ mod tests {
                 speed: 1.2,
                 zero: [0.0, 1.0, 0.2],
                 mesh,
+                made: [[10.0, 20.0, 0.2], [30.0, 40.0, 5.0]],
+                z: 4.8,
+                raised: 10.0,
             };
             let bytes = write(&place, &job, 9, mesh.is_some());
             assert_eq!(bytes.len(), RECORD);
@@ -399,6 +473,7 @@ mod tests {
                 (place.at, place.len, place.heat)
             );
             assert_eq!((back.fan, back.speed, back.zero), (0.5, 1.2, place.zero));
+            assert_eq!((back.made, back.z, back.raised), (place.made, 4.8, 10.0));
             assert_eq!(back.mesh.is_some(), mesh.is_some());
             if let (Some(a), Some(b)) = (back.mesh, mesh) {
                 for (x, y) in [(10.0, 12.0), (99.0, 150.0), (200.0, 210.0), (0.0, 300.0)] {

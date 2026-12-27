@@ -238,6 +238,44 @@ std::thread_local! {
     static BACKS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
+/// Switches it on again while the nozzle is still hot, and has it take that off the print.
+fn put_aside(text: &str, bed: Bed, place: &Place, left: [f64; 4], there: &[[f64; 4]]) -> Machine {
+    let mut m = machine(text, bed, [left[0], left[1], left[2]]);
+    m.blocks[0].set(200.0);
+    m.blocks[1].set(58.0);
+    m.run(300);
+    m.put_aside(place, place.heat[NOZZLE] - 30.0).unwrap();
+    let top = there.iter().map(|p| p[2]).fold(0.0, f64::max);
+    let (start, mut before, mut lifted) = (m.position(), m.position(), None);
+    while m.controller.status().state != State::Idle {
+        m.step();
+        let (at, status) = (m.position(), m.controller.status());
+        assert_eq!(m.outputs.heat, [0.0; 2]);
+        if (0..3).any(|i| (at[i] - before[i]).abs() > 1e-9) && lifted.is_none() {
+            assert!(start[3] - at[3] > 0.5, "the filament is back first: {at:?}");
+            assert!(status.heat[NOZZLE] > 175.0);
+            lifted = Some(m.ms);
+        }
+        if (at[0] - before[0]).hypot(at[1] - before[1]) > 1e-4 {
+            assert!(at[2] > top + 0.5, "{at:?} {top}");
+        }
+        before = at;
+        assert!(m.ms < 60_000, "{status:?}");
+    }
+    // Before it can stick.
+    assert!(lifted.unwrap() < 1500, "{lifted:?}");
+    let at = m.position();
+    let near = |p: &[f64; 4]| (p[0] - at[0]).hypot(p[1] - at[1]) < 20.0;
+    assert!(!there.iter().any(near), "it is beside the print: {at:?}");
+    assert!(m.controller.place().unwrap().raised > 0.0);
+    // It stays there, for however long, and has the motors hold it.
+    m.run(5 * 60_000);
+    assert_eq!(m.position(), at);
+    assert!(m.controller.status().holds);
+    assert!(m.controller.status().heat[NOZZLE] < 40.0);
+    m
+}
+
 /// Switches it on again and goes on from `place`. Returns it once it can go on.
 fn back(
     text: &str,
@@ -252,15 +290,31 @@ fn back(
     m.run(2000);
     assert_eq!(m.outputs.heat, [0.0; 2]);
     assert!(m.path.as_ref().unwrap().iter().all(|p| *p == m.position()));
+    go_on(m, text, bed, job, place, there)
+}
+
+/// Has it go on from `place`. Returns it once it can.
+fn go_on(
+    mut m: Machine,
+    text: &str,
+    bed: Bed,
+    job: &str,
+    place: &Place,
+    there: &[[f64; 4]],
+) -> Machine {
+    let is_aside = m.controller.place().is_some();
     m.return_to(job, place);
     let top = there.iter().map(|p| p[2]).fold(0.0, f64::max);
     let (mut before, mut asked, mut holds) = (m.position(), false, 0);
-    let mut lifted = false;
+    let mut lifted = is_aside;
     for _ in 0..900_000 {
         let status = m.controller.status();
         let at = m.position();
         // Switched on, the motors jump by a step or two, so not while it sticks.
-        assert!(!status.holds || status.heat[NOZZLE] > 164.0, "{status:?}");
+        assert!(
+            is_aside || !status.holds || status.heat[NOZZLE] > 164.0,
+            "{status:?}"
+        );
         let moved = (0..3).any(|i| (at[i] - before[i]).abs() > 1e-9);
         assert!(!moved || holds > 400, "{holds}");
         holds = if status.holds { holds + 1 } else { 0 };
@@ -284,7 +338,7 @@ fn back(
                 asked = true;
                 // Nothing drips on the print meanwhile: the job pulls back by 1.5 mm, but for
                 // what it had pulled back already.
-                assert!(at[3] < 0.01 && at[3] > -2.1, "{at:?}");
+                assert!(at[3] < 0.01 && at[3] > -2.6, "{at:?}");
                 BACKS.with(|backs| backs.set(backs.get().min(at[3])));
                 let gap = at[2] - under(there, at, bed) - SHEET;
                 assert!(gap > -0.02, "{gap}");
@@ -359,8 +413,15 @@ fn a_print_goes_on_from_where_the_power_went() {
             let left = whole.path[ms];
             let what = format!("{kind} {n} at {ms} ms, {left:?}");
             let mut there = laid(&whole.path[..ms], bed);
-            let mut m = back(&text, bed, &job, &place, left, &there);
-            assert_eq!(m.controller.place(), Some(place), "{what}");
+            // Every other time it is back soon enough for the nozzle not to stick.
+            let mut m = if n % 2 == 0 {
+                back(&text, bed, &job, &place, left, &there)
+            } else {
+                let m = put_aside(&text, bed, &place, left, &there);
+                go_on(m, &text, bed, &job, &place, &there)
+            };
+            let known = m.controller.place().unwrap();
+            assert_eq!((known.at, known.heat), (place.at, place.heat), "{what}");
 
             m.watch();
             m.controller.command(Command::Resume).unwrap();
@@ -507,6 +568,46 @@ fn a_person_can_take_their_time_or_give_up() {
 }
 
 #[test]
+fn it_is_only_put_aside_when_that_is_safe() {
+    let [(_, text, middle, bed), ..] = kinds();
+    let job = job(middle, 3);
+    let whole = print(&text, bed, &job);
+    let known = whole.places.iter().rposition(Option::is_some).unwrap() - 100;
+    let place = whole.places[known].unwrap();
+    let left = whole.path[known * 100];
+    let start = [left[0], left[1], left[2]];
+    let try_it = |hot: f32, warm: f32, place: &Place| {
+        let mut m = machine(&text, bed, start);
+        m.blocks[0].set(hot);
+        m.run(300);
+        let answer = m.put_aside(place, warm);
+        m.run(3000);
+        assert_eq!(answer.is_ok(), m.position()[..3] != start);
+        assert_eq!(answer.is_ok(), m.controller.status().holds);
+        answer
+    };
+    assert_eq!(try_it(200.0, 180.0, &place), Ok(()));
+    assert_eq!(try_it(175.0, 180.0, &place), Err(Refusal::Cold));
+    // Whatever somebody has set, not once it is too cold to push filament.
+    assert_eq!(try_it(165.0, 100.0, &place), Err(Refusal::Cold));
+    // There is no room above it.
+    let mut high = place;
+    (high.z, high.made[1][2]) = (249.8, 249.8);
+    assert_eq!(try_it(200.0, 180.0, &high), Err(Refusal::OutOfBounds));
+    // In a pause it is beside the print already.
+    let mut m = machine(&text, bed, [40.0, 30.0, 12.0]);
+    m.start(&job);
+    assert!(m.until(600, |m| m.controller.status().laying == 2));
+    m.run(3000);
+    m.controller.command(Command::Pause).unwrap();
+    let paused = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Asked);
+    assert!(m.until(60, paused));
+    let place = m.controller.place().unwrap();
+    assert!(place.raised > 5.0, "{}", place.raised);
+    assert_eq!(try_it(200.0, 180.0, &place), Err(Refusal::CannotDo));
+}
+
+#[test]
 fn what_cannot_go_on_does_not() {
     let [(_, text, middle, bed), ..] = kinds();
     let job = job(middle, 3);
@@ -568,7 +669,8 @@ fn it_goes_over_what_was_made_before() {
     assert!(left[2] < 0.3 && left[0] > 140.0, "{left:?}");
     let mut there = laid(&whole.path[..known * 100], bed);
     // It checks that nothing goes across lower than the tower.
-    let mut m = back(&text, bed, &job, &place, left, &there);
+    let m = put_aside(&text, bed, &place, left, &there);
+    let mut m = go_on(m, &text, bed, &job, &place, &there);
     m.watch();
     m.controller.command(Command::Resume).unwrap();
     assert!(m.finish(900));

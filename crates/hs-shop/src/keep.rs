@@ -4,7 +4,7 @@
 
 use crate::agree::{Outcome, Place, Sheet, What};
 use crate::share::COPY;
-use crate::shop::{Files, Keeps, Work};
+use crate::shop::{Files, Keeps, PARKS, Work};
 use crate::slicer::Release;
 use crate::trail::is_trail;
 use crate::{
@@ -194,6 +194,7 @@ impl<F: Files> Shop<F> {
             (station.off, station.swaps) = (kept.off.filter(known), kept.swaps);
             (station.bed_rests, station.by_hand) = (kept.bed_rests, kept.by_hand);
             station.films = kept.films;
+            station.parks = kept.parks;
             station.resting = kept.resting;
             let Some((job, ended, guest)) = kept.on_bed else {
                 continue;
@@ -267,6 +268,7 @@ struct OfStation {
     bed_rests: f32,
     by_hand: bool,
     films: bool,
+    parks: f32,
 }
 
 struct Kept {
@@ -398,6 +400,7 @@ fn from_station(station: &Station) -> w::KeptMachine {
         bed_rests: station.bed_rests,
         by_hand: station.by_hand,
         films: station.films,
+        parks: Some(station.parks),
     }
 }
 
@@ -445,6 +448,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         off: crate::roll_id(&kept.off),
         swaps: kept.swaps,
         bed_rests: kept.bed_rests,
+        parks: kept.parks.unwrap_or(PARKS),
         by_hand: kept.by_hand,
         films: kept.films,
     })

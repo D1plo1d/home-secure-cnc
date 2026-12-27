@@ -7,7 +7,7 @@
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Block, Command, Controller, FilamentSensor, HeaterConfig, HomeConfig, Inputs, Kind, Outputs,
-    Place, Probe, Profile, Settings, State, TICK_MS, Tools, Verify,
+    Place, Probe, Profile, Refusal, Settings, State, TICK_MS, Tools, Verify,
 };
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use std::collections::VecDeque;
@@ -395,6 +395,11 @@ impl Machine {
         self.controller
             .return_to(place)
             .expect("the machine is free");
+    }
+
+    /// Takes the nozzle off a print, if it is this hot.
+    pub fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.controller.put_aside(place, warm)
     }
 
     /// Whether the probe feels the bed, with the head at `at`.

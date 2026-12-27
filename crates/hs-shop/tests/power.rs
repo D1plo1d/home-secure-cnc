@@ -282,6 +282,82 @@ fn warm(card: &Card, rests: f32) -> (Works, Vec<u8>) {
     (works, kept)
 }
 
+/// The same after a restart, so soon that the nozzle is still this hot.
+fn hot(before: &Works, card: &Card, kept: &[u8], nozzle: f32) -> Works {
+    let mut works = again(before, card, kept);
+    works.rigs[0].0.blocks[0].set(nozzle);
+    works
+}
+
+#[test]
+fn a_nozzle_that_is_still_hot_goes_off_the_print_by_itself() {
+    let card = Card::new(1 << 24);
+    let (before, kept) = warm(&card, 45.0);
+    let start = before.rigs[0].0.position();
+    let is_put = |works: &Works| works.rigs[0].0.position()[2] > start[2] + 1.0;
+    let mut works = hot(&before, &card, &kept, 190.0);
+    assert!(!works.shop.is_aside(0));
+    works.until(20, "it is off the print", |w| w.shop.is_aside(0));
+    assert!(is_put(&works));
+    assert!(look(&mut works).contains(r#""aside":true"#));
+    // It asks all the same, and the bed rests as before.
+    assert!(works.shop.can_go_on(0));
+    wait(&mut works, 2);
+    assert_eq!(asked(&works), [0.0, 45.0]);
+    let at = works.rigs[0].0.position();
+    // Warmed by hand later, it stays where it is.
+    assert_eq!(tell(&mut works, heat(0, 200.0)), DONE);
+    wait(&mut works, 3);
+    assert_eq!(works.rigs[0].0.position(), at);
+
+    // The power goes again: it is known that it is off the print.
+    let mut works = hot(&works, &card, &kept, 195.0);
+    assert!(works.shop.is_aside(0));
+    wait(&mut works, 1);
+    assert_eq!(works.rigs[0].0.position()[..3], at[..3]);
+    // And it goes on from there.
+    assert_eq!(tell(&mut works, Do::GoOn), DONE);
+    works.until(600, "it is over the print", |w| {
+        let status = w.rigs[0].status();
+        status.state == State::Waiting(Reason::Height) && !status.moving
+    });
+
+    // As far below its heat as somebody says, or never.
+    for (parks, nozzle, goes) in [
+        (30.0, 168.0, false),
+        (20.0, 178.0, false),
+        (20.0, 183.0, true),
+        (0.0, 199.0, false),
+    ] {
+        let card = Card::new(1 << 24);
+        let (mut before, _) = warm(&card, 0.0);
+        let parks = On::Parks(parks);
+        let what = Some(parks.clone());
+        let choose = What::Filament(w::Filament { machine: 0, what });
+        assert_eq!(ask(&mut before, choose), DONE);
+        let kept = before.shop.to_bytes();
+        let start = before.rigs[0].0.position();
+        let mut works = hot(&before, &card, &kept, nozzle);
+        wait(&mut works, 1);
+        let moved = works.rigs[0].0.position()[..3] != start[..3];
+        assert_eq!(moved, goes, "{parks:?} {nozzle}");
+        assert_eq!(works.shop.is_aside(0), goes);
+    }
+    // One that knows nothing of the choice has the usual one.
+    assert_eq!(before.shop.stations[0].parks, hs_shop::PARKS);
+
+    // Nobody expects it to move after a Stop.
+    let card = Card::new(1 << 24);
+    let (mut before, kept) = warm(&card, 0.0);
+    assert_eq!(tell(&mut before, Do::Stop), DONE);
+    wait(&mut before, 1);
+    let start = before.rigs[0].0.position();
+    let mut works = hot(&before, &card, &kept, 199.0);
+    wait(&mut works, 1);
+    assert!(works.shop.can_go_on(0));
+    assert_eq!(works.rigs[0].0.position()[..3], start[..3]);
+}
+
 fn heat(which: u32, to: f32) -> Do {
     Do::Heat(w::Heat { which, to })
 }
@@ -408,7 +484,7 @@ fn it_is_known_at_every_moment() {
     // The power goes while something is just being written: at first into the file that there
     // is, and once it has gone on into the other.
     for goes_on in [false, true] {
-        for after in 0..9 {
+        for after in 0..14 {
             let copy = same(&card);
             let mut works = again(&before, &copy, &kept);
             let old = works.shop.got_to(0).unwrap();
@@ -419,15 +495,16 @@ fn it_is_known_at_every_moment() {
                     let status = w.rigs[0].status();
                     status.state == State::Waiting(Reason::Height) && !status.moving
                 });
+            }
+            // It is written down once it is ready as well, which begins the other file.
+            copy.2.set(Some(after));
+            if goes_on {
                 assert_eq!(tell(&mut works, Do::Touches(0.1)), DONE);
                 works.until(300, "it is ready", |w| {
                     w.rigs[0].status().state == State::Waiting(Reason::Returned)
                 });
-            }
-            copy.2.set(Some(after));
-            if goes_on {
                 assert_eq!(tell(&mut works, Do::Resume), DONE);
-                for _ in 0..1000 {
+                for _ in 0..2500 {
                     works.step();
                 }
                 assert_eq!(copy.2.get(), Some(0));
@@ -435,7 +512,7 @@ fn it_is_known_at_every_moment() {
             let works = again(&works, &copy, &kept);
             let got = works.shop.got_to(0);
             assert!(got.is_some_and(|got| got >= old), "{after}: {got:?}, {old}");
-            assert!(got > Some(old) || !goes_on || after < 3, "{after}");
+            assert!(got > Some(old) || !goes_on || after < 10, "{after}");
         }
     }
 }

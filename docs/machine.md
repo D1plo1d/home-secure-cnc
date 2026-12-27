@@ -142,6 +142,20 @@ what was on the bed in the end was what is there without that, within 0.06 mm in
 0.35 mm sideways, where a line begins from rest instead of on the way
 (`tools/motion-sim/tests/power.rs`).
 
+**A nozzle that is still hot** does not wait for a person: it would stick, or drip on the
+print. If it is at most 30 °C below what the print had it at (that can be changed, or switched
+off: `Station::parks`), `Controller::put_aside` takes it off as soon as its temperature has been
+known for 0.3 seconds. The motors are switched on, the filament goes back, the head goes
+straight up over everything that is on the bed, X and Y home (and Z at the top), and it parks in
+the corner where a pause goes. Nothing gets warm for that, and it takes some 1.5 seconds until
+the nozzle is off the print. Below what pushes filament (`min_extrude_temp`, 170 °C at first) it
+never does this, whatever is set, as it would tear at the print. Nor after a Stop or a fault. For
+this the place says too what is on the bed and how low the head is. When the print goes on, the
+nozzle warms up in its corner, and steps 2 to 4 are done already.
+
+How long the power may be gone for that is up to the nozzle: one that cools by 1 °C a second,
+half a minute. How long the chip takes from the plug to the first look has not been measured.
+
 A **belt** cannot: finding its place would take the head through the print. Nor a mill, whose
 tool stands in the stock, nor a laser, whose stock may have moved. Nor a print of which nothing
 was on the bed yet.
