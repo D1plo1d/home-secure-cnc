@@ -11,6 +11,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+extern crate std;
+
 mod ahead;
 mod config;
 mod controller;
@@ -25,11 +28,12 @@ pub use controller::{
     Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, State, Status,
     TICK_MS, Trouble,
 };
-pub use gcode::{Line, Unreadable};
+pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use profile::{
-    BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile, Source, Tools,
+    BedArea, FilamentSensor, HomeConfig, Kind, Laser, Probe, Profile, Retraction, Shaping, Source,
+    Tools,
 };
 pub use sense::{Scale, Thermistor};
 

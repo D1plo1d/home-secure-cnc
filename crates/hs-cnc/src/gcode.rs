@@ -48,7 +48,8 @@ impl Line {
                     {
                         at += 1;
                     }
-                    if letter == b'M' && line.len == 0 && text[start..at] == *b"117" {
+                    let says = matches!(&text[start..at], b"23" | b"117" | b"118");
+                    if letter == b'M' && line.len == 0 && says {
                         // A message: whatever follows is words for people.
                         break;
                     }
@@ -93,9 +94,190 @@ impl Line {
     }
 }
 
+/// One of Klipper's own commands: a word, and what it is told, as `KEY=value`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words<'a> {
+    /// The word.
+    pub name: &'a [u8],
+    rest: &'a [u8],
+}
+
+impl<'a> Words<'a> {
+    /// Such a line, if it is one: two letters in a row have no meaning in other G-code.
+    pub fn read(text: &'a [u8]) -> Option<Self> {
+        let text = text.trim_ascii();
+        let is_word = |b: &u8| b.is_ascii_alphabetic() || *b == b'_';
+        if !(text.first().is_some_and(u8::is_ascii_alphabetic) && text.get(1).is_some_and(is_word))
+        {
+            return None;
+        }
+        let ends = |b: &u8| b.is_ascii_whitespace() || matches!(*b, b';' | b'*');
+        let end = text.iter().position(ends).unwrap_or(text.len());
+        let (name, rest) = text.split_at(end);
+        Some(Self { name, rest })
+    }
+
+    /// Whether this is the command, in capitals or not.
+    pub fn is(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name.as_bytes())
+    }
+
+    /// What it is told, in order. A piece that makes no sense comes as an error.
+    pub fn told(&self) -> impl Iterator<Item = Result<(&'a [u8], Value<'a>), Unreadable>> {
+        let mut rest = self.rest;
+        core::iter::from_fn(move || {
+            rest = rest.trim_ascii_start();
+            if rest.is_empty() || matches!(rest[0], b'#' | b';') {
+                return None;
+            }
+            let Some(end) = end_of(rest) else {
+                rest = &[];
+                return Some(Err(Unreadable));
+            };
+            let (piece, after) = rest.split_at(end);
+            rest = after;
+            let Some(at) = piece.iter().position(|b| *b == b'=') else {
+                return Some(Err(Unreadable));
+            };
+            Some(Ok((&piece[..at], Value(&piece[at + 1..]))))
+        })
+    }
+
+    /// Whether all that it is told makes sense.
+    pub fn check(&self) -> Result<(), Unreadable> {
+        self.told().try_for_each(|told| told.map(|_| ()))
+    }
+
+    /// What it is told of `key`. The last one counts.
+    pub fn value(&self, key: &str) -> Option<Value<'a>> {
+        let told = self.told().filter_map(Result::ok);
+        let same = |found: &[u8]| found.eq_ignore_ascii_case(key.as_bytes());
+        told.filter(|(found, _)| same(found)).last().map(|(_, v)| v)
+    }
+
+    /// The same as a number, if it is there.
+    pub fn number(&self, key: &str) -> Result<Option<f64>, Unreadable> {
+        self.value(key).map(|value| value.number()).transpose()
+    }
+}
+
+/// Where a piece with quotes in it ends. `None` if the quotes do not.
+fn end_of(text: &[u8]) -> Option<usize> {
+    let mut quote = None;
+    let mut skip = false;
+    for (i, &byte) in text.iter().enumerate() {
+        match (quote, byte) {
+            _ if skip => skip = false,
+            (None | Some(b'"'), b'\\') => skip = true,
+            (Some(open), _) if byte == open => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (None, b'#' | b';') => return Some(i),
+            (None, _) if byte.is_ascii_whitespace() => return Some(i),
+            _ => {}
+        }
+    }
+    (quote.is_none() && !skip).then_some(text.len())
+}
+
+/// What a command is told of something. It may have quotes, as in a shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Value<'a>(&'a [u8]);
+
+impl<'a> Value<'a> {
+    /// Without its quotes.
+    pub fn bytes(self) -> impl Iterator<Item = u8> + use<'a> {
+        let mut quote = None;
+        let mut at = 0;
+        core::iter::from_fn(move || {
+            loop {
+                let byte = *self.0.get(at)?;
+                at += 1;
+                match (quote, byte) {
+                    (None, b'\\') => {}
+                    (Some(b'"'), b'\\') if !matches!(self.0.get(at)?, b'"' | b'\\') => {
+                        return Some(byte);
+                    }
+                    (Some(b'"'), b'\\') => {}
+                    (Some(open), _) if byte == open => {
+                        quote = None;
+                        continue;
+                    }
+                    (None, b'"' | b'\'') => {
+                        quote = Some(byte);
+                        continue;
+                    }
+                    _ => return Some(byte),
+                }
+                at += 1;
+                return self.0.get(at - 1).copied();
+            }
+        })
+    }
+
+    /// Whether it is this, in capitals or not.
+    pub fn is(self, what: &str) -> bool {
+        let mut bytes = self.bytes();
+        what.bytes().all(|b| {
+            bytes
+                .next()
+                .is_some_and(|found| found.eq_ignore_ascii_case(&b))
+        }) && bytes.next().is_none()
+    }
+
+    /// As text, as long as it fits.
+    pub fn text(self, room: &mut [u8]) -> Result<&str, Unreadable> {
+        let mut len = 0;
+        for byte in self.bytes() {
+            *room.get_mut(len).ok_or(Unreadable)? = byte;
+            len += 1;
+        }
+        core::str::from_utf8(&room[..len]).map_err(|_| Unreadable)
+    }
+
+    /// As a number.
+    pub fn number(self) -> Result<f64, Unreadable> {
+        let mut room = [0; 40];
+        let number = self.text(&mut room)?.trim().parse::<f64>();
+        number.ok().filter(|n| n.is_finite()).ok_or(Unreadable)
+    }
+
+    /// A number that stands for it, and as good as surely for nothing else (FNV-1a).
+    pub fn mark(self) -> u64 {
+        self.bytes().fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
+            (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_klippers_commands_apart() {
+        let words = Words::read(br#"set_it NAME="my state" x_adjust=.5 A='b "c'd\ e Z="\"\n" # Q"#)
+            .unwrap();
+        assert!(words.is("SET_IT") && words.check().is_ok());
+        let text = |key| -> std::vec::Vec<u8> { words.value(key).unwrap().bytes().collect() };
+        assert_eq!(text("name"), b"my state");
+        assert_eq!(text("A"), b"b \"cd e");
+        assert_eq!(text("Z"), b"\"\\n");
+        assert_eq!(words.number("X_ADJUST"), Ok(Some(0.5)));
+        assert_eq!(words.number("Y"), Ok(None));
+        assert_eq!(words.number("NAME"), Err(Unreadable));
+        assert!(words.value("NAME").unwrap().is("MY STATE"));
+        assert!(!words.value("NAME").unwrap().is("MY"));
+        for wrong in ["PAUSE now", "PAUSE X=\"1", "PAUSE X=1\\"] {
+            assert!(Words::read(wrong.as_bytes()).unwrap().check().is_err());
+        }
+        for other in ["G1 X10", "M104", "T0", "", "x"] {
+            assert_eq!(Words::read(other.as_bytes()), None, "{other}");
+        }
+        // The last one counts.
+        let twice = Words::read(b"SET X=1 X=2").unwrap();
+        assert_eq!(twice.number("X"), Ok(Some(2.0)));
+    }
 
     #[test]
     fn takes_lines_apart() {

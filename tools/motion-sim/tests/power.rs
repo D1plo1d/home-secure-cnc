@@ -163,6 +163,15 @@ fn job([x0, y0]: [f64; 2], layers: usize) -> String {
             writeln!(job, "G1 X{along} E1.2 F4800\nG1 Y3 E0.1").unwrap();
         }
         writeln!(job, "G90\nM82\nG92 E{e:.4}\nG1 E{:.4} F2400", e - 1.5).unwrap();
+        // What Klipper's own commands say has to be known again, too.
+        match layer {
+            1 => job += "SET_GCODE_OFFSET Z=-0.1\nG92 Z0.2\nSAVE_GCODE_STATE NAME=a\n",
+            2 => {
+                job += "G91\nM221 S70\nG92 X0 Y0 E3\nRESTORE_GCODE_STATE NAME=a\n";
+                writeln!(job, "G92 E{:.4}", e - 1.5).unwrap();
+            }
+            _ => {}
+        }
     }
     writeln!(
         job,

@@ -28,7 +28,7 @@ fn machine() -> MachineConfig {
             stepper(400.0, 2),
             stepper(415.3, 3),
         ],
-        shapers: [Shaper::ei(45.0, 0.1), Shaper::ei(38.0, 0.1)],
+        shapers: [Shaper::ei(45.0, 0.1), Shaper::ei(38.0, 0.1), Shaper::NONE],
         pressure_advance: 0.04,
         pressure_smooth: 0.04,
         beam: None,
@@ -317,6 +317,9 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         spindle: 0.0,
         laser: None,
         sensor: hs_cnc::FilamentSensor::Switch,
+        shaping: None,
+        retraction: None,
+        filament_turn: 0.0,
         unmeasured: [None; 4],
     };
     let mut controller = Controller::<128>::new(&profile, 0.008).unwrap();

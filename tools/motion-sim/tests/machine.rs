@@ -649,3 +649,182 @@ fn motors_keep_their_place_from_one_job_to_the_next() {
         assert!((now - stood).abs() < 1e-4, "{now} {stood}");
     }
 }
+
+/// Where a job on a machine that is warm and has homed leaves the head.
+fn klippers(job: &str) -> (Machine, [f64; 4]) {
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    after(
+        &mut machine,
+        "G28\nG1 Z10 X50 Y50 F6000\nM109 S210\nM83\nG1 E10 F300",
+    );
+    let before = machine.position()[3];
+    let mut at = after(&mut machine, job);
+    at[3] -= before;
+    (machine, at)
+}
+
+#[test]
+fn a_job_can_go_back_to_how_things_were() {
+    let states = "\
+M83
+G1 X60 E1 F3000
+SAVE_GCODE_STATE NAME=\"before that\"
+G91
+G92 X0 E7
+M220 S50
+SET_GCODE_OFFSET Z=0.2 MOVE=1 MOVE_SPEED=5
+G1 X5 Y5 E1
+save_gcode_state name=x
+RESTORE_GCODE_STATE NAME=\"before that\" MOVE=1
+G1 Y60 E1
+";
+    // After it X is as before, and so is Z, as places are from zero again.
+    for (job, wanted) in [
+        (states, [60.0, 60.0, 10.0, 3.0]),
+        // By name, and to what was said there.
+        (
+            &format!("{states}RESTORE_GCODE_STATE NAME=x\nG1 X5"),
+            [65.0, 60.0, 10.0, 3.0],
+        ),
+    ] {
+        let (_, at) = klippers(job);
+        for i in 0..4 {
+            assert!((at[i] - wanted[i]).abs() < 0.02, "{at:?}, not {wanted:?}");
+        }
+    }
+    // One that nobody has saved.
+    let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+    machine.start("G28\nSAVE_GCODE_STATE NAME=x\nRESTORE_GCODE_STATE NAME=X");
+    assert!(machine.finish(100));
+    let ended = machine.controller.status().ended;
+    assert_eq!(ended, Some(Ended::Failed(Trouble::CannotDo, 3)));
+}
+
+#[test]
+fn an_offset_outlasts_homing_but_not_the_job() {
+    let (mut machine, at) = klippers(
+        "SET_GCODE_OFFSET Z=0.5 X=3\nG92 X0\nSET_GCODE_OFFSET Z_ADJUST=-0.2\nG28\nG1 X20 Y50 Z10 F6000",
+    );
+    for (at, wanted) in at.into_iter().zip([23.0, 50.0, 10.3]) {
+        assert!((at - wanted).abs() < 0.02, "{at}, not {wanted}");
+    }
+    assert_eq!(machine.controller.status().zero, [0.0; 3]);
+    let at = after(&mut machine, "G1 X20 Y50 Z10 F6000");
+    assert!((at[0] - 20.0).abs() < 0.02 && (at[2] - 10.0).abs() < 0.02);
+    // Nor does what `G92` says.
+    after(&mut machine, "G92 X0 Z100\nG92");
+    assert_eq!(machine.controller.status().zero, [0.0; 3]);
+}
+
+#[test]
+fn the_machine_pulls_filament_back_by_itself() {
+    let mut profile = printer_profile();
+    let pulled = |profile| {
+        let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+        after(&mut machine, "G28\nM109 S210\nM83\nG1 E10 F300");
+        let before = machine.position()[3];
+        let mut on = |job| after(&mut machine, job)[3] - before;
+        // Once is enough, and a job does not know what the last one did.
+        [
+            on("G10\nG10"),
+            on("G11"),
+            on("G10\nG11\nG11\nG92 E5\nM82\nG1 E6"),
+        ]
+    };
+    // As with Klipper, only if it is set up to.
+    assert!(pulled(profile)[0].abs() < 0.01);
+    profile.retraction = Some(hs_cnc::Retraction {
+        length: 1.5,
+        speed: 30.0,
+        extra: 0.25,
+        back_speed: 20.0,
+    });
+    let all = pulled(profile);
+    for (is, wanted) in all.into_iter().zip([-1.5, -1.5, -0.25]) {
+        assert!((is - wanted).abs() < 0.01, "{all:?}");
+    }
+}
+
+#[test]
+fn a_job_can_say_how_far_filament_goes_in_a_turn() {
+    let mut profile = printer_profile();
+    let steps = profile.engine.machine.steppers[3].steps_per_mm;
+    profile.filament_turn = 30.0 * steps;
+    let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+    after(&mut machine, "G28\nM109 S210\nM83\nG1 E10 F300");
+    let mut took = |job: &str| {
+        // Of the motor itself, which may turn the other way round than usual.
+        let before = machine.motors.steps()[3];
+        machine.start(job);
+        assert!(machine.finish(60));
+        assert_eq!(machine.motors.bad_pulses, 0);
+        (machine.motors.steps()[3] - before) as f32 / steps
+    };
+    let set = "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder DISTANCE";
+    let twice = took(&format!("{set}=15\nM83\nG1 E10 F300"));
+    assert!((twice - 20.0).abs() < 0.02, "{twice}");
+    let back = took(&format!("{set}=-60\nM83\nG1 E10 F300\n{set}=30\nG1 E1"));
+    assert!((back + 4.0).abs() < 0.02, "{back}");
+    // For one job.
+    let usual = took("M83\nG1 E10 F300");
+    assert!((usual - 10.0).abs() < 0.02, "{usual}");
+}
+
+#[test]
+fn a_job_can_shape_in_another_way() {
+    let mut profile = printer_profile();
+    let took = |profile, said: &str| {
+        let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+        after(&mut machine, "G28\nG1 X50 Y50 Z10 F6000");
+        let before = machine.ms;
+        after(&mut machine, &format!("{said}\nG1 X60 F6000"));
+        let here = machine.ms - before;
+        after(&mut machine, "G1 X50 F6000");
+        (here, machine.ms - before - here)
+    };
+    // The longer a shaper takes, the later everything is at rest.
+    let slow = "SET_INPUT_SHAPER SHAPER_FREQ_X=20 SHAPER_TYPE=ZVD";
+    let (usual, _) = took(profile, "");
+    // Not on a machine that has none.
+    assert_eq!(took(profile, slow).0, usual);
+    profile.shaping = Some([hs_cnc::Shaping::NONE; 3]);
+    let (none, _) = took(profile, "");
+    let (longer, next) = took(profile, slow);
+    assert!(longer > none + 40, "{longer} {none}");
+    assert!(next < none + 10, "{next} {none}");
+    for wrong in [
+        "SHAPER_TYPE=none",
+        "SHAPER_FREQ_Y=3",
+        "SHAPER_FREQ_X=x",
+        "SHAPER_FREQ_X=50 SHAPER_TYPE_X=ei DAMPING_RATIO_X=0.45",
+    ] {
+        let mut machine = Machine::new(profile, [80.0, 30.0, 12.0]);
+        machine.start(&format!("SET_INPUT_SHAPER {wrong}"));
+        assert!(machine.finish(10));
+        let ended = machine.controller.status().ended;
+        assert!(matches!(ended, Some(Ended::Failed(..))), "{wrong}");
+    }
+}
+
+#[test]
+fn a_file_can_end_the_job_or_stop_everything() {
+    let run = |job: &str| {
+        let mut machine = Machine::new(printer_profile(), [80.0, 30.0, 12.0]);
+        machine.start(job);
+        assert!(machine.until(60, |m| !m.controller.status().job));
+        machine.controller.status()
+    };
+    let status = run("G28\nG1 X50 F6000\nCANCEL_PRINT\nG1 X100");
+    assert_eq!(status.ended, Some(Ended::Cancelled));
+    let status = run("G28\nM112");
+    assert_eq!(status.state, State::Stopped(Fault::Pressed));
+    // What Klipper does not know it passes over, whatever is behind it.
+    let status = run(
+        "M486 AStart of part 1\nEXCLUDE_OBJECT_DEFINE NAME=a POLYGON=[[0,0],[1,1]]\n\
+         M118 half/way: 50%\nM1002 gcode_claim_action : 0\nT0\nPRINT_START BED=60 TOOL=\"PLA",
+    );
+    assert_eq!(status.ended, Some(Ended::Done));
+    // But what it does know has to make sense.
+    let status = run("SET_VELOCITY_LIMIT ACCEL=\"1000");
+    assert_eq!(status.ended, Some(Ended::Failed(Trouble::Unreadable, 1)));
+}

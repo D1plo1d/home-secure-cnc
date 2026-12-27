@@ -195,6 +195,26 @@ fn the_nozzle_follows_an_uneven_bed() {
                 .iter()
                 .all(|[x, y, z, _]| (z - warped(*x, *y) - 0.2).abs() < 0.03)
         );
+        // A job can do without for itself.
+        m.watch();
+        let without = square(110.0, 60.0, 0.4).replace("G28\n", "G28\nBED_MESH_CLEAR\n");
+        m.start(&without);
+        assert!(m.finish(900));
+        let line = laid(&m);
+        assert!(line.iter().all(|p| (p[2] - line[0][2]).abs() < 0.01));
+        let again = without.replace("CLEAR\n", "CLEAR\nBED_MESH_PROFILE LOAD=default\n");
+        for job in [square(110.0, 60.0, 0.2).replace("G28\n", ""), again] {
+            m.watch();
+            m.start(&job);
+            assert!(m.finish(900));
+            let line = laid(&m);
+            let gap = line[0][2] - warped(line[0][0], line[0][1]);
+            assert!(
+                line.iter()
+                    .all(|[x, y, z, _]| (z - warped(*x, *y) - gap).abs() < 0.03),
+                "{gap}"
+            );
+        }
         // Higher up, layers are flat.
         m.watch();
         m.start(&square(110.0, 80.0, 12.0).replace("G28\n", ""));

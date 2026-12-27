@@ -146,7 +146,7 @@ fn a_program_that_falls_behind_slows_the_machine_to_a_stop() {
 /// How much the head still swings after a quick 20 mm move, in millimetres.
 fn swing(shaper: Shaper, hertz: f64) -> f64 {
     let mut config = printer_config();
-    config.machine.shapers = [shaper; 2];
+    config.machine.shapers = [shaper, shaper, Shaper::NONE];
     let outcome = run(&config, [0.0; 3], &[to(20.0, 0.0, 0.0, 200.0)]);
     sound(&outcome);
     let mut motor: Vec<f64> = outcome.path.iter().map(|p| p[0]).collect();
@@ -210,7 +210,7 @@ fn pressure_advance_lays_an_even_line() {
 fn nothing_drifts() {
     // Six hundred trips between places that are no whole number of steps.
     let mut config = printer_config();
-    config.machine.shapers = [Shaper::mzv(45.0, 0.1), Shaper::ei(38.0, 0.1)];
+    config.machine.shapers = [Shaper::mzv(45.0, 0.1), Shaper::ei(38.0, 0.1), Shaper::NONE];
     config.machine.pressure_advance = 0.04;
     config.machine.pressure_smooth = 0.04;
     let mut moves = Vec::new();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::beam::{BeamConfig, Laser};
-use crate::filter::{Shaped, Smoothed};
+use crate::filter::{Shaped, Smoothed, lateness};
 use crate::plan::MOST_ADVANCE;
 use crate::stepper::Stepper;
 use crate::{
@@ -29,8 +29,8 @@ pub struct MachineConfig {
     pub kinematics: Kinematics,
     /// The motors: for X, Y (or A, B), Z and the extruder.
     pub steppers: [StepperConfig; AXES],
-    /// Input shaping for X and Y.
-    pub shapers: [Shaper; 2],
+    /// Input shaping for X, Y and Z.
+    pub shapers: [Shaper; 3],
     /// Pressure advance: how much filament to be ahead by, in millimetres for
     /// each mm/s the filament moves. Zero for none.
     pub pressure_advance: f32,
@@ -53,6 +53,11 @@ pub struct Faults {
 /// The most segments to step over in one sample. The planner makes no move
 /// shorter than a quarter of a sample, of three pieces at most.
 const PER_SAMPLE: usize = 16;
+
+/// Samples until everything is at rest once the plan is.
+const fn tail(lag: usize, longest: u32) -> u32 {
+    2 * lag as u32 + longest + 2
+}
 
 /// Turns the plan into step pulses, with much the same work for every sample
 /// whatever the plan is (`docs/motion.md` has the counts).
@@ -80,6 +85,10 @@ pub struct Renderer {
     lag: u32,
     /// Samples by which the pulses run behind the plan, at the latest.
     tail: u32,
+    /// What the axes are shaped with, and the longest window that the extruder has been
+    /// smoothed over.
+    shapers: [Shaper; 3],
+    longest_smooth: f32,
     /// Samples since the plan ended.
     idle: u32,
     faults: Faults,
@@ -97,19 +106,7 @@ impl Renderer {
         if !sensible {
             return None;
         }
-        // The axes wait for the slowest of them, so that all stay in step.
-        let lag = config
-            .shapers
-            .iter()
-            .map(|s| libm::ceilf(s.lag()) as usize)
-            .chain([Smoothed::lag(config.pressure_smooth)])
-            .max()?;
-        let longest = config
-            .shapers
-            .iter()
-            .flat_map(|s| s.impulses)
-            .map(|(delay, _)| libm::ceilf(delay * SAMPLE_HZ as f32) as u32)
-            .max()?;
+        let (lag, longest) = lateness(&config.shapers, config.pressure_smooth);
         let steppers = [
             Stepper::new(&config.steppers[0])?,
             Stepper::new(&config.steppers[1])?,
@@ -152,7 +149,7 @@ impl Renderer {
             axes: [
                 Shaped::new(&config.shapers[0], lag)?,
                 Shaped::new(&config.shapers[1], lag)?,
-                Shaped::new(&Shaper::NONE, lag)?,
+                Shaped::new(&config.shapers[2], lag)?,
             ],
             extruder: Smoothed::new(config.pressure_smooth, lag)?,
             pressure_smooth: match config.pressure_advance {
@@ -164,7 +161,9 @@ impl Renderer {
             lights: false,
             steppers,
             lag: lag as u32,
-            tail: 2 * lag as u32 + longest + 2,
+            tail: tail(lag, longest),
+            shapers: config.shapers,
+            longest_smooth: config.pressure_smooth,
             idle: u32::MAX,
             faults: Faults::default(),
             mark: 0,
@@ -210,11 +209,52 @@ impl Renderer {
         });
     }
 
-    /// Smooths the extruder over another window from now on, in seconds: none for zero, and
-    /// no longer than there is room for, which is what the machine was set up with. The
+    /// Shapes the axes in another way from now on. The machine has to rest. `false` if a
+    /// shaper takes too long, and all stays as it was then.
+    pub(crate) fn set_shapers(&mut self, shapers: &[Shaper; 3]) -> bool {
+        self.set_filters(shapers, self.longest_smooth)
+    }
+
+    fn set_filters(&mut self, shapers: &[Shaper; 3], smooth: f32) -> bool {
+        let (lag, longest) = lateness(shapers, smooth);
+        let window = match self.lights {
+            true => 0.0,
+            false => self.pressure_smooth,
+        };
+        if !shapers.iter().all(|shaper| Shaped::fits(shaper, lag))
+            || !self.extruder.set(window, lag)
+        {
+            return false;
+        }
+        for (i, axis) in self.axes.iter_mut().enumerate() {
+            axis.set(&shapers[i], lag);
+            // The motors stay where they are.
+            axis.reset(self.position[i]);
+        }
+        self.extruder.reset(match self.lights {
+            true => 0,
+            false => self.position[E],
+        });
+        (self.lag, self.tail) = (lag as u32, tail(lag, longest));
+        (self.shapers, self.longest_smooth) = (*shapers, smooth);
+        true
+    }
+
+    /// Has the extruder's motor go another way for each millimetre of filament from now on,
+    /// or the other way round. The machine has to rest. `false` if it cannot go that far.
+    pub(crate) fn set_filament(&mut self, steps_per_mm: f32, turned: bool) -> bool {
+        self.steppers[E].set_scale(steps_per_mm, turned, self.position[E])
+    }
+
+    /// Smooths the extruder over another window from now on, in seconds: none for zero. The
     /// machine has to rest.
     pub(crate) fn set_smooth(&mut self, seconds: f32) {
         self.pressure_smooth = seconds;
+        if seconds > self.longest_smooth {
+            // Everything else has to wait for it.
+            let shapers = self.shapers;
+            self.set_filters(&shapers, seconds);
+        }
         if !self.lights {
             self.extruder.set_window(seconds);
             // The motor stays where it is.

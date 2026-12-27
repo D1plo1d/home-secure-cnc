@@ -29,6 +29,17 @@ pub struct Shaper {
 }
 
 impl Shaper {
+    /// The names that [`Self::named`] knows, and how much damping Klipper lets each be told
+    /// of at most.
+    pub const NAMES: [(&'static str, f32); 6] = [
+        ("zv", 0.99),
+        ("mzv", 0.99),
+        ("zvd", 0.99),
+        ("ei", 0.4),
+        ("2hump_ei", 0.3),
+        ("3hump_ei", 0.2),
+    ];
+
     /// No shaping.
     pub const NONE: Self = Self {
         impulses: [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],

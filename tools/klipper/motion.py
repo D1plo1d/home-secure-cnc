@@ -15,7 +15,9 @@ START, SHARE, ADVANCE = 9, 13, 17
 
 class Motion:
     def __init__(self, plan, shapers, smooth, towers=None, crossed=False):
-        self.shapers, self.smooth = shapers, float(smooth)
+        # Both change now and then, while everything rests: from when on, and what to.
+        self.shaped_from, self.shapers = shapers
+        self.smooth_from, self.smooth = smooth
         self.towers, self.crossed = towers, crossed
         rows = []
         for m in plan:
@@ -65,13 +67,29 @@ class Motion:
         return self.place[k, i] + (self.speed[k, i] + self.half[k, i] * s) * s
 
     def shaped(self, i, t):
-        shares, delays = self.shapers[i]
-        shares = shares / shares.sum()
-        middle = shares @ delays
-        return sum(a * self.axis(i, t - d + middle) for a, d in zip(shares, delays))
+        t = np.asarray(t, float)
+        which = np.searchsorted(self.shaped_from, t, side="right") - 1
+        out = np.zeros(t.shape)
+        for k in np.unique(which):
+            shares, delays = self.shapers[k, i]
+            shares = shares / shares.sum()
+            middle = shares @ delays
+            now = t[which == k]
+            out[which == k] = sum(
+                a * self.axis(i, now - d + middle) for a, d in zip(shares, delays) if a
+            )
+        return out
 
     def extruder(self, t):
-        h = self.smooth / 2
+        t = np.asarray(t, float)
+        which = np.searchsorted(self.smooth_from, t, side="right") - 1
+        out = np.zeros(t.shape)
+        for k in np.unique(which):
+            now = which == k
+            out[now] = self.smoothed(t[now], self.smooth[k] / 2)
+        return out
+
+    def smoothed(self, t, h):
         if not h:
             return self.axis(3, t)
 
@@ -91,11 +109,11 @@ class Motion:
         if i == 3:
             return self.extruder(t)
         if self.towers is not None:
-            x, y, z = self.shaped(0, t), self.shaped(1, t), self.axis(2, t)
+            x, y, z = (self.shaped(k, t) for k in range(3))
             tower, arm = self.towers[i]
             return z + np.sqrt(arm**2 - (tower[0] - x) ** 2 - (tower[1] - y) ** 2)
         if i == 2:
-            return self.axis(2, t)
+            return self.shaped(2, t)
         if self.crossed:
             x, y = self.shaped(0, t), self.shaped(1, t)
             return x + y if i == 0 else x - y

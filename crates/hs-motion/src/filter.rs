@@ -2,7 +2,7 @@
 
 use crate::SAMPLE_HZ;
 use crate::shaper::{IMPULSES, Shaper};
-use libm::roundf;
+use libm::{ceilf, roundf};
 
 /// Samples kept of each axis: 102 ms.
 const KEPT: usize = 1024;
@@ -51,46 +51,81 @@ pub(crate) struct Shaped {
     count: usize,
 }
 
+/// How late the slowest of these runs on average, in samples, and how long the longest of the
+/// shapers takes: the axes wait for each other, so that all stay in step.
+pub(crate) fn lateness(shapers: &[Shaper; 3], smooth: f32) -> (usize, u32) {
+    let lags = shapers.iter().map(|s| ceilf(s.lag()) as usize);
+    let impulses = shapers.iter().flat_map(|s| s.impulses);
+    (
+        lags.fold(Smoothed::lag(smooth), usize::max),
+        impulses
+            .map(|(delay, _)| ceilf(delay * SAMPLE_HZ as f32) as u32)
+            .fold(0, u32::max),
+    )
+}
+
+/// How long ago each impulse of a shaper is that comes out `lag` samples late on average, in
+/// samples, and its share. An impulse between two samples is shared between them.
+fn taps(shaper: &Shaper, lag: usize) -> Option<([(usize, i32); 2 * IMPULSES], usize)> {
+    const WHOLE: i32 = 1 << 30;
+    let early = lag as f32 - shaper.lag();
+    let mut taps = [(0, 0); 2 * IMPULSES];
+    let mut count = 0;
+    let mut rest = WHOLE;
+    for (delay, share) in shaper
+        .impulses
+        .into_iter()
+        .filter(|(_, share)| *share > 0.0)
+    {
+        let samples = early + delay * SAMPLE_HZ as f32;
+        if !(samples >= 0.0 && samples < (KEPT - 1) as f32) {
+            return None;
+        }
+        let before = samples as usize;
+        let between = samples - before as f32;
+        for (ago, share) in [
+            (before, share * (1.0 - between)),
+            (before + 1, share * between),
+        ] {
+            let share = roundf(share * WHOLE as f32) as i32;
+            if share > 0 {
+                taps[count] = (ago, share);
+                count += 1;
+                rest -= share;
+            }
+        }
+    }
+    // The first takes what rounding leaves, so that the shares add up to exactly one
+    // and an axis at rest is exactly where it should be.
+    taps[0].1 += rest;
+    Some((taps, count))
+}
+
 impl Shaped {
     /// `lag` is how late the axis should run on average, in samples.
     /// `None` if the shaper takes longer than the samples kept.
     pub(crate) fn new(shaper: &Shaper, lag: usize) -> Option<Self> {
-        const WHOLE: i32 = 1 << 30;
-        let early = lag as f32 - shaper.lag();
-        let mut taps = [(0, 0); 2 * IMPULSES];
-        let mut count = 0;
-        let mut rest = WHOLE;
-        for (delay, share) in shaper
-            .impulses
-            .into_iter()
-            .filter(|(_, share)| *share > 0.0)
-        {
-            let samples = early + delay * SAMPLE_HZ as f32;
-            if !(samples >= 0.0 && samples < (KEPT - 1) as f32) {
-                return None;
-            }
-            let before = samples as usize;
-            let between = samples - before as f32;
-            for (ago, share) in [
-                (before, share * (1.0 - between)),
-                (before + 1, share * between),
-            ] {
-                let share = roundf(share * WHOLE as f32) as i32;
-                if share > 0 {
-                    taps[count] = (ago, share);
-                    count += 1;
-                    rest -= share;
-                }
-            }
-        }
-        // The first takes what rounding leaves, so that the shares add up to exactly one
-        // and an axis at rest is exactly where it should be.
-        taps[0].1 += rest;
+        let (taps, count) = taps(shaper, lag)?;
         Some(Self {
             past: Past::new(),
             taps,
             count,
         })
+    }
+
+    /// Whether there is room for a shaper.
+    pub(crate) fn fits(shaper: &Shaper, lag: usize) -> bool {
+        taps(shaper, lag).is_some()
+    }
+
+    /// Shapes in another way from now on. What it has seen so far is forgotten: call
+    /// [`Self::reset`]. `false` if there is no room for it.
+    pub(crate) fn set(&mut self, shaper: &Shaper, lag: usize) -> bool {
+        let Some((taps, count)) = taps(shaper, lag) else {
+            return false;
+        };
+        (self.taps, self.count) = (taps, count);
+        true
     }
 
     pub(crate) fn reset(&mut self, position: i64) {
@@ -137,16 +172,15 @@ impl Smoothed {
 
     /// `None` if the window or the lag is longer than the samples kept.
     pub(crate) fn new(seconds: f32, lag: usize) -> Option<Self> {
-        let half = Self::half(seconds);
-        let delay = lag.checked_sub(half - 1)?;
-        (half < HALF_WINDOW && delay + half < KEPT).then(|| Self {
+        let mut new = Self {
             past: Past::new(),
-            delay,
-            half,
+            delay: 0,
+            half: 1,
             first: 0,
             middle: Past::new(),
             second: 0,
-        })
+        };
+        new.set(seconds, lag).then_some(new)
     }
 
     /// The same with another window, at rest: say where it is afterwards.
@@ -156,6 +190,19 @@ impl Smoothed {
         // It stays as late as it was.
         self.delay = self.delay + self.half - half;
         self.half = half;
+    }
+
+    /// The same, and as late as `lag` says. `false` if there is no room for it, and nothing
+    /// has changed then.
+    pub(crate) fn set(&mut self, seconds: f32, lag: usize) -> bool {
+        let half = Self::half(seconds);
+        match lag.checked_sub(half - 1) {
+            Some(delay) if half < HALF_WINDOW && delay + half < KEPT => {
+                (self.delay, self.half) = (delay, half);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn reset(&mut self, position: i64) {

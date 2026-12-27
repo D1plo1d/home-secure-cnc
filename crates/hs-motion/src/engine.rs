@@ -2,7 +2,7 @@
 
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
-use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, millimetres, units};
+use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,12 +92,25 @@ impl<const N: usize> Engine<N> {
     }
 
     /// Smooths the extruder over a window of so many seconds from now on, or not at all, as
-    /// is right without pressure advance. No longer than the machine was set up with.
-    /// Nothing happens unless it is done with every move.
+    /// is right without pressure advance: up to 0.05 seconds. Nothing happens unless it is
+    /// done with every move.
     pub fn set_smooth(&mut self, seconds: f32) {
         if self.is_done() {
             self.renderer.set_smooth(seconds.max(0.0));
         }
+    }
+
+    /// Shapes X, Y and Z in another way from now on. `false` if it cannot, because it is not
+    /// done with every move, or because a shaper takes too long.
+    pub fn set_shapers(&mut self, shapers: &[Shaper; 3]) -> bool {
+        self.is_done() && self.renderer.set_shapers(shapers)
+    }
+
+    /// Has the extruder's motor take so many steps for each millimetre of filament from now
+    /// on, and turn the other way round than it was set up with if `turned`. `false` if it
+    /// cannot, because it is not done with every move, or because those are too many.
+    pub fn set_filament(&mut self, steps_per_mm: f32, turned: bool) -> bool {
+        self.is_done() && self.renderer.set_filament(steps_per_mm, turned)
     }
 
     /// Whether [`Self::push`] would refuse a move for want of room.

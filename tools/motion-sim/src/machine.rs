@@ -31,6 +31,7 @@ pub fn printer_profile() -> Profile {
     engine.machine.shapers = [
         hs_motion::Shaper::mzv(45.0, 0.1),
         hs_motion::Shaper::mzv(38.0, 0.1),
+        hs_motion::Shaper::NONE,
     ];
     engine.machine.pressure_advance = 0.04;
     engine.machine.pressure_smooth = 0.04;
@@ -76,6 +77,9 @@ pub fn printer_profile() -> Profile {
         spindle: 0.0,
         laser: None,
         sensor: FilamentSensor::Switch,
+        shaping: None,
+        retraction: None,
+        filament_turn: 0.0,
         unmeasured: [None; 4],
     }
 }
