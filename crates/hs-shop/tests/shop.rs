@@ -2,7 +2,7 @@
 
 //! A shop full of machines that are not there.
 
-use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, Settings, State, Trouble};
+use hs_cnc::{Command, Ended, Kind, NOZZLE, Reason, Refusal, State, Trouble};
 use hs_shop::{
     Drive, END, Files, Fit, Material, Memory, Never, NewRoll, NotSetUp, NotTaken, RollId, Shape,
     Shop, Size, StationConfig, Step, Store, Which, Work, roll_id,
@@ -827,7 +827,7 @@ fn a_full_card_and_a_full_queue() {
 
 const ENDER: &str = include_str!("../../hs-cnc/tests/ender3-v2.cfg");
 
-fn described(name: &str, slicing: &str, settings: &str) -> (StationConfig, Settings) {
+fn described(name: &str, slicing: &str, settings: &str) -> StationConfig {
     let words = ["Creality Ender-3", "creality_ender3", slicing, settings].map(String::from);
     let [model, cura, slicing, settings] = words;
     StationConfig::read(name.into(), model, cura, slicing, settings).unwrap()
@@ -850,11 +850,7 @@ impl Works {
         }
     }
 
-    fn set_up(
-        &mut self,
-        i: Option<usize>,
-        machine: (StationConfig, Settings),
-    ) -> Result<usize, NotSetUp> {
+    fn set_up(&mut self, i: Option<usize>, machine: StationConfig) -> Result<usize, NotSetUp> {
         self.with(|shop, drives| shop.set_up_machine(i, machine, drives))
     }
 }

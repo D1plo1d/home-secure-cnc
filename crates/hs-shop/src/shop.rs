@@ -307,8 +307,9 @@ impl StationConfig {
         cura: String,
         slicing: String,
         settings: String,
-    ) -> Result<(Self, Settings), Wrong> {
-        let read = Settings::read(&settings)?;
+    ) -> Result<Self, Wrong> {
+        let mut room = Box::new(None);
+        let read = Settings::read_to(&settings, &mut room)?;
         let limits = &read.profile.engine.limits;
         let can = Can {
             tools: read.profile.tools,
@@ -326,7 +327,7 @@ impl StationConfig {
             spindle: read.profile.spindle,
             scale: read.profile.laser.map_or(0.0, |laser| laser.scale),
         };
-        let config = Self {
+        Ok(Self {
             name,
             can,
             cura,
@@ -341,8 +342,7 @@ impl StationConfig {
             screws: screws(&settings),
             slicing,
             settings,
-        };
-        Ok((config, read))
+        })
     }
 }
 
@@ -1405,9 +1405,10 @@ impl<F: Files> Shop<F> {
     /// Tells whatever drives a machine what it is, if it does not know yet.
     fn install(&mut self, i: usize, drive: &mut dyn Drive) {
         let station = &mut self.stations[i];
+        let mut room = Box::new(None);
         if !station.installed
-            && let Ok(settings) = Settings::read(&station.config.settings)
-            && drive.set_up(&settings)
+            && let Ok(settings) = Settings::read_to(&station.config.settings, &mut room)
+            && drive.set_up(settings)
         {
             station.installed = true;
             // It counts from nothing again.
@@ -1419,7 +1420,7 @@ impl<F: Files> Shop<F> {
     pub fn set_up_machine(
         &mut self,
         i: Option<usize>,
-        (config, settings): (StationConfig, Settings),
+        config: StationConfig,
         drives: &mut [&mut dyn Drive],
     ) -> Result<usize, NotSetUp> {
         let i = i.unwrap_or(self.stations.len());
@@ -1445,7 +1446,9 @@ impl<F: Files> Shop<F> {
             if !new && self.is_at_work(i, &*drives[i]) {
                 return Err(NotSetUp::Busy);
             }
-            if !drives[i].set_up(&settings) {
+            let mut room = Box::new(None);
+            let settings = Settings::read_to(&config.settings, &mut room);
+            if !drives[i].set_up(settings.map_err(NotSetUp::Wrong)?) {
                 return Err(NotSetUp::Busy);
             }
         }
