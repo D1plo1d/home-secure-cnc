@@ -100,7 +100,7 @@ through any device of its group (`Relay`).
 ## What gets lost
 
 Packets between devices can be lost. What somebody waits for goes with a number, and whoever hears
-it says so (`Got`); if nobody does, it is said again, six times within about six seconds
+it says so (`Got`); if nobody does, it is said again, six times within about seven seconds
 (`crates/hs-shop/src/sure.rs`). What goes to many at once is not, as they tell each other. That a
 print is made once does not depend on any of this.
 
@@ -114,8 +114,8 @@ that, in 150 simulated runs for each line, with 80 printers in 20 groups:
 | 2 % | 0.6 s | 2.7 s | 11.5 s |
 | 5 % | 0.9 s | 2.8 s | 8.8 s |
 
-In the same runs without `sure.rs` it was 12 s in the middle one at 5 %, and 37 s at the most, and the count of
-240 printers came to 220.
+Before there was `sure.rs`, 30 such runs with 5 % lost had 12 s in the middle one and 37 s at the
+most, and a count of 240 printers came to 220.
 
 - **A device that is off** changes nothing for the others, as long as more than half of its group are
   there. What it was printing goes on.
