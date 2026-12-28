@@ -5,12 +5,42 @@
 //!
 //!     cargo run --release -p motion-sim --example own -- printer.cfg job.gcode
 //!
-//! Says what each line of the job came to that ends with `;?`, and where the head is at the end.
+//! Nothing about that printer is as it should be: the bed is not flat, a gantry with four motors hangs
+//! crooked, and the nozzle is higher than its probe thinks. Says what goes on, and at the end how far
+//! the layers of a print were from where they belong above that bed. They have to be multiples of
+//! 0.2 mm high.
+
+use std::sync::OnceLock;
 
 use hs_boards::Wiring;
 use hs_cnc::{Boards, State};
 use motion_sim::board::{MAIN_UUID, Sim, UUID, built};
 use motion_sim::machine::Machine;
+
+/// Where a nozzle that is to find out how high it is presses on something.
+static PAD: OnceLock<[f64; 2]> = OnceLock::new();
+
+/// How high the bed is there.
+fn bed(x: f64, y: f64) -> f64 {
+    // The probe feels metal, which is a little below the pad's top.
+    let is_near = |pad: &[f64; 2]| (x - pad[0]).abs() < 8.0 && (y - pad[1]).abs() < 8.0;
+    if PAD.get().is_some_and(is_near) {
+        return PAD_TOP - 0.75;
+    }
+    0.15 * (x / 90.0).sin() + 0.1 * (y / 120.0).cos()
+}
+
+const PAD_TOP: f64 = 1.2;
+
+/// The numbers behind a key.
+fn numbers(config: &str, section: &str, key: &str) -> Option<Vec<f64>> {
+    let (_, rest) = config.split_once(&format!("\n[{section}]\n"))?;
+    let line = rest
+        .lines()
+        .take_while(|line| !line.starts_with('['))
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))?;
+    line.split(',').map(|n| n.trim().parse().ok()).collect()
+}
 
 fn main() {
     let mut names = std::env::args().skip(1);
@@ -40,6 +70,16 @@ fn main() {
     let boards = Sim::new(&built().expect("the boards"), settings, wiring, 0);
     let mut machine = Machine::new(profile, start).with_boards(boards);
     machine.set_macros(&config).expect("the macros make sense");
+    machine.bed = bed;
+    if let Some(at) = numbers(&config, "z_offset_calibration", "endstop_xy_position") {
+        let at = [at[0], at[1]];
+        PAD.set(at).expect("once");
+        (machine.pad, machine.probe_off) = (Some((at, PAD_TOP)), 0.13);
+    }
+    if let Some(at) = numbers(&config, "quad_gantry_level", "gantry_corners") {
+        let corners = [[at[0], at[1]], [at[2], at[3]]];
+        machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
+    }
     let ready = machine.until(40, |machine| {
         machine.controller.status().boards == Boards::Ready
     });
@@ -50,8 +90,18 @@ fn main() {
     );
     machine.start(&job);
     let mut before = None;
+    let mut last = machine.position();
+    let (mut off, mut laid) = ([f64::INFINITY, f64::NEG_INFINITY], 0);
     while machine.controller.status().job {
         machine.step();
+        let at = machine.position();
+        let across = (at[0] - last[0]).hypot(at[1] - last[1]);
+        if at[3] > last[3] && across > 0.001 && (at[2] - last[2]).abs() < 0.01 {
+            let up = machine.height([at[0], at[1]], at[2]) - bed(at[0], at[1]);
+            let by = up - (up / 0.2).round() * 0.2;
+            (off, laid) = ([off[0].min(by), off[1].max(by)], laid + 1);
+        }
+        last = at;
         let status = machine.controller.status();
         let is = (status.state, status.homed, status.heat_target, status.tells);
         if before.replace(is) != Some(is) {
@@ -80,6 +130,12 @@ fn main() {
         machine.position(),
         status.position
     );
+    if laid > 0 {
+        println!(
+            "layers from {:.3} to {:.3} mm off, over {laid} ms",
+            off[0], off[1]
+        );
+    }
     println!(
         "the bus is busy {:.0}% at most, a serial wire {:.1} ms behind",
         100.0 * boards.busiest,

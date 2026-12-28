@@ -124,7 +124,9 @@ static struct wire {
     uint64_t told_at;
     uint8_t told[2048]; // the wire at every quarter of a bit
     uint32_t told_len;
-    uint8_t before;
+    // How long a bit is, which a driver measures at the first four of every message
+    uint32_t bit;
+    uint8_t before, edges;
     uint64_t changed_at;
     uint8_t reply[10 * 8];
     uint64_t reply_at;
@@ -147,7 +149,7 @@ static void
 wire_is(struct wire *w, uint8_t value, uint64_t at)
 {
     // High for longer than any byte: what was said before is over
-    if (w->told_len && w->before && !value && at - w->changed_at > 12 * BIT)
+    if (w->told_len && w->before && !value && at - w->changed_at > 12 * w->bit)
         wire_let_go(w);
     w->changed_at = at;
     if (!w->told_len && value)
@@ -155,10 +157,17 @@ wire_is(struct wire *w, uint8_t value, uint64_t at)
     if (!w->told_len) {
         w->told_at = at;
         w->before = 0;
+        w->bit = BIT;
+        w->edges = 1;
         w->told[w->told_len++] = 0;
         return;
     }
-    uint32_t end = (at - w->told_at) * 4 / BIT;
+    if (value != w->before && w->edges < 5 && ++w->edges == 5) {
+        w->bit = (at - w->told_at + 2) / 4;
+        for (w->told_len = 0; w->told_len < 16; w->told_len++)
+            w->told[w->told_len] = w->told_len / 4 & 1;
+    }
+    uint32_t end = (at - w->told_at) * 4 / w->bit;
     while (w->told_len < end && w->told_len < sizeof(w->told))
         w->told[w->told_len++] = w->before;
     w->before = value;
@@ -220,7 +229,8 @@ wire_let_go(struct wire *w)
     uint8_t out[8] = { 0x05, 0xff, reg, value >> 24, value >> 16, value >> 8
                        , value };
     out[7] = crc8(out, 7);
-    w->reply_at = now + 24 * BIT;
+    // It has heard the last bit out in the middle of that, and counts from there
+    w->reply_at = now + 23 * w->bit + w->bit / 2;
     for (int i = 0; i < 8; i++) {
         w->reply[w->reply_bits++] = 0;
         for (int j = 0; j < 8; j++)
@@ -234,7 +244,7 @@ wire_read(struct wire *w)
 {
     if (now < w->reply_at || !w->reply_bits)
         return 1;
-    uint32_t bit = (now - w->reply_at) / BIT;
+    uint32_t bit = (now - w->reply_at) / w->bit;
     return bit < w->reply_bits ? w->reply[bit] : 1;
 }
 
