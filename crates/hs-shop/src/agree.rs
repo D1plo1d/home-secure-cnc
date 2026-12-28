@@ -18,12 +18,15 @@
 //! kept as it is (`rest`) when this one changes the record.
 
 use crate::Wish;
-use crate::queue::{Key, Member, Shared, Which, add_to, next_set, spread};
+use crate::queue::{HERE, Key, Member, SETS, Shared, Which, add_to, next_set, spread};
 use crate::wire;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_wire::{self as w, Message};
+
+/// The most lots that a part is given out in at once: a record has room for no more.
+const LOTS: usize = 8;
 
 /// Since when a record has been as it is: `hs_device::Version`.
 pub type Version = (u64, u32);
@@ -56,7 +59,7 @@ pub(crate) const ROOM: usize = 8 * 1024;
 /// What each takes besides its key and what is in it.
 const EACH: usize = 16;
 /// The longest that one may be.
-const LONGEST: usize = 512;
+const LONGEST: usize = 2048;
 /// The most of a machine's name that a claim has.
 const NAME: usize = 20;
 
@@ -108,8 +111,75 @@ pub(crate) struct Sheet {
     pub(crate) held: bool,
     /// The file that says what it is made of.
     pub(crate) list: Shared,
+    /// Only this much of it is the group's to make, for another group.
+    pub(crate) origin: Option<Origin>,
+    /// When it was added, in seconds since 1970, or 0.
+    pub(crate) added: u32,
     /// What a newer device has said of it.
     pub(crate) rest: Vec<u8>,
+}
+
+/// Some of one part, that this group makes for another: `docs/fleet.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The other group.
+    pub group: u16,
+    /// What of it: its package, and which of the parts.
+    pub(crate) of: (Key, u32),
+    /// The other group has it in its records that this one makes it. Before that nothing is
+    /// begun.
+    pub settled: bool,
+    /// Since when.
+    pub(crate) since: Version,
+    /// Of all that are to be made of the part, in the order of the package's copies, which one
+    /// is the first of these, if that matters.
+    pub(crate) first: Option<u16>,
+    /// How many of the part each of the package's copies has.
+    pub(crate) each: u16,
+    /// How many copies there are.
+    pub(crate) copies: u16,
+}
+
+impl Origin {
+    fn to_wire(self) -> w::Origin {
+        w::Origin {
+            group: self.group.into(),
+            of: Some(wire::from_part(self.of)),
+            settled: self.settled,
+            term: self.since.0,
+            count: self.since.1,
+            first: wire::from_first(self.first),
+            each: self.each.into(),
+            copies: self.copies.into(),
+        }
+    }
+
+    fn from_wire(from: &w::Origin) -> Option<Self> {
+        Some(Self {
+            group: from.group.try_into().ok()?,
+            of: wire::part(from.of.as_ref()?)?,
+            settled: from.settled,
+            since: (from.term, from.count),
+            first: wire::first(from.first),
+            each: wire::u16_of(from.each),
+            copies: wire::u16_of(from.copies),
+        })
+    }
+
+    /// The same as long as nobody has said yes.
+    pub(crate) fn unsettled(self) -> Self {
+        Self {
+            settled: false,
+            ..self
+        }
+    }
+
+    /// Which of the other group's copies one is for, counted from 0, and of how many: `set`
+    /// counts those that this group makes.
+    pub(crate) fn place(&self, set: u16) -> Option<(u16, u16)> {
+        let at = self.first?.checked_add(set)?;
+        Some((at / self.each.max(1), self.copies))
+    }
 }
 
 impl Sheet {
@@ -119,11 +189,18 @@ impl Sheet {
             copies: self.copies.into(),
             held: self.held,
             list: self.list.into(),
+            origin: self.origin.map(Origin::to_wire),
+            added: self.added,
         }
     }
 
     pub(crate) fn from_wire(sheet: &w::Sheet) -> Option<Self> {
         Some(Self {
+            origin: match &sheet.origin {
+                None => None,
+                Some(origin) => Some(Origin::from_wire(origin)?),
+            },
+            added: sheet.added,
             rank: sheet.rank,
             copies: wire::u16_of(sheet.copies),
             held: sheet.held,
@@ -193,6 +270,29 @@ struct Placed {
     bad: Vec<u16>,
 }
 
+/// Some of a part that another group makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lot {
+    pub(crate) group: u16,
+    pub(crate) token: u64,
+    pub(crate) count: u16,
+    pub(crate) made: u16,
+    /// Lots of a part are numbered as they are given.
+    no: u32,
+    /// See [`Origin::first`].
+    pub(crate) first: Option<u16>,
+}
+
+impl Lot {
+    /// Which of the package's copies those from the `from`th to before the `to`th are for, as
+    /// far as that is known.
+    fn sets(&self, from: u16, to: u16, each: u16) -> impl Iterator<Item = u16> + use<> {
+        let first = self.first;
+        let sets = (from..to).map_while(move |i| Some(first?.checked_add(i)? / each.max(1)));
+        sets.take_while(|set| *set < SETS)
+    }
+}
+
 /// What can change about a part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tally {
@@ -202,11 +302,58 @@ pub(crate) struct Tally {
     counts: Vec<Count>,
     pub(crate) claims: Vec<Claim>,
     placed: Vec<Placed>,
+    /// What other groups make.
+    pub(crate) lots: Vec<Lot>,
+    /// How many those have made whose lots are over, and for which of the package's copies.
+    outside: u16,
+    outside_sets: Vec<u16>,
+    next_lot: u32,
     /// What a newer device has said of it.
     rest: Vec<u8>,
 }
 
 impl Tally {
+    /// Of a part of another group's of which this one makes so many, or none.
+    pub(crate) fn for_others(self, some: bool) -> Self {
+        let wish = self.wish;
+        Self::new(some.into(), false, wish, (HERE, 0, &[]), Vec::new())
+    }
+
+    /// How many are other groups' to make, still.
+    pub(crate) fn away(&self) -> u16 {
+        let lots = self.lots.iter().map(|lot| lot.count - lot.made);
+        lots.fold(0, u16::saturating_add)
+    }
+
+    /// Whether another lot may be given.
+    pub(crate) fn has_room_for_lot(&self) -> bool {
+        self.lots.len() < LOTS && self.bytes().len() + 40 <= LONGEST
+    }
+
+    /// Which one the first of a lot would be, if that matters, and how many there can be in
+    /// it that are for the copies from that one on without a gap.
+    fn lot_place(&self, copies: u16, count: u16) -> (Option<u16>, u16) {
+        let each = self.copies;
+        let there = spread(&self.sets(), self.made(), each, copies);
+        let taking = self.taking(copies);
+        let coming = |set: u16| taking.iter().filter(|taken| **taken == set).count() as u16;
+        let set = next_set(&there, &taking, each, copies);
+        if set >= SETS || copies > SETS {
+            return (None, count);
+        }
+        let has = |set: u16| there[usize::from(set)] + coming(set);
+        let begun = has(set);
+        let mut room = each.saturating_sub(begun);
+        for set in set + 1..copies {
+            if room >= count || has(set) > 0 {
+                break;
+            }
+            room = room.saturating_add(each);
+        }
+        let first = set.checked_mul(each).and_then(|at| at.checked_add(begun));
+        (first, count.min(room))
+    }
+
     /// Of a part of which one device has made some.
     pub(crate) fn new(
         copies: u16,
@@ -222,6 +369,10 @@ impl Tally {
             counts: Vec::new(),
             claims,
             placed: Vec::new(),
+            lots: Vec::new(),
+            outside: 0,
+            outside_sets: Vec::new(),
+            next_lot: 0,
             rest: Vec::new(),
         };
         if made > 0 {
@@ -233,22 +384,39 @@ impl Tally {
 
     /// How many are made for each of so many copies of the package, as far as it is known.
     pub(crate) fn sets(&self) -> Vec<u16> {
-        let long = self.placed.iter().map(|placed| placed.made.len()).max();
+        let mut outside = self.outside_sets.clone();
+        for lot in &self.lots {
+            lot.sets(0, lot.made, self.copies)
+                .for_each(|set| add_to(&mut outside, set, 1));
+        }
+        let long = self.placed.iter().map(|placed| placed.made.len());
+        let long = long.chain([outside.len()]).max();
         let sum = |of: fn(&Placed) -> &Vec<u16>, k: usize| {
             let counts = self.placed.iter().filter_map(|placed| of(placed).get(k));
             counts.copied().fold(0, u16::saturating_add)
         };
         (0..long.unwrap_or(0))
-            .map(|k| sum(|placed| &placed.made, k).saturating_sub(sum(|placed| &placed.bad, k)))
+            .map(|k| {
+                let made = sum(|placed| &placed.made, k);
+                let made = made.saturating_add(outside.get(k).copied().unwrap_or(0));
+                made.saturating_sub(sum(|placed| &placed.bad, k))
+            })
             .collect()
     }
 
-    /// Which of so many copies of the package each claim is for.
+    /// Which of so many copies of the package each claim is for, and what other groups make,
+    /// as far as that matters.
     pub(crate) fn taking(&self, packages: u16) -> Vec<u16> {
-        let mut taking: Vec<u16> = self.claims.iter().filter_map(|claim| claim.set).collect();
-        let there = spread(&self.sets(), self.made(), self.copies, packages);
-        while taking.len() < self.claims.len() {
-            taking.push(next_set(&there, &taking, self.copies, packages));
+        let sets = |lot: &Lot| lot.sets(lot.made, lot.count, self.copies);
+        let mut taking: Vec<u16> = self.lots.iter().flat_map(sets).collect();
+        taking.extend(self.claims.iter().filter_map(|claim| claim.set));
+        let unknown = self.claims.iter().filter(|claim| claim.set.is_none());
+        let unknown = unknown.count();
+        if unknown > 0 {
+            let there = spread(&self.sets(), self.made(), self.copies, packages);
+            for _ in 0..unknown {
+                taking.push(next_set(&there, &taking, self.copies, packages));
+            }
         }
         taking
     }
@@ -273,7 +441,10 @@ impl Tally {
 
     pub(crate) fn made(&self) -> u16 {
         let sum = |of: fn(&Count) -> u16| self.counts.iter().map(of).fold(0, u16::saturating_add);
-        sum(|count| count.made).saturating_sub(sum(|count| count.bad))
+        let lots = self.lots.iter().map(|lot| lot.made);
+        let outside = lots.fold(self.outside, u16::saturating_add);
+        let made = sum(|count| count.made).saturating_add(outside);
+        made.saturating_sub(sum(|count| count.bad))
     }
 
     fn of(&mut self, device: Member) -> &mut Count {
@@ -334,6 +505,20 @@ impl Tally {
                     bad: wire::counts(&placed.bad),
                 })
             })?,
+            lots: wire::all(tally.lots, |lot| {
+                let count = wire::u16_of(lot.count);
+                Some(Lot {
+                    group: lot.group.try_into().ok()?,
+                    token: lot.token,
+                    count,
+                    made: wire::u16_of(lot.made).min(count),
+                    no: lot.number,
+                    first: wire::first(lot.first),
+                })
+            })?,
+            outside: wire::u16_of(tally.outside),
+            outside_sets: wire::counts(&tally.outside_sets),
+            next_lot: tally.next_lot,
             rest: w::unknown(bytes, w::Tally::LAST),
         })
     }
@@ -361,6 +546,14 @@ impl Tally {
             made: wire::from_counts(&placed.made),
             bad: wire::from_counts(&placed.bad),
         });
+        let lots = self.lots.iter().map(|lot| w::Lot {
+            group: lot.group.into(),
+            token: lot.token,
+            count: lot.count.into(),
+            made: lot.made.into(),
+            number: lot.no,
+            first: wire::from_first(lot.first),
+        });
         // What is newer about a wish stands apart from it, as a device from before that
         // changes this record would leave out what it does not know of what is in it.
         let wish = wire::from_wish(&self.wish);
@@ -380,6 +573,10 @@ impl Tally {
             any: wish.any,
             near: wish.near,
             as_loaded: wish.as_loaded,
+            lots: lots.collect(),
+            outside: self.outside.into(),
+            outside_sets: wire::from_counts(&self.outside_sets),
+            next_lot: self.next_lot,
         };
         let mut out = tally.to_bytes();
         out.extend_from_slice(&self.rest);
@@ -398,7 +595,7 @@ impl Tally {
                     return Ok(None);
                 }
                 let left = usize::from(self.copies) * usize::from(whole.0);
-                let taken = usize::from(self.made()) + self.claims.len();
+                let taken = usize::from(self.made()) + self.claims.len() + usize::from(self.away());
                 if self.held || whole.1 || taken >= left {
                     return Err(());
                 }
@@ -441,11 +638,59 @@ impl Tally {
             What::Forget(gone) => new
                 .claims
                 .retain(|c| !gone.contains(&(c.by.device, c.token))),
-            What::Rank(_) | What::Remove => {}
+            What::Lend(token, group, count) => {
+                if self.lots.iter().any(|lot| lot.token == *token) {
+                    return Ok(None);
+                }
+                let all = usize::from(self.copies) * usize::from(whole.0);
+                let taken = usize::from(self.made()) + self.claims.len() + usize::from(self.away());
+                let left = all.saturating_sub(taken).min(u16::MAX.into()) as u16;
+                if self.held || whole.1 || left == 0 || self.lots.len() >= LOTS {
+                    return Err(());
+                }
+                let (first, count) = self.lot_place(whole.0, left.min(*count));
+                if count == 0 {
+                    return Err(());
+                }
+                new.lots.push(Lot {
+                    group: *group,
+                    token: *token,
+                    count,
+                    made: 0,
+                    no: self.next_lot,
+                    first,
+                });
+                new.next_lot = self.next_lot.wrapping_add(1);
+            }
+            What::Lent(token, made, over) => {
+                let Some(at) = self.lots.iter().position(|lot| lot.token == *token) else {
+                    return Ok(None);
+                };
+                let lot = &mut new.lots[at];
+                lot.made = lot.made.max(*made).min(lot.count);
+                if *over {
+                    let lot = new.lots.remove(at);
+                    new.outside = self.outside.saturating_add(lot.made);
+                    let sets = lot.sets(0, lot.made, self.copies);
+                    sets.for_each(|set| add_to(&mut new.outside_sets, set, 1));
+                }
+            }
+            What::TakeBack(tokens) => {
+                for token in tokens {
+                    let there = new.lots.iter().find(|lot| lot.token == *token);
+                    let Some(lot) = there.copied() else { continue };
+                    new.lots.retain(|lot| lot.token != *token);
+                    new.outside = new.outside.saturating_add(lot.made);
+                    let sets = lot.sets(0, lot.made, self.copies);
+                    sets.for_each(|set| add_to(&mut new.outside_sets, set, 1));
+                }
+            }
+            What::Rank(_) | What::Remove | What::Drop | What::Settle { .. } => {}
         }
         if new.bytes().len() > LONGEST {
             // Which one each is for matters less than that it is counted.
             new.placed.clear();
+            new.outside_sets.clear();
             if new.bytes().len() > LONGEST {
                 return Err(());
             }
@@ -502,6 +747,23 @@ pub(crate) enum What {
     Bad(u16, Vec<u16>),
     /// These copies are not being made.
     Forget(Vec<(Member, u32)>),
+    /// A lot with that token for another group, of so many at most.
+    Lend(u64, u16, u16),
+    /// Of a lot so many are made, and whether that is all that will come of it.
+    Lent(u64, u16, bool),
+    /// What other groups were to make in these lots is this group's again.
+    TakeBack(Vec<u64>),
+    /// Take it out, unless it is settled meanwhile: see [`Origin::settled`].
+    Drop,
+    /// The other group says that this package, which is of theirs, is this one's to make.
+    Settle {
+        /// Since when that has been so.
+        since: Version,
+        /// How many.
+        count: u16,
+        /// [`Origin::first`], [`Origin::each`] and [`Origin::copies`], if that matters.
+        place: Option<(u16, u16, u16)>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -596,15 +858,23 @@ impl Board {
         known.or_else(first)
     }
 
+    /// Whose a package is by the group's records, if it is another group's.
+    pub(crate) fn origin(&self, key: Key) -> Option<Origin> {
+        self.packages.get(&key)?.1.origin
+    }
+
+    /// Since when a part's record is as it is, if it has one.
+    pub(crate) fn since(&self, key: Key, at: u16) -> Option<Version> {
+        self.parts.get(&(key, at)).map(|(version, _)| *version)
+    }
+
     /// A part as it will be once everything that is to be done is, but for what
     /// this device would like to make.
     pub(crate) fn part(&self, me: Member, key: Key, at: u16) -> Option<Tally> {
         let mut tally = self.known(key, at)?.clone();
-        for todo in self
-            .todo
-            .iter()
-            .filter(|t| t.place == Place::Part(key, at) && !matches!(t.what, What::Claim(_)))
-        {
+        for todo in self.todo.iter().filter(|t| {
+            t.place == Place::Part(key, at) && !matches!(t.what, What::Claim(_) | What::Lend(..))
+        }) {
             if let Ok(Some(new)) = tally.with(me, (0, false), &todo.what) {
                 tally = new;
             }
@@ -877,6 +1147,8 @@ pub(crate) enum Settled {
     Claim(u32, bool),
     /// The group knows how something came out.
     End,
+    /// Whether another group has a lot now.
+    Lent(u64, bool),
     Other,
 }
 
@@ -885,6 +1157,7 @@ impl Settled {
         match &todo.what {
             What::Claim(claim) => Self::Claim(claim.token, done),
             What::End(..) => Self::End,
+            What::Lend(token, ..) => Self::Lent(*token, done),
             _ => Self::Other,
         }
     }
@@ -897,6 +1170,20 @@ fn change_sheet(sheet: &mut Sheet, what: &What) -> bool {
         What::Hold(held) => sheet.held = *held,
         What::Rank(rank) => sheet.rank = *rank,
         What::Remove => return false,
+        What::Drop => return sheet.origin.is_some_and(|origin| origin.settled),
+        What::Settle {
+            since,
+            count,
+            place,
+        } => {
+            if let Some(origin) = &mut sheet.origin {
+                (origin.settled, origin.since) = (true, *since);
+                if let Some((first, each, copies)) = *place {
+                    (origin.first, origin.each, origin.copies) = (Some(first), each, copies);
+                }
+                sheet.copies = sheet.copies.min(*count);
+            }
+        }
         _ => {}
     }
     true
@@ -926,6 +1213,24 @@ pub fn merge(key: &[u8], ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Option<V
             tally.copies = tally.copies.max(other.copies);
             tally.held |= other.held;
             tally.rest = tally.rest.max(other.rest);
+            // One that the other side knew and has no more is over, or taken back.
+            let (ours, theirs) = (tally.next_lot, other.next_lot);
+            let has = |lots: &[Lot], token| lots.iter().any(|lot: &Lot| lot.token == token);
+            let kept = |lot: &Lot| lot.no >= theirs || has(&other.lots, lot.token);
+            tally.lots.retain(kept);
+            for lot in other.lots {
+                match tally.lots.iter_mut().find(|l| l.token == lot.token) {
+                    Some(known) => known.made = known.made.max(lot.made),
+                    None if lot.no >= ours => tally.lots.push(lot),
+                    None => {}
+                }
+            }
+            tally.next_lot = ours.max(theirs);
+            tally.outside = tally.outside.max(other.outside);
+            let long = tally.outside_sets.len().max(other.outside_sets.len());
+            tally.outside_sets.resize(long, 0);
+            let pairs = tally.outside_sets.iter_mut().zip(other.outside_sets);
+            pairs.for_each(|(known, other)| *known = other.max(*known));
             for count in other.counts {
                 let known = tally.of(count.device);
                 known.made = known.made.max(count.made);

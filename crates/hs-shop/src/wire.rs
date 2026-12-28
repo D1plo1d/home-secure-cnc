@@ -5,11 +5,13 @@
 //! What comes in may be from a newer device, or make no sense. What is needed to go on is
 //! checked here; the rest stands for nothing if it is not there.
 
-use crate::{HERE, Key, Material, Member, Needs, Piece, Roll, RollId, Shared, Size, Which};
+use crate::{
+    Can, HERE, Key, Material, Member, Needs, Piece, Roll, RollId, Shape, Shared, Size, Which,
+};
 use crate::{Wish, group::VERSION, roll_id, roll_name};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::Kind;
+use hs_cnc::{Kind, Tools};
 use hs_wire as w;
 
 /// The longest name or word.
@@ -122,6 +124,75 @@ pub(crate) fn key(key: &w::Key) -> Option<Key> {
     Some(Key {
         home: member(&key.home)?,
         no: key.number,
+    })
+}
+
+pub(crate) fn from_part((package, part): (Key, u32)) -> w::OfPart {
+    w::OfPart {
+        package: Some(from_key(package)),
+        part,
+    }
+}
+
+pub(crate) fn part(from: &w::OfPart) -> Option<(Key, u32)> {
+    Some((key(from.package.as_ref()?)?, from.part))
+}
+
+/// Which is the first, counted from 0; as a number, from 1, or 0 if it does not matter.
+pub(crate) fn from_first(first: Option<u16>) -> u32 {
+    first.map_or(0, |first| u32::from(first) + 1)
+}
+
+pub(crate) fn first(from: u32) -> Option<u16> {
+    from.checked_sub(1)?.try_into().ok()
+}
+
+/// What a machine can do, and nothing else of it.
+pub(crate) fn from_can(can: &Can) -> w::Station {
+    w::Station {
+        kind: from_kind(can.tools.first()),
+        tools: can.tools.iter().map(|tool| from_kind(tool).0).collect(),
+        model: cut(&can.model),
+        min: can.min.into(),
+        max: can.max.into(),
+        heat: can.heat.into(),
+        shape: match can.shape {
+            Shape::Square => None,
+            Shape::Round(reach) => Some(w::StationShape::Round(reach)),
+            Shape::Belt(clear) => Some(w::StationShape::Belt(clear)),
+        },
+        finest: can.finest.into(),
+        nozzle: can.nozzle.into(),
+        // Devices of before December 2026 have the number of a laser's full power here.
+        spindle: match can.tools == Tools::only(Kind::Laser) {
+            true => can.scale,
+            false => can.spindle,
+        },
+        scale: can.scale,
+        ..w::Station::default()
+    }
+}
+
+pub(crate) fn can(from: &w::Station) -> Option<Can> {
+    let first = kind(from.kind)?;
+    // One of them that this device does not know is one that it need not know of.
+    let known = from.tools.iter().filter_map(|tool| kind(w::Kind(*tool)));
+    let is_old = from.tools.is_empty() && first == Kind::Laser;
+    Some(Can {
+        tools: known.fold(Tools::only(first), Tools::with),
+        model: short(from.model.clone())?,
+        min: numbers(&from.min),
+        max: numbers(&from.max),
+        heat: numbers(&from.heat),
+        shape: match from.shape {
+            None => Shape::Square,
+            Some(w::StationShape::Round(reach)) => Shape::Round(reach),
+            Some(w::StationShape::Belt(clear)) => Shape::Belt(clear),
+        },
+        finest: u16_of(from.finest),
+        nozzle: u16_of(from.nozzle),
+        spindle: from.spindle,
+        scale: if is_old { from.spindle } else { from.scale },
     })
 }
 

@@ -370,7 +370,20 @@ impl hs_device::Machine for Workshop {
 
     fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
         let mut world = self.0.lock().expect("no panics");
-        world.shop.set_group(cell.me, &cell.others, random);
+        hs_shop_device::cell(&mut world.shop, cell, random);
+    }
+
+    fn clock(&mut self, unix_ms: u64) {
+        self.0.lock().expect("no panics").shop.set_clock(unix_ms);
+    }
+
+    fn say_far(&mut self) -> Option<(hs_device::Far, Vec<u8>)> {
+        hs_shop_device::say_far(&mut self.0.lock().expect("no panics").shop)
+    }
+
+    fn hear_far(&mut self, from: hs_device::Member, message: &[u8]) {
+        let mut world = self.0.lock().expect("no panics");
+        world.shop.hear_far(from, message);
     }
 
     // Other devices go by the time of day, however fast the machines run here.

@@ -115,7 +115,7 @@ function together(own) {
       at: { device, i, no: s.no }, work: s.work.file === undefined ? s.work : { ...s.work, file: numbered(device, s.work.file) } }));
     all.files.push(...state.files.map((f) => ({ ...f, id: numbered(device, f.id) })));
     const known = new Set(all.packages.map((p) => p.key));
-    all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), book: p.book && numbered(device, p.book), parts: p.parts.map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)), sets: part.sets || [], taking: part.taking || [], pieces: part.pieces || [] })) })));
+    all.packages.push(...state.packages.filter((p) => !device || p.share !== "group" && !known.has(p.key)).map((p) => ({ ...p, id: numbered(device, p.id), book: p.book && numbered(device, p.book), parts: p.parts.filter((part) => !p.guest || part.copies).map((part) => ({ ...part, files: part.files.map((f) => numbered(device, f)), sets: part.sets || [], taking: part.taking || [], pieces: part.pieces || [] })) })));
   };
   add("", own);
   for (const { id, up, names, apart } of others) {
@@ -418,12 +418,13 @@ function packageCard(pack, place) {
   const lone = pack.parts.length === 1;
   const act = (what, label) => `<button class="side" data-act="${what}" data-id="${pack.id}">${label}</button>`;
   // Of several of the same, how each stands. More than this nobody can tell apart.
-  const each = pack.copies > 1 && pack.copies <= 60 ? `<div class="sets" role="group" aria-label="How each of them stands">${Array.from({ length: pack.copies }, (_, k) => { const [there, whole] = setStands(pack, k); return `<button data-act="set" data-id="${pack.id}" data-set="${k}" style="--part:${Math.floor(100 * there / whole)}%" class="${there >= whole ? "whole" : ""}" aria-label="No. ${k + 1}: ${there >= whole ? "all made" : `${there} of ${whole} made`}">${k + 1}</button>`; }).join("")}</div>` : "";
+  const each = pack.copies > 1 && pack.copies <= 60 && !pack.guest ? `<div class="sets" role="group" aria-label="How each of them stands">${Array.from({ length: pack.copies }, (_, k) => { const [there, whole] = setStands(pack, k); return `<button data-act="set" data-id="${pack.id}" data-set="${k}" style="--part:${Math.floor(100 * there / whole)}%" class="${there >= whole ? "whole" : ""}" aria-label="No. ${k + 1}: ${there >= whole ? "all made" : `${there} of ${whole} made`}">${k + 1}</button>`; }).join("")}</div>` : "";
   const say = (part) => {
     if (part.made >= wanted(part)) return "";
     if (part.held) return `<p class="small"><span class="danger">Did not come out.</span> <button class="danger" data-act="retry" data-id="${pack.id}" data-part="${part.id}"><u>Try again</u></button></p>`;
     const gone = (part.lent || []).filter((l) => !l.up);
     if (gone.length) return `<p class="small muted">${esc([...new Set(gone.map((l) => l.name))].join(" and "))} had begun on it, and cannot be reached. <button data-act="unlend" data-id="${pack.id}" data-part="${part.id}"><u>It is not being made</u></button></p>`;
+    if (part.away && part.away === part.making && part.fit !== "ready") return "";
     if (part.fit === "never") {
       const strong = part.why === "spindle" && shop.files.find((f) => f.id === part.files[0])?.needs;
       return `<p class="small danger">${strong?.kind === "laser" ? `Written for a laser whose full power is at least S${Math.round(strong.spindle)}, which is more than here. It would burn too much` : NEVER[part.why] || "No machine here can make it"}</p>`;
@@ -432,9 +433,10 @@ function packageCard(pack, place) {
     if (part.fit === "wait" && !part.making) return `<p class="small muted">Waits until ${material(part.load)} is on a printer. <button data-act="may-ask" data-id="${pack.id}" data-part="${part.id}"><u>Have one ask for it</u></button></p>`;
     return "";
   };
-  const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}, making ${part.making}` : `${part.made} of ${wanted(part)}`;
+  const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}${part.making > (part.away || 0) ? `, making ${part.making - (part.away || 0)}` : ""}${part.away ? `, ${part.away} given to other printers` : ""}` : `${part.made} of ${wanted(part)}`;
   return `<div class="card package"><div class="top"><h3>${esc(pack.name)}</h3><button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
     <p class="muted small">${pack.made ? "All made" : lone ? count(pack.parts[0]) : pack.copies > 1 ? `${pack.whole} of ${pack.copies} complete · ${made} of ${many(all, "part")}` : `${made} of ${many(all, "part")}`}${pack.held ? " · held back" : ""}</p>
+    ${pack.guest ? `<p class="small muted">Added on a printer further away.</p>` : ""}
     ${shop.group && !shop.group.decides && pack.share === "own" ? `<p class="small muted">The others do not know of it yet.</p>` : ""}
     ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}${each}
     ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}${pack.book ? `<div class="actions">${act("book", pack.whole ? "Build it" : "Instructions")}</div>` : ""}</div>`;
@@ -1029,10 +1031,11 @@ function materialSheet(i) {
 function packageSheet(id) {
   const place = shop.packages.findIndex((p) => p.id === id), pack = shop.packages[place];
   if (!pack) return null;
-  const making = pack.parts.some((p) => p.making);
-  return `${heading(esc(pack.name))}<div class="group"><div class="row"><div class="grow">How many</div>${stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
+  const making = pack.parts.some((p) => p.making > (p.away || 0)), away = pack.parts.filter((p) => p.away), lone = pack.parts.length === 1;
+  return `${heading(esc(pack.name))}${pack.guest ? `<p class="muted">Somebody added this on a printer further away, and that one keeps count of it. If you remove it here, others make it.</p>` : ""}<div class="group"><div class="row"><div class="grow">How many</div>${pack.guest ? pack.copies : stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
       ${pack.parts.length > 1 ? pack.parts.map((p) => `<div class="row"><div class="grow">${esc(p.name)}<p class="muted small">in each</p></div>${stepper(p.copies, "part-copies", `data-id="${id}" data-part="${p.id}"`)}</div>`).join("") : ""}</div>
     <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div>${file.needs.kind === "printer" ? `<button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.any?.[0].colour || p.wish.colour || p.wish.kind ? material({ kind: file.needs.material.kind, ...(p.wish.any?.[0] || { kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) }) : "Any colour"}</button>` : ""}</div>` : ""; }).join("")}</div>
+    ${away.map((p) => `<div class="group"><div class="row"><div class="grow"><p>${many(p.away, "print")}${lone ? "" : ` of ${esc(p.name)}`} given to other printers</p><p class="muted small">Take them back only if those printers are gone for good. What they have begun would be made twice.</p></div><button class="side" data-act="take-back" data-id="${id}" data-part="${p.id}">Take back</button></div></div>`).join("")}
     <div class="actions">${place > 0 ? `<button class="side" data-act="first" data-id="${id}">Make it first</button>` : ""}<button class="side" data-act="hold" data-id="${id}">${pack.held ? "Let it go ahead" : "Hold it back"}</button>
     <button class="side danger" data-act="remove" data-id="${id}" ${making ? "disabled" : ""}>Remove</button></div>`;
 }
@@ -1801,6 +1804,7 @@ const ACTS = {
   remove: async (d) => { const { name } = shop.packages.find((p) => p.id === +d.id); close(); await change(d.id, { remove: {} }); toast(`${name} is removed`, () => change(d.id, { putBack: {} }).then(look)); },
   "forget-away": async () => { if (!forgetting) { forgetting = true; draw(); return; } forgetting = false; await ask("forgetAway"); await look(); },
   unlend: (d) => changePart(d.id, d.part, { notBeingMade: {} }),
+  "take-back": (d) => changePart(d.id, d.part, { takeBack: {} }),
   share: async () => { await askPage({ share: true }); states.clear(); },
   retry: (d) => changePart(d.id, d.part, { goOn: {} }),
   wish: (d) => open(() => wishSheet(+d.id, +d.part)),

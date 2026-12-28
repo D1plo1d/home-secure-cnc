@@ -93,6 +93,9 @@ message File {
   Machines only = 5;
   // What devices call it: 68 bytes, with its length and the key to it.
   bytes shared = 6;
+  // What the machines in `only` can do, in a `List`: other groups do not know them, and one
+  // that is the same model and can do the same will do as well.
+  repeated Station like = 7;
 }
 
 message Part {
@@ -333,6 +336,8 @@ message ChangePart {
     Nothing not_being_made = 7;
     // One of those made for this one of the package, counted from 0, was no good after all.
     uint32 one_more_for = 8;
+    // What other groups were to make is this one's again.
+    Nothing take_back = 9;
   }
 }
 
@@ -523,6 +528,12 @@ message Packet {
     Hello hello = 3;
     // For the app of the other device, as JSON.
     string event = 4;
+    // Between devices of different groups: `docs/fleet.md`.
+    Idle idle = 5;
+    Offer offer = 6;
+    Take take = 7;
+    Taken taken = 8;
+    Search search = 9;
   }
 }
 
@@ -595,6 +606,8 @@ message Station {
   repeated uint32 tools = 19;
   // Which `S` is its laser's full power.
   float scale = 20;
+  // It has nothing to do, and there is nothing for it.
+  bool idle = 21;
 }
 
 message Key {
@@ -622,6 +635,10 @@ message Sheet {
   bool held = 3;
   // What devices call the file that says what it is made of, a `List`.
   bytes list = 4;
+  // Only some of one part of it is this group's to make, for another group.
+  Origin origin = 5;
+  // When it was added, in seconds since 1970, if anybody knew.
+  uint32 added = 6;
 }
 
 // A part of one. Its key is that ‖ which of its parts[2].
@@ -639,6 +656,14 @@ message Tally {
   repeated Material any = 8;
   uint32 near = 9;
   bool as_loaded = 10;
+  // What other groups make.
+  repeated Lot lots = 11;
+  // How many those have made whose lots are over.
+  uint32 outside = 12;
+  // And for which of the package's copies, as far as that is known.
+  repeated uint32 outside_sets = 13;
+  // The number of the next lot.
+  uint32 next_lot = 14;
 }
 
 message ClaimedFor {
@@ -666,6 +691,105 @@ message Claim {
   Machine by = 1;
   fixed32 token = 2;
   string name = 3;
+}
+
+// ---------------------------------------------------------------- between groups
+//
+// `docs/fleet.md`. A lot is some of one part, which one group makes for another.
+
+// How the group that gives a lot has it in its `Tally`.
+message Lot {
+  uint32 group = 1;
+  fixed64 token = 2;
+  uint32 count = 3;
+  uint32 made = 4;
+  uint32 number = 5;
+  // Of all that are to be made of the part, in the order of the package's copies, which one is
+  // the first, counted from 1. 0: it does not matter.
+  uint32 first = 6;
+}
+
+// Where the group that takes it has it from. The package's key there is the token, and 0.
+message Origin {
+  uint32 group = 1;
+  OfPart of = 2;
+  // The giver has it in its records. Before that nothing is begun.
+  bool settled = 3;
+  // Since when: a device of the giver's that is not as far as that yet cannot say anything.
+  uint64 term = 4;
+  uint32 count = 5;
+  // As in `Lot`.
+  uint32 first = 6;
+  // How many of the part each of the package's copies has, and how many copies there are.
+  uint32 each = 7;
+  uint32 copies = 8;
+}
+
+// "We have machines that do nothing."
+message Idle {
+  uint32 group = 1;
+  // The answer has it too.
+  fixed32 number = 2;
+  // One of each sort, and how many of it there are.
+  repeated Station machines = 3;
+  repeated uint32 count = 4;
+  // They would put other filament on for it.
+  bool loads = 5;
+}
+
+// "You could make this." Nobody keeps it for them.
+message Offer {
+  uint32 group = 1;
+  fixed32 number = 2;
+  // 0: there is nothing.
+  uint32 count = 3;
+  OfPart of = 4;
+  bytes list = 5;
+  uint32 added = 6;
+}
+
+// "We have this lot of yours, and it stands so."
+message Take {
+  uint32 group = 1;
+  fixed64 token = 2;
+  OfPart of = 3;
+  // 0: we have no such lot.
+  uint32 count = 4;
+  uint32 made = 5;
+  // All is made, and nothing will change about it any more.
+  bool over = 6;
+  // As in `Origin`; 0 while it is not settled.
+  uint64 term = 7;
+  uint32 since = 8;
+}
+
+// "And so it stands with us."
+message Taken {
+  uint32 group = 1;
+  fixed64 token = 2;
+  // 0: it is not yours to make, or not any more.
+  uint32 count = 3;
+  uint32 made = 4;
+  bool over = 5;
+  uint64 term = 6;
+  uint32 since = 7;
+  uint32 first = 8;
+  uint32 each = 9;
+  uint32 copies = 10;
+  OfPart of = 11;
+}
+
+// "Who can make this?" It is passed on from device to device, so it gets to all of the fleet.
+message Search {
+  uint32 group = 1;
+  // Whom to answer.
+  bytes device = 2;
+  fixed32 number = 3;
+  Needs needs = 4;
+  Wish wish = 5;
+  repeated Station like = 6;
+  // To everybody. Otherwise it is only for the group of the device that gets it.
+  bool pass_on = 7;
 }
 
 message List {

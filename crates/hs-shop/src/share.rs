@@ -13,13 +13,15 @@
 //! The list is a `List` of `proto/shop.proto`.
 
 use crate::agree::Outcome;
-use crate::agree::{Change, Claim, Decision, Place, ROOM, Settled, Sheet, Tally, Version, What};
+use crate::agree::{
+    Change, Claim, Decision, Origin, Place, ROOM, Settled, Sheet, Tally, Version, What,
+};
 use crate::group::Group;
 use crate::queue::{
     File, HERE, Job, Key, Member, Package, Part, Piece, Share, Shared, Which, add_to,
 };
 use crate::shop::{Drive, Files, Keeps, Shop, Station, Work};
-use crate::{Names, Wish, wire};
+use crate::{Can, Names, Wish, wire};
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_wire::{self as w, Message};
@@ -39,6 +41,8 @@ const SETTLED: u32 = 60_000;
 const LOOK_EVERY: u32 = 500;
 /// Bytes of records kept free for what happens to what is there.
 const SPARE: usize = 1200;
+/// The most sorts of machines that a list tells of for one file.
+const SORTS: usize = 16;
 /// The longest list.
 const LONGEST: u32 = 64 * 1024;
 
@@ -99,6 +103,7 @@ impl List {
         let files = wire::all(list.files, |file| {
             let shared = wire::shared(&file.shared)?;
             Some(File {
+                like: file.like.iter().filter_map(wire::can).collect(),
                 id: number_of(&shared),
                 len: length(&shared),
                 name: wire::short(file.name)?,
@@ -165,6 +170,8 @@ impl<F: Files> Shop<F> {
         let board = &mut self.group.board;
         if matches!(place, Place::Package(_)) && board.given.contains_key(&key) {
             match how {
+                // It stays with the other group.
+                Decision::Full if board.given[&key].origin.is_some() => board.take_back(key),
                 // Nobody has it, so it is this device's again.
                 Decision::Full => {
                     self.take_home(key);
@@ -213,6 +220,7 @@ impl<F: Files> Shop<F> {
                 Settled::Claim(token, granted) => self.claimed(token, granted),
                 // It is not kept any more.
                 Settled::End => self.changed(),
+                Settled::Lent(token, done) => self.lent(token, done),
                 Settled::Other => {}
             }
         }
@@ -241,6 +249,7 @@ impl<F: Files> Shop<F> {
             self.group.alone = None;
         }
         self.look_after_claims();
+        self.look_for_packages();
         self.look_for_files();
         let since = *self.group.since.get_or_insert(now);
         if now.wrapping_sub(since) >= SETTLED {
@@ -328,11 +337,14 @@ impl<F: Files> Shop<F> {
             })
             .collect();
         let bytes = self.write_list(package, &first);
+        let added = self.group.lending.today(self.group.now);
         let sheet = |list| Sheet {
             rank: package.rank,
             copies: package.copies,
             held: package.held,
             list,
+            origin: None,
+            added,
             rest: Vec::new(),
         };
         let mut secret = [0; 32];
@@ -453,6 +465,8 @@ impl<F: Files> Shop<F> {
         let board = &self.group.board;
         let package = &mut self.queue.packages[at];
         (package.rank, package.copies, package.held) = (sheet.rank, sheet.copies, sheet.held);
+        // What this device would like it to be is not enough to begin.
+        package.origin = board.origin(key).or(sheet.origin.map(Origin::unsettled));
         package.share = match board.knows(key) {
             true => Share::Shared(key),
             false => Share::Given(key),
@@ -464,6 +478,8 @@ impl<F: Files> Shop<F> {
             (part.copies, part.held) = (tally.copies, tally.held);
             (part.made, part.making) = (tally.made(), tally.claims.len() as u16);
             (part.sets, part.taking) = (tally.sets(), tally.taking(sheet.copies));
+            part.away = tally.away();
+            part.making = part.making.saturating_add(part.away);
             part.wish = tally.wish;
             if let Some(which) = &mut part.wish.station {
                 which.device = self.group.relative(which.device);
@@ -512,9 +528,15 @@ impl<F: Files> Shop<F> {
             rank: sheet.rank,
             share: Share::Given(key),
             book: list.book.and_then(|at| ids.get(at).copied()),
+            origin: sheet.origin,
         };
         let mut first = Vec::new();
-        for (name, files, tally, pieces) in list.parts {
+        for (at, (name, files, tally, pieces)) in (0u32..).zip(list.parts) {
+            // Of what another group has added only some of one part.
+            let tally = match sheet.origin {
+                None => tally,
+                Some(origin) => tally.for_others(origin.of.1 == at),
+            };
             package.parts.push(Part {
                 id: self.queue.new_id(),
                 name,
@@ -565,7 +587,9 @@ impl<F: Files> Shop<F> {
         let known = known.map(|file| {
             let absolute = |only: &Vec<Which>| only.iter().map(|w| self.absolute(*w)).collect();
             let only: Option<Vec<Which>> = file.only.as_ref().map(absolute);
+            let like = self.can_do(file.only.as_ref());
             w::File {
+                like: like.into_iter().map(wire::from_can).collect(),
                 id: 0,
                 name: wire::cut(&file.name),
                 len: 0,
@@ -596,6 +620,18 @@ impl<F: Files> Shop<F> {
         list.to_bytes()
     }
 
+    /// What the machines that a file was sliced for can do, each sort once.
+    fn can_do(&self, only: Option<&Vec<Which>>) -> Vec<&Can> {
+        let mut sorts: Vec<&Can> = Vec::new();
+        let only = only.map_or(&[][..], |only| only);
+        for view in self.views(false).filter(|v| only.contains(&v.which)) {
+            if sorts.len() < SORTS && !view.can.model.is_empty() && !sorts.contains(&view.can) {
+                sorts.push(view.can);
+            }
+        }
+        sorts
+    }
+
     /// A machine as all devices name it.
     pub(crate) fn absolute(&self, which: Which) -> Which {
         Which {
@@ -615,12 +651,18 @@ impl<F: Files> Shop<F> {
     pub fn names(&self, job: &Job) -> Names {
         let package = self.queue.package_of(job);
         let part = package.and_then(|package| package.parts.get(job.part as usize));
+        // What is another group's counts as that one counts it.
+        let whole = (job.set, package.map_or(1, |package| package.copies));
+        let (set, sets) = match package.and_then(|package| package.origin) {
+            None => whole,
+            Some(origin) => origin.place(job.set).unwrap_or((0, 1)),
+        };
         Names {
             package: package.map(|p| p.name.clone()).unwrap_or_default(),
             part: part.map(|p| p.name.clone()).unwrap_or_default(),
             seconds: self.queue.file(job.file).map_or(0, |f| f.needs.seconds),
-            set: job.set,
-            sets: package.map_or(1, |package| package.copies),
+            set,
+            sets,
         }
     }
 
@@ -930,6 +972,20 @@ impl<F: Files> Shop<F> {
         !file.here && file.shared.is_none_or(missing)
     }
 
+    /// Puts packages into the queue that are not in it although all there is to know about
+    /// them is here: this device had asked for one to go, and the group had other news.
+    fn look_for_packages(&mut self) {
+        let lists = self.group.board.lists();
+        let here = lists.filter(|(_, list)| self.copies.contains(&number_of(list)));
+        let missing = here.filter(|(key, _)| self.at(*key).is_none());
+        let missing: Vec<Key> = missing.map(|(key, _)| key).collect();
+        for key in missing {
+            if self.group.board.package(key).is_some() {
+                self.refresh(key);
+            }
+        }
+    }
+
     fn look_for_files(&mut self) {
         let now = self.group.now;
         self.group
@@ -1034,6 +1090,21 @@ impl<F: Files> Shop<F> {
     pub fn wanted(&self) -> Option<(Shared, Member)> {
         let coming = self.group.coming.as_ref()?;
         Some((coming.shared, coming.from))
+    }
+
+    /// The other group that has it too, if there is one.
+    pub fn wanted_from(&self) -> Option<u16> {
+        let coming = self.group.coming.as_ref()?;
+        let origin = |key| self.group.board.package(key)?.origin;
+        match coming.what {
+            Kind::List(key) => origin(key),
+            _ => {
+                let has = |p: &&Package| p.files().any(|id| id == coming.id);
+                let mut packages = self.queue.packages.iter().filter(has);
+                packages.find_map(|package| package.origin)
+            }
+        }
+        .map(|origin| origin.group)
     }
 
     /// The next bytes of the file that is wanted. From the start again if what there

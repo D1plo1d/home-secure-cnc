@@ -250,7 +250,19 @@ impl hs_device::Machine for Printer {
     }
 
     fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
-        self.shop.set_group(cell.me, &cell.others, random);
+        hs_shop_device::cell(&mut self.shop, cell, random);
+    }
+
+    fn clock(&mut self, unix_ms: u64) {
+        self.shop.set_clock(unix_ms);
+    }
+
+    fn say_far(&mut self) -> Option<(hs_device::Far, Vec<u8>)> {
+        hs_shop_device::say_far(&mut self.shop)
+    }
+
+    fn hear_far(&mut self, from: hs_device::Member, message: &[u8]) {
+        self.shop.hear_far(from, message);
     }
 
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {

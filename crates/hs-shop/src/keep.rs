@@ -31,7 +31,9 @@ impl<F: Files> Shop<F> {
             (None, Keeps::Lasting | Keeps::Lost) => {
                 mine.clone_from(&self.mine);
                 let sheets = &self.group.board.given;
-                given.extend(sheets.iter().map(|(key, sheet)| (*key, sheet.clone())));
+                // What is another group's is asked for again.
+                let sheets = sheets.iter().filter(|(_, sheet)| sheet.origin.is_none());
+                given.extend(sheets.map(|(key, sheet)| (*key, sheet.clone())));
                 &self.queue
             }
         };
@@ -309,6 +311,7 @@ fn from_file(file: &File) -> w::File {
         needs: Some(wire::from_needs(&file.needs)),
         only: wire::from_only(file.only.as_ref()),
         shared: file.shared.map(Vec::from).unwrap_or_default(),
+        like: Vec::new(),
     }
 }
 
@@ -319,6 +322,7 @@ fn file(file: w::File) -> Option<File> {
         len: file.len,
         needs: wire::needs(file.needs?)?,
         only: wire::only(file.only.as_ref())?,
+        like: Vec::new(),
         own: true,
         here: true,
         shared: match &file.shared[..] {
@@ -366,6 +370,7 @@ pub(crate) fn package(from: w::Package) -> Option<Package> {
                 copies: wire::u16_of(part.copies),
                 made: wire::u16_of(part.made),
                 making: 0,
+                away: 0,
                 held: part.held,
                 wish: wire::wish(part.wish.unwrap_or_default())?,
                 files: part.files,
@@ -376,6 +381,7 @@ pub(crate) fn package(from: w::Package) -> Option<Package> {
         })?,
         share: Share::Own,
         book: (from.book > 0).then_some(from.book),
+        origin: None,
     })
 }
 
