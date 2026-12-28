@@ -99,14 +99,14 @@ the watchdog restarts the chip half a second later.
 
 ### Wiring it
 
-| Pin (placeholders, `firmware/src/board.rs`) | To |
+| Pin (`firmware/src/board.rs`) | To |
 |---|---|
-| GPIO23 | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
+| GPIO49 | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
 | GPIO1 | what lets it have its power: a relay, or the enable input. Also with a resistor to ground |
-| GPIO24 | the lid's switch or sensor, to ground |
-| GPIO25 | the flow switch or the chiller's contact, to ground |
-| GPIO0 | air at the nozzle: `M7` and `M8`, `M9` |
-| GPIO8 | what draws the fumes off: during a job and for a minute after |
+| GPIO56 | the lid's switch or sensor, to ground |
+| GPIO57 | the flow switch or the chiller's contact, to ground |
+| GPIO55 | air at the nozzle: `M7` and `M8`, `M9` |
+| GPIO54 | what draws the fumes off: during a job and for a minute after |
 
 All of them are the laser's alone, so a printer's pins are free for a print head, a probe and a
 filament sensor on the same machine.
