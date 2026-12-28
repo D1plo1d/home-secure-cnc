@@ -328,7 +328,9 @@ impl Board {
         // A board that is still there is to stop at once, and not when it has waited for long
         // enough. What waits is of no use.
         self.line = Line::new(self.line.number());
-        self.tell(Say::Reset, &[], &[]);
+        for _ in 0..2 {
+            self.tell(Say::Reset, &[], &[]);
+        }
     }
 
     /// Nothing that it has said counts any more, and it knows nothing.

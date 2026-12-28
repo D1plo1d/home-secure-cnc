@@ -394,24 +394,28 @@ fn a_sensor_that_comes_off_stops_it() {
 
 #[test]
 fn a_driver_that_loses_its_power_stops_it() {
-    let Some(mut machine) = ready(1_000_000, None) else {
-        return;
-    };
-    let (job, _) = job(20);
-    machine.start(&job);
-    assert!(
-        machine.until(200, |machine| status(machine).used > 10.0),
-        "{:?}",
-        status(&machine)
-    );
-    // It forgets what it was told, and would make other steps of the same pulses.
-    board(&mut machine).powered = false;
-    machine.run(3);
-    board(&mut machine).powered = true;
-    assert!(machine.until(3, |machine| stopped(machine).is_some()));
-    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
-    machine.run(500);
-    is_off(&mut machine);
+    // At different moments, as what is on its way to the board just then is not the same.
+    for later in 0..12 {
+        let Some(mut machine) = ready(1_000_000, None) else {
+            return;
+        };
+        let (job, _) = job(20);
+        machine.start(&job);
+        assert!(
+            machine.until(200, |machine| status(machine).used > 10.0),
+            "{:?}",
+            status(&machine)
+        );
+        machine.run(37 * later);
+        // It forgets what it was told, and would make other steps of the same pulses.
+        board(&mut machine).powered = false;
+        machine.run(3);
+        board(&mut machine).powered = true;
+        assert!(machine.until(3, |machine| stopped(machine).is_some()));
+        assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+        machine.run(100);
+        is_off(&mut machine);
+    }
 }
 
 #[test]
