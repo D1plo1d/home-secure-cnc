@@ -104,9 +104,9 @@ fn prints_with_its_own_board(share: usize) {
     let mut wrong = Vec::new();
     let configs = all["configs"].as_object().unwrap();
     let only = std::env::var("ONLY").unwrap_or_default();
-    let whole = configs
-        .iter()
-        .filter(|(name, of)| of["wires"].is_string() && (only.is_empty() || only.split(",").any(|o| name.contains(o))));
+    let whole = configs.iter().filter(|(name, of)| {
+        of["wires"].is_string() && (only.is_empty() || only.split(",").any(|o| name.contains(o)))
+    });
     for (name, of) in whole.skip(share).step_by(SHARES) {
         let settings = of["settings"].as_str().unwrap();
         // Somebody has to say how it is connected.

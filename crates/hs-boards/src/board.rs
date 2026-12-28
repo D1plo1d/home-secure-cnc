@@ -91,6 +91,8 @@ const REPEATS: f32 = 0.1;
 const PROBE_PIN: [f32; 2] = [1475.0 / 20_000.0, 650.0 / 20_000.0];
 /// Steps have to be said this long before their time, in microseconds.
 const EARLY: u64 = 1_000;
+/// How long it is put off at most to wait for a switch again, in microseconds.
+const PUT_OFF: u64 = 50_000;
 /// Less room than this for what waits means that there is more to say than gets through.
 const MUCH: usize = 3500;
 /// Bytes that are left for what cannot wait.
@@ -385,7 +387,7 @@ impl Board {
             }
         }
         for switch in &mut program.switches {
-            (switch.high, switch.asked) = (None, None);
+            (switch.high, switch.asked, switch.again) = (None, None, None);
         }
         for out in &mut program.outs {
             (out.on, out.at, out.clock, out.cycle) = (None, 0, 0, out.usual);
@@ -473,6 +475,17 @@ impl Board {
             if lost(switch.asked) && self.line.room() > SPARE {
                 self.ask_switch(now, i);
             }
+        }
+        // Several may change at once. What is said for that is long, and steps go first.
+        let switches = self.program.as_mut().map(|p| p.switches.iter_mut());
+        let again = switches.into_iter().flatten().enumerate();
+        let mut again = again.filter(|(_, switch)| switch.again.is_some());
+        if let Some((i, switch)) = again.next()
+            && let Some((high, since)) = switch.again
+            && (self.line.is_free() || now.saturating_sub(since) > PUT_OFF)
+        {
+            switch.again = None;
+            self.watch(now, i, high, |_| false);
         }
         let count = self.program.as_ref().map_or(0, |p| p.sensors.len());
         for i in 0..count {
@@ -1242,7 +1255,7 @@ impl Board {
                 switch.high = Some(high);
                 // Nobody waits for a motor that has stopped to feel any more.
                 if switch.feels.is_none() {
-                    self.watch(now, i, !high, |_| false);
+                    switch.again = Some((!high, now));
                 }
             }
             Hear::Uart | Hear::Spi => {

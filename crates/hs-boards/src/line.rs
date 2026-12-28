@@ -109,6 +109,11 @@ impl Line {
         WAITING - self.held
     }
 
+    /// Whether something that can wait may be said without holding up what cannot.
+    pub fn is_free(&self) -> bool {
+        self.held == 0 && self.count < 2
+    }
+
     /// Whether nothing is left to be sent, though not all of it may have arrived.
     pub fn is_all_out(&self) -> bool {
         self.held == 0 && self.out == self.count && self.frame_at == self.frame_len

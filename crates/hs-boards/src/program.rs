@@ -109,6 +109,8 @@ pub(crate) struct Switch {
     pub turn: u8,
     /// It has been asked how it stands.
     pub asked: Option<u64>,
+    /// Whether it is to be waited for that it is high, and since when nobody has said so.
+    pub again: Option<(bool, u64)>,
 }
 
 /// Lights in a chain.
@@ -510,6 +512,7 @@ impl Program {
                     since: 0,
                     turn: 0,
                     asked: None,
+                    again: None,
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
