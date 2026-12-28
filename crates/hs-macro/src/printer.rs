@@ -6,16 +6,19 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use hs_cnc::{BED, NOZZLE, Stands};
+use core::cell::RefCell;
+use hs_cnc::{BED, Ended, NOZZLE, Stands, Told};
 
 use crate::Macros;
 use crate::config::typed;
 use crate::eval::Sees;
-use crate::value::Value;
+use crate::value::{Error, Value};
 
 pub(crate) struct Printer<'a> {
     pub(crate) macros: &'a Macros,
     pub(crate) stands: &'a Stands,
+    /// What it says to people.
+    pub(crate) said: RefCell<Vec<String>>,
 }
 
 /// Those that are always there.
@@ -154,7 +157,7 @@ impl Printer<'_> {
                 ("config", self.settings(false)),
                 ("settings", self.settings(true)),
                 ("warnings", Value::list(Vec::new())),
-                ("save_config_pending", Value::Bool(false)),
+                ("save_config_pending", Value::Bool(self.macros.has_found())),
                 ("save_config_pending_items", Value::dict(Vec::new())),
             ]),
             "gcode" => {
@@ -164,7 +167,14 @@ impl Printer<'_> {
                 Value::named([("commands", Value::dict(all.collect()))])
             }
             "idle_timeout" => Value::named([
-                ("state", Value::text("Printing")),
+                (
+                    "state",
+                    Value::text(match (now.makes, now.tired) {
+                        (true, _) => "Printing",
+                        (_, true) => "Idle",
+                        _ => "Ready",
+                    }),
+                ),
                 ("printing_time", float(now.seconds)),
                 ("idle_timeout", Value::Float(600.0)),
             ]),
@@ -176,7 +186,14 @@ impl Printer<'_> {
                 ("filament_used", short(now.used)),
                 (
                     "state",
-                    Value::text(if now.paused { "paused" } else { "printing" }),
+                    Value::text(match now.ended {
+                        _ if now.paused => "paused",
+                        _ if now.makes => "printing",
+                        None => "standby",
+                        Some(Ended::Done) => "complete",
+                        Some(Ended::Cancelled) => "cancelled",
+                        Some(Ended::Failed(..)) => "error",
+                    }),
                 ),
                 ("message", Value::text("")),
                 (
@@ -187,7 +204,7 @@ impl Printer<'_> {
             "virtual_sdcard" => Value::named([
                 ("file_path", Value::None),
                 ("progress", Value::Float(made)),
-                ("is_active", Value::Bool(!now.paused)),
+                ("is_active", Value::Bool(now.makes && !now.paused)),
                 ("file_position", Value::Int(now.byte.into())),
                 ("file_size", Value::Int(now.len.into())),
             ]),
@@ -277,16 +294,35 @@ impl Printer<'_> {
             }
             "probe" | "bltouch" => Value::named([
                 ("last_query", Value::Bool(false)),
-                ("last_z_result", Value::Float(0.0)),
+                (
+                    "last_z_result",
+                    match self.stands.told {
+                        Told::Probe([.., z]) => short(z),
+                        _ => Value::Float(0.0),
+                    },
+                ),
             ]),
+            "screws_tilt_adjust" => {
+                let failed = Value::Bool(false);
+                Value::named([("error", failed), ("max_deviation", Value::None)])
+            }
+            "skew_correction" => Value::named([("current_profile_name", Value::text(""))]),
             "display_status" => {
                 let done = f64::from(self.stands.byte) / f64::from(self.stands.len.max(1));
-                Value::named([("progress", Value::Float(done)), ("message", Value::None)])
+                let shows = match &*self.macros.says().shows {
+                    "" => Value::None,
+                    text => Value::text(text),
+                };
+                Value::named([("progress", Value::Float(done)), ("message", shows)])
             }
             "exclude_object" => Value::named([
-                ("objects", Value::list(Vec::new())),
-                ("excluded_objects", Value::list(Vec::new())),
-                ("current_object", Value::None),
+                ("objects", self.macros.objects()),
+                ("excluded_objects", self.macros.named(&self.stands.left_out)),
+                ("current_object", {
+                    let named = self.macros.named(&[self.stands.object]);
+                    let named = named.items().unwrap_or_default();
+                    named.first().cloned().unwrap_or(Value::None)
+                }),
             ]),
             _ if name.starts_with("filament_switch_sensor ")
                 || name.starts_with("filament_motion_sensor ") =>
@@ -305,6 +341,14 @@ impl Printer<'_> {
 }
 
 impl Sees for Printer<'_> {
+    fn renders(&self, name: &str, told: Vec<(Rc<str>, Value)>) -> Result<String, Error> {
+        self.shown(name, told)
+    }
+
+    fn say(&self, text: &str) {
+        self.said.borrow_mut().push(text.into());
+    }
+
     fn object(&self, name: &str) -> Option<Value> {
         self.known(name).or_else(|| self.section(name))
     }

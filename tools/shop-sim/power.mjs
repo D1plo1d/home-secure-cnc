@@ -49,7 +49,7 @@ try {
     await card.waitFor({ timeout: 30000 });
   }
   const until = async (layer) => {
-    for (let n = 0; (await live()).layer < layer; n += 1) { if (n > 2000) throw new Error("failed: it does not get there"); await wait(50); }
+    for (let n = 0; !((await live()).layer >= layer); n += 1) { if (n > 2000) throw new Error("failed: it does not get there"); await wait(50); }
   };
 
   const finger = async (label) => {

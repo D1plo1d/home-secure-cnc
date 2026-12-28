@@ -319,7 +319,8 @@ pub struct Machine<const N: usize = 128> {
     /// The job being run.
     job: Vec<u8>,
     /// The macros it has, and what was wrong with one last.
-    macros: Macros,
+    pub macros: Macros,
+    has_macros: bool,
     /// See [`Self::set_macros`].
     pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
@@ -390,6 +391,7 @@ impl<const N: usize> Machine<N> {
             fed: false,
             job: Vec::new(),
             macros: Macros::default(),
+            has_macros: false,
             said: None,
             buffer: VecDeque::from([([0; MS], false); BEHIND]),
             board: None,
@@ -469,6 +471,7 @@ impl<const N: usize> Machine<N> {
         self.macros = Macros::read(config).map_err(|why| why.0)?;
         let names = Names::read(config).ok_or("too many macros")?;
         self.controller.set_names(&names);
+        self.has_macros = true;
         Ok(())
     }
 
@@ -476,7 +479,7 @@ impl<const N: usize> Machine<N> {
     /// anything to do.
     fn see_to_macros(&mut self) -> bool {
         // Without any, somebody else sees to it.
-        let asks = self.controller.asks().filter(|_| !self.macros.is_empty());
+        let asks = self.controller.asks().filter(|_| self.has_macros);
         let Some(ask) = asks else {
             return false;
         };
@@ -492,6 +495,19 @@ impl<const N: usize> Machine<N> {
             }
         }
         true
+    }
+
+    /// Has it obey these lines, which are of no job, and goes on until that is done. `false` if
+    /// it cannot.
+    pub fn errand(&mut self, lines: &str) -> bool {
+        let before = self.controller.status().state;
+        if !self.macros.tell(lines) || self.controller.command(Command::Errand).is_err() {
+            return false;
+        }
+        self.step();
+        self.until(600, |m| {
+            m.controller.status().state == before && !m.macros.wants()
+        })
     }
 
     /// Starts a job.
@@ -638,7 +654,12 @@ impl<const N: usize> Machine<N> {
             {
                 let from = at as usize;
                 let to = from + room.min(512);
-                self.controller.feed(at, &self.job[from..to]);
+                let took = self.controller.feed(at, &self.job[from..to]);
+                self.macros.sees(at, &self.job[from..from + took]);
+            }
+            self.macros.tick(self.ms);
+            if self.macros.wants() && self.ms.is_multiple_of(100) {
+                let _ = self.controller.command(Command::Errand);
             }
             for _ in 0..64 {
                 if !self.controller.work() && !self.see_to_macros() {

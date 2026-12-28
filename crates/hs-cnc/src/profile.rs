@@ -133,6 +133,10 @@ pub const TILTS: usize = 9;
 pub struct More {
     /// `[force_move]`: a job may move a motor by itself, and say where the head is.
     pub force: bool,
+    /// A line may say where the head is: `[force_move]`, `[homing_override]`.
+    pub places: bool,
+    /// One of its macros measures the bed.
+    pub measures: bool,
     /// `[sdcard_loop]`.
     pub loops: bool,
     /// `[skew_correction]`, and those that have a name.
@@ -153,6 +157,8 @@ impl More {
     /// Nothing of all that.
     pub const NONE: Self = Self {
         force: false,
+        places: false,
+        measures: false,
         loops: false,
         skews: None,
         screws: [None; SCREWS],

@@ -30,6 +30,7 @@ position_max: 250
 [stepper_z]
 ${motor(3, 8)}endstop_pin: ^PA3
 position_endstop: 0
+position_min: -2
 position_max: 230
 [extruder]
 ${motor(4, 22.6)}nozzle_diameter: 0.4
@@ -94,6 +95,35 @@ pin: PE14
 pin: PE15
 [fan_generic one_too_many]
 pin: PE13
+[gcode_macro PREHEAT]
+description: Gets warm
+gcode:
+    {% set T = params.TEMP|default(150)|float %}
+    M104 S{T}
+    M118 It gets {T|int} °C warm for {params.FOR|default('nobody')}
+[gcode_macro _HIDDEN]
+gcode:
+    M117 hidden
+[gcode_macro CASELIGHT_TOGGLE]
+gcode:
+    SET_PIN PIN=caselight VALUE={1 - printer['output_pin caselight'].value|int}
+[gcode_macro RAISE]
+gcode:
+    SET_GCODE_OFFSET Z=0.25
+    Z_OFFSET_APPLY_ENDSTOP
+    SAVE_CONFIG
+[display_template glow]
+param_most: 1.0
+text:
+    {% set warm = printer.extruder.target > 0 %}
+    { render('dim', param_by=param_most) if warm else '0, 0, 0.2' }
+[display_template dim]
+param_by: 0.0
+text: {param_by / 2}, 0, 0
+[delayed_gcode hello]
+initial_duration: 1
+gcode:
+    RESPOND MSG="Good morning"
 `;
 
 let running, browser, page, app, failed = false;
@@ -152,6 +182,46 @@ try {
   await new Promise((r) => setTimeout(r, 800));
   check(thing("chamber")(await live())[1] === 45, "it cannot be set hotter than its settings allow");
   step("fans, pins, lights, a servo and a chamber heater can be switched");
+
+  // Its macros: a person runs one, tells it something, and types a line.
+  await page.keyboard.press("Escape");
+  await card().getByRole("button", { name: /More about/ }).click();
+  await sheet().getByRole("button", { name: /^Macros/ }).click();
+  await sheet().getByText("Good morning").waitFor({ timeout: 20000 });
+  const macro = (name) => sheet().locator("#macros > div", { hasText: name });
+  check(await sheet().locator("#macros > div").count() === 3 && !(await sheet().getByText("Hidden").count()), "those that are for people are there");
+  const lit = thing("caselight")(await live())[0];
+  await macro("Caselight toggle").getByRole("button", { name: "Run" }).click();
+  await until("the light has changed", (s) => thing("caselight")(s)[0] === 1 - lit);
+  await macro("Preheat").getByRole("button", { name: "Temp, For" }).click();
+  await macro("Preheat").locator("[data-takes=TEMP]").fill("80");
+  await macro("Preheat").locator("[data-takes=FOR]").fill("Ada and Bo");
+  await macro("Preheat").getByRole("button", { name: "Run" }).click();
+  await until("the nozzle gets warm", (s) => s.live.want[0] === 80 && s.live.state === "idle");
+  await sheet().getByText("It gets 80 °C warm for Ada and Bo").waitFor({ timeout: 10000 });
+  await sheet().locator("#say").fill("M104 S0");
+  await page.keyboard.press("Enter");
+  await until("it goes off again", (s) => s.live.want[0] === 0);
+  // A light that goes by a template, and something that is written down.
+  const type = async (line) => { await sheet().locator("#say").fill(line); await page.keyboard.press("Enter"); };
+  const blue = 51, red = 128 << 16;
+  await type("SET_LED_TEMPLATE LED=logo TEMPLATE=glow");
+  await until("the light goes by its template", (s) => thing("logo")(s)[0] === 0 || thing("logo")(s)[0] === blue);
+  await type("M104 S60");
+  await until("and by the heat", (s) => thing("logo")(s)[0] === red);
+  await type("SET_LED_TEMPLATE LED=logo TEMPLATE=");
+  await type("M104 S0");
+  await macro("Raise").getByRole("button", { name: "Run" }).click();
+  await sheet().getByText("Written down").waitFor({ timeout: 15000 });
+  const kept = await app.locator("body").evaluate(() => ask("settings", { machine: 0 }));
+  check(/\[stepper_z\][^[]*position_endstop: -0\.250/.test(kept) && /\[display_template glow\]/.test(kept), `the settings have it (${/\[stepper_z\][^[]*/.exec(kept)?.[0]})`);
+  await sheet().locator("#say").fill("G1 X20");
+  await page.keyboard.press("Enter");
+  await sheet().getByText("press Home").waitFor({ timeout: 10000 });
+  await picture("macros");
+  step("a person runs a macro, and types a line of G-code; a light goes by a template, and SAVE_CONFIG keeps what was found");
+  await page.keyboard.press("Escape");
+  await card().getByRole("button", { name: /More about/ }).click();
 
   // One bad reading says nothing yet. A few do.
   const glitch = async () => { await fetch(`http://localhost:${port}/bed/0/glitch`); await new Promise((r) => setTimeout(r, 400)); };

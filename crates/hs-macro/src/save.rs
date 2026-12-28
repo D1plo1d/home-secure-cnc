@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What `SAVE_CONFIG` writes into a machine's settings: what probing, tuning and the like have
+//! found out.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::{BED, NOZZLE, Stands, Told};
+
+use crate::Macros;
+
+/// A section, a setting of it, and what that is now.
+pub type Finding = (String, String, String);
+
+impl Macros {
+    fn finds(&mut self, section: &str, key: &str, value: String) {
+        self.found
+            .retain(|(s, k, _)| (&**s, &**k) != (section, key));
+        self.found.push((section.into(), key.into(), value));
+    }
+
+    /// Whether something was found out that is not written down.
+    pub(crate) fn has_found(&self) -> bool {
+        !self.found.is_empty()
+    }
+
+    /// `Z_OFFSET_APPLY_PROBE` and `Z_OFFSET_APPLY_ENDSTOP`: what `SET_GCODE_OFFSET` has the head go
+    /// up or down belongs to the machine.
+    pub(crate) fn keep_offset(&mut self, probe: bool, stands: &Stands) {
+        let offset = stands.offset[2];
+        let sections: &[&str] = match probe {
+            true => &["probe", "bltouch", "smart_effector"],
+            false => &["stepper_z", "stepper_a", "stepper_b", "stepper_c"],
+        };
+        let key = if probe {
+            "z_offset"
+        } else {
+            "position_endstop"
+        };
+        if offset == 0.0 {
+            return self.says.say("Nothing to do: Z Offset is 0");
+        }
+        let all: Vec<(String, f32)> = self
+            .sections
+            .iter()
+            .filter(|section| sections.contains(&&*section.name))
+            .filter_map(|s| Some((s.name.clone(), s.get(key)?.parse::<f32>().ok()?)))
+            .collect();
+        for (section, was) in all {
+            let now = format!("{:.3}", was - offset);
+            self.says.say(&format!(
+                "[{section}] {key}: {now}. SAVE_CONFIG writes that down"
+            ));
+            self.finds(&section, key, now);
+        }
+    }
+
+    /// `SKEW_PROFILE SAVE=name`.
+    pub(crate) fn keep_skew(&mut self, name: &str, stands: &Stands) {
+        let section = format!("skew_correction {name}");
+        for (key, value) in ["xy_skew", "xz_skew", "yz_skew"]
+            .into_iter()
+            .zip(stands.skew)
+        {
+            self.finds(&section, key, format!("{value:.6}"));
+        }
+        self.says
+            .say(&format!("Skew {name}: SAVE_CONFIG writes that down"));
+    }
+
+    /// `SAVE_CONFIG`: as soon as nothing is made.
+    pub(crate) fn save(&mut self, stands: &Stands) {
+        if let Told::Tilt([x, y, z]) = stands.told
+            && self.has("bed_tilt")
+        {
+            self.finds("bed_tilt", "x_adjust", format!("{x:.6}"));
+            self.finds("bed_tilt", "y_adjust", format!("{y:.6}"));
+            self.finds("bed_tilt", "z_adjust", format!("{z:.6}"));
+        }
+        self.saves = true;
+    }
+
+    /// Goes by other settings from now on, with what it was told to keep and has said.
+    pub fn renew(&mut self, new: Self) {
+        let old = core::mem::replace(self, new);
+        (self.kept, self.says, self.now) = (old.kept, old.says, old.now);
+        (self.waiting, self.parts) = (old.waiting, old.parts);
+    }
+
+    /// What is to be written down now, if `SAVE_CONFIG` has said so. `tuned`: what every heater
+    /// has found out about itself.
+    pub fn take_findings(&mut self, tuned: &[Option<[f32; 3]>]) -> Option<Vec<Finding>> {
+        if !core::mem::take(&mut self.saves) {
+            return None;
+        }
+        let generic = self.sections.iter().map(|section| section.name.clone());
+        let generic = generic.filter(|name| name.starts_with("heater_generic "));
+        let mut names: Vec<String> = Vec::from(["".into(), "".into()]);
+        (names[NOZZLE], names[BED]) = ("extruder".into(), "heater_bed".into());
+        names.extend(generic);
+        for (name, tuned) in names.iter().zip(tuned) {
+            if let Some(tuned) = tuned {
+                for (key, value) in ["pid_kp", "pid_ki", "pid_kd"].into_iter().zip(tuned) {
+                    self.finds(name, key, format!("{value:.3}"));
+                }
+                self.finds(name, "control", "pid".into());
+            }
+        }
+        let found = core::mem::take(&mut self.found);
+        (!found.is_empty()).then_some(found)
+    }
+}
+
+/// Settings with these in them, and all else as it is.
+pub fn edited(text: &str, findings: &[Finding]) -> String {
+    let mut lines: Vec<String> = text.lines().map(Into::into).collect();
+    let head = |line: &str| -> Option<String> {
+        let (name, _) = line.strip_prefix('[')?.split_once(']')?;
+        Some(name.trim().into())
+    };
+    for (section, key, value) in findings {
+        let line = format!("{key}: {value}");
+        let begins = lines
+            .iter()
+            .position(|line| head(line).as_ref() == Some(section));
+        let Some(begins) = begins else {
+            lines.push(format!("[{section}]"));
+            lines.push(line);
+            continue;
+        };
+        let rest = &lines[begins + 1..];
+        let len = rest.iter().position(|line| head(line).is_some());
+        let rest = &rest[..len.unwrap_or(rest.len())];
+        let is_it = |line: &String| {
+            let name = line.split([':', '=']).next().unwrap_or("");
+            !line.starts_with(char::is_whitespace) && name.trim().eq_ignore_ascii_case(key)
+        };
+        match rest.iter().position(is_it) {
+            Some(at) => lines[begins + 1 + at] = line,
+            None => lines.insert(begins + 1, line),
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_down_what_was_found_out() {
+        let text = "[extruder]\npid_kp: 20\nnozzle_diameter: 0.4\n[probe]\nZ_Offset = 1.2\n[gcode_macro A]\ngcode:\n  M117 z_offset: 5\n";
+        let found = |s: &str, k: &str, v: &str| (s.into(), k.into(), v.into());
+        let all = [
+            found("extruder", "pid_kp", "21.5"),
+            found("extruder", "pid_ki", "1"),
+            found("probe", "z_offset", "1.25"),
+            found("skew_correction mine", "xy_skew", "0.001"),
+        ];
+        assert_eq!(
+            edited(text, &all),
+            "[extruder]\npid_ki: 1\npid_kp: 21.5\nnozzle_diameter: 0.4\n[probe]\nz_offset: 1.25\n[gcode_macro A]\ngcode:\n  M117 z_offset: 5\n[skew_correction mine]\nxy_skew: 0.001\n"
+        );
+    }
+}

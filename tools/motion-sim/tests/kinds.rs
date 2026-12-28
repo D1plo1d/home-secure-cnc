@@ -512,3 +512,41 @@ fn what_lays_nothing_goes_no_further_than_it_can() {
         sound(&m);
     }
 }
+
+#[test]
+fn only_the_part_of_the_bed_that_is_used_is_measured() {
+    let text = format!(
+        "{SLINGER}[probe]\nx_offset: -30\ny_offset: 5\nz_offset: 0.8\n[exclude_object]\n\
+         [bed_mesh]\nmesh_min: 10, 10\nmesh_max: 200, 225\nprobe_count: 7,6\nfade_end: 10\n{HOT}"
+    );
+    let mut m = machine(&text, [80.0, 30.0, 12.0]);
+    m.set_macros(&text).unwrap();
+    m.bed = warped;
+    m.watch();
+    let outline = "EXCLUDE_OBJECT_DEFINE NAME=a POLYGON=[[60,60],[110,60],[110,110],[60,110]]\n";
+    let job = square(85.0, 25.0, 0.2).replace("G28\n", "G28\nBED_MESH_CALIBRATE ADAPTIVE=1\n");
+    m.start(&format!("{outline}{job}"));
+    assert!(m.finish(900), "{:?}", m.controller.status().state);
+    sound(&m);
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+    // It felt nine places and not 42, all of them there.
+    let path = m.path.take().unwrap();
+    let low = path.windows(2).filter(|w| w[0][2] > 1.5 && w[1][2] <= 1.5);
+    let mut felt: Vec<_> = low.map(|w| [w[1][0] - 30.0, w[1][1] + 5.0]).collect();
+    // From where it felt last it goes down once more, to print.
+    felt.dedup_by(|a, b| (0..2).all(|i| (a[i] - b[i]).abs() < 0.1));
+    let there = |at: &[f64; 2]| at.iter().all(|v| (59.0..111.0).contains(v));
+    assert_eq!(felt.iter().filter(|at| there(at)).count(), 9, "{felt:?}");
+    m.path = Some(path);
+    let line = laid(&m);
+    assert!(line.len() > 100);
+    for [x, y, z, _] in line {
+        let gap = z - warped(x, y);
+        assert!((gap - 0.2).abs() < 0.03, "{gap} above the bed at {x} {y}");
+    }
+    // The next print is somewhere else.
+    assert!(m.controller.status().bed.is_some());
+    m.start("G90\nG1 X50 F6000\n");
+    assert!(m.finish(60));
+    assert!(m.controller.status().bed.is_none());
+}

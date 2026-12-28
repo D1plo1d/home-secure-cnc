@@ -231,6 +231,13 @@ impl<F: Files> Shop<F> {
                     w::CommandWhat::GoOn => {
                         return Some(self.take_up(i, drive).map_or_else(refused, done));
                     }
+                    w::CommandWhat::Say(lines) => {
+                        return Some(self.tell(i, &lines, drive).map_or_else(refused, done));
+                    }
+                    // Its macros have a way of their own.
+                    w::CommandWhat::Home(_) if self.stations[i].macros.homes() => {
+                        return Some(self.tell(i, "G28", drive).map_or_else(refused, done));
+                    }
                     what => read_command(what)?,
                 };
                 // While a guide is under way the machine is the guide's, but for
@@ -865,6 +872,17 @@ impl<F: Files> Shop<F> {
             });
         }
         j.yes("levels", station.config.levels);
+        j.yes("macros", !station.macros.is_empty());
+        let says = station.macros.says();
+        if says.count > 0 {
+            j.count("saysCount", says.count);
+            j.list("says", |j| {
+                says.lines.iter().for_each(|line| j.text("", line));
+            });
+        }
+        if !says.shows.is_empty() {
+            j.text("shows", &says.shows);
+        }
         if let Some(bed) = station.config.bed {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
         }
@@ -1287,6 +1305,7 @@ fn told(j: &mut Json, status: &Status) {
         j.count("count", status.tells);
         match status.told {
             Told::Nothing => {}
+            Told::Failed(why) => j.text("failed", trouble_name(why)),
             Told::Probe(at) => all(j, "probe", &at),
             Told::Accuracy(of) => all(j, "accuracy", &of),
             Told::Screws(heights, base) => {
@@ -1308,22 +1327,23 @@ fn write_ended(j: &mut Json, ended: Ended) {
         Ended::Failed(trouble, line) => {
             j.text("ended", "failed");
             j.count("line", line);
-            j.text(
-                "trouble",
-                match trouble {
-                    Trouble::Unreadable => "unreadable",
-                    Trouble::OutOfBounds => "out of bounds",
-                    Trouble::NotHomed => "not homed",
-                    Trouble::Cold => "cold",
-                    Trouble::TooHot => "too hot",
-                    Trouble::CannotDo => "cannot",
-                    Trouble::NoTouch => "no touch",
-                    Trouble::Unsteady => "unsteady",
-                    Trouble::Uneven => "uneven",
-                    Trouble::Macro => "macro",
-                },
-            );
+            j.text("trouble", trouble_name(trouble));
         }
+    }
+}
+
+fn trouble_name(trouble: Trouble) -> &'static str {
+    match trouble {
+        Trouble::Unreadable => "unreadable",
+        Trouble::OutOfBounds => "out of bounds",
+        Trouble::NotHomed => "not homed",
+        Trouble::Cold => "cold",
+        Trouble::TooHot => "too hot",
+        Trouble::CannotDo => "cannot",
+        Trouble::NoTouch => "no touch",
+        Trouble::Unsteady => "unsteady",
+        Trouble::Uneven => "uneven",
+        Trouble::Macro => "macro",
     }
 }
 
@@ -1332,6 +1352,7 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
         State::Idle => "idle",
         State::Homing => "homing",
         State::Running => "running",
+        State::Errand => "errand",
         State::Pausing => "pausing",
         State::Waiting(_) => "waiting",
         State::Resuming => "resuming",
@@ -1538,7 +1559,7 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         What::Zero(which) => Command::Zero(axes(which)),
         What::TouchOff(plate) => Command::TouchOff(plate),
         What::Power(share) => Command::Power(share),
-        What::IsSetUp | What::Frame => return None,
+        What::IsSetUp | What::Frame | What::Say(_) => return None,
         What::Nudge(by) => Command::Nudge(by.motor as usize, by.by),
         What::Trim(by) => Command::Trim(by),
         What::Level => Command::Level,
