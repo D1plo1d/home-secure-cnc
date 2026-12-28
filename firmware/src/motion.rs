@@ -14,22 +14,27 @@ use esp_hal::Blocking;
 use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
 use esp_hal::dma::DmaTxStreamBuf;
 use esp_hal::dma_tx_stream_buffer;
-use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
+use esp_hal::gpio::{
+    AnyPin, Flex, Input, InputConfig, Level, Output, OutputConfig, OutputSignal, Pull,
+};
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
 use esp_hal::peripherals::{
-    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, RMT, RMT_CH0, TIMG1,
+    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, GPIO54, GPIO55, LCD_CAM, TIMG1,
+    TSENS,
 };
-use esp_hal::rmt::{PulseCode, Rmt, RmtConfig, TxChannel, TxConfig};
+use esp_hal::rmt::{LoopMode, PulseCode, TxChannel};
 use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
+use esp_hal::tsens::TemperatureSensor;
 use esp_rtos::CurrentThreadHandle;
 use hs_cnc::{
-    Controller, Inputs, Outputs, Profile, Refusal, Scale, Share, State, TICK_MS, Thermistor,
+    CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, SENSORS, SLOTS, SPARE_PINS,
+    Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
 };
 use hs_motion::SLOT_HZ;
-use static_cell::StaticCell;
+use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::link::{Link, PIECE};
 
@@ -73,8 +78,11 @@ pub struct MotionParts {
     pub switches: [AnyPin<'static>; 4],
     pub probe: AnyPin<'static>,
     pub probe_pin: AnyPin<'static>,
-    pub servo: RMT<'static>,
-    pub servo_channel: RMT_CH0<'static>,
+    pub pin_wire: Option<TxChannel<'static, Blocking>>,
+    pub servos: [Option<TxChannel<'static, Blocking>>; 2],
+    pub spare: [AnyPin<'static>; SPARE_PINS.len()],
+    pub more_sensors: (GPIO54<'static>, GPIO55<'static>),
+    pub chip_sensor: TSENS<'static>,
     pub heaters: [AnyPin<'static>; 2],
     pub fan: AnyPin<'static>,
     pub nozzle_fan: AnyPin<'static>,
@@ -92,10 +100,6 @@ pub struct LaserParts {
     pub pulses: AnyPin<'static>,
     /// Whether there may be any.
     pub gate: AnyPin<'static>,
-    pub lid: AnyPin<'static>,
-    pub cooling: AnyPin<'static>,
-    pub air: AnyPin<'static>,
-    pub exhaust: AnyPin<'static>,
 }
 
 /// What the pulses leave by.
@@ -148,12 +152,12 @@ impl Bus {
 
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
-    // The controller is 40 kB, and putting it together takes twice that again.
-    static STACK: StaticCell<Stack<{ 128 * 1024 }>> = StaticCell::new();
+    // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
+    static STACK: StaticCell<Stack<{ 80 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
-/// Reads the two thermistors.
+/// Reads the thermistors, and how warm the chip is.
 ///
 /// The chip's converter has no calibration that software can read, and gives
 /// about half its scale for ground. So two more pins are read that are known:
@@ -165,9 +169,14 @@ struct Sensors {
     bed: AdcPin<GPIO51<'static>, ADC2<'static>>,
     ground: AdcPin<GPIO52<'static>, ADC2<'static>>,
     half: AdcPin<GPIO53<'static>, ADC2<'static>>,
-    thermistors: [Thermistor; 2],
-    /// Of the nozzle, the bed, ground and half. `None` once one has failed.
-    sums: [Option<f32>; 4],
+    more: (
+        AdcPin<GPIO54<'static>, ADC2<'static>>,
+        AdcPin<GPIO55<'static>, ADC2<'static>>,
+    ),
+    chip: Option<TemperatureSensor<'static>>,
+    thermistors: [Thermistor; HEATERS],
+    /// Of the thermistors, ground and half. `None` once one has failed.
+    sums: [Option<f32>; HEATERS + 2],
     taken: u16,
     last: Instant,
 }
@@ -183,6 +192,8 @@ impl Sensors {
         let raw = [
             self.adc.read_blocking(&mut self.nozzle).ok(),
             self.adc.read_blocking(&mut self.bed).ok(),
+            self.adc.read_blocking(&mut self.more.0).ok(),
+            self.adc.read_blocking(&mut self.more.1).ok(),
             self.adc.read_blocking(&mut self.ground).ok(),
             self.adc.read_blocking(&mut self.half).ok(),
         ];
@@ -193,29 +204,35 @@ impl Sensors {
 
     /// What the samples since the last call come to, °C. `None` is as good as no
     /// sensor.
-    fn read(&mut self) -> [Option<f32>; 2] {
+    fn read(&mut self) -> [Option<f32>; SENSORS] {
         let taken = core::mem::take(&mut self.taken);
-        let sums = core::mem::replace(&mut self.sums, [Some(0.0); 4]);
-        let [nozzle, bed, ground, half] =
-            sums.map(|sum| sum.filter(|_| taken > 0).map(|sum| sum / f32::from(taken)));
-        let scale = ground.zip(half).and_then(|(ground, half)| {
-            Scale::new(
-                ground,
-                half,
-                f32::from(ZERO_DIFF_CODE),
-                f32::from(FULL_SCALE),
-            )
-        });
-        [(nozzle, 0), (bed, 1)].map(|(raw, i)| Some(self.thermistors[i].read(scale?.share(raw?))))
+        let sums = core::mem::replace(&mut self.sums, [Some(0.0); HEATERS + 2]);
+        let read = sums.map(|sum| sum.filter(|_| taken > 0).map(|sum| sum / f32::from(taken)));
+        let scale = read[HEATERS]
+            .zip(read[HEATERS + 1])
+            .and_then(|(ground, half)| {
+                Scale::new(
+                    ground,
+                    half,
+                    f32::from(ZERO_DIFF_CODE),
+                    f32::from(FULL_SCALE),
+                )
+            });
+        core::array::from_fn(|i| match i {
+            CHIP => {
+                let temp = self.chip.as_mut()?.get_temperature();
+                Some(temp.to_celsius().unwrap_or(temp.to_uncalibrated_celsius()))
+            }
+            _ => Some(self.thermistors[i].read(scale?.share(read[i]?))),
+        })
     }
 }
 
 /// Everything that is switched on for a share of the time.
 struct Powers {
-    /// The nozzle, the bed, the part's fan, the nozzle's own and a laser's air, with how each is
-    /// shared out.
-    shared: [(Output<'static>, Share); 5],
-    exhaust: Output<'static>,
+    /// The nozzle, the bed, the part's fan and the nozzle's own, with how each is shared out.
+    shared: [(Output<'static>, Share); 4],
+    spare: Spare,
     wanted: Outputs,
     since: Instant,
 }
@@ -227,23 +244,166 @@ impl Powers {
         self.since += Duration::from_micros(u64::from(passed));
         let wanted = &self.wanted;
         let [nozzle, bed] = wanted.heat;
-        let shares = [nozzle, bed, wanted.fan, wanted.nozzle_fan, wanted.air];
+        let shares = [nozzle, bed, wanted.fan, wanted.nozzle_fan];
         for ((pin, share), wanted) in self.shared.iter_mut().zip(shares) {
             pin.set_level(Level::from(share.look(passed, wanted)));
         }
-        self.exhaust.set_level(Level::from(wanted.exhaust));
+        self.spare.tend(passed, wanted);
+    }
+
+    /// Everything off, now.
+    fn off(&mut self) {
+        self.wanted = Outputs::default();
+        self.tend();
+    }
+}
+
+/// The pins that `printer.cfg` gives something to do, or that are a laser's.
+struct Spare {
+    pins: [Flex<'static>; SPARE_PINS.len()],
+    slots: [Option<Slot>; SLOTS],
+    shares: [(Share, u32); SLOTS],
+    is_laser: bool,
+    air: Share,
+    /// What tells servos where to go, and how long their pulses are, in microseconds.
+    servos: [Option<TxChannel<'static, Blocking>>; 2],
+    told: [u16; 2],
+}
+
+/// The signals that `Spare::servos` make.
+const SERVOS: [OutputSignal; 2] = [OutputSignal::RMT_SIG_1, OutputSignal::RMT_SIG_2];
+/// The spare pins that are a laser's.
+const AIR: usize = 0;
+const EXHAUST: usize = 1;
+const LID: usize = 2;
+const COOLING: usize = 3;
+
+impl Spare {
+    fn new(
+        pins: [AnyPin<'static>; SPARE_PINS.len()],
+        servos: [Option<TxChannel<'static, Blocking>>; 2],
+    ) -> Self {
+        Self {
+            pins: pins.map(|pin| {
+                let mut pin = Flex::new(pin);
+                pin.set_level(Level::Low);
+                pin.apply_output_config(&OutputConfig::default());
+                pin.set_output_enable(true);
+                pin
+            }),
+            slots: [None; SLOTS],
+            shares: [(Share::new(SLOW), SLOW); SLOTS],
+            is_laser: false,
+            air: Share::new(SLOW),
+            servos,
+            told: [0; 2],
+        }
+    }
+
+    /// Whether there are no more servos than can be told.
+    fn can(&self, profile: &Profile) -> bool {
+        let slots = profile.extras.slots.iter().flatten();
+        slots.filter(|slot| slot.servo).count() <= SERVOS.len()
+    }
+
+    /// Has them do what a machine needs.
+    fn set_up(&mut self, profile: &Profile) {
+        for signal in SERVOS {
+            for pin in &self.pins {
+                signal.disconnect_from(pin);
+            }
+        }
+        for told in 0..SERVOS.len() {
+            self.pulse(told, 0);
+        }
+        self.slots = profile.extras.slots;
+        self.is_laser = profile.laser.is_some();
+        for (at, pin) in self.pins.iter_mut().enumerate() {
+            let listens = self.is_laser && matches!(at, LID | COOLING);
+            pin.set_level(Level::Low);
+            pin.set_output_enable(!listens);
+            let pull = if listens { Pull::Up } else { Pull::None };
+            pin.apply_input_config(&InputConfig::default().with_pull(pull));
+            pin.set_input_enable(listens);
+        }
+        let servos = self.slots.iter().flatten().filter(|slot| slot.servo);
+        for (slot, signal) in servos.zip(SERVOS) {
+            for (pin, number) in self.pins.iter().zip(SPARE_PINS) {
+                if slot.pins & (1 << number) != 0 {
+                    signal.connect_to(pin);
+                }
+            }
+        }
+    }
+
+    /// Has a servo told again and again to go to where a pulse of so many microseconds means,
+    /// or nothing any more, which takes nobody's time.
+    fn pulse(&mut self, servo: usize, long: u16) {
+        self.told[servo] = long;
+        let Some(wire) = &mut self.servos[servo] else {
+            return;
+        };
+        let rest = 20_000 - long.min(19_000);
+        let pulse = PulseCode::new_clamped(Level::High, long, Level::Low, rest);
+        if let Ok(playing) = wire.transmit_loop(&[pulse], LoopMode::Infinite)
+            && long > 0
+        {
+            // It is to go on.
+            core::mem::forget(playing);
+        }
+    }
+
+    fn tend(&mut self, passed: u32, wanted: &Outputs) {
+        if self.is_laser {
+            let air = self.air.look(passed, wanted.air);
+            self.pins[AIR].set_level(Level::from(air));
+            self.pins[EXHAUST].set_level(Level::from(wanted.exhaust));
+        }
+        let mut servo = 0;
+        for i in 0..SLOTS {
+            let (Some(slot), wanted) = (self.slots[i], wanted.slots[i]) else {
+                continue;
+            };
+            if slot.servo {
+                let long = (wanted.share * wanted.cycle as f32) as u16;
+                if long != self.told[servo] {
+                    self.pulse(servo, long);
+                }
+                servo += 1;
+                continue;
+            }
+            // No shorter than can be shared out by looking every millisecond.
+            let cycle = wanted.cycle.max(QUICK);
+            let (share, before) = &mut self.shares[i];
+            if *before != cycle {
+                (*share, *before) = (Share::new(cycle), cycle);
+            }
+            let on = share.look(passed, wanted.share);
+            for (pin, number) in self.pins.iter_mut().zip(SPARE_PINS) {
+                let bit = 1u64 << number;
+                if slot.pins & bit != 0 {
+                    pin.set_level(Level::from(on != (slot.inverted & bit != 0)));
+                }
+            }
+        }
+    }
+
+    /// Whether a laser's lid is open, or it is not cooled: those connect their pins to ground
+    /// while all is well, so that a wire that has come off is not.
+    fn is_open(&self) -> [bool; 2] {
+        [LID, COOLING].map(|at| !self.is_laser || !self.pins[at].is_low())
     }
 }
 
 /// The control wire of a BLTouch, which listens as a model's servo does.
-struct Pin<'a> {
-    wire: TxChannel<'a, Blocking>,
+struct Pin {
+    wire: TxChannel<'static, Blocking>,
     out: Option<bool>,
     since: Instant,
     last: Instant,
 }
 
-impl Pin<'_> {
+impl Pin {
     /// To be called every millisecond or so. The few pulses that it takes to be heard
     /// hold everything up for a millisecond and a half each, which there is time for
     /// with the machine at rest.
@@ -266,14 +426,14 @@ impl Pin<'_> {
 /// Makes the controller another machine's. On its own, for the stack that it
 /// takes.
 #[inline(never)]
-fn renew(controller: &mut Controller<128>, profile: &Profile, delay: f32) -> bool {
-    match Controller::new(profile, delay) {
-        Some(new) => {
-            *controller = new;
-            true
-        }
-        None => false,
+fn set_up(controller: &mut Controller<128>, settings: &Settings, powers: &mut Powers) -> bool {
+    if !powers.spare.can(&settings.profile) || !controller.become_another(&settings.profile) {
+        return false;
     }
+    powers.wanted = Outputs::default();
+    powers.spare.set_up(&settings.profile);
+    controller.set_names(&settings.names);
+    true
 }
 
 fn run(parts: MotionParts, link: &'static Link) {
@@ -290,10 +450,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 (off(bed), Share::new(SLOW)),
                 (off(parts.fan), Share::new(QUICK)),
                 (off(parts.nozzle_fan), Share::new(QUICK)),
-                (off(parts.laser.air), Share::new(SLOW)),
             ]
         },
-        exhaust: off(parts.laser.exhaust),
+        spare: Spare::new(parts.spare, parts.servos),
         wanted: Outputs::default(),
         since: Instant::now(),
     };
@@ -303,21 +462,13 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut laser = off(parts.laser.gate);
     let input = |pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up));
     let switches = parts.switches.map(input);
-    let (lid, cooling) = (input(parts.laser.lid), input(parts.laser.cooling));
-
     let probe = input(parts.probe);
-    let rmt = Rmt::new(parts.servo, RmtConfig::default()).ok();
-    // Counts microseconds.
-    let config = TxConfig::default().with_tick_rate(Rate::from_mhz(1));
-    let mut pin = rmt
-        .as_ref()
-        .and_then(|rmt| rmt.tx_channel(parts.servo_channel, config).ok())
-        .map(|wire| Pin {
-            wire: wire.with_pin(parts.probe_pin),
-            out: None,
-            since: Instant::now(),
-            last: Instant::now(),
-        });
+    let mut pin = parts.pin_wire.map(|wire| Pin {
+        wire: wire.with_pin(parts.probe_pin),
+        out: None,
+        since: Instant::now(),
+        last: Instant::now(),
+    });
 
     let mut adc = AdcConfig::new();
     let mut sensors = Sensors {
@@ -325,8 +476,13 @@ fn run(parts: MotionParts, link: &'static Link) {
         bed: adc.enable_pin(parts.bed_sensor, Attenuation::_11dB),
         ground: adc.enable_pin(parts.ground, Attenuation::_11dB),
         half: adc.enable_pin(parts.half, Attenuation::_11dB),
-        thermistors: [Thermistor::epcos(); 2],
-        sums: [Some(0.0); 4],
+        more: (
+            adc.enable_pin(parts.more_sensors.0, Attenuation::_11dB),
+            adc.enable_pin(parts.more_sensors.1, Attenuation::_11dB),
+        ),
+        chip: TemperatureSensor::new(parts.chip_sensor, Default::default()).ok(),
+        thermistors: [Thermistor::epcos(); HEATERS],
+        sums: [Some(0.0); HEATERS + 2],
         taken: 0,
         last: Instant::now(),
         adc: Adc::new(parts.adc, adc).expect("a valid converter"),
@@ -350,8 +506,8 @@ fn run(parts: MotionParts, link: &'static Link) {
 
     let delay = (AHEAD * CHUNK) as f32 / SLOT_HZ as f32;
     // No machine, and so no heat, until somebody has said what this drives.
-    let mut controller =
-        Controller::<128>::new(&Profile::nothing(), delay).expect("tested in hs-cnc");
+    static SPACE: ConstStaticCell<Space<128>> = ConstStaticCell::new(Space::NEW);
+    let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; 5];
@@ -384,8 +540,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             let (_, ahead) = pulses.cancel();
             let Some(again) = bus.play(ahead, lights) else {
                 // As when the pulses run dry.
-                powers.wanted = Outputs::default();
-                powers.tend();
+                powers.off();
                 enable.set_high();
                 loop {
                     core::hint::spin_loop();
@@ -400,8 +555,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         // restarts the chip.
         if pulses.available_bytes() >= CHUNK * AHEAD || filled.elapsed() > STUCK {
             laser.set_low();
-            powers.wanted = Outputs::default();
-            powers.tend();
+            powers.off();
             enable.set_high();
             loop {
                 core::hint::spin_loop();
@@ -413,6 +567,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             filled = Instant::now();
             let low = [0, 1, 2, 3].map(|i| switches[i].is_low());
             let felt = probe.is_low();
+            let [open, uncooled] = powers.spare.is_open();
             let z = if probe_is_z { felt } else { low[2] };
             controller.render(
                 &mut words,
@@ -421,10 +576,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                     probe: felt == closes[3],
                     no_filament: low[3] != closes[4],
                     wheel: low[3],
-                    // A laser's lid and its cooling connect their pins to ground while all is
-                    // well, so that a wire that has come off is not.
-                    open: lid.is_high(),
-                    uncooled: cooling.is_high(),
+                    open,
+                    uncooled,
                 },
             );
             laser.set_level(Level::from(controller.may_light()));
@@ -450,10 +603,9 @@ fn run(parts: MotionParts, link: &'static Link) {
             let status = controller.status();
             let resting = matches!(status.state, State::Idle | State::Stopped(_));
             let answer = if resting && !status.moving && !status.job {
-                match renew(&mut controller, &settings.profile, delay) {
+                match set_up(&mut controller, &settings, &mut powers) {
                     true => {
-                        controller.set_names(&settings.names);
-                        powers.wanted = Outputs::default();
+                        link.say_chain(settings.profile.extras.chain());
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
                         probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
@@ -502,6 +654,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
             powers.wanted = controller.tick(ms, sensors.read());
+            link.say_colours(|| controller.colour());
             link.say_place(controller.place());
             enable.set_level(Level::from(!controller.status().holds));
             if link.is_other_alive() {

@@ -28,6 +28,9 @@ firmware/build.sh
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
+- **Stacks.** Core 1 has 80 kB, and what is large (the plan, what the filters remember) is in a
+  `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
+  get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
   of the job, how things stand. Each side holds the lock for one short copy.
 - **No `unsafe`** in this repository. It is in the chip's libraries.
@@ -59,6 +62,8 @@ What the board needs:
   Another value reads wrong temperatures.
 - **Motor drivers with a step and a direction pin.** How many microsteps they are
   set to is asked for in the app.
+- **Transistors for what else is switched.** Seven spare pins, two for thermistors and one for lights:
+  [`docs/setup.md`](../docs/setup.md#pins).
 - **A resistor to ground on each heater's gate**, as on any printer board. While
   the chip starts or restarts, its pins drive nothing.
 
@@ -82,7 +87,8 @@ is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that
 to be signed with, as for the firmware.
 
 The printer has a partition table of its own with larger app slots
-(`partitions/8mb.csv`): flash with that one, not with Home Secure's.
+(`partitions/16mb.csv`): flash with that one (`--flash-size 16mb`), not with Home Secure's. So it
+needs a module with **16 MB of flash**, as on Espressif's ESP32-S31-Function-CoreBoard-1.
 
 ## The SD card
 

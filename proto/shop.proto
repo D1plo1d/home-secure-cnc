@@ -382,7 +382,16 @@ message Command {
     Nothing here = 27;
     // Let the motors go, so that it can be pushed.
     Nothing let_go = 28;
+    Set set = 29;
   }
+}
+
+// Has one of a machine's other things do something: a fan, a light, a pin.
+message Set {
+  // Its place among them, as the app is told.
+  uint32 which = 1;
+  // How fast, how much or how hot, or red, green, blue and white.
+  repeated float to = 2;
 }
 
 message Jog {

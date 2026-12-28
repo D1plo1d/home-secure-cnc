@@ -238,8 +238,15 @@ function placeWords({ corner: ends = [], tools }) {
   const push = [to && `push ${what} ${to}`, z && `turn Z ${z}`].filter(Boolean).join(", and ");
   return push && `By hand, ${push}.${y ? ` If ${tools.includes("mill") ? "the table" : "the bed"} moves instead, push that: ${what} has to end up over its ${to.replace(/^(to|all the way to) the /, "")}${x ? "" : " edge"}.` : ""}`;
 }
+/** `fan_generic chamber_fan`, as people say it. */
+const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
+/** What a sensor belongs to: the nozzle, the bed, or something that not every machine has. */
+const sensorOf = (station, which) => ["nozzle", "bed"][which] || esc(nameOf(station.things?.find((thing) => thing.sensor === which)?.is || "thing it").toLowerCase());
+/** Sensors that have read nonsense now and then. One bad reading is passed over, so nobody would know. */
+const GLITCHES = 3;
+const glitching = (station) => (station.live.glitches || []).map((count, which) => [sensorOf(station, which), count]).filter(([, count]) => count >= GLITCHES);
 function stopped(live, station) {
-  const heater = ["nozzle", "bed"][live.which], axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
+  const heater = sensorOf(station, live.which), axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
   return {
     pressed: ["Stopped", "Everything is off. Make sure that it is safe before going on."],
     sensor: [`The ${heater} sensor is not reading`, "Everything is off. Switch the machine off at the wall and check the sensor's wire."],
@@ -376,7 +383,7 @@ function stationCard(station, i) {
   const at = work.is === "making" && live.job;
   const { done, left } = at ? progress(station) : {};
   return `<div class="card"><div class="top"><h3>${esc(station.name)}</h3><button class="more" data-act="open" data-i="${i}" aria-label="More about ${esc(station.name)}">⋯</button></div>
-    <p class="muted small figures" data-live="${i}">${liveLine(station)}</p>
+    <p class="muted small figures" data-live="${i}">${liveLine(station)}</p>${glitching(station).map(([name]) => `<p class="small danger">Check the ${name}'s thermistor wiring</p>`).join("")}
     ${at ? `<div class="making"><canvas width="208" height="208" data-see="${i}" aria-hidden="true"></canvas><div class="grow"><p>${esc(work.name || "")}</p>
       ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
       <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${runsOut(station)}
@@ -673,6 +680,31 @@ const slicerLine = (what = "print") => { const pack = SLICERS[what].is(); return
 const sizeWords = (s) => s.area && !s.round && !s.belt ? `${s.area.map(Math.round).join(" × ")} × ${Math.round(s.size[2] + Math.min(0, s.min[2]))} mm` : s.round ? `${Math.round(s.area ? s.area[0] : 2 * s.round)} mm round, ${Math.round(s.size[2])} mm high` : s.belt ? `${Math.round(s.size[0])} × ${Math.round(s.size[1])} mm, over a belt` : `${s.size.filter((v, k) => k < 2 || v > 0).map((v, k) => Math.round(s.kind === "printer" ? v + Math.min(0, s.min[k]) : v)).join(" × ")} mm`;
 let reach = 10; // How far a tap on the pad moves, mm.
 // Says so if the printer had more to do than it had time for. It never should.
+function wiring(station) {
+  return glitching(station).map(([name, count]) => `<div class="group"><div class="glitch"><p>Check the ${name}'s thermistor wiring</p><p class="muted small">It read nonsense ${many(count, "time")} since the last job began, for a moment each time. The heater was off for that moment, and nothing else happened. A plug or a wire that moves with the machine is often loose: if it comes off, everything stops.</p></div></div>`).join("");
+}
+/** What not every machine has: more fans, lights, heaters and the like. `hs_shop::Thing`. */
+function things(station, i) {
+  const rows = (station.things || []).map((thing, k) => {
+    const [kind] = thing.is.split(" "), [now, to, power] = station.live.things?.[k] || [0, 0, 0], act = `data-i="${i}" data-which="${k}"`;
+    const row = (says, control = "") => `<div class="row"><div class="grow"><p>${esc(nameOf(thing.is))}</p><p class="muted small figures">${says}</p></div>${control}</div>`;
+    const share = (v) => `${Math.round(100 * v / thing.most)}%`, degrees = (v) => `${Math.round(v)} °C`;
+    const field = (unit) => `<div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="${thing.most}" id="thing${k}" placeholder="${unit}" aria-label="${esc(nameOf(thing.is))}, ${unit}"></div><button class="side" data-act="thing" ${act}>Set</button>`;
+    switch (kind) {
+      case "fan_generic": return row("Fan", stepper(share(now), "thing-by", act));
+      case "heater_fan": case "controller_fan": return row(`Fan, goes by itself · ${now > 0 ? share(now) : "off"}`);
+      case "temperature_fan": return row(`${degrees(now)}, cooled to ${degrees(to)} · fan ${power > 0 ? `${Math.round(100 * power)}%` : "off"}`, field("°C"));
+      case "output_pin": case "pwm_tool": case "pwm_cycle_time": return thing.between ? row("Output", stepper(share(now), "thing-by", act)) : row("Output", `<button class="side" role="switch" aria-checked="${now > 0}" aria-label="${esc(nameOf(thing.is))}" data-act="thing-switch" ${act}>${now > 0 ? "On" : "Off"}</button>`);
+      case "led": case "neopixel": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
+      case "servo": return row("Servo", field("°"));
+      case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
+      case "temperature_sensor": return row(degrees(now));
+      default: return "";
+    }
+  }).join("");
+  return rows && `<div class="group" id="things">${rows}</div>`;
+}
+const setThing = (i, which, ...to) => command(i, { set: { which, to } });
 function behind(live) {
   const late = live.waits ? `The head had to wait ${many(live.waits, "time")} for the next part of the file.` : "";
   const close = live.least < 4 ? `The motors were ${live.least} ms from running out of steps.` : "";
@@ -698,7 +730,7 @@ function stationSheet(i) {
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="100" id="parks" placeholder="°C below" aria-label="Nozzle after a power cut, °C below the print's"></div><button class="side" data-act="parks" data-i="${i}">Park it</button></div>
         ${station.parks ? `<div class="actions"><button class="side" data-act="parks-off" data-i="${i}">Leave it where it is</button></div>` : ""}</div>`}
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
-    ${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${things(station, i)}${wiring(station)}${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : live.lost ? placeWords(station) : "It does not know where it is yet"}</p></div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : station.corner && live.homed ? `<button class="side" data-act="let-go" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Let go</button>` : ""}${live.lost || station.corner?.every(Boolean) ? "" : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${flat ? "" : jog("Z ↑", 0, 0, 1) + jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span ${flat ? 4 : 2}">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
@@ -1578,6 +1610,10 @@ const ACTS = {
   jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, { jog: { x: x * reach, y: y * reach, z: z * reach, speed: z ? 10 : 80 } }); },
   reach: () => { reach = { 0.1: 1, 1: 10, 10: 50, 50: 0.1 }[reach]; sheet?.(); },
   heat: (d) => { const field = $(`heat${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return command(d.i, { heat: { which: d.which, to } }); },
+  thing: (d) => { const field = $(`thing${d.which}`), to = Number(field.value || 0); field.blur(); field.value = ""; return setThing(d.i, d.which, to); },
+  "thing-by": (d) => { const { most } = shop.stations[d.i].things[d.which]; return counted(`thing ${d.i} ${d.which}`, shop.stations[d.i].live.things?.[d.which]?.[0] || 0, (now) => most * Math.min(1, Math.max(0, Math.round(10 * now / most + +d.by) / 10)), (to) => setThing(d.i, d.which, to)); },
+  "thing-switch": (d) => setThing(d.i, d.which, shop.stations[d.i].live.things?.[d.which]?.[0] > 0 ? 0 : 1),
+  "light-off": (d) => setThing(d.i, d.which, 0, 0, 0, 0),
   speed: (d) => counted(`speed ${d.i}`, shop.stations[d.i].live.speed, (now) => Math.min(2, Math.max(0.2, Math.round(now * 10 + +d.by) / 10)), (to) => command(d.i, { speed: to })),
   power: (d) => counted(`power ${d.i}`, shop.stations[d.i].live.power, (now) => Math.min(2, Math.max(0.1, Math.round(now * 20 + +d.by) / 20)), (to) => command(d.i, { power: to })),
   frame: (d) => command(d.i, { frame: {} }),
@@ -1678,7 +1714,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "roll-id") { const [only, more] = rolls.filter((r) => !r.on && r.id === e.target.value.trim().toUpperCase()); if (only && !more) { choice.roll = only; scanned = null; e.target.blur(); } else choice.roll = null; sheet?.(); } if (e.target.id === "pack-name" && adding) adding.name = e.target.value; });
-document.addEventListener("change", (e) => { if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
+document.addEventListener("change", (e) => { if (e.target.dataset.light) { const { light, i } = e.target.dataset; setThing(i, light, ...[1, 3, 5].map((at) => parseInt(e.target.value.slice(at, at + 2), 16) / 255)).catch((error) => toast(`Could not reach the device: ${error.message}`)); } else if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") ACTS.close();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }

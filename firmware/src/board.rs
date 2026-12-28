@@ -5,11 +5,16 @@
 //! **The pins are placeholders.** There is no such board yet. Change them to
 //! match yours.
 
+use esp_hal::Async;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
+use esp_hal::rmt::{Rmt, RmtConfig, TxConfig};
+use esp_hal::time::Rate;
 use hs_device::Onboarding;
 use hs_firmware::aes::AesParts;
 use hs_firmware::{CardHolder, Parts};
+use static_cell::StaticCell;
 
+use crate::lights::LightParts;
 use crate::motion::{LaserParts, MotionParts};
 use crate::screen::ScreenParts;
 
@@ -39,18 +44,34 @@ pub fn on_screen(x: u16, y: u16) -> (u16, u16) {
     (y, 239_u16.saturating_sub(x))
 }
 
-/// The chip, shared out: Home Secure, the motion, the screen, the port for a camera, and what
+/// The chip, shared out: Home Secure, the motion, the screen, the lights in a chain, the port for a camera, and what
 /// starts the other core.
 type Shared = (
     Parts,
     MotionParts,
     ScreenParts,
+    LightParts,
     USB_HS<'static>,
     CPU_CTRL<'static>,
 );
 
 /// Shares the chip out.
 pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
+    static PULSES: StaticCell<Rmt<'static, Async>> = StaticCell::new();
+    let pulses = Rmt::new(p.RMT, RmtConfig::default()).ok();
+    let pulses = pulses.map(|rmt| &*PULSES.init(rmt.into_async()));
+    // What tells a servo where to go counts microseconds.
+    let config = TxConfig::default().with_tick_rate(Rate::from_mhz(1));
+    let lights = LightParts {
+        // It takes the memory of those behind it too: ten lights at a time.
+        wire: pulses.and_then(|rmt| {
+            let all = (p.RMT_CH3, p.RMT_CH4, p.RMT_CH5, p.RMT_CH6, p.RMT_CH7);
+            let config = TxConfig::default().with_tick_rate(Rate::from_mhz(20));
+            rmt.async_tx_channel(all, config).ok()
+        }),
+        // Lights in a chain: `hs_cnc::CHAIN_PIN`.
+        pin: p.GPIO61.into(),
+    };
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
@@ -101,13 +122,23 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         laser: LaserParts {
             pulses: p.GPIO23.into(),
             gate: p.GPIO1.into(),
-            // Closed to ground while the lid is shut, and while it is cooled.
-            lid: p.GPIO24.into(),
-            cooling: p.GPIO25.into(),
-            // What keeps the smoke off its lens, and what draws the fumes off.
-            air: p.GPIO0.into(),
-            exhaust: p.GPIO8.into(),
         },
+        // What nothing on every machine needs: `printer.cfg` says what they are for, by their
+        // numbers, which are `hs_cnc::SPARE_PINS`. With a laser the first is the air at its lens,
+        // the second draws the fumes off, and the third and the fourth are closed to ground
+        // while its lid is shut and while it is cooled.
+        spare: [
+            p.GPIO0.into(),
+            p.GPIO8.into(),
+            p.GPIO24.into(),
+            p.GPIO25.into(),
+            p.GPIO56.into(),
+            p.GPIO57.into(),
+            p.GPIO60.into(),
+        ],
+        // For more thermistors: `hs_cnc::SENSE_PINS`.
+        more_sensors: (p.GPIO54, p.GPIO55),
+        chip_sensor: p.TSENS,
         // The switches of X, Y and Z, and the filament's: closed to ground.
         switches: [
             p.GPIO36.into(),
@@ -119,8 +150,11 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         probe: p.GPIO45.into(),
         // What has a BLTouch put its pin out or in: its control wire.
         probe_pin: p.GPIO46.into(),
-        servo: p.RMT,
-        servo_channel: p.RMT_CH0,
+        pin_wire: pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH0, config).ok()),
+        servos: [
+            pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH1, config).ok()),
+            pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH2, config).ok()),
+        ],
         // The gates of the nozzle's and the bed's heaters, and of the fan. Each
         // needs a resistor to ground, so that it is off while the chip starts
         // or restarts.
@@ -153,5 +187,5 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         finger_clock: p.GPIO3.into(),
     };
     // A webcam goes on the chip's own high-speed USB pins, which can be nothing else.
-    (home, motion, screen, p.USB_HS, p.CPU_CTRL)
+    (home, motion, screen, lights, p.USB_HS, p.CPU_CTRL)
 }

@@ -15,11 +15,14 @@
 //!    which is what makes it fit for hard real time.
 //! 3. [`Engine`] joins the two for use on one core.
 //!
-//! There is no `unsafe`, no allocation, and no I/O. `docs/motion.md` explains
+//! There is no `unsafe`, no I/O, and no allocation with the feature `lent`: see [`Rooms`]. `docs/motion.md` explains
 //! the design and what it takes from Klipper.
 
 #![no_std]
 #![forbid(unsafe_code)]
+
+#[cfg(not(feature = "lent"))]
+extern crate alloc;
 
 mod beam;
 mod delta;
@@ -28,6 +31,7 @@ mod filter;
 mod mesh;
 mod plan;
 mod render;
+mod room;
 mod segment;
 mod shaper;
 mod stepper;
@@ -38,6 +42,9 @@ pub use engine::{Engine, EngineConfig};
 pub use mesh::{MESH, Mesh};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
 pub use render::{Faults, Kinematics, MachineConfig, Renderer};
+#[cfg(feature = "lent")]
+pub use room::Space;
+pub use room::{Filters, Room, Rooms};
 pub use segment::Segment;
 pub use shaper::Shaper;
 pub use stepper::StepperConfig;

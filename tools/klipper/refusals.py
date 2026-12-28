@@ -17,6 +17,7 @@ import tempfile
 
 import printers
 from compare import STEPS, without
+from extras import for_klipper
 from heat import Live
 
 BLOCKS = {"extruder": (6, 0.012), "heater_bed": (1.5, 0.005)}
@@ -74,6 +75,24 @@ LINES = [
     "SET_INPUT_SHAPER SHAPER_FREQ_X=50", "PID_CALIBRATE HEATER=extruder TARGET=150",
     "SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=",
     "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder DISTANCE=7", "ACTIVATE_EXTRUDER EXTRUDER=extruder",
+    # What not every printer has. `x` nobody has.
+    "SET_FAN_SPEED FAN=hall SPEED=0.5", "SET_FAN_SPEED FAN=hall SPEED=2", "SET_FAN_SPEED FAN=hall SPEED=-1",
+    "SET_FAN_SPEED FAN=hall", "SET_FAN_SPEED SPEED=1", "SET_FAN_SPEED FAN=hall SPEED=a", "SET_FAN_SPEED FAN=board SPEED=1",
+    "SET_PIN PIN=lamp VALUE=200", "SET_PIN PIN=lamp VALUE=256", "SET_PIN PIN=lamp VALUE=-1", "SET_PIN PIN=lamp",
+    "SET_PIN PIN=relay VALUE=1", "SET_PIN PIN=relay VALUE=0.5", "SET_PIN PIN=relay VALUE=2", "SET_PIN VALUE=1",
+    "SET_LED LED=strip RED=1", "SET_LED LED=strip RED=1.1", "SET_LED LED=strip GREEN=-0.1", "SET_LED LED=strip",
+    "SET_LED LED=strip INDEX=3 BLUE=1", "SET_LED LED=strip INDEX=4 BLUE=1", "SET_LED LED=strip INDEX=0", "SET_LED RED=1",
+    "SET_LED LED=strip INDEX=1.5", "SET_LED LED=strip RED=1 TRANSMIT=0 SYNC=0",
+    "SET_SERVO SERVO=arm ANGLE=90", "SET_SERVO SERVO=arm ANGLE=500", "SET_SERVO SERVO=arm WIDTH=0.0015",
+    "SET_SERVO SERVO=arm WIDTH=0", "SET_SERVO SERVO=arm", "SET_SERVO ANGLE=5", "SET_SERVO SERVO=arm ANGLE=up",
+    "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft TARGET=30", "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft",
+    "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft TARGET=91", "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft TARGET=0",
+    "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft MIN_SPEED=0.9 MAX_SPEED=0.5",
+    "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=loft MIN_SPEED=1.5", "SET_TEMPERATURE_FAN_TARGET TARGET=30",
+    "SET_HEATER_TEMPERATURE HEATER=chamber TARGET=81", "SET_HEATER_TEMPERATURE HEATER=chamber",
+    "SET_HEATER_TEMPERATURE HEATER=\"heater_generic chamber\" TARGET=30",
+    "TEMPERATURE_WAIT SENSOR=\"heater_generic chamber\" MINIMUM=10", "TEMPERATURE_WAIT SENSOR=chamber MINIMUM=10",
+    "TEMPERATURE_WAIT SENSOR=\"temperature_fan loft\" MINIMUM=10", "TEMPERATURE_WAIT SENSOR=\"temperature_sensor loft\" MINIMUM=10",
     "SAVE_CONFIG", "RESTART", "FIRMWARE_RESTART", "RESPOND MSG=a", "SET_GCODE_VARIABLE MACRO=A VARIABLE=b VALUE=1",
     "UPDATE_DELAYED_GCODE ID=a DURATION=1", "SAVE_VARIABLE VARIABLE=a VALUE=1", "Z_TILT_ADJUST",
     "QUAD_GANTRY_LEVEL", "PROBE", "BED_SCREWS_ADJUST", "SDCARD_PRINT_FILE FILENAME=a", "G10", "G11",
@@ -93,6 +112,9 @@ ON_PURPOSE = {
     "ECHO a": "for people who type",
     "G20": SUPERSET,
     "G2 X130 R5": SUPERSET,
+    # It wants the short name here and the whole one there.
+    "SET_HEATER_TEMPERATURE HEATER=\"heater_generic chamber\" TARGET=30": SUPERSET,
+    "TEMPERATURE_WAIT SENSOR=chamber MINIMUM=10": SUPERSET,
     **{line: "Klipper passes over a word where a number belongs"
        for line in ("M106 Sfast", "G4 Plong", "G1 X121 Ffast", "G1 Xa")},
     "G18": "arcs are only in the bed's plane",
@@ -139,14 +161,22 @@ def some(lines):
         "control: pid\npid_kp: 54\npid_ki: 0.77\npid_kd: 948\nmin_temp: 0\nmax_temp: 110\n"
         "[fan]\npin: gpio51\n"
     )
+    extras = (
+        "[fan_generic hall]\npin: gpio0\n[controller_fan board]\npin: gpio8\n"
+        "[output_pin lamp]\npin: gpio24\npwm: True\nscale: 255\n[output_pin relay]\npin: gpio25\n"
+        "[neopixel strip]\npin: gpio61\nchain_count: 3\n[servo arm]\npin: gpio56\n"
+        "[temperature_fan loft]\npin: gpio57\nsensor_type: Generic 3950\nsensor_pin: gpio55\nmin_temp: 0\n"
+        "max_temp: 90\ncontrol: watermark\n[heater_generic chamber]\nheater_pin: gpio60\n"
+        "sensor_type: Generic 3950\nsensor_pin: gpio54\ncontrol: watermark\nmin_temp: 0\nmax_temp: 80\n"
+    )
     more = "[mcu]\nserial: /dev/null\n[force_move]\nenable_force_move: True\n[gcode_arcs]\n"
     more += "[pause_resume]\n"
     with tempfile.TemporaryDirectory() as place:
         mine, other = (os.path.join(place, n) for n in ("ours.cfg", "theirs.cfg"))
         with open(mine, "w") as file:
-            file.write(config)
+            file.write(config + extras)
         with open(other, "w") as file:
-            file.write(without(config, "home_secure") + more)
+            file.write(without(config, "home_secure") + more + for_klipper(extras))
         for line in lines:
             out.append((line, ours(place, mine, line + "\n"), theirs(live, place, other, line + "\n")))
     return out

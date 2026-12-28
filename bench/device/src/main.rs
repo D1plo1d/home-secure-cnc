@@ -324,7 +324,8 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         probe: None,
         bed: None,
         belt: None,
-        heaters: [heater; 2],
+        heaters: [heater, heater, None, None],
+        extras: hs_cnc::Extras::NONE,
         coldest: 170.0,
         lift: 10.0,
         retract: 2.0,
@@ -399,7 +400,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         }
         if ms % 100 == 0 {
             let start = now();
-            controller.tick(ms, [Some(205.0); 2]);
+            controller.tick(ms, [Some(205.0); 5]);
             tallies[2].add(now() - start);
         }
         controller.render(&mut out, Inputs::default());
@@ -437,6 +438,11 @@ impl core::fmt::Write for Text {
 #[cfg(target_os = "none")]
 mod bare_metal {
     use core::fmt::Write;
+
+    /// For the queues, which the firmware lends from a `static`. Nothing is taken from it while
+    /// anything is counted.
+    #[global_allocator]
+    static HEAP: embedded_alloc::LlffHeap = embedded_alloc::LlffHeap::empty();
 
     /// QEMU `virt` machine: 16550 UART data register.
     const UART: *mut u8 = 0x1000_0000 as *mut u8;
@@ -479,6 +485,10 @@ mod bare_metal {
     fn main() -> ! {
         // SAFETY: turns the FPU on before anything uses it; harmless without.
         unsafe { riscv::register::mstatus::set_fs(riscv::register::mstatus::FS::Initial) };
+        // SAFETY: it is only called here, before anything is allocated.
+        unsafe {
+            embedded_alloc::init!(HEAP, 1 << 20);
+        }
         let report = |name: &str, what: &str, tally: &super::Tally| {
             let mean = tally.sum / tally.times;
             let _ = writeln!(

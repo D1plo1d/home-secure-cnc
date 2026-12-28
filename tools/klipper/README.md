@@ -55,7 +55,9 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 - `outputs.py 1 100` makes up prints, and compares both fans, what the heaters are asked for, how long
   everything waits, and when the motors are let go. Klipper reads ahead, so two simulated
   heaters never get hot at quite the same moment: each wait is held against how hot its own heater was.
-- `refusals.py` gives both some 200 lines, one at a time. What only one refuses is in there, with why.
+- `extras.py 1 100` makes up printers with what not every one has: more fans of every kind, pins, lights,
+  servos and a chamber heater. It compares what every pin and every light is told, and when.
+- `refusals.py` gives both some 250 lines, one at a time. What only one refuses is in there, with why.
 
 `outputs.py show <seed>` and `heat.py show <seed>` show one of them. What came out is in
 [`docs/machine.md`](../../docs/machine.md#beside-klipper).
