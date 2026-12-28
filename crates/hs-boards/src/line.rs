@@ -7,7 +7,7 @@
 use crate::wire::{BLOCK, CONTENT, SYNC, block};
 
 /// Bytes that may wait to be sent.
-const WAITING: usize = 1024;
+const WAITING: usize = 4096;
 /// Blocks that may be on their way. Their numbers have four bits.
 const FLYING: usize = 10;
 /// How long to wait for a block to be confirmed before it is sent again, in microseconds,

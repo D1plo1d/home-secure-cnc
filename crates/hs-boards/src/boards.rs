@@ -90,6 +90,13 @@ impl Boards {
         &self.wiring
     }
 
+    /// How many milliseconds further ahead than the pins of this chip they would like to be told
+    /// what to do: [`Controller::set_far`](hs_cnc::Controller::set_far).
+    pub fn far(&self) -> u8 {
+        let all = self.boards.iter().map(|board| board.way.far()).max();
+        all.filter(|_| self.wiring.goes_far).unwrap_or(0)
+    }
+
     /// What is on them, and so nothing for this chip.
     pub fn takes(&self) -> &Takes {
         &self.takes
@@ -248,6 +255,9 @@ impl Boards {
         }
         if self.takes.nozzle_fan {
             wanted.nozzle_fan = 0.0;
+        }
+        if self.takes.probe_pin {
+            wanted.probe_out = None;
         }
     }
 

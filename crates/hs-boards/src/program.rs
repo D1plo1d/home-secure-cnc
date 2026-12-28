@@ -44,6 +44,8 @@ pub(crate) struct Out {
     pub does: Does,
     pub oid: u32,
     pub inverted: bool,
+    /// Its chip shares it out by itself, and `cycle` stands for all of the time.
+    pub hard: bool,
     /// Ticks, and what they were at first.
     pub cycle: u32,
     pub usual: u32,
@@ -566,14 +568,32 @@ impl Program {
                     Does::NozzleFan | Does::Slot { stays: true, .. } => (0.0, true),
                     _ => (0.0, false),
                 };
-                let oid = maker.out(pin, inverted, stays != inverted, longest)?;
-                let cycle = maker.ticks(job.cycle);
-                maker.tell(Say::Cycle, &[(P::Oid, oid), (P::Cycle, cycle)], &[])?;
-                maker.words.can(Say::Power).then_some(())?;
+                let ticks = maker.ticks(job.cycle);
+                let (oid, cycle) = if job.hard {
+                    let (oid, all) = (maker.oid(), maker.words.pwm);
+                    let is = |on: bool| if on { all } else { 0 };
+                    let parts = [
+                        (P::Oid, oid),
+                        (P::Pin, pin),
+                        (P::Cycle, ticks),
+                        (P::Value, is(inverted)),
+                        (P::Default, is(stays != inverted)),
+                        (P::Longest, maker.ticks(longest)),
+                    ];
+                    maker.tell(Say::ConfigPwm, &parts, &[])?;
+                    maker.words.can(Say::Pwm).then_some(())?;
+                    (oid, all)
+                } else {
+                    let oid = maker.out(pin, inverted, stays != inverted, longest)?;
+                    maker.tell(Say::Cycle, &[(P::Oid, oid), (P::Cycle, ticks)], &[])?;
+                    maker.words.can(Say::Power).then_some(())?;
+                    (oid, ticks)
+                };
                 self.outs.push(Out {
                     does,
                     oid,
                     inverted,
+                    hard: job.hard,
                     cycle,
                     usual: cycle,
                     on: None,

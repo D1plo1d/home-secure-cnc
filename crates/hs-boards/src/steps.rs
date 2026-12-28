@@ -43,6 +43,8 @@ pub struct Steps {
     dir: Option<bool>,
     /// When its last step was, by its clock.
     last: Option<u64>,
+    /// See [`Self::set_close`].
+    close: u8,
 }
 
 /// The times that a step may be at, in ticks from the last.
@@ -159,7 +161,14 @@ impl Steps {
             step: false,
             dir: None,
             last: None,
+            close: 3,
         }
+    }
+
+    /// How many microseconds too early a step may be from here on: the more, the fewer words it
+    /// takes.
+    pub fn set_close(&mut self, close: u8) {
+        self.close = close;
     }
 
     /// Begins again: the board's motor is at rest, and may have forgotten all that it was told.
@@ -254,9 +263,7 @@ impl Steps {
                 held: &self.held[from..self.len],
                 // Less than `FAR`, or a little less than nothing.
                 start: clock.wrapping_sub(last) as i32,
-                // Three microseconds: pulses are a microsecond apart at best, and nobody
-                // sees where in a hair's breadth filament comes out.
-                error: ((3 * speed) >> 16) as i32,
+                error: ((i64::from(self.close) * speed) >> 16) as i32,
             };
             let (interval, count, add) = match times.at(0) {
                 // Before the last, which only a clock that was put right does.

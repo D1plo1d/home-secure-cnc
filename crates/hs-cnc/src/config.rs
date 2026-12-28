@@ -113,9 +113,14 @@ impl<'a> Config<'a> {
         self.0.lines().any(|line| heading(line) == Some(section))
     }
 
-    /// The names of all sections.
+    /// The names of all sections. One that is there twice is one, as with Klipper.
     pub fn sections(&self) -> impl Iterator<Item = &'a str> + use<'a> {
-        self.0.lines().filter_map(heading)
+        let text = self.0;
+        let all = move || text.lines().filter_map(heading);
+        all().filter(move |name| {
+            let first = all().find(|other| other == name);
+            first.is_some_and(|first| core::ptr::eq(first.as_ptr(), name.as_ptr()))
+        })
     }
 
     /// What a setting says. The last one counts, as with Klipper.
@@ -1131,6 +1136,8 @@ impl<'a> Config<'a> {
             name: self.alias(board, name).unwrap_or(name),
             pull: i8::from(marks.contains('^')) - i8::from(marks.contains('~')),
             inverted: marks.contains('!'),
+            cycle: None,
+            hard: false,
         })
     }
 
@@ -1170,8 +1177,12 @@ impl<'a> Config<'a> {
     /// The pins of a setting that are on boards of the machine's own: one, or all of a
     /// `multi_pin:name`. None if it is wired to this chip.
     fn pins(&self, section: &str, key: &str) -> impl Iterator<Item = Pin<'a>> {
-        let text = self.get(section, key).unwrap_or("");
-        let all = text.trim().strip_prefix("multi_pin:").map(|of| {
+        let text = self.get(section, key).unwrap_or("").trim();
+        let bare = text.trim_start_matches(['^', '~', '!', ' ']);
+        let of = bare.strip_prefix("multi_pin:");
+        // All of them the other way round.
+        let turned = of.is_some() && text[..text.len() - bare.len()].contains('!');
+        let all = of.map(|of| {
             let many = self.sections().find(|section| {
                 let of_these = section.strip_prefix("multi_pin ");
                 of_these.map(str::trim) == Some(of.trim())
@@ -1181,12 +1192,24 @@ impl<'a> Config<'a> {
         let all = all.unwrap_or(text).split(',').map(str::trim);
         all.filter(|pin| !pin.is_empty())
             .filter_map(|pin| self.pin(pin))
+            .map(move |pin| Pin {
+                inverted: pin.inverted != turned,
+                ..pin
+            })
     }
 
     /// Says what the pins of a setting are for, and whether there are any on such a board.
     fn found(&self, does: Does, section: &str, key: &str) -> bool {
         let mut any = false;
+        let cycle = match key {
+            "heater_pin" => "pwm_cycle_time",
+            _ => "cycle_time",
+        };
+        let cycle = self.get(section, cycle).and_then(|text| text.parse().ok());
+        let cycle = cycle.filter(|cycle| CYCLES.contains(cycle));
+        let hard = key == "pin" && self.is_yes(section, "hardware_pwm");
         for pin in self.pins(section, key) {
+            let pin = Pin { cycle, hard, ..pin };
             any = true;
             if let Some(each) = self.1 {
                 each(does, pin);
@@ -1195,6 +1218,9 @@ impl<'a> Config<'a> {
         any
     }
 }
+
+/// How long a round of what is switched on for a share of the time may take, in seconds.
+const CYCLES: core::ops::RangeInclusive<f32> = 0.000_01..=10.0;
 
 /// Whether Klipper's `serial` is a wire of this chip: `uart1`, `uart2`, or its `usb`, or a
 /// certain board there: `usb:36FFD8054255373740662057`.
@@ -1261,10 +1287,8 @@ fn wired(
     }
     let probe = Does::Feels(3);
     if config.has("bltouch") {
-        // Its pin is put out and in by a servo's signal, which is made here.
-        if config.pins("bltouch", "sensor_pin").next().is_some() {
-            return Err(wrong("bltouch", "sensor_pin", Why::Unsupported));
-        }
+        config.found(probe, "bltouch", "sensor_pin");
+        config.found(Does::ProbePin, "bltouch", "control_pin");
     } else if !config.found(probe, "probe", "pin") {
         config.found(probe, "smart_effector", "pin");
     }
@@ -1300,6 +1324,8 @@ fn wired(
                         name: "ADC_TEMPERATURE",
                         pull: 0,
                         inverted: false,
+                        cycle: None,
+                        hard: false,
                     },
                 );
             }
@@ -1586,7 +1612,7 @@ impl Motors<'_, '_> {
     /// Those with a name.
     fn add_named(&mut self) -> Result<(), Wrong> {
         let config = self.config;
-        for section in config.0.lines().filter_map(heading) {
+        for section in config.sections() {
             let Some((kind, _)) = section.split_once(' ') else {
                 continue;
             };
@@ -2302,7 +2328,7 @@ fn extras(
             }
         };
         // Klipper's `[fan]`: a hundredth of a second.
-        let cycle = |usual| or("cycle_time", usual, 0.0001..=10.0);
+        let cycle = |usual| or("cycle_time", usual, CYCLES);
         let what = match kind {
             "heater_fan" if !own && is_nozzle_fan(config, section) => {
                 own = true;

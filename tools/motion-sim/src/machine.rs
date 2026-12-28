@@ -725,6 +725,7 @@ impl<const N: usize> Machine<N> {
             let temps = core::array::from_fn(|i| self.blocks[i].now);
             boards.look(self.ms, &mut inputs, temps, at_end);
             self.controller.set_boards(boards.boards.stands());
+            self.controller.set_far(boards.boards.far());
             if let Some((board, fault)) = boards.boards.fault() {
                 self.controller.board_fails(board, fault);
             }
@@ -798,7 +799,8 @@ impl<const N: usize> Machine<N> {
                 counts: self.controller.counts(),
                 lights: self.controller.lights(),
             };
-            boards.play(self.ms, BEHIND as u32, &words, near, arms, moves);
+            let behind = BEHIND as u32 + self.controller.is_ahead();
+            boards.play(self.ms, behind, &words, near, arms, moves);
         }
         let driven = self.controller.driven();
         self.buffer
@@ -877,7 +879,7 @@ impl<const N: usize> Machine<N> {
             matches!(status.state, State::Idle | State::Stopped(_)) && !status.moving
         }) && self.controller.status().state == State::Idle;
         // For the pins to catch up.
-        self.run(BEHIND as u32);
+        self.run(BEHIND as u32 + self.controller.is_ahead());
         done
     }
 

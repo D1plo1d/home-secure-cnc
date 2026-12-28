@@ -9,7 +9,7 @@
 use crate::MORE_MOTORS;
 
 /// A pin of such a board, as it is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pin<'a> {
     /// The board's name: `mcu`, or what is behind that.
     pub board: &'a str,
@@ -19,6 +19,12 @@ pub struct Pin<'a> {
     pub pull: i8,
     /// Klipper's `!`.
     pub inverted: bool,
+    /// How long a round of it takes that is on for a share of the time, in seconds, if that is
+    /// said.
+    pub cycle: Option<f32>,
+    /// The board's chip shares that out by itself (`hardware_pwm`), which it can with some of
+    /// its pins.
+    pub hard: bool,
 }
 
 /// What a pin of such a board is for, but for those of the motors and of what drives them.
@@ -35,6 +41,8 @@ pub enum Does {
     Fan,
     /// The nozzle's own.
     NozzleFan,
+    /// Tells a BLTouch to put its pin out, or in: `Outputs::probe_out`.
+    ProbePin,
     /// Does what this one of [`Extras::slots`](crate::Extras) does.
     Slot {
         /// Which it is.

@@ -140,11 +140,19 @@ impl Link {
     }
 
     /// The machine that it is to be from now on, if that has changed.
-    pub fn settings(&self) -> Option<Settings> {
+    pub fn settings(&self) -> Option<Box<Settings>> {
         self.with(|post| {
             let is_other = core::mem::take(&mut post.is_other);
-            post.settings.as_deref().filter(|_| is_other).copied()
+            post.settings.take_if(|_| is_other)
         })
+    }
+
+    /// Gives them back: the core with the motors has no business with the memory that is shared
+    /// out.
+    pub fn settled(&self, settings: Box<Settings>) {
+        let other = self.with(|post| post.settings.replace(settings));
+        // There was none, as it was taken from there.
+        core::mem::forget(other);
     }
 
     /// Hands over the boards that it has of its own from now on, if any, unless they are wired as

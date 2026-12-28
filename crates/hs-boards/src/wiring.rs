@@ -6,7 +6,7 @@
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
+use hs_cnc::{Config, Does, Kind, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -101,6 +101,8 @@ pub struct Job {
     pub pin: Pin,
     /// How long one round takes in which it is on for a share of the time, in seconds.
     pub cycle: f32,
+    /// Whether the board's chip shares that out by itself.
+    pub hard: bool,
     /// What a sensor reads.
     pub sensor: Thermistor,
 }
@@ -126,6 +128,9 @@ pub struct Board {
 pub struct Wiring {
     /// In the order in which the settings have them.
     pub boards: Vec<Board>,
+    /// Nothing goes by the pulses of this chip, neither a motor nor a beam:
+    /// [`Controller::set_far`](hs_cnc::Controller::set_far).
+    pub goes_far: bool,
 }
 
 impl From<hs_cnc::Pin<'_>> for Pin {
@@ -297,9 +302,12 @@ impl Wiring {
     ) -> Result<(&'o mut Settings, Self), Wrong> {
         let found = core::cell::RefCell::new(Vec::new());
         let settings = Settings::read_pins(text, out, &|does, pin| {
-            found
-                .borrow_mut()
-                .push((does, String::from(pin.board), Pin::from(pin)));
+            found.borrow_mut().push((
+                does,
+                String::from(pin.board),
+                Pin::from(pin),
+                (pin.cycle, pin.hard),
+            ));
         })?;
         let config = Config::new(text);
         let mut boards = Vec::new();
@@ -315,7 +323,10 @@ impl Wiring {
                 stalls: [None; 3],
             });
         }
-        let mut wiring = Self { boards };
+        let mut wiring = Self {
+            boards,
+            goes_far: false,
+        };
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
             if wiring.boards[..i].iter().any(|other| other.at == board.at) {
@@ -323,8 +334,8 @@ impl Wiring {
             }
         }
         wiring.add_motors(&config, settings)?;
-        for (does, board, pin) in found.into_inner() {
-            wiring.add(settings, does, &board, pin);
+        for (does, board, pin, how) in found.into_inner() {
+            wiring.add(settings, does, &board, pin, how);
         }
         wiring.add_stalls(&config, settings)?;
         // The wires to them are where the motors would be that are on them.
@@ -340,6 +351,9 @@ impl Wiring {
                 return Err(wrong("mcu", key, Why::Clash));
             }
         }
+        let tools = &settings.profile.tools;
+        let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
+        wiring.goes_far = !tools.has(Kind::Laser) && motors[..lines].iter().all(|there| *there);
         // One with nothing on it needs no looking after.
         wiring
             .boards
@@ -405,9 +419,18 @@ impl Wiring {
         Ok(())
     }
 
-    fn add(&mut self, settings: &Settings, does: Does, board: &str, pin: Pin) {
-        let cycle = match does {
+    fn add(
+        &mut self,
+        settings: &Settings,
+        does: Does,
+        board: &str,
+        pin: Pin,
+        (cycle, hard): (Option<f32>, bool),
+    ) {
+        let usual = match does {
             Does::Heats(_) => 0.1,
+            // Fifty times a second, as models' servos are told.
+            Does::ProbePin => 0.02,
             Does::Slot { at, .. } => {
                 let slot = settings.profile.extras.slots[usize::from(at)];
                 slot.map_or(0.01, |slot| slot.cycle as f32 * 1e-6)
@@ -422,7 +445,8 @@ impl Wiring {
             board.jobs.push(Job {
                 does,
                 pin,
-                cycle,
+                cycle: cycle.unwrap_or(usual),
+                hard,
                 sensor,
             });
         }
@@ -494,6 +518,7 @@ impl Wiring {
             reads: reads.fold(0, |all, i| all | 1 << i),
             fan: self.does(|does| *does == Does::Fan),
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
+            probe_pin: self.does(|does| *does == Does::ProbePin),
             feels: (0..SWITCHES as u8)
                 .filter(|i| self.does(|does| *does == Does::Feels(*i)))
                 .fold(0, |all, i| all | 1 << i),
@@ -515,6 +540,8 @@ pub struct Takes {
     pub fan: bool,
     /// The nozzle's own.
     pub nozzle_fan: bool,
+    /// What tells a BLTouch where its pin is to be.
+    pub probe_pin: bool,
     /// The lights in a chain.
     pub lights: bool,
     /// The switches, as bits.

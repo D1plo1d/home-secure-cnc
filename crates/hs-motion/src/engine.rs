@@ -205,6 +205,11 @@ impl<const N: usize> Engine<N> {
         self.planner.is_empty() && self.renderer.is_settled()
     }
 
+    /// Whether it has not set off yet to what is queued, if anything is.
+    pub fn rests(&self) -> bool {
+        self.renderer.is_settled()
+    }
+
     /// Whether it is moving and will come to a stop within so many seconds unless there is
     /// another move.
     pub fn is_short(&self, seconds: f32) -> bool {

@@ -60,7 +60,8 @@ lists! {
     Oids "allocate_oids", GetConfig "get_config", Finalize "finalize_config",
     GetClock "get_clock", Reset "reset", ConfigStepper "config_stepper", Steps "queue_step",
     Dir "set_next_step_dir", From "reset_step_clock", ConfigOut "config_digital_out",
-    Cycle "set_digital_out_pwm_cycle", Power "queue_digital_out", Set "update_digital_out",
+    Cycle "set_digital_out_pwm_cycle", Power "queue_digital_out",
+    ConfigPwm "config_pwm_out", Pwm "queue_pwm_out", Set "update_digital_out",
     ConfigAnalog "config_analog_in", Analog "query_analog_in", ConfigSwitch "config_endstop",
     Watch "endstop_home", AskSwitch "endstop_query_state", ConfigSync "config_trsync",
     Sync "trsync_start", StopOn "stepper_stop_on_trigger",
@@ -114,6 +115,8 @@ pub struct Words {
     pub(crate) speed: f32,
     /// What its converter reads at most.
     pub(crate) analog: u32,
+    /// What stands for all of the time if its chip shares a pin out by itself.
+    pub(crate) pwm: u32,
     /// Bytes that it has room for.
     pub(crate) window: u32,
     /// The sensor read what it never should; something came too late.
@@ -305,6 +308,7 @@ impl Words {
             chip: String::new(),
             speed: 0.0,
             analog: 4095,
+            pwm: 255,
             window: 64,
             whys: [[None; 4]; 2],
             lacks: RefCell::default(),
@@ -359,6 +363,7 @@ impl Words {
                     Is::Number(number) => match name {
                         "CLOCK_FREQ" => words.speed = number as f32,
                         "ADC_MAX" => words.analog = number as u32,
+                        "PWM_MAX" => words.pwm = number as u32,
                         "RECEIVE_WINDOW" => words.window = number as u32,
                         _ => {}
                     },
@@ -423,6 +428,7 @@ impl Words {
             chip: String::new(),
             speed: 64e6,
             analog: 4095,
+            pwm: 255,
             window: 192,
             whys: [[None; 4]; 2],
             lacks: RefCell::default(),

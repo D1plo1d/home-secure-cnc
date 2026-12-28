@@ -8,10 +8,12 @@ and the little that is taken from Marlin for others (`marlin.py`).
 Those are checkouts of github.com/Klipper3d/klipper and of the two at Marlin's, the
 first of these with its whole history.
 
-Of each only what is about the machine is kept, as `hs_cnc::Settings` reads it. `of`
+Of each what is about the machine is kept, as `hs_cnc::Settings` reads it, and apart from that
+(`wires`) how its own board is wired, for who keeps that: `hs_cnc::BoardConfig`. `boards` has
+the same for the boards that are sold by themselves. `of`
 has the files for one of Cura's printers, by `name` if there are several it can be;
 `ask` has what a person has to say all the same, and `set` what is different on it. Of
-pins, only whether they work the other way round. `stalls` has the axes that find
+pins, `settings` has only whether they work the other way round. `stalls` has the axes that find
 their end by hitting it, which needs a switch here.
 """
 import json, pathlib, re, subprocess, sys
@@ -130,6 +132,40 @@ def short(path):
     text = "".join(f"[{s}]\n" + "".join(f"{k}: {v}\n" for k, v in out[s].items()) for s in order if s in out)
     return text, stalls
 
+# What a board does, and of what is in `short` already the settings that are about the wires.
+WIRED = r"(stepper_\w+|extruder\d*|heater_bed|probe|bltouch|fan|tmc2208 .*|tmc2209 .*|(extruder_stepper|heater_fan|controller_fan|fan_generic|static_digital_output|output_pin|filament_switch_sensor|temperature_sensor|led|thermistor) .*)"
+OWN = r"\w*_pins?|pins?|microsteps|pullup_resistor|inline_resistor|cycle_time|pwm_cycle_time|hardware_pwm"
+# What sets how strong its motors are, and is told how over other wires.
+TELLS = r"(ad5206|mcp4451|mcp4728|mcp4018|dac084S085|sx1509|pca9533|pca9632|replicape|tmc2130|tmc2240|tmc2660|tmc5160)\b"
+
+def wires(path, short, boards=False):
+    """How its own board is wired, or nothing if that cannot be done."""
+    out, section, aliases, key = {}, None, {}, None
+    for line in path.read_text().splitlines():
+        line = re.split(r"\s*#|\s;", line)[0].rstrip()
+        if m := re.match(r"\[(.+?)\]", line):
+            section, key = m[1], None
+            if re.match(TELLS, section): return None
+            if section == "probe" and "delta" in short: continue
+            if re.fullmatch(WIRED, section) and not (boards and re.match("thermistor|filament|probe|bltouch", section)): out.setdefault(section, {})
+        elif section and (m := re.match(r"(\w+)\s*[:=]\s*(.*)", line)): key = m[1].lower(); value = m[2].strip()
+        elif key and line.strip(): value = line.strip()
+        else: continue
+        if key is None: continue
+        if section.startswith("board_pins") and key.startswith("aliases"):
+            aliases |= dict(one.split("=", 1) for one in re.sub(r"\s", "", value).split(",") if "=" in one)
+        elif section in out:
+            if (f"[{section}]" in short or boards) and not re.fullmatch(OWN, key): continue
+            out[section][key] = f"{out[section][key]} {value}" if key in out[section] and not value.startswith("[") and out[section][key].endswith(",") else value
+    # How warm the chip of its board is.
+    for section in [s for s, at in out.items() if at.get("sensor_type", "").startswith("temperature_")]: del out[section]
+    for at in out.values():
+        for key in at:
+            if re.fullmatch(OWN, key): at[key] = re.sub(r"[\w<>]+", lambda m: aliases.get(m[0], m[0]), at[key])
+    text = "[mcu]\nserial: /dev/ttyAMA0\n" + "".join(f"[{s}]\n" + "".join(f"{k}: {v}\n" for k, v in at.items()) for s, at in out.items() if at)
+    # A pin of another board, or that is not one.
+    return None if re.search(r"_pin: [\^~! ]*(\w+:(?!z_virtual|virtual)|<)", text.replace("probe:", "").replace("tmc2209_", "").replace("tmc2208_", "")) else text
+
 checkout = pathlib.Path(sys.argv[1])
 here = pathlib.Path(__file__).parent
 of = {id: [{"config": name}] for id, name in zip(SAME[::2], SAME[1::2])}
@@ -145,7 +181,9 @@ for (id, *name), folders in marlin.lines(marlin.SAME).items():
 configs = {}
 for name in sorted({one["config"] for which in of.values() for one in which if "config" in one}):
     text, stalls = short(checkout / "config" / f"printer-{name}.cfg")
-    configs[name] = {"settings": text, **({"stalls": stalls} if stalls else {})}
+    wired = wires(checkout / "config" / f"printer-{name}.cfg", text)
+    configs[name] = {"settings": text, **({"wires": wired} if wired else {}), **({"stalls": stalls} if stalls else {})}
+boards = {path.stem.removeprefix("generic-"): text for path in sorted((checkout / "config").glob("generic-*.cfg")) if (text := wires(path, "", True))}
 commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-(here / "klipper.json").write_text(json.dumps({"from": f"https://github.com/Klipper3d/klipper at {commit}, config/, and https://github.com/MarlinFirmware/Configurations at {theirs.commit}, config/examples/, both GPL 3", "of": of, "configs": configs}, indent=1, ensure_ascii=False) + "\n")
-print(sum("config" in which[0] for which in of.values()), "printers from Klipper,", sum("marlin" in which[0] for which in of.values()), "from Marlin,", len(configs), "configs,", sum("probe:z" in c["settings"] for c in configs.values()), "with a probe")
+(here / "klipper.json").write_text(json.dumps({"from": f"https://github.com/Klipper3d/klipper at {commit}, config/, and https://github.com/MarlinFirmware/Configurations at {theirs.commit}, config/examples/, both GPL 3", "of": of, "configs": configs, "boards": boards}, indent=1, ensure_ascii=False) + "\n")
+print(sum("config" in which[0] for which in of.values()), "printers from Klipper,", sum("marlin" in which[0] for which in of.values()), "from Marlin,", len(configs), "configs,", sum("probe:z" in c["settings"] for c in configs.values()), "with a probe,", sum("wires" in c for c in configs.values()), "with their wires,", len(boards), "boards")

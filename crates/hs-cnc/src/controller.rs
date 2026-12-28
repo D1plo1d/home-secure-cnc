@@ -1073,6 +1073,9 @@ pub struct Controller<const N: usize> {
     state: State,
     /// How far behind the renderer the pins are, in seconds.
     delay: f32,
+    /// See [`Self::set_far`], and [`Self::is_ahead`].
+    far: u8,
+    ahead: u8,
     now: u32,
     since: u32,
     /// Nobody has told it the time yet.
@@ -1286,7 +1289,8 @@ impl<const N: usize> Controller<N> {
             fed: core::mem::take(&mut self.fed),
             text: self.script.take_room(),
         };
-        *self = Self::with(rooms, profile, self.delay);
+        *self = Self::fresh(rooms, profile, self.delay);
+        self.wake();
         true
     }
 
@@ -1297,8 +1301,16 @@ impl<const N: usize> Controller<N> {
     /// If the profile makes no [sense](Self::is_sound).
     #[inline(never)]
     pub fn with(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
+        let mut new = Self::fresh(rooms, profile, delay);
+        new.wake();
+        new
+    }
+
+    /// On its own, and straight to where it goes, for the stack that it takes.
+    #[inline(never)]
+    fn fresh(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
         let engine = Engine::with(rooms.motion, &profile.engine, Self::start(profile));
-        let mut new = Self {
+        Self {
             profile: *profile,
             engine: engine.expect("it is sound"),
             heaters: profile.heaters.map(|h| h.map(Heater::new)),
@@ -1309,6 +1321,8 @@ impl<const N: usize> Controller<N> {
             look_in: 0,
             state: State::Idle,
             delay,
+            far: 0,
+            ahead: 0,
             now: 0,
             since: 0,
             fresh: true,
@@ -1421,17 +1435,19 @@ impl<const N: usize> Controller<N> {
             bed_rests: 0.0,
             spindle_before: 0.0,
             boards: Boards::None,
-        };
-        new.driven = new.all_together();
-        new.engine.use_laser(new.tool == Kind::Laser);
+        }
+    }
+
+    fn wake(&mut self) {
+        self.driven = self.all_together();
+        self.engine.use_laser(self.tool == Kind::Laser);
         // Nothing may light before there is a job.
-        new.engine.set_dark(true);
-        if new.is_delta() {
+        self.engine.set_dark(true);
+        if self.is_delta() {
             // Where the head is depends on all three carriages, and nobody knows
             // where they are.
-            new.part();
+            self.part();
         }
-        new
     }
 
     /// How things stand.
@@ -6345,11 +6361,34 @@ impl<const N: usize> Controller<N> {
 
     // ---- Time ----
 
+    /// How many milliseconds further ahead than the pins everything may be rendered, if no motor
+    /// is on this chip: what has to go over wires to another board has that much more time for
+    /// it. Not while it [`Self::is_seeking`], so that it stops soon.
+    pub fn set_far(&mut self, far: u8) {
+        self.far = far;
+    }
+
+    /// How many milliseconds further ahead what [`Self::render`] has rendered last is. It is told
+    /// to render a millisecond at a time then.
+    pub fn is_ahead(&self) -> u32 {
+        self.ahead.into()
+    }
+
     /// Fills `out` with pulses: words for the pins, one a microsecond, a
     /// multiple of [`hs_motion::SLOTS_PER_SAMPLE`] at a time. While it
     /// [`Self::is_seeking`], no more than a millisecond at once, so that the
     /// switches are read often.
     pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
+        if self.is_seeking() {
+            if self.ahead > 0 {
+                // What was rendered before is over first.
+                self.ahead -= 1;
+                out.fill(0);
+                return;
+            }
+        } else if self.engine.rests() {
+            self.ahead = self.ahead.max(self.far);
+        }
         self.pressed = inputs.home;
         self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u8::from(inputs.more[i]) << i);
         self.felt = inputs.probe;

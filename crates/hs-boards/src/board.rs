@@ -45,6 +45,9 @@ pub struct Felt {
     pub for_long: f32,
 }
 
+/// The steps of all lines in a word of pulses.
+const STEPS: u16 = 0b0101_0101;
+
 /// What boards know without a list.
 const IDENTIFY: u32 = 1;
 const IDENTIFIED: u32 = 0;
@@ -83,8 +86,13 @@ const LOOKS: f32 = 0.000_25;
 const SURE: (u32, f32) = (4, 0.000_015);
 /// How often it is said again whether a switch has changed, in case that got lost.
 const REPEATS: f32 = 0.1;
+/// How long the pulses are that tell a BLTouch to take its pin in, and to put it out, as a share
+/// of those that come fifty times a second: Klipper's.
+const PROBE_PIN: [f32; 2] = [1475.0 / 20_000.0, 650.0 / 20_000.0];
 /// Steps have to be said this long before their time, in microseconds.
 const EARLY: u64 = 1_000;
+/// Less room than this for what waits means that there is more to say than gets through.
+const MUCH: usize = 3500;
 /// Bytes that are left for what cannot wait.
 const SPARE: usize = 400;
 
@@ -96,6 +104,26 @@ impl Way {
             Self::Can(rate) => [2, 3, 4][rate],
             Self::Serial => 4,
             Self::Usb => 2,
+        }
+    }
+
+    /// How many microseconds too early a step may be. Klipper has 25. Pulses are a microsecond
+    /// apart at best, and nobody sees where in a hair's breadth filament comes out.
+    fn close(self) -> u8 {
+        match self {
+            Self::Can(rate) => [3, 6, 12][rate],
+            Self::Serial => 12,
+            Self::Usb => 3,
+        }
+    }
+
+    /// How many milliseconds earlier steps may be said besides, if nothing speaks against it: a
+    /// slow line takes its time if there is much to say at once.
+    pub(crate) fn far(self) -> u8 {
+        match self {
+            Self::Can(rate) => [30, 60, 100][rate],
+            Self::Serial => 100,
+            Self::Usb => 30,
         }
     }
 
@@ -165,12 +193,14 @@ pub struct Board {
     /// Bytes of its list that the other core has not got yet.
     piece: Option<(u32, [u8; PIECE as usize], usize)>,
     groups: Vec<Group>,
-    /// The motors that make steps.
+    /// The motors that make steps, and when what comes next is due if it goes on.
     driven: Driven,
+    goes_on: u64,
     /// Which driver has its turn: they do not talk at the same time.
     turn: usize,
-    /// Whether motors are to be on.
+    /// Whether motors are to be on, and when the last of what they were told is over.
     holds: bool,
+    moves_until: u64,
     /// Which of X, Y and Z is to be stopped by what its motor feels, if any.
     arms: Option<u8>,
     /// It is waited for.
@@ -204,8 +234,10 @@ impl Board {
             piece: None,
             groups: groups.collect(),
             driven: Driven::FIRST,
+            goes_on: 0,
             turn: 0,
             holds: false,
+            moves_until: 0,
             arms: None,
             armed: false,
             fault: None,
@@ -797,7 +829,7 @@ impl Board {
     fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
         let count = self.program.as_ref().map_or(0, |p| p.enables.len());
         for i in 0..count {
-            let holds = self.holds && wanted.is_some();
+            let holds = (self.holds || now <= self.moves_until) && wanted.is_some();
             let Some(enable) = self.program.as_mut().map(|p| &mut p.enables[i]) else {
                 return;
             };
@@ -824,6 +856,9 @@ impl Board {
                     Does::Heats(which) => wanted.heat[usize::from(which)],
                     Does::Fan => wanted.fan,
                     Does::NozzleFan => wanted.nozzle_fan,
+                    Does::ProbePin => wanted
+                        .probe_out
+                        .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
                     Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
                     _ => 0.0,
                 };
@@ -859,8 +894,11 @@ impl Board {
                 (P::Oid, out.oid),
                 (P::Clock, out.clock as u32),
                 (P::On, ticks),
+                (P::Value, ticks),
             ];
-            self.tell(Say::Power, &parts, &[]);
+            // Each takes the one that it knows.
+            let say = if out.hard { Say::Pwm } else { Say::Power };
+            self.tell(say, &parts, &[]);
         }
     }
 
@@ -871,7 +909,7 @@ impl Board {
         let Some(out) = self.program.as_mut().map(|p| &mut p.outs[i]) else {
             return false;
         };
-        if cycle == 0 || share <= 0.0 || out.cycle.abs_diff(cycle) <= cycle / 1000 {
+        if out.hard || cycle == 0 || share <= 0.0 || out.cycle.abs_diff(cycle) <= cycle / 1000 {
             return false;
         }
         if out.on != Some(0) {
@@ -909,9 +947,18 @@ impl Board {
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;
         let together = self.way.together();
+        // If much waits, as few words as Klipper has.
+        let close = match self.line.room() < MUCH {
+            true => 25,
+            false => self.way.close(),
+        };
         let before = core::mem::replace(&mut self.driven, driven);
         // How long there is until the first of them.
         let end = at + words.len() as u64;
+        let jumps = core::mem::replace(&mut self.goes_on, end) != at;
+        if words.iter().any(|word| word & STEPS != 0) {
+            self.moves_until = end;
+        }
         for i in 0..self.groups.len() {
             let Some(program) = &self.program else {
                 return;
@@ -967,8 +1014,10 @@ impl Board {
                     }
                 }
             };
-            if before != driven {
-                // Others go from here on, which have to be told all that these know.
+            group.steps.set_close(close);
+            if before != driven || jumps {
+                // Others go from here on, which have to be told all that these know; or it does not
+                // go on where it was.
                 group.steps.end(speed, &mut |text| say(before, text));
             }
             let read = group
