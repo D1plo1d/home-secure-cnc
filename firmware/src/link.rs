@@ -15,7 +15,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Ahead, Answer, Ask, Command, Place, Refusal, Settings, Status};
+use hs_cnc::{Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -44,9 +44,17 @@ struct Post {
     /// What the controller has to know of a macro, and what it is told.
     ask: Option<Ask>,
     told: Option<Told>,
+    /// What the lights in a chain are told next, how many of these there are, and which lights
+    /// there are if that has changed.
+    colours: [Colour; COLOURS],
+    told_colours: usize,
+    chain: Option<Option<(u16, Order)>>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
 }
+
+/// The most that lights are told at a time.
+const COLOURS: usize = 16;
 
 /// An `hs_cnc::Answer`, and to what.
 struct Told {
@@ -74,6 +82,9 @@ impl Link {
             job: Ahead::none(),
             ask: None,
             told: None,
+            colours: [const { Colour::NONE }; COLOURS],
+            told_colours: 0,
+            chain: None,
             alive: false,
         })))
     }
@@ -137,6 +148,22 @@ impl Link {
         });
     }
 
+    /// Takes as much of what the lights are to be told as there is room for.
+    pub fn say_colours(&self, mut next: impl FnMut() -> Option<Colour>) {
+        self.with(|post| {
+            while let Some(free) = post.colours.get_mut(post.told_colours) {
+                let Some(colour) = next() else { return };
+                *free = colour;
+                post.told_colours += 1;
+            }
+        });
+    }
+
+    /// Which lights there are in a chain from now on.
+    pub fn say_chain(&self, chain: Option<(u16, Order)>) {
+        self.with(|post| (post.chain, post.told_colours) = (Some(chain), 0));
+    }
+
     /// Whether the core with the network has looked in since this was last asked.
     pub fn is_other_alive(&self) -> bool {
         self.with(|post| core::mem::take(&mut post.alive))
@@ -145,6 +172,25 @@ impl Link {
     /// Says how things stand.
     pub fn say(&self, status: Status) {
         self.with(|post| post.status = Some(status));
+    }
+}
+
+impl Link {
+    // For the lights.
+
+    /// Which there are, if that has changed.
+    pub fn chain(&self) -> Option<Option<(u16, Order)>> {
+        self.with(|post| post.chain.take())
+    }
+
+    /// What they are told next.
+    pub fn colour(&self) -> Option<Colour> {
+        self.with(|post| {
+            let first = *post.colours[..post.told_colours].first()?;
+            post.colours.rotate_left(1);
+            post.told_colours -= 1;
+            Some(first)
+        })
     }
 }
 

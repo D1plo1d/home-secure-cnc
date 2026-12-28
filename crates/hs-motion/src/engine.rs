@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::plan::Queued;
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
+use crate::room::{ASIDE, Room, Rooms};
 use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, millimetres, units};
 
 /// Settings of an [`Engine`].
@@ -19,6 +21,14 @@ pub struct EngineConfig {
 }
 
 impl EngineConfig {
+    /// Whether an engine can be made of it, for a machine at rest at `position`.
+    pub fn is_sound(&self, position: [f32; 3]) -> bool {
+        self.start >= 0.0
+            && self.patience >= 0.0
+            && Planner::<3>::is_sound(&self.limits, position)
+            && Renderer::is_sound(&self.machine)
+    }
+
     /// How moves are planned unless a program says otherwise.
     pub fn pace(&self) -> Pace {
         Pace {
@@ -34,7 +44,8 @@ impl EngineConfig {
 /// look-ahead there is by then. That puts the planner's work inside
 /// [`Self::render`]; a device whose rendering must never wait keeps the two
 /// apart, with a short ring of [`Segment`]s between them (`docs/motion.md`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub struct Engine<const N: usize> {
     planner: Planner<N>,
     renderer: Renderer,
@@ -44,30 +55,60 @@ pub struct Engine<const N: usize> {
     running: bool,
     /// Moves made in the middle of a hold, before going back to the others.
     aside: Option<Planner<ASIDE>>,
+    /// Room for those while there are none.
+    room: Room<Queued>,
 }
-
-/// Room for moves made aside, less one.
-const ASIDE: usize = 8;
 
 impl<const N: usize> Engine<N> {
     /// An engine for a machine at rest at `position`, in millimetres. `None`
     /// if the settings make no sense.
+    #[cfg(not(feature = "lent"))]
     pub fn new(config: &EngineConfig, position: [f32; 3]) -> Option<Self> {
-        if !(config.start >= 0.0 && config.patience >= 0.0) {
-            return None;
+        Self::with(Rooms::new(N), config, position).ok()
+    }
+
+    /// The same with this room, which has to be for `N` moves. Without sense in the settings
+    /// it comes back.
+    pub fn with(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Result<Self, Rooms> {
+        if !config.is_sound(position) {
+            return Err(rooms);
         }
-        let mut planner = Planner::new(config.limits, position)?;
+        let mut planner = Planner::with(rooms.queue, config.limits, position);
         planner.set_pace(config.pace());
-        let renderer = Renderer::new(&config.machine, position)?;
-        Some(Self {
+        Ok(Self {
             planner,
-            renderer,
+            renderer: Renderer::with(rooms.filters, &config.machine, position),
             start: config.start,
             patience: (config.patience * crate::SAMPLE_HZ as f32) as u32,
             waited: 0,
             running: false,
             aside: None,
+            room: rooms.aside,
         })
+    }
+
+    /// Lets go of its room, for another one. It is of no use after that.
+    pub fn take_rooms(&mut self) -> Rooms {
+        self.stay_there();
+        Rooms {
+            queue: self.planner.take_room(),
+            aside: core::mem::take(&mut self.room),
+            filters: self.renderer.take_room(),
+        }
+    }
+
+    /// Forgets the moves made aside.
+    fn stay_there(&mut self) {
+        if let Some(mut aside) = self.aside.take() {
+            self.room = aside.take_room();
+        }
+    }
+
+    /// Has moves be made aside from now on, from where it is held.
+    fn step_aside(&mut self) -> &mut Planner<ASIDE> {
+        let (planner, room) = (&self.planner, &mut self.room);
+        self.aside
+            .get_or_insert_with(|| planner.aside(core::mem::take(room)))
     }
 
     /// Queues a move after the others.
@@ -209,9 +250,10 @@ impl<const N: usize> Engine<N> {
     /// Carries on after a hold. Moves made aside have to have brought the head
     /// back; filament that went in or out meanwhile stays so.
     pub fn release(&mut self) {
-        if let Some(aside) = self.aside.take() {
-            self.planner.follow_extruder(&aside);
+        if let Some(aside) = &self.aside {
+            self.planner.follow_extruder(aside);
         }
+        self.stay_there();
         self.planner.release();
         self.running = true;
     }
@@ -221,17 +263,15 @@ impl<const N: usize> Engine<N> {
     /// bring the head back to where the first set off, unless the rest is given up with
     /// [`Self::clear`].
     pub fn push_aside(&mut self, wanted: Move) -> Result<(), Refused> {
-        let planner = &self.planner;
-        self.aside
-            .get_or_insert_with(|| planner.aside())
-            .push(wanted)
+        self.step_aside().push(wanted)
     }
 
     /// Has the moves queued from now on begin at `place`, in millimetres, as if the machine
     /// had been held there, although it rests somewhere else. Moves made aside have to
     /// bring it there before [`Self::release`]. It has to be done with every move.
     pub fn hold_elsewhere(&mut self, place: [f32; 3]) {
-        self.aside = Some(self.planner.aside());
+        self.stay_there();
+        self.step_aside();
         let mut at = self.renderer.position();
         for i in 0..3 {
             at[i] = units(place[i]);
@@ -245,13 +285,13 @@ impl<const N: usize> Engine<N> {
     pub fn held_at(&self) -> [f32; 3] {
         match &self.aside {
             Some(aside) => aside.end(),
-            None => self.planner.aside::<ASIDE>().end(),
+            None => self.planner.rests_at(),
         }
     }
 
     /// Forgets every move queued. The machine has to be still.
     pub fn clear(&mut self) {
-        self.aside = None;
+        self.stay_there();
         self.planner.abandon(self.renderer.position());
         self.running = false;
     }
@@ -262,7 +302,7 @@ impl<const N: usize> Engine<N> {
     /// [`Self::set_position`].
     pub fn brake(&mut self, accel: f32) {
         let end = self.renderer.brake(accel);
-        self.aside = None;
+        self.stay_there();
         self.planner.abandon(end);
         self.running = false;
     }

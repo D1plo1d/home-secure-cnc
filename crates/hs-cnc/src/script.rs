@@ -7,8 +7,8 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::Retraction;
-use hs_motion::{AXES, Pace};
+use crate::{EXTRAS, Retraction};
+use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
 pub(crate) const LINE: usize = 512;
@@ -175,6 +175,8 @@ pub struct Stands {
     /// How hot the nozzle and the bed are, how hot they should be, and the share of their
     /// power that they get, if they are there.
     pub heat: [Option<[f32; 3]>; 2],
+    /// What the machine's other things are at: [`Status::extras`](crate::Status).
+    pub extras: [[f32; 3]; EXTRAS],
     /// Filament is not pushed through a nozzle colder than this, °C.
     pub coldest: f32,
     /// The part's fan, from 0 to 1.
@@ -206,7 +208,8 @@ pub struct Stands {
 }
 
 /// The lines of a macro that are being obeyed.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub(crate) struct Script {
     /// Whether there is one.
     pub(crate) is_on: bool,
@@ -215,22 +218,28 @@ pub(crate) struct Script {
     pub(crate) id: u32,
     /// Whether what is here is all.
     is_last: bool,
-    text: [u8; LINES],
+    /// Room for [`LINES`] bytes.
+    text: Room<u8>,
     len: usize,
     at: usize,
 }
 
 impl Script {
-    pub(crate) const fn new() -> Self {
+    pub(crate) const fn new(text: Room<u8>) -> Self {
         Self {
             is_on: false,
             asks: None,
             id: 0,
             is_last: false,
-            text: [0; LINES],
+            text,
             len: 0,
             at: 0,
         }
+    }
+
+    /// Lets go of its room. It is of no use after that.
+    pub(crate) fn take_room(&mut self) -> Room<u8> {
+        core::mem::take(&mut self.text)
     }
 
     /// The job's line calls one.

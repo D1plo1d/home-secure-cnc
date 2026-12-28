@@ -11,12 +11,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(not(feature = "lent"))]
+extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
 mod ahead;
 mod config;
 mod controller;
+mod extra;
 mod fan;
 mod gcode;
 mod heat;
@@ -26,9 +29,16 @@ mod sense;
 
 pub use ahead::Ahead;
 pub use config::{Settings, Why, Wrong};
+#[cfg(feature = "lent")]
+pub use controller::Space;
 pub use controller::{
-    Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, State, Status,
-    TICK_MS, Trouble,
+    Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, Rooms, State,
+    Status, TICK_MS, Trouble,
+};
+pub use extra::{
+    BLTOUCH_PIN, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras, FILAMENT_PIN,
+    HEATERS, KINDS, LASER_PINS, Level, Order, PROBE_PIN, Rule, SENSE_PINS, SENSORS, SLOTS,
+    SPARE_PINS, Set, Slot, What, extra_sections, is_extra,
 };
 pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};

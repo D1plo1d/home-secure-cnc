@@ -99,14 +99,13 @@ the cache that both have for data, and to be in the way at the external RAM.
 
 | A millisecond of all that the motors' core does | On average | Worst |
 |---|---|---|
-| The other core does nothing | 213,000 | 277,000 |
-| It has emptied the shared cache each time, and external RAM takes three times as long | 224,000 | 323,000 |
-| The same on a delta over an uneven bed, without reading the file | 228,000 | 309,000 |
+| The other core does nothing | 227,000 | 344,000 |
+| It has emptied the shared cache each time, and external RAM takes three times as long | 278,000 | 493,000 |
+| The same on a delta over an uneven bed, without reading the file | 317,000 | 454,000 |
 
-The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. So a third is left,
-video takes some 5% of what there is, and a millisecond that takes longer than one is made up for
-by the twelve that are ready. This was reckoned before the planner
-was changed to be as Klipper's, which made the worst millisecond of a job some 7% longer.
+The job is worse than any real one: curves in pieces of 0.02 mm at 300 mm/s. A millisecond that
+takes longer than one is made up for by the twelve that are ready. So most of a third is left if
+the other core does little, and next to nothing if it is as bad as can be all the time.
 **These are estimates.** Only a board can say what is so, and it
 does: see [below](camera.md#what-to-look-at-on-a-real-board).
 

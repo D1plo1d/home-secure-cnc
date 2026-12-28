@@ -15,6 +15,7 @@ extern crate alloc;
 
 mod board;
 mod holder;
+mod lights;
 mod link;
 mod motion;
 mod screen;
@@ -336,10 +337,13 @@ impl hs_device::Machine for Printer {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(hs_firmware::chip_config());
-    let (home, moving, display, usb, core) = board::parts(peripherals);
+    let (home, moving, display, chain, usb, core) = board::parts(peripherals);
     // It begins as soon as this waits for something the first time.
     if let Ok(screen) = screen::run(display, &SCREEN) {
         spawner.spawn(screen);
+    }
+    if let Ok(lights) = lights::run(chain, &LINK) {
+        spawner.spawn(lights);
     }
     let product = Product {
         // For good: printers take no updates of another name.

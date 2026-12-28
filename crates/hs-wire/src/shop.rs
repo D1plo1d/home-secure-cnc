@@ -1528,7 +1528,7 @@ impl Owned for Clear {
 }
 
 /// What `Command::what` is one of.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CommandWhat {
     Pause,
     Resume,
@@ -1572,6 +1572,7 @@ pub enum CommandWhat {
     Here,
     /// Let the motors go, so that it can be pushed.
     LetGo,
+    Set(Set),
 }
 
 impl CommandWhat {
@@ -1602,9 +1603,10 @@ impl CommandWhat {
     pub const TOUCHES: u32 = 26;
     pub const HERE: u32 = 27;
     pub const LET_GO: u32 = 28;
+    pub const SET: u32 = 29;
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Command {
     pub machine: u32,
     /// `None`: nothing, or something that is not known.
@@ -1613,7 +1615,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 28;
+    pub const LAST: u32 = 29;
 }
 
 impl Owned for Command {
@@ -1711,6 +1713,11 @@ impl Owned for Command {
             }
             218 => { self.what = Some(CommandWhat::Here); return None }
             226 => { self.what = Some(CommandWhat::LetGo); return None }
+            234 => {
+                if !matches!(self.what, Some(CommandWhat::Set(_))) { self.what = Some(CommandWhat::Set(Default::default())); }
+                let Some(CommandWhat::Set(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -1746,7 +1753,37 @@ impl Owned for Command {
             Some(CommandWhat::Touches(v)) => { put_fixed32(out, 26, v.to_bits()); }
             Some(CommandWhat::Here) => put_length(out, 27, 0),
             Some(CommandWhat::LetGo) => put_length(out, 28, 0),
+            Some(CommandWhat::Set(v)) => { put_message(out, 29, v); }
         }
+    }
+}
+
+/// Has one of a machine's other things do something: a fan, a light, a pin.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Set {
+    /// Its place among them, as the app is told.
+    pub which: u32,
+    /// How fast, how much or how hot, or red, green, blue and white.
+    pub to: Vec<f32>,
+}
+
+impl Set {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for Set {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.which),
+            21 | 18 => To::F32s(&mut self.to),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.which));
+        f32::put_all(out, 2, &self.to);
     }
 }
 

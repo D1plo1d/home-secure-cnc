@@ -36,7 +36,8 @@ includes. A macro that makes no sense is refused then, with its line. What is on
   `configfile` (`config` and `settings`, of what is kept of `printer.cfg`), `gcode_macro NAME`,
   `gcode.commands`, `bed_mesh`, `firmware_retraction`, `filament_switch_sensor filament`,
   `save_variables`, `print_stats`, `virtual_sdcard`, `pause_resume`, `idle_timeout`, `webhooks`,
-  `probe`, `display_status`, `exclude_object`, `system_stats`. Anything else is not there, and
+  `probe`, `display_status`, `exclude_object`, `system_stats`, and fans, pins, lights, heaters and
+  sensors by their sections, but for what colours a chain of lights has. Anything else is not there, and
   `'name' in printer` says so.
 - **`action_raise_error`** ends the job, and the app shows what it says.
   `action_emergency_stop` turns everything off. `action_respond_info` says nothing: nobody reads

@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target="${1:?target triple}"
 if [ "${HS_BUILD_STD:-}" = 1 ]; then
-  RUSTC_BOOTSTRAP=1 cargo build --locked --release --target "$target" -Zbuild-std=core >&2
+  RUSTC_BOOTSTRAP=1 cargo build --locked --release --target "$target" -Zbuild-std=core,alloc >&2
 else
   cargo build --locked --release --target "$target" >&2
 fi

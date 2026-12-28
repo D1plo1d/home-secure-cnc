@@ -12,5 +12,9 @@ publish.workspace = true
 [dependencies]
 libm.workspace = true
 
+[features]
+# What is large is borrowed from a `static`, and not on the heap: `src/room.rs`.
+lent = []
+
 [lints]
 workspace = true

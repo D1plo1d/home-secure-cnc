@@ -1,32 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::SAMPLE_HZ;
+use crate::room::Room;
 use crate::shaper::{IMPULSES, Shaper};
 use libm::{ceilf, roundf};
 
 /// Samples kept of each axis: 102 ms.
-const KEPT: usize = 1024;
+pub(crate) const KEPT: usize = 1024;
 /// Longest half of the extruder's smoothing window, in samples.
-const HALF_WINDOW: usize = 256;
+pub(crate) const HALF_WINDOW: usize = 256;
 
 /// The last positions of an axis, by their low 32 bits. Only differences
 /// between them are used, and no axis goes 2 m in 100 ms.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 struct Past<const N: usize> {
-    ring: [i32; N],
+    /// `N` of them.
+    ring: Room<i32>,
     at: usize,
 }
 
 impl<const N: usize> Past<N> {
-    const fn new() -> Self {
-        Self {
-            ring: [0; N],
-            at: 0,
-        }
+    fn new(ring: Room<i32>) -> Self {
+        assert!(ring.len() == N, "as much room as it takes");
+        Self { ring, at: 0 }
     }
 
     fn fill(&mut self, position: i64) {
-        self.ring = [position as i32; N];
+        self.ring.fill(position as i32);
     }
 
     fn push(&mut self, position: i64) {
@@ -41,7 +42,8 @@ impl<const N: usize> Past<N> {
 }
 
 /// Input shaping of one axis, with a delay that keeps the axes in step.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub(crate) struct Shaped {
     past: Past<KEPT>,
     /// How many samples ago, and what share in 2^-30. An impulse that comes between two
@@ -102,15 +104,20 @@ fn taps(shaper: &Shaper, lag: usize) -> Option<([(usize, i32); 2 * IMPULSES], us
 }
 
 impl Shaped {
-    /// `lag` is how late the axis should run on average, in samples.
-    /// `None` if the shaper takes longer than the samples kept.
-    pub(crate) fn new(shaper: &Shaper, lag: usize) -> Option<Self> {
-        let (taps, count) = taps(shaper, lag)?;
-        Some(Self {
-            past: Past::new(),
+    /// `lag` is how late the axis should run on average, in samples. The shaper has to
+    /// [fit](Self::fits), or nothing is shaped.
+    pub(crate) fn new(room: Room<i32>, shaper: &Shaper, lag: usize) -> Self {
+        let (taps, count) = taps(shaper, lag).unwrap_or(([(0, 1 << 30); 2 * IMPULSES], 1));
+        Self {
+            past: Past::new(room),
             taps,
             count,
-        })
+        }
+    }
+
+    /// Lets go of its room. It is of no use after that.
+    pub(crate) fn take_room(&mut self) -> Room<i32> {
+        core::mem::take(&mut self.past.ring)
     }
 
     /// Whether there is room for a shaper.
@@ -150,7 +157,8 @@ impl Shaped {
 /// The triangle is made of two plain running averages one after the other, so
 /// that a sample costs the same however long the window is. The sums are whole
 /// numbers, so they never drift.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub(crate) struct Smoothed {
     past: Past<KEPT>,
     delay: usize,
@@ -170,17 +178,36 @@ impl Smoothed {
         (roundf(0.5 * seconds * SAMPLE_HZ as f32) as usize).max(1)
     }
 
-    /// `None` if the window or the lag is longer than the samples kept.
-    pub(crate) fn new(seconds: f32, lag: usize) -> Option<Self> {
+    /// Nothing is smoothed if the window or the lag is longer than the samples kept: see
+    /// [`Self::fits`].
+    pub(crate) fn new([past, middle]: [Room<i32>; 2], seconds: f32, lag: usize) -> Self {
         let mut new = Self {
-            past: Past::new(),
+            past: Past::new(past),
             delay: 0,
             half: 1,
             first: 0,
-            middle: Past::new(),
+            middle: Past::new(middle),
             second: 0,
         };
-        new.set(seconds, lag).then_some(new)
+        new.set(seconds, lag);
+        new
+    }
+
+    /// Lets go of its room. It is of no use after that.
+    pub(crate) fn take_room(&mut self) -> [Room<i32>; 2] {
+        [&mut self.past.ring, &mut self.middle.ring].map(core::mem::take)
+    }
+
+    /// Whether there is room for that.
+    pub(crate) fn fits(seconds: f32, lag: usize) -> bool {
+        Self::sides(seconds, lag).is_some()
+    }
+
+    /// How late it is, and half of its window.
+    fn sides(seconds: f32, lag: usize) -> Option<(usize, usize)> {
+        let half = Self::half(seconds);
+        let delay = lag.checked_sub(half - 1)?;
+        (half < HALF_WINDOW && delay + half < KEPT).then_some((delay, half))
     }
 
     /// The same with another window, at rest: say where it is afterwards.
@@ -195,14 +222,11 @@ impl Smoothed {
     /// The same, and as late as `lag` says. `false` if there is no room for it, and nothing
     /// has changed then.
     pub(crate) fn set(&mut self, seconds: f32, lag: usize) -> bool {
-        let half = Self::half(seconds);
-        match lag.checked_sub(half - 1) {
-            Some(delay) if half < HALF_WINDOW && delay + half < KEPT => {
-                (self.delay, self.half) = (delay, half);
-                true
-            }
-            _ => false,
-        }
+        let Some(sides) = Self::sides(seconds, lag) else {
+            return false;
+        };
+        (self.delay, self.half) = sides;
+        true
     }
 
     pub(crate) fn reset(&mut self, position: i64) {
@@ -249,7 +273,9 @@ mod tests {
         ] {
             let shaper = Shaper::named(name, hertz, 0.1).unwrap();
             let lag = 220;
-            let mut axis = Shaped::new(&shaper, lag).unwrap();
+            assert!(Shaped::fits(&shaper, lag));
+            let room = alloc::vec![0; KEPT].into();
+            let mut axis = Shaped::new(room, &shaper, lag);
             for i in 0..2000 {
                 let shaped = axis.next(i * speed);
                 let off = shaped - (i - lag as i64) * speed;
