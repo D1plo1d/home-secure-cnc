@@ -72,6 +72,8 @@ try {
   // ---- what is not right is not taken
   await put(model);
   await sheet.getByText("GitHub, where it is published, cannot be reached").waitFor();
+  // Not at the same moment as the app looks for them by itself: that has a turn of its own below.
+  await inner().evaluate(async () => { while (stocking) await pause(100); stocking = true; });
   const damaged = Buffer.from(release("cura")), forged = Buffer.from(damaged);
   damaged[damaged.length - 1000] ^= 1;
   forged[forged.readUInt16BE(0) - 100] ^= 1;
@@ -87,7 +89,8 @@ try {
 
   // ---- GitHub does not answer, but the copy of it does
   asked = await publish(page, {}, /jsdelivr/);
-  await sheet.getByRole("button", { name: "Try again" }).click();
+  // Nobody presses anything: it comes in the background, and the app goes on by itself.
+  await inner().evaluate(async () => { stocking = false; await bring("print"); });
   const prep = app.frameLocator("#slicer").locator("#prepare");
   await prep.getByText("20 × 20 × 5 mm").waitFor({ timeout: 60000 });
   check(asked.some((url) => url.startsWith("https://cdn.jsdelivr.net/")), "from the second place");

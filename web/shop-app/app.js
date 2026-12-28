@@ -1191,13 +1191,16 @@ async function aboutSlicer(then = null, what = "print") {
   watchSlicer(mine);
   if (!isReady(what)) { if (!pack?.next?.coming) getSlicer(); } else if (SLICER_FROM.length) lookForSlicer(mine);
 }
-/** It may come from another printer meanwhile. */
+/** It may come meanwhile from another printer, or because this app gets all of them (`stock`). */
 async function watchSlicer(mine) {
   while (getting === mine && sheet) {
     await pause(1000);
-    if (getting !== mine || mine.part !== null || isReady(mine.what) && !SLICERS[mine.what].is().next) continue;
+    if (getting !== mine || mine.part !== null) continue;
+    if (mine.then && isReady(mine.what)) return slicerCame(mine);
+    if (isReady(mine.what) && !SLICERS[mine.what].is().next) continue;
     await look().catch(() => {});
-    if (mine.then && isReady(mine.what) && getting === mine) return slicerCame(mine);
+    if (getting !== mine || mine.part !== null) continue;
+    if (mine.then && isReady(mine.what)) return slicerCame(mine);
     sheet?.();
   }
 }
