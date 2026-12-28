@@ -141,10 +141,10 @@ What was different by accident, and is as with Klipper now:
 ### What Klipper has and this does not
 
 A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, templates for
-lights and pins (`[display_template]`), lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
-and the like) and a second extruder. One that heats something there is not ends the print. What `PID_CALIBRATE` comes to is kept from the
-app, and so is all else that `SAVE_CONFIG` is for.
+`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, `[gcode_button]`,
+`activate_gcode` of a probe, lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
+and the like) and a second extruder. One that heats something there is not ends the print. What was found out is kept from the app, or
+by [`SAVE_CONFIG`](macros.md#without-a-job).
 
 ## Homing
 
@@ -323,7 +323,6 @@ still made.
 |---|---|---|
 | `FORCE_MOVE` and `STEPPER_BUZZ` without `ACCEL` | from rest to full speed at once | speeds up as the machine may |
 | `SET_SKEW`, `TUNING_TOWER`, a bed's tilt, objects that are left out | until it is restarted | for that job |
-| `BED_TILT_CALIBRATE` | `SAVE_CONFIG` writes it down | the app says what to write into the settings |
 | `EXCLUDE_OBJECT` for the first time while a tower is made | fails when the next object begins | works |
 
 ## Not built yet

@@ -84,9 +84,11 @@ impl Trail {
             return true;
         };
         let since = now.wrapping_sub(last);
-        let turns = self.laying != status.laying
-            || discriminant(&self.state) != discriminant(&status.state);
-        since >= EVERY || (turns && since >= LEAST)
+        // A layer that has begun may lie where the one below it ended. That is where somebody
+        // would say how high the print is, and it would be one layer off.
+        let begins = self.laying != status.laying;
+        let turns = discriminant(&self.state) != discriminant(&status.state);
+        since >= EVERY || begins || (turns && since >= LEAST)
     }
 }
 

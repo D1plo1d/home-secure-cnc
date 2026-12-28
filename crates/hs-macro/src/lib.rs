@@ -14,23 +14,33 @@
 
 extern crate alloc;
 
+mod bed;
 mod config;
+mod errand;
 mod eval;
 mod filters;
 mod number;
 mod parse;
 mod printer;
+mod save;
+mod show;
 mod value;
 
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use hs_cnc::{LINES, Stands, Words, command};
 
+use bed::Parts;
 use config::Section;
+use errand::{Errand, Later};
+pub use errand::{Event, Says};
 use filters::Given;
 use printer::Printer;
+pub use save::{Finding, edited};
+use show::Shown;
 pub use value::Error;
 use value::{Value, fail, put};
 
@@ -59,6 +69,7 @@ impl Macro {
 /// A macro that a job is in, and the lines that it came to.
 #[derive(Clone, Debug)]
 struct Level {
+    /// [`ERRAND`] if it is none of them.
     which: usize,
     lines: String,
     at: usize,
@@ -76,7 +87,45 @@ pub struct Macros {
     levels: Vec<Level>,
     /// The job that variables are of.
     job: u32,
+    /// What is to be run that no job calls, and what will have to be.
+    waiting: VecDeque<Errand>,
+    later: Vec<Later>,
+    /// Whether the head has been said to be where `[homing_override]` has it.
+    placed: bool,
+    /// The time, in milliseconds.
+    now: u32,
+    says: Says,
+    /// What goes by a template, and when that was looked at last.
+    shown: Vec<Shown>,
+    showed: u32,
+    /// How the machine stood last.
+    seen: Option<Stands>,
+    /// What was found out about the machine, and whether that is to be written down.
+    found: Vec<Finding>,
+    saves: bool,
+    /// What is on the bed.
+    parts: Parts,
 }
+
+/// Whether a line goes by how the printer stands when it comes to that.
+fn looks(line: &str) -> bool {
+    const LOOK: [&str; 7] = [
+        "Z_OFFSET_APPLY_PROBE",
+        "Z_OFFSET_APPLY_ENDSTOP",
+        "SKEW_PROFILE",
+        "SAVE_CONFIG",
+        "M105",
+        "M114",
+        "GET_POSITION",
+    ];
+    let name = command(line.as_bytes());
+    LOOK.iter()
+        .any(|look| name.eq_ignore_ascii_case(look.as_bytes()))
+}
+
+const ERRAND: usize = usize::MAX;
+/// What `[homing_override]` is called among the macros: nothing else can be.
+const HOMING: &str = "[homing_override]";
 
 /// The most that is kept with `SAVE_VARIABLE`, in bytes.
 const KEPT: usize = 1000;
@@ -87,10 +136,11 @@ impl Macros {
         let sections = config::read(text);
         let mut new = Self::default();
         for section in &sections {
-            let Some(name) = section.name.strip_prefix("gcode_macro ") else {
-                continue;
+            let name = match section.name.strip_prefix("gcode_macro ") {
+                Some(name) => name.trim(),
+                None if section.name == "homing_override" => HOMING,
+                None => continue,
             };
-            let name = name.trim();
             let wrong = |why: Error| Error(format!("[gcode_macro {name}]: {}", why.0));
             let Some(gcode) = section.get("gcode") else {
                 return Err(wrong(Error("it has no gcode".into())));
@@ -106,7 +156,10 @@ impl Macros {
                     variables.push((key.to_string(), literal.repr()));
                 }
             }
-            let command = name.to_uppercase();
+            let command = match name {
+                HOMING => "G28".into(),
+                _ => name.to_uppercase(),
+            };
             if let Some(old) = section.get("rename_existing") {
                 new.renamed.push((old.to_uppercase(), command.clone()));
             }
@@ -118,6 +171,8 @@ impl Macros {
                 variables,
             });
         }
+        new.later = errand::laters(&sections)?;
+        show::check(&sections)?;
         new.sections = sections;
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
@@ -131,6 +186,16 @@ impl Macros {
     /// Whether there are none.
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
+    }
+
+    /// Whether there is a section of that name.
+    fn has(&self, name: &str) -> bool {
+        self.sections.iter().any(|section| section.name == name)
+    }
+
+    /// Whether finding out where the axes are takes a macro: `[homing_override]`.
+    pub fn homes(&self) -> bool {
+        self.has("homing_override")
     }
 
     /// A job begins: variables are again as they were set up. What a job changes counts for
@@ -178,14 +243,20 @@ impl Macros {
         out: &mut Vec<u8>,
     ) -> Result<bool, Error> {
         out.clear();
+        self.seen = Some(*stands);
         if self.job != stands.job {
             self.job = stands.job;
             self.begin();
         }
         if let Some(line) = call {
             self.levels.clear();
-            let line = String::from_utf8_lossy(line);
-            self.obey(&line, stands, out)?;
+            self.placed = false;
+            if line.is_empty() {
+                self.run_errand(stands)?;
+            } else {
+                let line = String::from_utf8_lossy(line);
+                self.obey(&line, stands, out)?;
+            }
         }
         while let Some(level) = self.levels.last_mut() {
             let rest = &level.lines[level.at..];
@@ -195,7 +266,7 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.which(&line).is_some();
+            let calls = self.is_called(&line).is_some() || looks(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
                 return Ok(false);
             }
@@ -212,9 +283,79 @@ impl Macros {
         self.all.iter().position(|one| one.command == name)
     }
 
+    /// The macro that a line calls. Homing in what homes is the machine's own, and so is homing
+    /// axes that this is not for.
+    fn is_called(&self, line: &str) -> Option<usize> {
+        let which = self.which(line)?;
+        let one = &self.all[which];
+        if one.name == HOMING {
+            let axes = self.sections.iter().find(|s| s.name == "homing_override");
+            let axes = axes
+                .and_then(|section| section.get("axes"))
+                .unwrap_or("XYZ");
+            let told = params(&one.command, line).map_or(Vec::new(), |(told, _)| told);
+            let says = |axis: char| {
+                let axis = axis.to_ascii_uppercase().to_string();
+                told.iter().any(|(key, _)| *key.shown() == *axis)
+            };
+            let all = !"XYZ".chars().any(says);
+            let inside = self.levels.iter().any(|level| level.which == which);
+            if inside || !(all || axes.chars().any(says)) {
+                return None;
+            }
+        }
+        Some(which)
+    }
+
+    /// Begins with what waits longest, if anything does.
+    fn run_errand(&mut self, stands: &Stands) -> Result<(), Error> {
+        let lines = match self.waiting.pop_front() {
+            None => return Ok(()),
+            Some(Errand::Lines(lines)) => lines,
+            Some(Errand::Template(name, gcode)) => {
+                let wrong = |why: Error| Error(format!("[{name}]: {}", why.0));
+                let nodes = parse::template(&gcode).map_err(wrong)?;
+                let names = Vec::from([
+                    ("params".into(), Value::dict(Vec::new())),
+                    ("rawparams".into(), Value::text("")),
+                    ("printer".into(), Value::Printer),
+                ]);
+                let (lines, stops) = self.render(&nodes, names, stands).map_err(wrong)?;
+                match stops {
+                    true => "M112".into(),
+                    false => lines,
+                }
+            }
+        };
+        self.levels.push(Level {
+            which: ERRAND,
+            lines,
+            at: 0,
+        });
+        Ok(())
+    }
+
+    /// Works a template out, and has people know what it says to them.
+    fn render(
+        &mut self,
+        nodes: &[parse::Node],
+        names: Vec<(Rc<str>, Value)>,
+        stands: &Stands,
+    ) -> Result<(String, bool), Error> {
+        let sees = Printer {
+            macros: self,
+            stands,
+            said: Default::default(),
+        };
+        let done = eval::render(nodes, names, &sees);
+        let said = sees.said.take();
+        said.iter().for_each(|text| self.says.say(text));
+        done
+    }
+
     /// Does what a line says that is about macros, and gives any other to the controller.
     fn obey(&mut self, line: &str, stands: &Stands, out: &mut Vec<u8>) -> Result<(), Error> {
-        if let Some(which) = self.which(line) {
+        if let Some(which) = self.is_called(line) {
             return self.call(which, line, stands, out);
         }
         let name = String::from_utf8_lossy(command(line.as_bytes())).to_uppercase();
@@ -229,7 +370,59 @@ impl Macros {
             }
             Ok(())
         };
+        // What a letter and a number are told is all that is behind them.
+        let rest = || {
+            let at = line.to_ascii_uppercase().find(&*name).unwrap_or(0);
+            line[at + name.len()..].trim()
+        };
         match &*name {
+            "M117" => self.says.show(rest()),
+            "M118" => self.says.say(rest()),
+            "SET_DISPLAY_TEXT" => {
+                let text = told(line, "MSG").unwrap_or_default();
+                self.says.show(&text);
+            }
+            "RESPOND" => {
+                let text = told(line, "MSG").unwrap_or_default();
+                let kind = told(line, "TYPE").map_or("echo".into(), |kind| kind.to_lowercase());
+                match &*kind {
+                    "echo" | "echo_no_space" | "command" => self.says.say(&text),
+                    "error" => self.says.say(&format!("!! {text}")),
+                    _ => return fail(format!("RESPOND TYPE '{kind}' is invalid")),
+                }
+            }
+            "UPDATE_DELAYED_GCODE" => {
+                let (id, seconds) = (told(line, "ID")?, told(line, "DURATION")?);
+                let seconds = seconds.trim().parse::<f32>().ok().filter(|s| *s >= 0.0);
+                let Some(seconds) = seconds else {
+                    return fail("UPDATE_DELAYED_GCODE: DURATION is no time");
+                };
+                if !self.delay(&id, seconds) {
+                    return fail(format!("The value '{id}' is not valid for ID"));
+                }
+            }
+            "SET_LED_TEMPLATE" => {
+                self.go_by(line)?;
+            }
+            "SET_PIN" => {
+                if !self.go_by(line)? {
+                    give(line)?;
+                }
+            }
+            "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
+            "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
+            "SAVE_CONFIG" => self.save(stands),
+            "SKEW_PROFILE" => match told(line, "SAVE") {
+                Ok(name) => self.keep_skew(&name, stands),
+                Err(_) => give(line)?,
+            },
+            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
+                self.answer(&name, stands);
+            }
+            "BED_MESH_CALIBRATE" => match self.adapted(line) {
+                Some(line) => give(&line)?,
+                None => give(line)?,
+            },
             "SET_GCODE_VARIABLE" => {
                 let [of, variable, value] =
                     ["MACRO", "VARIABLE", "VALUE"].map(|key| told(line, key));
@@ -267,7 +460,11 @@ impl Macros {
                 Some((new, old)) => {
                     let upper = line.to_ascii_uppercase();
                     let at = upper.find(&**new).unwrap_or(0);
-                    give(&format!("{old}{}", &line[at + new.len()..]))?;
+                    let line = format!("{old}{}", &line[at + new.len()..]);
+                    match &**old {
+                        "BED_MESH_CALIBRATE" => give(&self.adapted(&line).unwrap_or(line))?,
+                        _ => give(&line)?,
+                    }
                 }
                 None => give(line)?,
             },
@@ -283,6 +480,28 @@ impl Macros {
         stands: &Stands,
         out: &mut Vec<u8>,
     ) -> Result<(), Error> {
+        // Where the head is taken to be before it homes: that comes first, for this to see.
+        if self.all[which].name == HOMING
+            && !core::mem::replace(&mut self.placed, false)
+            && let Some(section) = self.sections.iter().find(|s| s.name == "homing_override")
+        {
+            let (mut first, mut axes) = (String::new(), String::new());
+            for axis in ["x", "y", "z"] {
+                if let Some(at) = section.get(&format!("set_position_{axis}")) {
+                    first += &format!(" {}={at}", axis.to_uppercase());
+                    axes += axis;
+                }
+            }
+            if !axes.is_empty() {
+                self.placed = true;
+                self.levels.push(Level {
+                    which: ERRAND,
+                    lines: format!("SET_KINEMATIC_POSITION{first} SET_HOMED={axes}\n{line}"),
+                    at: 0,
+                });
+                return Ok(());
+            }
+        }
         let one = &self.all[which];
         let wrong = |why: Error| Error(format!("{}: {}", one.command, why.0));
         if self.levels.iter().any(|level| level.which == which) {
@@ -300,11 +519,9 @@ impl Macros {
             }
         }
         let nodes = parse::template(&one.gcode).map_err(wrong)?;
-        let sees = Printer {
-            macros: self,
-            stands,
-        };
-        let (lines, stops) = eval::render(&nodes, names, &sees).map_err(wrong)?;
+        let command = one.command.clone();
+        let wrong = |why: Error| Error(format!("{command}: {}", why.0));
+        let (lines, stops) = self.render(&nodes, names, stands).map_err(wrong)?;
         if stops {
             // At once, whatever else it says.
             out.extend_from_slice(b"M112\n");

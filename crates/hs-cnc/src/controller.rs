@@ -9,6 +9,7 @@ use crate::{
     HeadFault, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
     SENSORS, SLOTS, Samples, Set, Shaping, Stands, What, command,
 };
+use core::ops::RangeInclusive;
 use hs_motion::{
     AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, Room, SLOT_HZ,
     SLOTS_PER_SAMPLE, millimetres, units,
@@ -100,6 +101,9 @@ pub enum State {
     Homing,
     /// Running a job.
     Running,
+    /// Obeying a few lines that are no job, or not the one that waits: a macro that a person
+    /// has called, say. See [`Command::Errand`].
+    Errand,
     /// Coming to a stop, and getting out of the way.
     Pausing,
     /// Waiting for a person.
@@ -248,6 +252,18 @@ pub enum Told {
     Tilt([f32; 3]),
     /// `CALC_MEASURED_SKEW`, or for `GET_CURRENT_SKEW` three of them.
     Skew([f32; 3]),
+    /// An errand came to nothing.
+    Failed(Trouble),
+}
+
+/// What is put back once an errand is over that a job waits for.
+#[derive(Clone, Copy, Debug)]
+struct Kept {
+    reason: Reason,
+    modes: Modes,
+    zero: [f32; 3],
+    pace: Pace,
+    ends: Option<Ends>,
 }
 
 /// Something to do.
@@ -266,6 +282,10 @@ pub enum Command {
     /// the job had it. Zero, as after every pause, has it go off as well. With no job it
     /// gets that hot now, and stays so until the next one or a zero.
     BedRests(f32),
+    /// There are lines to obey that are not of the job, if there is one: it asks for them
+    /// ([`Controller::asks`], with a call that is empty). Between two lines of a job that runs,
+    /// and otherwise at once.
+    Errand,
     /// Take no notice of the filament's switch until the next job.
     NotWatched,
     /// Carry on.
@@ -302,6 +322,8 @@ pub enum Command {
     /// [`Extras::all`](crate::Extras): how fast, as `SET_PIN` has it, how far or how hot, or red,
     /// green, blue and white.
     Set(u8, [f32; 4]),
+    /// The same for one light of a chain, counted from one.
+    Light(u8, u16, [f32; 4]),
     /// Run jobs at this share of their speed, from 0.1 to 3.
     Speed(f32),
     /// Run a laser's job at this share of its power, from 0.1 to 2, but never above the most
@@ -450,6 +472,8 @@ pub struct Status {
     pub heat_again: [f32; 2],
     /// See [`Command::BedRests`].
     pub bed_rests: f32,
+    /// Nobody has used it for so long that its heaters have gone off.
+    pub tired: bool,
     /// What the machine's other things are at: how fast, how much or how hot, how hot they
     /// should be, and how fast or hard they go for that. In the order of [`Extras::all`](crate::Extras).
     pub extras: [[f32; 3]; EXTRAS],
@@ -588,6 +612,8 @@ enum Then {
     Follow(bool),
     Cancel,
     Finish,
+    /// An errand is over.
+    Done,
 }
 
 /// Something other than a move.
@@ -1038,6 +1064,19 @@ pub struct Controller<const N: usize> {
     /// What is done to the job's moves, one that waits, and the loops that it is in: how often
     /// each is still to be done, and where it begins.
     bend: Bend,
+    /// Lines that are not of the job are wanted, or being obeyed.
+    calls: bool,
+    calling: bool,
+    /// See [`Kept`].
+    kept: Option<Kept>,
+    /// How everything was when the errand began.
+    before: ([f64; 3], f64, [f32; HEATERS]),
+    /// See [`Status::tired`].
+    tired: bool,
+    /// The bed is to be measured before anything is laid on it, if nothing does so before.
+    measures: bool,
+    /// Whether it knows how uneven the bed is only where the last job wanted to know.
+    partial: bool,
     pending: Option<Pending>,
     loops: [(u32, u32); LOOPS],
     looping: usize,
@@ -1236,6 +1275,13 @@ impl<const N: usize> Controller<N> {
             leveling: None,
             returning: None,
             bend: Bend::NONE,
+            calls: false,
+            calling: false,
+            kept: None,
+            before: ([0.0; 3], 0.0, [0.0; HEATERS]),
+            tired: false,
+            partial: false,
+            measures: false,
             pending: None,
             loops: [(0, 0); LOOPS],
             looping: 0,
@@ -1341,6 +1387,7 @@ impl<const N: usize> Controller<N> {
             heat_target: heat(Heater::target),
             heat_again: [self.reheat[NOZZLE], self.reheat[BED]],
             bed_rests: self.bed_rests,
+            tired: self.tired,
             extras: self.extras.says(&self.around(false), &self.power),
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
@@ -1490,6 +1537,7 @@ impl<const N: usize> Controller<N> {
                 }
                 _ => Err(Refusal::Nothing),
             },
+            Command::Errand => self.errand(),
             Command::NotWatched => {
                 self.watched = false;
                 Ok(())
@@ -1795,6 +1843,18 @@ impl<const N: usize> Controller<N> {
                 self.extras.set(at.into(), set);
                 Ok(())
             }
+            Command::Light(at, light, to) => {
+                let what = self.profile.extras.all.get(at as usize).copied().flatten();
+                let sound = to.iter().all(|v| (0.0..=1.0).contains(v));
+                match what.map(|extra| extra.what) {
+                    Some(What::Chain(count, ..)) if sound && (1..=count).contains(&light) => {
+                        let colour = to.map(|v| (v * 255.0 + 0.5) as u8);
+                        self.extras.set(at.into(), Set::Colour(light, colour, true));
+                        Ok(())
+                    }
+                    _ => Err(Refusal::CannotDo),
+                }
+            }
             Command::Speed(to) => {
                 if !(0.1..=3.0).contains(&to) {
                     return Err(Refusal::CannotDo);
@@ -1921,6 +1981,7 @@ impl<const N: usize> Controller<N> {
         let head = head.contains(&true);
         let unknown = match command {
             Command::Start(_) => head || (filament && self.tool == Kind::Printer),
+            Command::Errand => head || filament,
             Command::Extrude(..) | Command::Nudge(3, _) => filament,
             Command::Home(_)
             | Command::Here
@@ -2211,6 +2272,7 @@ impl<const N: usize> Controller<N> {
         self.script.forget();
         self.ends = None;
         self.pending = None;
+        (self.calls, self.calling, self.kept) = (false, false, None);
         if let Some(force) = self.force.take()
             && force.moves
         {
@@ -2364,6 +2426,12 @@ impl<const N: usize> Controller<N> {
         self.press(advance, self.modes.smooth);
         self.shape();
         self.gear(steps);
+        // One of a part of the bed was for what was on it.
+        self.measures = false;
+        if core::mem::take(&mut self.partial) {
+            self.engine.set_mesh(None);
+            self.mesh = None;
+        }
         self.follow_again(false);
         self.speed = 1.0;
         self.layer = 0;
@@ -2473,7 +2541,7 @@ impl<const N: usize> Controller<N> {
             }
             State::Homing if self.leveling.is_some() => self.level_on(),
             State::Homing => self.home_on(),
-            State::Running => self.run(),
+            State::Running | State::Errand => self.run(),
             State::Pausing => self.pause_on(),
             State::Resuming => self.resume_on(),
             State::Returning => self.return_on(),
@@ -2722,7 +2790,118 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Whether it obeys lines while a job waits. That job's moves are held, and these are
+    /// made beside them.
+    fn is_beside(&self) -> bool {
+        self.state == State::Errand && self.job
+    }
+
+    /// Whether everything that it is to do now is done.
+    fn rests(&self) -> bool {
+        match self.is_beside() {
+            true => self.engine.is_still(),
+            false => self.engine.is_done(),
+        }
+    }
+
+    /// See [`Command::Errand`].
+    fn errand(&mut self) -> Result<(), Refusal> {
+        if self.returning.is_some() || !self.profile.tools.has(Kind::Printer) {
+            return Err(Refusal::CannotDo);
+        }
+        match self.state {
+            State::Running => {
+                self.calls = true;
+                return Ok(());
+            }
+            State::Idle if !self.job && self.engine.is_done() => {
+                self.take(Kind::Printer)?;
+                self.forget();
+                self.len = self.fed_to;
+                self.fed_from = self.fed_to;
+                self.modes = Modes {
+                    shaping: self.profile.shaping,
+                    retraction: self.profile.retraction,
+                    idle: self.profile.idle,
+                    smooth: self.modes.smooth,
+                    ..FRESH
+                };
+                self.engine.set_dark(true);
+            }
+            State::Waiting(reason)
+                if self.tool == Kind::Printer
+                    && self.aside.is_some()
+                    && self.engine.is_still()
+                    && !self.script.is_on
+                    && self.hold.is_none()
+                    && self.arc.is_none()
+                    && self.pending.is_none() =>
+            {
+                self.kept = Some(Kept {
+                    reason,
+                    modes: self.modes,
+                    zero: self.zero,
+                    pace: self.engine.pace(),
+                    ends: self.ends.take(),
+                });
+                (self.modes.relative, self.modes.relative_e) = (false, false);
+                (self.modes.inches, self.modes.motion) = (false, 0);
+            }
+            _ => return Err(Refusal::Busy),
+        }
+        self.before = self.stands_now();
+        self.state = State::Errand;
+        self.call_errand();
+        Ok(())
+    }
+
+    fn stands_now(&self) -> ([f64; 3], f64, [f32; HEATERS]) {
+        let heat = self.heaters.map(|h| h.map_or(0.0, |h| h.target()));
+        (self.engine.exact_end(), self.engine.end_of_filament(), heat)
+    }
+
+    fn call_errand(&mut self) {
+        (self.calls, self.calling, self.called) = (false, true, 0);
+        self.script.call();
+    }
+
+    /// An errand is over, and all is as it was.
+    fn end_errand(&mut self) {
+        self.make_changes();
+        // One that only looks at something, now and then, does not keep it awake.
+        if self.stands_now() != self.before {
+            self.since = self.now;
+        }
+        self.calling = false;
+        self.state = match self.kept.take() {
+            Some(kept) => {
+                (self.modes, self.zero, self.ends) = (kept.modes, kept.zero, kept.ends);
+                self.engine.set_pace(kept.pace);
+                self.bend.moved();
+                State::Waiting(kept.reason)
+            }
+            None => {
+                self.ends = None;
+                State::Idle
+            }
+        };
+    }
+
+    /// What is not of a job is no reason to give that up, as with Klipper.
+    fn fail_errand(&mut self, trouble: Trouble) {
+        self.tell(Told::Failed(trouble));
+        self.script.forget();
+        (self.pending, self.arc, self.ends) = (None, None, None);
+        self.calling = false;
+        if self.state == State::Errand {
+            self.hold = Some(Hold::Moves(Then::Done));
+        }
+    }
+
     fn fail(&mut self, trouble: Trouble) {
+        if self.calling || self.state == State::Errand {
+            return self.fail_errand(trouble);
+        }
         self.trouble = Some(trouble);
         self.cancel();
     }
@@ -2731,7 +2910,7 @@ impl<const N: usize> Controller<N> {
         match self.hold {
             Some(Hold::Moves(then)) => {
                 self.engine.go();
-                if !self.engine.is_done() {
+                if !self.rests() {
                     return false;
                 }
                 self.hold = None;
@@ -2785,7 +2964,14 @@ impl<const N: usize> Controller<N> {
             self.force_on();
             return true;
         }
-        if self.engine.is_full() || !self.bend.is_inside() && self.engine.has_enough(ENOUGH) {
+        // Beside a job one move is made after the other. The queue is that job's.
+        let is_full = match self.is_beside() {
+            true => !self.engine.is_still(),
+            false => {
+                self.engine.is_full() || !self.bend.is_inside() && self.engine.has_enough(ENOUGH)
+            }
+        };
+        if is_full {
             return false;
         }
         // It reads on once some are made, so that none is made too early. A line has a few.
@@ -2816,6 +3002,15 @@ impl<const N: usize> Controller<N> {
         }
         if let Some(more) = self.script_on() {
             return more;
+        }
+        if self.state == State::Errand {
+            self.hold = Some(Hold::Moves(Then::Done));
+            return true;
+        }
+        self.calling = false;
+        if self.calls {
+            self.call_errand();
+            return true;
         }
         // At most so many bytes at a time, so as not to take long over a
         // comment that goes on for ever.
@@ -2850,8 +3045,33 @@ impl<const N: usize> Controller<N> {
     }
 
     fn then(&mut self, then: Then) {
+        if self.state == State::Errand {
+            match then {
+                Then::Finish => return self.end_errand(),
+                // There is nothing to pause or to give up, or it waits already.
+                Then::Wait(_) => return,
+                Then::Cancel if !self.job => return,
+                // The job goes on from where it was.
+                Then::Home(_)
+                | Then::Level
+                | Then::Feel(..)
+                | Then::Force(_)
+                | Then::Stands(..)
+                | Then::Probe(..)
+                | Then::LetGo
+                    if self.job =>
+                {
+                    return self.fail(Trouble::CannotDo);
+                }
+                Then::Press(..) | Then::Shape | Then::Filament(_) | Then::Follow(_) if self.job => {
+                    return;
+                }
+                _ => {}
+            }
+        }
         match then {
             Then::Nothing => {}
+            Then::Done => self.end_errand(),
             Then::Cool => self.hold = Some(Hold::Cool),
             Then::Home(axes) => self.home(axes, true),
             Then::Level => {
@@ -2951,11 +3171,33 @@ impl<const N: usize> Controller<N> {
         }
         match self.mesh.take() {
             Some(mesh) => self.engine.set_mesh(Some(mesh)),
+            // The job is going to say so itself.
+            None if job && self.profile.bed.is_some() && self.will_measure() => {
+                self.measures = true;
+            }
             None if job => {
                 self.level(true);
             }
             None => {}
         }
+    }
+
+    /// Whether what the job is about to say, or a macro of the machine's, has the bed measured.
+    fn will_measure(&self) -> bool {
+        const SAYS: &[u8] = b"BED_MESH_CALIBRATE";
+        let next = (self.fed_from..self.fed_to).map(|at| self.fed[at as usize % FED]);
+        let mut same = 0;
+        let mut says = next.map(|byte| {
+            same = match byte.to_ascii_uppercase() {
+                byte if byte == SAYS[same] => same + 1,
+                b'B' => 1,
+                _ => 0,
+            };
+            let all = same == SAYS.len();
+            same %= SAYS.len();
+            all
+        });
+        self.profile.more.measures || says.any(|says| says)
     }
 
     /// How many of so many layers have been read and not begun. `from`: 0 if they begin
@@ -3118,6 +3360,13 @@ impl<const N: usize> Controller<N> {
         });
         let limits = &self.profile.engine.limits;
         Stands {
+            object: self.bend.here(),
+            left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
+            told: self.told,
+            skew: self.bend.skew(),
+            makes: self.job,
+            tired: self.tired,
+            ended: self.ended,
             job: self.jobs,
             at: [at[0], at[1], at[2], used],
             said: core::array::from_fn(|i| match i {
@@ -3160,7 +3409,7 @@ impl<const N: usize> Controller<N> {
             Ok(number) => Ok(number.map(|number| number as f32)),
             Err(_) => Err(Trouble::Unreadable),
         };
-        let within = |key: &str, range: core::ops::RangeInclusive<f32>| match number(key)? {
+        let within = |key: &str, range: RangeInclusive<f32>| match number(key)? {
             Some(number) if !range.contains(&number) => Err(Trouble::CannotDo),
             number => Ok(number),
         };
@@ -3354,10 +3603,25 @@ impl<const N: usize> Controller<N> {
                 self.modes.is_back = false;
             }
             b"BED_MESH_CALIBRATE" => {
+                sound()?;
                 self.check_homed()?;
-                self.after(Then::Level);
+                if let (Some(bed), Some(probe)) = (self.profile.bed, self.profile.probe) {
+                    let area = part_of(bed, words)?;
+                    // Only where the probe gets to.
+                    let limits = &self.profile.engine.limits;
+                    let mut area = area;
+                    for i in 0..2 {
+                        area.min[i] = area.min[i].max(limits.min[i] + probe.offset[i]);
+                        area.max[i] = area.max[i].min(limits.max[i] + probe.offset[i]);
+                    }
+                    let how = how_often(probe.samples, words)?;
+                    self.after(Then::Feel(Purpose::Mesh(area), how));
+                }
             }
-            b"BED_MESH_CLEAR" => self.after(Then::Follow(false)),
+            b"BED_MESH_CLEAR" => {
+                self.measures = false;
+                self.after(Then::Follow(false));
+            }
             // There is one, whatever its name.
             b"BED_MESH_PROFILE" => {
                 sound()?;
@@ -3449,7 +3713,7 @@ impl<const N: usize> Controller<N> {
                 built.ok_or(Trouble::CannotDo)?;
             }
             // One motor by itself: Klipper's `[force_move]`.
-            b"SET_KINEMATIC_POSITION" if self.profile.more.force => {
+            b"SET_KINEMATIC_POSITION" if self.profile.more.places => {
                 sound()?;
                 let at = [number("X")?, number("Y")?, number("Z")?];
                 let axes = |value: Option<Value<'_>>, usual: bool| {
@@ -3545,21 +3809,7 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 };
                 sound()?;
-                let usual = probe.samples;
-                let how = Samples {
-                    count: within("SAMPLES", 1.0..=SAMPLES as f32)?
-                        .map_or(usual.count, |count| count as u8),
-                    lift: [
-                        within("SAMPLE_RETRACT_DIST", 0.01..=100.0)?.unwrap_or(usual.lift[0]),
-                        within("LIFT_SPEED", 0.01..=1000.0)?.unwrap_or(usual.lift[1]),
-                    ],
-                    tolerance: within("SAMPLES_TOLERANCE", 0.0..=100.0)?.unwrap_or(usual.tolerance),
-                    retries: within("SAMPLES_TOLERANCE_RETRIES", 0.0..=255.0)?
-                        .map_or(usual.retries, |count| count as u8),
-                    median: words
-                        .value("SAMPLES_RESULT")
-                        .map_or(usual.median, |value| value.is("median")),
-                };
+                let how = how_often(probe.samples, words)?;
                 let here = self.exact_end().map(|at| at as f32);
                 let more = &self.profile.more;
                 let purpose = match &*name {
@@ -4137,6 +4387,18 @@ impl<const N: usize> Controller<N> {
     /// not made.
     fn make(&mut self, to: [f64; 3], extrude: f32, speed: f32, beam: Beam) -> Result<(), Trouble> {
         let from = self.said_end();
+        // It has not said so after all.
+        if self.measures && extrude > 0.0 && from[..2] != to[..2] && !self.is_beside() {
+            self.measures = false;
+            self.pending = Some(Pending {
+                to,
+                extrude,
+                speed,
+                beam,
+            });
+            self.after(Then::Level);
+            return Ok(());
+        }
         let height = to[2] - f64::from(self.zero[2]);
         if let Some(says) = self.bend.tower_says(from, to, height, extrude) {
             let text = says.text();
@@ -4212,7 +4474,7 @@ impl<const N: usize> Controller<N> {
         beam: Beam,
     ) -> Result<(), Trouble> {
         let to = exact.map(|to| to as f32);
-        if extrude > 0.0 && self.job {
+        if extrude > 0.0 && self.job && !self.is_beside() {
             let from = self.end();
             self.note_layer(from, to);
             let laid = self.laid.get_or_insert([from; 2]);
@@ -4232,7 +4494,11 @@ impl<const N: usize> Controller<N> {
             beam,
             mark: self.fed_from,
         };
-        match self.engine.push_exactly(wanted, exact) {
+        let done = match self.is_beside() {
+            true => self.engine.push_aside(wanted),
+            false => self.engine.push_exactly(wanted, exact),
+        };
+        match done {
             Ok(()) => Ok(()),
             Err(Refused::OutOfBounds) => Err(Trouble::OutOfBounds),
             Err(Refused::Nonsense | Refused::Full) => Err(Trouble::CannotDo),
@@ -4327,7 +4593,7 @@ impl<const N: usize> Controller<N> {
         let Some(mut arc) = self.arc else {
             return false;
         };
-        if self.engine.is_full() {
+        if self.engine.is_full() && !self.is_beside() {
             return false;
         }
         arc.done += 1;
@@ -4389,9 +4655,7 @@ impl<const N: usize> Controller<N> {
     }
 
     fn make_changes(&mut self) {
-        while self.changes_waiting > 0
-            && (self.engine.mark() > self.changes[0].0 || self.engine.is_done())
-        {
+        while self.changes_waiting > 0 && (self.engine.mark() > self.changes[0].0 || self.rests()) {
             self.next_change();
         }
     }
@@ -4409,7 +4673,7 @@ impl<const N: usize> Controller<N> {
         }
         let goes = matches!(
             self.state,
-            State::Running | State::Pausing | State::Waiting(_) | State::Resuming
+            State::Running | State::Pausing | State::Waiting(_) | State::Resuming | State::Errand
         );
         let heat = [NOZZLE, BED].map(|i| match self.reheat[i] {
             0.0 => self.heaters[i].map_or(0.0, |heater| heater.target()),
@@ -4638,12 +4902,16 @@ impl<const N: usize> Controller<N> {
     fn end(&self) -> [f32; 3] {
         match &self.returning {
             Some(returning) if returning.step == Back::Read => returning.end,
+            _ if self.is_beside() => self.engine.held_at(),
             _ => self.engine.end(),
         }
     }
 
     /// The same, as exactly as the job said it.
     fn exact_end(&self) -> [f64; 3] {
+        if self.is_beside() {
+            return self.engine.held_at().map(f64::from);
+        }
         match self.is_reading() {
             true => self.end().map(f64::from),
             false => self.engine.exact_end(),
@@ -5104,7 +5372,10 @@ impl<const N: usize> Controller<N> {
         }
         // Once after it is switched on, before the first thing is made.
         let measured = self.engine.mesh().is_some() || self.homed != [true; 3];
-        if job && !measured && self.follows_bed() && self.level(true) {
+        let wants = job && self.job && !measured && self.follows_bed();
+        if wants && self.profile.bed.is_some() && self.will_measure() {
+            self.measures = true;
+        } else if wants && self.level(true) {
             return;
         }
         self.go_on(job);
@@ -5114,7 +5385,10 @@ impl<const N: usize> Controller<N> {
         self.bend.moved();
         self.since = self.now;
         self.state = if job {
-            State::Running
+            match self.job {
+                true => State::Running,
+                false => State::Errand,
+            }
         } else if self.returning.is_some() {
             State::Returning
         } else if self.job {
@@ -5422,6 +5696,7 @@ impl<const N: usize> Controller<N> {
         }
         self.unfollow();
         if let Purpose::Mesh(_) = purpose {
+            self.measures = false;
             self.mesh = None;
         }
         self.leveling = Some(Leveling {
@@ -5632,6 +5907,7 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 self.engine.set_mesh(mesh);
+                self.partial = self.profile.bed != Some(bed);
                 self.go_on(now.job);
                 return true;
             }
@@ -5712,7 +5988,7 @@ impl<const N: usize> Controller<N> {
         end[axis] = to;
         if let Err(trouble) = self.push(end, 0.0, speed, Beam::Off) {
             self.touch_off = None;
-            if self.job && self.state == State::Running {
+            if matches!(self.state, State::Running | State::Errand) {
                 self.fail(trouble);
             }
             return;
@@ -5752,7 +6028,7 @@ impl<const N: usize> Controller<N> {
                 at[seek.axis] = hit;
                 let _ = self.push(at, 0.0, 5.0, Beam::Off);
             }
-            (None, None) if self.job && self.state == State::Running => {
+            (None, None) if matches!(self.state, State::Running | State::Errand) => {
                 self.fail(Trouble::NoTouch);
             }
             (None, _) => {}
@@ -5937,7 +6213,9 @@ impl<const N: usize> Controller<N> {
             true => self.modes.idle,
             false => self.profile.idle,
         };
-        if now.wrapping_sub(self.since) >= (idle.min(IDLE) * 1000.0) as u32 {
+        let is_late = now.wrapping_sub(self.since) >= (idle.min(IDLE) * 1000.0) as u32;
+        self.tired = is_late && self.state == State::Idle;
+        if is_late {
             match self.state {
                 State::Idle => {
                     let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
@@ -6106,4 +6384,67 @@ fn filled(height: [[f32; MESH]; MESH], count: [usize; 2]) -> [[f32; MESH]; MESH]
         }
     }
     out
+}
+
+/// How the probe feels for something, if a line says otherwise than the settings.
+fn how_often(usual: Samples, words: &Words<'_>) -> Result<Samples, Trouble> {
+    let within = |key, range: RangeInclusive<f32>| -> Result<Option<f32>, Trouble> {
+        let number = words.number(key).map_err(|_| Trouble::Unreadable)?;
+        let number = number.map(|number| number as f32);
+        match number.is_none_or(|number| range.contains(&number)) {
+            true => Ok(number),
+            false => Err(Trouble::CannotDo),
+        }
+    };
+    let count = within("SAMPLES", 1.0..=SAMPLES as f32)?;
+    let retries = within("SAMPLES_TOLERANCE_RETRIES", 0.0..=255.0)?;
+    let median = words.value("SAMPLES_RESULT");
+    Ok(Samples {
+        count: count.map_or(usual.count, |count| count as u8),
+        lift: [
+            within("SAMPLE_RETRACT_DIST", 0.01..=100.0)?.unwrap_or(usual.lift[0]),
+            within("LIFT_SPEED", 0.01..=1000.0)?.unwrap_or(usual.lift[1]),
+        ],
+        tolerance: within("SAMPLES_TOLERANCE", 0.0..=100.0)?.unwrap_or(usual.tolerance),
+        retries: retries.map_or(usual.retries, |count| count as u8),
+        median: median.map_or(usual.median, |value| value.is("median")),
+    })
+}
+
+/// The part of the bed that a `BED_MESH_CALIBRATE` is about.
+fn part_of(bed: BedArea, words: &Words<'_>) -> Result<BedArea, Trouble> {
+    let pair = |key: &str| -> Result<Option<[f32; 2]>, Trouble> {
+        let Some(value) = words.value(key) else {
+            return Ok(None);
+        };
+        let pair = value.numbers::<2>().or_else(|| {
+            let one = value.number().ok()?;
+            Some([one; 2])
+        });
+        let pair = pair.ok_or(Trouble::Unreadable)?;
+        Ok(Some(pair.map(|number| number as f32)))
+    };
+    let mut area = bed;
+    let mut count = pair("PROBE_COUNT")?;
+    if let Some([radius, _]) = pair("MESH_RADIUS")? {
+        let middle = pair("MESH_ORIGIN")?.unwrap_or([0.0; 2]);
+        area.min = middle.map(|middle| middle - radius);
+        area.max = middle.map(|middle| middle + radius);
+        count = pair("ROUND_PROBE_COUNT")?.or(count);
+    }
+    area.min = pair("MESH_MIN")?.unwrap_or(area.min);
+    area.max = pair("MESH_MAX")?.unwrap_or(area.max);
+    if let Some(count) = count {
+        if count.iter().any(|count| !(3.0..=1000.0).contains(count)) {
+            return Err(Trouble::CannotDo);
+        }
+        area.count = count.map(|count| (count as usize).min(MESH));
+    }
+    if let Some([height, _]) = pair("HORIZONTAL_MOVE_Z")? {
+        area.across[0] = height.max(1.0);
+    }
+    match (0..2).all(|i| area.max[i] - area.min[i] >= 1.0) {
+        true => Ok(area),
+        false => Err(Trouble::CannotDo),
+    }
 }
