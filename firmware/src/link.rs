@@ -9,13 +9,17 @@
 //! while the core with the network does something else for a while: pictures, a browser that
 //! connects, a card that is slow (`tools/motion-sim/tests/stalls.rs`).
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status};
+use hs_cnc::{
+    Ahead, Answer, Ask, Colour, Command, HeadConfig, Order, Place, Refusal, Settings, Status,
+};
+use hs_head::Words;
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -24,6 +28,9 @@ pub const PIECE: usize = 2048;
 /// How much of the job waits here. Five seconds of 1500 lines each, and minutes of most jobs.
 pub const HOLDS: usize = 256 * 1024;
 
+/// Room for what a print head's board understands. Klipper's are some five kilobytes.
+pub const LIST: usize = 16 * 1024;
+
 /// How long a command may take to be answered. The motion looks every
 /// millisecond, so only a core that has stopped takes this long; the watchdog
 /// then restarts the chip.
@@ -31,8 +38,10 @@ const ANSWER: Duration = Duration::from_millis(20);
 
 struct Post {
     command: Option<Command>,
-    /// The machine that it is to be from now on.
-    settings: Option<Settings>,
+    /// The machine that it is to be from now on, and whether that is news. It is in external RAM
+    /// and stays this core's.
+    settings: Option<Box<Settings>>,
+    is_other: bool,
     /// Where in its job it is to go on, or if there is a temperature only to take its nozzle
     /// off that, if it is that hot.
     back_to: Option<(Place, Option<f32>)>,
@@ -44,6 +53,12 @@ struct Post {
     /// What the controller has to know of a macro, and what it is told.
     ask: Option<Ask>,
     told: Option<Told>,
+    /// What the board on a print head understands, in its own words, as far as it has come.
+    list: &'static mut [u8],
+    listed: usize,
+    reading: Reading,
+    /// What that came to. As with what a macro comes to it stays the network's core's.
+    words: Option<Box<Words>>,
     /// What the lights in a chain are told next, how many of these there are, and which lights
     /// there are if that has changed.
     colours: [Colour; COLOURS],
@@ -51,6 +66,17 @@ struct Post {
     chain: Option<Option<(u16, Order)>>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
+}
+
+/// How far that is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// It comes, or there is none.
+    Comes,
+    /// It is all there.
+    IsThere,
+    /// It has been read, and the core with the motors does not know yet.
+    IsRead,
 }
 
 /// The most that lights are told at a time.
@@ -75,6 +101,7 @@ impl Link {
         Self(Mutex::new(RefCell::new(Post {
             command: None,
             settings: None,
+            is_other: false,
             back_to: None,
             place: None,
             answer: None,
@@ -82,6 +109,10 @@ impl Link {
             job: Ahead::none(),
             ask: None,
             told: None,
+            list: &mut [],
+            listed: 0,
+            reading: Reading::Comes,
+            words: None,
             colours: [const { Colour::NONE }; COLOURS],
             told_colours: 0,
             chain: None,
@@ -102,7 +133,10 @@ impl Link {
 
     /// The machine that it is to be from now on, if that has changed.
     pub fn settings(&self) -> Option<Settings> {
-        self.with(|post| post.settings.take())
+        self.with(|post| {
+            let is_other = core::mem::take(&mut post.is_other);
+            post.settings.as_deref().filter(|_| is_other).copied()
+        })
     }
 
     /// Where in its job it is to go on, if somebody has said so, or what to get off.
@@ -148,6 +182,23 @@ impl Link {
         });
     }
 
+    /// Hands over a piece of what a board understands, which goes at `at`. Behind the last there
+    /// is an empty one.
+    pub fn list(&self, at: u32, bytes: &[u8]) {
+        self.with(|post| {
+            let at = at as usize;
+            post.reading = match bytes.is_empty() {
+                true => Reading::IsThere,
+                false => Reading::Comes,
+            };
+            // Of more than there is room for the end is missing, and it makes no sense then.
+            if let Some(to) = post.list.get_mut(at..at + bytes.len()) {
+                to.copy_from_slice(bytes);
+                post.listed = at + bytes.len();
+            }
+        });
+    }
+
     /// Takes as much of what the lights are to be told as there is room for.
     pub fn say_colours(&self, mut next: impl FnMut() -> Option<Colour>) {
         self.with(|post| {
@@ -155,6 +206,16 @@ impl Link {
                 let Some(colour) = next() else { return };
                 *free = colour;
                 post.told_colours += 1;
+            }
+        });
+    }
+
+    /// Hands over what that came to, once it is known. Nothing if the board does not suit.
+    pub fn words(&self, take: impl FnOnce(Option<&Words>)) {
+        self.with(|post| {
+            if post.reading == Reading::IsRead {
+                post.reading = Reading::Comes;
+                take(post.words.as_deref());
             }
         });
     }
@@ -199,20 +260,50 @@ pub struct Remote {
     link: &'static Link,
     /// How it stood last.
     status: Status,
+    /// What is wired to a board on its print head.
+    on_head: Option<HeadConfig>,
 }
 
 impl Remote {
     /// With memory for what is ahead of the motion. Waits for the other core to say how it
     /// stands, which it does within a few milliseconds.
-    pub fn new(link: &'static Link, memory: &'static mut [u8]) -> Self {
-        link.with(|post| post.job = Ahead::new(memory));
+    /// `list` is for what a print head's board understands.
+    pub fn new(link: &'static Link, memory: &'static mut [u8], list: &'static mut [u8]) -> Self {
+        link.with(|post| {
+            post.job = Ahead::new(memory);
+            post.list = list;
+        });
         let status = loop {
             if let Some(status) = link.with(|post| post.status) {
                 break status;
             }
             core::hint::spin_loop();
         };
-        Self { link, status }
+        Self {
+            link,
+            status,
+            on_head: None,
+        }
+    }
+
+    /// Reads what a print head's board understands, once that is there. It takes this core some
+    /// milliseconds.
+    fn read_list(&self) {
+        let packed = self.link.with(|post| {
+            (post.reading == Reading::IsThere).then(|| post.list[..post.listed].to_vec())
+        });
+        let (Some(packed), Some(on_head)) = (packed, &self.on_head) else {
+            return;
+        };
+        let words = Words::read(&packed, on_head).map(Box::new);
+        // The one before goes once the lock is free again.
+        drop(self.link.with(|post| {
+            // Unless there is another by now.
+            if post.reading == Reading::IsThere {
+                post.reading = Reading::IsRead;
+            }
+            core::mem::replace(&mut post.words, words)
+        }));
     }
 
     /// Whether what is ahead of the motion runs short: getting more of the job comes before
@@ -230,6 +321,7 @@ impl Remote {
         if let Some(status) = status {
             self.status = status;
         }
+        self.read_list();
     }
 
     /// Waits for the other core to answer.
@@ -266,13 +358,17 @@ impl Drive for Remote {
     }
 
     fn set_up(&mut self, settings: &Settings) -> bool {
-        self.link.with(|post| {
+        self.on_head = settings.head;
+        let settings = Box::new(*settings);
+        // The one before goes once the lock is free again.
+        drop(self.link.with(|post| {
             post.answer = None;
-            post.settings = Some(*settings);
-        });
+            post.is_other = true;
+            post.settings.replace(settings)
+        }));
         // Putting a controller together takes longer than a command.
         let answer = self.answer(ANSWER * 4);
-        self.link.with(|post| post.settings = None);
+        self.link.with(|post| post.is_other = false);
         answer == Some(Ok(()))
     }
 
