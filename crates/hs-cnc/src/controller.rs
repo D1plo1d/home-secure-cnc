@@ -735,8 +735,26 @@ struct Seek {
     feels: Feels,
     /// Speed, with the sign of the direction.
     speed: f32,
+    /// Where it set off.
+    from: f32,
     /// Where the axis was when the switch was pressed.
     hit: Option<f32>,
+}
+
+/// How far something went in the last `time` seconds that set off from rest, sped up by `accel`
+/// until it was as fast as `speed`, and has gone `gone` by now.
+fn since(gone: f32, speed: f32, accel: f32, time: f32) -> f32 {
+    let (gone, ramp) = (gone.max(0.0), speed * speed / (2.0 * accel));
+    let takes = match gone < ramp {
+        true => sqrtf(2.0 * gone / accel),
+        false => speed / accel + (gone - ramp) / speed,
+    };
+    let then = (takes - time).max(0.0);
+    let before = match then < speed / accel {
+        true => accel * then * then / 2.0,
+        false => ramp + speed * (then - speed / accel),
+    };
+    gone - before
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5652,6 +5670,7 @@ impl<const N: usize> Controller<N> {
                         axis: 0,
                         feels: Feels::Any,
                         speed: config.fast,
+                        from: self.engine.end()[0],
                         hit: None,
                     });
                     // From wherever it hangs to past the top.
@@ -5731,6 +5750,7 @@ impl<const N: usize> Controller<N> {
                     axis,
                     feels: Feels::Switch,
                     speed: towards * config.fast,
+                    from: self.engine.end()[axis],
                     hit: None,
                 });
                 self.home_move(axis, towards * all, config.fast);
@@ -5757,6 +5777,7 @@ impl<const N: usize> Controller<N> {
                     axis,
                     feels: Feels::Switch,
                     speed: towards * config.slow,
+                    from: self.engine.end()[axis],
                     hit: None,
                 });
                 self.home_move(axis, towards * 2.0 * config.back_off, config.slow);
@@ -5951,6 +5972,7 @@ impl<const N: usize> Controller<N> {
                     axis: 2,
                     feels,
                     speed: -speed,
+                    from: self.engine.end()[2],
                     hit: None,
                 });
                 self.move_z(to, speed);
@@ -6236,7 +6258,8 @@ impl<const N: usize> Controller<N> {
 
     fn probe(&mut self, axis: usize, to: f32, speed: f32) {
         let mut end = self.engine.end();
-        let direction = if to < end[axis] { -1.0 } else { 1.0 };
+        let from = end[axis];
+        let direction = if to < from { -1.0 } else { 1.0 };
         end[axis] = to;
         if let Err(trouble) = self.push(end, 0.0, speed, Beam::Off) {
             self.touch_off = None;
@@ -6250,6 +6273,7 @@ impl<const N: usize> Controller<N> {
             axis,
             feels: Feels::Probe,
             speed: direction * speed,
+            from,
             hit: None,
         });
         self.hold = Some(Hold::Probe);
@@ -6333,9 +6357,16 @@ impl<const N: usize> Controller<N> {
                 let limits = &self.profile.engine.limits;
                 let fastest = limits.axis_speed[seek.axis].min(limits.speed);
                 let speed = seek.speed.clamp(-fastest, fastest);
-                let behind = speed * (self.engine.lag() + self.delay + late);
-                seek.hit = Some(self.engine.position()[seek.axis] - behind);
                 let accel = limits.axis_accel[seek.axis];
+                // It may still have been getting there.
+                let at = self.engine.position()[seek.axis];
+                let behind = since(
+                    (at - seek.from) * speed.signum(),
+                    speed.abs().max(1e-3),
+                    accel.min(self.engine.pace().accel),
+                    self.engine.lag() + self.delay + late,
+                );
+                seek.hit = Some(at - behind * speed.signum());
                 self.halted = self.arms.is_some();
                 self.engine.brake(accel);
             }

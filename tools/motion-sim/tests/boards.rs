@@ -716,11 +716,44 @@ fn finds_its_end_without_switches() {
                 assert!(off.abs() < 0.04, "axis {i} is {off} mm off");
             }
         }
+        // An axis that was not looked for to the end does not count for the next, and what the
+        // board says of the last time not for this one.
+        let there = |machine: &Machine, axes: &[usize]| {
+            let (at, known) = (machine.position(), status(machine).position);
+            for i in axes {
+                let off = at[*i] - f64::from(known[*i]);
+                assert!(off.abs() < 0.06, "axis {i} is {off} mm off");
+            }
+        };
+        machine.start("G90\nG1 X100 Y100 Z20 F9000\n");
+        assert!(machine.finish(60));
+        let home = |machine: &mut Machine, axes| {
+            let command = Command::Home(axes);
+            machine.controller.command(command).unwrap();
+        };
+        machine.start("G28 Y\n");
+        machine.run(700);
+        machine.controller.command(Command::Cancel).unwrap();
+        machine.run(1500);
+        assert_eq!(status(&machine).state, State::Idle);
+        home(&mut machine, [true, false, false]);
+        assert!(machine.finish(60), "{:?}", status(&machine));
+        there(&machine, &[0]);
+        for later in 0..30 {
+            machine.run(3 * later);
+            home(&mut machine, [false, true, false]);
+            assert!(machine.finish(60), "{:?}", status(&machine));
+            there(&machine, &[0, 1]);
+            machine.start("G90\nG1 Y240 F9000\n");
+            assert!(machine.finish(60), "{:?}", status(&machine));
+            assert_eq!(status(&machine).ended, Some(Ended::Done));
+        }
         // And it goes where it is told after that, and prints.
         machine.blocks[0].set(200.0);
         machine.run(400);
         let (job, wanted) = job(1);
         let fed = print(&mut machine, &job);
+        machine.run(100);
         assert!((fed - wanted).abs() < 0.005, "{fed} mm of {wanted}");
         let (at, known) = (machine.position(), status(&machine).position);
         for i in 0..3 {

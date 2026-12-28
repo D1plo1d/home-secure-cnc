@@ -728,21 +728,19 @@ impl Board {
         if arms == self.arms {
             return;
         }
-        let which = arms.or(self.arms);
-        self.arms = arms;
-        self.armed = false;
+        let before = core::mem::replace(&mut self.arms, arms);
+        if core::mem::take(&mut self.armed) {
+            self.disarm(before);
+        }
         let Some(program) = &mut self.program else {
             return;
         };
-        let switch = program
-            .switches
-            .iter()
-            .find(|switch| Some(switch.at) == which);
-        if let Some(driver) = switch.and_then(|switch| switch.feels) {
-            program.drivers[usize::from(driver)].tell(match arms {
-                Some(_) => List::Feel,
-                None => List::Rest,
-            });
+        for (which, list) in [(before, List::Rest), (arms, List::Feel)] {
+            let mut switches = program.switches.iter();
+            let switch = switches.find(|switch| which == Some(switch.at));
+            if let Some(driver) = switch.and_then(|switch| switch.feels) {
+                program.drivers[usize::from(driver)].tell(list);
+            }
         }
         if arms.is_none() {
             // Those that stopped by themselves go on from here.
@@ -752,6 +750,20 @@ impl Board {
                 }
             }
         }
+    }
+
+    /// Nobody looks for that end any more, whether it was found or not. The board keeps in mind
+    /// which motors are to stop then, and would not take them for another end as well.
+    fn disarm(&mut self, before: Option<u8>) {
+        let mut switches = self.program.iter().flat_map(|p| &p.switches);
+        let switch = switches.find(|switch| before == Some(switch.at));
+        let Some([looks, says]) = switch.map(|switch| switch.oids) else {
+            return;
+        };
+        // Never to look, and nothing that anybody waits for. All that is not said is nothing.
+        self.tell(Say::Watch, &[(P::Oid, looks), (P::Sync, says)], &[]);
+        let parts = [(P::Oid, says), (P::Expired, 255)];
+        self.tell(Say::Sync, &parts, &[]);
     }
 
     /// Whether what its motors feel is waited for, or no longer, as was asked for.
@@ -787,6 +799,8 @@ impl Board {
         let high = !switch.inverted;
         // It is not at its end before it has gone there.
         (switch.high, switch.since) = (Some(!high), 0);
+        // What is still to be answered is of before.
+        switch.asked = None;
         self.watch(now, i, high, |axis| (axis < 2) == (arms < 2) && axis < 3);
         self.armed = true;
     }
@@ -1168,7 +1182,9 @@ impl Board {
                 let turned = part(P::CanTrigger) == 0
                     && part(P::Reason) == u32::from(switch.turn)
                     && switch.asked.is_none();
-                if turned {
+                // It says so again and again, and of one that is not looked for any more.
+                let counts = !switch.stops || self.armed && switch.high == Some(switch.inverted);
+                if turned && counts {
                     self.ask_switch(now, i);
                 }
             }

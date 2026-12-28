@@ -92,8 +92,27 @@ fn main() {
     let mut before = None;
     let mut last = machine.position();
     let (mut off, mut laid) = ([f64::INFINITY, f64::NEG_INFINITY], 0);
+    let mut heard = 0;
     while machine.controller.status().job {
         machine.step();
+        if std::env::var("AT").is_ok_and(|at| at.parse::<u32>().unwrap() / 200 == machine.ms / 200)
+        {
+            eprintln!(
+                "DBG {} {:?} {:?}",
+                machine.ms,
+                machine.position(),
+                machine.controller.status().position
+            );
+        }
+        let says = machine.macros.says();
+        if says.count != heard {
+            heard = says.count;
+            println!(
+                "{:7.1} s: says {:?}",
+                f64::from(machine.ms) / 1000.0,
+                says.lines.back()
+            );
+        }
         let at = machine.position();
         let across = (at[0] - last[0]).hypot(at[1] - last[1]);
         if at[3] > last[3] && across > 0.001 && (at[2] - last[2]).abs() < 0.01 {
