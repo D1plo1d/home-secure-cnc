@@ -440,11 +440,9 @@ fn from_station(station: &Station) -> w::KeptMachine {
 fn station(kept: w::KeptMachine) -> Option<OfStation> {
     let config = match kept.set_up {
         None => None,
-        Some(it) => Some(
-            StationConfig::read(it.name, it.model, it.cura, it.slicing, it.settings)
-                .ok()?
-                .0,
-        ),
+        Some(it) => {
+            Some(StationConfig::read(it.name, it.model, it.cura, it.slicing, it.settings).ok()?)
+        }
     };
     let on_bed = match kept.on_bed {
         None => None,
