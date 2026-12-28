@@ -596,9 +596,16 @@ message Packet {
     Surveyed surveyed = 17;
     Relay relay = 18;
     Holds holds = 19;
+    Got got = 20;
   }
+  // If that is not 0, whoever hears this says so, with `Got` and this number. Until then it is
+  // said again a few times, with the same number: whoever has it already does nothing more.
+  fixed32 wants = 21;
   reserved 9;
 }
+
+// "I have heard that."
+message Got { fixed32 number = 1; }
 
 // One packet of something longer.
 message Said {
@@ -782,6 +789,9 @@ message Holds {
   // machines of this group are making or have made. None: nothing any more.
   repeated uint32 left = 3;
   repeated uint32 all = 4;
+  // Which device says so, and which time it is: what it said before that comes too late.
+  bytes device = 5;
+  uint32 turn = 6;
 }
 
 // Where the group that takes it has it from. The package's key there is the token, and 0.
@@ -930,6 +940,11 @@ message Digest {
   uint32 group = 1;
   uint32 count = 2;
   fixed64 sum = 3;
+  // How many devices with machines the group has.
+  uint32 devices = 4;
+  // The jobs are in 32 heaps, by a hash of their keys: the lower half of each heap's sum, four
+  // bytes for each, the lowest first. So only what differs has to be named.
+  bytes heaps = 5;
 }
 
 // "It is not. We have these."
@@ -940,6 +955,8 @@ message Known {
   // All behind this one, and up to the last of them, or to the end.
   Key behind = 3;
   bool end = 4;
+  // Only of these heaps: 1 << the number of each, added up. 0: of all.
+  uint32 heaps = 5;
 }
 
 message KnownJob {
@@ -1003,6 +1020,17 @@ message Surveyed {
   // How many of them were asked for, and the first of those.
   uint32 found = 3;
   repeated Row rows = 4;
+  // How many devices have answered.
+  uint32 devices = 5;
+  // Which time this one says it.
+  uint32 turn = 6;
+  // Only if no names are wanted: how many devices with machines each group has, so that it is
+  // known how many have not answered. 1 to 16 is what the group says itself, 17 to 32 is 16 more
+  // than what others remember of one, and 0 is not known. By the lower ten bits of the group's
+  // number: six bits for each, the lowest first; or for a few of them two bytes, the lower one
+  // first, with that number in the ten lower bits and the size in the others.
+  bytes sizes = 7;
+  bytes few_sizes = 8;
 }
 
 enum How {
