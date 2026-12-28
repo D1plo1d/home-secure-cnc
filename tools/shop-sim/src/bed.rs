@@ -17,6 +17,8 @@ pub struct Bed {
     from: Option<[f64; 4]>,
     /// Goes up whenever lines are taken away, and not only added.
     pub begun: u32,
+    /// Where a needle was at its lowest since its vacuum went on, if it is.
+    took: Option<[f64; 4]>,
 }
 
 impl Bed {
@@ -48,6 +50,10 @@ impl Bed {
             (at[1], at[2]) = (at[2] - up, up);
         }
         let live = machine.controller.status();
+        if live.tool == Kind::Needle {
+            self.watch_needle(machine);
+            return;
+        }
         let from = *self.from.get_or_insert(at);
         let gone = (at[0] - from[0]).hypot(at[1] - from[1]);
         let making = live.tool == Kind::Mill && at[2] < machine.zero()
@@ -69,6 +75,23 @@ impl Bed {
                 .push([from[0], from[1], at[0], at[1], at[2]].map(|v| v as f32));
         }
         self.from = Some(at);
+    }
+
+    /// Of a needle there are two entries for each part: where it was taken and where it was put
+    /// down, each as how the needle was turned, whether it is the second, X, Y and Z.
+    fn watch_needle(&mut self, machine: &Machine) {
+        let at = machine.position();
+        let on = machine.outputs.slots.iter().any(|slot| slot.share > 0.5);
+        match (&mut self.took, on) {
+            (None, true) => self.took = Some(at),
+            (Some(took), true) if at[2] < took[2] => *took = at,
+            (Some(took), false) => {
+                let entry = |[x, y, z, turn]: [f64; 4], put| [turn, put, x, y, z].map(|v| v as f32);
+                self.lines.extend([entry(*took, 0.0), entry(at, 1.0)]);
+                self.took = None;
+            }
+            _ => {}
+        }
     }
 
     pub fn json(

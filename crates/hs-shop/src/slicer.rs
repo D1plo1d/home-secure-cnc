@@ -65,16 +65,20 @@ pub enum Role {
     Cuts,
     /// It does nothing: it is the printers and filaments that the app knows.
     Lists,
+    /// It makes the files of a circuit board into the G-code of a mill, and lists of parts into
+    /// that of a machine with a needle.
+    Boards,
 }
 
 impl Role {
     /// All of them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Prints,
         Self::Mills,
         Self::Reads,
         Self::Cuts,
         Self::Lists,
+        Self::Boards,
     ];
 
     /// What the app calls the file.
@@ -85,6 +89,7 @@ impl Role {
             Self::Reads => "reader.pack",
             Self::Cuts => "laser.pack",
             Self::Lists => "lists.pack",
+            Self::Boards => "board.pack",
         }
     }
 
@@ -97,6 +102,7 @@ impl Role {
             Self::Reads => "READS.SLI",
             Self::Cuts => "CUTS.SLI",
             Self::Lists => "LISTS.SLI",
+            Self::Boards => "BOARDS.SLI",
         }
     }
 
@@ -107,6 +113,7 @@ impl Role {
             w::Role::ROLE_READS => Some(Self::Reads),
             w::Role::ROLE_CUTS => Some(Self::Cuts),
             w::Role::ROLE_LISTS => Some(Self::Lists),
+            w::Role::ROLE_BOARDS => Some(Self::Boards),
             _ => None,
         }
     }
@@ -118,6 +125,7 @@ impl Role {
             Self::Reads => w::Role::ROLE_READS,
             Self::Cuts => w::Role::ROLE_CUTS,
             Self::Lists => w::Role::ROLE_LISTS,
+            Self::Boards => w::Role::ROLE_BOARDS,
         }
     }
 }

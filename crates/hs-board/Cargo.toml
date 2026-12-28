@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "hs-board"
+description = "Circuit boards: from Gerber and drill files to the G-code of a mill, and from a list of parts to that of a machine that puts them on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-cut = { path = "../hs-cut" }
+hs-mill = { path = "../hs-mill" }
+libm.workspace = true

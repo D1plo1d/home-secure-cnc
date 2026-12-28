@@ -213,6 +213,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             scale: 0.0,
         },
         laser: None,
+        turns: false,
         corner: [None; 3],
         cura: String::new(),
         way: 80.0,
@@ -241,6 +242,27 @@ pub fn laser() -> StationConfig {
     laser.can.max = laser_profile().engine.limits.max;
     laser.can.scale = 1000.0;
     laser
+}
+
+/// A machine that picks parts up: as the router, with a needle in place of the spindle.
+pub fn needle() -> StationConfig {
+    let mut needle = mill();
+    needle.name = "Picker".into();
+    needle.can.tools = Tools::only(Kind::Needle);
+    (needle.can.spindle, needle.turns) = (0.0, true);
+    needle.can.min = needle_profile().engine.limits.min;
+    needle.can.max = needle_profile().engine.limits.max;
+    needle
+}
+
+fn needle_profile() -> hs_cnc::Profile {
+    let mut profile = mill_profile();
+    (profile.tools, profile.turns) = (Tools::only(Kind::Needle), true);
+    profile.spindle = 0.0;
+    profile.engine.limits.axis_speed[3] = 360.0;
+    profile.engine.limits.axis_accel[3] = 3600.0;
+    profile.engine.limits.feed = 360.0;
+    profile
 }
 
 /// A laser cutter with a print head on it.
@@ -275,6 +297,7 @@ impl Works {
                     Kind::Printer => printer_profile(),
                     Kind::Mill => mill_profile(),
                     Kind::Laser => laser_profile(),
+                    Kind::Needle => needle_profile(),
                 };
                 let mut profile = profile;
                 for (home, corner) in profile.home.iter_mut().zip(s.corner) {

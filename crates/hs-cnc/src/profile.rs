@@ -12,11 +12,13 @@ pub enum Kind {
     Mill,
     /// A laser: burns it away with light.
     Laser,
+    /// A needle with a vacuum: picks small parts up and puts them down somewhere else.
+    Needle,
 }
 
 impl Kind {
     /// All there are, in the order of their numbers.
-    pub const ALL: [Self; 3] = [Self::Printer, Self::Mill, Self::Laser];
+    pub const ALL: [Self; 4] = [Self::Printer, Self::Mill, Self::Laser, Self::Needle];
 }
 
 /// The tools of one machine: one or more [`Kind`]s. Only one of them works at a time.
@@ -46,14 +48,16 @@ impl Tools {
     }
 
     /// The one that is in use when the machine is switched on, and that the places of the
-    /// others are measured from: the print head, or else the spindle.
+    /// others are measured from: the print head, or else the spindle, or else the laser.
     pub const fn first(self) -> Kind {
         if self.has(Kind::Printer) {
             Kind::Printer
         } else if self.has(Kind::Mill) {
             Kind::Mill
-        } else {
+        } else if self.has(Kind::Laser) {
             Kind::Laser
+        } else {
+            Kind::Needle
         }
     }
 
@@ -280,7 +284,7 @@ pub struct Profile {
     /// What it makes things with.
     pub tools: Tools,
     /// Where each [`Kind`] of tool is, seen from [`Tools::first`], X and Y, in millimetres.
-    pub offset: [[f32; 2]; 3],
+    pub offset: [[f32; 2]; 4],
     /// Motors, limits and tuning.
     pub engine: EngineConfig,
     /// The order in which to home the axes.
@@ -319,6 +323,9 @@ pub struct Profile {
     pub spindle: f32,
     /// The laser, if it has one.
     pub laser: Option<Laser>,
+    /// A motor turns its needle: the one that a print head has for filament, with a degree
+    /// against the clock for each millimetre of that.
+    pub turns: bool,
     /// What says whether there is filament.
     pub sensor: FilamentSensor,
     /// What the shapers in `engine` are made from, if a job may change them.

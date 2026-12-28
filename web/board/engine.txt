@@ -1,0 +1,13 @@
+2cb33e0315a5db78a464cc05a0604eeb70a6885bd28a9b439d819cde76207587  crates/hs-board/src/copper.rs
+9d2095b1d58e11d7eefa1decced2c2f8582a67107ac8cab4dcbd8c0ea8907656  crates/hs-board/src/drill.rs
+4a00b0865b489d07ff26f8d5d85b3a2c22e416246710386ca16dcc86a5901409  crates/hs-board/src/engine.rs
+64cd281e73c4d8d922f6adb094ac3c8406eb57cfb758dddd13d61b4a53654331  crates/hs-board/src/gerber.rs
+9d0f0d65d9e05b67927070515ab45c7347b3c593188b75881306e943ad2d744f  crates/hs-board/src/lib.rs
+0a40fa7b9d1c9acd0dcbee1085ad0bb3a8536616a6a28aad8aa661444759e2c7  crates/hs-board/src/macros.rs
+baf5f5b78d8ae885398d4347db071eeafaff1a2c3ac711061dce1ade00f61be7  crates/hs-board/src/mill.rs
+8ff010c92cba5e5d96d803745620a83877207416dd487eb793e1da984be1f313  crates/hs-board/src/put.rs
+baeb8f77c8ba4d0ba03a52b400241606cd9623e0808e43f643c0c51489d27e6a  crates/hs-board/src/write.rs
+7fc56e42ac2b2cc8f0e705d90a00910f664f34ce5c4d44e8acd6ea9a3ac0c018  crates/hs-cut/src/lib.rs
+87ab0c45fea53422000fd6b0ca40e61b07cfa023b30b4e023d7aebe7da5927f2  crates/hs-cut/src/path.rs
+aedcceb1958b4c2b3375678deb58bdd7dde08e754fd04453145b8868e8724922  crates/hs-mill/src/field.rs
+f64d9b2142f2cd2731418ae16702e0e36907e45f74f15c8bf9710dc9797e87f7  web/board/engine/src/lib.rs

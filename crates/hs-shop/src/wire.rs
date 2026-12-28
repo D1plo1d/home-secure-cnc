@@ -58,6 +58,7 @@ pub(crate) fn from_kind(kind: Kind) -> w::Kind {
         Kind::Printer => w::Kind::PRINTER,
         Kind::Mill => w::Kind::MILL,
         Kind::Laser => w::Kind::LASER,
+        Kind::Needle => w::Kind::NEEDLE,
     }
 }
 
@@ -67,6 +68,7 @@ pub(crate) fn kind(kind: w::Kind) -> Option<Kind> {
         w::Kind::PRINTER => Kind::Printer,
         w::Kind::MILL => Kind::Mill,
         w::Kind::LASER => Kind::Laser,
+        w::Kind::NEEDLE => Kind::Needle,
         _ => return None,
     })
 }
