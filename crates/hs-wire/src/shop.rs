@@ -258,11 +258,14 @@ pub struct File {
     pub only: Option<Machines>,
     /// What devices call it: 68 bytes, with its length and the key to it.
     pub shared: Vec<u8>,
+    /// What the machines in `only` can do, in a `List`: other groups do not know them, and one
+    /// that is the same model and can do the same will do as well.
+    pub like: Vec<Station>,
 }
 
 impl File {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 7;
 }
 
 impl Owned for File {
@@ -274,6 +277,7 @@ impl Owned for File {
             34 => To::Message(self.needs.get_or_insert_with(Default::default)),
             42 => To::Message(self.only.get_or_insert_with(Default::default)),
             50 => To::Bytes(&mut self.shared),
+            58 => { self.like.push(Default::default()); To::Message(self.like.last_mut()?) }
             _ => return None,
         })
     }
@@ -285,6 +289,7 @@ impl Owned for File {
         if let Some(v) = &self.needs { put_message(out, 4, v); }
         if let Some(v) = &self.only { put_message(out, 5, v); }
         some_bytes(out, 6, &self.shared);
+        for v in &self.like { put_message(out, 7, v); }
     }
 }
 
@@ -1230,6 +1235,8 @@ pub enum ChangePartWhat {
     NotBeingMade,
     /// One of those made for this one of the package, counted from 0, was no good after all.
     OneMoreFor(u32),
+    /// What other groups were to make is this one's again.
+    TakeBack,
 }
 
 impl ChangePartWhat {
@@ -1239,6 +1246,7 @@ impl ChangePartWhat {
     pub const ONE_MORE: u32 = 6;
     pub const NOT_BEING_MADE: u32 = 7;
     pub const ONE_MORE_FOR: u32 = 8;
+    pub const TAKE_BACK: u32 = 9;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1251,7 +1259,7 @@ pub struct ChangePart {
 
 impl ChangePart {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 8;
+    pub const LAST: u32 = 9;
 }
 
 impl Owned for ChangePart {
@@ -1277,6 +1285,7 @@ impl Owned for ChangePart {
                 let Some(ChangePartWhat::OneMoreFor(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            74 => { self.what = Some(ChangePartWhat::TakeBack); return None }
             _ => return None,
         })
     }
@@ -1292,6 +1301,7 @@ impl Owned for ChangePart {
             Some(ChangePartWhat::OneMore) => put_length(out, 6, 0),
             Some(ChangePartWhat::NotBeingMade) => put_length(out, 7, 0),
             Some(ChangePartWhat::OneMoreFor(v)) => { put_u64(out, 8, u64::from(*v)); }
+            Some(ChangePartWhat::TakeBack) => put_length(out, 9, 0),
         }
     }
 }
@@ -2110,6 +2120,12 @@ pub enum PacketWhat {
     Hello(Hello),
     /// For the app of the other device, as JSON.
     Event(String),
+    /// Between devices of different groups: `docs/fleet.md`.
+    Idle(Idle),
+    Offer(Offer),
+    Take(Take),
+    Taken(Taken),
+    Search(Search),
 }
 
 impl PacketWhat {
@@ -2117,6 +2133,11 @@ impl PacketWhat {
     pub const ANSWER: u32 = 2;
     pub const HELLO: u32 = 3;
     pub const EVENT: u32 = 4;
+    pub const IDLE: u32 = 5;
+    pub const OFFER: u32 = 6;
+    pub const TAKE: u32 = 7;
+    pub const TAKEN: u32 = 8;
+    pub const SEARCH: u32 = 9;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2127,7 +2148,7 @@ pub struct Packet {
 
 impl Packet {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 4;
+    pub const LAST: u32 = 9;
 }
 
 impl Owned for Packet {
@@ -2153,6 +2174,31 @@ impl Owned for Packet {
                 let Some(PacketWhat::Event(v)) = &mut self.what else { return None };
                 To::Text(v)
             }
+            42 => {
+                if !matches!(self.what, Some(PacketWhat::Idle(_))) { self.what = Some(PacketWhat::Idle(Default::default())); }
+                let Some(PacketWhat::Idle(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            50 => {
+                if !matches!(self.what, Some(PacketWhat::Offer(_))) { self.what = Some(PacketWhat::Offer(Default::default())); }
+                let Some(PacketWhat::Offer(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            58 => {
+                if !matches!(self.what, Some(PacketWhat::Take(_))) { self.what = Some(PacketWhat::Take(Default::default())); }
+                let Some(PacketWhat::Take(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            66 => {
+                if !matches!(self.what, Some(PacketWhat::Taken(_))) { self.what = Some(PacketWhat::Taken(Default::default())); }
+                let Some(PacketWhat::Taken(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            74 => {
+                if !matches!(self.what, Some(PacketWhat::Search(_))) { self.what = Some(PacketWhat::Search(Default::default())); }
+                let Some(PacketWhat::Search(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -2164,6 +2210,11 @@ impl Owned for Packet {
             Some(PacketWhat::Answer(v)) => { put_message(out, 2, v); }
             Some(PacketWhat::Hello(v)) => { put_message(out, 3, v); }
             Some(PacketWhat::Event(v)) => { put_bytes(out, 4, v.as_bytes()); }
+            Some(PacketWhat::Idle(v)) => { put_message(out, 5, v); }
+            Some(PacketWhat::Offer(v)) => { put_message(out, 6, v); }
+            Some(PacketWhat::Take(v)) => { put_message(out, 7, v); }
+            Some(PacketWhat::Taken(v)) => { put_message(out, 8, v); }
+            Some(PacketWhat::Search(v)) => { put_message(out, 9, v); }
         }
     }
 }
@@ -2338,13 +2389,15 @@ pub struct Station {
     pub tools: Vec<u32>,
     /// Which `S` is its laser's full power.
     pub scale: f32,
+    /// It has nothing to do, and there is nothing for it.
+    pub idle: bool,
     /// `None`: nothing, or something that is not known.
     pub shape: Option<StationShape>,
 }
 
 impl Station {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 20;
+    pub const LAST: u32 = 21;
 }
 
 impl Owned for Station {
@@ -2368,6 +2421,7 @@ impl Owned for Station {
             144 => To::Bool(&mut self.by_hand),
             152 | 154 => To::U32s(&mut self.tools),
             165 => To::F32(&mut self.scale),
+            168 => To::Bool(&mut self.idle),
             61 => {
                 if !matches!(self.shape, Some(StationShape::Round(_))) { self.shape = Some(StationShape::Round(Default::default())); }
                 let Some(StationShape::Round(v)) = &mut self.shape else { return None };
@@ -2406,6 +2460,7 @@ impl Owned for Station {
         some_u64(out, 18, u64::from(self.by_hand));
         u32::put_all(out, 19, &self.tools);
         if self.scale.to_bits() != 0 { put_fixed32(out, 20, self.scale.to_bits()); }
+        some_u64(out, 21, u64::from(self.idle));
     }
 }
 
@@ -2470,11 +2525,15 @@ pub struct Sheet {
     pub held: bool,
     /// What devices call the file that says what it is made of, a `List`.
     pub list: Vec<u8>,
+    /// Only some of one part of it is this group's to make, for another group.
+    pub origin: Option<Origin>,
+    /// When it was added, in seconds since 1970, if anybody knew.
+    pub added: u32,
 }
 
 impl Sheet {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 4;
+    pub const LAST: u32 = 6;
 }
 
 impl Owned for Sheet {
@@ -2484,6 +2543,8 @@ impl Owned for Sheet {
             16 => To::U32(&mut self.copies),
             24 => To::Bool(&mut self.held),
             34 => To::Bytes(&mut self.list),
+            42 => To::Message(self.origin.get_or_insert_with(Default::default)),
+            48 => To::U32(&mut self.added),
             _ => return None,
         })
     }
@@ -2493,6 +2554,8 @@ impl Owned for Sheet {
         some_u64(out, 2, u64::from(self.copies));
         some_u64(out, 3, u64::from(self.held));
         some_bytes(out, 4, &self.list);
+        if let Some(v) = &self.origin { put_message(out, 5, v); }
+        some_u64(out, 6, u64::from(self.added));
     }
 }
 
@@ -2512,11 +2575,19 @@ pub struct Tally {
     pub any: Vec<Material>,
     pub near: u32,
     pub as_loaded: bool,
+    /// What other groups make.
+    pub lots: Vec<Lot>,
+    /// How many those have made whose lots are over.
+    pub outside: u32,
+    /// And for which of the package's copies, as far as that is known.
+    pub outside_sets: Vec<u32>,
+    /// The number of the next lot.
+    pub next_lot: u32,
 }
 
 impl Tally {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 10;
+    pub const LAST: u32 = 14;
 }
 
 impl Owned for Tally {
@@ -2532,6 +2603,10 @@ impl Owned for Tally {
             66 => { self.any.push(Default::default()); To::Message(self.any.last_mut()?) }
             72 => To::U32(&mut self.near),
             80 => To::Bool(&mut self.as_loaded),
+            90 => { self.lots.push(Default::default()); To::Message(self.lots.last_mut()?) }
+            96 => To::U32(&mut self.outside),
+            104 | 106 => To::U32s(&mut self.outside_sets),
+            112 => To::U32(&mut self.next_lot),
             _ => return None,
         })
     }
@@ -2547,6 +2622,10 @@ impl Owned for Tally {
         for v in &self.any { put_message(out, 8, v); }
         some_u64(out, 9, u64::from(self.near));
         some_u64(out, 10, u64::from(self.as_loaded));
+        for v in &self.lots { put_message(out, 11, v); }
+        some_u64(out, 12, u64::from(self.outside));
+        u32::put_all(out, 13, &self.outside_sets);
+        some_u64(out, 14, u64::from(self.next_lot));
     }
 }
 
@@ -2666,6 +2745,322 @@ impl Owned for Claim {
         if let Some(v) = &self.by { put_message(out, 1, v); }
         if self.token != 0 { put_fixed32(out, 2, self.token); }
         some_bytes(out, 3, self.name.as_bytes());
+    }
+}
+
+/// How the group that gives a lot has it in its `Tally`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lot {
+    pub group: u32,
+    pub token: u64,
+    pub count: u32,
+    pub made: u32,
+    pub number: u32,
+    /// Of all that are to be made of the part, in the order of the package's copies, which one is
+    /// the first, counted from 1. 0: it does not matter.
+    pub first: u32,
+}
+
+impl Lot {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 6;
+}
+
+impl Owned for Lot {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            17 => To::U64(&mut self.token),
+            24 => To::U32(&mut self.count),
+            32 => To::U32(&mut self.made),
+            40 => To::U32(&mut self.number),
+            48 => To::U32(&mut self.first),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.token != 0 { put_fixed64(out, 2, self.token); }
+        some_u64(out, 3, u64::from(self.count));
+        some_u64(out, 4, u64::from(self.made));
+        some_u64(out, 5, u64::from(self.number));
+        some_u64(out, 6, u64::from(self.first));
+    }
+}
+
+/// Where the group that takes it has it from. The package's key there is the token, and 0.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Origin {
+    pub group: u32,
+    pub of: Option<OfPart>,
+    /// The giver has it in its records. Before that nothing is begun.
+    pub settled: bool,
+    /// Since when: a device of the giver's that is not as far as that yet cannot say anything.
+    pub term: u64,
+    pub count: u32,
+    /// As in `Lot`.
+    pub first: u32,
+    /// How many of the part each of the package's copies has, and how many copies there are.
+    pub each: u32,
+    pub copies: u32,
+}
+
+impl Origin {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 8;
+}
+
+impl Owned for Origin {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => To::Message(self.of.get_or_insert_with(Default::default)),
+            24 => To::Bool(&mut self.settled),
+            32 => To::U64(&mut self.term),
+            40 => To::U32(&mut self.count),
+            48 => To::U32(&mut self.first),
+            56 => To::U32(&mut self.each),
+            64 => To::U32(&mut self.copies),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if let Some(v) = &self.of { put_message(out, 2, v); }
+        some_u64(out, 3, u64::from(self.settled));
+        some_u64(out, 4, self.term);
+        some_u64(out, 5, u64::from(self.count));
+        some_u64(out, 6, u64::from(self.first));
+        some_u64(out, 7, u64::from(self.each));
+        some_u64(out, 8, u64::from(self.copies));
+    }
+}
+
+/// "We have machines that do nothing."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Idle {
+    pub group: u32,
+    /// The answer has it too.
+    pub number: u32,
+    /// One of each sort, and how many of it there are.
+    pub machines: Vec<Station>,
+    pub count: Vec<u32>,
+    /// They would put other filament on for it.
+    pub loads: bool,
+}
+
+impl Idle {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 5;
+}
+
+impl Owned for Idle {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            21 => To::U32(&mut self.number),
+            26 => { self.machines.push(Default::default()); To::Message(self.machines.last_mut()?) }
+            32 | 34 => To::U32s(&mut self.count),
+            40 => To::Bool(&mut self.loads),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.number != 0 { put_fixed32(out, 2, self.number); }
+        for v in &self.machines { put_message(out, 3, v); }
+        u32::put_all(out, 4, &self.count);
+        some_u64(out, 5, u64::from(self.loads));
+    }
+}
+
+/// "You could make this." Nobody keeps it for them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Offer {
+    pub group: u32,
+    pub number: u32,
+    /// 0: there is nothing.
+    pub count: u32,
+    pub of: Option<OfPart>,
+    pub list: Vec<u8>,
+    pub added: u32,
+}
+
+impl Offer {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 6;
+}
+
+impl Owned for Offer {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            21 => To::U32(&mut self.number),
+            24 => To::U32(&mut self.count),
+            34 => To::Message(self.of.get_or_insert_with(Default::default)),
+            42 => To::Bytes(&mut self.list),
+            48 => To::U32(&mut self.added),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.number != 0 { put_fixed32(out, 2, self.number); }
+        some_u64(out, 3, u64::from(self.count));
+        if let Some(v) = &self.of { put_message(out, 4, v); }
+        some_bytes(out, 5, &self.list);
+        some_u64(out, 6, u64::from(self.added));
+    }
+}
+
+/// "We have this lot of yours, and it stands so."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Take {
+    pub group: u32,
+    pub token: u64,
+    pub of: Option<OfPart>,
+    /// 0: we have no such lot.
+    pub count: u32,
+    pub made: u32,
+    /// All is made, and nothing will change about it any more.
+    pub over: bool,
+    /// As in `Origin`; 0 while it is not settled.
+    pub term: u64,
+    pub since: u32,
+}
+
+impl Take {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 8;
+}
+
+impl Owned for Take {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            17 => To::U64(&mut self.token),
+            26 => To::Message(self.of.get_or_insert_with(Default::default)),
+            32 => To::U32(&mut self.count),
+            40 => To::U32(&mut self.made),
+            48 => To::Bool(&mut self.over),
+            56 => To::U64(&mut self.term),
+            64 => To::U32(&mut self.since),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.token != 0 { put_fixed64(out, 2, self.token); }
+        if let Some(v) = &self.of { put_message(out, 3, v); }
+        some_u64(out, 4, u64::from(self.count));
+        some_u64(out, 5, u64::from(self.made));
+        some_u64(out, 6, u64::from(self.over));
+        some_u64(out, 7, self.term);
+        some_u64(out, 8, u64::from(self.since));
+    }
+}
+
+/// "And so it stands with us."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Taken {
+    pub group: u32,
+    pub token: u64,
+    /// 0: it is not yours to make, or not any more.
+    pub count: u32,
+    pub made: u32,
+    pub over: bool,
+    pub term: u64,
+    pub since: u32,
+    pub first: u32,
+    pub each: u32,
+    pub copies: u32,
+    pub of: Option<OfPart>,
+}
+
+impl Taken {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 11;
+}
+
+impl Owned for Taken {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            17 => To::U64(&mut self.token),
+            24 => To::U32(&mut self.count),
+            32 => To::U32(&mut self.made),
+            40 => To::Bool(&mut self.over),
+            48 => To::U64(&mut self.term),
+            56 => To::U32(&mut self.since),
+            64 => To::U32(&mut self.first),
+            72 => To::U32(&mut self.each),
+            80 => To::U32(&mut self.copies),
+            90 => To::Message(self.of.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.token != 0 { put_fixed64(out, 2, self.token); }
+        some_u64(out, 3, u64::from(self.count));
+        some_u64(out, 4, u64::from(self.made));
+        some_u64(out, 5, u64::from(self.over));
+        some_u64(out, 6, self.term);
+        some_u64(out, 7, u64::from(self.since));
+        some_u64(out, 8, u64::from(self.first));
+        some_u64(out, 9, u64::from(self.each));
+        some_u64(out, 10, u64::from(self.copies));
+        if let Some(v) = &self.of { put_message(out, 11, v); }
+    }
+}
+
+/// "Who can make this?" It is passed on from device to device, so it gets to all of the fleet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Search {
+    pub group: u32,
+    /// Whom to answer.
+    pub device: Vec<u8>,
+    pub number: u32,
+    pub needs: Option<Needs>,
+    pub wish: Option<Wish>,
+    pub like: Vec<Station>,
+    /// To everybody. Otherwise it is only for the group of the device that gets it.
+    pub pass_on: bool,
+}
+
+impl Search {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 7;
+}
+
+impl Owned for Search {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => To::Bytes(&mut self.device),
+            29 => To::U32(&mut self.number),
+            34 => To::Message(self.needs.get_or_insert_with(Default::default)),
+            42 => To::Message(self.wish.get_or_insert_with(Default::default)),
+            50 => { self.like.push(Default::default()); To::Message(self.like.last_mut()?) }
+            56 => To::Bool(&mut self.pass_on),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        some_bytes(out, 2, &self.device);
+        if self.number != 0 { put_fixed32(out, 3, self.number); }
+        if let Some(v) = &self.needs { put_message(out, 4, v); }
+        if let Some(v) = &self.wish { put_message(out, 5, v); }
+        for v in &self.like { put_message(out, 6, v); }
+        some_u64(out, 7, u64::from(self.pass_on));
     }
 }
 

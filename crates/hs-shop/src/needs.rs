@@ -207,6 +207,14 @@ pub struct Can {
     pub scale: f32,
 }
 
+impl Can {
+    /// Whether what was sliced for this machine can go on another: it is of the same model, and
+    /// nothing about it is different.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        !self.model.is_empty() && self == other
+    }
+}
+
 /// Why a machine will never make something as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Never {

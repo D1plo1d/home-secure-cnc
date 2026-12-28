@@ -44,7 +44,7 @@ impl Records {
                 self.now.remove(&change.key);
             }
             Some(value) => {
-                assert!(value.len() <= 512, "{}", value.len());
+                assert!(value.len() <= 2048, "{}", value.len());
                 let size = |(key, (_, value)): (&Vec<u8>, &(Version, Vec<u8>))| {
                     16 + key.len() + value.len()
                 };

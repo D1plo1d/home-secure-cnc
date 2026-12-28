@@ -91,6 +91,24 @@ pub fn set_up(panel: &mut Panel, setup: &hs_device::Setup<'_>) {
     panel.set_up(setup.link, stands);
 }
 
+/// For `Machine::cell`.
+pub fn cell<F: Files>(shop: &mut Shop<F>, cell: &hs_device::Cell, random: u64) {
+    shop.set_group(cell.me, &cell.others, random);
+    shop.set_number(cell.number);
+}
+
+/// For `Machine::say_far`.
+pub fn say_far<F: Files>(shop: &mut Shop<F>) -> Option<(hs_device::Far, Vec<u8>)> {
+    let (to, message) = shop.say_far()?;
+    let to = match to {
+        hs_shop::Far::Anyone => hs_device::Far::Anyone,
+        hs_shop::Far::Near => hs_device::Far::Near,
+        hs_shop::Far::Group(group) => hs_device::Far::Cell(group),
+        hs_shop::Far::Device(member) => hs_device::Far::Device(member),
+    };
+    Some((to, message))
+}
+
 /// For `Machine::fetch`.
 pub fn fetch<F: Files>(shop: &Shop<F>) -> Option<Fetch> {
     let (shared, home) = shop.wanted()?;
@@ -98,6 +116,7 @@ pub fn fetch<F: Files>(shop: &Shop<F>) -> Option<Fetch> {
         file: FileRef::from_bytes(&shared)?,
         // The slicer is nobody's in particular.
         from: Vec::from_iter((home != hs_shop::HERE).then_some(home)),
+        cell: shop.wanted_from(),
     })
 }
 

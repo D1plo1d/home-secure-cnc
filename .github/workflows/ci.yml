@@ -248,6 +248,8 @@ jobs:
           timeout 500 node tools/shop-sim/through.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Printers with a device each, and one queue
         run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: One queue over several groups of printers
+        run: timeout 500 node tools/shop-sim/fleet.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A laser cutter, with a file from LightBurn and with a drawing

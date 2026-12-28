@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{Needs, Wish};
+use crate::{Can, Needs, Origin, Wish};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -18,6 +18,8 @@ pub struct File {
     /// The machines it was sliced for; `None` for any that can
     /// make it.
     pub only: Option<Vec<Which>>,
+    /// What those can do: another of the same model that can do the same will do too.
+    pub like: Vec<Can>,
     /// Whether it was added here, and is not a copy of what another device has.
     pub own: bool,
     /// Whether it is here, and not only known from a list ([`Share`]).
@@ -162,6 +164,8 @@ pub struct Part {
     pub made: u16,
     /// How many are being made.
     pub making: u16,
+    /// How many of those other groups are to make.
+    pub away: u16,
     /// How many are made for each of the package's copies, as far as anybody knows:
     /// [`Self::for_each`].
     pub sets: Vec<u16>,
@@ -240,6 +244,8 @@ pub struct Package {
     pub share: Share,
     /// The file of the assembly that it was made from, with its instructions, if it was.
     pub book: Option<u32>,
+    /// It is another group's, and this one makes some of one part of it.
+    pub origin: Option<Origin>,
 }
 
 impl Package {
@@ -253,7 +259,7 @@ impl Package {
     /// How many whole packages are made: every part of them.
     pub fn whole(&self) -> u16 {
         if self.copies > SETS {
-            let parts = self.parts.iter();
+            let parts = self.parts.iter().filter(|part| part.copies > 0);
             let whole = parts.map(|part| part.made / part.copies.max(1)).min();
             return whole.unwrap_or(0);
         }
@@ -295,7 +301,7 @@ impl Package {
     }
 
     fn is_making(&self) -> bool {
-        self.parts.iter().any(|part| part.making > 0)
+        self.parts.iter().any(|part| part.making > part.away)
     }
 }
 

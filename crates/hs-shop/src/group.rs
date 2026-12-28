@@ -12,16 +12,16 @@
 
 use crate::agree::Board;
 use crate::api::not_understood;
+use crate::lend::Lending;
 use crate::queue::{HERE, Job, Key, Member, Which};
 use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::slicer::{Release, Role};
 use crate::talk::{Heard, Talk};
-use crate::{Can, Material, Shape, Shared, wire};
+use crate::{Can, Material, Shared, wire};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Kind, Tools};
 use hs_wire::{self as w, Message};
 
 /// The version of what devices say to each other and agree on, and the oldest one that this
@@ -83,6 +83,8 @@ pub(crate) struct OtherStation {
     changing: Option<Material>,
     /// It asks for material for this part.
     asks: Option<(Key, u32)>,
+    /// It has nothing to do.
+    idle: bool,
 }
 
 /// Why two devices do not understand each other.
@@ -158,6 +160,8 @@ pub(crate) struct Group {
     events: VecDeque<Vec<u8>>,
     tickets: Tickets,
     next: u32,
+    /// What it has to do with other groups.
+    pub(crate) lending: Lending,
 }
 
 impl Default for Group {
@@ -182,6 +186,7 @@ impl Default for Group {
             events: VecDeque::new(),
             tickets: Vec::new(),
             next: 0,
+            lending: Lending::default(),
         }
     }
 }
@@ -221,23 +226,7 @@ impl Group {
         self.others
             .iter()
             .filter(move |other| !present || self.is_present(other))
-            .flat_map(|other| {
-                other.stations.iter().map(|s| View {
-                    which: Which {
-                        device: other.id,
-                        i: s.i,
-                    },
-                    can: &s.can,
-                    loaded: s.loaded.as_ref(),
-                    left: s.left,
-                    swaps: s.swaps,
-                    by_hand: s.by_hand,
-                    anyway: None,
-                    resting: s.resting,
-                    changing: s.changing.as_ref(),
-                    asks: s.asks,
-                })
-            })
+            .flat_map(|other| other.stations.iter().map(|s| s.view(other.id)))
     }
 
     /// A number for a request.
@@ -248,81 +237,33 @@ impl Group {
 }
 
 fn from_station(station: &Station, left: Option<f32>) -> w::Station {
-    let can = &station.config.can;
     let changing = station.guide.as_ref().and_then(|guide| guide.to.as_ref());
     // What only its own device knows of means nothing to others.
     let asks = station.wants.as_ref().map(|(job, _)| job);
     let asks = asks.filter(|job| job.home != HERE);
     w::Station {
         number: station.no.into(),
-        kind: wire::from_kind(can.tools.first()),
-        tools: can
-            .tools
-            .iter()
-            .map(|tool| wire::from_kind(tool).0)
-            .collect(),
-        model: wire::cut(&can.model),
-        min: can.min.into(),
-        max: can.max.into(),
-        heat: can.heat.into(),
-        shape: match can.shape {
-            Shape::Square => None,
-            Shape::Round(reach) => Some(w::StationShape::Round(reach)),
-            Shape::Belt(clear) => Some(w::StationShape::Belt(clear)),
-        },
-        finest: can.finest.into(),
-        nozzle: can.nozzle.into(),
-        // Devices of before December 2026 have the number of a laser's full power here.
-        spindle: match can.tools == Tools::only(Kind::Laser) {
-            true => can.scale,
-            false => can.spindle,
-        },
-        scale: can.scale,
         resting: station.resting || station.config.unchecked,
         loaded: station.loaded.as_ref().map(wire::from_material),
         changing: changing.map(wire::from_material),
-        asks: asks.map(|job| w::OfPart {
-            package: Some(wire::from_key(crate::share::key_of(job))),
-            part: job.part,
-        }),
+        asks: asks.map(|job| wire::from_part((crate::share::key_of(job), job.part))),
         left,
         swaps: station.swaps || station.is_alone(),
         by_hand: station.by_hand,
+        idle: station.idle,
+        ..wire::from_can(&station.config.can)
     }
 }
 
-fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
+pub(crate) fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
     let material = |material: Option<w::Material>| match material {
         None => Some(None),
         Some(material) => wire::material(material).map(Some),
     };
-    let first = wire::kind(from.kind)?;
-    // One of them that this device does not know is one that it need not know of.
-    let known = from
-        .tools
-        .iter()
-        .filter_map(|tool| wire::kind(w::Kind(*tool)));
-    let tools = known.fold(Tools::only(first), Tools::with);
-    let is_old = from.tools.is_empty() && first == Kind::Laser;
     Some(OtherStation {
         i: u8::try_from(from.number).ok()?,
         name: wire::short(name)?,
-        can: Can {
-            tools,
-            model: wire::short(from.model)?,
-            min: wire::numbers(&from.min),
-            max: wire::numbers(&from.max),
-            heat: wire::numbers(&from.heat),
-            shape: match from.shape {
-                None => Shape::Square,
-                Some(w::StationShape::Round(reach)) => Shape::Round(reach),
-                Some(w::StationShape::Belt(clear)) => Shape::Belt(clear),
-            },
-            finest: wire::u16_of(from.finest),
-            nozzle: wire::u16_of(from.nozzle),
-            spindle: from.spindle,
-            scale: if is_old { from.spindle } else { from.scale },
-        },
+        can: wire::can(&from)?,
         loaded: material(from.loaded)?,
         left: from.left,
         swaps: from.swaps,
@@ -331,9 +272,29 @@ fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
         changing: material(from.changing)?,
         asks: match from.asks {
             None => None,
-            Some(asks) => Some((wire::key(&asks.package?)?, asks.part)),
+            Some(asks) => Some(wire::part(&asks)?),
         },
+        idle: from.idle,
     })
+}
+
+impl OtherStation {
+    /// The machine, as far as it matters for who makes what.
+    pub(crate) fn view(&self, device: Member) -> View<'_> {
+        View {
+            which: Which { device, i: self.i },
+            can: &self.can,
+            loaded: self.loaded.as_ref(),
+            left: self.left,
+            swaps: self.swaps,
+            by_hand: self.by_hand,
+            anyway: None,
+            resting: self.resting,
+            changing: self.changing.as_ref(),
+            asks: self.asks,
+            idle: self.idle,
+        }
+    }
 }
 
 impl<F: Files> Shop<F> {
@@ -408,7 +369,8 @@ impl<F: Files> Shop<F> {
             return;
         }
         let heard = match what {
-            w::PacketWhat::Hello(_) => None,
+            w::PacketWhat::Question(said) => self.group.talk.hear_question(now, from, said),
+            w::PacketWhat::Answer(said) => self.group.talk.hear_answer(now, from, said),
             w::PacketWhat::Event(event) => {
                 if let Some(event) = event.strip_prefix('{') {
                     let from = hex(&from);
@@ -420,8 +382,8 @@ impl<F: Files> Shop<F> {
                 }
                 None
             }
-            w::PacketWhat::Question(said) => self.group.talk.hear_question(now, from, said),
-            w::PacketWhat::Answer(said) => self.group.talk.hear_answer(now, from, said),
+            // The rest is between groups.
+            _ => None,
         };
         match heard {
             Some(Heard::Question(number, question)) => {
@@ -649,6 +611,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hs_cnc::{Kind, Tools};
 
     #[test]
     fn devices_know_when_they_do_not_understand_each_other() {

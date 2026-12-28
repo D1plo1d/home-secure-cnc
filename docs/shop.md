@@ -258,8 +258,10 @@ changes, the app asks for everything again.
 A printer's chip drives one machine, so several printers are several devices. They
 share one queue once their owner has said that they work together: "Share the queue
 with another printer" in the app of any of them. Home Secure sees to who is of the
-group and to what they say to each other (its `docs/protocols/cluster.md`); at most
-sixteen. Whoever may use one of them can then use them all.
+group and to what they say to each other (its `docs/protocols/cluster.md`). Whoever may use one of
+them can then use them all. A *group* is at most sixteen devices, which agree on what
+follows; more than that are many groups with one queue between them:
+[`fleet.md`](fleet.md).
 
 **The queue belongs to the group, and not to any one device.** Every device has all of
 it. The one that a package was added on can be switched off for good, and the others go
@@ -352,4 +354,4 @@ one's app, it also sends that one what its machines say twice a second.
 ## Not built yet
 
 Several spools in one printer; printing with several
-filaments at once; groups of more than sixteen.
+filaments at once.
