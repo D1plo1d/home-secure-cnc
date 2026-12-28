@@ -11,11 +11,12 @@ use crate::{
     Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
 };
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
-    Settings, State, Status, What as Is, Wrong, extra_sections,
+    SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
 };
 use hs_macro::Macros;
 
@@ -273,6 +274,9 @@ pub struct StationConfig {
     pub unmeasured: bool,
     /// Fans, lights and the like that not every machine has.
     pub things: Vec<Thing>,
+    /// What the screws of its bed are called, and how far one goes in a turn, in millimetres:
+    /// down if it is less than nothing.
+    pub screws: (Vec<String>, f32),
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -334,11 +338,31 @@ impl StationConfig {
             unchecked: read.unchecked,
             unmeasured: read.unmeasured,
             things: things(&settings, &read.profile),
+            screws: screws(&settings),
             slicing,
             settings,
         };
         Ok((config, read))
     }
+}
+
+/// Klipper's `[screws_tilt_adjust]`.
+fn screws(settings: &str) -> (Vec<String>, f32) {
+    let of = |key: &str| setting(settings, "screws_tilt_adjust", key);
+    let names = (1..=SCREWS).map_while(|i| {
+        let place = of(&format!("screw{i}"))?;
+        let name = of(&format!("screw{i}_name"));
+        Some(name.map_or_else(|| format!("The one at {place}"), Into::into))
+    });
+    let thread = of("screw_thread").unwrap_or("CW-M3");
+    let turn = match thread.rsplit_once('M').map(|(_, size)| size) {
+        Some("4") => 0.7,
+        Some("5") => 0.8,
+        Some("6") => 1.0,
+        _ => 0.5,
+    };
+    let way = if thread.starts_with("CCW") { -1.0 } else { 1.0 };
+    (names.collect(), way * turn)
 }
 
 /// Something that not every machine has: `hs_cnc::Extras`.

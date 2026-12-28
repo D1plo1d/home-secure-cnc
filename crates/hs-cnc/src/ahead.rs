@@ -61,8 +61,12 @@ impl<'a> Ahead<'a> {
         bytes.len()
     }
 
-    /// Takes the next bytes, which are at `at`, and says how many there were.
+    /// Takes the next bytes, which are at `at`, and says how many there were. If that is before
+    /// those that are here, the job goes round in a loop, and wants them again.
     pub fn take(&mut self, at: u32, out: &mut [u8]) -> usize {
+        if at < self.from {
+            (self.from, self.to) = (at, at);
+        }
         if at != self.from || self.holds() == 0 {
             return 0;
         }

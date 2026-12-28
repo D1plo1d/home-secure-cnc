@@ -90,6 +90,7 @@ fn stage(name: &str) -> Stage {
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        screws: Default::default(),
         slicing: String::new(),
         settings: String::new(),
     };
@@ -179,6 +180,7 @@ impl Stage {
             made: [[0.0; 3], [100.0, 100.0, 20.0]],
             z: 20.0,
             raised: 0.0,
+            left_out: [None; hs_cnc::OUT],
         });
         let status = &mut self.drive.status;
         (status.state, status.job) = (State::Running, true);
@@ -456,6 +458,8 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Trouble::TooHot,
             Trouble::CannotDo,
             Trouble::NoTouch,
+            Trouble::Unsteady,
+            Trouble::Uneven,
             Trouble::Macro,
         ] {
             for shape in [Shape::Square, Shape::Belt(200.0)] {
