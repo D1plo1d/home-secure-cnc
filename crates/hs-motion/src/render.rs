@@ -149,7 +149,7 @@ impl Renderer {
             && Smoothed::fits(config.pressure_smooth, lag)
     }
 
-    /// The same with this room. The settings have to be [sound](Self::is_sound).
+    /// The same with this room. The settings have to be sound, as `new` finds out.
     pub fn with(room: Filters, config: &MachineConfig, position: [f32; 3]) -> Self {
         let [x, y, z] = position.map(units);
         let position = [x, y, z, 0];
