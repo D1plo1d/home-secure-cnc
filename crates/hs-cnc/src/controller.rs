@@ -4037,9 +4037,6 @@ impl<const N: usize> Controller<N> {
             extrude = ((e - self.modes.e) * self.modes.flow) as f32;
             self.modes.e = e;
         }
-        if self.modes.motion >= 2 {
-            self.check_homed()?;
-        }
         let to = self.allowed(to, extrude, self.modes.motion < 2)?;
         let feed = self.modes.feed * self.speed;
         let beam = self.beam();
@@ -4064,7 +4061,10 @@ impl<const N: usize> Controller<N> {
         if extrude != 0.0 && !self.is_warm() && !self.is_reading() {
             return Err(Trouble::Cold);
         }
-        if to != self.said_end() {
+        let from = self.said_end();
+        // As with Klipper only what moves has to know where it is. A delta's three do together.
+        let moves = [0, 1, 2].map(|i| to[i] != from[i] || !straight && i < 2);
+        if self.is_delta() && moves.contains(&true) || (0..3).any(|i| moves[i] && !self.homed[i]) {
             self.check_homed()?;
         }
         // What slicers have printers do before and after a print counts on Marlin,

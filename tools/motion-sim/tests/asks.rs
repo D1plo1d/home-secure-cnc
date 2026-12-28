@@ -150,7 +150,10 @@ fn it_says_how_far_to_turn_each_screw() {
     m.start("SCREWS_TILT_CALCULATE MAX_DEVIATION=0.1\n");
     assert!(m.finish(900));
     let ended = m.controller.status().ended;
-    assert!(matches!(ended, Some(Ended::Failed(Trouble::Uneven, _))), "{ended:?}");
+    assert!(
+        matches!(ended, Some(Ended::Failed(Trouble::Uneven, _))),
+        "{ended:?}"
+    );
 }
 
 #[test]
@@ -188,7 +191,9 @@ fn one_motor_turns_alone() {
     let most = path.iter().map(away).fold(f64::MIN, f64::max);
     assert!((most - 1.0).abs() < 0.03, "{most}");
     // There and back, ten times.
-    let ups = path.windows(2).filter(|w| away(&w[0]) < 0.5 && away(&w[1]) >= 0.5);
+    let ups = path
+        .windows(2)
+        .filter(|w| away(&w[0]) < 0.5 && away(&w[1]) >= 0.5);
     assert_eq!(ups.count(), 10);
     assert!((m.position()[0] - before[0]).abs() < 0.02);
     let job = "FORCE_MOVE STEPPER=stepper_y DISTANCE=-12.5 VELOCITY=20 ACCEL=100\n";
@@ -212,7 +217,10 @@ fn part_of_a_job_goes_round() {
                SDCARD_LOOP_BEGIN COUNT=2\nG1 Y5\nSDCARD_LOOP_END\nG90\nSDCARD_LOOP_END\n";
     told(&mut m, job);
     let [x, y, ..] = m.position();
-    assert!((x - 50.0).abs() < 0.02 && (y - 50.0).abs() < 0.02, "{x} {y}");
+    assert!(
+        (x - 50.0).abs() < 0.02 && (y - 50.0).abs() < 0.02,
+        "{x} {y}"
+    );
     // It goes on for ever, until it is told not to.
     m.start("G90\nSDCARD_LOOP_BEGIN COUNT=0\nG1 X60\nG1 X70\nSDCARD_LOOP_END\nG1 X120\n");
     m.run(20_000);

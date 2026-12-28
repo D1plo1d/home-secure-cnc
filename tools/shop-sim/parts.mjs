@@ -71,8 +71,10 @@ try {
   await card().getByRole("button", { name: "It came out well" }).waitFor({ timeout: 300000 });
   const bed = await (await fetch(`http://localhost:${port}/bed/0`)).json();
   check(bed.bad === 0, "every pulse was one a motor driver can follow");
-  const high = (x, y) => Math.max(...(bed.laid || []).filter((p) => p[0] > x && p[0] < x + 30 && p[1] > y && p[1] < y + 30).map((p) => p[2]), 0);
-  if (bed.laid) check(high(40, 40) > 11.5 && high(110, 40) < 11, `one of them is not as high as the others (${THINGS.map(([, x, y]) => high(x, y))})`);
+  const lines = Array.from({ length: bed.lines.length / 5 }, (_, k) => bed.lines.slice(5 * k, 5 * k + 5));
+  const high = ([, x, y]) => Math.max(0, ...lines.filter(([a, b]) => a > x - 1 && a < x + 31 && b > y - 1 && b < y + 31).map(([,,,, z]) => z));
+  const [one, two, three] = THINGS.map(high);
+  check(one > 11.5 && three > 11.5 && two < 11, `one of them is not as high as the others (${one}, ${two}, ${three})`);
   step("one that has come off is left out, and the others are made");
   check(!failed, "nothing went wrong in the page");
 } catch (error) {

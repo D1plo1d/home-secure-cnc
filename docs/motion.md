@@ -171,7 +171,7 @@ That was by accident, and is as with Klipper now:
 |---|---|---|
 | The first step after a motor has turned round | at half a step | a quarter of a step later, so that it does not tremble. Klipper drops steps to and fro within 0.75 ms instead |
 | Moves shorter than 5 µm on each axis | planned like any other, so the head nearly stops | joined to the next |
-| Look-ahead | by time, any number of moves | 128 moves. Very short ones at high speed come out slower: see below |
+| Look-ahead | by time, any number of moves | 128 moves, and no more once those are ten seconds. Very short ones at high speed come out slower: see below |
 | `M204` and `SET_VELOCITY_LIMIT` | may ask for more than `printer.cfg` has, and count until it is restarted | held to `printer.cfg`, and count for one job |
 | Speed | any | up to 2000 mm/s, and as many steps as a pin can make: [see below](#how-fast) |
 | `M220` | any | 10 to 300% |
