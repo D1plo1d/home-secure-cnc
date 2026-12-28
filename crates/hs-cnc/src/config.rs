@@ -918,6 +918,14 @@ fn places<const N: usize>(
 fn more(config: &Config<'_>) -> Result<More, Wrong> {
     let mut more = More {
         force: config.is_yes("force_move", "enable_force_move"),
+        places: config.is_yes("force_move", "enable_force_move") || config.has("homing_override"),
+        // A line that goes on from the one before it is part of a macro.
+        measures: config.0.lines().any(|line| {
+            let says = "BED_MESH_CALIBRATE";
+            let line = line.trim_start();
+            line.get(..says.len())
+                .is_some_and(|line| line.eq_ignore_ascii_case(says))
+        }),
         loops: config.has("sdcard_loop"),
         ..More::NONE
     };

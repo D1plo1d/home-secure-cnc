@@ -7,7 +7,7 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, Retraction};
+use crate::{EXTRAS, Ended, OUT, Object, Retraction, State, Status, Told};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -108,9 +108,35 @@ impl Names {
                 return None;
             }
         }
-        let own = ["SET_GCODE_VARIABLE", "SAVE_VARIABLE"];
-        let fits = names.len == 0 || own.iter().all(|name| names.add(name.as_bytes()));
-        fits.then_some(names)
+        let has = |wanted: &str| {
+            let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
+            heads.any(|head| head.trim_start().starts_with(wanted))
+        };
+        let own: [(bool, &[&str]); 7] = [
+            // What people are to see.
+            (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
+            (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
+            (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
+            (has("homing_override]"), &["G28"]),
+            // What is to be written down.
+            (
+                true,
+                &[
+                    "SAVE_CONFIG",
+                    "Z_OFFSET_APPLY_PROBE",
+                    "Z_OFFSET_APPLY_ENDSTOP",
+                    "SKEW_PROFILE",
+                ],
+            ),
+            (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
+            // Of what is on the bed the other core knows.
+            (
+                has("bed_mesh]") && has("exclude_object]"),
+                &["BED_MESH_CALIBRATE"],
+            ),
+        ];
+        let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);
+        own.all(|name| names.add(name.as_bytes())).then_some(names)
     }
 }
 
@@ -205,6 +231,89 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// The object that the job is at, and those that are left out.
+    pub object: Option<Object>,
+    /// See [`Self::object`].
+    pub left_out: [Option<Object>; OUT],
+    /// What the last command came to that asks something.
+    pub told: Told,
+    /// See [`crate::Skew`].
+    pub skew: [f64; 3],
+    /// Whether there is a job, how the last one ended, and whether nobody has used the machine for
+    /// long.
+    pub makes: bool,
+    /// See [`Self::makes`].
+    pub ended: Option<Ended>,
+    /// See [`Self::makes`].
+    pub tired: bool,
+}
+
+impl Stands {
+    /// How it stood before a job has asked for anything.
+    pub fn at_first() -> Self {
+        Self {
+            job: 0,
+            at: [0.0; AXES],
+            said: [0.0; AXES],
+            offset: [0.0; AXES],
+            feed: 25.0,
+            speed: 1.0,
+            flow: 1.0,
+            relative: [false; 2],
+            heat: [None; 2],
+            extras: [[0.0; 3]; EXTRAS],
+            coldest: 170.0,
+            fan: 0.0,
+            homed: [false; 3],
+            reach: [[0.0; 3]; 2],
+            pace: Pace {
+                speed: 0.0,
+                accel: 0.0,
+                corner_speed: 0.0,
+                cruise_ratio: 0.0,
+                advance: 0.0,
+            },
+            smooth: 0.0,
+            retraction: None,
+            byte: 0,
+            len: 0,
+            seconds: 0.0,
+            used: 0.0,
+            filament: None,
+            paused: false,
+            follows: false,
+            object: None,
+            left_out: [None; OUT],
+            told: Told::Nothing,
+            skew: [0.0; 3],
+            makes: false,
+            ended: None,
+            tired: false,
+        }
+    }
+
+    /// The same machine as it is now, as far as its status says.
+    pub fn follow(&mut self, now: &Status) {
+        for i in 0..3 {
+            self.at[i] = now.position[i].into();
+            self.said[i] = f64::from(now.position[i]) - f64::from(now.zero[i]);
+        }
+        for (which, heat) in self.heat.iter_mut().enumerate() {
+            let power = heat.map_or(0.0, |[.., power]| power);
+            *heat = Some([now.heat[which], now.heat_target[which], power]);
+        }
+        (self.speed, self.extras, self.fan) = (now.speed, now.extras, now.fan);
+        (self.homed, self.byte, self.len) = (now.homed, now.at, now.len);
+        (self.used, self.filament) = (now.used, now.filament);
+        self.paused = now.job
+            && matches!(
+                now.state,
+                State::Waiting(_) | State::Pausing | State::Resuming
+            );
+        self.follows = now.bed.is_some();
+        (self.object, self.left_out, self.told) = (now.object, now.left_out, now.told);
+        (self.makes, self.ended, self.tired) = (now.job, now.ended, now.tired);
+    }
 }
 
 /// The lines of a macro that are being obeyed.
@@ -314,6 +423,7 @@ mod tests {
                 .iter()
                 .all(|name| !names.has(name.as_bytes()))
         );
-        assert_eq!(Names::read("[printer]\n"), Some(Names::NONE));
+        assert!(!Names::read("[printer]\n").unwrap().has(b"G28"));
+        assert!(Names::read("[homing_override]\n").unwrap().has(b"G28"));
     }
 }

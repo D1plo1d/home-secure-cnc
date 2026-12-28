@@ -22,7 +22,8 @@ const LONGEST: usize = 64 * 1024;
 type Names = Vec<(Rc<str>, Value)>;
 
 /// The functions that every template has.
-const FUNCTIONS: [&str; 9] = [
+const FUNCTIONS: [&str; 10] = [
+    "render",
     "range",
     "dict",
     "namespace",
@@ -40,6 +41,12 @@ pub(crate) trait Sees {
     fn object(&self, name: &str) -> Option<Value>;
     /// All that there are.
     fn objects(&self) -> Vec<String>;
+    /// Has people know something.
+    fn say(&self, _text: &str) {}
+    /// What another template comes to, by its name.
+    fn renders(&self, name: &str, _told: Vec<(Rc<str>, Value)>) -> Result<String> {
+        fail(format!("Unknown display_template '{name}'"))
+    }
 }
 
 pub(crate) struct Run<'a> {
@@ -726,7 +733,16 @@ impl Run<'_> {
                 self.stops = true;
                 Value::text("")
             }
-            // Nobody reads what it says.
+            "render" => {
+                let name = given.all.first().map(Value::shown).unwrap_or_default();
+                let told = given.named.iter().map(|(k, v)| (Rc::from(&**k), v.clone()));
+                Value::text(self.printer.renders(&name, told.collect())?)
+            }
+            "action_respond_info" => {
+                let text = given.all.first().map(Value::shown).unwrap_or_default();
+                self.printer.say(&text);
+                Value::text("")
+            }
             _ => Value::text(""),
         })
     }

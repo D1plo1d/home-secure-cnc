@@ -23,12 +23,13 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 7] = [
+const PARTS: [(&str, &[u8]); 8] = [
     part!("setup.js"),
     part!("scan.js"),
     part!("drawing.js"),
     part!("assembly.js"),
     part!("book.js"),
+    part!("macros.js"),
     part!("film.js"),
     part!("klipper.json"),
 ];

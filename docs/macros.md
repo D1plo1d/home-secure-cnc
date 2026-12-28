@@ -40,10 +40,44 @@ includes. A macro that makes no sense is refused then, with its line. What is on
   sensors by their sections, but for what colours a chain of lights has. Anything else is not there, and
   `'name' in printer` says so.
 - **`action_raise_error`** ends the job, and the app shows what it says.
-  `action_emergency_stop` turns everything off. `action_respond_info` says nothing: nobody reads
-  it.
+  `action_emergency_stop` turns everything off.
+- **Messages**: `action_respond_info`, `RESPOND` and `M118` come up in the app under Macros, the last
+  eight of them. `M117` and `SET_DISPLAY_TEXT` are shown with the print.
+- **What is on the bed**: `printer.exclude_object.objects`, with their middles and outlines, as the job
+  has said with `EXCLUDE_OBJECT_DEFINE`.
 - **`SAVE_VARIABLE`**, if there is a `[save_variables]`: up to 1000 bytes, which are kept with the
   queue.
+
+## Without a job
+
+In the app a person can run a macro, with what it takes, or type a line of G-code. While nothing is
+made that is done at once, and what gets hot or is switched on stays so. During a print it comes in
+between two of its lines. In a pause it is done beside the print: the head may move and filament may
+go in, and the print goes on from where it was, with its own speeds and zeros. Homing is refused then.
+What goes wrong with it is said, and is no reason to give a print up. Only printers do this, not
+lasers or mills by themselves.
+
+The same way these are run, when it is time:
+
+- **`[delayed_gcode name]`**, with `initial_duration` and `UPDATE_DELAYED_GCODE`;
+- **`[idle_timeout]`'s `gcode`**, once nobody has used the machine for that long. The heaters go off
+  in any case;
+- **`runout_gcode`** and **`insert_gcode`** of a filament sensor.
+
+**`[homing_override]`** is what `G28` comes to, with `axes` and `set_position_x`, `_y` and `_z`, also
+when somebody presses Home. In it `G28` is the machine's own.
+
+**Lights and pins by a template**: `[display_template]` with `param_`, `render()`, `SET_LED_TEMPLATE` and
+`SET_PIN TEMPLATE=`. They are worked out twice a second, whatever the machine does.
+
+**`SAVE_CONFIG`** writes into the settings what was found out: `PID_CALIBRATE`, `BED_TILT_CALIBRATE`,
+`Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP` and `SKEW_PROFILE SAVE=`. In a print it waits until that is
+over: Klipper ends the print for it. As with Klipper the machine has to home again.
+
+`BED_MESH_CALIBRATE` may say which part of the bed (`MESH_MIN`, `MESH_MAX`, `PROBE_COUNT`, and for round
+beds `MESH_RADIUS`, `MESH_ORIGIN`, `ROUND_PROBE_COUNT`), or find that out: with `ADAPTIVE=1` it is where
+the job says that it has something. A mesh of a part of the bed is for that job alone. If no job
+measures the bed, the printer does so by itself, once, before the first one lays anything down.
 
 ## A pause of one's own
 
@@ -61,7 +95,10 @@ printer's own ([`machine.md`](machine.md)).
 | | Klipper | here |
 |---|---|---|
 | What a job changes: variables, limits, offsets | lasts until a restart | is for that job |
-| `[delayed_gcode]`, `[homing_override]`, `[idle_timeout]`'s `gcode` | there | not there (its `timeout` is) |
+| What is typed while nothing is made | speeds, zeros and `G91` stay | each begins as a job does |
+| `[idle_timeout]`'s `gcode` | in place of switching off | besides |
+| `SAVE_CONFIG` in a print | ends it | waits until it is over |
+| Homing and probing in a pause | possible, and loses the print | refused |
 | Numbers | whole ones of any size | up to 18 digits, or it is wrong |
 | How long one may take | any | so many steps that a loop without an end is found, and 64 kB of lines |
 | `printer.configfile.settings` | with what Klipper takes where nothing is said | only what is said |

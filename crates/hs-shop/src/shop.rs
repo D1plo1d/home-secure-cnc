@@ -20,7 +20,7 @@ use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
     SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
 };
-use hs_macro::Macros;
+use hs_macro::{Event, Finding, Macros};
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
@@ -546,6 +546,11 @@ pub struct Station {
     pub(crate) macros: Macros,
     /// What was wrong with one of them last.
     pub said: Option<String>,
+    /// How it stood last, for what is to happen when that changes: what it did, whether nobody
+    /// had used it for long, and whether there was filament.
+    stood: (State, bool, Option<bool>),
+    /// When it was last told that there is an errand.
+    sent: u32,
 }
 
 impl Station {
@@ -561,6 +566,8 @@ impl Station {
             installed: config.settings.is_empty(),
             macros: macros(&config),
             said: None,
+            stood: (State::Idle, false, None),
+            sent: 0,
             config,
             loaded: None,
             roll: None,
@@ -1318,6 +1325,107 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Has a machine run what no job calls: `[delayed_gcode]`, what somebody has typed, and what
+    /// is to happen when the filament is gone or nobody is there.
+    fn send_on_errands(&mut self, i: usize, drive: &mut dyn Drive) {
+        let status = drive.status();
+        let busy = self.can_go_on(i) || self.stations[i].guide.is_some();
+        let station = &mut self.stations[i];
+        station.macros.tick(self.now);
+        let was = core::mem::replace(
+            &mut station.stood,
+            (status.state, status.tired, status.filament),
+        );
+        let ran_out = State::Waiting(Reason::RanOut);
+        if status.state == ran_out && was.0 != ran_out {
+            station.macros.happens(Event::RanOut);
+        }
+        if status.state == State::Idle && status.filament == Some(true) && was.2 == Some(false) {
+            station.macros.happens(Event::Inserted);
+        }
+        if status.tired && !was.1 {
+            station.macros.happens(Event::Idle);
+        }
+        let may = match status.state {
+            State::Idle => !matches!(station.work, Work::Making(_)) && !busy,
+            State::Waiting(_) => !busy,
+            State::Running => status.job,
+            _ => false,
+        };
+        for command in station.macros.shows(&status) {
+            let _ = drive.command(command);
+        }
+        if status.state == State::Idle
+            && !matches!(station.work, Work::Making(_))
+            && let Some(found) = station.macros.take_findings(&status.tuned)
+        {
+            self.write_down(i, &found, drive);
+        }
+        let station = &mut self.stations[i];
+        // It asks for it as soon as it can.
+        let since = self.now.wrapping_sub(station.sent);
+        if may && station.macros.wants() && since >= 200 {
+            station.sent = self.now;
+            let _ = drive.command(Command::Errand);
+        }
+    }
+
+    /// Klipper's `SAVE_CONFIG`: what a machine has found out about itself is among its settings.
+    fn write_down(&mut self, i: usize, found: &[Finding], drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        let config = &station.config;
+        let settings = hs_macro::edited(&config.settings, found);
+        let of = (
+            config.name.clone(),
+            config.can.model.clone(),
+            config.cura.clone(),
+        );
+        let new = match settings.len() <= LONGEST_SETTINGS {
+            true => StationConfig::read(of.0, of.1, of.2, config.slicing.clone(), settings)
+                .map_err(|why| format!("!! [{}] {}: that cannot be", why.section, why.key)),
+            false => Err("!! There is no room for that among the settings".into()),
+        };
+        let mut room = Box::new(None);
+        let done = new.and_then(|new| {
+            let read = Wiring::read(&new.settings, &mut room);
+            let done = read.is_ok_and(|(settings, wiring)| drive.set_up(settings, wiring));
+            if done {
+                station.macros.renew(macros(&new));
+                station.config = new;
+                station.installed = true;
+                // It counts from nothing again.
+                station.fed = None;
+            }
+            done.then_some(())
+                .ok_or_else(|| "!! The machine is busy".into())
+        });
+        station
+            .macros
+            .say(&done.err().unwrap_or_else(|| "Written down".into()));
+        self.changed();
+    }
+
+    /// Has a machine obey what somebody has typed, or the name of a macro: at once, or between two
+    /// lines of what it is making.
+    pub fn tell(&mut self, i: usize, lines: &str, drive: &mut dyn Drive) -> Result<(), Refusal> {
+        let status = drive.status();
+        let busy = self.can_go_on(i) || self.stations[i].guide.is_some();
+        let station = &mut self.stations[i];
+        let starts = matches!(station.work, Work::Making(_)) && status.state == State::Idle;
+        if busy || starts || lines.len() > 1000 || station.macros.wants() {
+            return Err(Refusal::Busy);
+        }
+        if !station.macros.tell(lines) {
+            return Err(Refusal::Busy);
+        }
+        station.sent = self.now;
+        let done = drive.command(Command::Errand);
+        if done.is_err() {
+            station.macros.forget_errands();
+        }
+        done
+    }
+
     /// Works out what a job calls.
     fn see_to_macros(&mut self, i: usize, drive: &mut dyn Drive) {
         let station = &mut self.stations[i];
@@ -1329,17 +1437,18 @@ impl<F: Files> Shop<F> {
                 break;
             };
             last = Some(ask.id);
-            let before = station.macros.kept();
+            let before = (station.macros.kept(), station.macros.says().clone());
             match station.macros.go_on(ask.call(), &ask.stands, &mut lines) {
                 Ok(is_last) => drive.answer(ask.id, Answer::Lines(&lines, is_last)),
                 Err(why) => {
                     let mut why = why.0;
                     why.truncate(why.floor_char_boundary(200));
+                    station.macros.say(&format!("!! {why}"));
                     station.said = Some(why);
                     drive.answer(ask.id, Answer::Wrong);
                 }
             }
-            if station.macros.kept() != before {
+            if (station.macros.kept(), station.macros.says().clone()) != before {
                 self.revision = self.revision.wrapping_add(1);
             }
         }
@@ -1347,6 +1456,7 @@ impl<F: Files> Shop<F> {
 
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
         self.watch_filament(i, drive);
+        self.send_on_errands(i, drive);
         self.see_to_macros(i, drive);
         let station = &mut self.stations[i];
         if let Work::Making(job) = station.work {
@@ -1363,9 +1473,11 @@ impl<F: Files> Shop<F> {
                     let _ = drive.command(Command::Cancel);
                     break;
                 }
-                if drive.feed(at, &bytes[..count]) == 0 {
+                let took = drive.feed(at, &bytes[..count]);
+                if took == 0 {
                     break;
                 }
+                station.macros.sees(at, &bytes[..took]);
             }
             let status = drive.status();
             self.watch(i, &status);
