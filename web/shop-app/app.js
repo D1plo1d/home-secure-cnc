@@ -561,7 +561,7 @@ function draw() {
 const seen = new Map();
 async function paths({ id, len, needs }) {
   if (seen.has(id)) return seen.get(id);
-  const job = { layers: [], box: [1e9, 1e9, -1e9, -1e9], ready: false };
+  const job = { layers: [], box: [1e9, 1e9, -1e9, -1e9], ready: false, parts: new Map() };
   seen.set(id, job);
   if (seen.size > 6) seen.delete(seen.keys().next().value);
   // Long files are not worth sending across again for a small picture.
@@ -576,6 +576,27 @@ async function paths({ id, len, needs }) {
     job.ready = true;
   } catch { seen.delete(id); }
   return job;
+}
+/** The bytes that the reader below has made letters of, one each. */
+const LETTERS = new Map([...new TextDecoder("latin1").decode(Uint8Array.from({ length: 256 }, (_, k) => k))].map((letter, k) => [letter, k]));
+/** What a slicer says of each of the things on the bed: what it is called, and its outline. As the machine does, it takes a small letter for a capital. */
+function part(job, words) {
+  const said = /\sNAME=("[^"]*"|\S+)/i.exec(words)?.[1].replaceAll('"', "");
+  if (!said || /^EXCLUDE_OBJECT_END/i.test(words)) return;
+  const name = new TextDecoder().decode(Uint8Array.from(said, (letter) => LETTERS.get(letter))), key = name.replace(/[a-z]/g, (c) => c.toUpperCase());
+  const outline = [...(/\sPOLYGON=(\S+)/i.exec(words)?.[1] || "").matchAll(/\[(-?[\d.]+),(-?[\d.]+)\]/g)].map(([, x, y]) => [+x, +y]);
+  if (outline.length > 2 || !job.parts.has(key)) job.parts.set(key, { name, outline });
+}
+/** How the machine knows it: `hs_cnc::object`. */
+function objectOf(name) {
+  let mark = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(name)) mark = (mark ^ BigInt(byte)) * 0x100000001b3n & 0xffffffffffffffffn;
+  return Number((mark >> 32n ^ mark) & 0xffffffffn);
+}
+/** As a person would call them: `benchy.stl_id_0_copy_1` is the second Benchy. */
+function partNames(parts) {
+  const plain = parts.map(({ name }) => name.replace(/_id_\d+_copy_\d+$/i, "").replace(/\.(stl|step|stp|3mf|obj)\b/i, "").replace(/_/g, " ").trim().replace(/^./, (c) => c.toUpperCase()) || name);
+  return plain.map((name, k) => (plain.filter((other) => other === name).length > 1 ? `${name} ${plain.slice(0, k + 1).filter((other) => other === name).length}` : name));
 }
 function reader(job, laser = false) {
   const at = { X: 0, Y: 0, Z: 0, E: 0 };
@@ -615,7 +636,8 @@ function reader(job, laser = false) {
     let from = 0;
     for (let end; (end = line.indexOf("\n", from)) >= 0; from = end + 1) {
       offset += end + 1 - from;
-      take(line.slice(from, end).split(";")[0].trim().toUpperCase());
+      const says = line.slice(from, end).split(";")[0].trim();
+      if (/^EXCLUDE_OBJECT_/i.test(says)) part(job, says); else take(says.toUpperCase());
     }
     line = line.slice(from);
   };
@@ -708,6 +730,42 @@ function things(station, i) {
   }).join("");
   return rows && `<div class="group" id="things">${rows}</div>`;
 }
+/** What the last command that measures something found out. */
+function found({ screws = [], screwTurn = 0.5, live: { told } }) {
+  if (!told) return "";
+  const mm = (v) => `${(v / 1000).toFixed(3)} mm`, box = (title, lines) => `<div class="group" id="told"><div><p>${title}</p>${lines.map((line) => `<p class="muted small figures">${line}</p>`).join("")}</div></div>`;
+  if (told.probe) return box(`The bed is at ${mm(told.probe[2])}`, [`At X ${Math.round(told.probe[0] / 1000)}, Y ${Math.round(told.probe[1] / 1000)}`]);
+  if (told.accuracy) return box(`The probe is off by ${mm(told.accuracy[4])}`, [`From ${mm(told.accuracy[1])} to ${mm(told.accuracy[0])}, ${mm(told.accuracy[2])} on average`]);
+  if (told.tilt) return box("The bed leans", [`${mm(told.tilt[0] * 100)} for 100 mm to the right, ${mm(told.tilt[1] * 100)} for 100 mm to the back`, "The nozzle follows it until the machine is switched off. To keep that, write it into its settings:", `x_adjust: ${(told.tilt[0] / 1e6).toFixed(6)}, y_adjust: ${(told.tilt[1] / 1e6).toFixed(6)}, z_adjust: ${(told.tilt[2] / 1000).toFixed(4)}`]);
+  if (told.skew) return box("How far its axes are from square", ["XY", "XZ", "YZ"].filter((_, k) => told.skew[k] || !k).map((name) => `${name}: ${(told.skew[["XY", "XZ", "YZ"].indexOf(name)] / 1e6).toFixed(6)}`));
+  if (!told.screws) return "";
+  // From above, as somebody sees a knob who bends over the bed.
+  return box("The screws of its bed", told.screws.map((height, k) => {
+    const turns = (told.base - height) / 1000 / screwTurn, round = Math.round(Math.abs(turns) * 24) / 24;
+    const says = [Math.floor(round) && many(Math.floor(round), "turn"), round % 1 && `${Math.round(360 * (round % 1))}°`].filter(Boolean).join(" and ");
+    return `${esc(screws[k] || `Screw ${k + 1}`)}: ${height === told.base ? "turn the others to this one" : round ? `${says} ${turns > 0 ? "clockwise" : "anticlockwise"}` : "is right"}`;
+  }));
+}
+/** One of several things on the bed may have come off, while the others are fine. */
+function partsRow(station, i) {
+  const { live, work } = station, file = live.job && live.uses === "printer" && shop.files.find((f) => f.id === work.file);
+  if (!file) return "";
+  const known = seen.get(file.id);
+  if (!known) { paths(file).then(() => sheet?.()); return ""; }
+  const out = live.leftOut?.length || 0;
+  return known.parts.size < 2 ? "" : `<button style="width:100%;text-align:left" data-act="parts" data-i="${i}">Leave something out<p class="muted small">${out ? `${out} of ${known.parts.size} ${out === 1 ? "is" : "are"} left out` : "If one of the things on the bed has come off, the others go on"}</p></button>`;
+}
+function partsSheet(i) {
+  const station = shop.stations[i], { live } = station, job = seen.get(station.work.file);
+  if (!job || !live.job) return `${heading("Leave something out")}<p class="muted">It is done.</p>`;
+  const parts = [...job.parts.keys()], names = partNames([...job.parts.values()]), outlines = [...job.parts.values()].map(({ outline }) => outline);
+  const isOut = (name) => (live.leftOut || []).includes(objectOf(name));
+  const drawn = outlines.every((outline) => outline.length > 2), all = outlines.flat();
+  const [x0, x1] = [Math.min(...all.map(([x]) => x)), Math.max(...all.map(([x]) => x))], [y0, y1] = [Math.min(...all.map(([, y]) => y)), Math.max(...all.map(([, y]) => y))], edge = 0.04 * Math.max(x1 - x0, y1 - y0);
+  const map = drawn ? `<svg viewBox="${x0 - edge} ${-y1 - edge} ${x1 - x0 + 2 * edge} ${y1 - y0 + 2 * edge}" style="display:block;width:100%;max-height:40vh" role="group" aria-label="The bed from above">${parts.map((name, k) => `<polygon points="${outlines[k].map(([x, y]) => `${x},${-y}`).join(" ")}" data-act="part" data-i="${i}" data-k="${k}" aria-label="${esc(names[k])}" style="cursor:pointer;stroke-width:2;vector-effect:non-scaling-stroke;stroke:currentColor;fill:currentColor;fill-opacity:${isOut(name) ? 0 : objectOf(name) === live.object ? 0.45 : 0.18};${isOut(name) ? "stroke-dasharray:4 4;opacity:.5" : ""}" vector-effect="non-scaling-stroke"><title>${esc(names[k])}</title></polygon>`).join("")}</svg>` : "";
+  return `${heading("Leave something out")}<p class="muted small">What is left out stops where it is, and the rest goes on. What the printer has read already is still made, which is up to ten seconds.</p>${map && `<div class="group"><div>${map}</div></div>`}
+    <div class="group" id="parts">${parts.map((name, k) => `<div class="row"><div class="grow"><p>${esc(names[k])}</p><p class="muted small">${isOut(name) ? "Left out" : objectOf(name) === live.object ? "Being made right now" : "Goes on"}</p></div><button class="side" data-act="part" data-i="${i}" data-k="${k}">${isOut(name) ? "Make it again" : "Leave out"}</button></div>`).join("")}</div>`;
+}
 const setThing = (i, which, ...to) => command(i, { set: { which, to } });
 function behind(live) {
   const late = live.waits ? `The head had to wait ${many(live.waits, "time")} for the next part of the file.` : "";
@@ -734,7 +792,7 @@ function stationSheet(i) {
         <div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="numeric" min="0" max="100" id="parks" placeholder="°C below" aria-label="Nozzle after a power cut, °C below the print's"></div><button class="side" data-act="parks" data-i="${i}">Park it</button></div>
         ${station.parks ? `<div class="actions"><button class="side" data-act="parks-off" data-i="${i}">Leave it where it is</button></div>` : ""}</div>`}
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${heat("Nozzle", 0)}${heat("Bed", 1)}</div>`}
-    ${things(station, i)}${wiring(station)}${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
+    ${found(station)}${things(station, i)}${wiring(station)}${behind(live)}${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div>${live.uses === "laser" ? `<div class="row"><div class="grow"><p>Power</p><p class="muted small">Of what the file says, from now on</p></div>${stepper(`${Math.round(live.power * 100)}%`, "power", `data-i="${i}"`)}</div>` : ""}${partsRow(station, i)}<button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     ${live.job && !free ? "" : `<div class="group"><div><div class="row"><div class="grow"><p>Move</p><p class="muted small figures">${live.homed ? `X ${place[0]} · Y ${place[1]}${flat ? "" : ` · Z ${place[2]}`}` : live.lost ? placeWords(station) : "It does not know where it is yet"}</p></div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : station.corner && live.homed ? `<button class="side" data-act="let-go" data-i="${i}" ${busy || live.job ? "disabled" : ""}>Let go</button>` : ""}${live.lost || station.corner?.every(Boolean) ? "" : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div>
       <div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${flat ? "" : jog("Z ↑", 0, 0, 1) + jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span ${flat ? 4 : 2}">by ${reach} mm</button></div></div>
       ${station.levels ? `<div class="row"><div class="grow"><p>Bed</p><p class="muted small">${live.bed ? `Uneven by ${(live.bed[1] - live.bed[0]).toFixed(2)} mm. The first layers follow it` : "It is measured before the next print"}</p></div><button class="side" data-act="level" data-i="${i}" ${busy || live.job || !live.homed ? "disabled" : ""}>Measure</button></div>` : ""}
@@ -1765,6 +1823,8 @@ const ACTS = {
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
   home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }),
   level: (d) => command(d.i, { level: {} }),
+  parts: (d) => open(() => partsSheet(+d.i)),
+  part: (d) => { const { live, work } = shop.stations[d.i], name = [...seen.get(work.file).parts.keys()][d.k]; return command(d.i, { leaveOut: { name, out: !(live.leftOut || []).includes(objectOf(name)) } }); },
   advance: (d) => command(d.i, { advance: shop.stations[d.i].belt }),
   jog: (d) => { const [x, y, z] = d.by.split(",").map(Number); return command(d.i, { jog: { x: x * reach, y: y * reach, z: z * reach, speed: z ? 10 : 80 } }); },
   reach: () => { reach = { 0.1: 1, 1: 10, 10: 50, 50: 0.1 }[reach]; sheet?.(); },
