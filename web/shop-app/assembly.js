@@ -400,8 +400,8 @@ globalThis.hsAssembly = (() => {
     async function make() {
       made.problem = ""; made.changes = null;
       const some = split(), { print: prints, cut: cuts, mill: milled } = some;
-      if (prints.length + milled.length && !shop.slicer) throw new Error("This device takes G-code, not models");
-      if (prints.length && !hasSlicer(make0) || milled.length && !hasSlicer(make0, "mill")) return;
+      if (!shop.slicer) throw new Error("This device takes G-code, not models");
+      if (prints.length && !hasSlicer(make0) || milled.length && !hasSlicer(make0, "mill") || cuts.length && !hasSlicer(make0, "cut")) return;
       const run = made.run = {}, going = () => made.run === run && root.isConnected, parts = { print: 0, cut: 0, mill: 0 };
       const stands = () => { if (going()) { made.busy = { part: 0.92 * Object.keys(parts).reduce((sum, k) => sum + parts[k] * some[k].length, 0) / able(), words: "Slicing, and sending it to the machines" }; render(); } };
       stands();

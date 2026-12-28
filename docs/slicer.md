@@ -45,20 +45,36 @@ What a slicer does not know it passes over; the app answers what it does not kno
 
 ## Which slicer a printer has
 
-A device has room for three, one for each thing that they do: what prints, what mills, and what reads
-files (`Role` in `proto/shop.proto`). All of this is the same for each of them. The last two are only taken
-from another device by one with an SD card, as they would fill the memory of one without. The laser's is 45 kB and part of the firmware (`laser.slicer`),
-so it is always there, and is of the same version as the app. It speaks the same interface, in a
-frame of its own beside the other, and gets no `pack`.
+There is one for each thing that they do: what prints, what mills, what reads files, what cuts with a
+laser, and one that does nothing and is **the lists**: 617 printers for the
+[setup](setup.md) and 13,616 filaments by barcode (`Role` in `proto/shop.proto`). All of this is the same for
+each of them. None is in the firmware, which would have no room for them, but only the releases that it was
+built with (`hs_slicer::RELEASES`), to know what to ask for: 3.7 MB in all.
 
-The file is on the printer's SD card, or in memory without one, as a file of the DHT like
-something to print. The firmware does not have it, only the release that it was built with
-(`hs_slicer::RELEASE`), to ask others for.
+**With an SD card** the printer keeps them on it, for everybody who uses it. They get there in any of
+these ways, whichever is first:
 
-- **A printer without a slicer** takes one from any other device of its owner that has it. The
-  first is given it by the app, when somebody first drops a model: from this repository's
-  `main` (`HS_SLICER` changes where), or a file that a person chooses. The others when somebody first
-  wants to mill something, or drops a STEP file.
+- **When it is flashed**: [`flash-it.sh`](../firmware/README.md#flashing) puts them there from the files in this
+  repository, or fills a card in a computer. They are plain releases (below) in the directory `PRINTSPL` of the
+  card, called `PRINTS.SLI`, `MILLS.SLI`, `READS.SLI`, `CUTS.SLI` and `LISTS.SLI`. When the printer starts
+  it takes in those that are signed and newer than what it has, a piece at a time and not while something is
+  being made. They stay there.
+- **From another printer** that shares its queue.
+- **From the app**, which gets what is missing from where it is published when it is opened, begins with the
+  lists, and gives it to the printer while nothing is being made. Whoever needs one before that has it at
+  once: the browser does not wait until it is on the card.
+
+**Without a card** the printer keeps none of them and only remembers which there are. Each browser gets
+one from where it is published once, and keeps it.
+
+**Without a card and without the internet** the app has a printer of the same group that has one lend it. If
+there is none, it says what to do so that it is there the next time. Printers can be
+set up without the lists, by saying more about them, and a barcode that is not known can be told what it is.
+
+**Where they are published** is this repository's `main` on GitHub, which any browser may read. If that does
+not answer, it is jsDelivr, which has copies of what is on GitHub (`HS_SLICER` changes where). A person can
+also choose a file.
+
 - **A newer one** is offered under *Slicer* in a printer's menu. The app looks for it when
   somebody opens that, and at no other time. The other printers that share its queue take it
   from there. The old one is used until the new one is here, and then removed.
@@ -76,8 +92,14 @@ Without 2 or 3 the app asks, and the **owner** can have it all the same; other p
 use the printer cannot. Without 1 nobody can. A device of the same group is believed: its people
 have done all that.
 
-The browser keeps the slicer by its SHA-256 (`kept` and `keep` in Home Secure's
-`docs/protocols/app.md`), and the printer says which one it has. So it comes from the printer
+**The printer looks at the signature, also when only the browser is to have the file**: the app shows it the
+record and the signature (`offer_slicer`), and opens nothing that it does not say yes to. It has the key,
+and the app is from there too. Before that the app checks that the file has the SHA-256 that the record says.
+So GitHub, jsDelivr and whoever is on the way there can keep a file back, and not change it. What the app
+gets by itself has to be signed; only for a file that a person has chosen the app asks.
+
+The browser keeps each by its SHA-256 (`kept` and `keep` in Home Secure's
+`docs/protocols/app.md`), and the printer says which one is wanted. So it comes from the printer
 once, and again only when the printer has another. The browser checks what it kept.
 
 **What a signature is worth here.** Firmware built without `HS_RELEASE_KEY` trusts Home Secure's
@@ -100,18 +122,19 @@ document with all that it needs in it. What is in the `rest` is the slicer's own
 
 ```sh
 cd crates/hs-shop-device
-cargo run --example release -- <prints, mills or reads> <major.minor.patch> <serial> <name> <version> <pack> <file>
+cargo run --example release -- <prints, mills, reads, cuts or lists> <major.minor.patch> <serial> <name> <version> <pack> <file>
 ```
 
 makes a file out of a pack, signed with the key whose seed is in the file `HS_RELEASE_SEED`, or
 else with the development key.
 
 `role` in the record says what it is for. Cura's is `web/slicer/releases/1.0/cura.slicer`, the mill's
-`1.2/mill.slicer`, and what reads STEP `1.2/step.slicer`, where `1.0` is the major and minor version of the
+`1.2/mill.slicer`, the laser's `1.2/laser.slicer`, what reads STEP `1.2/step.slicer` and the lists
+`1.2/lists.slicer`, where `1.0` is the major and minor version of the
 interface that it needs. Once it needs a newer one it goes to a directory of that name, and the
 last one that needed less stays where it is, so older firmware goes on finding the newest that it
 can do with. The app looks in its own version first, and then in each minor below. `web/slicer/pack.py release cura` makes it after any change to `web/slicer`, `release mill` after one to
-`web/mill`, `release step` as [`web/step/SOURCE.md`](../web/step/SOURCE.md) says, and
+`web/mill`, `release laser` after one to `web/cutter`, `release lists` after one to `web/slicer/cura/printers.json.gz` or `web/filament`, `release step` as [`web/step/SOURCE.md`](../web/step/SOURCE.md) says, and
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 

@@ -5,9 +5,9 @@
 //! **The pins are placeholders.** There is no such board yet. Change them to
 //! match yours.
 
+use crate::holder::card_holder;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
 use hs_device::Onboarding;
-use crate::holder::card_holder;
 use hs_firmware::aes::AesParts;
 use hs_firmware::{CardHolder, Parts};
 
