@@ -76,3 +76,17 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.sha2]
 opt-level = 3
+[profile.release.package.hs-firmware]
+opt-level = "z"
+[profile.release.package.hs-screen]
+opt-level = "z"
+[profile.release.package.hs-shelf]
+opt-level = "z"
+[profile.release.package.embedded-sdmmc]
+opt-level = "z"
+[profile.release.package.trouble-host]
+opt-level = "z"
+[profile.release.package.hs-shop-device]
+opt-level = "z"
+[profile.release.package.hs-slicer]
+opt-level = "z"

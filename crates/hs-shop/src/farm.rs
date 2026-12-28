@@ -16,6 +16,7 @@ use crate::lend::Far;
 use crate::line::{From, Listed};
 use crate::queue::{Member, Share};
 use crate::shop::{Files, Shop, Work};
+use crate::sizes::Sizes;
 use crate::talk::{Heard, Talk};
 use crate::wire;
 use alloc::borrow::Cow;
@@ -30,9 +31,12 @@ const HOWS: usize = 7;
 const GATHER: u32 = 150;
 /// How long a question is known.
 const KNOWN_FOR: u32 = 20_000;
-/// Nothing more is coming: this long after the last news, and at the latest.
-const QUIET: u32 = 1_200;
-const LONGEST: u32 = 8_000;
+/// Nothing more is coming: this long after the last news, if all have answered that are known,
+/// and if not, as something may be said again. And at the latest.
+const QUIET: (u32, u32) = (1_000, 3_000);
+const LONGEST: u32 = 10_000;
+/// How long a group that is not heard any more is missed.
+const MISSED: u32 = 24 * 3_600_000;
 /// The most questions at a time.
 const MOST: usize = 12;
 /// Bytes that names may take in a packet.
@@ -55,6 +59,8 @@ struct Round {
     /// When there is something to say, and what was said last.
     due: Option<u32>,
     news: u32,
+    /// How often something was said.
+    turn: u32,
 }
 
 /// What has to do with devices of other groups that somebody looks at.
@@ -64,6 +70,8 @@ pub(crate) struct Farm {
     talk: Talk<u32>,
     /// Where to say something to a device, and until when that is known.
     ways: Vec<(Member, Way, u32)>,
+    /// How many devices with machines other groups have, and when that was heard.
+    sizes: Vec<(u16, u8, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +88,7 @@ impl Default for Farm {
             rounds: Vec::new(),
             talk: Talk::new(0),
             ways: Vec::new(),
+            sizes: Vec::new(),
         }
     }
 }
@@ -87,6 +96,14 @@ impl Default for Farm {
 impl Farm {
     pub(crate) fn start(&mut self, random: u32) {
         self.talk = Talk::new(random);
+    }
+
+    pub(crate) fn remember(&mut self, now: u32, group: u16, devices: u32) {
+        self.sizes
+            .retain(|(known, _, at)| *known != group && now.wrapping_sub(*at) < MISSED);
+        if let Ok(devices @ 1..) = devices.try_into() {
+            self.sizes.push((group, devices, now));
+        }
     }
 
     fn learn(&mut self, now: u32, device: Member, way: Way) {
@@ -158,6 +175,7 @@ impl<F: Files> Shop<F> {
         let mut out = w::Surveyed {
             number: about.number,
             counts: alloc::vec![0; HOWS],
+            devices: 1,
             ..w::Surveyed::default()
         };
         for station in &self.stations {
@@ -200,7 +218,12 @@ impl<F: Files> Shop<F> {
                 *sum = sum.saturating_add(*more);
             }
             all.found = all.found.saturating_add(heard.found);
+            all.devices = all.devices.saturating_add(heard.devices);
             all.rows.extend(heard.rows.iter().cloned());
+        }
+        // Names take the room of that.
+        if round.about.states == 0 {
+            (all.sizes, all.few_sizes) = self.sizes(round).to_wire();
         }
         if let Some(behind) = &round.about.behind {
             let behind = place(behind);
@@ -217,6 +240,26 @@ impl<F: Files> Shop<F> {
         let count = fits.count();
         all.rows.truncate(count);
         all
+    }
+
+    /// How many devices there are, as far as this one and those that it has asked know.
+    fn sizes(&self, round: &Round) -> Sizes {
+        let mut sizes = Sizes::default();
+        // One of a group says it for all, and others remember it if that is lost.
+        if self.speaks()
+            && let Some(number) = self.group.lending.number()
+        {
+            sizes.says(number, self.group.others.len() + 1);
+        }
+        if self.speaks() || round.asked_by == From::Here {
+            for (group, devices, _) in &self.group.farm.sizes {
+                sizes.remember(*group, *devices);
+            }
+        }
+        for (_, heard) in &round.heard {
+            sizes.add(&Sizes::from_wire(&heard.sizes, &heard.few_sizes));
+        }
+        sizes
     }
 
     /// Asks all devices how they stand. The number to ask for what has come of it with.
@@ -247,6 +290,7 @@ impl<F: Files> Shop<F> {
             heard: Vec::new(),
             due: Some(now.wrapping_add(GATHER)),
             news: now,
+            turn: 0,
         });
         self.spread(&PacketWhat::Survey(about), from, true);
     }
@@ -265,6 +309,8 @@ impl<F: Files> Shop<F> {
             return;
         };
         match round.heard.iter_mut().find(|(id, _)| *id == from) {
+            // What it said since has come before this.
+            Some((_, known)) if heard.turn <= known.turn => return,
             Some((_, known)) => *known = heard,
             None => round.heard.push((from, heard)),
         }
@@ -284,7 +330,12 @@ impl<F: Files> Shop<F> {
             }
             let asked_by = round.asked_by;
             if asked_by != From::Here {
-                let what = PacketWhat::Surveyed(self.gathered(round));
+                let turn = round.turn + 1;
+                let what = PacketWhat::Surveyed(w::Surveyed {
+                    turn,
+                    ..self.gathered(round)
+                });
+                self.group.farm.rounds[at].turn = turn;
                 match asked_by {
                     From::Mate(id) => self.group.tell(id, what),
                     From::Far(id) => self.group.lending.tell(Far::Device(id), what),
@@ -385,11 +436,15 @@ impl<F: Files> Shop<F> {
         let round = rounds.find(|r| r.number == number && r.asked_by == From::Here)?;
         let now = self.group.now;
         let age = now.wrapping_sub(round.since);
-        let quiet = now.wrapping_sub(round.news) >= QUIET;
         let all = self.gathered(round);
+        let missing = self.sizes(round).sum().saturating_sub(all.devices);
+        let quiet = now.wrapping_sub(round.news);
+        let quiet = quiet >= if missing == 0 { QUIET.0 } else { QUIET.1 };
         let mut json = Json::new();
         json.object("", |j| {
             j.yes("over", quiet || age >= LONGEST);
+            // Those that are known, and have not answered.
+            j.count("missing", missing);
             j.list("counts", |j| {
                 all.counts.iter().for_each(|n| j.count("", *n))
             });

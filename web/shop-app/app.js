@@ -751,9 +751,9 @@ function jobSheet(key) {
 // How a machine stands, by its number in proto/shop.proto: `How`.
 const HOWS = { free: [0], works: [1], needs: [2, 3, 4, 5], rests: [6] };
 const PICKS = [["needs", "need you", "needs you"], ["works", "at work"], ["free", "free"], ["rests", "resting"]];
-let counts = null, farmView = null, visiting = null, typed = 0;
+let counts = null, missing = 0, farmView = null, visiting = null, typed = 0;
 const sumOf = (what, of = counts) => HOWS[what].reduce((n, k) => n + (of?.[k] || 0), 0);
-const allOf = () => (counts || []).reduce((n, k) => n + k, 0);
+const allOf = () => (counts || []).reduce((n, k) => n + k, missing);
 /** Asks all printers. `said` hears what is known so far, again and again until all have answered. */
 async function survey(about, said) {
   const number = await askHere("survey", about);
@@ -764,6 +764,8 @@ async function survey(about, said) {
     if (now.over) return;
   }
 }
+/** Counts them, and how many are known that do not answer. */
+const countOnce = () => survey({}, (now) => { if (now.over || !counts) { counts = now.counts; missing = now.over ? now.missing || 0 : 0; draw(); } });
 /** Counts them now and then while that is on the screen. */
 let counting = false;
 async function countAll() {
@@ -771,19 +773,19 @@ async function countAll() {
   counting = true;
   try {
     while (shop?.line) {
-      if (!document.hidden && !farmView) await survey({}, (now) => { if (now.over || !counts) { counts = now.counts; draw(); } }).catch(() => {});
+      if (!document.hidden && !farmView) await countOnce().catch(() => {});
       await pause(20000);
     }
   } finally { counting = false; }
 }
 function farmBar() {
   const all = allOf() || 1;
-  return `<div class="shares" aria-hidden="true">${PICKS.map(([what]) => (sumOf(what) ? `<i class="${what}" style="flex-grow:${sumOf(what) / all}"></i>` : "")).join("")}</div>`;
+  return `<div class="shares" aria-hidden="true">${PICKS.map(([what]) => (sumOf(what) ? `<i class="${what}" style="flex-grow:${sumOf(what) / all}"></i>` : "")).join("")}${missing ? `<i class="gone" style="flex-grow:${missing / all}"></i>` : ""}</div>`;
 }
 function farmCard() {
   if (!shop.line) return "";
   countAll();
-  const words = PICKS.filter(([what]) => sumOf(what)).map(([what, several, one = several]) => `<span class="${what === "needs" ? "hot" : ""}">${figure(sumOf(what))} ${sumOf(what) === 1 ? one : several}</span>`).join(" · ");
+  const words = PICKS.filter(([what]) => sumOf(what)).map(([what, several, one = several]) => `<span class="${what === "needs" ? "hot" : ""}">${figure(sumOf(what))} ${sumOf(what) === 1 ? one : several}</span>`).concat(missing ? `<span class="danger">${figure(missing)} not answering</span>` : []).join(" · ");
   return `<button class="card farm" data-act="farm"><span class="top"><strong>All printers</strong><span class="muted figures">${counts ? figure(allOf()) : ""}</span></span>${counts ? farmBar() : ""}<span class="muted small figures">${counts ? words : "Asking them…"}</span></button>`;
 }
 const farmStates = ({ pick, text }) => (text ? 127 : HOWS[pick].reduce((sum, k) => sum + (1 << k), 0));
@@ -794,7 +796,7 @@ async function watchFarm() {
   // What needs somebody is what most people come for.
   if (counts) mine.pick = PICKS.find(([what]) => sumOf(what))?.[0];
   while (farmView === mine && sheet) {
-    if (!document.hidden && !visiting) await askFarm(mine).catch(() => {});
+    if (!document.hidden && !visiting) await Promise.all([askFarm(mine), countOnce()]).catch(() => {});
     for (let i = 0; i < 32 && farmView === mine && !mine.again; i += 1) await pause(250);
     mine.again = false;
   }
@@ -803,7 +805,7 @@ async function watchFarm() {
 async function askFarm(mine) {
   const { text, pick } = mine, isStill = () => farmView === mine && mine.text === text && mine.pick === pick;
   await survey({ states: pick || text ? farmStates(mine) : 0, text }, (now) => {
-    if (now.over || !counts) counts = now.counts;
+    counts ||= now.counts;
     if (!pick && !text) { if (now.over && isStill()) { mine.pick = PICKS.find(([what]) => sumOf(what))?.[0] || "free"; mine.again = true; } return; }
     if (!isStill() || !now.over && mine.looked) return;
     // Those that were shown further down stay there.
@@ -835,6 +837,7 @@ function farmSheet() {
   return `<div class="farm-sheet">${heading("All printers")}${counts ? farmBar() : ""}
     <input type="search" id="farm-text" value="${esc(text)}" placeholder="Find one by its name" aria-label="Find a printer by its name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     ${text ? `<p class="small" style="margin:.8rem 0"></p>` : `<div class="kinds" role="group" aria-label="Which ones">${PICKS.filter(([what]) => counts && (sumOf(what) || pick === what)).map(([what, several, one = several]) => `<button data-act="farm-pick" data-pick="${what}" aria-pressed="${pick === what}"><span class="figures">${figure(sumOf(what))}</span> ${sumOf(what) === 1 ? one : several}</button>`).join("")}</div>`}
+    ${missing && !text ? `<p class="small danger" style="margin:-.3rem 0 .9rem">${missing === 1 ? "1 printer does" : `${figure(missing)} printers do`} not answer. ${missing === 1 ? "It" : "They"} may be switched off, or out of reach of the network.</p>` : ""}
     ${rows.length ? `<div class="group">${rows.map((row, k) => `<button class="roll" data-act="printer" data-k="${k}" data-of="${row.device}/${row.no}"><span class="row"><span class="grow"><span>${esc(row.name)}</span><span class="small ${HOWS.needs.includes(row.how) ? row.how === 4 ? "danger" : "hot" : "muted"}" style="display:block">${rowWords(row)}</span></span>${row.how === 1 ? `<span class="muted small figures">${row.done}%</span>` : ""}<span class="muted" aria-hidden="true">›</span></span></button>`).join("")}</div>`
     : `<p class="empty">${!looked ? "Asking them…" : text ? "No printer is called that." : pick === "needs" ? "None needs you now." : "None now."}</p>`}
     ${found > rows.length ? `<div class="actions"><button class="side" style="width:100%" data-act="farm-more">Show more of ${figure(found)}</button></div>` : ""}</div>`;
