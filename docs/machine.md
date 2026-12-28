@@ -86,7 +86,7 @@ The controller turns everything off, and stays so until a person clears it, when
 | It loses heat | 120 °C·s spent more than 5 °C under the target |
 | An axis misses its switch, or the switch is stuck | it goes 110% of its way, or the switch stays pressed |
 | The motion goes wrong | the plan ran dry while moving, or steps did not fit |
-| The board on the print head does not answer, or stops | [`head.md`](head.md#what-stops-it) |
+| A board of the printer's own does not answer, or stops | [`boards.md`](boards.md#what-stops-it) |
 | Somebody presses stop | at once, wherever it is |
 
 This is as safe as Klipper, and no safer: a transistor that fails closed heats

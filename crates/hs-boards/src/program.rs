@@ -275,6 +275,11 @@ impl Program {
         ] {
             words.tells(hear).then_some(())?;
         }
+        Self::make_any(board, words)
+    }
+
+    /// The same, whatever it says.
+    pub(crate) fn make_any(board: &Board, words: &Words) -> Option<Self> {
         let mut maker = Maker {
             words,
             texts: Vec::new(),

@@ -18,10 +18,8 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{
-    Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status,
-};
 use hs_boards::{BOARDS, Boards, Program, Wiring, Words};
+use hs_cnc::{Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -154,7 +152,8 @@ impl Link {
     pub fn boards(&self, now: &mut Option<Box<Boards>>) {
         self.with(|post| {
             post.were = post.boards.take();
-            let wired = |boards: &Option<Box<Boards>>| boards.as_ref().map(|it| it.wiring().clone());
+            let wired =
+                |boards: &Option<Box<Boards>>| boards.as_ref().map(|it| it.wiring().clone());
             if wired(now) != wired(&post.were) {
                 core::mem::swap(now, &mut post.were);
             }
@@ -235,7 +234,10 @@ impl Link {
 
     /// Hands over what that came to for each, once it is known: nothing if a board does not suit.
     /// What `take` gives back was there before.
-    pub fn programs(&self, mut take: impl FnMut(usize, Option<Box<Program>>) -> Option<Box<Program>>) {
+    pub fn programs(
+        &self,
+        mut take: impl FnMut(usize, Option<Box<Program>>) -> Option<Box<Program>>,
+    ) {
         self.with(|post| {
             for (i, reading) in post.reading.iter_mut().enumerate() {
                 if *reading == Reading::IsRead {
@@ -419,7 +421,10 @@ impl Drive for Remote {
         drop(self.link.with(|post| {
             post.answer = None;
             post.is_other = true;
-            (post.settings.replace(settings), core::mem::replace(&mut post.boards, boards))
+            (
+                post.settings.replace(settings),
+                core::mem::replace(&mut post.boards, boards),
+            )
         }));
         // Putting a controller together takes longer than a command.
         let answer = self.answer(ANSWER * 4);

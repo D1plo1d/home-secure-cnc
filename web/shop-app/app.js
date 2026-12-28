@@ -236,7 +236,7 @@ const TROUBLE = {
 const REFUSAL = {
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
-  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no head": "The board on the print head does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump",
+  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump",
 };
 // Where a person pushes a machine that has no switches at the ends of some of its axes.
 function placeWords({ corner: ends = [], tools }) {
@@ -252,7 +252,10 @@ const sensorOf = (station, which) => ["nozzle", "bed"][which] || esc(nameOf(stat
 /** Sensors that have read nonsense now and then. One bad reading is passed over, so nobody would know. */
 const GLITCHES = 3;
 const glitching = (station) => (station.live.glitches || []).map((count, which) => [sensorOf(station, which), count]).filter(([, count]) => count >= GLITCHES);
+/** What a printer's own board is called: `mcu` is Klipper's name for the first. */
+const boardIs = (name) => (name === "mcu" ? "the mainboard" : `the board ${esc(name ?? "")}`);
 function stopped(live, station) {
+  const board = boardIs(live.board).replace(/^t/, "T");
   const heater = sensorOf(station, live.which), axis = "XYZ"[live.which], probe = station.levels && live.which === 2 && !station.round;
   return {
     pressed: ["Stopped", "Everything is off. Make sure that it is safe before going on."],
@@ -262,12 +265,12 @@ function stopped(live, station) {
     "losing heat": [`The ${heater} lost its heat`, "Everything is off. The heater or its sensor may have come loose."],
     switch: probe ? ["It did not find the bed", "Check that nothing is in the way and that the probe feels the bed."]
       : [`${station.round ? ["The left tower", "The right tower", "The back tower"][live.which] : axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
-    "head lost": ["The print head does not answer", "Everything is off. Check the cable to the print head."],
-    "head sensor": ["The nozzle sensor is not reading", "Everything is off. Switch the machine off at the wall and check the sensor's wire."],
-    "head late": ["The print head was told too late", "Everything is off. Check the cable to the print head, and that both of its ends have their resistor."],
-    "head stopped": ["The print head stopped", "Everything is off. Check the cable to the print head."],
-    "head program": ["The print head's Klipper does not suit", "Flash the print head's board with a current Klipper, and check that the pins in the settings are its own."],
-    "head driver": ["The filament's motor does not answer", "Everything is off. Check the driver on the print head's board, and its uart_pin in the settings."],
+    "board lost": [`${board} does not answer`, "Everything is off. Check the cable to it."],
+    "board sensor": [`A sensor on ${boardIs(live.board)} is not reading`, "Everything is off. Switch the machine off at the wall and check the wires of its sensors."],
+    "board late": [`${board} was told too late`, "Everything is off. Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor."],
+    "board stopped": [`${board} stopped`, "Everything is off. Check the cable to it."],
+    "board program": [`${board}: its Klipper does not suit`, live.lacks ? `It has no ${esc(live.lacks)}. If that is a pin, check it in the settings. If not, flash the board with a current Klipper.` : "Flash the board with a current Klipper, and check that the pins in the settings are its own."],
+    "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
 }
@@ -419,7 +422,7 @@ function liveLine(station) {
     if (b > 0) parts.push(`bed <span class="hot">${Math.round(bed)}${Math.abs(b - bed) > 3 ? ` → ${Math.round(b)}` : ""} °C</span>`);
     parts.push(station.loaded ? material(station.loaded) : "nothing loaded");
   }
-  if (live.headless) parts.push(`<span class="hot">looking for the print head${live.heard ? `: the board that answers is ${live.heard}, and the settings have another canbus_uuid` : ""}</span>`);
+  if (live.looksFor !== undefined) parts.push(`<span class="hot">looking for ${boardIs(live.looksFor)}${live.heard ? `: the board that answers is ${live.heard}, and the settings have another canbus_uuid` : ""}</span>`);
   if (burns) {
     if (live.open) parts.push(`<span class="hot">the lid is open</span>`);
     if (live.uncooled) parts.push(`<span class="hot">it is not cooled</span>`);

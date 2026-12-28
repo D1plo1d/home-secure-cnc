@@ -35,12 +35,11 @@ use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_hal::tsens::TemperatureSensor;
 use esp_hal::uart::{self, Uart};
 use esp_rtos::CurrentThreadHandle;
-use hs_cnc::{
-    CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS,
-    SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
-    What,
-};
 use hs_boards::{Board, Boards, Frame, Moves};
+use hs_cnc::{
+    CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
+    SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
+};
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
 
@@ -145,11 +144,7 @@ type Pulses<'a> = I8080Transfer<'a, DmaTxStreamBuf, Blocking>;
 
 impl Bus {
     /// Starts to play the pulses, beginning with nothing. `None` if the chip will not.
-    fn play(
-        &mut self,
-        mut ahead: DmaTxStreamBuf,
-        ways: Ways,
-    ) -> Option<(Pulses<'_>, Wires<'_>)> {
+    fn play(&mut self, mut ahead: DmaTxStreamBuf, ways: Ways) -> Option<(Pulses<'_>, Wires<'_>)> {
         ahead.push_with(|all| {
             all.fill(0);
             all.len()
@@ -351,9 +346,7 @@ impl Can<'_> {
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
     static STACK: StaticCell<Stack<{ 84 * 1024 }>> = StaticCell::new();
-    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {
-        run(parts, link)
-    });
+    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
 /// Reads the thermistors, and how warm the chip is.
@@ -1029,7 +1022,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 boards.leave(&mut wanted);
                 if boards.takes().lights {
                     for _ in 0..COLOURS {
-                        let Some(colour) = controller.colour() else { break };
+                        let Some(colour) = controller.colour() else {
+                            break;
+                        };
                         boards.set_light(&colour);
                     }
                 }

@@ -145,8 +145,8 @@ value has no source, or is missing without being asked for or measured.
 They are the part of a Klipper `printer.cfg` that is about the machine, read by
 `hs_cnc::Settings`, up to 40,000 bytes with macros. What is about the board (`[mcu]`, step pins,
 drivers) is the device's own and left out. Of a pin only `!` counts, for one that
-works the other way round, but for [what not every machine has](#pins). A board on the print head
-that is on a CAN bus is used as it is, with its pins and its driver ([`head.md`](head.md#settings)).
+works the other way round, but for [what not every machine has](#pins). A printer may keep its own boards instead, all or
+some of them: those are used as they are, with their pins and their drivers ([`boards.md`](boards.md#settings)).
 
 | Section | |
 |---|---|

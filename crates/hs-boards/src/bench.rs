@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A head that is ready, and a board that confirms whatever it is told, to count how much work
-//! that is (`bench/device`).
+//! Boards that are ready, and that confirm whatever they are told, to count how much work that
+//! is (`bench/device`).
 
-use crate::head::{FROM, Step};
+use crate::board::{Moves, Step};
+use crate::boards::TO;
+use crate::program::Program;
 use crate::wire::{BLOCK, Blocks, CONTENT, block};
-use crate::words::form;
-use crate::{Frame, Head, Words};
-use hs_cnc::{HeadConfig, Thermistor};
+use crate::wiring::{At, Board, Motor, Pin, Wiring};
+use crate::{Boards, Frame, Words};
+use alloc::boxed::Box;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 const SAYS: &[&str] = &[
     "get_clock",
@@ -15,65 +20,92 @@ const SAYS: &[&str] = &[
     "set_next_step_dir oid=%c dir=%c",
     "reset_step_clock oid=%c clock=%u",
     "queue_digital_out oid=%c clock=%u on_ticks=%u",
+    "allocate_oids count=%c",
+    "get_config",
+    "finalize_config crc=%u",
+    "reset",
+    "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c step_pulse_ticks=%u",
 ];
 
-/// The head, and what the board has got of a block.
+/// The boards, and what each has got of a block.
 pub struct Bench {
-    /// The head.
-    pub head: Head,
-    blocks: Blocks,
-    next: u8,
+    /// Ours.
+    pub boards: Boards,
+    blocks: Vec<(Blocks, u8)>,
 }
 
 impl Bench {
-    /// One that is ready at `now`.
-    pub fn new(config: &HeadConfig, now: u64) -> Self {
-        let mut head = Head::new(config, &Thermistor::epcos(), now);
-        let mut words = Words::none();
-        for (id, text) in SAYS.iter().enumerate() {
-            if let Some((name, form)) = form(text, id as f64) {
-                words.set(name, form);
+    /// Some that are ready at `now`, each with the motors of these axes.
+    pub fn new(motors: &[&[u8]], now: u64) -> Self {
+        let pin = || Pin {
+            name: "P0".to_string(),
+            pull: 0,
+            inverted: false,
+        };
+        let motor = |axis: &u8| Motor {
+            axis: *axis,
+            which: 0,
+            step: pin(),
+            dir: pin(),
+            enable: None,
+            driver: None,
+            pulse: 1e-7,
+        };
+        let board = |(i, motors): (usize, &&[u8])| Board {
+            name: i.to_string(),
+            at: At::Can([i as u8; 6]),
+            motors: motors.iter().map(motor).collect(),
+            jobs: Vec::new(),
+            stalls: [None; 3],
+        };
+        let wiring = Wiring {
+            boards: motors.iter().enumerate().map(board).collect(),
+        };
+        let mut boards = Boards::new(&Arc::new(wiring.clone()), now);
+        let words = Words::only(SAYS);
+        for (i, board) in wiring.boards.iter().enumerate() {
+            let program = Program::make_any(board, &words).map(Box::new);
+            if let (Some(to), Some(program)) = (boards.board(i), program) {
+                to.be_ready(now, program);
+                assert!(matches!(to.step, Step::Ready));
             }
         }
-        head.be_ready(now, &words);
-        assert!(matches!(head.step, Step::Ready));
         Self {
-            head,
-            blocks: Blocks::new(),
-            next: 1,
+            boards,
+            blocks: motors.iter().map(|_| (Blocks::new(), 1)).collect(),
         }
     }
 
-    /// Everything that is done in a millisecond: the pulses, what is due, four frames out and
-    /// what the board says to them in. Returns how many blocks there were.
-    pub fn turn(&mut self, now: u64, words: &[u16], pins: [u16; 2]) -> u32 {
-        self.head.play(now, now + 11_000, words, pins);
-        self.head.tend(now);
+    /// Everything that is done in a millisecond: the pulses, what is due, so many frames out and
+    /// what the boards say to them in. Returns how many blocks there were.
+    pub fn turn(&mut self, now: u64, words: &[u16], frames: u32) -> u32 {
+        let moves = Moves {
+            lifts: !0,
+            counts: true,
+            lights: false,
+        };
+        self.boards.play(now, now + 11_000, words, moves);
+        self.boards.tend(now, false, None);
         let mut blocks = 0;
-        for _ in 0..4 {
-            let Some(frame) = self.head.say(now) else {
+        for _ in 0..frames {
+            let Some(frame) = self.boards.say(now) else {
                 break;
             };
-            if frame.id == FROM - 1 {
-                self.blocks.put(&frame.data[..usize::from(frame.len)]);
-            }
+            let i = usize::from(frame.id.wrapping_sub(TO) / 2);
+            let Some((theirs, next)) = self.blocks.get_mut(i) else {
+                continue;
+            };
+            theirs.put(&frame.data[..usize::from(frame.len)]);
             let mut content = [0; CONTENT];
-            while let Some((number, _)) = self.blocks.next(&mut content) {
-                self.next = number.wrapping_add(1);
+            while let Some((number, _)) = theirs.next(&mut content) {
+                *next = number.wrapping_add(1);
                 blocks += 1;
                 let mut out = [0; BLOCK];
-                let len = block(self.next, &[], &mut out);
+                let len = block(*next, &[], &mut out) as u8;
                 let mut data = [0; 8];
                 data.copy_from_slice(&out[..8]);
-                let len = len as u8;
-                self.head.hear(
-                    now,
-                    &Frame {
-                        id: FROM,
-                        data,
-                        len,
-                    },
-                );
+                let id = frame.id + 1;
+                self.boards.hear(now, &Frame { id, data, len });
             }
         }
         blocks

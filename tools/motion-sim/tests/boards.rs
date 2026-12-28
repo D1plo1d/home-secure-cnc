@@ -658,3 +658,72 @@ fn prints_with_everything_on_boards() {
         assert!(across < 0.2, "{across} mm");
     }
 }
+
+/// X and Y have no switch: their motors feel that they are at their end, and stop by themselves.
+#[test]
+fn finds_its_end_without_switches() {
+    if built().is_none() {
+        return;
+    }
+    let swap = |text: String, from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        text.replace(from, to)
+    };
+    for (ways, rate) in [WAYS[0], WAYS[3]] {
+        let text = all_on_boards(ways);
+        let text = swap(
+            text,
+            "endstop_pin: IR3:PA8\nposition_endstop: 0",
+            "endstop_pin: tmc2209_stepper_x:virtual_endstop\nposition_endstop: 250\n\
+             homing_retract_dist: 0",
+        );
+        let text = swap(
+            text,
+            "endstop_pin: !PB9\nposition_endstop: 0",
+            "endstop_pin: tmc2209_stepper_y: virtual_endstop\nposition_endstop: 250\n\
+             homing_retract_dist: 0",
+        );
+        let text = swap(text, "homing_speed: 50", "homing_speed: 30");
+        let text = swap(
+            text,
+            "uart_pin: PC11\n",
+            "uart_pin: PC11\ndiag_pin: ^PE15\ndriver_SGTHRS: 65\n",
+        );
+        let text = swap(
+            text,
+            "uart_pin: PA10\n",
+            "uart_pin: PA10\ndiag_pin: ^PE13\ndriver_SGTHRS: 65\n",
+        );
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        board(&mut machine).rate = rate;
+        assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        for _ in 0..2 {
+            machine
+                .controller
+                .command(Command::Home([true; 3]))
+                .unwrap();
+            assert!(machine.finish(90), "{:?}", status(&machine));
+            let (at, known) = (machine.position(), status(&machine).position);
+            for i in 0..3 {
+                let off = at[i] - f64::from(known[i]);
+                println!("{ways:?} {i}: at {:.3}, {off:.4} mm off", at[i]);
+                assert!(off.abs() < 0.04, "axis {i} is {off} mm off");
+            }
+        }
+        // And it goes where it is told after that, and prints.
+        machine.blocks[0].set(200.0);
+        machine.run(400);
+        let (job, wanted) = job(1);
+        let fed = print(&mut machine, &job);
+        assert!((fed - wanted).abs() < 0.005, "{fed} mm of {wanted}");
+        let (at, known) = (machine.position(), status(&machine).position);
+        for i in 0..3 {
+            assert!(
+                (at[i] - f64::from(known[i])).abs() < 0.05,
+                "{at:?} {known:?}"
+            );
+        }
+    }
+}

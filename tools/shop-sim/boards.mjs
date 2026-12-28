@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // A printer with a board on its print head, on a CAN bus: its printer.cfg is pasted, it is
-// tried and prints, and then the cable comes off. The board runs Klipper's own code, from
-// `tools/head-board/build.sh`, which has to have been built.
+// tried and prints, and then the cable comes off. Then the same printer keeps its mainboard as
+// well, on a serial wire. The boards run Klipper's own code, from `tools/own-board/build.sh`,
+// which have to have been built.
 //
-//   node tools/shop-sim/head.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
+//   node tools/shop-sim/boards.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
 import { existsSync } from "node:fs";
 import { answer, check, picture as shoot, start, step, tryOut, visit } from "./harness.mjs";
@@ -128,31 +129,33 @@ async function until(what, is, seconds = 60) {
 }
 
 try {
-  if (!existsSync(process.env.HEAD_BOARD || "target/head-board/board")) throw new Error("failed: tools/head-board/build.sh first");
+  if (!existsSync(`${process.env.OWN_BOARD || "target/own-board"}/can`)) throw new Error("failed: tools/own-board/build.sh first");
   Object.assign(process.env, { SHOP_MACHINES: "", SHOP_MOST: "1" });
   running = await start();
   const port = running.manifest.control_port;
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
 
-  await button(/^(Set up a printer|Add a machine)$/).click();
-  await setup().getByRole("button", { name: "Another 3D printer", exact: true }).click();
-  await app.locator("#su-name").fill("Voron");
-  await setup().getByText("All settings, or a printer.cfg").click();
-  await app.locator("#su-config").fill(CFG);
-  await app.locator("#su-name").click();
+  const paste = async (text, answers) => {
+    await button(/^(Set up a printer|Add a machine)$/).click();
+    await setup().getByRole("button", { name: "Another 3D printer", exact: true }).click();
+    await app.locator("#su-name").fill("Voron");
+    await setup().getByText("All settings, or a printer.cfg").click();
+    await app.locator("#su-config").fill(text);
+    await app.locator("#su-name").click();
+    console.log(`    asks for: ${await answer(app, answers)}`);
+  };
+  await paste(CFG, { mains: "here", path: 60 });
   await picture("head-pasted");
-  console.log(`    asks for: ${await answer(app, { path: 60 })}`);
   await button("Set it up").click();
   await setup().getByText("Check Voron").waitFor();
   const kept = await settings();
   for (const line of ["[mcu EBB]", "step_pin: EBB:PD0", "[tmc2209 extruder]", "uart_pin: EBB:PB9"]) check(kept.includes(line), `kept: ${line}\n${kept}`);
   check(!kept.includes("PF13"), "pins of the old board are left out");
-  check(kept.includes("[fan_generic aux]\npin: gpio") && !kept.includes("neopixel") && !kept.includes("sensor_mcu"), `what else is wired to the head is left out:\n${kept}`);
-  await setup().getByText(/Left out: hotend, EBB/i).waitFor();
+  check(kept.includes("[fan_generic aux]\npin: gpio") && kept.includes("[neopixel hotend]\npin: EBB:PD3") && kept.includes("sensor_mcu: EBB"), `what else is wired to the head stays there:\n${kept}`);
   step("a printer.cfg with a board on the head is pasted, and the head's pins are kept");
 
   // Its address is somebody else's: the board that is there says which one it is.
-  await until("the board that is there is heard", (s) => s.live.headless && s.live.heard === UUID);
+  await until("the board that is there is heard", (s) => s.live.looksFor === "EBB" && s.live.heard === UUID);
   await button("Later").click();
   await card().getByText(`the board that answers is ${UUID}`).waitFor();
   await picture("head-other");
@@ -163,7 +166,7 @@ try {
   await app.locator("#su-config").fill(text.replace("0123456789ab", UUID));
   await button(/^(Set it up|Save)$/).click();
   await setup().getByText("Check Voron").waitFor();
-  await until("the head is there", (s) => !s.live.headless);
+  await until("the head is there", (s) => s.live.looksFor === undefined);
   step("a wrong address is told together with the right one");
 
   await tryOut(app, port, 0);
@@ -203,13 +206,29 @@ try {
   await put("second");
   await until("it prints", (s) => s.live.layer >= 3, 120);
   await bed("/cable");
-  await card().getByText("The print head does not answer").waitFor({ timeout: 20000 });
+  await card().getByText("The board EBB does not answer").waitFor({ timeout: 20000 });
   const off = (await station()).live;
-  check(off.why === "head lost" && off.want.join() === "0,0" && !off.moving, `everything is off: ${JSON.stringify(off)}`);
+  check(off.why === "board lost" && off.board === "EBB" && off.want.join() === "0,0" && !off.moving, `everything is off: ${JSON.stringify(off)}`);
   await picture("head-lost");
   await bed("/cable");
-  await until("it is found again", (s) => !s.live.headless);
+  await until("it is found again", (s) => s.live.looksFor === undefined);
   step("without its cable everything is off, and it is found again when that is back");
+
+  // ---- the same with its own mainboard
+
+  await browser.close(); running.device.kill();
+  running = await start(0, [], "second-");
+  ({ browser, page, app } = await visit(running, () => { failed = true; }));
+  await paste(CFG.replace("0123456789ab", UUID), { mains: "own", "wire-mcu": "uart1", path: 60 });
+  await picture("boards-pasted");
+  await button("Set it up").click();
+  await setup().getByText("Check Voron").waitFor();
+  const whole = await settings();
+  for (const line of ["[mcu]\nserial: uart1", "step_pin: PF13", "enable_pin: !PG5", "heater_pin: PA1", "[fan_generic aux]\npin: PA8"]) check(whole.includes(line), `kept: ${line}\n${whole}`);
+  await until("the boards are there", (s) => s.live.looksFor === undefined);
+  await tryOut(app, running.manifest.control_port, 0);
+  await button("It works").click();
+  step("with its own mainboard it keeps every pin, and all of it works over a serial wire and the bus");
 } catch (error) {
   failed = true;
   console.error(error);

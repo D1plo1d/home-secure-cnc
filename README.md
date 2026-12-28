@@ -27,8 +27,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
 - A camera, a USB webcam or one of Home Secure's own: the print live in the app, and a time
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
-- **A print head on a CAN bus**, such as with an EBB36: its board keeps the Klipper that it has
-  ([`docs/head.md`](docs/head.md)).
+- **The boards that a printer has already**, over a CAN bus or serial wires: they keep the Klipper that they have
+  and everything that is wired to them ([`docs/boards.md`](docs/boards.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).
@@ -89,7 +89,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 |---|---|
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
-| `crates/hs-boards` | what is said to a board on the print head |
+| `crates/hs-boards` | what is said to boards that a printer has of its own |
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
@@ -103,7 +103,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `tools/drawings`, `tools/step` | compares how DXF files are read, and makes STEP files for the tests |
 | `tools/klipper` | compares every step with those of Klipper |
-| `tools/head-board` | a print head's board that is not there, with Klipper's own code on it |
+| `tools/own-board` | a printer's own boards that are not there, with Klipper's own code on them |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
