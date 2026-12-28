@@ -24,7 +24,7 @@ set -eu
 cd "$(dirname "$0")"
 
 target=riscv32imafc-unknown-none-elf
-table=firmware/partitions/8mb.csv
+table=firmware/partitions/16mb.csv
 work=target/flash-it
 espflash_version=4.7.0
 port="${ESPFLASH_PORT:-}"
@@ -112,7 +112,7 @@ settle() {
   esac
 }
 # Both programs go where the first of the two firmwares belongs, and are started from there.
-program="flash --chip esp32s31 --port $port --non-interactive --flash-size 8mb --partition-table $table --erase-parts otadata"
+program="flash --chip esp32s31 --port $port --non-interactive --flash-size 16mb --partition-table $table --erase-parts otadata"
 
 watching=
 trap '[ -z "$watching" ] || kill "$watching" 2>/dev/null || true' EXIT
