@@ -271,22 +271,24 @@ const TURNS: (f32, f32) = (1.0, 4.0);
 impl Settings {
     /// Reads a `printer.cfg`, or the part of it that matters here.
     pub fn read(text: &str) -> Result<Self, Wrong> {
-        let config = Config(text);
-        let tools = tools(&config);
-        // Each on its own, for the stack that they take.
-        match config.get("printer", "kinematics") {
-            Some("cartesian") => Self::straight(&config, tools, Kinematics::Cartesian),
-            Some("corexy") => Self::straight(&config, tools, Kinematics::CoreXy),
-            Some("delta") if tools.has(Kind::Printer) => Self::delta(&config),
-            Some(_) => Err(wrong("printer", "kinematics", Why::Unsupported)),
-            None => Err(wrong("printer", "kinematics", Why::Missing)),
-        }
+        let mut out = None;
+        Self::read_to(text, &mut out)?;
+        out.ok_or(wrong("printer", "kinematics", Why::Missing))
     }
 
-    /// A machine whose axes go straight.
-    #[inline(never)]
-    fn straight(config: &Config<'_>, tools: Tools, kinematics: Kinematics) -> Result<Self, Wrong> {
+    /// The same, to where there is room for them: they are some kilobytes, and a chip's stack
+    /// has no room for a copy at every step on the way.
+    pub fn read_to<'o>(text: &str, out: &'o mut Option<Self>) -> Result<&'o mut Self, Wrong> {
+        let config = Config(text);
+        let tools = tools(&config);
         let prints = tools.has(Kind::Printer);
+        let kinematics = match config.get("printer", "kinematics") {
+            Some("cartesian") => Kinematics::Cartesian,
+            Some("corexy") => Kinematics::CoreXy,
+            Some("delta") if prints => return Self::delta(&config, out),
+            Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
+            None => return Err(wrong("printer", "kinematics", Why::Missing)),
+        };
         let [x, y, z] = AXES;
         // Many lasers have nothing that goes up or down.
         let flat = tools == Tools::only(Kind::Laser) && !config.has(z);
@@ -363,7 +365,7 @@ impl Settings {
             closes[3] = on;
         }
 
-        let mut all = Self::others(config, kinematics, steppers, min, max)?;
+        let all = Self::others(&config, kinematics, steppers, [min, max], out)?;
         let profile = &mut all.profile;
         profile.home = home;
         // A head that goes up to find its place does so before it goes across
@@ -394,13 +396,13 @@ impl Settings {
 
     /// What is the same however the head moves: speeds, heaters and the rest. How it
     /// finds its place is for the caller to fill in.
-    fn others(
+    fn others<'o>(
         config: &Config<'_>,
         kinematics: Kinematics,
         steppers: [StepperConfig; 4],
-        min: [f32; 3],
-        max: [f32; 3],
-    ) -> Result<Self, Wrong> {
+        [min, max]: [[f32; 3]; 2],
+        out: &'o mut Option<Self>,
+    ) -> Result<&'o mut Self, Wrong> {
         let tools = tools(config);
         let prints = tools.has(Kind::Printer);
         let filament = match prints {
@@ -555,7 +557,7 @@ impl Settings {
             }
         }
         let extras = extras(config, laser.is_some(), &mut heaters, &mut sensors)?;
-        Ok(Self {
+        Ok(out.insert(Self {
             profile: Profile {
                 tools,
                 offset,
@@ -615,13 +617,12 @@ impl Settings {
                 true => head(config, steppers[3].steps_per_mm, &heaters[0], &sensors[0])?,
                 false => None,
             },
-        })
+        }))
     }
 
     /// A printer whose head hangs from three carriages: Klipper's
     /// `kinematics/delta.py`.
-    #[inline(never)]
-    fn delta(config: &Config<'_>) -> Result<Self, Wrong> {
+    fn delta<'o>(config: &Config<'_>, out: &'o mut Option<Self>) -> Result<&'o mut Self, Wrong> {
         let p = "printer";
         let radius = config.number(p, "delta_radius", 20.0..=FAR)?;
         let [a, b, c] = TOWERS;
@@ -691,7 +692,7 @@ impl Settings {
             stepper(config, "extruder", 3)?,
         ];
         // Everything that is not about how it moves is as with any other printer.
-        let mut all = Self::others(config, Kinematics::Delta(delta), steppers, min, max)?;
+        let all = Self::others(config, Kinematics::Delta(delta), steppers, [min, max], out)?;
         let profile = &mut all.profile;
         profile.engine.limits.round = Some(round);
         for (to, home) in profile.home.iter_mut().zip(home.into_iter().flatten()) {
