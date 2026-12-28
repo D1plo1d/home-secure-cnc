@@ -678,6 +678,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// Goes on with everything about the line.
+    #[inline(never)]
     pub(crate) fn tend_line(&mut self) {
         let now = self.group.now;
         if self.group.lending.number().is_none() || self.naming.is_none() {

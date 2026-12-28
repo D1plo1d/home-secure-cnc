@@ -434,6 +434,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// Goes on with everything that has to do with other groups.
+    #[inline(never)]
     pub(crate) fn lend(&mut self) {
         let lending = &self.group.lending;
         if lending.number.is_none() || self.naming.is_none() || !self.group.board.decides() {

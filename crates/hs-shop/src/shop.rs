@@ -1188,19 +1188,35 @@ impl<F: Files> Shop<F> {
         if core::mem::replace(&mut self.keeps, keeps) != keeps {
             self.changed();
         }
+        // Each of these takes from the stack only while it is at work.
+        self.see_to_all(drives);
+        self.lend();
+        self.tend_line();
+        self.tend_farm();
+        self.answer_asked_far(drives);
+        self.begin_with_all(drives);
+    }
+
+    #[inline(never)]
+    fn see_to_all(&mut self, drives: &mut [&mut dyn Drive]) {
         for (i, drive) in drives.iter_mut().enumerate().take(self.stations.len()) {
             self.install(i, *drive);
             self.serve(i, *drive);
             self.stations[i].how = self.how(i, &drive.status());
         }
         self.agree();
-        self.lend();
-        self.tend_line();
-        self.tend_farm();
+    }
+
+    #[inline(never)]
+    fn answer_asked_far(&mut self, drives: &mut [&mut dyn Drive]) {
         for (from, number, question) in core::mem::take(&mut self.group.asked) {
             let answer = self.answer_other(from, &question, drives);
             self.answer_far(from, number, answer);
         }
+    }
+
+    #[inline(never)]
+    fn begin_with_all(&mut self, drives: &mut [&mut dyn Drive]) {
         self.tend_lapses();
         // A machine that is at work needs the card for its job.
         if !self

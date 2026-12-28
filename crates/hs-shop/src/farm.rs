@@ -273,6 +273,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// Says what has been gathered, and goes on with what is asked of devices far away.
+    #[inline(never)]
     pub(crate) fn tend_farm(&mut self) {
         let now = self.group.now;
         let is_due = |round: &Round| round.due.is_some_and(|at| at.wrapping_sub(now) as i32 <= 0);
