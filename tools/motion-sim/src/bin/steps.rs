@@ -15,7 +15,9 @@
 //! milliseconds; the part's fan and the nozzle's; the power of the nozzle and the bed, how hot
 //! they are and are asked to be; whether the motors hold; and how many bytes of the job are
 //! done, or being done; and whether it waits for heat. With `STAYS=<seconds>` it stays on
-//! for so long after the job. With `HEAT_LATE=4` the heaters do
+//! for so long after the job. With `SLOTS=<file>` it writes down what every spare pin is told in
+//! the same way: when, and for each the share of the time that it is on; and what the lights in
+//! a chain are, in `colours`, and which pins those are, in `slots`. With `HEAT_LATE=4` the heaters do
 //! what they are told that many tenths of a second later, as Klipper's do. It gives a job up that takes longer than `LONGEST=<seconds>`.
 
 use hs_cnc::{Block, Ended, Settings, State};
@@ -48,8 +50,14 @@ fn main() -> ExitCode {
 
 /// Runs what it has begun to its end, and goes on for so many seconds. Whether it was done, and
 /// when, in milliseconds.
-fn watch<const N: usize>(machine: &mut Machine<N>, stays: u32, rows: &mut Vec<f64>) -> (bool, u32) {
+fn watch<const N: usize>(
+    machine: &mut Machine<N>,
+    stays: u32,
+    rows: &mut Vec<f64>,
+    slots: &mut Vec<f64>,
+) -> (bool, u32) {
     let (mut before, mut stayed) = ([f64::NAN; 10], 0);
+    let mut levels = None;
     let (mut done, mut ended) = (false, 0);
     for _ in 0..1_500_000 {
         machine.step();
@@ -72,6 +80,12 @@ fn watch<const N: usize>(machine: &mut Machine<N>, stays: u32, rows: &mut Vec<f6
             rows.extend(out.heat.map(f64::from));
             rows.extend(status.heat.map(f64::from));
             rows.extend([now[2], now[3], now[4], now[6], now[9]]);
+        }
+        let now = out.slots.map(|slot| f64::from(slot.share));
+        if levels != Some(now) {
+            levels = Some(now);
+            slots.push(f64::from(machine.ms));
+            slots.extend(now);
         }
         if !done && !status.job {
             ended = machine.ms;
@@ -113,8 +127,8 @@ fn run<const N: usize>() -> Result<(), String> {
     // How fast the nozzle and the bed get hot, and how much they lose, if not as usual.
     if let Ok(blocks) = std::env::var("BLOCKS") {
         let of: Vec<f32> = blocks.split(',').filter_map(|v| v.parse().ok()).collect();
-        if let [gain, loss, bed_gain, bed_loss] = of[..] {
-            machine.blocks = [Block::new(gain, loss), Block::new(bed_gain, bed_loss)];
+        for (block, [gain, loss]) in machine.blocks.iter_mut().zip(of.as_chunks().0) {
+            *block = Block::new(*gain, *loss);
         }
     }
     machine.start(&format!("G28\nG90\nG1 X{x} Y{y} Z{z} F3000\nG4 P100\n"));
@@ -139,10 +153,14 @@ fn run<const N: usize>() -> Result<(), String> {
         None => machine.finish(longest),
         Some(name) => {
             let stays = std::env::var("STAYS").map_or(0, |s| s.parse().unwrap_or(0));
-            let mut rows = Vec::new();
-            let (done, at) = watch(&mut machine, stays, &mut rows);
+            let (mut rows, mut slots) = (Vec::new(), Vec::new());
+            let (done, at) = watch(&mut machine, stays, &mut rows, &mut slots);
             let bytes: Vec<u8> = rows.into_iter().flat_map(f64::to_le_bytes).collect();
             std::fs::write(name, bytes).map_err(|e| format!("{name}: {e}"))?;
+            if let Ok(name) = std::env::var("SLOTS") {
+                let bytes: Vec<u8> = slots.into_iter().flat_map(f64::to_le_bytes).collect();
+                std::fs::write(&name, bytes).map_err(|e| format!("{name}: {e}"))?;
+            }
             ended = at;
             done
         }
@@ -162,14 +180,29 @@ fn run<const N: usize>() -> Result<(), String> {
         .map_err(|e| format!("{out}: {e}"))?;
     let after = machine.controller.steps();
     let steps = [0, 1, 2, 3].map(|i| after[i] - before[i]);
+    // As bits, and zero for one that is nobody's.
+    let slots = profile.extras.slots.map(|s| s.map_or(0, |s| s.pins));
+    let colours: Vec<String> = machine
+        .colours
+        .iter()
+        .map(|(ms, c)| {
+            let [red, green, blue, white] = c.colour;
+            format!(
+                "[{ms},{},{red},{green},{blue},{white},{}]",
+                c.light,
+                u8::from(c.shows)
+            )
+        })
+        .collect();
     println!(
         "{{\"done\":{},\"ended\":\"{:?}\",\"ends\":{},\"stands\":{stands:?},\"at\":{at:?},\"steps\":{steps:?},\
-         \"bad\":{},\"closest\":{}}}",
+         \"bad\":{},\"closest\":{},\"slots\":{slots:?},\"colours\":[{}]}}",
         done && status.ended == Some(Ended::Done),
         status.ended,
         ended,
         machine.motors.bad_pulses,
-        machine.motors.closest
+        machine.motors.closest,
+        colours.join(",")
     );
     Ok(())
 }

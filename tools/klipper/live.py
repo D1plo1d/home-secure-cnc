@@ -128,6 +128,77 @@ class Heated:
         return True
 
 
+class Sensed:
+    """What something reads that heats nothing: the bed warms it."""
+
+    def __init__(self, sensor, block, bed, began):
+        self.sensor, self.adc, self.bed = sensor, sensor.mcu_adc, bed
+        self.block, self.until = Block(*block), BEGIN
+        # A fan's control has added up how cold it was since then.
+        fan = sensor.temperature_callback.__self__
+        control = getattr(fan, "control", None)
+        if hasattr(control, "prev_temp_integ"):
+            control.prev_temp_time = BEGIN - READ_EVERY
+            missing = fan.target_temp - self.block.now
+            for _ in range(max(0, round((BEGIN - began) / READ_EVERY) - 1)):
+                more = control.prev_temp_integ + missing * READ_EVERY
+                if 0 <= control.Kp * missing + control.Ki * more <= fan.max_speed:
+                    control.prev_temp_integ = more
+
+    def read(self, now):
+        while self.until < now - 1e-9:
+            self.block.step(self.bed.power if self.bed else 0.0, TICK)
+            self.until += TICK
+        share = self.sensor.adc_convert.calc_adc(self.block.seen)
+        self.adc._last_state = (share, now)
+        self.adc._callback([(now, share)])
+
+
+def recorded(out, over):
+    """Writes down what every pin is told: those of the board that is not there."""
+    import mcu
+    from extras import neopixel, pwm_cycle_time
+
+    def watch(kind, name):
+        tell, begin = getattr(kind, name), kind.setup_start_value
+
+        def told(self, when, value):
+            if not over:
+                out["pins"].setdefault(self._pin, []).append((when, float(value)))
+            return tell(self, when, value)
+
+        def begins(self, start, shutdown):
+            out["pins"].setdefault(self._pin, []).append((0.0, float(start)))
+            return begin(self, start, shutdown)
+
+        setattr(kind, name, told)
+        kind.setup_start_value = begins
+
+    cycles = pwm_cycle_time.MCU_pwm_cycle
+    turn, start = cycles.set_pwm_cycle, cycles.__init__
+
+    def turned(self, when, value, cycle):
+        if not over:
+            out["pins"].setdefault(self._pin, []).append((when, float(value)))
+        return turn(self, when, value, cycle)
+
+    def starts(self, pin, cycle, begin, shutdown):
+        start(self, pin, cycle, begin, shutdown)
+        out["pins"].setdefault(self._pin, []).append((0.0, float(begin)))
+
+    cycles.set_pwm_cycle, cycles.__init__ = turned, starts
+    watch(mcu.MCU_pwm, "set_pwm")
+    watch(mcu.MCU_digital_out, "set_digital")
+    send = neopixel.PrinterNeoPixel.send_data
+
+    def sent(self, when=None):
+        if not over and self.color_data != self.old_color_data:
+            out["lights"].append((when, list(self.color_data)))
+        return send(self, when)
+
+    neopixel.PrinterNeoPixel.send_data = sent
+
+
 def clocked(reactor):
     """A reactor whose time is not the world's."""
 
@@ -152,7 +223,7 @@ def clocked(reactor):
 def run(klipper, task):
     """`config` and `job` are files. Then, all of them if need be: `blocks`, how fast each
     heater gets hot at full power and how much it loses; `traces`, what a sensor reads each
-    time instead; `sets`, what is asked of a heater when, where less than nothing has it
+    time instead; `began`, since when a fan that cools takes it as cold; `sets`, what is asked of a heater when, where less than nothing has it
     find out its settings; `until`, how long it goes on at least."""
     import gcode
     import reactor
@@ -167,8 +238,9 @@ def run(klipper, task):
     logging.getLogger().handlers[:] = [kept]
     main = clocked(reactor)
     out = {"fan": [], "nozzle_fan": [], "enable": [], "targets": [], "said": [], "tuned": {}}
+    out["pins"], out["lights"] = {}, []
     out["lines"] = []
-    all_heated = []
+    all_heated, sensed = [], []
     with open(task["job"], "rb") as commands:
         printer = Printer(
             main,
@@ -187,6 +259,7 @@ def run(klipper, task):
         )
         # When it stopped of itself, and when the job was over: then it lets go of all it has.
         stopped, over = [], []
+        recorded(out, over)
 
         def noted(what, notes):
             def then(when, value):
@@ -214,6 +287,12 @@ def run(klipper, task):
                         out["targets"].append((main.now, name, degrees))
 
                 heater.set_temp = then
+            bed = next((one for one in all_heated if one.name == "heater_bed"), None)
+            for kind in ("temperature_fan", "temperature_sensor"):
+                for name, found in printer.lookup_objects(kind):
+                    if hasattr(found.sensor, "adc_convert"):
+                        block = task.get("blocks", {}).get(name.split()[-1], (0.6, 0.008))
+                        sensed.append(Sensed(found.sensor, block, bed, task.get("began", 0.0)))
 
         def tune(heater, name, degrees):
             """`PID_CALIBRATE`, but that nothing waits for it."""
@@ -274,6 +353,8 @@ def run(klipper, task):
                         if one.trace is not None:
                             main.end()
                         return main.NEVER
+                for other in sensed:
+                    other.read(BEGIN + READ_EVERY * (one.at - 1))
                 return BEGIN + READ_EVERY * one.at
 
             main.register_timer(look, BEGIN)

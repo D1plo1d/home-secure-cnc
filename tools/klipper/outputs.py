@@ -206,20 +206,23 @@ def levels(rows):
     return out
 
 
-def lasting(rows):
+def lasting(rows, quick=QUICK):
     """Only what stays for a while."""
     ends = [t for t, _ in rows[1:]] + [np.inf]
-    return levels([(t, v) for (t, v), end in zip(rows, ends) if end - t >= QUICK])
+    return levels([(t, v) for (t, v), end in zip(rows, ends) if end - t >= quick])
 
 
-def fans(name, steps, ours, theirs, late, close):
+def fans(name, steps, ours, theirs, late, close, begin=0.0):
     """Whether a fan does the same at the same time."""
-    ours, theirs = levels([(0.0, 0.0), *ours]), levels([(0.0, 0.0), *theirs])
+    ours, theirs = levels([(0.0, begin), *ours]), levels([(0.0, begin), *theirs])
     alike = lambda: len(ours) == len(theirs) and all(
         abs(a - b) <= 2e-3 for (_, a), (_, b) in zip(ours, theirs)
     )
-    if not alike():
-        ours, theirs = lasting(ours), lasting(theirs)
+    # What takes about as long as that only one of the two may count as over sooner.
+    for quick in (QUICK, 2.2 * QUICK):
+        if alike():
+            break
+        ours, theirs = lasting(ours, quick), lasting(theirs, quick)
         # What one did not see may have been worth a kick to the other, of a second at most.
         late, close = late + 1, close + 1
     if not alike():

@@ -16,7 +16,9 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
-use hs_cnc::{Ahead, Answer, Ask, Command, HeadConfig, Place, Refusal, Settings, Status};
+use hs_cnc::{
+    Ahead, Answer, Ask, Colour, Command, HeadConfig, Order, Place, Refusal, Settings, Status,
+};
 use hs_head::Words;
 use hs_shop::Drive;
 
@@ -57,6 +59,11 @@ struct Post {
     reading: Reading,
     /// What that came to. As with what a macro comes to it stays the network's core's.
     words: Option<Box<Words>>,
+    /// What the lights in a chain are told next, how many of these there are, and which lights
+    /// there are if that has changed.
+    colours: [Colour; COLOURS],
+    told_colours: usize,
+    chain: Option<Option<(u16, Order)>>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
 }
@@ -71,6 +78,9 @@ enum Reading {
     /// It has been read, and the core with the motors does not know yet.
     IsRead,
 }
+
+/// The most that lights are told at a time.
+const COLOURS: usize = 16;
 
 /// An `hs_cnc::Answer`, and to what.
 struct Told {
@@ -103,6 +113,9 @@ impl Link {
             listed: 0,
             reading: Reading::Comes,
             words: None,
+            colours: [const { Colour::NONE }; COLOURS],
+            told_colours: 0,
+            chain: None,
             alive: false,
         })))
     }
@@ -186,6 +199,17 @@ impl Link {
         });
     }
 
+    /// Takes as much of what the lights are to be told as there is room for.
+    pub fn say_colours(&self, mut next: impl FnMut() -> Option<Colour>) {
+        self.with(|post| {
+            while let Some(free) = post.colours.get_mut(post.told_colours) {
+                let Some(colour) = next() else { return };
+                *free = colour;
+                post.told_colours += 1;
+            }
+        });
+    }
+
     /// Hands over what that came to, once it is known. Nothing if the board does not suit.
     pub fn words(&self, take: impl FnOnce(Option<&Words>)) {
         self.with(|post| {
@@ -196,6 +220,11 @@ impl Link {
         });
     }
 
+    /// Which lights there are in a chain from now on.
+    pub fn say_chain(&self, chain: Option<(u16, Order)>) {
+        self.with(|post| (post.chain, post.told_colours) = (Some(chain), 0));
+    }
+
     /// Whether the core with the network has looked in since this was last asked.
     pub fn is_other_alive(&self) -> bool {
         self.with(|post| core::mem::take(&mut post.alive))
@@ -204,6 +233,25 @@ impl Link {
     /// Says how things stand.
     pub fn say(&self, status: Status) {
         self.with(|post| post.status = Some(status));
+    }
+}
+
+impl Link {
+    // For the lights.
+
+    /// Which there are, if that has changed.
+    pub fn chain(&self) -> Option<Option<(u16, Order)>> {
+        self.with(|post| post.chain.take())
+    }
+
+    /// What they are told next.
+    pub fn colour(&self) -> Option<Colour> {
+        self.with(|post| {
+            let first = *post.colours[..post.told_colours].first()?;
+            post.colours.rotate_left(1);
+            post.told_colours -= 1;
+            Some(first)
+        })
     }
 }
 

@@ -67,7 +67,7 @@ impl Leaves {
     }
 
     pub fn write(&mut self, machine: &Machine, bed: &Bed) -> std::io::Result<()> {
-        let ([x, y, z, _], [nozzle, plate]) = (machine.position(), machine.blocks);
+        let ([x, y, z, _], [nozzle, plate, ..]) = (machine.position(), machine.blocks);
         let numbers = [x, y, z, nozzle.now.into(), plate.now.into()];
         let bytes: Vec<u8> = numbers.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.head.seek(SeekFrom::Start(0))?;

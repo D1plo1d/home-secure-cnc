@@ -7,6 +7,7 @@
 // precision and for settling one move at a time. `tools/klipper` checks that the steps
 // that come out are Klipper's.
 
+use crate::room::Room;
 use crate::{AXES, E, Round, SAMPLE_HZ, Segment, TICK_HZ, UNITS_PER_MM, units};
 use libm::{fabsf, sqrtf};
 
@@ -113,6 +114,12 @@ pub struct Limits {
 }
 
 impl Limits {
+    fn inside(&self, to: [f32; 3]) -> bool {
+        // Written so that something that is not a number is outside.
+        (0..3).all(|i| to[i] >= self.min[i] && to[i] <= self.max[i])
+            && self.round.is_none_or(|round| round.reaches(to))
+    }
+
     /// Whether every limit is a number that makes sense.
     pub fn valid(&self) -> bool {
         let speed = |v: f32| v > 0.0 && v <= FASTEST;
@@ -174,9 +181,10 @@ pub enum Refused {
     OutOfBounds,
 }
 
+#[doc(hidden)]
 /// A queued move. Speeds are kept squared, as `v² = u² + 2as` wants them.
 #[derive(Clone, Copy, Debug)]
-struct Queued {
+pub struct Queued {
     mark: u32,
     start: [i64; AXES],
     direction: [f32; AXES],
@@ -201,15 +209,16 @@ struct Queued {
     cruise2: f32,
 }
 
-const EMPTY: Queued = Queued {
+/// Zeros, so that many of them take no room in a program's file.
+pub(crate) const EMPTY: Queued = Queued {
     mark: 0,
     start: [0; AXES],
     direction: [0.0; AXES],
     length: 0.0,
     advance: 0.0,
     beam: [0.0; 2],
-    accel: 1.0,
-    gentle: 1.0,
+    accel: 0.0,
+    gentle: 0.0,
     top2: 0.0,
     most2: 0.0,
     gentle_most2: 0.0,
@@ -239,14 +248,16 @@ struct Active {
 /// The plan always ends at rest, and only the oldest move is ever settled, as
 /// late as the caller can leave it. So the queue may run dry at any moment and
 /// the machine still comes to a proper stop.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub struct Planner<const N: usize> {
     limits: Limits,
     /// What counts for the moves that are queued next.
     pace: Pace,
     /// How fast the move queued last could take a right angle at its acceleration, squared.
     square2: f32,
-    queue: [Queued; N],
+    /// `N` of them.
+    queue: Room<Queued>,
     head: usize,
     len: usize,
     /// Whether moves were queued since the last look ahead.
@@ -267,13 +278,27 @@ pub struct Planner<const N: usize> {
 impl<const N: usize> Planner<N> {
     /// A planner for a machine at rest at `position`. `None` if the limits
     /// make no sense or the position is outside them.
+    #[cfg(not(feature = "lent"))]
     pub fn new(limits: Limits, position: [f32; 3]) -> Option<Self> {
+        let room = crate::Rooms::new(N).queue;
+        Self::is_sound(&limits, position).then(|| Self::with(room, limits, position))
+    }
+
+    /// Whether the limits make sense and the position is inside them.
+    pub(crate) fn is_sound(limits: &Limits, position: [f32; 3]) -> bool {
+        limits.valid() && limits.inside(position)
+    }
+
+    /// The same in `queue`, which has to have room for `N`. What it is told has to be
+    /// [sound](Self::is_sound).
+    pub(crate) fn with(queue: Room<Queued>, limits: Limits, position: [f32; 3]) -> Self {
         const { assert!(N >= 3, "looking ahead takes at least two moves") };
-        let planner = Self {
+        assert!(queue.len() == N, "as much room as it takes");
+        Self {
             limits,
             pace: limits.pace(),
             square2: 0.0,
-            queue: [EMPTY; N],
+            queue,
             head: 0,
             len: 0,
             stale: false,
@@ -289,8 +314,12 @@ impl<const N: usize> Planner<N> {
             cruise2: 0.0,
             active: None,
             held: false,
-        };
-        (limits.valid() && planner.inside(position)).then_some(planner)
+        }
+    }
+
+    /// Lets go of its room. It is of no use after that.
+    pub(crate) fn take_room(&mut self) -> Room<Queued> {
+        core::mem::take(&mut self.queue)
     }
 
     /// What counts for the moves queued next.
@@ -356,9 +385,7 @@ impl<const N: usize> Planner<N> {
     }
 
     fn inside(&self, to: [f32; 3]) -> bool {
-        // Written so that something that is not a number is outside.
-        (0..3).all(|i| to[i] >= self.limits.min[i] && to[i] <= self.limits.max[i])
-            && self.limits.round.is_none_or(|round| round.reaches(to))
+        self.limits.inside(to)
     }
 
     /// Whether a move may end there.
@@ -673,12 +700,12 @@ impl<const N: usize> Planner<N> {
 
     /// Another planner that starts where this one has come to rest, to do
     /// something in between. It should bring the machine back there.
-    pub(crate) fn aside<const M: usize>(&self) -> Planner<M> {
+    pub(crate) fn aside<const M: usize>(&self, room: Room<Queued>) -> Planner<M> {
         let mut aside = Planner {
             limits: self.limits,
             pace: self.pace,
             square2: 0.0,
-            queue: [EMPTY; M],
+            queue: room,
             head: 0,
             len: 0,
             stale: false,
@@ -692,6 +719,12 @@ impl<const N: usize> Planner<N> {
         };
         aside.abandon(self.still_at());
         aside
+    }
+
+    /// Where that is, in millimetres.
+    pub(crate) fn rests_at(&self) -> [f32; 3] {
+        let at = self.still_at();
+        [0, 1, 2].map(|i| (at[i] as f64 / f64::from(UNITS_PER_MM)) as f32)
     }
 
     /// Takes the extruder to be where `aside`, made by [`Self::aside`], left it.
@@ -1208,7 +1241,7 @@ mod tests {
                     check(&mut last, s);
                 }
                 assert!(planner.is_still() && last.1 < 0.3);
-                let at = planner.aside::<4>().end_units;
+                let at = planner.aside::<4>(crate::Rooms::new(4).queue).end_units;
                 for i in 0..AXES {
                     assert!((at[i] - last.0[i]).abs() < units(0.0011), "hold {hold}");
                 }

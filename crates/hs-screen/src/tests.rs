@@ -89,6 +89,7 @@ fn stage(name: &str) -> Stage {
         bed: None,
         unchecked: false,
         unmeasured: false,
+        things: Vec::new(),
         slicing: String::new(),
         settings: String::new(),
     };

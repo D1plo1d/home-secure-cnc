@@ -91,8 +91,13 @@ max_temp: 120
 pin: EBB:PA0
 [heater_fan hotend_fan]
 pin: EBB:PA1
-[home_secure]
-filament_path: 60
+[fan_generic aux]
+pin: PA8
+[neopixel hotend]
+pin: EBB:PD3
+[temperature_sensor EBB]
+sensor_type: temperature_mcu
+sensor_mcu: EBB
 `;
 
 /** A square of twelve layers, and what melts it. */
@@ -136,12 +141,14 @@ try {
   await app.locator("#su-config").fill(CFG);
   await app.locator("#su-name").click();
   await picture("head-pasted");
-  console.log(`    asks for: ${await answer(app, {})}`);
+  console.log(`    asks for: ${await answer(app, { path: 60 })}`);
   await button("Set it up").click();
   await setup().getByText("Check Voron").waitFor();
   const kept = await settings();
   for (const line of ["[mcu EBB]", "step_pin: EBB:PD0", "[tmc2209 extruder]", "uart_pin: EBB:PB9"]) check(kept.includes(line), `kept: ${line}\n${kept}`);
   check(!kept.includes("PF13"), "pins of the old board are left out");
+  check(kept.includes("[fan_generic aux]\npin: gpio") && !kept.includes("neopixel") && !kept.includes("sensor_mcu"), `what else is wired to the head is left out:\n${kept}`);
+  await setup().getByText(/Left out: hotend, EBB/i).waitFor();
   step("a printer.cfg with a board on the head is pasted, and the head's pins are kept");
 
   // Its address is somebody else's: the board that is there says which one it is.

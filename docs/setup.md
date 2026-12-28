@@ -143,10 +143,10 @@ value has no source, or is missing without being asked for or measured.
 ## The settings
 
 They are the part of a Klipper `printer.cfg` that is about the machine, read by
-`hs_cnc::Settings`, up to 3,000 bytes. What is about the board (`[mcu]`, step pins,
+`hs_cnc::Settings`, up to 9,000 bytes with macros. What is about the board (`[mcu]`, step pins,
 drivers) is the device's own and left out. Of a pin only `!` counts, for one that
-works the other way round. A board on the print head that is on a CAN bus is the exception:
-its pins and its driver are read ([`head.md`](head.md#settings)).
+works the other way round, but for [what not every machine has](#pins). A board on the print head
+that is on a CAN bus is used as it is, with its pins and its driver ([`head.md`](head.md#settings)).
 
 | Section | |
 |---|---|
@@ -166,12 +166,29 @@ its pins and its driver are read ([`head.md`](head.md#settings)).
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
 | `[thermistor name]` | a sensor of its own, as in Klipper |
+| `[fan_generic name]` and the like | what not every machine has: [`machine.md`](machine.md#what-not-every-machine-has) |
 
 Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
 switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
 finding an end by stalling the motor against it, sensors that need an amplifier, more than 4,000 steps a millimetre.
+
+## Pins
+
+What not every machine has goes to a pin of this board, by its number (`gpio24`). There are:
+
+| Pins | For |
+|---|---|
+| 1, 49, 56, 57 | anything that is switched: fans, heaters, lights, servos. All are the laser's if there is one |
+| 54, 55 | the same, or a thermistor each, with 4.7 kΩ to the supply |
+| 7, 8, 9 | the same, if there is no switch for the filament (7), nothing that feels the bed (8) and no BLTouch (9) |
+| 42 | lights in a chain (`[neopixel]`), up to 300. The board's own light is on it too, and is as the first of them |
+
+In a `printer.cfg` that somebody pastes these are the pins of another board. The app gives each the
+next one here that is free, says on the screen where the motors are tried which goes where, and what
+there was no pin for. Where it finds `[mcu]`, all of the pins are another board's. What such a
+board does for itself (motor current, USB, its beeper) is left out.
 
 ## Other kinds of printers
 

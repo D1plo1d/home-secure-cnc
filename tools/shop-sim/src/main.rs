@@ -293,6 +293,7 @@ impl World {
             Some("push") => rig.machine.went_by += 10.0,
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
+            Some("glitch") => rig.machine.glitches = 3,
             Some("lid") => rig.machine.open = !rig.machine.open,
             Some("chiller") => rig.machine.uncooled = !rig.machine.uncooled,
             // To where the one who set it up says that it is pushed: the front left corner, and up.
@@ -535,7 +536,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             shape: Shape::Square,
             finest: 80,
             nozzle: 400,
-            heat: profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
+            heat: [0, 1].map(|i| profile.heaters[i].map_or(0.0, |h| h.max_temp)),
             spindle: profile.spindle,
             scale: profile.laser.map_or(0.0, |laser| laser.scale),
         },
@@ -547,6 +548,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         bed: None,
         unchecked: false,
         unmeasured: false,
+        things: Vec::new(),
         slicing: String::new(),
         settings: String::new(),
     };

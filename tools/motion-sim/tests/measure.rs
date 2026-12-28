@@ -3,7 +3,7 @@
 //! A machine of which nobody knows how far its motors move it is measured, one motor at
 //! a time, and does nothing else until then.
 
-use hs_cnc::{Command, Refusal, Settings, State};
+use hs_cnc::{Command, HEATERS, Refusal, Settings, State};
 use motion_sim::machine::{Machine, printer_profile};
 
 /// How far one turn really goes: a belt, a screw and an extruder.
@@ -270,7 +270,7 @@ fn a_heater_is_tuned_while_nobody_waits_for_it() {
     // Somebody changes their mind.
     machine.controller.command(Command::Tune(0, 200.0)).unwrap();
     machine.controller.command(Command::Heat(0, 0.0)).unwrap();
-    assert_eq!(machine.controller.status().tuning, [false; 2]);
+    assert_eq!(machine.controller.status().tuning, [false; HEATERS]);
 }
 
 #[test]

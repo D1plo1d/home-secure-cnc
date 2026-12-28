@@ -60,7 +60,9 @@ run_current: 0.65
 
 If the settings have another `canbus_uuid` than the board that answers, the app says which one that is.
 
-What it cannot do is said: a BLTouch on the head, drivers that are told over SPI (TMC2130, 5160, 2240), a second
+What it cannot do is said: lights, more fans and sensors on the head's board (those that
+[not every machine has](machine.md#what-not-every-machine-has) go to pins of this chip's board, and the app leaves out what is
+wired to the head), a BLTouch on the head, drivers that are told over SPI (TMC2130, 5160, 2240), a second
 board on the bus, a head that is connected by USB, and a head without the extruder's motor.
 
 ## How it works

@@ -6,7 +6,7 @@ use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
-use hs_cnc::{BED, Fault, HeadFault, HeatFault, Status, Trouble};
+use hs_cnc::{BED, CHIP, Fault, HeadFault, HeatFault, NOZZLE, Status, Trouble};
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
 /// The colours that filament is said to have.
@@ -134,7 +134,12 @@ pub fn place(corner: [Option<bool>; 3]) -> String {
 
 /// Why everything is off, and what to do about it.
 pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
-    let heater = |which: usize| if which == BED { "bed" } else { "nozzle" };
+    let heater = |which: usize| match which {
+        NOZZLE => "nozzle",
+        BED => "bed",
+        CHIP => "printer's own",
+        _ => "extra",
+    };
     let loose = "Everything is off. The heater or its sensor may have come loose.";
     match fault {
         Fault::Pressed => (

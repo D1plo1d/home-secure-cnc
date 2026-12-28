@@ -48,6 +48,9 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
+- **Stacks.** Core 1 has 80 kB, and what is large (the plan, what the filters remember) is in a
+  `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
+  get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
   of the job, how things stand. Each side holds the lock for one short copy.
 - **No `unsafe`** in this repository. It is in the chip's libraries.
@@ -79,6 +82,7 @@ What the board needs:
   Another value reads wrong temperatures.
 - **Motor drivers with a step and a direction pin.** How many microsteps they are
   set to is asked for in the app.
+- **Transistors for what else is switched**, and a resistor to ground on each of their gates.
 - **A resistor to ground on each heater's gate**, as on any printer board. While
   the chip starts or restarts, its pins drive nothing.
 
@@ -107,6 +111,7 @@ transistors.
 | GPIO52, 53 | What they are measured against: ground, and half their supply |
 | GPIO44, 45, 46 | Status light: red, green, blue |
 | GPIO10 | A plain switch, such as a light over the bed |
+| GPIO42 | Lights in a chain; the board's own is the first |
 | GPIO1, 49, 54 to 57 | [A laser](../docs/laser.md#wiring-it) |
 | GPIO0, 2, 3, 37, 47, 48, 58, 59 | [A screen](../docs/screen.md#which-one) |
 | On the board | The holder for an SD card (GPIO20 to 25), and KEY (GPIO43) as the button |
@@ -115,8 +120,11 @@ GPIO58 and 59 are on the small header for a serial adapter, as TX0 and RX0. Flas
 its USB@FS port. Its other one, USB@HS, is where a webcam goes; it gives out no 5 V, which the
 webcam needs from elsewhere.
 
+Without a laser, a probe or a switch for the filament their pins can do something else, which
+`printer.cfg` says: more fans, lights, a chamber heater ([`docs/setup.md`](../docs/setup.md#pins)).
+
 Leave GPIO36 alone: the chip looks at it when it starts, and with something holding it low the
-board might not start. The board's own light is on GPIO42.
+board might not start.
 
 ## The first time, in order
 

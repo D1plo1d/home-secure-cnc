@@ -16,12 +16,17 @@
 //! And on this board GPIO42, which its own light is on.
 
 use crate::holder::card_holder;
+use esp_hal::Async;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
+use esp_hal::rmt::{Rmt, RmtConfig, TxConfig};
+use esp_hal::time::Rate;
 use hs_device::Onboarding;
 use hs_firmware::aes::AesParts;
 use hs_firmware::{CardHolder, Parts};
+use static_cell::StaticCell;
 
-use crate::motion::{LaserParts, MotionParts};
+use crate::lights::LightParts;
+use crate::motion::MotionParts;
 use crate::screen::ScreenParts;
 
 /// How many machines this chip drives. The motors, the switches and the heaters
@@ -50,18 +55,35 @@ pub fn on_screen(x: u16, y: u16) -> (u16, u16) {
     (y, 239_u16.saturating_sub(x))
 }
 
-/// The chip, shared out: Home Secure, the motion, the screen, the port for a camera, and what
+/// The chip, shared out: Home Secure, the motion, the screen, the lights in a chain, the port for a camera, and what
 /// starts the other core.
 type Shared = (
     Parts,
     MotionParts,
     ScreenParts,
+    LightParts,
     USB_HS<'static>,
     CPU_CTRL<'static>,
 );
 
 /// Shares the chip out.
 pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
+    static PULSES: StaticCell<Rmt<'static, Async>> = StaticCell::new();
+    let pulses = Rmt::new(p.RMT, RmtConfig::default()).ok();
+    let pulses = pulses.map(|rmt| &*PULSES.init(rmt.into_async()));
+    // What tells a servo where to go counts microseconds.
+    let config = TxConfig::default().with_tick_rate(Rate::from_mhz(1));
+    let lights = LightParts {
+        // It takes the memory of those behind it too: ten lights at a time.
+        wire: pulses.and_then(|rmt| {
+            let all = (p.RMT_CH3, p.RMT_CH4, p.RMT_CH5, p.RMT_CH6, p.RMT_CH7);
+            let config = TxConfig::default().with_tick_rate(Rate::from_mhz(20));
+            rmt.async_tx_channel(all, config).ok()
+        }),
+        // Lights in a chain: `hs_cnc::CHAIN_PIN`. The board's own light is on it too, and does
+        // what the first of them does.
+        pin: p.GPIO42.into(),
+    };
     let (spi, clock, to, from, select) = card_holder!(p);
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
@@ -109,32 +131,37 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         can: p.TWAI0,
         // The drivers' enable pin: low for on.
         enable: p.GPIO11.into(),
-        // A laser's two pins: how much light there is, and whether there may be any. Without
-        // the second, which goes to what lets the laser have its power, there is none
-        // whatever the first says. Both need a resistor to ground.
-        laser: LaserParts {
-            pulses: p.GPIO49.into(),
-            gate: p.GPIO1.into(),
-            // Closed to ground while the lid is shut, and while it is cooled.
-            lid: p.GPIO56.into(),
-            cooling: p.GPIO57.into(),
-            // What keeps the smoke off its lens, and what draws the fumes off.
-            air: p.GPIO55.into(),
-            exhaust: p.GPIO54.into(),
-        },
-        // The switches of X, Y and Z, and the filament's: closed to ground.
-        switches: [
-            p.GPIO4.into(),
-            p.GPIO5.into(),
-            p.GPIO6.into(),
+        // What not every machine needs. What they are for the settings say: a laser, a probe, a
+        // switch for the filament, and whatever `printer.cfg` names by their numbers, which are
+        // `hs_cnc::SPARE_PINS`, in this order. Any that switches something that is hot or
+        // bright needs a resistor to ground, so that it is off while the chip starts.
+        //
+        // Two of them can measure as well. With a laser the first is the air at its lens, and
+        // the second draws the fumes off. For more thermistors: `hs_cnc::SENSE_PINS`.
+        twins: (p.GPIO55, p.GPIO54),
+        spare: [
+            // Closed to ground while a laser's lid is shut, and while it is cooled.
+            p.GPIO56.into(),
+            p.GPIO57.into(),
+            // Whether a laser may light at all, and how much it does. The first goes to what
+            // lets it have its power: without it there is no light whatever the second says.
+            p.GPIO1.into(),
+            p.GPIO49.into(),
+            // What has a BLTouch put its pin out or in: its control wire.
+            p.GPIO9.into(),
+            // What feels the bed: a probe, whether or not Z has a switch too.
+            p.GPIO8.into(),
+            // The filament's switch or wheel.
             p.GPIO7.into(),
         ],
-        // What feels the bed, if anything: a probe, whether or not Z has a switch too.
-        probe: p.GPIO8.into(),
-        // What has a BLTouch put its pin out or in: its control wire.
-        probe_pin: p.GPIO9.into(),
-        servo: p.RMT,
-        servo_channel: p.RMT_CH0,
+        chip_sensor: p.TSENS,
+        // The switches of X, Y and Z: closed to ground.
+        switches: [p.GPIO4.into(), p.GPIO5.into(), p.GPIO6.into()],
+        pin_wire: pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH0, config).ok()),
+        servos: [
+            pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH1, config).ok()),
+            pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH2, config).ok()),
+        ],
         // The gates of the nozzle's and the bed's heaters, and of the fan. Each
         // needs a resistor to ground, so that it is off while the chip starts
         // or restarts.
@@ -168,5 +195,5 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         finger_clock: p.GPIO3.into(),
     };
     // A webcam goes on the chip's own high-speed USB pins, which can be nothing else.
-    (home, motion, screen, p.USB_HS, p.CPU_CTRL)
+    (home, motion, screen, lights, p.USB_HS, p.CPU_CTRL)
 }

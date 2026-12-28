@@ -298,14 +298,9 @@ impl<F: Files> Shop<F> {
             What::SetUp(it) => {
                 let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
                 let cura = wire::short(it.cura)?;
-                let with_macros = it.settings.contains("[gcode_macro ");
-                let most = match with_macros {
-                    true => crate::LONGEST_SETTINGS,
-                    false => crate::LONGEST,
-                };
                 if name.trim().is_empty()
                     || it.settings.is_empty()
-                    || it.settings.len() > most
+                    || it.settings.len() > crate::LONGEST_SETTINGS
                     || it.slicing.len() > crate::LONGEST
                 {
                     return None;
@@ -833,6 +828,20 @@ impl<F: Files> Shop<F> {
         if let Some(bed) = station.config.bed {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
         }
+        if !station.config.things.is_empty() {
+            j.list("things", |j| {
+                for thing in &station.config.things {
+                    j.object("", |j| {
+                        j.text("is", &thing.name);
+                        j.number("most", thing.most);
+                        j.yes("between", thing.between);
+                        if let Some(sensor) = thing.sensor {
+                            j.count("sensor", sensor.into());
+                        }
+                    });
+                }
+            });
+        }
         j.yes("unchecked", station.config.unchecked);
         if station.config.unmeasured {
             j.yes("unmeasured", true);
@@ -1343,6 +1352,22 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
         status.heat_target.iter().for_each(|h| j.number("", *h));
     });
     j.yes("heating", status.heating);
+    let has = |all: &[f32; 3]| *all != [0.0; 3];
+    if let Some(last) = status.extras.iter().rposition(has) {
+        j.list("things", |j| {
+            for all in &status.extras[..=last] {
+                j.list("", |j| all.iter().for_each(|v| j.number("", *v)));
+            }
+        });
+    }
+    if status.glitches.iter().any(|count| *count > 0) {
+        j.list("glitches", |j| {
+            status
+                .glitches
+                .iter()
+                .for_each(|c| j.count("", (*c).into()));
+        });
+    }
     j.number("fan", status.fan);
     j.number("spin", status.spindle);
     j.number("speed", status.speed);
@@ -1385,7 +1410,7 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
     if let Some(which) = status.tuning.iter().position(|tuning| *tuning) {
         j.count("tuning", which as u32);
     }
-    if status.tuned != [None; 2] {
+    if status.tuned.iter().any(Option::is_some) {
         j.list("tuned", |j| {
             for tuned in status.tuned {
                 let words = tuned.map(|[p, i, d]| alloc::format!("{p:.3} {i:.3} {d:.3}"));
@@ -1437,5 +1462,10 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         // It takes the shop to know where.
         What::GoOn => return None,
         What::Find(by) => Command::Find(by.motor as usize, by.by, by.speed),
+        What::Set(set) => {
+            let to = |i: usize| set.to.get(i).copied().unwrap_or(0.0);
+            let to = [to(0), to(1), to(2), to(3)];
+            Command::Set(u8::try_from(set.which).ok()?, to)
+        }
     })
 }

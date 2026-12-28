@@ -23,14 +23,19 @@
 //! An axis without a switch has `endstop_pin: none`. A person pushes it to one of its ends
 //! by hand then, and `position_endstop` is where that is.
 
+use crate::extra::{
+    BLTOUCH_PIN, CHAIN_PIN, CHIP, FILAMENT_PIN, LASER_PINS, PROBE_PIN, SERVO, extra_sections,
+    is_extra,
+};
 use crate::{
-    BedArea, DriverConfig, FanConfig, FilamentSensor, HeadConfig, HeadHeater, HeadPin,
-    HeaterConfig, HomeConfig, Kind, Laser, Names, NozzleFan, Probe, Profile, Retraction,
-    SMOOTH_TIME, Shaping, Source, Thermistor, Tools, Verify,
+    BED, BedArea, Control, Cooling, DriverConfig, Extra, Extras, FanConfig, FilamentSensor,
+    HEATERS, HeadConfig, HeadHeater, HeadPin, HeaterConfig, HomeConfig, Kind, Laser, NOZZLE, Names,
+    NozzleFan, Order, Probe, Profile, Retraction, Rule, SENSE_PINS, SMOOTH_TIME, SPARE_PINS,
+    Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
-    BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round,
-    SLOT_HZ, Shaper, StepperConfig,
+    BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
+    Shaper, StepperConfig,
 };
 
 /// A machine's settings.
@@ -38,8 +43,8 @@ use hs_motion::{
 pub struct Settings {
     /// For the controller.
     pub profile: Profile,
-    /// The sensors of the nozzle and the bed.
-    pub sensors: [Thermistor; 2],
+    /// The sensors of the nozzle and the bed, and those on [`SENSE_PINS`].
+    pub sensors: [Thermistor; HEATERS],
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
     /// pressed, and not when it is let go; then the same of a probe that is not Z's
     /// switch, and of the filament's switch while there is filament.
@@ -228,27 +233,33 @@ impl Settings {
     pub fn read(text: &str) -> Result<Self, Wrong> {
         let config = Config(text);
         let tools = tools(&config);
+        // Each on its own, for the stack that they take.
+        match config.get("printer", "kinematics") {
+            Some("cartesian") => Self::straight(&config, tools, Kinematics::Cartesian),
+            Some("corexy") => Self::straight(&config, tools, Kinematics::CoreXy),
+            Some("delta") if tools.has(Kind::Printer) => Self::delta(&config),
+            Some(_) => Err(wrong("printer", "kinematics", Why::Unsupported)),
+            None => Err(wrong("printer", "kinematics", Why::Missing)),
+        }
+    }
+
+    /// A machine whose axes go straight.
+    #[inline(never)]
+    fn straight(config: &Config<'_>, tools: Tools, kinematics: Kinematics) -> Result<Self, Wrong> {
         let prints = tools.has(Kind::Printer);
-        let kinematics = match config.get("printer", "kinematics") {
-            Some("cartesian") => Kinematics::Cartesian,
-            Some("corexy") => Kinematics::CoreXy,
-            Some("delta") if prints => return Self::delta(&config),
-            Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
-            None => return Err(wrong("printer", "kinematics", Why::Missing)),
-        };
         let [x, y, z] = AXES;
         // Many lasers have nothing that goes up or down.
         let flat = tools == Tools::only(Kind::Laser) && !config.has(z);
         let steppers = [
-            stepper(&config, x, 0)?,
-            stepper(&config, y, 1)?,
+            stepper(config, x, 0)?,
+            stepper(config, y, 1)?,
             match flat {
                 true => motor(2, 100.0, false),
-                false => stepper(&config, z, 2)?,
+                false => stepper(config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
             match prints {
-                true => stepper(&config, "extruder", 3)?,
+                true => stepper(config, "extruder", 3)?,
                 false => motor(3, 100.0, false),
             },
         ];
@@ -272,7 +283,7 @@ impl Settings {
         if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
-        let probe = probe(&config)?;
+        let probe = probe(config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
                 (min[2], max[2]) = (-50.0, BELT.0);
@@ -303,7 +314,7 @@ impl Settings {
                 _ if belt.is_some() && is_none(config.get(axis, "endstop_pin")) => {
                     return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
                 }
-                _ => switch(&config, axis, min[i], max[i])?,
+                _ => switch(config, axis, min[i], max[i])?,
             };
         }
         if let Some((probe, on)) = probe
@@ -312,7 +323,7 @@ impl Settings {
             closes[3] = on;
         }
 
-        let mut all = Self::others(&config, kinematics, steppers, min, max)?;
+        let mut all = Self::others(config, kinematics, steppers, min, max)?;
         let profile = &mut all.profile;
         profile.home = home;
         // A head that goes up to find its place does so before it goes across
@@ -320,7 +331,7 @@ impl Settings {
         if home[2].at_max {
             profile.home_order = [2, 0, 1];
         }
-        profile.home_z_over = match home_z_over(&config, min, max)? {
+        profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
             None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
                 [0, 1].map(|i| {
@@ -331,7 +342,7 @@ impl Settings {
             place => place,
         };
         if let Some((probe, _)) = probe {
-            profile.bed = bed(&config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max)?;
             profile.probe = Some(probe);
         }
         profile.belt = belt;
@@ -492,17 +503,18 @@ impl Settings {
             *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
         }
         let start = [0, 1, 2].map(|i| 0.0f32.clamp(min[i], max[i]));
-        if Engine::<4>::new(&engine, start).is_none() {
+        if !engine.is_sound(start) {
             return Err(wrong("printer", "max_velocity", Why::Clash));
         }
 
-        let (mut heaters, mut sensors) = ([None; 2], [Thermistor::epcos(); 2]);
+        let (mut heaters, mut sensors) = ([None; HEATERS], [Thermistor::epcos(); HEATERS]);
         if prints {
-            (heaters[0], sensors[0]) = heater(config, e)?;
+            (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
             if config.has("heater_bed") {
-                (heaters[1], sensors[1]) = heater(config, "heater_bed")?;
+                (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
             }
         }
+        let extras = extras(config, laser.is_some(), &mut heaters, &mut sensors)?;
         Ok(Self {
             profile: Profile {
                 tools,
@@ -522,7 +534,8 @@ impl Settings {
                 bed: None,
                 belt: None,
                 heaters,
-                fan: fan(config, "fan")?,
+                extras,
+                fan: fan(config, "fan", "fan")?,
                 nozzle_fan: nozzle_fan(config)?,
                 idle: config.number_or("idle_timeout", "timeout", IDLE, 0.1..=1e6)?,
                 coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
@@ -566,6 +579,7 @@ impl Settings {
 
     /// A printer whose head hangs from three carriages: Klipper's
     /// `kinematics/delta.py`.
+    #[inline(never)]
     fn delta(config: &Config<'_>) -> Result<Self, Wrong> {
         let p = "printer";
         let radius = config.number(p, "delta_radius", 20.0..=FAR)?;
@@ -656,7 +670,7 @@ impl Settings {
         // The filament's is known already.
         closes[4] = all.closes[4];
         all.closes = closes;
-        if Engine::<4>::new(&profile.engine, [0.0, 0.0, low.max(0.0)]).is_none() {
+        if !profile.engine.is_sound([0.0, 0.0, low.max(0.0)]) {
             return Err(wrong(p, "delta_radius", Why::Clash));
         }
         Ok(all)
@@ -850,18 +864,23 @@ fn on_board<'a>(config: &Config<'a>, pin: &'a str) -> Option<(&'a str, &'a str)>
         .trim_start_matches(['^', '~', '!', ' '])
         .split_once(':')?;
     let (board, name) = (board.trim(), name.trim());
-    let is_it = |heading: &&str| {
-        let of = heading.strip_prefix("mcu ").map(str::trim);
+    boards(config).find(|it| *it == board)?;
+    Some((board, name))
+}
+
+/// The names of the boards that are on a CAN bus.
+fn boards<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> {
+    config.0.lines().filter_map(heading).filter_map(|heading| {
+        let name = heading.strip_prefix("mcu ")?.trim();
         // One with neither is still to be said which it is.
         let wired = config.get(heading, "serial").is_some();
-        of == Some(board) && (config.get(heading, "canbus_uuid").is_some() || !wired)
-    };
-    config.0.lines().filter_map(heading).find(is_it)?;
-    Some((board, name))
+        (config.get(heading, "canbus_uuid").is_some() || !wired).then_some(name)
+    })
 }
 
 /// What is wired to a board on the print head, if there is one: that is where the extruder's
 /// motor is then.
+#[inline(never)]
 fn head(
     config: &Config<'_>,
     steps_per_mm: f32,
@@ -1014,6 +1033,7 @@ fn uuid(text: &str) -> Option<[u8; 6]> {
 }
 
 /// What drives the extruder's motor on the head, and how it is to be set.
+#[inline(never)]
 fn driver(
     config: &Config<'_>,
     steps_per_mm: f32,
@@ -1301,63 +1321,76 @@ fn retraction(config: &Config<'_>) -> Result<Option<Retraction>, Wrong> {
 
 fn heater(
     config: &Config<'_>,
-    section: &'static str,
+    section: &str,
+    known: &'static str,
 ) -> Result<(Option<HeaterConfig>, Thermistor), Wrong> {
-    let bed = section == "heater_bed";
-    let max_temp = config.number(section, "max_temp", 30.0..=500.0)?;
-    let min_temp = config.number_or(section, "min_temp", 0.0, -273.15..=50.0)?;
-    let verify = verify(config, bed)?;
+    let or = |key, usual, range| config.number_in(section, known, key, usual, range);
+    let needs = |key, range| match config.get(section, key) {
+        None => Err(wrong(known, key, Why::Missing)),
+        Some(_) => or(key, 0.0, range),
+    };
+    let max_temp = needs("max_temp", 30.0..=500.0)?;
+    let min_temp = or("min_temp", 0.0, -273.15..=50.0)?;
+    let verify = verify(config, section)?;
     let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
         Some("pid") => {
-            let kp = config.number(section, "pid_kp", 0.0..=10_000.0)?;
-            let ki = config.number(section, "pid_ki", 0.0..=10_000.0)?;
-            let kd = config.number(section, "pid_kd", 0.0..=100_000.0)?;
+            let kp = needs("pid_kp", 0.0..=10_000.0)?;
+            let ki = needs("pid_ki", 0.0..=10_000.0)?;
+            let kd = needs("pid_kd", 0.0..=100_000.0)?;
             ([kp, ki, kd], None)
         }
-        Some("watermark") => {
-            let delta = config.number_or(section, "max_delta", 2.0, 0.1..=20.0)?;
-            ([0.0; 3], Some(delta))
-        }
-        Some(_) => return Err(wrong(section, "control", Why::Unsupported)),
-        None => return Err(wrong(section, "control", Why::Missing)),
+        Some("watermark") => ([0.0; 3], Some(or("max_delta", 2.0, 0.1..=20.0)?)),
+        Some(_) => return Err(wrong(known, "control", Why::Unsupported)),
+        None => return Err(wrong(known, "control", Why::Missing)),
     };
-    let pull_up = config.number_or(section, "pullup_resistor", 4700.0, 100.0..=100_000.0)?;
-    let sensor =
-        config
-            .get(section, "sensor_type")
-            .ok_or(wrong(section, "sensor_type", Why::Missing))?;
-    let inline = config.number_or(section, "inline_resistor", 0.0, 0.0..=10_000.0)?;
-    let sensor = thermistor(config, sensor, f64::from(pull_up))
-        .ok_or(wrong(section, "sensor_type", Why::Unsupported))?
-        .behind(f64::from(inline));
     let heater = HeaterConfig {
         min_temp,
         max_temp,
-        max_power: config.number_or(section, "max_power", 1.0, 0.01..=1.0)?,
+        max_power: or("max_power", 1.0, 0.01..=1.0)?,
         pid_kp: kp,
         pid_ki: ki,
         pid_kd: kd,
         max_delta,
-        smooth_time: config.number_or(section, "smooth_time", SMOOTH_TIME, 0.01..=60.0)?,
+        smooth_time: or("smooth_time", SMOOTH_TIME, 0.01..=60.0)?,
         verify,
     };
-    Ok((Some(heater), sensor))
+    Ok((Some(heater), sensor(config, section, known)?))
 }
 
-/// How a fan behaves: `[fan]`, or the same of a `[heater_fan]`.
-fn fan(config: &Config<'_>, section: &str) -> Result<FanConfig, Wrong> {
+/// The thermistor of a section.
+fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<Thermistor, Wrong> {
+    let or = |key, usual, range| config.number_in(section, known, key, usual, range);
+    let pull_up = or("pullup_resistor", 4700.0, 100.0..=100_000.0)?;
+    let inline = or("inline_resistor", 0.0, 0.0..=10_000.0)?;
+    let name =
+        config
+            .get(section, "sensor_type")
+            .ok_or(wrong(known, "sensor_type", Why::Missing))?;
+    let sensor = thermistor(config, name, f64::from(pull_up)).ok_or(wrong(
+        known,
+        "sensor_type",
+        Why::Unsupported,
+    ))?;
+    Ok(sensor.behind(f64::from(inline)))
+}
+
+/// How a fan behaves: `[fan]`, or the same of another one.
+fn fan(config: &Config<'_>, section: &str, known: &'static str) -> Result<FanConfig, Wrong> {
     let usual = FanConfig::USUAL;
-    let known = if section == "fan" {
-        "fan"
-    } else {
-        "heater_fan"
-    };
     let or = |key, usual, range| config.number_in(section, known, key, usual, range);
     Ok(FanConfig {
         max_power: or("max_power", usual.max_power, 0.01..=1.0)?,
         kick_start_time: or("kick_start_time", usual.kick_start_time, 0.0..=60.0)?,
         off_below: or("off_below", usual.off_below, 0.0..=1.0)?,
     })
+}
+
+/// A `[heater_fan]` that is the nozzle's.
+fn is_nozzle_fan(config: &Config<'_>, section: &str) -> bool {
+    section.split_ascii_whitespace().next() == Some("heater_fan")
+        && config
+            .get(section, "heater")
+            .is_none_or(|all| all.split(',').any(|one| one.trim() == "extruder"))
 }
 
 /// The first `[heater_fan]` that is the nozzle's. Without one it is as if there were: there is
@@ -1369,36 +1402,445 @@ fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
     };
     let or = |key, usual, range| config.number_in(section, "heater_fan", key, usual, range);
     Ok(NozzleFan {
-        fan: fan(config, section)?,
+        fan: fan(config, section, "heater_fan")?,
         above: or("heater_temp", usual.above, -50.0..=500.0)?,
         speed: or("fan_speed", usual.speed, 0.0..=1.0)?,
     })
 }
 
 fn nozzle_fan_section<'a>(config: &Config<'a>) -> Option<&'a str> {
-    let is_its = |name: &&str| {
-        name.split_ascii_whitespace().next() == Some("heater_fan")
-            && config
-                .get(name, "heater")
-                .is_none_or(|all| all.split(',').any(|one| one.trim() == "extruder"))
-    };
+    let is_its = |name: &&str| is_nozzle_fan(config, name);
     config.0.lines().filter_map(heading).find(is_its)
 }
 
 /// How it is noticed that a heater does not do as it should: Klipper's `[verify_heater]`,
 /// each setting by itself.
-fn verify(config: &Config<'_>, bed: bool) -> Result<Verify, Wrong> {
-    let (usual, section) = match bed {
-        true => (Verify::BED, "verify_heater heater_bed"),
-        false => (Verify::NOZZLE, "verify_heater extruder"),
+fn verify(config: &Config<'_>, heater: &str) -> Result<Verify, Wrong> {
+    let usual = match heater {
+        "heater_bed" => Verify::BED,
+        _ => Verify::NOZZLE,
     };
-    let or = |key, usual, least| config.number_or(section, key, usual, least..=100_000.0);
+    // Of `heater_generic name` Klipper has only the name here.
+    let name = heater
+        .split_once(' ')
+        .map_or(heater, |(_, name)| name.trim());
+    let mut sections = config.0.lines().filter_map(heading);
+    let section = sections.find(|section| {
+        section
+            .split_once(' ')
+            .is_some_and(|(kind, of)| kind == "verify_heater" && of.trim() == name)
+    });
+    let section = section.unwrap_or("verify_heater");
+    let or = |key, usual, least| {
+        config.number_in(section, "verify_heater", key, usual, least..=100_000.0)
+    };
     Ok(Verify {
         max_error: or("max_error", usual.max_error, 0.0)?,
         check_gain_time: or("check_gain_time", usual.check_gain_time, 1.0)?,
         hysteresis: or("hysteresis", usual.hysteresis, 0.0)?,
         heating_gain: or("heating_gain", usual.heating_gain, 0.001)?,
     })
+}
+
+/// The spare pins that are given something to do.
+struct Pins {
+    slots: [Option<Slot>; crate::SLOTS],
+    /// Those that are taken, as bits.
+    taken: u64,
+}
+
+impl Pins {
+    /// A slot for the pin that a setting names: `gpio56`, `!gpio56`, or `multi_pin:name`.
+    fn slot(
+        &mut self,
+        config: &Config<'_>,
+        [section, known]: [&str; 2],
+        key: &'static str,
+        cycle: f32,
+    ) -> Result<u8, Wrong> {
+        let known = KNOWN.into_iter().find(|name| *name == known).unwrap_or("");
+        let no = |why| wrong(known, key, why);
+        let name = config.get(section, key).ok_or(no(Why::Missing))?;
+        let mut slot = Slot {
+            pins: 0,
+            inverted: 0,
+            cycle: (cycle * 1e6) as u32,
+            servo: false,
+        };
+        let turned = key != "pins" && is_reversed(Some(name));
+        let bare = |name: &str| -> Option<u8> {
+            let name = name.trim().trim_start_matches(['^', '~', '!', ' ']);
+            let number = name.strip_prefix("gpio")?.parse().ok()?;
+            SPARE_PINS.contains(&number).then_some(number)
+        };
+        let mut add = |name: &str| {
+            let bit = 1u64 << bare(name).ok_or(no(Why::Unsupported))?;
+            if self.taken & bit != 0 {
+                return Err(no(Why::Clash));
+            }
+            self.taken |= bit;
+            slot.pins |= bit;
+            if is_reversed(Some(name.trim())) != turned {
+                slot.inverted |= bit;
+            }
+            Ok(())
+        };
+        match name.split_once("multi_pin:") {
+            None if key == "pins" => name.split(',').try_for_each(add)?,
+            None => {
+                add(name.trim_start_matches(['^', '~', '!', ' ']))?;
+            }
+            Some((_, of)) => {
+                let of = of.trim();
+                let mut sections = config.0.lines().filter_map(heading);
+                let many = sections.find(|section| {
+                    let parts = section.split_once(' ');
+                    parts.is_some_and(|(kind, name)| kind == "multi_pin" && name.trim() == of)
+                });
+                let pins = many.and_then(|many| config.get(many, "pins"));
+                pins.ok_or(no(Why::Missing))?.split(',').try_for_each(add)?;
+            }
+        }
+        let free = self.slots.iter().position(Option::is_none);
+        let free = free.ok_or(no(Why::Unsupported))?;
+        self.slots[free] = Some(slot);
+        Ok(free as u8)
+    }
+}
+
+/// The most servos, whose pulses have to be exact.
+const SERVOS: usize = 2;
+
+/// The sections of these, for what is said if something is wrong with one.
+const KNOWN: [&str; 13] = {
+    let mut all = ["static_digital_output"; 13];
+    let mut i = 0;
+    while i < crate::KINDS.len() {
+        all[i] = crate::KINDS[i];
+        i += 1;
+    }
+    all
+};
+
+/// Fans, pins, lights, servos, heaters and sensors that not every machine has. The heaters and
+/// the sensors of these go to `heaters` and `sensors`.
+#[inline(never)]
+fn extras(
+    config: &Config<'_>,
+    laser: bool,
+    heaters: &mut [Option<HeaterConfig>; HEATERS],
+    sensors: &mut [Thermistor; HEATERS],
+) -> Result<Extras, Wrong> {
+    let mut pins = Pins {
+        slots: [None; crate::SLOTS],
+        // Those of a laser are its own.
+        taken: match laser {
+            true => SPARE_PINS[..LASER_PINS].iter().map(|pin| 1u64 << pin).sum(),
+            false => 0,
+        },
+    };
+    let kind_is = |section: &str, kind: &str| section.split_ascii_whitespace().next() == Some(kind);
+    for (kinds, pin) in [
+        (["bltouch", "bltouch"], BLTOUCH_PIN),
+        (["bltouch", "probe"], PROBE_PIN),
+        (
+            ["filament_switch_sensor", "filament_motion_sensor"],
+            FILAMENT_PIN,
+        ),
+    ] {
+        let mut sections = config.0.lines().filter_map(heading);
+        if sections.any(|section| kinds.iter().any(|kind| kind_is(section, kind))) {
+            pins.taken |= 1 << pin;
+        }
+    }
+    // A pin that a thermistor is on switches nothing.
+    for section in extra_sections(config.0) {
+        let Some((kind, _)) = is_extra(section) else {
+            continue;
+        };
+        if config.get(section, "sensor_pin").is_none() {
+            continue;
+        }
+        if let at @ ..HEATERS = sense(config, section, kind)? {
+            let bit = 1 << SENSE_PINS[at - 2];
+            if pins.taken & bit != 0 {
+                return Err(wrong(kind, "sensor_pin", Why::Clash));
+            }
+            pins.taken |= bit;
+        }
+    }
+    let mut out = Extras::NONE;
+    let mut own = false;
+    let mut used = [false; HEATERS + 1];
+    let sections = || config.0.lines().filter_map(heading);
+    for (i, section) in extra_sections(config.0).enumerate() {
+        let Some((kind, name)) = is_extra(section) else {
+            continue;
+        };
+        let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
+        let no = |key, why| wrong(kind, key, why);
+        if i >= out.all.len() {
+            return Err(no("pin", Why::Unsupported));
+        }
+        // Which heaters a list names. Those of a name of their own may come later.
+        let which = |key: &'static str, usual: &'static str| -> Result<u8, Wrong> {
+            let mut bits = 0;
+            for name in config.get(section, key).unwrap_or(usual).split(',') {
+                bits |= 1
+                    << match name.trim() {
+                        "extruder" => NOZZLE,
+                        "heater_bed" => BED,
+                        name => {
+                            let own = sections().find(|section| {
+                                is_extra(section) == Some(("heater_generic", name))
+                                    || (is_extra(name).is_some() && *section == name)
+                            });
+                            let own = own.ok_or(no(key, Why::Unsupported))?;
+                            sense(config, own, "heater_generic")?
+                        }
+                    };
+            }
+            Ok(bits)
+        };
+        let speed = |usual| or("fan_speed", usual, 0.0..=1.0);
+        let colour = || -> Result<[f32; 4], Wrong> {
+            Ok([
+                or("initial_red", 0.0, 0.0..=1.0)?,
+                or("initial_green", 0.0, 0.0..=1.0)?,
+                or("initial_blue", 0.0, 0.0..=1.0)?,
+                or("initial_white", 0.0, 0.0..=1.0)?,
+            ])
+        };
+        let here = [section, kind];
+        let mut sees = |known| -> Result<usize, Wrong> {
+            let at = sense(config, section, known)?;
+            match core::mem::replace(&mut used[at], true) {
+                true => Err(no("sensor_pin", Why::Clash)),
+                false => Ok(at),
+            }
+        };
+        // Klipper's `[fan]`: a hundredth of a second.
+        let cycle = |usual| or("cycle_time", usual, 0.0001..=10.0);
+        let what = match kind {
+            "heater_fan" if !own && is_nozzle_fan(config, section) => {
+                own = true;
+                // Its place is taken all the same, so that everybody counts alike.
+                continue;
+            }
+            "fan_generic" | "heater_fan" | "controller_fan" | "temperature_fan" => {
+                let rule = match kind {
+                    "fan_generic" => Rule::Asked,
+                    "heater_fan" => Rule::Heaters(
+                        which("heater", "extruder")?,
+                        or("heater_temp", 50.0, -50.0..=500.0)?,
+                    ),
+                    "controller_fan" => Rule::Motors(
+                        which("heater", "extruder")?,
+                        or("idle_speed", speed(1.0)?, 0.0..=1.0)?,
+                        or("idle_timeout", 30.0, 0.0..=1e6)? as u32,
+                    ),
+                    _ => {
+                        let at = sees(kind)?;
+                        let max_temp = or("max_temp", f32::NAN, 0.0..=500.0)?;
+                        let min_temp = or("min_temp", f32::NAN, -273.15..=500.0)?;
+                        if max_temp.is_nan() {
+                            return Err(no("max_temp", Why::Missing));
+                        }
+                        if min_temp.is_nan() {
+                            return Err(no("min_temp", Why::Missing));
+                        }
+                        if at < HEATERS {
+                            sensors[at] = sensor(config, section, kind)?;
+                        }
+                        let needs = |key| match config.get(section, key) {
+                            None => Err(no(key, Why::Missing)),
+                            Some(_) => or(key, 0.0, 0.0..=100_000.0),
+                        };
+                        Rule::Cools(Cooling {
+                            sensor: at as u8,
+                            target: or("target_temp", max_temp.min(40.0), min_temp..=max_temp)?,
+                            range: [min_temp, max_temp],
+                            speed: [
+                                or("min_speed", 0.3, 0.0..=1.0)?,
+                                or("max_speed", 1.0, 0.01..=1.0)?,
+                            ],
+                            control: match config.get(section, "control") {
+                                Some("pid") => Control::Pid([
+                                    needs("pid_kp")?,
+                                    needs("pid_ki")?,
+                                    needs("pid_kd")?,
+                                    or("pid_deriv_time", 2.0, 0.01..=1000.0)?,
+                                ]),
+                                Some("watermark") => {
+                                    Control::Watermark(or("max_delta", 2.0, 0.01..=100.0)?)
+                                }
+                                Some(_) => return Err(no("control", Why::Unsupported)),
+                                None => return Err(no("control", Why::Missing)),
+                            },
+                        })
+                    }
+                };
+                let slot = pins.slot(config, here, "pin", cycle(0.01)?)?;
+                What::Fan(slot, fan(config, section, kind)?, speed(1.0)?, rule)
+            }
+            "output_pin" | "pwm_tool" | "pwm_cycle_time" => {
+                let yes = |key| {
+                    let value = config.get(section, key);
+                    value.is_some_and(|value| {
+                        ["true", "yes", "1", "on"]
+                            .iter()
+                            .any(|yes| value.eq_ignore_ascii_case(yes))
+                    })
+                };
+                let shares = kind != "output_pin" || yes("pwm");
+                let scale = match shares {
+                    true => or("scale", 1.0, f32::MIN_POSITIVE..=1e9)?,
+                    false => 1.0,
+                };
+                let start = or("value", 0.0, 0.0..=scale)? / scale;
+                let stopped = or("shutdown_value", 0.0, 0.0..=scale)? / scale;
+                let slot = pins.slot(config, here, "pin", cycle(0.1)?)?;
+                What::Pin(slot, scale, shares, [start, stopped])
+            }
+            "led" => {
+                let mut slots = [None; 4];
+                let keys = ["red_pin", "green_pin", "blue_pin", "white_pin"];
+                for (slot, key) in slots.iter_mut().zip(keys) {
+                    if config.get(section, key).is_some() {
+                        *slot = Some(pins.slot(config, here, key, cycle(0.01)?)?);
+                    }
+                }
+                if slots == [None; 4] {
+                    return Err(no("red_pin", Why::Missing));
+                }
+                What::Light(slots, colour()?)
+            }
+            "neopixel" => {
+                let pin = config.get(section, "pin").ok_or(no("pin", Why::Missing))?;
+                let pin = pin.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok());
+                if pin != Some(CHAIN_PIN) {
+                    return Err(no("pin", Why::Unsupported));
+                }
+                if out.chain().is_some() {
+                    return Err(no("pin", Why::Clash));
+                }
+                let count = or("chain_count", 1.0, 1.0..=300.0)? as u16;
+                // Klipper takes one for each light. Here they are all alike.
+                let name = config.get(section, "color_order").unwrap_or("GRB");
+                let mut names = name.split(',').map(str::trim);
+                let name = names.next().unwrap_or("");
+                let order = order(name).filter(|_| names.all(|other| other == name));
+                let order = order.ok_or(no("color_order", Why::Unsupported))?;
+                What::Chain(count, order, colour()?)
+            }
+            "servo" => {
+                let least = or("minimum_pulse_width", 0.001, 0.0001..=0.019)?;
+                let most = or("maximum_pulse_width", 0.002, 0.0001..=0.019)?;
+                let angle = or("maximum_servo_angle", 180.0, 1.0..=3600.0)?;
+                if most <= least {
+                    return Err(no("maximum_pulse_width", Why::Clash));
+                }
+                let start = match config.get(section, "initial_angle") {
+                    Some(_) => {
+                        let to = or("initial_angle", 0.0, 0.0..=360.0)?.min(angle);
+                        least + to * (most - least) / angle
+                    }
+                    None => match or("initial_pulse_width", 0.0, 0.0..=most)? {
+                        0.0 => 0.0,
+                        width => width.max(least),
+                    },
+                };
+                if pins.slots.iter().flatten().filter(|s| s.servo).count() >= SERVOS {
+                    return Err(no("pin", Why::Unsupported));
+                }
+                let slot = pins.slot(config, here, "pin", SERVO)?;
+                if let Some(slot) = &mut pins.slots[slot as usize] {
+                    slot.servo = true;
+                }
+                What::Servo(slot, [least, most], angle, start)
+            }
+            "heater_generic" => {
+                let at = sees(kind)?;
+                if at >= HEATERS {
+                    return Err(no("sensor_type", Why::Unsupported));
+                }
+                (heaters[at], sensors[at]) = heater(config, section, kind)?;
+                What::Heater(at as u8, pins.slot(config, here, "heater_pin", 0.1)?)
+            }
+            _ => {
+                let at = sees(kind)?;
+                if at < HEATERS {
+                    sensors[at] = sensor(config, section, kind)?;
+                }
+                let min_temp = or("min_temp", -273.15, -273.15..=1e9)?;
+                What::Sensor(at as u8, [min_temp, or("max_temp", 1e9, min_temp..=1e9)?])
+            }
+        };
+        out.all[i] = Some(Extra {
+            mark: Words::mark(name.as_bytes()),
+            what,
+        });
+    }
+    // What is only ever on needs no name.
+    let mut first = out
+        .all
+        .iter()
+        .rposition(Option::is_some)
+        .map_or(0, |at| at + 1);
+    for section in sections() {
+        let known = "static_digital_output";
+        if section
+            .split_once(' ')
+            .is_none_or(|(kind, _)| kind != known)
+        {
+            continue;
+        }
+        let slot = pins.slot(config, [section, known], "pins", 0.1);
+        let place = out.all.get_mut(first);
+        let place = place.ok_or(wrong(known, "pins", Why::Unsupported))?;
+        *place = Some(Extra {
+            mark: 0,
+            what: What::Pin(slot?, 1.0, false, [1.0; 2]),
+        });
+        first += 1;
+    }
+    out.slots = pins.slots;
+    Ok(out)
+}
+
+/// Which sensor a section has: one of [`SENSE_PINS`], or the chip's own.
+fn sense(config: &Config<'_>, section: &str, known: &'static str) -> Result<usize, Wrong> {
+    if let Some("temperature_mcu" | "temperature_host") = config.get(section, "sensor_type") {
+        // That of the board on the print head is not asked for.
+        let of = config.get(section, "sensor_mcu").unwrap_or("mcu").trim();
+        if boards(config).any(|board| board == of) {
+            return Err(wrong(known, "sensor_mcu", Why::Unsupported));
+        }
+        return Ok(CHIP);
+    }
+    let pin = config.get(section, "sensor_pin");
+    let pin = pin.ok_or(wrong(known, "sensor_pin", Why::Missing))?;
+    let number = pin.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok());
+    let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
+    at.map(|at| at + 2)
+        .ok_or(wrong(known, "sensor_pin", Why::Unsupported))
+}
+
+/// In which order a light wants its colours: `GRB`, say.
+fn order(name: &str) -> Option<Order> {
+    let mut order = [0; 4];
+    let mut seen = [false; 4];
+    if !(3..=4).contains(&name.len()) {
+        return None;
+    }
+    for (to, letter) in order.iter_mut().zip(name.bytes()) {
+        let at = b"RGBW".iter().position(|known| *known == letter)?;
+        if core::mem::replace(&mut seen[at], true) {
+            return None;
+        }
+        *to = at as u8;
+    }
+    (seen[..3] == [true; 3]).then_some(Order(order, name.len() as u8))
 }
 
 /// The thermistor of that name: one with a `[thermistor name]` of its own, or one
@@ -1576,10 +2018,10 @@ mod tests {
         let limits = s.profile.engine.limits;
         assert_eq!((limits.min, limits.max), ([0.0; 3], [235.0, 235.0, 250.0]));
         assert_eq!((limits.speed, limits.axis_speed[2]), (300.0, 5.0));
-        let [nozzle, bed] = s.profile.heaters.map(Option::unwrap);
+        let [nozzle, bed] = [0, 1].map(|i| s.profile.heaters[i].unwrap());
         assert_eq!((nozzle.max_temp, nozzle.pid_kd), (250.0, 108.982));
         assert_eq!((bed.max_temp, bed.verify), (130.0, Verify::BED));
-        assert_eq!(s.sensors, [Thermistor::epcos(); 2]);
+        assert_eq!(s.sensors, [Thermistor::epcos(); HEATERS]);
         assert_eq!(s.profile.home[0].fast, 50.0);
         assert_eq!((s.nozzle, s.closes), (0.4, [false; 5]));
         assert_eq!(s.profile.tools, Tools::only(Kind::Printer));
@@ -1740,7 +2182,7 @@ mod tests {
             "control: watermark\n# tuned for stock hardware with 50",
         )
         .unwrap();
-        let [nozzle, bed] = s.profile.heaters.map(|h| h.unwrap().max_delta);
+        let [nozzle, bed] = [0, 1].map(|i| s.profile.heaters[i].unwrap().max_delta);
         assert_eq!((nozzle, bed), (None, Some(2.0)));
     }
 
@@ -1751,7 +2193,7 @@ mod tests {
         assert_eq!(usual.nozzle_fan, NozzleFan::USUAL);
         assert_eq!(usual.idle, 600.0);
         let more = "\n[fan]\npin: PA0\nmax_power: 0.8\nkick_start_time: 0.5\noff_below: 0.1\n\
-                    [heater_fan bed]\nheater: heater_bed\nheater_temp: 70\n\
+                    [heater_fan bed]\npin: gpio56\nheater: heater_bed\nheater_temp: 70\n\
                     [heater_fan hotend]\npin: PC1\nheater: extruder\nheater_temp: 60\nfan_speed: 0.7\n\
                     [verify_heater heater_bed]\ncheck_gain_time: 240\n[idle_timeout]\ntimeout: 360\n";
         let profile = Settings::read(&format!("{ENDER}{more}")).unwrap().profile;
@@ -1767,7 +2209,7 @@ mod tests {
             ..NozzleFan::USUAL
         };
         assert_eq!((profile.nozzle_fan, profile.idle), (nozzle_fan, 360.0));
-        let [nozzle, bed] = profile.heaters.map(|heater| heater.unwrap().verify);
+        let [nozzle, bed] = [0, 1].map(|i| profile.heaters[i].unwrap().verify);
         assert_eq!(nozzle, Verify::NOZZLE);
         let slow = Verify {
             check_gain_time: 240.0,
@@ -1820,7 +2262,7 @@ mod tests {
     #[test]
     fn nothing_is_a_machine_too() {
         let nothing = Profile::nothing();
-        assert_eq!(nothing.heaters, [None; 2]);
+        assert_eq!(nothing.heaters, [None; HEATERS]);
         assert!(crate::Controller::<8>::new(&nothing, 0.01).is_some());
     }
 

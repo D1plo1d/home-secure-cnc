@@ -12,21 +12,36 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "display_status", "fan", "idle_timeout", "verify_heater extruder", "verify_heater heater_bed", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "display_status", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
+  /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
+  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|multi_pin|verify_heater)\s+\S/;
+  const isExtra = (name) => EXTRA.test(name);
+  /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
+  const PINS = { spare: [56, 57, 1, 49, 9, 8, 7, 55, 54], sense: [54, 55], chain: [42] };
+  /** Those that nothing else of a machine needs. */
+  const freePins = (c) => {
+    const taken = [...(c.laser ? [54, 55, 56, 57, 1, 49] : []), ...(c.bltouch ? [9, 8] : c.probe ? [8] : []), ...(c[FILAMENT] || c[WHEEL] ? [7] : [])];
+    return new Set([...PINS.spare, ...PINS.chain].filter((pin) => !taken.includes(pin)));
+  };
   /** Of these only what the firmware knows is kept (`hs_cnc::Settings`): it is long enough as it is. */
-  const isFan = (name) => name.startsWith("heater_fan ");
-  const ONLY = (name) => name === "fan" || isFan(name) ? /^(max_power|kick_start_time|off_below|heater|heater_temp|fan_speed)$/ : name === "idle_timeout" ? /^timeout$/ : null;
+  const ONLY = (name) => name === "fan" ? /^(max_power|kick_start_time|off_below)$/ : name === "idle_timeout" ? /^timeout$/ : null;
   // These are kept as they are written, line by line, but for what is only said about them.
   const isMacro = (name) => name.startsWith("gcode_macro ");
-  /** The longest settings that the device keeps: `hs_shop::LONGEST` and `LONGEST_SETTINGS`. */
-  const LONGEST = { plain: 3000, macros: 9000 };
+  /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
+  const LONGEST = 9000;
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // A board on the print head, on a CAN bus, is used as it is, with its own pins (`hs_cnc::HeadConfig`).
-  const isBoards = (name) => /^(mcu \S+|tmc22\d\d extruder|multi_pin .+|smart_effector)$/.test(name);
-  const BOARDS = /^(canbus_uuid|uart_pin|tx_pin|uart_address|run_current|hold_current|sense_resistor|interpolate|stealthchop_threshold|pins|pin|[xyz]_offset|speed)$/;
+  const isOnHead = (name) => /^(mcu \S+|tmc22\d\d extruder|smart_effector)$/.test(name);
+  const ON_HEAD = /^(canbus_uuid|uart_pin|tx_pin|uart_address|run_current|hold_current|sense_resistor|interpolate|stealthchop_threshold|pin|[xyz]_offset|speed)$/;
+  /** Whether a pin is one of the print head's board. */
+  const isOn = (board, pin) => Boolean(board) && pin.includes(":") && pin.replace(/^[\s^~!]+/, "").split(":")[0].trim() === board;
+  /** Whether a pin is on the head, or several that go together are. */
+  const isWhole = (config, board, pin = "") => { const many = /multi_pin:\s*(\S+)/.exec(pin), pins = many ? config[`multi_pin ${many[1]}`]?.pins ?? "" : pin; return pins !== "" && pins.split(",").every((one) => isOn(board, one)); };
+  /** The name of that board in the settings, if there is one. */
+  const headOf = (config) => Object.keys(config).find((s) => s.startsWith("mcu "))?.slice(4).trim() ?? "";
   /** The board that the extruder's motor is wired to, if that has a `canbus_uuid`. */
   function boardOf(text) {
     let section = "", board = ""; const buses = new Set();
@@ -39,14 +54,13 @@ globalThis.hsSetup = (() => {
   }
   /** The settings that matter here, as sections of names and values. */
   function parse(text) {
-    const out = {}; let section = null, only = null, macro = null;
+    const out = {}; let section = null, only = null, macro = null, name = "";
     const all = text.replace(/^#\*# ?/gm, ""), board = boardOf(all);
-    const isOnIt = (pin) => board && pin.replace(/^[\s^~!]+/, "").split(":")[0].trim() === board && pin.includes(":");
     // What Klipper found out itself it keeps at the end, behind a mark.
     for (const line of all.split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
       // Klipper's people give it any name.
-      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isFan(name) || (board && isBoards(name) && (name.startsWith("mcu ") ? name.slice(4).trim() === board : true)) ? (out[name] ||= {}) : null; only = isBoards(name) ? BOARDS : ONLY(name); macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      if (head) { name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isExtra(name) || (board && isOnHead(name) && (!name.startsWith("mcu ") || name.slice(4).trim() === board)) ? (out[name] ||= {}) : null; only = isOnHead(name) ? ON_HEAD : ONLY(name); macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
       if (macro) {
         // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
         const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();
@@ -56,8 +70,10 @@ globalThis.hsSetup = (() => {
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
+      // Which pin it is `wire` sees to.
+      if (isExtra(name)) { if (value) section[key] = value; continue; }
       // What is on the head is kept as it is, and a fan of several pins.
-      if (/_pins?$|^pins?$/.test(key) && (value.split(",").some(isOnIt) || (board && value.startsWith("multi_pin:")) || (key === "endstop_pin" && board && /^probe:[xy]_/.test(value)))) { section[key] = value.replace(/\s+/g, ""); continue; }
+      if (/_pins?$|^pins?$/.test(key) && (value.split(",").some((one) => isOn(board, one)) || (board && value.startsWith("multi_pin:")) || (key === "endstop_pin" && board && /^probe:[xy]_/.test(value)))) { section[key] = value.replace(/\s+/g, ""); continue; }
       if (board && section === out.extruder && /^(pullup|inline)_resistor$/.test(key) && value) { section[key] = value; continue; }
       if (section === out[FILAMENT]) { if (key === "switch_pin") section.switch_pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (section === out[WHEEL]) { if (key === "switch_pin") section.switch_pin = "^"; else if (key === "detection_length") section[key] = value; continue; }
@@ -71,7 +87,7 @@ globalThis.hsSetup = (() => {
       section[key] = value;
     }
     // A fan of pins that are not on the head is the board's here, too.
-    for (const s of Object.keys(out)) if (s.startsWith("multi_pin ") && !known(out[s].pins)) delete out[s];
+    if (out.fan?.pin && !isWhole(out, board, out.fan.pin)) delete out.fan.pin;
     // There is one pin for these, and a wheel notices more.
     if (out[WHEEL]) { delete out[FILAMENT]; out[WHEEL].detection_length ??= "7"; }
     return out;
@@ -81,9 +97,68 @@ globalThis.hsSetup = (() => {
   /** What is not known yet ("") is not written. */
   const known = (v) => v !== "" && v !== undefined;
   function write(config) {
-    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter((s) => isSensor(s) || isFan(s) || isBoards(s))];
+    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter((s) => isSensor(s) || isExtra(s) || isOnHead(s))];
     const macros = Object.keys(config).filter(isMacro).map((s) => `[${s}]\n${config[s].lines.join("\n")}\n`).join("");
     return macros + names.map((s) => `[${s}]\n${Object.entries(config[s]).filter(([, v]) => known(v)).map(([k, v]) => `${k}: ${v}\n`).join("")}`).join("");
+  }
+
+  /** The thermistors that the firmware knows by name. */
+  const SENSORS = ["EPCOS 100K B57560G104F", "Generic 3950", "NTC 100K beta 3950", "ATC Semitec 104GT-2", "ATC Semitec 104NT-4-R025H42G", "Honeywell 100K 135-104LAG-J01", "NTC 100K MGB18-104F39050L32", "SliceEngineering 450", "TDK NTCG104LH104JT1"];
+  /** Whether it is the nozzle's own fan, which has a pin of its own. */
+  const isNozzleFan = (config, s) => s.startsWith("heater_fan ") && (config[s].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder") && s === Object.keys(config).find((other) => other.startsWith("heater_fan ") && (config[other].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder"));
+  /** The pins of something, by what the settings call them. */
+  const pinsOf = (config, s) => {
+    const kind = s.split(/\s/)[0], section = config[s];
+    if (isNozzleFan(config, s) || kind === "verify_heater") return [];
+    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, kind === "neopixel" ? "chain" : "spare"]);
+    if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", "sense"]);
+    return all;
+  };
+  /** What is a printer board's own business, and not the machine's: how strong its motors are, and the like. */
+  const isBoards = (name) => /^(static_digital_output|output_pin)\s/.test(name) && /current|usb|pull_?up|vref|(^|[_ ])(ms|mode)\d*($|_)|micro_?step|driver|reset|stepper|enable_pin|beeper|_en$/i.test(name.replace(/^\S+\s+/, ""));
+  /**
+   * Gives everything with a pin of another board one of this one's. `foreign`: they all are.
+   * Says what there was no pin for, or nothing to do it with, and takes that out.
+   */
+  function wire(config, foreign) {
+    const free = freePins(config), left = [], got = new Map();
+    // Of what is on the print head its board does the fans. For anything else it is not asked.
+    const board = headOf(config), isHeads = (s) => s.startsWith("multi_pin ") && isWhole(config, board, config[s].pins);
+    for (const s of Object.keys(config).filter((s) => board && isExtra(s) && !isHeads(s) && !isNozzleFan(config, s))) {
+      const pins = pinsOf(config, s).flatMap(([key]) => config[s][key].split(","));
+      if (pins.some((pin) => isOn(board, pin) || isWhole(config, board, pin)) || config[s].sensor_mcu?.trim() === board) { left.push([s, "head"]); delete config[s]; }
+    }
+    const all = Object.keys(config).filter((s) => isExtra(s) && !isHeads(s)).sort((a, b) => b.startsWith("multi_pin ") - a.startsWith("multi_pin "));
+    const bare = (pin) => pin.trim().replace(/^[\^~! ]+/, ""), turned = (pin) => (/^[\^~ ]*!/.test(pin.trim()) ? "!" : "");
+    const ours = (pin, from) => { const n = Number(/^gpio(\d+)$/.exec(bare(pin))?.[1] ?? NaN); return PINS[from].includes(n) && free.has(n) ? n : null; };
+    /** What of a section needs a pin: each setting may name several. */
+    const needs = (s) => pinsOf(config, s).flatMap(([key, from]) => config[s][key].split(",").map((pin, k) => ({ at: `${s} ${key} ${k}`, pin, from })).filter(({ pin }) => !pin.includes("multi_pin:")));
+    const take = (at, pin) => { free.delete(pin); got.set(at, pin); };
+    // What is not there any more, is another board's own business, or cannot be done.
+    for (const s of [...all]) {
+      const kind = s.split(/\s/)[0], of = s.replace(/^\S+\s+/, ""), sensor = config[s].sensor_type;
+      if (foreign && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
+      else if (isNozzleFan(config, s)) { if (!isWhole(config, board, config[s].pin)) delete config[s].pin; }
+      else if (sensor !== undefined && !SENSORS.includes(sensor) && !config[`thermistor ${sensor}`] && !/^temperature_(mcu|host)$/.test(sensor)) { left.push([s, "sensor"]); delete config[s]; }
+    }
+    const there = all.filter((s) => config[s]);
+    // What is right already stays where it is, and few pins can measure: those go first.
+    if (!foreign) for (const s of there) for (const { at, pin, from } of needs(s)) { const n = ours(pin, from); if (n !== null) take(at, n); }
+    for (const s of there) for (const { at, from } of needs(s)) if (from === "sense" && !got.has(at)) { const n = PINS.sense.find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+    for (const s of there) {
+      const wanted = needs(s), before = there.slice(0, there.indexOf(s)).filter((other) => config[other]);
+      for (const { at, from } of wanted) if (!got.has(at)) { const n = PINS[from].find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+      const many = pinsOf(config, s).map(([key]) => /multi_pin:\s*(\S+)/.exec(config[s][key])?.[1]).filter(Boolean);
+      if (wanted.some(({ at }) => !got.has(at)) || many.some((name) => !config[`multi_pin ${name}`]) || s.startsWith("servo ") && before.filter((other) => other.startsWith("servo ")).length >= 2) {
+        for (const { at } of wanted) if (got.has(at)) { free.add(got.get(at)); got.delete(at); }
+        left.push([s, "pins"]); delete config[s];
+        continue;
+      }
+      for (const [key] of pinsOf(config, s)) config[s][key] = config[s][key].split(",").map((pin, k) => (pin.includes("multi_pin:") ? pin.trim() : `${turned(pin)}gpio${got.get(`${s} ${key} ${k}`)}`)).join(", ");
+      // The pull-ups are this board's.
+      if (config[s].sensor_pin) { delete config[s].pullup_resistor; delete config[s].inline_resistor; }
+    }
+    return left;
   }
 
   // Nothing about a machine is made up here. A setting that nobody has written down
@@ -186,8 +261,12 @@ globalThis.hsSetup = (() => {
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
     if (key === "pwm_pin") return "A laser that is on while its wire is low would be on while this chip starts. It needs an inverter in between.";
     if (key === "canbus_uuid") return "The canbus_uuid of the print head's board has twelve digits and letters. Klipper calls it that, too.";
-    if (/_pin$|^pin$/.test(key) && why === "unsupported") return section === "extruder" && key === "step_pin" ? "Something is wired to a board on the print head, and the filament's motor is not. That is not supported: the motor has to be there too." : `${who}: ${key} is wired in a way that is not supported. There can be one board on the print head, and a driver there has to be a TMC2208 or TMC2209.`;
-    if (/_pin$|^pin$/.test(key) && why === "clash") return `${who}: ${key} has to be on the print head's board as well.`;
+    const isHeads = /^(extruder|fan|heater_fan|stepper_[xyz]|probe|smart_effector|bltouch|filament_switch_sensor|tmc.*)$/.test(section);
+    if (isHeads && /_pin$|^pin$/.test(key) && why === "unsupported") return section === "extruder" && key === "step_pin" ? "Something is wired to a board on the print head, and the filament's motor is not. That is not supported: the motor has to be there too." : `${who}: ${key} is wired in a way that is not supported. There can be one board on the print head, and a driver there has to be a TMC2208 or TMC2209.`;
+    if (isHeads && /_pin$|^pin$/.test(key) && why === "clash") return `${who}: ${key} has to be on the print head's board as well.`;
+    if (key === "sensor_mcu") return `${who}: how warm the print head's board is cannot be shown.`;
+    if (/pin/.test(key) && why === "unsupported") return `${who}: ${key} is not a pin of this board that is free for that. There are ${PINS.spare.map((n) => `gpio${n}`).join(", ")}, but for what a laser, a probe and the filament's switch take, for thermistors ${PINS.sense.map((n) => `gpio${n}`).join(" and ")}, and for lights in a chain gpio${PINS.chain[0]}.`;
+    if (/pin/.test(key) && why === "clash") return `${who}: ${key} is taken already.`;
     if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
     return `${who}: ${key} ${{ missing: "is missing", number: "is not a number that makes sense", clash: "does not go with the rest", unsupported: "is not supported" }[why]}.`;
   }
@@ -253,6 +332,8 @@ globalThis.hsSetup = (() => {
       // Motors that came with a tool that was added.
       late: new Set(),
       answers: new Map(),
+      // Of what somebody pasted, what there was no pin for.
+      left: [],
     };
     const old = i === null ? null : shop.stations[i];
     if (old) {
@@ -446,7 +527,6 @@ globalThis.hsSetup = (() => {
 
     // ---- what there is to know about it
 
-    const SENSORS = ["EPCOS 100K B57560G104F", "Generic 3950", "NTC 100K beta 3950", "ATC Semitec 104GT-2", "ATC Semitec 104NT-4-R025H42G", "Honeywell 100K 135-104LAG-J01", "NTC 100K MGB18-104F39050L32", "SliceEngineering 450", "TDK NTCG104LH104JT1"];
     /**
      * Everything that can be asked about this machine: `id`, the `part` of the
      * machine, `label` and `help`, how to `get` and `set` it, `pick` with what there is
@@ -656,10 +736,23 @@ globalThis.hsSetup = (() => {
           ${made.typing ? `<div class="ask">${parts(could)}</div>` : `<div class="actions" style="margin-top:.6rem"><button class="side" data-typing>I know some of it already</button></div>`}</div></div>` : ""}
         ${made.stalls.length ? `<div class="needs"><h3>${made.stalls.join(" and ")} ${made.stalls.length > 1 ? "have" : "has"} no switch</h3><p class="small">This printer notices when it hits the end. That is not supported yet: fit a switch there${made.stalls.includes("Z") ? "" : ", or say below that there is none, and push it to its end by hand each time"}.</p></div>` : ""}
         ${rest.length ? `<div class="group"><div><p>What is known</p><p class="small muted">${esc(made.source)} Change what is different on yours.</p><div class="ask">${parts(rest)}</div></div></div>` : ""}
+        ${wiring(c)}
         <div class="group"><details><summary>All settings, or a printer.cfg</summary><p class="small muted">If this machine ran Klipper, paste its whole printer.cfg here, and behind it the files that it includes: what matters is taken out of them, macros too.</p>
           <textarea id="su-config" spellcheck="false" autocapitalize="none" autocomplete="off" aria-label="Settings" style="margin:.6rem 0">${esc(write(c))}</textarea></details></div>
         <p class="danger" id="su-problem" role="alert" style="margin-top:.8rem">${esc(problem)}</p>
         <div class="foot"><button class="main" data-save ${busy ? "disabled" : ""}>${old ? "Save" : "Set it up"}</button></div>`;
+    }
+    /** Which pin of the board everything that not every machine has goes to. */
+    function wiring(c) {
+      const WORDS = { pin: "", pins: "", heater_pin: "the heater", sensor_pin: "the thermistor", red_pin: "red", green_pin: "green", blue_pin: "blue", white_pin: "white" };
+      const rows = Object.keys(c).filter((s) => isExtra(s) && !s.startsWith("multi_pin ")).map((s) => [s, pinsOf(c, s).map(([key]) => { const many = /multi_pin:\s*(\S+)/.exec(c[s][key]), pins = many ? c[Object.keys(c).find((m) => m.startsWith("multi_pin ") && m.slice(10).trim() === many[1])]?.pins || "" : c[s][key]; return `${WORDS[key] ? `${WORDS[key]} on ` : ""}${pins.replace(/gpio/g, "GPIO ").replace(/!/g, "")}`; }).join(", ")]).filter(([, pins]) => pins);
+      if (!rows.length && !made.left.length) return "";
+      const left = (why) => made.left.filter(([, because]) => because === why).map(([s]) => esc(nameOf(s)));
+      return `<div class="group" id="su-wiring"><div><p>What else it has</p><p class="small muted">${rows.length ? "Wire each to this pin of the board, through a transistor or a driver as its own board had. Lights in a chain and servos take the pin itself." : ""}</p></div>
+        ${rows.map(([s, pins]) => `<div class="row"><div class="grow">${esc(nameOf(s))}</div><span class="muted small" style="max-width:65%;text-align:right">${esc(pins)}</span></div>`).join("")}
+        ${left("head").length ? `<div><p class="small"><strong>Left out:</strong> ${left("head").join(", ")}. Of what is wired to the print head's board only the filament's motor, the nozzle, its fans and switches are supported.</p></div>` : ""}
+        ${left("sensor").length ? `<div><p class="small"><strong>Left out:</strong> ${left("sensor").join(", ")}. A sensor like that is not supported.</p></div>` : ""}
+        ${left("pins").length ? `<div><p class="small"><strong>Left out:</strong> ${left("pins").join(", ")}. This board has ${PINS.spare.length} pins for such things, ${PINS.sense.length} of which can take a thermistor, and one more for lights in a chain. ${freePins(c).size > PINS.spare.length ? "" : "A laser, a probe and a switch for the filament take some of them. "}It can tell two servos where to go.</p></div>` : ""}</div>`;
     }
     /** Takes what is typed on that screen into the settings, whether it is all there or not. False if something of it makes no sense. */
     function gather() {
@@ -673,6 +766,8 @@ globalThis.hsSetup = (() => {
         // They are as they were typed there, not as in the fields above.
         const mill = isMill();
         for (const f of body.querySelectorAll("#su-needs [data-q], #su-later [data-q]")) if (f.value.trim()) made.answers.set(f.dataset.q, f.value.trim().replace(",", "."));
+        // Whose pins they are is said by whether there is a board that they are of.
+        made.left = wire(pasted, /^\[mcu\]/m.test(text) && !/^\[home_secure\]/m.test(text));
         made.config = pasted; made.marlin = null; made.source = "They are your own."; made.asked = new Set(); made.could = new Set();
         recognise(pasted);
         if (!old && mill !== isMill() && isMill()) made.cura = made.model = "";
@@ -733,10 +828,12 @@ globalThis.hsSetup = (() => {
     }
     /** Gives the settings to the device. */
     async function save() {
+      // A tool or a probe that was added since may need some of the pins.
+      made.left.push(...wire(made.config, false));
       note();
       const settings = write(made.config);
-      const macros = Object.keys(made.config).some(isMacro), size = new TextEncoder().encode(settings).length;
-      if (size > (macros ? LONGEST.macros : LONGEST.plain)) throw new Error(macros ? `With its macros those are ${size} bytes of settings, and there is room for ${LONGEST.macros}. Leave out macros that no file calls.` : "Those are more settings than there is room for.");
+      const size = new TextEncoder().encode(settings).length;
+      if (size > LONGEST) throw new Error(`Those are ${size} bytes of settings, and there is room for ${LONGEST}. Leave out macros that no file calls.`);
       const answer = await ask("setUp", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
       if (answer.why) throw new Error(wrong(answer));
       // This device's machines are numbered first.
@@ -838,7 +935,7 @@ globalThis.hsSetup = (() => {
       return `<div class="top"><h3 class="big">Check ${esc(station.name)}</h3><button class="side" data-go="close">${old ? "Done" : "Later"}</button></div>
         <p class="muted">${real.length ? `${real.length === 1 ? "One thing" : `${real.length} things`} left to do. It gets nothing to make before.` : "All of it has been tried."} Keep a hand near the switch at the wall.</p>${warm}
         ${stopped ? `<div class="needs bad"><h3>${stoppedWords(live, station)[0]}</h3><p class="small">${stoppedWords(live, station)[1]}</p><div class="actions"><button class="side" data-clear>It is safe again</button></div></div>` : ""}
-        <p class="danger" style="margin-top:.8rem">${esc(problem)}</p>
+        <p class="danger" style="margin-top:.8rem">${esc(problem)}</p>${wiring(made.config)}
         ${list.map((s, n) => (s === now ? `<div class="group now" id="su-${s.id}"><div><h3>${n + 1}. ${s.title}</h3>${s.inside()}</div></div>`
           : `<div class="stage"><button data-step="${s.id}" ${s.can || s.done ? "" : "disabled"}><span>${n + 1}. ${s.title}</span>${s.done ? `<span class="ok">✓</span>` : ""}</button></div>`)).join("")}
         <div class="foot">${homes}<button class="main" data-go="close" ${real.length ? "disabled" : ""}>It works</button></div>`;
@@ -1229,6 +1326,6 @@ globalThis.hsSetup = (() => {
     draw();
   }
 
-  const setup = { open, parse, write, redraw: null };
+  const setup = { open, parse, write, wire, redraw: null };
   return setup;
 })();

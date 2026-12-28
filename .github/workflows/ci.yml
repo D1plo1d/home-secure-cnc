@@ -109,6 +109,8 @@ jobs:
         run: venv/bin/python tools/klipper/heat.py 1 80
       - name: Sixty made-up prints with fans, heat and waits
         run: venv/bin/python tools/klipper/outputs.py 1 60
+      - name: Sixty made-up printers with more fans, pins, lights and the like
+        run: venv/bin/python tools/klipper/extras.py 1 60
       - name: What is refused
         run: venv/bin/python tools/klipper/refusals.py
 
@@ -183,6 +185,11 @@ jobs:
       # run: there is no chip here.
       - name: Build
         run: firmware/build.sh
+      - name: The stacks are deep enough
+        run: |
+          PATH="$(dirname "$(find "$(rustc --print sysroot)" -name llvm-objdump)"):$PATH" \
+            firmware/check-stack.py \
+            firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer -v
       - name: The image fits an app slot
         run: >
           home-safe/firmware/check-size.py
@@ -273,6 +280,8 @@ jobs:
         run: timeout 500 node tools/shop-sim/fleet.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: More fans, lights, a chamber heater, and a loose thermistor
+        run: timeout 300 node tools/shop-sim/things.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A laser cutter, with a file from LightBurn and with a drawing
         run: timeout 400 node tools/shop-sim/laser.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A laser cutter that gets a print head, and engraves what it has printed

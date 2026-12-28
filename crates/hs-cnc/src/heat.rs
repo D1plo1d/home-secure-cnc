@@ -197,6 +197,8 @@ pub struct Heater {
     /// Whether there has been a good reading.
     seen: bool,
     out_of_range: u8,
+    /// How often it was so for a moment only.
+    glitches: u16,
 
     prev_temp: f32,
     prev_deriv: f32,
@@ -227,6 +229,7 @@ impl Heater {
             smoothed: 0.0,
             seen: false,
             out_of_range: 0,
+            glitches: 0,
             prev_temp: 0.0,
             prev_deriv: 0.0,
             prev_integ: 0.0,
@@ -240,6 +243,17 @@ impl Heater {
             goal: 0.0,
             goal_in: 0.0,
         }
+    }
+
+    /// How often its sensor has read what cannot be, and then again what can: a wire that is
+    /// loose does that, before it comes off.
+    pub fn glitches(&self) -> u16 {
+        self.glitches
+    }
+
+    /// Counts those from zero again.
+    pub fn forget_glitches(&mut self) {
+        self.glitches = 0;
     }
 
     /// Asks for a temperature, or zero for off. Refused out of range.
@@ -315,7 +329,9 @@ impl Heater {
                 _ => HeatFault::Sensor,
             });
         };
-        self.out_of_range = 0;
+        if core::mem::take(&mut self.out_of_range) > 0 && self.seen {
+            self.glitches = self.glitches.saturating_add(1);
+        }
         if !self.seen {
             self.seen = true;
             self.smoothed = temp;
