@@ -92,8 +92,7 @@ impl<T> Talk<T> {
     }
 
     /// Sends something as it is, that may be lost.
-    pub(crate) fn tell(&mut self, to: Member, what: What) {
-        let packet = Packet { what: Some(what) };
+    pub(crate) fn tell(&mut self, to: Member, packet: &Packet) {
         self.out.push_back((to, packet.to_bytes()));
     }
 
@@ -215,6 +214,7 @@ fn send(
         };
         let packet = Packet {
             what: Some(what(said)),
+            wants: 0,
         };
         out.push_back((to, packet.to_bytes()));
     }

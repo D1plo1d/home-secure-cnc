@@ -85,7 +85,7 @@ try {
   await more.click({ timeout: 30000 });
   await app.locator(".package", { hasText: "tile" }).getByRole("button", { name: /More about/ }).click();
   for (let i = 0; i < 5; i += 1) await app.locator("#sheet").getByRole("button", { name: "More", exact: true }).first().click();
-  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
+  await app.locator("#sheet").getByRole("button", { name: "Done", exact: true }).click();
   await until("others have some of it", async () => (await part("tile")).away >= 2, 150);
   await picture("given");
   check((await shop()).packages[0].copies === 6, "six of them");
@@ -120,7 +120,7 @@ try {
   await sheet.getByRole("button", { name: "Pause" }).waitFor({ timeout: 10000 });
   await sheet.getByRole("button", { name: "All printers" }).click();
   await until("the list again, as it was", async () => await sheet.locator(".roll").count() === 1 && await sheet.locator("#farm-text").inputValue() === "bo", 20);
-  await sheet.getByRole("button", { name: "Done" }).click();
+  await sheet.getByRole("button", { name: "Done", exact: true }).click();
   await sheet.waitFor({ state: "hidden" });
   step("a printer of another group can be seen to from here");
 
@@ -157,7 +157,7 @@ try {
   await app.locator("#sheet").getByRole("button", { name: "Hold it back" }).click();
   await app.locator("#sheet").getByRole("button", { name: "Let it go ahead" }).waitFor({ timeout: 20000 });
   await picture("job");
-  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
+  await app.locator("#sheet").getByRole("button", { name: "Done", exact: true }).click();
   await app.locator(".package", { hasText: "later" }).getByText(/held back/).waitFor({ timeout: 10000 });
   await open("bench");
   await until("everybody has heard", async () => String(await order()) === "urgent,tile,later", 40);
@@ -170,6 +170,16 @@ try {
   await picture("next");
   step("the next printer that is free begins with that");
   await open("workshop");
+  // Whoever is switched off is missed, and not only left out.
+  running[2].device.kill();
+  await app.locator("#farm .farm").getByText(/1 not answering/).waitFor({ timeout: 90000 });
+  check(/^\s*All printers\s*3/.test(await app.locator("#farm .farm").innerText()), "three printers still");
+  await picture("one-missing");
+  await app.locator("#farm .farm").click();
+  await app.locator("#sheet").getByText("1 printer does not answer.").waitFor({ timeout: 20000 });
+  await picture("one-missing-all");
+  await app.locator("#sheet").getByRole("button", { name: "Done", exact: true }).click();
+  step("a printer that does not answer is missed");
   await until("it is counted where it was added", async () => (await part("tile")).made >= 1, 90);
   await picture("counted");
   step("what is made there counts here");
