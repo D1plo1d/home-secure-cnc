@@ -48,7 +48,7 @@ async function ask(what, about = {}) {
 }
 // Asks another device through this one, which gives a number to ask for the answer with.
 async function askOther(device, what, about = {}) {
-  const number = await askHere("passOn", { device: bytesOf(device), request: encode(messages.Request, { [what]: about }) });
+  const number = await askHere("passOn", { device: bytesOf(device), group: groupOf.get(device), request: encode(messages.Request, { [what]: about }) });
   for (let wait = 30; ; wait = Math.min(wait * 1.5, 400)) {
     await pause(wait);
     try { return await askHere("answerOf", { number }); } catch (e) { if (e.message !== "not yet") throw e; }
@@ -76,6 +76,7 @@ const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 const PER_DEVICE = 2 ** 32; // Copies of what other devices have are numbered from 2 ** 31.
 const devices = [""];   // Their names, in the order they were met; this one first.
 const states = new Map(); // What each of the others last said of itself.
+const groupOf = new Map(); // The groups of those that are further away.
 const numbered = (device, id) => devices.indexOf(device) * PER_DEVICE + id;
 const bytesOf = (device) => Uint8Array.from(device.match(/../g) || [], (pair) => parseInt(pair, 16));
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -122,7 +123,10 @@ function together(own) {
     const state = states.get(id)?.state;
     if (up && state) add(id, state); else all.gone.push(...names.map((name) => ({ name, up, apart })));
   }
-  all.own = own.stations.length;
+  all.own = own.stations.length; all.near = all.stations.length;
+  // Somebody looks at one of another group. What that has in its queue is not shown here.
+  const far = visiting && !others.some((o) => o.id === visiting.device) && states.get(visiting.device)?.state;
+  if (far) add(visiting.device, { ...far, packages: [] });
   all.packages.sort((a, b) => a.rank - b.rank || (a.key < b.key ? -1 : 1));
   return all;
 }
@@ -144,6 +148,7 @@ async function lookNow() {
     await Promise.all(here.filter(({ id }) => !(Date.now() - (states.get(id)?.fresh || 0) < FRESH)).map(async ({ id }) => {
       try { states.set(id, { state: await askOther(id, "look"), fresh: Date.now() }); } catch (e) { if (!(e instanceof Refused || e instanceof NotUnderstood)) throw e; }
     }));
+    await getLine(own.line);
     shop = together(own); lost = 0;
   } catch (e) {
     // It may only be busy, or the network slow. Whoever has a list on the screen is told after a while.
@@ -155,7 +160,7 @@ async function lookNow() {
   draw(); $("files").accept = accept(); tellBench();
   if (!stocked) { stocked = true; setTimeout(stock, 3000); }
 }
-setInterval(() => { if (shop?.group) look(); }, FRESH / 2);
+setInterval(() => { if (shop?.group || shop?.line) look(); }, FRESH / 2);
 
 addEventListener("message", (e) => {
   if (e.source !== parent || e.data?.homeSecure !== 1) return;
@@ -418,7 +423,9 @@ function liveLine(station) {
 
 // -------------------------------------------------------------- the queue
 
-function packageCard(pack, place) {
+/** To the top of the list with it, in one tap. */
+const topButton = (name, data) => `<button class="more" data-act="top" ${data} data-name="${esc(name)}" aria-label="Make ${esc(name)} next"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h12M10 17V7M5.5 11.5 10 7l4.5 4.5"/></svg></button>`;
+function packageCard(pack, isFirst = true, job = null) {
   const wanted = (part) => part.copies * pack.copies;
   // Several parts of an assembly may lie on one bed or sheet.
   const made = pack.parts.reduce((n, p) => n + Math.min(p.made, wanted(p)) * holds(p), 0), all = pack.parts.reduce((n, p) => n + wanted(p) * holds(p), 0);
@@ -440,13 +447,40 @@ function packageCard(pack, place) {
     if (part.fit === "wait" && !part.making) return `<p class="small muted">Waits until ${material(part.load)} is on a printer. <button data-act="may-ask" data-id="${pack.id}" data-part="${part.id}"><u>Have one ask for it</u></button></p>`;
     return "";
   };
-  const count = (part) => part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}${part.making > (part.away || 0) ? `, making ${part.making - (part.away || 0)}` : ""}${part.away ? `, ${part.away} given to other printers` : ""}` : `${part.made} of ${wanted(part)}`;
-  return `<div class="card package"><div class="top"><h3>${esc(pack.name)}</h3><button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
+  // Of what all printers make, the line knows more than what is given out from here.
+  const count = (part) => job && lone && part.made < wanted(part) ? jobCount(job) : part.made >= wanted(part) ? "done" : part.making ? `${part.made} of ${wanted(part)}${part.making > (part.away || 0) ? `, making ${part.making - (part.away || 0)}` : ""}${part.away ? `, ${part.away} given to other printers` : ""}` : `${part.made} of ${wanted(part)}`;
+  return `<div class="card package"><div class="top"><h3 class="grow">${esc(pack.name)}</h3>${isFirst || pack.made ? "" : topButton(pack.name, `data-id="${pack.id}" data-key="${pack.key}"`)}<button class="more" data-act="package" data-id="${pack.id}" aria-label="More about ${esc(pack.name)}">⋯</button></div>
     <p class="muted small">${pack.made ? "All made" : lone ? count(pack.parts[0]) : pack.copies > 1 ? `${pack.whole} of ${pack.copies} complete · ${made} of ${many(all, "part")}` : `${made} of ${many(all, "part")}`}${pack.held ? " · held back" : ""}</p>
     ${pack.guest ? `<p class="small muted">Added on a printer further away.</p>` : ""}
     ${shop.group && !shop.group.decides && pack.share === "own" ? `<p class="small muted">The others do not know of it yet.</p>` : ""}
     ${all > 1 && !pack.made ? `<div class="bar"><i style="width:${(100 * made / all).toFixed(1)}%"></i></div>` : ""}${each}
     ${lone ? say(pack.parts[0]) : pack.parts.map((part) => `<div class="part"><div class="name">${esc(part.name)}${say(part)}</div><span class="count muted small">${count(part)}</span></div>`).join("")}${pack.book ? `<div class="actions">${act("book", pack.whole ? "Build it" : "Instructions")}</div>` : ""}</div>`;
+}
+const jobCount = (job) => `${figure(job.made)} of ${figure(job.wanted)}${job.making ? `, making ${figure(job.making)}` : ""}`;
+/** A job that was added on a printer further away. */
+function jobCard(job, isFirst) {
+  const words = [job.made >= job.wanted ? "All made" : jobCount(job), job.kinds.join(" and "), job.held && "held back", job.changing && "one moment…"].filter(Boolean);
+  return `<div class="card package"><div class="top"><h3 class="grow">${esc(job.name)}</h3>${isFirst || job.made >= job.wanted ? "" : topButton(job.name, `data-key="${job.key}"`)}<button class="more" data-act="job" data-key="${job.key}" aria-label="More about ${esc(job.name)}">⋯</button></div>
+    <p class="muted small">${words.map(esc).join(" · ")}</p>
+    ${job.wanted > 1 && job.made < job.wanted ? `<div class="bar"><i style="width:${(100 * job.made / job.wanted).toFixed(1)}%"></i></div>` : ""}
+    ${job.stuck ? `<p class="small danger">Some of it did not come out. It waits for an answer on a printer next to the one that it was added on.</p>` : ""}</div>`;
+}
+/** What there is to make, from the top down, and what is made. */
+function queueCards() {
+  const open = shop.packages.filter((p) => !p.made && !(shop.line && p.guest)), made = shop.packages.filter((p) => p.made && !(shop.line && p.guest));
+  const more = (list, all, what) => (list.length < all ? `<button class="side" style="width:100%" data-act="line-more" data-made="${+what}">Show ${figure(Math.min(LINE_PAGE, all - list.length))} more of ${figure(all - list.length)}</button>` : "");
+  let cards = open.map((pack, k) => packageCard(pack, k === 0)), done = made.map((pack) => packageCard(pack)), hint = "";
+  if (shop.line) {
+    const { jobs, old } = line, ours = new Map(open.map((p) => [p.key, p]));
+    cards = jobs.map((job, k) => { const pack = ours.get(job.key); ours.delete(job.key); return pack ? packageCard(pack, k === 0, job) : jobCard(job, k === 0); });
+    // What the others do not know of yet comes last, and what is further down is there once somebody goes there.
+    cards.push(...[...ours.values()].filter((p) => p.share === "own" || jobs.length >= shop.line.total).map((p) => packageCard(p, false)), more(jobs, shop.line.total, false));
+    if (jobs.length > 1) hint = `<p class="muted small" style="margin:-.3rem 0 .7rem">From the top down: each goes to the next free printer that has the right material on.</p>`;
+    const mine = new Set(made.map((p) => p.key)), others = shop.line.made - made.length;
+    done.push(...old.filter((job) => !mine.has(job.key)).map((job) => jobCard(job, true)));
+    if (others > 0 && !old.length) done.push(`<button class="side" style="width:100%" data-act="line-more" data-made="1">Show ${figure(others)} more</button>`); else if (old.length) done.push(more(old, shop.line.made, true));
+  }
+  return (cards.join("") ? `<h2>To make</h2>${hint}${cards.join("")}` : "") + (done.join("") ? `<h2>Made</h2>${done.join("")}` : "");
 }
 // How much of one of a package's copies is made, and of how much.
 const holds = (part) => part.pieces.reduce((n, piece) => n + piece.count, 0) || 1;
@@ -532,12 +566,14 @@ function draw() {
   if (!shop) return;
   waiting = held;
   if (held) return;
-  const cards = shop.stations.map(stationCard);
+  // Where there are many, the others are behind "All printers".
+  const shown = shop.stations.slice(0, shop.line ? shop.own : shop.near), cards = shown.map(stationCard);
+  put("farm", farmCard());
   // What only counts up is updated in place.
   const still = (html) => html.replace(/(<p[^>]*data-(live|left)="\d+">)[\s\S]*?<\/p>/g, "$1").replace(/(data-bar="\d+" style=")[^"]*/g, "$1");
   const shape = cards.map(still).join("");
   if (last.shape !== shape) { last.shape = shape; refit($("stations"), cards.join("")); }
-  shop.stations.forEach((station, i) => {
+  shown.forEach((station, i) => {
     const line = document.querySelector(`[data-live="${i}"]`), text = liveLine(station);
     if (line && line.innerHTML !== text) line.innerHTML = text;
     const bar = document.querySelector(`[data-bar="${i}"]`);
@@ -547,9 +583,9 @@ function draw() {
   put("card", cardNotice());
   put("more", moreMachines());
   $("add").parentElement.hidden = !shop.stations.length;
-  const open = shop.packages.filter((p) => !p.made), made = shop.packages.filter((p) => p.made);
-  put("queue", (open.length ? `<h2>To make</h2>${open.map(packageCard).join("")}` : shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasOne("laser") || hasOne("mill") ? `Add a drawing (SVG or DXF) for the ${hasOne("laser") ? "laser" : "mill"}. ` : ""}${shop.slicer ? "Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
-    + (made.length ? `<h2>Made</h2>${made.map(packageCard).join("")}` : "")
+  const cards_ = queueCards();
+  put("queue", (cards_ || shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasOne("laser") || hasOne("mill") ? `Add a drawing (SVG or DXF) for the ${hasOne("laser") ? "laser" : "mill"}. ` : ""}${shop.slicer ? "Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.</p>`)
+    + cards_
     + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
   globalThis.hsSetup?.redraw?.(); globalThis.hsAssembly?.redraw();
@@ -665,10 +701,168 @@ async function see(station, i) {
   stroke(job.layers[now].lines, at, ink, 2.2);
 }
 
+// ---------------------------------------------- one line for all printers
+//
+// Any number of groups can work off one line: docs/fleet.md. What there is to make is then not
+// what this group has of it, but the line, a part at a time; and how all printers stand is asked
+// of all of them while somebody looks.
+
+const figure = (n) => n.toLocaleString("en");
+const LINE_PAGE = 30, lineSize = { jobs: LINE_PAGE, old: 0 };
+let line = { rev: null, jobs: [], old: [] };
+const keyFrom = (key) => { const [home, number] = key.split("-"); return { home: bytesOf(home), number: +number }; };
+const changeJob = (key, what) => askHere("changeJob", { job: keyFrom(key), ...what }).then(() => { line.rev = null; });
+const findJob = (key) => [...line.jobs, ...line.old].find((job) => job.key === key);
+async function getLine(now) {
+  if (!now || line.rev === now.rev) return;
+  const list = async (most, made) => {
+    let jobs = [];
+    while (jobs.length < most) {
+      const page = await askHere("line", { skip: jobs.length, most: Math.min(100, most - jobs.length), made });
+      jobs = jobs.concat(page.jobs);
+      if (!page.jobs.length || jobs.length >= page.total) break;
+    }
+    return jobs;
+  };
+  line = { rev: now.rev, jobs: await list(lineSize.jobs, false), old: await list(lineSize.old, true) };
+  // Until those that have to agree to it have.
+  if (line.jobs.some((job) => job.changing)) { line.rev = null; setTimeout(look, 700); }
+}
+function jobSheet(key) {
+  const job = findJob(key);
+  if (!job) return null;
+  return `${heading(esc(job.name))}<p class="muted small">Added on a printer further away.</p>
+    <div class="group"><div class="row"><div class="grow">How many</div>${stepper(job.copies, "job-copies", `data-key="${key}"`)}</div></div>
+    <div class="actions">${line.jobs[0]?.key === key || job.made >= job.wanted ? "" : `<button class="side" data-act="top" data-key="${key}" data-name="${esc(job.name)}">Make it first</button>`}<button class="side" data-act="job-hold" data-key="${key}">${job.held ? "Let it go ahead" : "Hold it back"}</button>
+    <button class="side danger" data-act="job-remove" data-key="${key}">${dropping === key ? "Yes, remove it everywhere" : "Remove"}</button></div>`;
+}
+
+// How a machine stands, by its number in proto/shop.proto: `How`.
+const HOWS = { free: [0], works: [1], needs: [2, 3, 4, 5], rests: [6] };
+const PICKS = [["needs", "need you", "needs you"], ["works", "at work"], ["free", "free"], ["rests", "resting"]];
+let counts = null, farmView = null, visiting = null, typed = 0;
+const sumOf = (what, of = counts) => HOWS[what].reduce((n, k) => n + (of?.[k] || 0), 0);
+const allOf = () => (counts || []).reduce((n, k) => n + k, 0);
+/** Asks all printers. `said` hears what is known so far, again and again until all have answered. */
+async function survey(about, said) {
+  const number = await askHere("survey", about);
+  for (;;) {
+    await pause(250);
+    const now = await askHere("surveyed", number);
+    said(now);
+    if (now.over) return;
+  }
+}
+/** Counts them now and then while that is on the screen. */
+let counting = false;
+async function countAll() {
+  if (counting) return;
+  counting = true;
+  try {
+    while (shop?.line) {
+      if (!document.hidden && !farmView) await survey({}, (now) => { if (now.over || !counts) { counts = now.counts; draw(); } }).catch(() => {});
+      await pause(20000);
+    }
+  } finally { counting = false; }
+}
+function farmBar() {
+  const all = allOf() || 1;
+  return `<div class="shares" aria-hidden="true">${PICKS.map(([what]) => (sumOf(what) ? `<i class="${what}" style="flex-grow:${sumOf(what) / all}"></i>` : "")).join("")}</div>`;
+}
+function farmCard() {
+  if (!shop.line) return "";
+  countAll();
+  const words = PICKS.filter(([what]) => sumOf(what)).map(([what, several, one = several]) => `<span class="${what === "needs" ? "hot" : ""}">${figure(sumOf(what))} ${sumOf(what) === 1 ? one : several}</span>`).join(" · ");
+  return `<button class="card farm" data-act="farm"><span class="top"><strong>All printers</strong><span class="muted figures">${counts ? figure(allOf()) : ""}</span></span>${counts ? farmBar() : ""}<span class="muted small figures">${counts ? words : "Asking them…"}</span></button>`;
+}
+const farmStates = ({ pick, text }) => (text ? 127 : HOWS[pick].reduce((sum, k) => sum + (1 << k), 0));
+const rowOrder = (row) => `${row.name.toLowerCase()}\n${row.device}\n${String(row.no).padStart(10, "0")}`;
+/** Asks all printers for as long as this sheet is open. */
+async function watchFarm() {
+  const mine = farmView;
+  // What needs somebody is what most people come for.
+  if (counts) mine.pick = PICKS.find(([what]) => sumOf(what))?.[0];
+  while (farmView === mine && sheet) {
+    if (!document.hidden && !visiting) await askFarm(mine).catch(() => {});
+    for (let i = 0; i < 32 && farmView === mine && !mine.again; i += 1) await pause(250);
+    mine.again = false;
+  }
+  if (farmView === mine) farmView = null;
+}
+async function askFarm(mine) {
+  const { text, pick } = mine, isStill = () => farmView === mine && mine.text === text && mine.pick === pick;
+  await survey({ states: pick || text ? farmStates(mine) : 0, text }, (now) => {
+    if (now.over || !counts) counts = now.counts;
+    if (!pick && !text) { if (now.over && isStill()) { mine.pick = PICKS.find(([what]) => sumOf(what))?.[0] || "free"; mine.again = true; } return; }
+    if (!isStill() || !now.over && mine.looked) return;
+    // Those that were shown further down stay there.
+    const last = now.rows.at(-1), rest = last && now.found > now.rows.length ? mine.rows.filter((row) => rowOrder(row) > rowOrder(last)) : [];
+    mine.rows = [...now.rows, ...rest]; mine.found = now.found; mine.looked ||= now.over;
+    sheet?.();
+  });
+}
+function pickFarm(what) {
+  if (!farmView || Object.entries(what).every(([k, v]) => farmView[k] === v)) return;
+  Object.assign(farmView, what, { rows: [], found: 0, looked: false, again: true });
+  sheet?.();
+  return askFarm(farmView).catch(() => {});
+}
+async function moreFarm() {
+  const mine = farmView, last = mine.rows.at(-1);
+  await survey({ states: farmStates(mine), text: mine.text, behind: { name: last.name, device: bytesOf(last.device), number: last.no } }, (now) => {
+    if (!now.over || farmView !== mine || mine.rows.at(-1) !== last) return;
+    mine.rows = [...mine.rows, ...now.rows]; sheet?.();
+  });
+}
+function rowWords({ how, what, seconds }) {
+  return [() => "Free", () => `${esc(what)}${seconds ? ` · ${duration(seconds)} left` : ""}`, () => `${esc(what) || "What it made"} is done: take it off`, () => `Needs filament${what ? ` for ${esc(what)}` : ""}`,
+    () => "It has stopped", () => "Needs you to have a look", () => "Resting"][how]?.() || "";
+}
+function farmSheet() {
+  const { pick, text, rows, found, looked } = farmView || {};
+  if (!farmView) return null;
+  return `<div class="farm-sheet">${heading("All printers")}${counts ? farmBar() : ""}
+    <input type="search" id="farm-text" value="${esc(text)}" placeholder="Find one by its name" aria-label="Find a printer by its name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    ${text ? `<p class="small" style="margin:.8rem 0"></p>` : `<div class="kinds" role="group" aria-label="Which ones">${PICKS.filter(([what]) => counts && (sumOf(what) || pick === what)).map(([what, several, one = several]) => `<button data-act="farm-pick" data-pick="${what}" aria-pressed="${pick === what}"><span class="figures">${figure(sumOf(what))}</span> ${sumOf(what) === 1 ? one : several}</button>`).join("")}</div>`}
+    ${rows.length ? `<div class="group">${rows.map((row, k) => `<button class="roll" data-act="printer" data-k="${k}" data-of="${row.device}/${row.no}"><span class="row"><span class="grow"><span>${esc(row.name)}</span><span class="small ${HOWS.needs.includes(row.how) ? row.how === 4 ? "danger" : "hot" : "muted"}" style="display:block">${rowWords(row)}</span></span>${row.how === 1 ? `<span class="muted small figures">${row.done}%</span>` : ""}<span class="muted" aria-hidden="true">›</span></span></button>`).join("")}</div>`
+    : `<p class="empty">${!looked ? "Asking them…" : text ? "No printer is called that." : pick === "needs" ? "None needs you now." : "None now."}</p>`}
+    ${found > rows.length ? `<div class="actions"><button class="side" style="width:100%" data-act="farm-more">Show more of ${figure(found)}</button></div>` : ""}</div>`;
+}
+farmSheet.stays = true;
+/** Shows one of them, and has it do what the ones that are close by do. */
+function visit(row) {
+  const mine = visiting = { ...row, device: row.device === shop.line.me ? "" : row.device, wrong: "" };
+  if (mine.device && !devices.includes(mine.device)) devices.push(mine.device);
+  const near = !mine.device || shop.group?.others.some((o) => o.id === mine.device);
+  if (!near) { groupOf.set(mine.device, row.group); states.delete(mine.device); keepLooking(mine); }
+  const drawing = () => printerSheet(mine);
+  drawing.stays = true;
+  open(drawing);
+}
+async function keepLooking(mine) {
+  while (visiting === mine) {
+    if (!document.hidden) {
+      try { states.set(mine.device, { state: await askOther(mine.device, "look"), fresh: Date.now() }); mine.wrong = ""; } catch (e) { mine.wrong = e.message; }
+      if (visiting !== mine) break;
+      await look();
+    }
+    for (let i = 0; i < 12 && visiting === mine && states.get(mine.device)?.fresh !== 0; i += 1) await pause(250);
+  }
+}
+function printerSheet(mine) {
+  const i = shop.stations.findIndex((s) => s.at.device === mine.device && s.at.no === mine.no), station = shop.stations[i];
+  if (station) requestAnimationFrame(() => see(station, i));
+  return `<button class="back" data-act="close">‹ All printers</button>${station ? stationCard(station, i) : `<h3 class="big">${esc(mine.name)}</h3><p class="muted">${mine.wrong ? "It cannot be reached now. Whoever is near it can see whether it is on." : "One moment…"}</p>`}`;
+}
+
 // --------------------------------------------------------------- sheets
 
 let sheet = null; // Draws the open sheet again.
-function open(drawing) {
+// What is drawn there, and the sheets that lead back: only those that somebody goes on from say that they stay.
+let drawn_ = null, trail = [];
+function open(drawing, back = false) {
+  if (!sheet) trail = []; else if (!back && drawn_?.stays && drawn_ !== drawing) trail.push(drawn_);
+  drawn_ = drawing;
   const render = () => {
     const html = drawing();
     if (html === null) return close();
@@ -686,13 +880,15 @@ function open(drawing) {
   if (fresh) { $("sheet").scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => $("layer").classList.add("open"))); }
   $("sheet").focus({ preventScroll: true });
 }
-function close() {
+function close(all = false) {
   if (!sheet) return;
+  if (all !== true && trail.length) return open(trail.pop(), true);
+  trail = []; visiting = null;
   leaveEye();
   sheet = null; following = false; $("layer").classList.remove("open");
   setTimeout(() => { if (!sheet) { $("layer").hidden = true; put("sheet", ""); } }, 280);
 }
-const heading = (title, leave = "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
+const heading = (title, leave = trail.length ? "Back" : "Done") => `<div class="top"><h3 class="big" style="margin:0">${title}</h3><button class="side" data-act="close">${leave}</button></div>`;
 const stepper = (value, act, more = "") => `<span class="stepper"><button data-act="${act}" data-by="-1" ${more} aria-label="Fewer">−</button><output>${value}</output><button data-act="${act}" data-by="1" ${more} aria-label="More">+</button></span>`;
 
 let leaving = null; // The machine that somebody has asked once to take away.
@@ -1808,7 +2004,28 @@ const filament = (machine, what) => ask("filament", { machine, ...what });
 const change = (id, what) => ask("changePackage", { package: +id, ...what });
 const changePart = (id, part, what) => ask("changePart", { package: +id, part: +part, ...what });
 const ACTS = {
-  close: () => { if (sheet && adding) return; close(); },
+  close: () => { if (sheet && adding) return; close(); }, leave: () => { if (sheet && adding) return; close(true); },
+  farm: () => { farmView = { pick: null, text: "", rows: [], found: 0, looked: false }; open(farmSheet); return watchFarm(); },
+  "farm-pick": (d) => pickFarm({ pick: d.pick }), "farm-more": () => moreFarm(),
+  printer: (d) => { visit(farmView.rows[+d.k]); },
+  "line-more": async (d) => { lineSize[+d.made ? "old" : "jobs"] += LINE_PAGE; line.rev = null; await look(); },
+  top: async (d) => {
+    const jobs = shop.line ? line.jobs : [], at = jobs.findIndex((j) => j.key === d.key);
+    if (at < 0) {
+      const place = shop.packages.findIndex((p) => p.id === +d.id);
+      await change(d.id, { moveTo: 0 });
+      toast(`${d.name} is next`, () => change(d.id, { moveTo: place }).then(look));
+      return;
+    }
+    const after = jobs[at + 1];
+    await changeJob(d.key, { first: {} });
+    toast(`${d.name} is next`, () => changeJob(d.key, after ? { before: keyFrom(after.key) } : { last: {} }).then(look));
+  },
+  job: (d) => { dropping = null; open(() => jobSheet(d.key)); },
+  "job-copies": (d) => { const { copies } = findJob(d.key); return counted(`job ${d.key}`, copies, (n) => Math.max(1, n + +d.by), (n) => changeJob(d.key, { copies: n })); },
+  "job-hold": (d) => changeJob(d.key, { hold: !findJob(d.key).held }),
+  // Twice, as it cannot be put back from here.
+  "job-remove": async (d) => { if (dropping !== d.key) { dropping = d.key; sheet?.(); return; } const { name } = findJob(d.key); dropping = null; close(); await changeJob(d.key, { remove: {} }); toast(`${name} is removed`); },
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
   setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
   slicing: (d) => profile(+d.i),
@@ -1919,7 +2136,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");
@@ -1933,6 +2150,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("input", (e) => {
+  if (e.target.id === "farm-text") { const text = e.target.value.trim(); clearTimeout(typed); typed = setTimeout(() => pickFarm({ text }), 300); }
   if (e.target.id === "roll-id") { const [only, more] = rolls.filter((r) => !r.on && r.id === e.target.value.trim().toUpperCase()); if (only && !more) { choice.roll = only; scanned = null; e.target.blur(); } else choice.roll = null; sheet?.(); } if (e.target.id === "pack-name" && adding) adding.name = e.target.value; });
 document.addEventListener("change", (e) => { if (e.target.dataset.light) { const { light, i } = e.target.dataset; setThing(i, light, ...[1, 3, 5].map((at) => parseInt(e.target.value.slice(at, at + 2), 16) / 255)).catch((error) => toast(`Could not reach the device: ${error.message}`)); } else if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
 document.addEventListener("keydown", (e) => {

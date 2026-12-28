@@ -1063,6 +1063,7 @@ fn the_app_reaches_every_device_through_one() {
     let through = |what: What| {
         What::PassOn(w::PassOn {
             device: id(1).into(),
+            group: None,
             request: w::Request { what: Some(what) }.to_bytes(),
         })
     };

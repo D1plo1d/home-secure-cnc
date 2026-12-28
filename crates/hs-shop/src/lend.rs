@@ -3,10 +3,15 @@
 //! One queue over many groups: `docs/fleet.md`.
 //!
 //! A group is as many devices as can agree on something quickly, sixteen at most. A fleet has
-//! any number of groups, and what is added on any device is made by all of them: a group whose
-//! machines have nothing to do asks others for work, and gets a *lot*, some of one part. It
-//! puts that into its own queue, and may give some of it on to the next one that asks. So work
-//! spreads by doubling, and no device has to know of more than what its own group makes.
+//! any number of groups, and what is added on any device is made by all of them. All know the
+//! jobs that there are and their order (`line.rs`). A group with a machine that is free asks for
+//! the first job that it could make, where that was added, and gets a *lot*, some of one part.
+//! It puts that into its own queue, and may give some of it on to the next one that asks. So work
+//! spreads by doubling, and no group has to count more than what it makes and gives itself.
+//!
+//! If a hundred ask for a job of which there is one, whoever was asked says to the second which
+//! job is next, and to the third which one is after that. So what is first in the line is begun
+//! first, and all of them have something to do at once.
 //!
 //! **Nothing is made twice**, as both groups agree on each lot among themselves, one after
 //! the other. The one that takes it writes it down first, and begins nothing of it. Then
@@ -19,7 +24,8 @@
 
 use crate::agree::{Lot, Origin, Place, Sheet, What};
 use crate::group::{OtherStation, read_station};
-use crate::queue::{File, HERE, Key, Member, Part, Share};
+use crate::line::{From, Order};
+use crate::queue::{HERE, Key, Member, Share, Which};
 use crate::shop::{Files, Shop, View};
 use crate::{Fit, wire};
 use alloc::collections::VecDeque;
@@ -40,20 +46,37 @@ pub enum Far {
     Device(Member),
 }
 
-/// Milliseconds that a machine has to be without work before others are asked.
-const IDLE_FOR: u32 = 3_000;
-/// Between asking: at first, and at most.
-const ASK: (u32, u32) = (2_000, 60_000);
-/// How many are asked at a time. The oldest work of what they have is taken.
-const ASKED: usize = 3;
-/// How long they have to answer.
-const ANSWER: u32 = 1_500;
-/// After so many times for nothing a machine is offered what it needs other filament for.
-const DRY: u32 = 4;
-/// Between looking for somebody to give work to: at first, and at most.
-const GIVE: (u32, u32) = (2_000, 60_000);
-/// Between asking everybody, for what no machine here can make: at first, and at most.
-const SEARCH: (u32, u32) = (60_000, 1_800_000);
+/// Milliseconds that a machine is free before others are asked: more may be in that moment.
+const IDLE_FOR: u32 = 300;
+/// How long there has to be nothing for a machine until it is offered what it needs other
+/// filament for.
+const DRY: u32 = 20_000;
+/// How long to wait for an answer, and how often to ask the same again: a link may have to be
+/// made first.
+const ANSWER: u32 = 2_500;
+const TRIES: u32 = 4;
+/// How long to wait for what has been offered, before something else is looked for.
+const COMES: u32 = 15_000;
+/// Until asking again while it is being settled who has what.
+const AGAIN: u32 = 600;
+/// Through how many groups to follow a job.
+const HOPS: u32 = 16;
+/// How long a job is passed over that is spoken for, and one whose group does not answer: at
+/// first and at most.
+const SPOKEN_FOR: u32 = 4_000;
+const AWAY: (u32, u32) = (30_000, 600_000);
+/// Between telling a job's group what there is of it here: at first, and while there is some that
+/// nobody has begun, and how long that holds. The rest is said ten times as seldom, and holds as
+/// long. A device that has just begun to speak for its group waits so long until it is sure that
+/// there is none.
+const HOLDS: (u32, u32, u32) = (300, 12_000, 30_000);
+const SURE: u32 = 15_000;
+/// How long to wait for what no group says it has. After that it is with one that is off.
+const ON_ITS_WAY: u32 = 10_000;
+/// How long what was offered is kept, and what somebody was sent to another group for.
+const KEPT: u32 = 4_000;
+/// The same for another group's job: that one knows more about it, and may send them on.
+const SENT_ON: u32 = 1_500;
 /// Between saying how a lot stands: until it is heard at first and at most, and while nothing
 /// changes.
 const REPORT: (u32, u32, u32) = (1_000, 60_000, 300_000);
@@ -66,11 +89,15 @@ const SETTLED: u32 = 60_000;
 /// How many sorts of machines are told of, and how many things are remembered.
 const SORTS: usize = 4;
 const REMEMBERED: usize = 64;
+/// The most that waits to be said.
+const WAITING: usize = 400;
 
 /// How a lot that this group has stands with the one that gave it.
 #[derive(Clone, Debug)]
 struct Report {
     token: u64,
+    /// When this device first knew of it.
+    since: u32,
     /// A device of the other group's.
     with: Option<Member>,
     due: u32,
@@ -80,12 +107,96 @@ struct Report {
     said: (u16, bool),
 }
 
+/// Looking for something to make.
 #[derive(Clone, Debug)]
 struct Round {
     number: u32,
     until: u32,
-    answers: usize,
-    offers: Vec<(Member, w::Offer)>,
+    /// The first job that these machines could make.
+    job: Key,
+    /// The group that is asked for it.
+    group: u16,
+    machines: Vec<(w::Station, u32)>,
+    loads: bool,
+    tries: u32,
+    hops: u32,
+}
+
+/// Something that is as good as somebody's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Thing {
+    /// Of a part of a package that this group has.
+    Here(Key, u16),
+    /// Of a job of this group's, and another group has it now.
+    At(Key, u16),
+    /// Of another group's job.
+    Next(Key),
+}
+
+/// For whom, and until when.
+#[derive(Clone, Debug)]
+struct Kept {
+    whom: Member,
+    what: Thing,
+    count: u16,
+    /// How many of it they begin with at once. The others are for the next to ask.
+    hands: u16,
+    until: u32,
+    /// Their group, and the lots that there were then: once there is another one of theirs, it
+    /// is that.
+    group: u16,
+    lots: Vec<u64>,
+    /// How many of that job they had.
+    had: u32,
+}
+
+/// How many of each part of a job a group has that nobody has begun, and with those that it is
+/// making or has made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Has {
+    left: Vec<u32>,
+    all: Vec<u32>,
+}
+
+/// A group that has some of a job.
+#[derive(Clone, Debug)]
+struct Holder {
+    job: Key,
+    group: u16,
+    has: Has,
+    heard: u32,
+}
+
+impl Holder {
+    /// Whether what they have said still holds.
+    fn is_there(&self, now: u32) -> bool {
+        let lasts = HOLDS.2
+            * if self.has.left.iter().any(|left| *left > 0) {
+                1
+            } else {
+                10
+            };
+        now.wrapping_sub(self.heard) < lasts
+    }
+}
+
+/// What there is of a job that no group says it has, of each part, and since when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Between {
+    job: Key,
+    parts: Vec<u32>,
+    since: u32,
+    /// Whether that is so long ago that nobody waits for it any more.
+    lost: bool,
+}
+
+/// Somebody who has asked for a lot, and waits to hear whether they have it.
+#[derive(Clone, Debug)]
+struct Asking {
+    token: u64,
+    whom: Member,
+    of: w::OfPart,
+    count: u16,
 }
 
 /// What a device remembers of other groups. None of it is missed after a restart.
@@ -97,27 +208,36 @@ pub(crate) struct Lending {
     clock: Option<(u32, u32)>,
     out: VecDeque<(Far, PacketWhat)>,
     round: Option<Round>,
-    /// Since when machines have been without work.
+    /// Since when machines have been without work, and since when there has been nothing for
+    /// them.
     idle: Option<u32>,
+    dry: Option<u32>,
     next_ask: u32,
-    ask_wait: u32,
-    dry: u32,
-    next_give: u32,
-    give_wait: u32,
-    next_search: u32,
-    search_wait: u32,
-    /// What there was to give when that was last looked at.
-    surplus: Option<(Key, u32)>,
+    /// What there was when that was looked at last, if there was nothing to ask for.
+    nothing: Option<(u32, u32, u32)>,
+    kept: Vec<Kept>,
+    /// Who has some of this group's jobs, and what is on its way.
+    holders: Vec<Holder>,
+    between: Vec<Between>,
+    /// Since when this device speaks for its group, and whether that is long enough.
+    speaks: Option<u32>,
+    sure: bool,
+    /// What this group has of others', as it was told last, and when.
+    told: Vec<(Key, Has, u32)>,
+    /// Jobs whose groups did not answer, and how often.
+    away: Vec<(Key, u32)>,
+    /// How often in a row a job was sent for in vain.
+    vain: Option<(Key, u32)>,
     reports: Vec<Report>,
     /// Lots that there was nothing left for, and those that are over.
     refused: VecDeque<u64>,
     over: VecDeque<u64>,
     /// Who waits to hear whether they have one.
-    asking: Vec<(u64, Member, w::OfPart)>,
+    asking: Vec<Asking>,
     /// When somebody last said something about a lot of this group's.
     heard: Vec<(u64, u32)>,
-    /// Searches heard of already.
-    searches: VecDeque<u32>,
+    /// What has been done once and is not to be done again.
+    done: VecDeque<u32>,
 }
 
 fn remember<T: PartialEq>(list: &mut VecDeque<T>, what: T) -> bool {
@@ -134,12 +254,18 @@ fn remember<T: PartialEq>(list: &mut VecDeque<T>, what: T) -> bool {
 /// Whether two groups share their work: those whose numbers have the same upper six bits do.
 /// (`home-safe/docs/protocols/cluster.md`, "Teams".)
 fn is_team(a: u16, b: u32) -> bool {
-    u32::from(a) != b && u32::from(a >> 10) == b >> 10
+    u32::from(a >> 10) == b >> 10
 }
 
 /// Whether a moment has come.
 fn is_due(at: u32, now: u32) -> bool {
     at.wrapping_sub(now) as i32 <= 0
+}
+
+/// Whether two machines are the same but for how much filament is left.
+fn is_alike(a: &w::Station, b: &w::Station) -> bool {
+    let left = a.left;
+    *a == w::Station { left, ..b.clone() }
 }
 
 /// What a group calls a package that it has from another.
@@ -156,22 +282,29 @@ fn token_of(key: Key) -> u64 {
 
 impl Lending {
     /// The next thing to say.
-    fn tell(&mut self, to: Far, what: PacketWhat) {
-        if self.out.len() < REMEMBERED {
+    pub(crate) fn tell(&mut self, to: Far, what: PacketWhat) {
+        if self.out.len() < WAITING {
             self.out.push_back((to, what));
         }
+    }
+
+    pub(crate) fn number(&self) -> Option<u16> {
+        self.number
+    }
+
+    /// Whether a number has not come before.
+    pub(crate) fn is_new(&mut self, number: u32) -> bool {
+        remember(&mut self.done, number)
+    }
+
+    pub(crate) fn forget(&mut self, number: u32) {
+        self.done.retain(|known| *known != number);
     }
 
     /// Seconds since 1970, or 0 if nobody has said.
     pub(crate) fn today(&self, now: u32) -> u32 {
         let since = |(then, at): (u32, u32)| then.wrapping_add(now.wrapping_sub(at) / 1000);
         self.clock.map_or(0, since)
-    }
-
-    /// Something was added here.
-    pub(crate) fn news(&mut self, now: u32) {
-        (self.next_give, self.give_wait) = (now, GIVE.0);
-        (self.next_search, self.search_wait) = (now, SEARCH.0);
     }
 }
 
@@ -197,35 +330,78 @@ impl<F: Files> Shop<F> {
     }
 
     /// Something a device of another group said.
-    pub fn hear_far(&mut self, from: Member, packet: &[u8]) {
+    pub fn hear_far(&mut self, from_id: Member, packet: &[u8]) {
         let Some(what) = w::Packet::decode(packet).and_then(|packet| packet.what) else {
             return;
         };
         let Some(number) = self.group.lending.number else {
             return;
         };
-        let team = |group: u32| is_team(number, group);
-        match what {
-            // Somebody else's printers, and the owner has not said that they work together.
+        let from = From::Far(from_id);
+        let group = match &what {
             PacketWhat::Idle(w::Idle { group, .. })
             | PacketWhat::Offer(w::Offer { group, .. })
             | PacketWhat::Take(w::Take { group, .. })
-                if !team(group) => {}
-            PacketWhat::Idle(idle) => self.others_idle(from, idle),
-            PacketWhat::Offer(offer) => {
-                if let Some(round) = &mut self.group.lending.round
-                    && round.number == offer.number
-                {
-                    round.answers += 1;
-                    if offer.count > 0 {
-                        round.offers.push((from, offer));
-                    }
+            | PacketWhat::Listed(w::Listed { group, .. })
+            | PacketWhat::Digest(w::Digest { group, .. })
+            | PacketWhat::Known(w::Known { group, .. })
+            | PacketWhat::Lacks(w::Lacks { group, .. })
+            | PacketWhat::JobChange(w::JobChange { group, .. })
+            | PacketWhat::Survey(w::Survey { group, .. })
+            | PacketWhat::Holds(w::Holds { group, .. })
+            | PacketWhat::Relay(w::Relay { group, .. }) => Some(*group),
+            // Answers to something that this one has said.
+            _ => None,
+        };
+        // Somebody else's printers, and the owner has not said that they work together.
+        if group.is_some_and(|group| !is_team(number, group)) {
+            return;
+        }
+        if group.is_some_and(|group| group != number.into()) {
+            let is_first = !self.has_others();
+            self.group.line.heard = Some(self.group.now);
+            if is_first {
+                self.news();
+            }
+        }
+        match what {
+            PacketWhat::Idle(idle) => self.others_idle(from_id, None, idle),
+            PacketWhat::Offer(offer) => self.offered(from_id, &offer),
+            PacketWhat::Take(take) => _ = self.others_take(from_id, &take),
+            PacketWhat::Taken(taken) => _ = self.others_took(from_id, &taken),
+            PacketWhat::Holds(holds) => self.others_hold(false, holds),
+            PacketWhat::Survey(survey) => self.hear_survey(from, survey),
+            PacketWhat::Surveyed(surveyed) => self.hear_surveyed(from_id, surveyed),
+            PacketWhat::Relay(relay) => self.relay(from, relay),
+            PacketWhat::PassedOver(_) => {}
+            what => self.hear_line(from, what),
+        }
+    }
+
+    /// Something of all this that another device of the group said.
+    pub(crate) fn hear_mate(&mut self, from: Member, what: PacketWhat) {
+        match what {
+            PacketWhat::Idle(idle) => {
+                if let Some(whom) = wire::member(&idle.device) {
+                    self.others_idle(whom, Some(from), idle);
                 }
             }
-            PacketWhat::Take(take) => _ = self.others_take(from, &take),
-            PacketWhat::Taken(taken) => _ = self.others_took(from, &taken),
-            PacketWhat::Search(search) => self.others_search(search),
-            _ => {}
+            // For somebody who had asked this one.
+            PacketWhat::Offer(offer) => {
+                if let Some(whom) = wire::member(&offer.device) {
+                    let offer = w::Offer {
+                        device: Vec::new(),
+                        ..offer
+                    };
+                    let lending = &mut self.group.lending;
+                    lending.tell(Far::Device(whom), PacketWhat::Offer(offer));
+                }
+            }
+            PacketWhat::Holds(holds) => self.others_hold(true, holds),
+            PacketWhat::Survey(survey) => self.hear_survey(From::Mate(from), survey),
+            PacketWhat::Surveyed(surveyed) => self.hear_surveyed(from, surveyed),
+            PacketWhat::Relay(relay) => self.relay(From::Mate(from), relay),
+            what => self.hear_line(From::Mate(from), what),
         }
     }
 
@@ -233,18 +409,18 @@ impl<F: Files> Shop<F> {
 
     /// Whether this is the device of its group that speaks for it. If two think so, some
     /// things are said twice.
-    fn speaks(&self) -> bool {
+    pub(crate) fn speaks(&self) -> bool {
         let group = &self.group;
         let mut others = group.others.iter().filter(|other| group.is_present(other));
         others.all(|other| other.id > group.me)
     }
 
-    fn is_settled(&self) -> bool {
+    pub(crate) fn is_settled(&self) -> bool {
         let since = self.group.since;
         since.is_some_and(|since| self.group.now.wrapping_sub(since) >= SETTLED)
     }
 
-    fn dice(&self) -> u32 {
+    pub(crate) fn dice(&self) -> u32 {
         let mut bytes = [0; 4];
         if let Some((_, random)) = self.naming {
             random(&mut bytes);
@@ -253,11 +429,12 @@ impl<F: Files> Shop<F> {
     }
 
     /// Some of a time, so that not all groups do the same at once.
-    fn about(&self, time: u32) -> u32 {
+    pub(crate) fn about(&self, time: u32) -> u32 {
         time / 2 + self.dice() % time.max(1)
     }
 
     /// Goes on with everything that has to do with other groups.
+    #[inline(never)]
     pub(crate) fn lend(&mut self) {
         let lending = &self.group.lending;
         if lending.number.is_none() || self.naming.is_none() || !self.group.board.decides() {
@@ -265,22 +442,57 @@ impl<F: Files> Shop<F> {
         }
         self.answer_asked();
         if !self.speaks() {
-            self.group.lending.round = None;
-            self.group.lending.reports.clear();
+            let lending = &mut self.group.lending;
+            lending.round = None;
+            lending.reports.clear();
+            lending.told.clear();
+            lending.holders.clear();
+            lending.between.clear();
+            lending.speaks = None;
             return;
         }
+        let now = self.group.now;
+        self.group.lending.speaks.get_or_insert(now);
+        let sure = self.is_sure();
+        if core::mem::replace(&mut self.group.lending.sure, sure) != sure {
+            // From now on it is what the others say that is shown.
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
         self.report();
+        self.tell_holds();
+        self.count_between();
         self.look_for_work();
-        self.look_for_hands();
         self.look_after_lots();
     }
 
     // ---- The side that takes ----
 
+    /// The machines of the group that have nothing to do. One that has just got something may
+    /// not have said so yet, but the records do.
+    fn without_work(&self) -> impl Iterator<Item = View<'_>> {
+        let board = &self.group.board;
+        let mut busy: Vec<Which> = Vec::new();
+        for package in &self.queue.packages {
+            let Share::Shared(key) = package.share else {
+                continue;
+            };
+            let tallies = (0..package.parts.len()).filter_map(|at| board.known(key, at as u16));
+            busy.extend(tallies.flat_map(|tally| tally.claims.iter().map(|claim| claim.by)));
+        }
+        self.views(true).filter(move |view| {
+            let which = Which {
+                device: self.group.absolute(view.which.device),
+                ..view.which
+            };
+            view.idle && !view.resting && !busy.contains(&which)
+        })
+    }
+
     /// The machines that have nothing to do, and how many there are of each sort.
     fn idle(&self) -> Vec<(w::Station, u32)> {
         let mut sorts: Vec<(w::Station, u32)> = Vec::new();
-        for view in self.views(true).filter(|view| view.idle && !view.resting) {
+        for view in self.without_work() {
             let sort = w::Station {
                 loaded: view.loaded.map(wire::from_material),
                 left: view.left,
@@ -289,15 +501,7 @@ impl<F: Files> Shop<F> {
                 ..wire::from_can(view.can)
             };
             // How much is left on each roll differs nearly always: the fullest counts.
-            let same = |known: &w::Station| {
-                let left = known.left;
-                *known
-                    == w::Station {
-                        left,
-                        ..sort.clone()
-                    }
-            };
-            match sorts.iter().position(|(known, _)| same(known)) {
+            match sorts.iter().position(|(known, _)| is_alike(known, &sort)) {
                 Some(at) => {
                     let (known, count) = &mut sorts[at];
                     known.left = known.left.zip(sort.left).map(|(a, b)| a.max(b));
@@ -310,79 +514,524 @@ impl<F: Files> Shop<F> {
         sorts
     }
 
+    /// Asks for the first job in the line that a machine without work could make.
     fn look_for_work(&mut self) {
         let now = self.group.now;
-        let over = |round: &Round| is_due(round.until, now) || round.answers >= ASKED;
-        if let Some(round) = self.group.lending.round.take_if(|round| over(round)) {
-            let empty = round.offers.is_empty();
-            // What was added first is made first.
-            let first = |(_, offer): &(Member, w::Offer)| offer.added.wrapping_sub(1);
-            if let Some((from, offer)) = round.offers.into_iter().min_by_key(first) {
-                self.accept(from, &offer);
-            }
-            let wait = self.group.lending.ask_wait.max(ASK.0);
-            let wait = if empty {
-                (wait * 3 / 2).min(ASK.1)
-            } else {
-                ASK.0
-            };
-            let next = now.wrapping_add(self.about(wait));
-            let lending = &mut self.group.lending;
-            lending.dry = if empty { lending.dry + 1 } else { 0 };
-            (lending.ask_wait, lending.next_ask) = (wait, next);
+        if let Some(round) = self.group.lending.round.take_if(|r| is_due(r.until, now)) {
+            // Nobody has answered.
+            return self.ask_again(round);
         }
-        if self.group.lending.round.is_some() {
+        if self.group.lending.round.is_some() || !is_due(self.group.lending.next_ask, now) {
             return;
         }
-        let machines = self.idle();
-        if machines.is_empty() {
-            let lending = &mut self.group.lending;
-            (lending.idle, lending.dry, lending.ask_wait) = (None, 0, 0);
-            return;
-        }
-        let since = *self.group.lending.idle.get_or_insert(now);
-        // What is on its way may be enough.
-        let coming = !self.group.board.given.is_empty() || self.is_waiting_for_lot();
-        if now.wrapping_sub(since) < IDLE_FOR
-            || coming
-            || !is_due(self.group.lending.next_ask, now)
-            || !self.group_has_room()
+        let state = (self.group.line.rev, self.seen());
+        let known = self.group.lending.nothing;
+        if known.is_some_and(|(at, rev, seen)| (rev, seen) == state && now.wrapping_sub(at) < 1_000)
         {
             return;
         }
-        self.ask_for_work(machines, &[Far::Anyone; ASKED]);
+        let mut machines = self.idle();
+        if machines.is_empty() {
+            let lending = &mut self.group.lending;
+            (lending.idle, lending.dry) = (None, None);
+            return;
+        }
+        // Some of them have something on its way already.
+        let mut coming = self.coming();
+        for (_, count) in &mut machines {
+            let less = coming.min(*count);
+            (*count, coming) = (*count - less, coming - less);
+        }
+        machines.retain(|(_, count)| *count > 0);
+        if machines.is_empty() {
+            return;
+        }
+        let since = *self.group.lending.idle.get_or_insert(now);
+        if now.wrapping_sub(since) < IDLE_FOR || !self.group_has_room() {
+            return;
+        }
+        let found = self.first_for(&machines, false);
+        let dry = &mut self.group.lending.dry;
+        let found = match found {
+            Some(found) => {
+                *dry = None;
+                Some((found, false))
+            }
+            None if now.wrapping_sub(*dry.get_or_insert(now)) >= DRY => {
+                self.first_for(&machines, true).map(|found| (found, true))
+            }
+            None => None,
+        };
+        let Some(((job, sorts), loads)) = found else {
+            self.group.lending.nothing = Some((now, state.0, state.1));
+            return;
+        };
+        let machines = machines.into_iter().zip(sorts);
+        let round = Round {
+            number: self.dice(),
+            until: now,
+            job,
+            group: 0,
+            machines: machines.filter_map(|(m, fits)| fits.then_some(m)).collect(),
+            loads,
+            tries: 0,
+            hops: 0,
+        };
+        self.ask_where_it_is(round);
     }
 
-    /// Whether there is a lot here of which nothing may be begun yet.
-    fn is_waiting_for_lot(&self) -> bool {
-        let mut packages = self.queue.packages.iter();
-        let waits = |origin: Origin| !origin.settled;
-        packages.any(|package| package.origin.is_some_and(waits))
+    /// The first job in the line that one of these machines could begin with, if that comes
+    /// before what there is for it here, and which of them could.
+    fn first_for(&self, machines: &[(w::Station, u32)], loads: bool) -> Option<(Key, Vec<bool>)> {
+        let mut found: Vec<Option<(Order, Key)>> = Vec::new();
+        for (machine, _) in machines {
+            let Some(station) = read_station(String::new(), machine.clone()) else {
+                found.push(None);
+                continue;
+            };
+            let view = station.view(HERE);
+            // What there is here somebody will begin with.
+            let ours = self.queue.open().find(|(package, _, part)| {
+                let is_free = matches!(package.share, Share::Shared(_))
+                    && package.origin.is_none_or(|origin| origin.settled)
+                    && !self.is_stopped(package);
+                let fit = is_free.then(|| self.fit_part(&view, part).0);
+                match fit {
+                    Some(Fit::Ready) => true,
+                    Some(Fit::Load(_)) => loads,
+                    _ => false,
+                }
+            });
+            let until = ours.map(|(package, ..)| self.order_of(package));
+            let ahead = self.ahead(&view, until, loads);
+            found.push(ahead.map(|job| (job.order(), job.key)));
+        }
+        let (_, first) = found.iter().flatten().min()?;
+        let fits = found
+            .iter()
+            .map(|one| one.is_some_and(|(_, job)| job == *first));
+        Some((*first, fits.collect()))
     }
 
-    fn ask_for_work(&mut self, machines: Vec<(w::Station, u32)>, whom: &[Far]) {
-        let number = self.dice();
+    /// How many copies there are in lots of which nothing can be begun yet: it is not settled,
+    /// or what it consists of has not come.
+    fn coming(&self) -> u32 {
+        let now = self.group.now;
+        let lots = self.group.lending.reports.iter();
+        let lots = lots.filter(|report| now.wrapping_sub(report.since) < COMES);
+        let coming = lots.filter_map(|report| {
+            let key = key_of(report.token);
+            let sheet = self.group.board.package(key)?;
+            let mut packages = self.queue.packages.iter();
+            let here = packages.any(|package| {
+                package.share == Share::Shared(key) && package.origin.is_some_and(|o| o.settled)
+            });
+            (!here).then_some(u32::from(sheet.copies))
+        });
+        coming.sum()
+    }
+
+    // ---- Who has some that nobody has begun ----
+
+    /// What this group has of a job, but for what there is of its own jobs where they were added.
+    fn held_of(&self, job: Key) -> Has {
+        let mut has = Has::default();
+        for package in &self.queue.packages {
+            let (Share::Shared(key), Some(origin)) = (package.share, package.origin) else {
+                continue;
+            };
+            // Before it is settled it is still the other group's.
+            if origin.job != job || !origin.settled {
+                continue;
+            }
+            let at = origin.of.1 as usize;
+            let (Some(part), Some(tally)) = (
+                package.parts.get(at),
+                self.group.board.known(key, at as u16),
+            ) else {
+                continue;
+            };
+            if has.left.len() <= at {
+                has.left.resize(at + 1, 0);
+                has.all.resize(at + 1, 0);
+            }
+            // For those that machines here are about to begin, nobody else has to come.
+            has.left[at] += match tally.left(package.copies) {
+                0 => 0,
+                left => left.saturating_sub(self.hands_for(part)),
+            };
+            let given: u32 = tally.lots.iter().map(|lot| u32::from(lot.count)).sum();
+            has.all[at] += u32::from(package.copies).saturating_sub(given);
+        }
+        if has.all.iter().all(|all| *all == 0) {
+            has = Has::default();
+        }
+        has
+    }
+
+    fn tell_holds(&mut self) {
+        let now = self.group.now;
         let Some(group) = self.group.lending.number else {
             return;
         };
-        let (machines, count) = machines.into_iter().unzip();
-        let lending = &mut self.group.lending;
+        let mut jobs: Vec<Key> = Vec::new();
+        let guests = self.queue.packages.iter().filter_map(|p| p.origin);
+        let told = self.group.lending.told.iter().map(|(job, ..)| *job);
+        for job in guests.map(|origin| origin.job).chain(told) {
+            if !jobs.contains(&job) {
+                jobs.push(job);
+            }
+        }
+        for job in jobs {
+            let mut known = self.group.lending.told.iter();
+            let known = known.rfind(|(known, ..)| *known == job);
+            let since = known.map(|(.., at)| now.wrapping_sub(*at));
+            if since.is_some_and(|since| since < HOLDS.0) {
+                continue;
+            }
+            let has = self.held_of(job);
+            let sum = |of: &[u32]| of.iter().sum::<u32>();
+            // While there are many that are not begun it does not matter how many exactly.
+            let near = |a: u32, b: u32| a.abs_diff(b) * 8 <= a.min(b);
+            let same = match known {
+                None => has.all.is_empty(),
+                Some((_, was, _)) => was.all == has.all && near(sum(&was.left), sum(&has.left)),
+            };
+            let lasts = HOLDS.1 * if sum(&has.left) > 0 { 1 } else { 10 };
+            if same && (has.all.is_empty() || since.is_some_and(|since| since < lasts)) {
+                continue;
+            }
+            let lending = &mut self.group.lending;
+            lending.told.retain(|(known, ..)| *known != job);
+            if !has.all.is_empty() {
+                lending.told.push((job, has.clone(), now));
+            }
+            let holds = w::Holds {
+                group: group.into(),
+                job: Some(wire::from_key(job)),
+                left: has.left,
+                all: has.all,
+            };
+            self.send_holds(job, holds);
+        }
+    }
+
+    fn send_holds(&mut self, job: Key, holds: w::Holds) {
+        match self.group.line.get(job).map(|job| job.group) {
+            Some(home) if Some(home) == self.group.lending.number => {
+                self.others_hold(false, holds);
+            }
+            Some(home) => {
+                let lending = &mut self.group.lending;
+                lending.tell(Far::Group(home), PacketWhat::Holds(holds));
+            }
+            None => {}
+        }
+    }
+
+    fn others_hold(&mut self, from_mate: bool, holds: w::Holds) {
+        if self.speaks() {
+            self.learn_holder(holds);
+        } else if !from_mate && let Some(first) = self.speaker() {
+            self.group.tell(first, PacketWhat::Holds(holds));
+        }
+    }
+
+    /// The device that speaks for the group, if it is another one.
+    fn speaker(&self) -> Option<Member> {
+        let others = self.group.others.iter();
+        let present = others.filter(|other| self.group.is_present(other));
+        present.map(|other| other.id).min()
+    }
+
+    fn learn_holder(&mut self, holds: w::Holds) {
+        let now = self.group.now;
+        let Some(job) = holds.job.as_ref().and_then(wire::key) else {
+            return;
+        };
+        let holders = &mut self.group.lending.holders;
+        let known = holders
+            .iter()
+            .find(|known| (known.job, u32::from(known.group)) == (job, holds.group));
+        let same = known.map_or(holds.all.is_empty(), |known| {
+            (&known.has.left, &known.has.all) == (&holds.left, &holds.all)
+        });
+        holders.retain(|known| {
+            (known.job, u32::from(known.group)) != (job, holds.group) && known.is_there(now)
+        });
+        if let Ok(group) = holds.group.try_into()
+            && !holds.all.is_empty()
+        {
+            let has = Has {
+                left: holds.left,
+                all: holds.all,
+            };
+            holders.push(Holder {
+                job,
+                group,
+                has,
+                heard: now,
+            });
+        }
+        self.count_between();
+        if !same {
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
+    }
+
+    /// Works out what there is of this group's jobs that is on its way from one group to
+    /// another.
+    fn count_between(&mut self) {
+        let now = self.group.now;
+        let mut between = Vec::new();
+        for package in &self.queue.packages {
+            let (Share::Shared(job), None) = (package.share, package.origin) else {
+                continue;
+            };
+            let holders = self.group.lending.holders.iter();
+            let holders = holders.filter(|holder| holder.job == job && holder.is_there(now));
+            let mut parts: Vec<u32> = Vec::with_capacity(package.parts.len());
+            for at in 0..package.parts.len() {
+                let tally = self.group.board.known(job, at as u16);
+                let lots = tally.iter().flat_map(|tally| &tally.lots);
+                let given: u32 = lots.map(|lot| u32::from(lot.count)).sum();
+                let has = holders.clone().filter_map(|holder| holder.has.all.get(at));
+                parts.push(given.saturating_sub(has.sum()));
+            }
+            if parts.iter().all(|count| *count == 0) {
+                continue;
+            }
+            let known = self.group.lending.between.iter();
+            let mut known = known.filter(|known| known.job == job && known.parts == parts);
+            let since = known.next().map_or(now, |known| known.since);
+            between.push(Between {
+                job,
+                parts,
+                since,
+                lost: now.wrapping_sub(since) >= ON_ITS_WAY,
+            });
+        }
+        if self.group.lending.between != between {
+            self.group.lending.between = between;
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
+    }
+
+    /// Of how many of a part of this group's job it will be known in a moment who has them.
+    fn between(&self, job: Key, part: usize) -> u32 {
+        let mut known = self.group.lending.between.iter();
+        let known = known.find(|known| known.job == job && !known.lost);
+        known.map_or(0, |known| known.parts.get(part).copied().unwrap_or(0))
+    }
+
+    fn is_between(&self, job: Key, fits: impl Fn(usize) -> bool) -> bool {
+        let known = self.group.lending.between.iter();
+        let mut known = known.filter(|known| known.job == job);
+        known.any(|b| (0..b.parts.len()).any(|at| fits(at) && self.between(job, at) > 0))
+    }
+
+    /// How many of a part of this group's job others have that nobody has begun.
+    pub(crate) fn left_with_others(&self, job: Key, part: usize) -> u32 {
+        let now = self.group.now;
+        let holders = self.group.lending.holders.iter();
+        let holders = holders.filter(|holder| holder.job == job && holder.is_there(now));
+        let left = holders.filter_map(|holder| holder.has.left.get(part));
+        left.sum::<u32>() + self.between(job, part)
+    }
+
+    /// Whether this device would have heard by now if anybody had some of this group's jobs.
+    pub(crate) fn is_sure(&self) -> bool {
+        let since = self.group.lending.speaks;
+        since.is_some_and(|since| self.group.now.wrapping_sub(since) >= SURE)
+    }
+
+    /// A group that has some of a job of this one's that somebody could make, and that nobody
+    /// else was sent for.
+    fn holder_for(&self, job: Key, whom: Member, fits: impl Fn(usize) -> bool) -> Option<u16> {
+        let now = self.group.now;
+        let mut with: Vec<(u16, u32)> = Vec::new();
+        for holder in &self.group.lending.holders {
+            if holder.job != job || !holder.is_there(now) {
+                continue;
+            }
+            let left = holder.has.left.iter().enumerate();
+            let left: u32 = left.filter(|(at, _)| fits(*at)).map(|(_, left)| left).sum();
+            let kept = self.group.lending.kept.iter();
+            let kept = kept.filter(|kept| {
+                kept.whom != whom
+                    && kept.what == Thing::At(job, holder.group)
+                    && self.had(kept.group, job) <= kept.had
+            });
+            let left = left.saturating_sub(kept.map(|kept| u32::from(kept.count)).sum());
+            if left > 0 {
+                with.push((holder.group, left));
+            }
+        }
+        // More go to where there is more.
+        let all: u32 = with.iter().map(|(_, left)| *left).sum();
+        let mut pick = self.dice().checked_rem(all)?;
+        let picked = with.iter().find(|(_, left)| {
+            let is_it = pick < *left;
+            pick = pick.saturating_sub(*left);
+            is_it
+        });
+        picked.map(|(group, _)| *group)
+    }
+
+    /// How many of this group's job another one has, begun or not.
+    fn had(&self, group: u16, job: Key) -> u32 {
+        let mut holders = self.group.lending.holders.iter();
+        let known = holders.find(|holder| (holder.job, holder.group) == (job, group));
+        known.map_or(0, |holder| holder.has.all.iter().sum())
+    }
+
+    /// Whether some of this group's job was promised to somebody who will not begin with all of
+    /// it.
+    fn is_promised(&self, job: Key) -> bool {
+        let kept = self.group.lending.kept.iter();
+        let mut here = kept.filter_map(|kept| match kept.what {
+            Thing::Here(key, at) if kept.count > kept.hands => Some((kept, key, at)),
+            _ => None,
+        });
+        here.any(|(kept, key, at)| key == job && !self.has_come(key, at, kept))
+    }
+
+    /// Asks the group that a job was added in, or, if that is this one, whoever has some of it.
+    fn ask_where_it_is(&mut self, mut round: Round) {
+        let Some(home) = self.group.line.get(round.job).map(|job| job.group) else {
+            return self.pass(&round, None, SPOKEN_FOR);
+        };
+        round.group = home;
+        if Some(home) == self.group.lending.number {
+            let me = self.group.me;
+            match self.holder_for(round.job, me, |_| true) {
+                Some(group) => round.group = group,
+                None if self.is_between(round.job, |_| true) || self.is_promised(round.job) => {
+                    self.group.lending.next_ask = self.group.now.wrapping_add(self.about(AGAIN));
+                    return;
+                }
+                None => return self.pass(&round, None, SPOKEN_FOR / 4),
+            }
+        }
+        self.ask_group(round);
+    }
+
+    fn ask_group(&mut self, mut round: Round) {
+        let Some(group) = self.group.lending.number else {
+            return;
+        };
+        if round.group == group {
+            // It is what is left here, and that is for others.
+            return self.pass(&round, None, SPOKEN_FOR);
+        }
+        let (machines, count) = round.machines.iter().cloned().unzip();
         let idle = w::Idle {
             group: group.into(),
-            number,
+            number: round.number,
             machines,
             count,
-            loads: lending.dry >= DRY,
+            loads: round.loads,
+            job: Some(wire::from_key(round.job)),
+            device: Vec::new(),
         };
-        for to in whom {
-            lending.tell(*to, PacketWhat::Idle(idle.clone()));
+        round.until = self.group.now.wrapping_add(ANSWER);
+        let lending = &mut self.group.lending;
+        lending.tell(Far::Group(round.group), PacketWhat::Idle(idle));
+        lending.round = Some(round);
+    }
+
+    /// These machines go on with what comes behind a job, or from another one on.
+    fn pass(&mut self, round: &Round, until: Option<Key>, lasts: u32) {
+        for (machine, _) in &round.machines {
+            self.pass_over(machine, round.job, until, lasts);
         }
-        lending.round = Some(Round {
-            number,
-            until: self.group.now.wrapping_add(ANSWER),
-            answers: ASKED - whom.len(),
-            offers: Vec::new(),
+    }
+
+    fn ask_again(&mut self, mut round: Round) {
+        round.tries += 1;
+        if round.tries < TRIES {
+            return self.ask_group(round);
+        }
+        let home = self.group.line.get(round.job).map(|job| job.group);
+        if home.is_some_and(|home| home != round.group) {
+            // Somebody had sent this one there.
+            return self.in_vain(round);
+        }
+        let away = &mut self.group.lending.away;
+        let known = away.iter().position(|(job, _)| *job == round.job);
+        let times = known.map_or(0, |at| away.swap_remove(at).1);
+        if away.len() >= REMEMBERED {
+            away.remove(0);
+        }
+        away.push((round.job, times + 1));
+        self.pass(&round, None, (AWAY.0 << times.min(6)).min(AWAY.1));
+    }
+
+    /// Nothing has come of it, though there should be some.
+    fn in_vain(&mut self, round: Round) {
+        let now = self.group.now;
+        let vain = match self.group.lending.vain {
+            Some((job, times)) if job == round.job => times + 1,
+            _ => 1,
+        };
+        self.group.lending.vain = Some((round.job, vain));
+        if vain >= 6 {
+            self.group.lending.vain = None;
+            return self.pass(&round, None, AWAY.0 / 2);
+        }
+        self.group.lending.next_ask = now.wrapping_add(self.about(AGAIN * 2));
+    }
+
+    /// What somebody says who was asked.
+    fn offered(&mut self, from: Member, offer: &w::Offer) {
+        let number = offer.number;
+        let Some(mut round) = self.group.lending.round.take_if(|r| r.number == number) else {
+            return;
+        };
+        self.group.lending.away.retain(|(job, _)| *job != round.job);
+        round.tries = 0;
+        // Those that have begun with something else meanwhile need nothing any more.
+        let free = self.idle();
+        round.machines.retain_mut(|(machine, count)| {
+            let mut free = free.iter().filter(|(other, _)| is_alike(other, machine));
+            *count = free.next().map_or(0, |(_, free)| *free).min(*count);
+            *count > 0
         });
+        if round.machines.is_empty() {
+            return;
+        }
+        if offer.count > 0 {
+            self.group.lending.vain = None;
+            self.accept(from, offer);
+        } else if offer.wait {
+            self.group.lending.next_ask = self.group.now.wrapping_add(self.about(AGAIN));
+        } else if round.hops >= HOPS {
+            self.in_vain(round);
+        } else if let Some(group) = offer.go_to.and_then(|group| group.try_into().ok()) {
+            (round.group, round.hops) = (group, round.hops + 1);
+            // An answer to the last question is not one to this.
+            round.number = self.dice();
+            self.ask_group(round);
+        } else if let Some(next) = offer.go_for.as_ref().and_then(wire::key)
+            && self.group.line.get(next).is_some()
+        {
+            self.pass(&round, Some(next), SPOKEN_FOR);
+            (round.job, round.hops) = (next, round.hops + 1);
+            round.number = self.dice();
+            self.ask_where_it_is(round);
+        } else if round.hops > 0
+            && self
+                .group
+                .line
+                .get(round.job)
+                .is_some_and(|job| job.group != round.group)
+        {
+            self.in_vain(round);
+        } else {
+            self.pass(&round, None, SPOKEN_FOR);
+        }
     }
 
     /// Writes down what somebody has offered. They hear of it once the group has it.
@@ -393,17 +1042,19 @@ impl<F: Files> Shop<F> {
         if key.home == HERE || self.group.board.knows(key) {
             return None;
         }
+        let of = wire::part(offer.of.as_ref()?)?;
         let origin = Origin {
             group: offer.group.try_into().ok()?,
-            of: wire::part(offer.of.as_ref()?)?,
+            of,
             settled: false,
             since: (0, 0),
             first: None,
             each: 1,
             copies: 1,
+            job: offer.job.as_ref().map_or(Some(of.0), wire::key)?,
         };
         let sheet = Sheet {
-            rank: self.rank_at(true),
+            rank: offer.rank,
             copies: wire::u16_of(offer.count),
             held: false,
             list: wire::shared(&offer.list)?,
@@ -414,6 +1065,7 @@ impl<F: Files> Shop<F> {
         self.group.board.given.insert(key, sheet);
         self.group.lending.reports.push(Report {
             token: token_of(key),
+            since: self.group.now,
             with: Some(from),
             due: self.group.now,
             tries: 0,
@@ -421,6 +1073,13 @@ impl<F: Files> Shop<F> {
             said: (0, false),
         });
         Some(())
+    }
+
+    /// How many machines here would begin with a part at once.
+    fn hands_for(&self, part: &crate::Part) -> u32 {
+        let free = self.without_work();
+        let ready = free.filter(|view| self.fit_part(view, part).0 == Fit::Ready);
+        ready.count() as u32
     }
 
     /// Tells the groups that this one has something from how it stands.
@@ -457,6 +1116,7 @@ impl<F: Files> Shop<F> {
                 None => {
                     reports.push(Report {
                         token,
+                        since: now,
                         with: None,
                         due: now,
                         tries: 0,
@@ -595,27 +1255,57 @@ impl<F: Files> Shop<F> {
 
     // ---- The side that gives ----
 
-    /// What there is for other groups, if one of these machines could make it as it is, or with
-    /// other filament on: which part, and how many.
-    fn spare(&self, views: &[(View<'_>, u16)], loads: bool) -> Option<(Key, u32, u16)> {
-        if !self.group.board.decides() {
-            return None;
-        }
-        self.queue.open().find_map(|(package, at, part)| {
-            let Share::Shared(key) = package.share else {
-                return None;
+    /// Whether what was kept for somebody is in the records by now. Another device of this group
+    /// may have been asked for it.
+    fn has_come(&self, key: Key, at: u16, kept: &Kept) -> bool {
+        let tally = self.group.board.known(key, at);
+        tally.is_some_and(|tally| {
+            let mut theirs = tally.lots.iter().filter(|lot| lot.group == kept.group);
+            theirs.any(|lot| !kept.lots.contains(&lot.token))
+        })
+    }
+
+    /// How many of a part are as good as somebody's.
+    fn kept_of(&self, key: Key, at: u16, but: Member) -> u16 {
+        let lending = &self.group.lending;
+        let kept = lending.kept.iter();
+        let kept = kept.filter(|kept| {
+            kept.whom != but && kept.what == Thing::Here(key, at) && !self.has_come(key, at, kept)
+        });
+        let asking = lending.asking.iter().filter(|asking| {
+            let of = wire::part(&asking.of);
+            of == Some((key, at.into()))
+        });
+        let kept = kept.map(|kept| kept.count);
+        kept.chain(asking.map(|asking| asking.count))
+            .fold(0, u16::saturating_add)
+    }
+
+    /// What there is for another group up to some place in the line, if one of these machines
+    /// could make it as it is, or with other filament on: which part, and how many. Or whether
+    /// there may be something in a moment.
+    fn spare(
+        &self,
+        whom: Member,
+        views: &[(View<'_>, u16)],
+        until: Order,
+        loads: bool,
+    ) -> Result<(Key, u32, u16), bool> {
+        let mut wait = false;
+        for (package, at, part) in self.queue.open() {
+            let (Share::Shared(key), at) = (package.share, at as u16) else {
+                continue;
             };
-            let settled = package.origin.is_none_or(|origin| origin.settled);
-            let tally = self.group.board.known(key, at as u16)?;
-            if !settled || part.wish.station.is_some() || !tally.has_room_for_lot() {
-                return None;
+            if self.order_of(package) > until {
+                break;
+            }
+            let Some(tally) = self.group.board.known(key, at) else {
+                continue;
+            };
+            if part.wish.station.is_some() || self.is_stopped(package) {
+                continue;
             }
             let is_ready = |view: &View<'_>| self.fit_part(view, part).0 == Fit::Ready;
-            // Whoever is free here makes it.
-            let mut ours = self.views(true).filter(|view| view.idle && !view.resting);
-            if ours.any(|view| is_ready(&view)) {
-                return None;
-            }
             let count = |fits: &dyn Fn(&View<'_>) -> bool| {
                 let fit = views.iter().filter(|(view, _)| fits(view));
                 fit.fold(0, |sum: u16, (_, count)| sum.saturating_add(*count))
@@ -626,22 +1316,72 @@ impl<F: Files> Shop<F> {
                 hands = count(&|view| matches!(self.fit_part(view, part).0, Fit::Load(_)));
             }
             if hands == 0 {
-                return None;
+                continue;
+            }
+            if package.origin.is_some_and(|origin| !origin.settled) {
+                wait = true;
+                continue;
             }
             let wanted = part.copies.saturating_mul(package.copies);
             let left = wanted.saturating_sub(part.made).saturating_sub(part.making);
-            // Half of it: whoever gets it gives half of that on to the next.
-            let count = hands.max(left.div_ceil(2)).min(left);
-            (count > 0).then_some((key, at as u32, count))
-        })
+            // Whoever is free here makes it.
+            let left = left.saturating_sub(self.hands_for(part) as u16);
+            let left = left.saturating_sub(self.kept_of(key, at, whom));
+            if left == 0 {
+                continue;
+            }
+            let lending = &self.group.lending;
+            let asking = lending
+                .asking
+                .iter()
+                .filter(|asking| wire::part(&asking.of).is_some_and(|of| of == (key, at.into())));
+            let kept = lending.kept.iter();
+            let kept = kept.filter(|kept| {
+                kept.whom != whom
+                    && kept.what == Thing::Here(key, at)
+                    && !self.has_come(key, at, kept)
+            });
+            let room = tally.room_for_lots();
+            let room = room.saturating_sub(asking.count() + kept.count());
+            if room == 0 {
+                wait = true;
+                continue;
+            }
+            // As much for each as there is room for more lots, and all if there can be no next
+            // one: whoever gets it gives it on in the same way.
+            let count = hands.max(left.div_ceil(room as u16)).min(left);
+            return Ok((key, at.into(), count));
+        }
+        Err(wait)
     }
 
-    /// Somebody has machines without work.
-    fn others_idle(&mut self, from: Member, idle: w::Idle) {
+    /// Somebody has machines without work: `whom`, who asked this device, or `via` another one of
+    /// the group.
+    fn others_idle(&mut self, whom: Member, via: Option<Member>, idle: w::Idle) {
+        let now = self.group.now;
         let (Some(group), true) = (self.group.lending.number, self.group.board.decides()) else {
             return;
         };
-        let counts = idle.count.into_iter().chain(core::iter::repeat(1));
+        if !self.speaks() {
+            // One device has to know what everybody was told.
+            if let (Some(first), None) = (self.speaker(), via) {
+                let idle = w::Idle {
+                    device: whom.into(),
+                    ..idle
+                };
+                self.group.tell(first, PacketWhat::Idle(idle));
+            }
+            return;
+        }
+        let Some(job) = idle.job.as_ref().and_then(wire::key) else {
+            return;
+        };
+        self.group
+            .lending
+            .kept
+            .retain(|kept| !is_due(kept.until, now) && kept.whom != whom);
+        let their_group = idle.group.try_into().unwrap_or(0);
+        let counts = idle.count.iter().copied().chain(core::iter::repeat(1));
         let stations: Vec<(OtherStation, u16)> = idle
             .machines
             .into_iter()
@@ -651,23 +1391,114 @@ impl<F: Files> Shop<F> {
             .collect();
         let views: Vec<(View<'_>, u16)> = stations
             .iter()
-            .map(|(station, count)| (station.view(from), *count))
+            .map(|(station, count)| (station.view(whom), *count))
             .collect();
         let mut offer = w::Offer {
             group: group.into(),
             number: idle.number,
             ..w::Offer::default()
         };
-        if let Some((key, at, count)) = self.spare(&views, idle.loads)
-            && let Some(sheet) = self.group.board.package(key)
-        {
-            offer.count = count.into();
-            offer.of = Some(wire::from_part((key, at)));
-            offer.list = sheet.list.into();
-            offer.added = sheet.added;
+        // Its place, as this group's records have it.
+        let mut packages = self.queue.packages.iter();
+        let ours = packages.find(|package| Self::job_of(package) == Some(job));
+        let ours = ours.map(|package| self.order_of(package));
+        let order = ours.or_else(|| self.group.line.get(job).map(|job| job.order()));
+        let hands = views.iter().map(|(_, count)| *count);
+        let hands = hands.fold(0, u16::saturating_add);
+        let mut keep = None;
+        if let Some(order) = order {
+            match self.spare(whom, &views, order, idle.loads) {
+                Ok((key, at, count)) => {
+                    if let Some(sheet) = self.group.board.package(key) {
+                        let job = sheet.origin.map_or(key, |origin| origin.job);
+                        let known = self.group.line.get(job);
+                        offer.count = count.into();
+                        offer.of = Some(wire::from_part((key, at)));
+                        offer.list = sheet.list.into();
+                        offer.added = sheet.added;
+                        offer.job = Some(wire::from_key(job));
+                        offer.rank = known.map_or(sheet.rank, |job| job.rank);
+                        keep = Some((Thing::Here(key, at as u16), count));
+                    }
+                }
+                Err(wait) => {
+                    // Only where it was added is it known who has some, and that nobody has.
+                    let mut ours = self.queue.packages.iter();
+                    let ours = ours.find(|p| p.share == Share::Shared(job) && p.origin.is_none());
+                    let fits = |at: usize| {
+                        let part = ours.and_then(|package| package.parts.get(at));
+                        part.is_some_and(|part| {
+                            views
+                                .iter()
+                                .any(|(view, _)| match self.fit_part(view, part).0 {
+                                    Fit::Ready => true,
+                                    Fit::Load(_) => idle.loads,
+                                    _ => false,
+                                })
+                        })
+                    };
+                    let holder = self.holder_for(job, whom, fits);
+                    if wait {
+                        offer.wait = true;
+                    } else if let Some(holder) = holder.filter(|holder| *holder != group) {
+                        offer.go_to = Some(holder.into());
+                        keep = Some((Thing::At(job, holder), hands));
+                    } else if ours.is_some()
+                        && (!self.is_sure() || self.is_between(job, fits) || self.is_promised(job))
+                    {
+                        offer.wait = true;
+                    } else if ours.is_some() && !idle.loads {
+                        // The next one that is not spoken for.
+                        let next = views.iter().find_map(|(view, _)| {
+                            let mut behind = self.behind(view, order);
+                            behind.find(|(key, left)| {
+                                let kept = self.group.lending.kept.iter();
+                                let kept = kept.filter(|kept| kept.what == Thing::Next(*key));
+                                kept.map(|kept| u32::from(kept.count)).sum::<u32>() < *left
+                            })
+                        });
+                        if let Some((next, _)) = next {
+                            offer.go_for = Some(wire::from_key(next));
+                            keep = Some((Thing::Next(next), hands));
+                        }
+                    }
+                }
+            }
         }
-        let lending = &mut self.group.lending;
-        lending.tell(Far::Device(from), PacketWhat::Offer(offer));
+        drop(views);
+        if let Some((what, count)) = keep {
+            let lasts = match what {
+                Thing::Next(_) => SENT_ON,
+                _ => KEPT,
+            };
+            let tally = match what {
+                Thing::Here(key, at) => self.group.board.known(key, at),
+                _ => None,
+            };
+            let lots = tally.map_or_else(Vec::new, |tally| {
+                tally.lots.iter().map(|lot| lot.token).collect()
+            });
+            self.group.lending.kept.push(Kept {
+                whom,
+                what,
+                count,
+                hands,
+                until: now.wrapping_add(lasts),
+                group: their_group,
+                lots,
+                had: self.had(their_group, job),
+            });
+        }
+        match via {
+            Some(mate) => {
+                offer.device = whom.into();
+                self.group.tell(mate, PacketWhat::Offer(offer));
+            }
+            None => {
+                let lending = &mut self.group.lending;
+                lending.tell(Far::Device(whom), PacketWhat::Offer(offer));
+            }
+        }
     }
 
     /// How a lot is, for the group that has it.
@@ -763,10 +1594,18 @@ impl<F: Files> Shop<F> {
         if lending.refused.contains(&token) {
             lending.tell(to, answer(false));
         } else if !lending.over.contains(&token)
-            && !lending.asking.iter().any(|(known, ..)| *known == token)
+            && !lending.asking.iter().any(|asking| asking.token == token)
         {
-            lending.asking.push((token, from, of.clone()));
-            let what = What::Lend(token, take.group.try_into().ok()?, wire::u16_of(take.count));
+            let count = wire::u16_of(take.count);
+            let group = take.group.try_into().ok()?;
+            lending.kept.retain(|kept| kept.whom != from);
+            lending.asking.push(Asking {
+                token,
+                whom: from,
+                of: of.clone(),
+                count,
+            });
+            let what = What::Lend(token, group, count);
             self.group.board.add(Place::Part(key, at), what);
         }
         None
@@ -781,7 +1620,8 @@ impl<F: Files> Shop<F> {
 
     /// Tells those who wait whether they have it, once this device knows.
     fn answer_asked(&mut self) {
-        for (token, to, of) in core::mem::take(&mut self.group.lending.asking) {
+        for asking in core::mem::take(&mut self.group.lending.asking) {
+            let (token, to, of) = (asking.token, asking.whom, asking.of.clone());
             let Some((key, at)) = wire::part(&of) else {
                 continue;
             };
@@ -800,7 +1640,7 @@ impl<F: Files> Shop<F> {
                 };
                 lending.tell(Far::Device(to), PacketWhat::Taken(no));
             } else {
-                lending.asking.push((token, to, of));
+                lending.asking.push(asking);
             }
         }
     }
@@ -842,133 +1682,6 @@ impl<F: Files> Shop<F> {
                 let to = Far::Group(lot.group);
                 self.group.lending.tell(to, PacketWhat::Taken(stands));
             }
-        }
-    }
-
-    /// Looks for machines for what this group cannot begin now.
-    fn look_for_hands(&mut self) {
-        let now = self.group.now;
-        let is_free = |view: &View<'_>| view.idle && !view.resting;
-        let ready = |view: &View<'_>, part: &Part| self.fit_part(view, part).0 == Fit::Ready;
-        let open = self.queue.open().find_map(|(package, at, part)| {
-            let Share::Shared(key) = package.share else {
-                return None;
-            };
-            let settled = package.origin.is_none_or(|origin| origin.settled);
-            let tally = self.group.board.known(key, at as u16)?;
-            let may = settled && part.wish.station.is_none() && tally.has_room_for_lot();
-            let busy = !self.views(true).any(|v| is_free(&v) && ready(&v, part));
-            (may && busy).then(|| (key, at as u32, part.clone()))
-        });
-        let Some((key, at, part)) = open else {
-            self.group.lending.surplus = None;
-            return;
-        };
-        let lending = &self.group.lending;
-        // Something else than before: whoever had enough then may not have now.
-        let is_new = lending.surplus != Some((key, at));
-        let give = is_new || is_due(lending.next_give, now);
-        // Everybody is asked only for what has no machine here at all.
-        let has_machine = || {
-            let mut all = self.views(true).filter(|view| !view.resting);
-            all.any(|view| ready(&view, &part))
-        };
-        let search = (is_new || is_due(lending.next_search, now)) && !has_machine();
-        if !give && !search {
-            return;
-        }
-        let file = part.files.iter().find_map(|id| self.queue.file(*id));
-        let (Some(file), Some(group)) = (file, lending.number) else {
-            return;
-        };
-        let what = w::Search {
-            group: group.into(),
-            device: self.group.me.into(),
-            number: self.dice(),
-            needs: Some(wire::from_needs(&file.needs)),
-            wish: Some(wire::from_wish(&part.wish)),
-            like: file.like.iter().take(SORTS).map(wire::from_can).collect(),
-            pass_on: search,
-        };
-        if is_new {
-            let lending = &mut self.group.lending;
-            lending.surplus = Some((key, at));
-            (lending.give_wait, lending.search_wait) = (GIVE.0, SEARCH.0);
-        }
-        let lending = &self.group.lending;
-        let (due, again) = (
-            self.about(lending.give_wait),
-            self.about(lending.search_wait),
-        );
-        let lending = &mut self.group.lending;
-        if give {
-            lending.next_give = now.wrapping_add(due);
-            lending.give_wait = (lending.give_wait.max(GIVE.0) * 2).min(GIVE.1);
-        }
-        if search {
-            lending.next_search = now.wrapping_add(again.max(SEARCH.0 / 2));
-            lending.search_wait = (lending.search_wait.max(SEARCH.0) * 2).min(SEARCH.1);
-            remember(&mut lending.searches, what.number);
-        }
-        let to = if search { Far::Near } else { Far::Anyone };
-        lending.tell(to, PacketWhat::Search(what));
-    }
-
-    /// Somebody looks for a machine.
-    fn others_search(&mut self, search: w::Search) {
-        let speaks = self.speaks();
-        let lending = &mut self.group.lending;
-        if !remember(&mut lending.searches, search.number) {
-            return;
-        }
-        let theirs = lending
-            .number
-            .is_some_and(|ours| is_team(ours, search.group));
-        if search.pass_on {
-            lending.tell(Far::Near, PacketWhat::Search(search.clone()));
-        } else if !speaks {
-            let others = self.group.others.iter();
-            let present = others.filter(|other| self.group.is_present(other));
-            if let Some(first) = present.map(|other| other.id).min() {
-                let lending = &mut self.group.lending;
-                lending.tell(Far::Device(first), PacketWhat::Search(search));
-            }
-            return;
-        }
-        if !theirs || !speaks || !self.group.board.decides() || !self.group_has_room() {
-            return;
-        }
-        let busy = self.group.lending.round.is_some() || self.is_waiting_for_lot();
-        let (Some(needs), Ok(group)) =
-            (search.needs.and_then(wire::needs), search.group.try_into())
-        else {
-            return;
-        };
-        let Some(wish) = wire::wish(search.wish.unwrap_or_default()) else {
-            return;
-        };
-        let like: Vec<_> = search.like.iter().filter_map(wire::can).collect();
-        let file = File {
-            id: 0,
-            name: String::new(),
-            len: 0,
-            needs,
-            only: (!like.is_empty()).then(Vec::new),
-            like,
-            own: false,
-            here: false,
-            shared: None,
-        };
-        let part = Part {
-            wish,
-            ..Part::default()
-        };
-        let mut free = self.views(true).filter(|view| view.idle && !view.resting);
-        let fits = free.any(|view| view.fit_now(&file, &part) == Fit::Ready);
-        drop(free);
-        if fits && !busy {
-            let machines = self.idle();
-            self.ask_for_work(machines, &[Far::Group(group)]);
         }
     }
 
