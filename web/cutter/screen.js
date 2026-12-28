@@ -6,24 +6,28 @@
 // parts at once, lays them out on sheets, and asks only for what it does not know: how strong
 // and how fast this laser cuts such a sheet.
 //
-// `crates/hs-slicer/build.rs` puts this into one page with `drawing.js`, `web/slicer/engine.js`
-// and `web/slicer/frame.js`.
+// `web/slicer/pack.py` puts this into one page with `drawing.js`, `web/slicer/engine.js`,
+// `unpack.js` and `frame.js`.
 
 const $ = (id) => document.getElementById(id);
 const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const many = (n, one, more = one + "s") => `${n} ${n === 1 ? one : more}`;
 const number = (v) => String(+v.toFixed(3));
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 4000); }
 const nameOf = (file) => file.replace(/\.(svg|dxf)$/i, "").replace(/_+/g, " ").trim();
 
 /** The engine, started once. */
 let engine = null;
 async function ready(host) {
   if (engine && !engine.dead) return engine;
-  const pieces = [];
   if (!ready.module) {
+    const pieces = [];
     for await (const piece of host.pack()) pieces.push(piece);
-    const wasm = await new Response(new Blob(pieces).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-    ready.module = await WebAssembly.compile(wasm);
+    const all = new Uint8Array(await new Blob(pieces).arrayBuffer());
+    // length[4] ‖ {"name": [length of each block..]..} ‖ blocks, as `pack.py` has it.
+    let from = 4 + new DataView(all.buffer).getUint32(0);
+    const parts = JSON.parse(new TextDecoder().decode(all.subarray(4, from))), blocks = parts["engine.wasm"].map((size) => unlzma(all.subarray(from, from += size)));
+    ready.module = await WebAssembly.compile(await new Blob(blocks).arrayBuffer());
     ready.address = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
   }
   engine = new Engine(ready.address);

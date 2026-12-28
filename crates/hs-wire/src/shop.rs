@@ -29,6 +29,10 @@ impl Role {
     pub const ROLE_MILLS: Self = Self(1);
     /// Not one that slices: it reads files that others do not, such as STEP, as models.
     pub const ROLE_READS: Self = Self(2);
+    /// From drawings to the G-code of a laser cutter.
+    pub const ROLE_CUTS: Self = Self(3);
+    /// No program: the printers and the filaments that the app knows.
+    pub const ROLE_LISTS: Self = Self(4);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -615,6 +619,9 @@ pub enum RequestWhat {
     /// A file of the group's queue that is not here: from then on it is on its way, to be read
     /// with `read_file`.
     FetchFile(u32),
+    /// For a device without a card: a slicer that another device has (a `Role`). From then on
+    /// it is on its way.
+    GetSlicer(u32),
 }
 
 impl RequestWhat {
@@ -650,6 +657,7 @@ impl RequestWhat {
     pub const FETCH_LAPSE: u32 = 30;
     pub const LOOK_THROUGH: u32 = 31;
     pub const FETCH_FILE: u32 = 32;
+    pub const GET_SLICER: u32 = 33;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -660,7 +668,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 32;
+    pub const LAST: u32 = 33;
 }
 
 impl Owned for Request {
@@ -810,6 +818,11 @@ impl Owned for Request {
                 let Some(RequestWhat::FetchFile(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            264 => {
+                if !matches!(self.what, Some(RequestWhat::GetSlicer(_))) { self.what = Some(RequestWhat::GetSlicer(Default::default())); }
+                let Some(RequestWhat::GetSlicer(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -849,6 +862,7 @@ impl Owned for Request {
             Some(RequestWhat::FetchLapse(v)) => { put_u64(out, 30, u64::from(*v)); }
             Some(RequestWhat::LookThrough(v)) => { put_message(out, 31, v); }
             Some(RequestWhat::FetchFile(v)) => { put_u64(out, 32, u64::from(*v)); }
+            Some(RequestWhat::GetSlicer(v)) => { put_u64(out, 33, u64::from(*v)); }
         }
     }
 }

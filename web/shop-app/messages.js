@@ -2,7 +2,7 @@
 
 // Made from proto/shop.proto by `cargo run -p hs-wire --example make`: change that, not this.
 // proto.js reads and writes messages with it.
-export const Role = { ROLE_PRINTS: 0, ROLE_MILLS: 1, ROLE_READS: 2 };
+export const Role = { ROLE_PRINTS: 0, ROLE_MILLS: 1, ROLE_READS: 2, ROLE_CUTS: 3, ROLE_LISTS: 4 };
 export const Release = { 1: ["major", "number"], 2: ["minor", "number"], 3: ["patch", "number"], 4: ["serial", "number"], 5: ["sha", "bytes"], 6: ["pack", "bytes"], 7: ["name", "text"], 8: ["version", "text"], 9: ["role", "number"] };
 export const Nothing = {};
 export const Machine = { 1: ["device", "bytes"], 2: ["number", "number"] };
@@ -38,7 +38,7 @@ export const GiveSlicer = { 1: ["at", "number"], 2: ["data", "bytes"] };
 export const OfRoll = { 1: ["id", "text"], 2: ["left", "float", 1] };
 export const Label = { 1: ["width", "number"], 2: ["height", "number"] };
 export const Through = { 1: ["camera", "bytes"], 2: ["name", "text"] };
-export const Request = { 1: ["look", Nothing, 1], 2: ["beginFile", BeginFile, 1], 3: ["filePiece", FilePiece, 1], 4: ["endFile", EndFile, 1], 5: ["add", Package, 1], 6: ["changePackage", ChangePackage, 1], 7: ["changePart", ChangePart, 1], 8: ["clear", Clear, 1], 9: ["command", Command, 1], 10: ["filament", Filament, 1], 11: ["readFile", ReadFile, 1], 12: ["readPart", ReadPart, 1], 13: ["forgetAway", Nothing, 1], 14: ["setUp", SetUp, 1], 15: ["takeAway", OfMachine, 1], 16: ["settings", OfMachine, 1], 17: ["barcode", Barcode, 1], 18: ["passOn", PassOn, 1], 19: ["answerOf", Ticket, 1], 20: ["offerSlicer", OfferSlicer, 1], 21: ["giveSlicer", GiveSlicer, 1], 22: ["rolls", Nothing, 1], 23: ["forgetRoll", OfRoll, 1], 24: ["rollLeft", OfRoll, 1], 25: ["label", Label, 1], 26: ["lockScreen", "bool", 1], 27: ["lapses", Nothing, 1], 28: ["forgetLapse", "number", 1], 29: ["forgetLapsesOf", "bytes", 1], 30: ["fetchLapse", "number", 1], 31: ["lookThrough", Through, 1], 32: ["fetchFile", "number", 1] };
+export const Request = { 1: ["look", Nothing, 1], 2: ["beginFile", BeginFile, 1], 3: ["filePiece", FilePiece, 1], 4: ["endFile", EndFile, 1], 5: ["add", Package, 1], 6: ["changePackage", ChangePackage, 1], 7: ["changePart", ChangePart, 1], 8: ["clear", Clear, 1], 9: ["command", Command, 1], 10: ["filament", Filament, 1], 11: ["readFile", ReadFile, 1], 12: ["readPart", ReadPart, 1], 13: ["forgetAway", Nothing, 1], 14: ["setUp", SetUp, 1], 15: ["takeAway", OfMachine, 1], 16: ["settings", OfMachine, 1], 17: ["barcode", Barcode, 1], 18: ["passOn", PassOn, 1], 19: ["answerOf", Ticket, 1], 20: ["offerSlicer", OfferSlicer, 1], 21: ["giveSlicer", GiveSlicer, 1], 22: ["rolls", Nothing, 1], 23: ["forgetRoll", OfRoll, 1], 24: ["rollLeft", OfRoll, 1], 25: ["label", Label, 1], 26: ["lockScreen", "bool", 1], 27: ["lapses", Nothing, 1], 28: ["forgetLapse", "number", 1], 29: ["forgetLapsesOf", "bytes", 1], 30: ["fetchLapse", "number", 1], 31: ["lookThrough", Through, 1], 32: ["fetchFile", "number", 1], 33: ["getSlicer", "number", 1] };
 export const Piece = { 1: ["data", "bytes"], 2: ["size", "number"] };
 export const Wrong = { 1: ["section", "text"], 2: ["key", "text"], 3: ["why", "text"] };
 export const Answer = { 1: ["done", Nothing, 1], 2: ["refused", "text", 1], 3: ["notUnderstood", Nothing, 1], 4: ["number", "number", 1], 5: ["text", "text", 1], 6: ["json", "text", 1], 7: ["piece", Piece, 1], 8: ["wrong", Wrong, 1], 9: ["passedOn", "bytes", 1] };

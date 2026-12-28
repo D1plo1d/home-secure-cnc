@@ -394,25 +394,17 @@ impl hs_device::Machine for Workshop {
         world.random = Some(random);
         let shop = &mut world.shop;
         hs_shop_device::share(shop, random);
-        // A printer is given it by the app, or by another printer. Here there is no need
-        // to wait for that, but for who wants to see it (SHOP_SLICER=none).
-        let slicers = std::env::var("SHOP_SLICER");
-        if slicers.as_deref() != Ok("none") {
-            for (at, piece) in (0..)
-                .step_by(PIECE)
-                .zip(hs_slicer::PACK_BYTES.chunks(PIECE))
-            {
-                if let Err(why) = shop.give_pack(at, piece) {
-                    eprintln!("shop-sim: no slicer: {why}");
-                    break;
-                }
-            }
-            // With SHOP_SLICER=cura only that one is there.
-            let others = [hs_slicer::MILL, hs_slicer::STEP];
-            for file in others.iter().filter(|_| slicers.as_deref() != Ok("cura")) {
-                if let Err(why) = give(shop, file) {
-                    eprintln!("shop-sim: a slicer is not taken: {why}");
-                }
+        // A printer finds them on its card, or is given them by the app or by another
+        // printer. Here there is no need to wait for that, but for who wants to see it
+        // (SHOP_SLICER=none, or with only Cura there, cura).
+        let some = match std::env::var("SHOP_SLICER").as_deref() {
+            Ok("none") => 0,
+            Ok("cura") => 1,
+            _ => hs_slicer::FILES.len(),
+        };
+        for file in &hs_slicer::FILES[..some] {
+            if let Err(why) = give(shop, file) {
+                eprintln!("shop-sim: a slicer is not taken: {why}");
             }
         }
     }
@@ -572,11 +564,11 @@ fn main() {
         })
         .unzip();
     let files = match &dir {
-        Some(dir) if setting("SHOP_CARD").as_deref() != Some("none") => {
-            Store::Card(Card::open(&dir.join("card.img")).expect("a card in SHOP_DIR"))
-        }
-        // As much as the printer has.
-        _ => Store::Memory(Memory::new(8 << 20)),
+        // As much as the printer has without a card.
+        _ if setting("SHOP_CARD").as_deref() == Some("none") => Store::Memory(Memory::new(8 << 20)),
+        Some(dir) => Store::Card(Card::open(&dir.join("card.img")).expect("a card in SHOP_DIR")),
+        // One that is new each time.
+        None => Store::Card(Card::passing().expect("a card")),
     };
     let (slot, depot) = match &files {
         Store::Card(card) => {
@@ -598,7 +590,7 @@ fn main() {
         part: hs_slicer::part,
         interfaces: hs_slicer::INTERFACES,
         signed: hs_shop_device::signed,
-        first: hs_slicer::RELEASE,
+        first: hs_slicer::RELEASES,
     });
     shop.set_most_kept(16_000);
     let camera = setting("SHOP_CAMERA").map(|of| camera::Camera::new(&of));

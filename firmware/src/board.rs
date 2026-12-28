@@ -7,6 +7,7 @@
 
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
 use hs_device::Onboarding;
+use crate::holder::card_holder;
 use hs_firmware::aes::AesParts;
 use hs_firmware::{CardHolder, Parts};
 
@@ -51,19 +52,20 @@ type Shared = (
 
 /// Shares the chip out.
 pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
+    let (spi, clock, to, from, select) = card_holder!(p);
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
         button: p.GPIO9.into(),
         light: [p.GPIO11.into(), p.GPIO12.into(), p.GPIO13.into()],
         sound: None,
-        // Any plain holder for SD cards, at 3.3 V.
+        // See `holder.rs`.
         card: Some(CardHolder {
-            spi: p.SPI2,
-            clock: p.GPIO4.into(),
-            to: p.GPIO5.into(),
-            from: p.GPIO6.into(),
-            select: p.GPIO7.into(),
+            spi,
+            clock: clock.into(),
+            to: to.into(),
+            from: from.into(),
+            select: select.into(),
         }),
         flash: p.FLASH,
         timer: p.TIMG0,

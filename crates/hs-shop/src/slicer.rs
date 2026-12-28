@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The slicer that the app gets from here: `docs/slicer.md`.
+//! The slicers and lists that the app gets from here: `docs/slicer.md`.
 //!
-//! It is large and changes on its own, so it is not in the firmware but among the files.
+//! They are large and change on their own, so they are not in the firmware but among the files.
 //! A [`Release`] says what devices call that file, and which version of the interface
 //! between the app and a slicer it was made for. The app offers one that is newer
 //! (request `13`), signed by whoever makes the firmware or approved by a person; the other
 //! printers of a group take the newest that any of them has. The interface has a semantic
 //! version (<https://semver.org>), and a slicer that needs one that the app here does not
 //! have is not taken: [`runs`].
+//!
+//! They are kept on a card, where they may also have been put on a computer
+//! ([`Shop::look_beside`]). A device without a card only remembers which there are, and whose
+//! word it took for them: each browser gets and keeps them itself then.
 
 use crate::queue::Shared;
 use crate::share::number_of;
@@ -43,9 +47,9 @@ pub struct Slicer {
     /// Whether a signature (the second) of a release (the first) is by whoever makes this
     /// firmware.
     pub signed: fn(&[u8], &[u8]) -> bool,
-    /// The release that this firmware was made with, to ask others for: a `Release` of
+    /// The releases that this firmware was made with, to ask others for: each a `Release` of
     /// `proto/shop.proto`.
-    pub first: &'static [u8],
+    pub first: &'static [&'static [u8]],
 }
 
 /// What a slicer is for. A device has one of each at most.
@@ -57,11 +61,21 @@ pub enum Role {
     Mills,
     /// It reads files that others do not, such as STEP, as models.
     Reads,
+    /// It makes drawings into the G-code of a laser cutter.
+    Cuts,
+    /// It does nothing: it is the printers and filaments that the app knows.
+    Lists,
 }
 
 impl Role {
     /// All of them.
-    pub const ALL: [Self; 3] = [Self::Prints, Self::Mills, Self::Reads];
+    pub const ALL: [Self; 5] = [
+        Self::Prints,
+        Self::Mills,
+        Self::Reads,
+        Self::Cuts,
+        Self::Lists,
+    ];
 
     /// What the app calls the file.
     pub(crate) fn pack(self) -> &'static str {
@@ -69,6 +83,20 @@ impl Role {
             Self::Prints => "slicer.pack",
             Self::Mills => "mill.pack",
             Self::Reads => "reader.pack",
+            Self::Cuts => "laser.pack",
+            Self::Lists => "lists.pack",
+        }
+    }
+
+    /// What such a release is called on a card that was filled on a computer, in the
+    /// directory [`BESIDE`].
+    pub fn file(self) -> &'static str {
+        match self {
+            Self::Prints => "PRINTS.SLI",
+            Self::Mills => "MILLS.SLI",
+            Self::Reads => "READS.SLI",
+            Self::Cuts => "CUTS.SLI",
+            Self::Lists => "LISTS.SLI",
         }
     }
 
@@ -77,6 +105,8 @@ impl Role {
             w::Role::ROLE_PRINTS => Some(Self::Prints),
             w::Role::ROLE_MILLS => Some(Self::Mills),
             w::Role::ROLE_READS => Some(Self::Reads),
+            w::Role::ROLE_CUTS => Some(Self::Cuts),
+            w::Role::ROLE_LISTS => Some(Self::Lists),
             _ => None,
         }
     }
@@ -86,9 +116,14 @@ impl Role {
             Self::Prints => w::Role::ROLE_PRINTS,
             Self::Mills => w::Role::ROLE_MILLS,
             Self::Reads => w::Role::ROLE_READS,
+            Self::Cuts => w::Role::ROLE_CUTS,
+            Self::Lists => w::Role::ROLE_LISTS,
         }
     }
 }
+
+/// Where on a card a computer puts releases for a printer: a directory of its root.
+pub const BESIDE: &str = "PRINTSPL";
 
 /// The one slicer of a [`Role`] that is here, or should be.
 #[derive(Debug, Default)]
@@ -98,6 +133,23 @@ pub(crate) struct Held {
     pub newer: Option<Release>,
     /// Whether another device has said that it has the one that is wanted.
     pub heard: bool,
+    /// Without a card: one that another device has, and whether somebody has asked for it.
+    pub near: Option<Release>,
+    pub asked: bool,
+}
+
+/// How far this has got with what a computer has put on the card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Beside {
+    /// Not looked yet.
+    #[default]
+    New,
+    /// This one of [`Role::ALL`] is next.
+    Next(usize),
+    /// Its pack is being copied: where that begins in the file, how long it is, and how much
+    /// is done.
+    Copies(usize, u32, u32, u32),
+    Done,
 }
 
 /// One version of a slicer.
@@ -121,6 +173,9 @@ pub struct Release {
 
 /// Bytes in a signature: ML-DSA-44.
 const SIGNATURE: usize = 2420;
+
+/// Bytes that are copied from the card at a time: some milliseconds.
+const PIECE: usize = 4080;
 
 impl Release {
     /// Reads one.
@@ -190,8 +245,22 @@ impl<F: Files> Shop<F> {
     /// Gives the app a slicer, so that it takes models as well as G-code.
     pub fn set_slicer(&mut self, slicer: Slicer) {
         self.slicer = Some(slicer);
-        let first = Release::read(slicer.first);
-        self.held[0].release = first.filter(|first| self.takes(first));
+        for first in slicer.first.iter().filter_map(|first| Release::read(first)) {
+            if self.takes(&first) {
+                let role = first.role as usize;
+                self.held[role].release = Some(first);
+            }
+        }
+    }
+
+    /// Whether slicers are kept here. Memory is for what there is to make.
+    pub(crate) fn keeps_packs(&self) -> bool {
+        self.files.keeps() == Keeps::Lasting
+    }
+
+    /// Whether one of this [`Role`] is to be here.
+    fn gets(&self, role: Role) -> bool {
+        self.keeps_packs() || self.held[role as usize].asked
     }
 
     /// Whether the app here can do with a slicer.
@@ -212,9 +281,24 @@ impl<F: Files> Shop<F> {
         if !self.takes(&kept) {
             return;
         }
+        let keeps = self.keeps_packs();
         let held = &mut self.held[kept.role as usize];
-        held.newer = held.release.take().filter(|first| first.is_after(&kept));
-        held.release = Some(kept);
+        let newer = held.release.take().filter(|first| first.is_after(&kept));
+        (held.release, held.newer) = match newer {
+            // None of them is here, so there is nothing to use until that is.
+            Some(newer) if !keeps => (Some(newer), None),
+            newer => (Some(kept), newer),
+        };
+    }
+
+    /// Those to remember over a restart: what is here, and without a card which there are.
+    pub(crate) fn releases_kept(&self) -> impl Iterator<Item = &Release> {
+        let keeps = self.keeps_packs();
+        Role::ALL.into_iter().filter_map(move |role| {
+            let known = || self.held[role as usize].release.as_ref();
+            self.release_here(role)
+                .or_else(|| known().filter(|_| !keeps))
+        })
     }
 
     fn has(&self, pack: &Shared) -> bool {
@@ -236,9 +320,34 @@ impl<F: Files> Shop<F> {
 
     /// The slicer that should be here and is not: any first, and then a newer one.
     pub(crate) fn release_wanted(&self, role: Role) -> Option<&Release> {
+        if !self.gets(role) {
+            return None;
+        }
         let Held { release, newer, .. } = &self.held[role as usize];
         let all = [release, newer].into_iter().flatten();
         all.into_iter().find(|release| !self.has(&release.pack))
+    }
+
+    /// The one that is not here, and that a device without a card knows of.
+    pub(crate) fn release_known(&self, role: Role) -> Option<&Release> {
+        self.held[role as usize].release.as_ref()
+    }
+
+    /// Whether another device has one, for a device without a card.
+    pub(crate) fn is_near(&self, role: Role) -> bool {
+        self.held[role as usize].near.is_some()
+    }
+
+    /// Has it brought from another device, although there is only memory for it. False if
+    /// none has it.
+    pub(crate) fn ask_for(&mut self, role: Role) -> bool {
+        let held = &mut self.held[role as usize];
+        let Some(near) = held.near.clone() else {
+            return false;
+        };
+        held.asked = true;
+        self.want(near);
+        true
     }
 
     /// What devices call those, but for one that the app is bringing.
@@ -255,7 +364,7 @@ impl<F: Files> Shop<F> {
             .release_wanted(role)
             .map_or(0, |release| self.group.pack_got(&release.pack));
         match self.giving.as_ref().filter(|giving| giving.role == role) {
-            Some(giving) => (giving.got, false),
+            Some(giving) => (giving.got, self.is_copying()),
             None => (from_others, from_others > 0),
         }
     }
@@ -272,10 +381,17 @@ impl<F: Files> Shop<F> {
     /// Another device has this one. Its people trust it, and so do those of this one:
     /// they share everything else as well.
     pub(crate) fn hear_of(&mut self, there: Release) {
-        // Not every printer needs all of them. A card has room for what somebody may want later.
-        let keeps = there.role == Role::Prints || self.files.keeps() == Keeps::Lasting;
-        if !self.takes(&there) || !keeps {
+        if !self.takes(&there) {
             return;
+        }
+        if !self.keeps_packs() {
+            let near = &mut self.held[there.role as usize].near;
+            if near.as_ref().is_none_or(|near| there.is_after(near)) {
+                *near = Some(there.clone());
+            }
+            if !self.gets(there.role) {
+                return;
+            }
         }
         let held = &self.held[there.role as usize];
         let best = held.newer.as_ref().or(held.release.as_ref());
@@ -333,9 +449,93 @@ impl<F: Files> Shop<F> {
                 return Err("not newer");
             }
         }
+        if !self.keeps_packs() {
+            // The browser keeps it, and others who come here know which one to look for.
+            let held = &mut self.held[release.role as usize];
+            let pack = release.pack;
+            let old = held.release.replace(release);
+            if let Some(old) = old.filter(|old| old.pack != pack) {
+                held.asked = false;
+                self.forget_copy(number_of(&old.pack));
+            }
+            self.changed();
+            self.news();
+            return Ok(false);
+        }
         self.offered = release.role;
         self.want(release);
         Ok(true)
+    }
+
+    /// Whether something that a computer has put on the card is on its way in.
+    pub(crate) fn is_copying(&self) -> bool {
+        matches!(self.beside, Beside::Copies(..))
+    }
+
+    /// Takes in what a computer has put on the card, a piece at a time: releases as they are
+    /// published, in the directory [`BESIDE`], each by the name of its [`Role::file`]. They
+    /// stay there. One that is not signed or not newer is passed over. Call it often.
+    pub(crate) fn look_beside(&mut self) {
+        if self.slicer.is_none() || self.naming.is_none() {
+            return;
+        }
+        match self.beside {
+            Beside::New => {
+                self.beside = match self.keeps_packs() {
+                    true => Beside::Next(0),
+                    false => Beside::Done,
+                }
+            }
+            // Not while the app brings one.
+            Beside::Next(_) if self.giving.is_some() => {}
+            Beside::Next(i) => {
+                self.beside = match Role::ALL.get(i) {
+                    None => Beside::Done,
+                    Some(role) => {
+                        let copies = self.open_beside(*role);
+                        copies.unwrap_or(Beside::Next(i + 1))
+                    }
+                }
+            }
+            Beside::Copies(i, start, len, at) => {
+                let next = Beside::Next(i + 1);
+                let mut piece = alloc::vec![0; PIECE.min((len - at) as usize)];
+                let name = Role::ALL[i].file();
+                let count = self.files.read_beside(BESIDE, name, start + at, &mut piece);
+                let given = count == piece.len() && self.give_pack(at, &piece).is_ok();
+                self.beside = match at + count as u32 {
+                    _ if !given => {
+                        self.giving = None;
+                        next
+                    }
+                    end if end == len => next,
+                    end => Beside::Copies(i, start, len, end),
+                };
+            }
+            Beside::Done => {}
+        }
+    }
+
+    /// Whether what a computer has put there for a [`Role`] is wanted, and then where in it
+    /// the pack is.
+    fn open_beside(&mut self, role: Role) -> Option<Beside> {
+        let mut head = alloc::vec![0; 2 + 1024 + SIGNATURE];
+        let count = self.files.read_beside(BESIDE, role.file(), 0, &mut head);
+        let (len, rest) = head[..count].split_first_chunk::<2>()?;
+        let len = usize::from(u16::from_be_bytes(*len));
+        let (bytes, signature) = rest
+            .get(..len)?
+            .split_at_checked(len.checked_sub(SIGNATURE)?)?;
+        let release = Release::read(bytes).filter(|release| release.role == role)?;
+        // The signature takes a while to check, and is seldom news.
+        let known = |r: &&Release| r.pack == release.pack || r.is_after(&release);
+        if self.release_here(role).as_ref().is_some_and(known) {
+            return None;
+        }
+        let wanted = self.offer_slicer(bytes, signature, false) == Ok(true);
+        let pack = share::length(&release.pack);
+        let copies = Beside::Copies(role as usize, 2 + len as u32, pack, 0);
+        (wanted && pack > 0).then_some(copies)
     }
 
     /// Takes in the next bytes of the slicer that was offered. Why not, if not.

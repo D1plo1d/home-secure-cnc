@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "hs-card-writer"
+description = "Fills the SD card of a printer with what was flashed beside this program: flash-it.sh runs it before the printer's firmware."
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Standalone: it only builds for the chip.
+[workspace]
+
+[dependencies]
+hs-cardfill = { path = "../../crates/hs-cardfill" }
+embedded-hal-bus = "0.3"
+embedded-sdmmc = { version = "0.10", default-features = false }
+esp-alloc = { version = "0.12", features = ["esp32s31"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s31", "unstable-hal"] }
+esp-hal = { version = "1.3.0", features = ["esp32s31", "unstable"] }
+esp-println = { version = "0.19", features = ["esp32s31"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

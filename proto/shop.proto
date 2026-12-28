@@ -178,6 +178,10 @@ enum Role {
   ROLE_MILLS = 1;
   // Not one that slices: it reads files that others do not, such as STEP, as models.
   ROLE_READS = 2;
+  // From drawings to the G-code of a laser cutter.
+  ROLE_CUTS = 3;
+  // No program: the printers and the filaments that the app knows.
+  ROLE_LISTS = 4;
 }
 
 // ---------------------------------------------------------------- the app to a device
@@ -240,6 +244,9 @@ message Request {
     // A file of the group's queue that is not here: from then on it is on its way, to be read
     // with `read_file`.
     uint32 fetch_file = 32;
+    // For a device without a card: a slicer that another device has (a `Role`). From then on
+    // it is on its way.
+    uint32 get_slicer = 33;
   }
 }
 
