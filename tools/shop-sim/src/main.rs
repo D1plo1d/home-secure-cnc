@@ -37,12 +37,13 @@ mod screen;
 
 use bed::Bed;
 use card::Card;
+use hs_boards::Wiring;
 use hs_cnc::{Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Settings, State, Status};
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
-use motion_sim::board::{self, Board};
+use motion_sim::board::{self, Sim};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
 use std::fs;
 use std::path::PathBuf;
@@ -113,7 +114,10 @@ impl Drive for Rig {
     fn answer(&mut self, id: u32, answer: Answer<'_>) {
         self.machine.controller.answer(id, answer);
     }
-    fn set_up(&mut self, settings: &Settings) -> bool {
+    fn lacks(&self) -> Option<&str> {
+        self.machine.boards.as_ref()?.lacks.as_deref()
+    }
+    fn set_up(&mut self, settings: &Settings, wiring: Wiring) -> bool {
         let profile = settings.profile;
         let [x, y, z] = profile.engine.limits.max.map(f64::from);
         let start = match (profile.engine.limits.round, profile.belt) {
@@ -166,12 +170,12 @@ impl Drive for Rig {
         machine.controller.set_names(&settings.names);
         machine.fed = true;
         machine.ms = self.machine.ms;
-        // Of `tools/head-board`, if that was built.
-        if settings.head.is_some()
+        // Of `tools/own-board`, if that was built.
+        if !wiring.is_empty()
             && let Some(path) = board::built()
         {
-            let board = Board::new(&path, settings, machine.ms);
-            machine = machine.with_board(board);
+            let boards = Sim::new(&path, settings, wiring, machine.ms);
+            machine = machine.with_boards(boards);
         }
         if settings.profile.tools.has(Kind::Mill) {
             machine.plate = -40.0;
@@ -309,7 +313,7 @@ impl World {
             Some("switches") => rig.hand = Some(Instant::now()),
             // The print head's cable, out or in again.
             Some("cable") => {
-                if let Some(board) = &mut rig.machine.board {
+                if let Some(board) = &mut rig.machine.boards {
                     board.plugged = !board.plugged;
                 }
             }
@@ -549,6 +553,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
         settings: String::new(),

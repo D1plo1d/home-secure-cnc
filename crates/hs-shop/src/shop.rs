@@ -15,6 +15,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_boards::Wiring;
 use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
     SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
@@ -53,9 +54,15 @@ pub trait Drive {
     }
     /// Tells it: `hs_cnc::Controller::answer`.
     fn answer(&mut self, _id: u32, _answer: Answer<'_>) {}
-    /// Makes it another machine. False if it cannot be, or not now.
-    fn set_up(&mut self, _settings: &Settings) -> bool {
+    /// Makes it another machine, some of which may be wired to boards of its own. False if it
+    /// cannot be, or not now.
+    fn set_up(&mut self, _settings: &Settings, _wiring: Wiring) -> bool {
         false
+    }
+    /// What one of its boards has not got that it would need: a pin, or something that its
+    /// Klipper does not know how to do.
+    fn lacks(&self) -> Option<&str> {
+        None
     }
 }
 
@@ -275,6 +282,8 @@ pub struct StationConfig {
     pub unmeasured: bool,
     /// Fans, lights and the like that not every machine has.
     pub things: Vec<Thing>,
+    /// What it calls the boards that it has of its own.
+    pub boards: Vec<String>,
     /// What the screws of its bed are called, and how far one goes in a turn, in millimetres:
     /// down if it is less than nothing.
     pub screws: (Vec<String>, f32),
@@ -310,7 +319,7 @@ impl StationConfig {
         settings: String,
     ) -> Result<Self, Wrong> {
         let mut room = Box::new(None);
-        let read = Settings::read_to(&settings, &mut room)?;
+        let (read, wiring) = Wiring::read(&settings, &mut room)?;
         let limits = &read.profile.engine.limits;
         let can = Can {
             tools: read.profile.tools,
@@ -340,6 +349,7 @@ impl StationConfig {
             unchecked: read.unchecked,
             unmeasured: read.unmeasured,
             things: things(&settings, &read.profile),
+            boards: wiring.boards.into_iter().map(|board| board.name).collect(),
             screws: screws(&settings),
             slicing,
             settings,
@@ -1437,8 +1447,8 @@ impl<F: Files> Shop<F> {
         let station = &mut self.stations[i];
         let mut room = Box::new(None);
         if !station.installed
-            && let Ok(settings) = Settings::read_to(&station.config.settings, &mut room)
-            && drive.set_up(settings)
+            && let Ok((settings, wiring)) = Wiring::read(&station.config.settings, &mut room)
+            && drive.set_up(settings, wiring)
         {
             station.installed = true;
             // It counts from nothing again.
@@ -1477,8 +1487,9 @@ impl<F: Files> Shop<F> {
                 return Err(NotSetUp::Busy);
             }
             let mut room = Box::new(None);
-            let settings = Settings::read_to(&config.settings, &mut room);
-            if !drives[i].set_up(settings.map_err(NotSetUp::Wrong)?) {
+            let read = Wiring::read(&config.settings, &mut room);
+            let (settings, wiring) = read.map_err(NotSetUp::Wrong)?;
+            if !drives[i].set_up(settings, wiring) {
                 return Err(NotSetUp::Busy);
             }
         }

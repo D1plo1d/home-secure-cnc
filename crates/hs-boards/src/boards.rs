@@ -2,7 +2,7 @@
 
 //! All boards that a printer has of its own, and the ways to them.
 
-use crate::board::{Board, Felt, Step, Way};
+use crate::board::{Board, Felt, Moves, Step, Way};
 use crate::program::Program;
 use crate::wiring::{At, BOARDS, Takes, Wiring};
 use alloc::boxed::Box;
@@ -220,14 +220,15 @@ impl Boards {
         }
     }
 
-    /// Pulses, a word a microsecond, whose first leaves this chip `at`: [`Board::play`].
-    pub fn play(&mut self, now: u64, at: u64, words: &[u16], lifts: u8, counts: bool) {
-        let changes = core::mem::replace(&mut self.lifts, lifts) != lifts;
+    /// Pulses, a word a microsecond, whose first leaves this chip `at`. The bits of each are its
+    /// step and its direction, those of X lowest.
+    pub fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
+        let changes = core::mem::replace(&mut self.lifts, moves.lifts) != moves.lifts;
         for board in &mut self.boards {
             if changes {
                 board.change_lifts();
             }
-            board.play(now, at, words, lifts, counts);
+            board.play(now, at, words, moves);
         }
     }
 

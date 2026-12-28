@@ -31,7 +31,7 @@ mod wire;
 mod wiring;
 mod words;
 
-pub use board::{Board, Felt};
+pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
 pub use program::Program;
 pub use tmc::{Registers, read as driver_registers, section as driver_section};

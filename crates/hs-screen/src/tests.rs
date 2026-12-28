@@ -90,6 +90,7 @@ fn stage(name: &str) -> Stage {
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
         settings: String::new(),

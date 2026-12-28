@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+use hs_boards::Wiring;
 use hs_cnc::{Answer, Ask, Command, Kind, Place, Refusal, Settings, Status, Tools};
 use hs_shop::{
     Can, Drive, Files, Keeps, Material, Memory, Naming, Package, Part, Shape, Shared, Shop,
@@ -46,7 +47,7 @@ impl Drive for Rig {
     fn answer(&mut self, id: u32, answer: Answer<'_>) {
         self.0.controller.answer(id, answer);
     }
-    fn set_up(&mut self, settings: &Settings) -> bool {
+    fn set_up(&mut self, settings: &Settings, _: Wiring) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
         self.0.controller.set_names(&settings.names);
@@ -221,6 +222,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
         settings: String::new(),

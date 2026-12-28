@@ -4,7 +4,7 @@
 //! other end of a CAN bus or of serial wires that are not there either. Everything takes as long
 //! on them as on real ones, and on a bus one frame goes at a time.
 
-use hs_boards::{At, Boards, Frame, Program, Wires, Wiring, Words};
+use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{Colour, Does, HEATERS, Inputs, Outputs, Settings};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -115,6 +115,8 @@ pub struct Sim {
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
+    /// What one of them has not got that it would need.
+    pub lacks: Option<String>,
     /// Steps that every motor has made: by its axis and which it is, forwards and all.
     pub steps: [[(i64, u64); 4]; 4],
     /// What has been said to a motor in this millisecond, and at which microsecond: a step, or
@@ -148,6 +150,7 @@ impl Sim {
             sensor_in: true,
             loses: None,
             frames: 0,
+            lacks: None,
             steps: [[(0, 0); 4]; 4],
             motors: Default::default(),
             dirs: [[false; 4]; 4],
@@ -308,7 +311,6 @@ impl Sim {
             })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "as the controller has them")]
     pub(crate) fn play(
         &mut self,
         ms: u32,
@@ -316,12 +318,11 @@ impl Sim {
         words: &[u16],
         near: bool,
         arms: Option<u8>,
-        lifts: u8,
-        counts: bool,
+        moves: Moves,
     ) {
         let now = u64::from(ms) * 1000;
         self.boards
-            .play(now, u64::from(ms + behind) * 1000, words, lifts, counts);
+            .play(now, u64::from(ms + behind) * 1000, words, moves);
         self.tend(now, near, arms);
     }
 
@@ -350,7 +351,7 @@ impl Sim {
                     let words = Words::read(&own.list);
                     let program = words.map(|words| Program::new(&self.wiring.boards[i], &words));
                     if let Some(Err(why)) = &program {
-                        println!("board {i} has no {why}");
+                        self.lacks = Some(why.clone());
                     }
                     let program = program.and_then(Result::ok).map(Box::new);
                     board.set_program(now, program);

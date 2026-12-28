@@ -95,7 +95,10 @@ pub enum Why {
 
 ///
 /// Whoever wants to know which pins are on boards of the machine's own is told of each.
-pub struct Config<'a>(pub &'a str, Option<&'a dyn Fn(Does, Pin<'_>)>);
+pub struct Config<'a>(pub &'a str, Option<Each<'a>>);
+
+/// Is told what each pin is for.
+type Each<'a> = &'a dyn Fn(Does, Pin<'_>);
 
 impl<'a> Config<'a> {
     /// Of a text that nobody has to be told of the pins of.

@@ -125,10 +125,13 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             p.GPIO18.into(),
             p.GPIO19.into(),
         ],
-        // And of the extruder. If its motor is wired to a board on the print head, these go to
+        // And of the extruder. If its motor is wired to a board of the printer's own, these go to
         // a CAN transceiver instead: TXD and RXD.
         extruder: [p.GPIO12.into(), p.GPIO13.into()],
         can: p.TWAI0,
+        // Those of X and Y may be serial wires to such boards, if their motors are on them: what
+        // this chip says first, and then what it hears.
+        uarts: (p.UART1, p.UART2),
         // The drivers' enable pin: low for on.
         enable: p.GPIO11.into(),
         // What not every machine needs. What they are for the settings say: a laser, a probe, a

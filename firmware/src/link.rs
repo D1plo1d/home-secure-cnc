@@ -10,6 +10,8 @@
 //! connects, a card that is slow (`tools/motion-sim/tests/stalls.rs`).
 
 use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
@@ -17,9 +19,9 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::time::{Duration, Instant};
 use hs_cnc::{
-    Ahead, Answer, Ask, Colour, Command, HeadConfig, Order, Place, Refusal, Settings, Status,
+    Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status,
 };
-use hs_boards::Words;
+use hs_boards::{BOARDS, Boards, Program, Wiring, Words};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -28,8 +30,10 @@ pub const PIECE: usize = 2048;
 /// How much of the job waits here. Five seconds of 1500 lines each, and minutes of most jobs.
 pub const HOLDS: usize = 256 * 1024;
 
-/// Room for what a print head's board understands. Klipper's are some five kilobytes.
-pub const LIST: usize = 16 * 1024;
+/// Room for what one of the printer's own boards understands. Klipper's are some five kilobytes.
+const LIST: usize = 16 * 1024;
+/// The same for all of them.
+pub const LISTS: usize = LIST * BOARDS;
 
 /// How long a command may take to be answered. The motion looks every
 /// millisecond, so only a core that has stopped takes this long; the watchdog
@@ -42,6 +46,10 @@ struct Post {
     /// and stays this core's.
     settings: Option<Box<Settings>>,
     is_other: bool,
+    /// The boards that it has of its own then, for the other core to have until there are others.
+    /// Those come back here: only this core gives memory back.
+    boards: Option<Box<Boards>>,
+    were: Option<Box<Boards>>,
     /// Where in its job it is to go on, or if there is a temperature only to take its nozzle
     /// off that, if it is that hot.
     back_to: Option<(Place, Option<f32>)>,
@@ -53,12 +61,12 @@ struct Post {
     /// What the controller has to know of a macro, and what it is told.
     ask: Option<Ask>,
     told: Option<Told>,
-    /// What the board on a print head understands, in its own words, as far as it has come.
-    list: &'static mut [u8],
-    listed: usize,
-    reading: Reading,
-    /// What that came to. As with what a macro comes to it stays the network's core's.
-    words: Option<Box<Words>>,
+    /// What each of its boards understands, in its own words, as far as it has come.
+    lists: &'static mut [u8],
+    listed: [usize; BOARDS],
+    reading: [Reading; BOARDS],
+    /// What each is told because of that, or what it was told before, which comes back.
+    programs: [Option<Box<Program>>; BOARDS],
     /// What the lights in a chain are told next, how many of these there are, and which lights
     /// there are if that has changed.
     colours: [Colour; COLOURS],
@@ -102,6 +110,8 @@ impl Link {
             command: None,
             settings: None,
             is_other: false,
+            boards: None,
+            were: None,
             back_to: None,
             place: None,
             answer: None,
@@ -109,10 +119,10 @@ impl Link {
             job: Ahead::none(),
             ask: None,
             told: None,
-            list: &mut [],
-            listed: 0,
-            reading: Reading::Comes,
-            words: None,
+            lists: &mut [],
+            listed: [0; BOARDS],
+            reading: [Reading::Comes; BOARDS],
+            programs: [const { None }; BOARDS],
             colours: [const { Colour::NONE }; COLOURS],
             told_colours: 0,
             chain: None,
@@ -137,6 +147,18 @@ impl Link {
             let is_other = core::mem::take(&mut post.is_other);
             post.settings.as_deref().filter(|_| is_other).copied()
         })
+    }
+
+    /// Hands over the boards that it has of its own from now on, if any, unless they are wired as
+    /// those that there are. What was there before, or is not needed, goes back.
+    pub fn boards(&self, now: &mut Option<Box<Boards>>) {
+        self.with(|post| {
+            post.were = post.boards.take();
+            let wired = |boards: &Option<Box<Boards>>| boards.as_ref().map(|it| it.wiring().clone());
+            if wired(now) != wired(&post.were) {
+                core::mem::swap(now, &mut post.were);
+            }
+        });
     }
 
     /// Where in its job it is to go on, if somebody has said so, or what to get off.
@@ -182,19 +204,20 @@ impl Link {
         });
     }
 
-    /// Hands over a piece of what a board understands, which goes at `at`. Behind the last there
-    /// is an empty one.
-    pub fn list(&self, at: u32, bytes: &[u8]) {
+    /// Hands over a piece of what this board understands, which goes at `at`. Behind the last
+    /// there is an empty one.
+    pub fn list(&self, board: usize, at: u32, bytes: &[u8]) {
         self.with(|post| {
             let at = at as usize;
-            post.reading = match bytes.is_empty() {
+            post.reading[board] = match bytes.is_empty() {
                 true => Reading::IsThere,
                 false => Reading::Comes,
             };
             // Of more than there is room for the end is missing, and it makes no sense then.
-            if let Some(to) = post.list.get_mut(at..at + bytes.len()) {
+            let list = &mut post.lists[board * LIST..][..LIST];
+            if let Some(to) = list.get_mut(at..at + bytes.len()) {
                 to.copy_from_slice(bytes);
-                post.listed = at + bytes.len();
+                post.listed[board] = at + bytes.len();
             }
         });
     }
@@ -210,12 +233,15 @@ impl Link {
         });
     }
 
-    /// Hands over what that came to, once it is known. Nothing if the board does not suit.
-    pub fn words(&self, take: impl FnOnce(Option<&Words>)) {
+    /// Hands over what that came to for each, once it is known: nothing if a board does not suit.
+    /// What `take` gives back was there before.
+    pub fn programs(&self, mut take: impl FnMut(usize, Option<Box<Program>>) -> Option<Box<Program>>) {
         self.with(|post| {
-            if post.reading == Reading::IsRead {
-                post.reading = Reading::Comes;
-                take(post.words.as_deref());
+            for (i, reading) in post.reading.iter_mut().enumerate() {
+                if *reading == Reading::IsRead {
+                    *reading = Reading::Comes;
+                    post.programs[i] = take(i, post.programs[i].take());
+                }
             }
         });
     }
@@ -255,23 +281,30 @@ impl Link {
     }
 }
 
+/// Microseconds since the chip started, for both cores.
+pub fn micros() -> u64 {
+    Instant::now().duration_since_epoch().as_micros()
+}
+
 /// The machine, as the core with the network sees it.
 pub struct Remote {
     link: &'static Link,
     /// How it stood last.
     status: Status,
-    /// What is wired to a board on its print head.
-    on_head: Option<HeadConfig>,
+    /// What is wired to boards of its own.
+    wiring: Arc<Wiring>,
+    /// What one of them has not got.
+    lacks: Option<String>,
 }
 
 impl Remote {
     /// With memory for what is ahead of the motion. Waits for the other core to say how it
     /// stands, which it does within a few milliseconds.
-    /// `list` is for what a print head's board understands.
-    pub fn new(link: &'static Link, memory: &'static mut [u8], list: &'static mut [u8]) -> Self {
+    /// `lists` is for what its boards understand: [`LISTS`].
+    pub fn new(link: &'static Link, memory: &'static mut [u8], lists: &'static mut [u8]) -> Self {
         link.with(|post| {
             post.job = Ahead::new(memory);
-            post.list = list;
+            post.lists = lists;
         });
         let status = loop {
             if let Some(status) = link.with(|post| post.status) {
@@ -282,27 +315,44 @@ impl Remote {
         Self {
             link,
             status,
-            on_head: None,
+            wiring: Arc::default(),
+            lacks: None,
         }
     }
 
-    /// Reads what a print head's board understands, once that is there. It takes this core some
-    /// milliseconds.
-    fn read_list(&self) {
+    /// Reads what one of its boards understands, once that is there, and puts together what it is
+    /// told. It takes this core some milliseconds.
+    fn read_list(&mut self) {
+        // What was there before goes once the lock is free again.
+        drop(self.link.with(|post| post.were.take()));
         let packed = self.link.with(|post| {
-            (post.reading == Reading::IsThere).then(|| post.list[..post.listed].to_vec())
+            let i = post.reading.iter().position(|it| *it == Reading::IsThere)?;
+            Some((i, post.lists[i * LIST..][..post.listed[i]].to_vec()))
         });
-        let (Some(packed), Some(on_head)) = (packed, &self.on_head) else {
+        let Some((i, packed)) = packed else { return };
+        let Some(board) = self.wiring.boards.get(i) else {
             return;
         };
-        let words = Words::read(&packed, on_head).map(Box::new);
-        // The one before goes once the lock is free again.
+        let program = match Words::read(&packed) {
+            Some(words) => Program::new(board, &words),
+            None => Err(String::new()),
+        };
+        let program = match program {
+            Ok(program) => {
+                self.lacks = None;
+                Some(Box::new(program))
+            }
+            Err(why) => {
+                self.lacks = Some(why);
+                None
+            }
+        };
         drop(self.link.with(|post| {
             // Unless there is another by now.
-            if post.reading == Reading::IsThere {
-                post.reading = Reading::IsRead;
+            if post.reading[i] == Reading::IsThere {
+                post.reading[i] = Reading::IsRead;
             }
-            core::mem::replace(&mut post.words, words)
+            core::mem::replace(&mut post.programs[i], program)
         }));
     }
 
@@ -357,19 +407,32 @@ impl Drive for Remote {
         answer.unwrap_or(Err(Refusal::Busy))
     }
 
-    fn set_up(&mut self, settings: &Settings) -> bool {
-        self.on_head = settings.head;
+    fn lacks(&self) -> Option<&str> {
+        self.lacks.as_deref()
+    }
+
+    fn set_up(&mut self, settings: &Settings, wiring: Wiring) -> bool {
+        let wiring = Arc::new(wiring);
         let settings = Box::new(*settings);
+        let boards = (!wiring.is_empty()).then(|| Box::new(Boards::new(&wiring, micros())));
         // The one before goes once the lock is free again.
         drop(self.link.with(|post| {
             post.answer = None;
             post.is_other = true;
-            post.settings.replace(settings)
+            (post.settings.replace(settings), core::mem::replace(&mut post.boards, boards))
         }));
         // Putting a controller together takes longer than a command.
         let answer = self.answer(ANSWER * 4);
-        self.link.with(|post| post.is_other = false);
-        answer == Some(Ok(()))
+        let left = self.link.with(|post| {
+            post.is_other = false;
+            (post.boards.take(), post.were.take())
+        });
+        drop(left);
+        let is_so = answer == Some(Ok(()));
+        if is_so {
+            self.wiring = wiring;
+        }
+        is_so
     }
 
     fn place(&self) -> Option<Place> {

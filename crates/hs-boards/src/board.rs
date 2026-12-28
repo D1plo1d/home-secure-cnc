@@ -24,6 +24,18 @@ pub(crate) enum Way {
     Usb,
 }
 
+/// What there is to know about pulses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moves {
+    /// Which of the motors with Z's steps make them, as bits.
+    pub lifts: u8,
+    /// Whether they are made at all. They are not behind the place where a motor has stopped by
+    /// itself.
+    pub counts: bool,
+    /// Whether those of the filament are a laser's light instead.
+    pub lights: bool,
+}
+
 /// A switch on a board.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Felt {
@@ -880,9 +892,12 @@ impl Board {
 
     /// Pulses, a word a microsecond, whose first leaves this chip `at`: what is for its motors
     /// goes to the board. The bits of each are its step and its direction, those of X lowest.
-    /// Of those with Z's steps only these make them, as bits. `counts` if they are to be made at
-    /// all: they are not behind the place where a motor has stopped by itself.
-    pub fn play(&mut self, now: u64, at: u64, words: &[u16], lifts: u8, counts: bool) {
+    pub(crate) fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
+        let Moves {
+            lifts,
+            counts,
+            lights,
+        } = moves;
         if self.step != Step::Ready {
             return;
         }
@@ -899,7 +914,8 @@ impl Board {
             if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
                 group.out |= group.axis < 3;
             }
-            if group.out {
+            // The filament's steps may be a laser's light instead.
+            if group.out || (lights && group.axis == 3) {
                 continue;
             }
             let Some(motors) = program.motors.iter().find(|m| m.axis == group.axis) else {

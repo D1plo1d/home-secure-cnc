@@ -1683,6 +1683,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-boards"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "hs-card"
 version = "0.0.0"
 dependencies = [
@@ -1795,15 +1804,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hs-boards"
-version = "0.0.0"
-dependencies = [
- "hs-cnc",
- "libm",
- "miniz_oxide 0.8.9",
-]
-
-[[package]]
 name = "hs-look"
 version = "0.0.0"
 dependencies = [
@@ -1858,11 +1858,11 @@ dependencies = [
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
+ "hs-boards",
  "hs-cnc",
  "hs-device",
  "hs-film",
  "hs-firmware",
- "hs-boards",
  "hs-motion",
  "hs-screen",
  "hs-shop",
@@ -1932,6 +1932,7 @@ dependencies = [
 name = "hs-shop"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
  "hs-macro",
  "hs-wire",

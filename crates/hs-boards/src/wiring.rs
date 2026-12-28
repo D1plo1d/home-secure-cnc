@@ -309,6 +309,19 @@ impl Wiring {
             wiring.add(settings, does, &board, pin);
         }
         wiring.add_stalls(&config, settings)?;
+        // The wires to them are where the motors would be that are on them.
+        let motors = wiring.takes().motors;
+        for board in &wiring.boards {
+            let needs = match board.at {
+                At::Can(_) => 3,
+                At::Serial(wire, _) => usize::from(wire),
+                At::Usb(_) => continue,
+            };
+            if !motors[needs] {
+                let key = if needs == 3 { "canbus_uuid" } else { "serial" };
+                return Err(wrong("mcu", key, Why::Clash));
+            }
+        }
         // One with nothing on it needs no looking after.
         wiring
             .boards

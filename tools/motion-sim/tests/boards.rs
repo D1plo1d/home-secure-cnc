@@ -141,7 +141,10 @@ fn another_board_says_who_it_is() {
     let mut machine = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
     machine.run(500);
     println!("{:02x?}", status(&machine).boards);
-    assert!(matches!(status(&machine).boards, Boards::Missing(0, Some(_))));
+    assert!(matches!(
+        status(&machine).boards,
+        Boards::Missing(0, Some(_))
+    ));
     assert!(
         machine
             .controller
@@ -596,10 +599,7 @@ fn with_boards(text: &str) -> Option<Machine> {
 /// A bus and wires that the boards may be on, and how fast.
 const WAYS: [([&str; 2], u32); 4] = [
     (
-        [
-            "canbus_uuid: d13b37b7eca8",
-            "canbus_uuid: ef8cf24c2b30",
-        ],
+        ["canbus_uuid: d13b37b7eca8", "canbus_uuid: ef8cf24c2b30"],
         1_000_000,
     ),
     (["serial: uart1", "serial: uart2"], 1_000_000),
@@ -615,7 +615,9 @@ fn prints_with_everything_on_boards() {
     let (job, wanted) = job(3);
     for (ways, rate) in WAYS {
         let text = all_on_boards(ways);
-        let Some(mut machine) = with_boards(&text) else { return };
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
         board(&mut machine).rate = rate;
         assert!(machine.until(20, is_ready), "{:?}", status(&machine));
         let ms = machine.ms;

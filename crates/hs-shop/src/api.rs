@@ -16,8 +16,8 @@ use crate::{
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, Command, Ended, Fault, Head, HeadFault, HeatFault, Kind, Reason, Refusal, Source, State,
-    Status, Told, Trouble, Why, Wrong,
+    BED, BoardFault, Boards, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source,
+    State, Status, Told, Trouble, Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -648,7 +648,10 @@ impl<F: Files> Shop<F> {
                     j.count("rev", self.seen());
                     j.count("i", i as u32);
                     let left = self.left_on(&self.stations[i]);
-                    j.object("live", |j| write_live(j, &drives[i].status(), left));
+                    let boards = &self.stations[i].config.boards;
+                    j.object("live", |j| {
+                        write_live(j, &drives[i].status(), left, boards, drives[i].lacks());
+                    });
                 });
                 let event = json.end();
                 self.show_others(&event);
@@ -760,7 +763,7 @@ impl<F: Files> Shop<F> {
             }
             j.list("stations", |j| {
                 for (i, drive) in drives.iter().enumerate().take(self.stations.len()) {
-                    j.object("", |j| self.write_station(j, i, &drive.status()));
+                    j.object("", |j| self.write_station(j, i, &**drive));
                 }
             });
             j.list("packages", |j| {
@@ -829,8 +832,9 @@ impl<F: Files> Shop<F> {
         });
     }
 
-    fn write_station(&self, j: &mut Json, i: usize, status: &Status) {
+    fn write_station(&self, j: &mut Json, i: usize, drive: &dyn Drive) {
         let station: &Station = &self.stations[i];
+        let status = &drive.status();
         let can = &station.config.can;
         j.count("no", station.no.into());
         j.text("name", &station.config.name);
@@ -991,7 +995,10 @@ impl<F: Files> Shop<F> {
                 j.yes("short", self.is_short(station, job));
             });
         }
-        j.object("live", |j| write_live(j, status, self.left_on(station)));
+        j.object("live", |j| {
+            let left = self.left_on(station);
+            write_live(j, status, left, &station.config.boards, drive.lacks());
+        });
     }
 
     /// `names`: what it was called, in case the group has taken it out.
@@ -1197,7 +1204,7 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::OutOfBounds => "out of bounds",
         Refusal::CannotDo => "cannot",
         Refusal::Unmeasured => "not measured",
-        Refusal::NoHead => "no head",
+        Refusal::NoBoard => "no board",
         Refusal::Open => "lid open",
         Refusal::Uncooled => "not cooled",
     })
@@ -1327,7 +1334,14 @@ fn write_ended(j: &mut Json, ended: Ended) {
     }
 }
 
-fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
+fn write_live(
+    j: &mut Json,
+    status: &Status,
+    left: Option<f32>,
+    // What its own boards are called, and what one of them has not got.
+    boards: &[String],
+    lacks: Option<&str>,
+) {
     let state = match status.state {
         State::Idle => "idle",
         State::Homing => "homing",
@@ -1376,19 +1390,28 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
-                    Fault::Head(HeadFault::Lost) => "head lost",
-                    Fault::Head(HeadFault::Sensor) => "head sensor",
-                    Fault::Head(HeadFault::Late) => "head late",
-                    Fault::Head(HeadFault::Stopped) => "head stopped",
-                    Fault::Head(HeadFault::Program) => "head program",
-                    Fault::Head(HeadFault::Driver) => "head driver",
+                    Fault::Board(_, BoardFault::Lost) => "board lost",
+                    Fault::Board(_, BoardFault::Sensor) => "board sensor",
+                    Fault::Board(_, BoardFault::Late) => "board late",
+                    Fault::Board(_, BoardFault::Stopped) => "board stopped",
+                    Fault::Board(_, BoardFault::Program) => "board program",
+                    Fault::Board(_, BoardFault::Driver) => "board driver",
                 },
             );
         }
         _ => {}
     }
-    if let Head::Missing(other) = status.head {
-        j.yes("headless", true);
+    let board = |board: u8| boards.get(usize::from(board)).map_or("", String::as_str);
+    if let State::Stopped(Fault::Board(which, fault)) = status.state {
+        j.text("board", board(which));
+        if fault == BoardFault::Program
+            && let Some(what) = lacks
+        {
+            j.text("lacks", what);
+        }
+    }
+    if let Boards::Missing(which, other) = status.boards {
+        j.text("looksFor", board(which));
         if let Some(uuid) = other {
             let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
             let digits = uuid.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]);

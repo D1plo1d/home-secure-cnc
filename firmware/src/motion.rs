@@ -12,6 +12,8 @@
 //!
 //! What not every machine has shares a pool of pins (`Spare`): the settings say what each does.
 
+use alloc::boxed::Box;
+
 use esp_hal::Blocking;
 use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
 use esp_hal::canfd::{self, CanFd, StandardId};
@@ -24,24 +26,25 @@ use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
 use esp_hal::peripherals::{
     ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, GPIO54, GPIO55, LCD_CAM, TIMG1,
-    TSENS, TWAI0,
+    TSENS, TWAI0, UART1, UART2,
 };
 use esp_hal::rmt::{LoopMode, PulseCode, TxChannel};
 use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_hal::tsens::TemperatureSensor;
+use esp_hal::uart::{self, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_cnc::{
-    CHIP, Controller, HEATERS, HeadConfig, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS,
+    CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS,
     SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
     What,
 };
-use hs_boards::{Frame, Head, Power};
+use hs_boards::{Board, Boards, Frame, Moves};
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
 
-use crate::link::{Link, PIECE};
+use crate::link::{Link, PIECE, micros};
 
 /// Pulse words rendered at a time: a millisecond.
 const CHUNK: usize = 1000;
@@ -63,6 +66,8 @@ const WATCHDOG: Duration = Duration::from_millis(500);
 /// long: nobody could stop the machine from the app any more. Klipper turns its
 /// heaters off after as long without its host.
 const ALONE: Duration = Duration::from_secs(5);
+/// The most that lights on a board are told at a time.
+const COLOURS: usize = 16;
 /// Readings that make one, a millisecond apart, as Klipper takes them.
 const SAMPLES: u16 = 8;
 
@@ -80,6 +85,7 @@ pub struct MotionParts {
     pub pulses: [AnyPin<'static>; 6],
     pub extruder: [AnyPin<'static>; 2],
     pub can: TWAI0<'static>,
+    pub uarts: (UART1<'static>, UART2<'static>),
     pub enable: AnyPin<'static>,
     pub switches: [AnyPin<'static>; 3],
     pub pin_wire: Option<TxChannel<'static, Blocking>>,
@@ -98,9 +104,6 @@ pub struct MotionParts {
     pub watchdog: TIMG1<'static>,
 }
 
-/// Bits of the extruder's step and direction in a word of pulses.
-const EXTRUDER: [u16; 2] = [1 << 6, 1 << 7];
-
 /// Where the extruder's pins are connected. What a laser's is `Spare::shine` sees to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Last {
@@ -112,13 +115,30 @@ enum Last {
     Board,
 }
 
-/// What the pulses leave by, and the bus of a print head's board.
+/// What the pins of motors are connected to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Ways {
+    last: Last,
+    /// If X's motor and Y's are on boards of the printer's own, theirs may be serial wires to
+    /// one, with so many bits a second.
+    serial: [Option<u32>; 2],
+}
+
+/// What the pulses leave by, and the wires to boards of the printer's own.
 struct Bus {
     lcd: LCD_CAM<'static>,
     dma: DMA_AXI_CH0<'static>,
     pins: [AnyPin<'static>; 6],
     extruder: [AnyPin<'static>; 2],
     can: TWAI0<'static>,
+    uarts: (UART1<'static>, UART2<'static>),
+}
+
+/// The wires that go to boards of the printer's own now.
+#[derive(Default)]
+struct Wires<'a> {
+    can: Option<Can<'a>>,
+    serial: [Option<Serial<'a>>; 2],
 }
 
 type Pulses<'a> = I8080Transfer<'a, DmaTxStreamBuf, Blocking>;
@@ -128,8 +148,8 @@ impl Bus {
     fn play(
         &mut self,
         mut ahead: DmaTxStreamBuf,
-        last: Last,
-    ) -> Option<(Pulses<'_>, Option<Can<'_>>)> {
+        ways: Ways,
+    ) -> Option<(Pulses<'_>, Wires<'_>)> {
         ahead.push_with(|all| {
             all.fill(0);
             all.len()
@@ -143,14 +163,36 @@ impl Bus {
         };
         let [x_step, x_dir, y_step, y_dir, z_step, z_dir] = &mut self.pins;
         let [e_step, e_dir] = &mut self.extruder;
+        let mut wires = Wires::default();
         let bus = bus
-            .with_data0(x_step.reborrow())
-            .with_data1(x_dir.reborrow())
-            .with_data2(y_step.reborrow())
-            .with_data3(y_dir.reborrow())
             .with_data4(z_step.reborrow())
             .with_data5(z_dir.reborrow());
-        let (bus, can) = match last {
+        let config = |baud| uart::Config::default().with_baudrate(baud);
+        let bus = match ways.serial[0] {
+            None => {
+                let bus = bus.with_data0(x_step.reborrow());
+                bus.with_data1(x_dir.reborrow())
+            }
+            Some(baud) => {
+                let uart = Uart::new(self.uarts.0.reborrow(), config(baud)).ok()?;
+                let uart = uart.with_tx(x_step.reborrow()).with_rx(x_dir.reborrow());
+                wires.serial[0] = Some(Serial::new(uart, baud));
+                bus
+            }
+        };
+        let bus = match ways.serial[1] {
+            None => {
+                let bus = bus.with_data2(y_step.reborrow());
+                bus.with_data3(y_dir.reborrow())
+            }
+            Some(baud) => {
+                let uart = Uart::new(self.uarts.1.reborrow(), config(baud)).ok()?;
+                let uart = uart.with_tx(y_step.reborrow()).with_rx(y_dir.reborrow());
+                wires.serial[1] = Some(Serial::new(uart, baud));
+                bus
+            }
+        };
+        let (bus, can) = match ways.last {
             Last::Motor => {
                 let bus = bus.with_data6(e_step.reborrow());
                 (bus.with_data7(e_dir.reborrow()), None)
@@ -166,11 +208,85 @@ impl Bus {
                 (bus, Some(Can { can, rate: 0 }))
             }
         };
-        Some((bus.send(BusCommand::<u8>::None, 0, ahead).ok()?, can))
+        wires.can = can;
+        Some((bus.send(BusCommand::<u8>::None, 0, ahead).ok()?, wires))
     }
 }
 
-/// The bus that a print head's board is on.
+impl Wires<'_> {
+    /// Takes what has come to the boards, and sends what they are to be told. To be called every
+    /// millisecond or so.
+    fn tend(&mut self, boards: &mut Boards) {
+        if let Some(can) = &mut self.can {
+            can.tend(boards);
+        }
+        for (wire, serial) in (0..).zip(&mut self.serial) {
+            if let Some(serial) = serial
+                && let Some((i, _)) = boards.serial(wire)
+                && let Some(board) = boards.board(i)
+            {
+                serial.tend(board);
+            }
+        }
+    }
+}
+
+/// A serial wire to a board.
+struct Serial<'a> {
+    uart: Uart<'a, Blocking>,
+    /// What there was no room for yet, and how much of that has gone.
+    left: ([u8; 8], usize, usize),
+    /// Nanoseconds that a byte takes, and when all that was sent is out, in microseconds.
+    takes: u64,
+    out_at: u64,
+}
+
+/// Microseconds that what waits in the chip may take to go out: longer than this core is busy
+/// with anything, and not much more, as what it is told of when has to be true.
+const WAITS: u64 = 1500;
+
+impl<'a> Serial<'a> {
+    fn new(uart: Uart<'a, Blocking>, baud: u32) -> Self {
+        Self {
+            uart,
+            left: ([0; 8], 0, 0),
+            takes: 10_000_000_000 / u64::from(baud.max(1)),
+            out_at: 0,
+        }
+    }
+
+    fn tend(&mut self, board: &mut Board) {
+        let mut bytes = [0; 128];
+        // What came wrong is said again.
+        if let Ok(count) = self.uart.read_buffered(&mut bytes)
+            && count > 0
+        {
+            board.hear(micros(), &bytes[..count]);
+        }
+        loop {
+            let (bytes, at, len) = &mut self.left;
+            while *at < *len && self.uart.write_ready() {
+                let Ok(count) = self.uart.write(&bytes[*at..*len]) else {
+                    break;
+                };
+                *at += count;
+            }
+            let now = micros();
+            let from = self.out_at.max(now);
+            if *at < *len || from > now + WAITS {
+                return;
+            }
+            // Eight at most, and as good as any.
+            let Some((data, count)) = board.say(from + 8 * self.takes / 1000) else {
+                return;
+            };
+            self.left = (data, 0, count);
+            self.out_at = from + count as u64 * self.takes / 1000;
+        }
+    }
+}
+
+/// The bus that boards are on.
 struct Can<'a> {
     can: CanFd<'a, Blocking>,
     /// Bits a second, once it is on.
@@ -178,11 +294,12 @@ struct Can<'a> {
 }
 
 impl Can<'_> {
-    /// Takes what has come to `head`, and sends what that says. To be called every millisecond
+    /// Takes what has come to `boards`, and sends what those say. To be called every millisecond
     /// or so: the chip keeps some twenty frames, which take two and a half to come.
-    fn tend(&mut self, head: &mut Head) {
-        if self.rate != head.rate() {
-            self.rate = head.rate();
+    fn tend(&mut self, boards: &mut Boards) {
+        let Some(rate) = boards.rate() else { return };
+        if self.rate != rate {
+            self.rate = rate;
             // Sixteen parts of a bit, of which the last three come after it is looked at.
             let config = canfd::Config::default();
             let timing = canfd::Timing {
@@ -209,7 +326,7 @@ impl Can<'_> {
                 data,
                 len: bytes.len() as u8,
             };
-            head.hear(micros(), &frame);
+            boards.hear(micros(), &frame);
         }
         // Of those that wait the chip sends the one in its first buffer first. So they stay in
         // order as long as all are put in together, which takes less time than sending one.
@@ -218,7 +335,7 @@ impl Can<'_> {
             return;
         }
         for _ in 0..buffers {
-            let Some(frame) = head.say(micros()) else {
+            let Some(frame) = boards.say(micros()) else {
                 break;
             };
             let id = StandardId::new(frame.id).unwrap_or(StandardId::ZERO);
@@ -230,22 +347,12 @@ impl Can<'_> {
 }
 
 /// Microseconds since the chip started.
-fn micros() -> u64 {
-    Instant::now().duration_since_epoch().as_micros()
-}
-
 /// Starts the motion on the second core. The scheduler has to be running.
-/// `head` is where what is known of a print head's board is kept.
-pub fn start(
-    parts: MotionParts,
-    core: CPU_CTRL<'static>,
-    link: &'static Link,
-    head: &'static mut Option<Head>,
-) {
+pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
     static STACK: StaticCell<Stack<{ 84 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {
-        run(parts, link, head)
+        run(parts, link)
     });
 }
 
@@ -634,7 +741,7 @@ fn set_up(controller: &mut Controller<128>, settings: &Settings, powers: &mut Po
     true
 }
 
-fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>) {
+fn run(parts: MotionParts, link: &'static Link) {
     // The scheduler puts the radio's tasks on whichever core is doing less. It is
     // never this one.
     CurrentThreadHandle::get().set_priority(PRIORITY);
@@ -692,10 +799,15 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
         pins: parts.pulses,
         extruder: parts.extruder,
         can: parts.can,
+        uarts: parts.uarts,
     };
     let ahead = dma_tx_stream_buffer!(CHUNK * AHEAD, CHUNK);
-    let (mut lights, mut last) = (false, Last::Motor);
-    let Some((mut pulses, mut can)) = bus.play(ahead, last) else {
+    let mut lights = false;
+    let mut ways = Ways {
+        last: Last::Motor,
+        serial: [None; 2],
+    };
+    let Some((mut pulses, mut wires)) = bus.play(ahead, ways) else {
         return;
     };
     // When the next word of the pulses is on the pins. They are counted by the same crystal as
@@ -711,8 +823,8 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; 5];
     let mut probe_is_z = false;
-    // What is wired to a board on the print head.
-    let mut on_head: Option<HeadConfig> = None;
+    // The boards that it has of its own. The memory for them is the other core's.
+    let mut boards: Option<Box<Boards>> = None;
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
     // Once there is a first reading.
@@ -729,12 +841,16 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
 
     loop {
         // The machine rests, but its last steps may still be on their way.
-        let wanted = match (head.is_some(), controller.lights()) {
-            (true, _) => Last::Board,
-            (false, true) => Last::Nothing,
-            (false, false) => Last::Motor,
+        let own = boards.as_deref();
+        let wanted = Ways {
+            last: match (own.and_then(Boards::rate), controller.lights()) {
+                (Some(_), _) => Last::Board,
+                (None, true) => Last::Nothing,
+                (None, false) => Last::Motor,
+            },
+            serial: [0, 1].map(|wire| Some(own?.serial(wire)?.1)),
         };
-        if controller.lights() != lights || wanted != last {
+        if controller.lights() != lights || wanted != ways {
             powers.spare.gate(false);
             let since = Instant::now();
             while pulses.available_bytes() < CHUNK * AHEAD && since.elapsed() < STUCK {
@@ -742,11 +858,11 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
             }
             // The last few are on their way out of the chip.
             while !pulses.is_done() && since.elapsed() < STUCK {}
-            (lights, last) = (controller.lights(), wanted);
+            (lights, ways) = (controller.lights(), wanted);
             let (_, ahead) = pulses.cancel();
-            drop(can);
+            drop(wires);
             powers.spare.shine(false);
-            let Some(again) = bus.play(ahead, last) else {
+            let Some(again) = bus.play(ahead, ways) else {
                 // As when the pulses run dry.
                 powers.off();
                 enable.set_high();
@@ -754,7 +870,7 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
                     core::hint::spin_loop();
                 }
             };
-            (pulses, can) = again;
+            (pulses, wires) = again;
             plays = micros() + ahead_us;
             powers.spare.shine(lights);
             filled = Instant::now();
@@ -773,8 +889,8 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
         }
         let ready = AHEAD - (pulses.available_bytes() / CHUNK).min(AHEAD);
         least = least.min(ready as u8);
-        if let (Some(head), Some(can)) = (&mut *head, &mut can) {
-            can.tend(head);
+        if let Some(boards) = &mut boards {
+            wires.tend(boards);
         }
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
@@ -791,13 +907,19 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
                 open,
                 uncooled,
                 late: [0.0; 4],
+                armed: None,
             };
-            if let Some(head) = &*head {
-                head.look(micros(), closes, probe_is_z, &mut inputs);
+            if let Some(boards) = &boards {
+                boards.look(micros(), closes, probe_is_z, &mut inputs);
             }
             controller.render(&mut words, inputs);
-            if let Some(head) = head.as_mut().filter(|_| !controller.lights()) {
-                head.play(micros(), plays, &words, EXTRUDER);
+            if let Some(boards) = &mut boards {
+                let moves = Moves {
+                    lifts: controller.lifts(),
+                    counts: controller.counts(),
+                    lights: controller.lights(),
+                };
+                boards.play(micros(), plays, &words, moves);
             }
             plays += CHUNK as u64;
             powers.spare.gate(controller.may_light());
@@ -817,18 +939,21 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
             }
             powers.tend();
         }
-        if let Some(head) = &mut *head {
+        if let Some(boards) = &mut boards {
             let now = micros();
-            if let Some((at, bytes)) = head.piece() {
-                link.list(at, bytes);
-                head.took();
+            for i in 0..hs_boards::BOARDS {
+                if let Some(board) = boards.board(i)
+                    && let Some((at, bytes)) = board.piece()
+                {
+                    link.list(i, at, bytes);
+                    board.took();
+                }
             }
-            link.words(|words| head.set_words(now, words));
-            head.set_near(now, controller.is_seeking());
-            head.tend(now);
-            controller.set_head(head.stands());
-            if let Some(fault) = head.fault() {
-                controller.head_fails(fault);
+            link.programs(|i, program| boards.set_program(now, i, program));
+            boards.tend(now, controller.is_seeking(), controller.arms());
+            controller.set_boards(boards.stands());
+            if let Some((board, fault)) = boards.fault() {
+                controller.board_fails(board, fault);
             }
         }
         if let Some(settings) = link.settings() {
@@ -843,15 +968,11 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
                         probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
-                        // One that is wired as it was goes on as it did.
-                        if on_head != settings.head {
-                            let sensor = &settings.sensors[0];
-                            *head = settings.head.map(|on| Head::new(&on, sensor, micros()));
-                            on_head = settings.head;
-                        }
-                        controller.set_head(match &*head {
-                            Some(head) => head.stands(),
-                            None => hs_cnc::Head::None,
+                        // Boards that are wired as they were go on as they did.
+                        link.boards(&mut boards);
+                        controller.set_boards(match &boards {
+                            Some(boards) => boards.stands(),
+                            None => hs_cnc::Boards::None,
                         });
                         Ok(())
                     }
@@ -898,28 +1019,19 @@ fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>)
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
             let mut readings = sensors.read();
-            if let (Some(on), Some(head)) = (&on_head, &*head)
-                && on.heater.is_some()
-            {
-                readings[0] = head.nozzle(micros());
+            if let Some(boards) = &boards {
+                boards.read(micros(), &mut readings);
             }
             let mut wanted = controller.tick(ms, readings);
-            if let (Some(on), Some(head)) = (&on_head, &mut *head) {
-                head.set(Power {
-                    heat: wanted.heat[0],
-                    fan: wanted.fan,
-                    nozzle_fan: wanted.nozzle_fan,
-                    holds: controller.status().holds,
-                });
+            if let Some(boards) = &mut boards {
+                boards.set(micros(), &wanted, controller.status().holds);
                 // What is there is not here, whatever may be connected to these pins.
-                if on.heater.is_some() {
-                    wanted.heat[0] = 0.0;
-                }
-                if on.fan[0].is_some() {
-                    wanted.fan = 0.0;
-                }
-                if on.nozzle_fan[0].is_some() {
-                    wanted.nozzle_fan = 0.0;
+                boards.leave(&mut wanted);
+                if boards.takes().lights {
+                    for _ in 0..COLOURS {
+                        let Some(colour) = controller.colour() else { break };
+                        boards.set_light(&colour);
+                    }
                 }
             }
             powers.wanted = wanted;

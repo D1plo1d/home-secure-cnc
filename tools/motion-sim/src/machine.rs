@@ -6,6 +6,7 @@
 
 use crate::board::Sim;
 use crate::{Printer, printer_config};
+use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
@@ -666,9 +667,12 @@ impl<const N: usize> Machine<N> {
         self.controller.render(&mut words, inputs);
         let arms = self.controller.arms();
         if let Some(boards) = &mut self.boards {
-            let (lifts, counts) = (self.controller.lifts(), self.controller.counts());
-            let behind = BEHIND as u32;
-            boards.play(self.ms, behind, &words, near, arms, lifts, counts);
+            let moves = Moves {
+                lifts: self.controller.lifts(),
+                counts: self.controller.counts(),
+                lights: self.controller.lights(),
+            };
+            boards.play(self.ms, BEHIND as u32, &words, near, arms, moves);
         }
         self.buffer.push_back((words, self.controller.lights()));
         let (mut words, lights) = self.buffer.pop_front().expect("never empty");
