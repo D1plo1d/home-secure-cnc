@@ -170,7 +170,7 @@ impl Macros {
             let is_due = |due: u32| now.wrapping_sub(due) < u32::MAX / 2;
             if later.due.is_some_and(is_due) {
                 let name = format!("delayed_gcode {}", later.name);
-                let errand = Errand::Template(name.into(), later.gcode.clone());
+                let errand = Errand::Template(name, later.gcode.clone());
                 if self.waiting.len() < WAITING {
                     self.later[i].due = None;
                     self.waiting.push_back(errand);

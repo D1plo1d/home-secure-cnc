@@ -532,7 +532,9 @@ fn only_the_part_of_the_bed_that_is_used_is_measured() {
     // It felt nine places and not 42, all of them there.
     let path = m.path.take().unwrap();
     let low = path.windows(2).filter(|w| w[0][2] > 1.5 && w[1][2] <= 1.5);
-    let felt: Vec<_> = low.map(|w| [w[1][0] - 30.0, w[1][1] + 5.0]).collect();
+    let mut felt: Vec<_> = low.map(|w| [w[1][0] - 30.0, w[1][1] + 5.0]).collect();
+    // From where it felt last it goes down once more, to print.
+    felt.dedup_by(|a, b| (0..2).all(|i| (a[i] - b[i]).abs() < 0.1));
     let there = |at: &[f64; 2]| at.iter().all(|v| (59.0..111.0).contains(v));
     assert_eq!(felt.iter().filter(|at| there(at)).count(), 9, "{felt:?}");
     m.path = Some(path);
