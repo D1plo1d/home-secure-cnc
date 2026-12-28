@@ -4,6 +4,8 @@
 
     compare.py fuzz [first] [count]  printers and jobs made up from these seeds
     compare.py seed <number> [dir]   one of them, in more detail, and kept in a directory
+    compare.py bends [first] [count] the same with objects left out, skew, a bed that leans and
+                                     towers to find a setting with; and `bend <number> [dir]`
     compare.py job <printer.cfg> <job.gcode> [X Y Z]
 
 Both get the same printer.cfg and the same G-code. Klipper (`reference.py`) says when its
@@ -412,6 +414,11 @@ def tell(scene):
     return "\n".join(lines + [f"    WRONG {why}" for why in judge(scene)])
 
 
+def made(seed):
+    """`BENDS=1`: with what is done to a move on its way to the motors."""
+    return (printers.bent if os.environ.get("BENDS") else printers.made_up)(seed)
+
+
 def one(klipper, config, at, job):
     with tempfile.TemporaryDirectory() as place:
         us, them, told, scenes, motion = record(klipper, config, job, at, place)
@@ -429,7 +436,7 @@ def work(seeds, results):
     klipper = Klipper()
     while (seed := seeds.get()) is not None:
         try:
-            scenes, told = one(klipper, *printers.made_up(seed))
+            scenes, told = one(klipper, *made(seed))
             wrong = [f"scene {s['scene']}: {w}" for s in scenes for w in judge(s)]
             if told["bad"]:
                 wrong.append(f"{told['bad']} bad pulses")
@@ -499,6 +506,9 @@ def fuzz(first, count):
 
 def main():
     what, *rest = sys.argv[1:] or ["fuzz"]
+    if what in ("bends", "bend"):
+        os.environ["BENDS"] = "1"
+        what = {"bends": "fuzz", "bend": "seed"}[what]
     if what == "job":
         config, job = (open(name).read() for name in rest[:2])
         at = [float(v) for v in rest[2:5]] or [100.0, 100.0, 10.0]
@@ -508,7 +518,7 @@ def main():
             print(tell(scene))
         return int(any(judge(scene) for scene in scenes))
     if what == "seed":
-        config, at, job = printers.made_up(int(rest[0]))
+        config, at, job = made(int(rest[0]))
         if len(rest) > 1:
             for name, text in (("printer.cfg", config), ("job.gcode", job)):
                 with open(os.path.join(rest[1], name), "w") as file:

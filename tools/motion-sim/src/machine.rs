@@ -92,6 +92,7 @@ pub fn printer_profile() -> Profile {
         retraction: None,
         filament_turn: 0.0,
         unmeasured: [None; 4],
+        more: hs_cnc::More::NONE,
     }
 }
 
@@ -630,16 +631,19 @@ impl<const N: usize> Machine<N> {
                 self.colours.push((self.ms, colour));
             }
         }
-        while !self.fed
-            && let Some((at, room)) = self.controller.wants()
-        {
-            let from = at as usize;
-            let to = from + room.min(512);
-            self.controller.feed(at, &self.job[from..to]);
-        }
-        for _ in 0..64 {
-            if !self.controller.work() && !self.see_to_macros() {
-                break;
+        // With more look-ahead than fits on the chip it also reads as fast as it likes.
+        for _ in 0..if N > 1024 { 100 } else { 1 } {
+            while !self.fed
+                && let Some((at, room)) = self.controller.wants()
+            {
+                let from = at as usize;
+                let to = from + room.min(512);
+                self.controller.feed(at, &self.job[from..to]);
+            }
+            for _ in 0..64 {
+                if !self.controller.work() && !self.see_to_macros() {
+                    break;
+                }
             }
         }
         let mut words = [0; MS];
@@ -718,8 +722,8 @@ impl<const N: usize> Machine<N> {
         self.step();
         let done = self.until(seconds, |m| {
             let status = m.controller.status();
-            status.state == State::Idle && !status.moving
-        });
+            matches!(status.state, State::Idle | State::Stopped(_)) && !status.moving
+        }) && self.controller.status().state == State::Idle;
         // For the pins to catch up.
         self.run(BEHIND as u32);
         done

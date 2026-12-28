@@ -549,6 +549,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        screws: Default::default(),
         slicing: String::new(),
         settings: String::new(),
     };

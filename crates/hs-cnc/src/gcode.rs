@@ -94,7 +94,7 @@ impl Line {
     }
 }
 
-fn mark(bytes: impl Iterator<Item = u8>) -> u64 {
+pub(crate) fn mark(bytes: impl Iterator<Item = u8>) -> u64 {
     bytes.fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
         (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
@@ -251,6 +251,18 @@ impl<'a> Value<'a> {
         let mut room = [0; 40];
         let number = self.text(&mut room)?.trim().parse::<f64>();
         number.ok().filter(|n| n.is_finite()).ok_or(Unreadable)
+    }
+
+    /// As so many numbers with commas in between.
+    pub fn numbers<const N: usize>(self) -> Option<[f64; N]> {
+        let mut room = [0; 100];
+        let mut pieces = self.text(&mut room).ok()?.split(',');
+        let mut out = [0.0; N];
+        for number in &mut out {
+            let piece = pieces.next()?.trim().parse::<f64>().ok();
+            *number = piece.filter(|n| n.is_finite())?;
+        }
+        pieces.next().is_none().then_some(out)
     }
 
     /// A number that stands for it, and as good as surely for nothing else (FNV-1a).

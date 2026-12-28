@@ -29,9 +29,10 @@ use crate::extra::{
 };
 use crate::{
     BED, BedArea, Control, Cooling, DriverConfig, Extra, Extras, FanConfig, FilamentSensor,
-    HEATERS, HeadConfig, HeadHeater, HeadPin, HeaterConfig, HomeConfig, Kind, Laser, NOZZLE, Names,
-    NozzleFan, Order, Probe, Profile, Retraction, Rule, SENSE_PINS, SMOOTH_TIME, SPARE_PINS,
-    Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
+    HEATERS, HeadConfig, HeadHeater, HeadPin, HeaterConfig, HomeConfig, Kind, Laser, More, NOZZLE,
+    Names, NozzleFan, Order, Probe, Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS,
+    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Thermistor, Tools, Verify, What,
+    Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -161,6 +162,39 @@ impl<'a> Config<'a> {
         self.number_or(section, key, 0.0, range)
     }
 
+    /// Whether a setting is there and says yes.
+    fn is_yes(&self, section: &str, key: &str) -> bool {
+        self.get(section, key).is_some_and(|value| {
+            ["true", "yes", "1", "on"]
+                .iter()
+                .any(|yes| value.eq_ignore_ascii_case(yes))
+        })
+    }
+
+    /// Numbers with commas in between, or each on a line of its own that begins with a space.
+    /// Nothing for what is none.
+    fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
+        let (mut inside, mut open) = (false, false);
+        let section = Words::mark(section.as_bytes());
+        let key = Words::mark(key.as_bytes());
+        let lines = self.0.lines().filter_map(move |line| {
+            if let Some(name) = heading(line) {
+                (inside, open) = (Words::mark(name.as_bytes()) == section, false);
+                return None;
+            }
+            if line.starts_with([' ', '\t']) {
+                return (inside && open).then(|| uncommented(line));
+            }
+            open = false;
+            let (name, value) = line.split_once([':', '=']).filter(|_| inside)?;
+            open = Words::mark(name.trim().as_bytes()) == key;
+            open.then(|| uncommented(value))
+        });
+        let pieces = lines.flat_map(|line| line.split(',').map(str::trim));
+        let pieces = pieces.filter(|piece| !piece.is_empty());
+        pieces.map(|piece| piece.parse().ok().filter(|v: &f32| v.is_finite()))
+    }
+
     /// Two numbers with a comma in between; one alone is both if `alone`.
     fn pair(
         &self,
@@ -188,6 +222,12 @@ impl Config<'_> {
         self.get("home_secure", "unmeasured")
             .is_some_and(|all| all.split_ascii_whitespace().any(|one| one == what))
     }
+}
+
+/// What a setting of a `printer.cfg` says, if it is there. Of a value of several lines only the
+/// first.
+pub fn setting<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
+    Config(text).get(section, key)
 }
 
 fn heading(line: &str) -> Option<&str> {
@@ -554,6 +594,7 @@ impl Settings {
                     _ => 0.0,
                 },
                 unmeasured,
+                more: more(config)?,
             },
             sensors,
             closes: [false, false, false, false, filament.1],
@@ -783,8 +824,118 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
             .min(10.0),
         pin,
         homes,
+        samples: samples(config, section)?,
     };
     Ok(Some((probe, is_reversed(config.get(section, key)))))
+}
+
+/// How often the probe feels each place.
+fn samples(config: &Config<'_>, section: &'static str) -> Result<Samples, Wrong> {
+    let usual = Samples::USUAL;
+    let or = |key, usual, range| config.number_or(section, key, usual, range);
+    let most = crate::controller::SAMPLES as f32;
+    Ok(Samples {
+        count: or("samples", 1.0, 1.0..=most)? as u8,
+        lift: [
+            or("sample_retract_dist", usual.lift[0], 0.1..=50.0)?,
+            or(
+                "lift_speed",
+                or("speed", usual.lift[1], 0.1..=100.0)?,
+                0.1..=500.0,
+            )?,
+        ],
+        tolerance: or("samples_tolerance", usual.tolerance, 0.0..=10.0)?,
+        retries: or("samples_tolerance_retries", 0.0, 0.0..=255.0)? as u8,
+        median: match config.get(section, "samples_result") {
+            None | Some("average") => false,
+            Some("median") => true,
+            Some(_) => return Err(wrong(section, "samples_result", Why::Unsupported)),
+        },
+    })
+}
+
+/// Pairs of numbers, one behind the other or each on a line of its own.
+fn places<const N: usize>(
+    config: &Config<'_>,
+    section: &'static str,
+    key: &'static str,
+) -> Result<[Option<[f32; 2]>; N], Wrong> {
+    let mut out = [None; N];
+    let mut first = None;
+    let mut count = 0;
+    for number in config.list(section, key) {
+        let number = number.ok_or(wrong(section, key, Why::Number))?;
+        match first.take() {
+            None => first = Some(number),
+            Some(x) => {
+                let free = out.get_mut(count);
+                *free.ok_or(wrong(section, key, Why::Unsupported))? = Some([x, number]);
+                count += 1;
+            }
+        }
+    }
+    match first {
+        None => Ok(out),
+        Some(_) => Err(wrong(section, key, Why::Number)),
+    }
+}
+
+/// What takes a section of its own for commands that other machines do not know.
+fn more(config: &Config<'_>) -> Result<More, Wrong> {
+    let mut more = More {
+        force: config.is_yes("force_move", "enable_force_move"),
+        loops: config.has("sdcard_loop"),
+        ..More::NONE
+    };
+    let skew = "skew_correction";
+    if config.has(skew) {
+        let mut skews = [None; SKEWS];
+        let named = config.0.lines().filter_map(heading);
+        let named = named.filter_map(|section| Some((section, section.split_once(' ')?)));
+        let mut free = skews.iter_mut();
+        for (section, (_, name)) in named.filter(|(_, (kind, _))| *kind == skew) {
+            let of = |key| {
+                let value = config.get(section, key);
+                let value = value.ok_or(wrong(skew, key, Why::Missing))?;
+                let value = value.parse::<f64>().ok().filter(|v| v.abs() < 1.0);
+                value.ok_or(wrong(skew, key, Why::Number))
+            };
+            let free = free
+                .next()
+                .ok_or(wrong(skew, "xy_skew", Why::Unsupported))?;
+            *free = Some((
+                Words::mark(name.trim().as_bytes()),
+                [of("xy_skew")?, of("xz_skew")?, of("yz_skew")?],
+            ));
+        }
+        more.skews = Some(skews);
+    }
+    let across = |section| {
+        let height = config.number_or(section, "horizontal_move_z", 5.0, 0.0..=100.0)?;
+        let speed = config.number_or(section, "speed", 50.0, 0.01..=10_000.0)?;
+        Ok([height, speed])
+    };
+    let screws = "screws_tilt_adjust";
+    if config.has(screws) {
+        const KEYS: [&str; SCREWS] = [
+            "screw1", "screw2", "screw3", "screw4", "screw5", "screw6", "screw7", "screw8",
+        ];
+        for (screw, key) in more.screws.iter_mut().zip(KEYS) {
+            *screw = config.pair(screws, key, false)?;
+        }
+        more.across[0] = across(screws)?;
+        if more.screws[..3].contains(&None) {
+            return Err(wrong(screws, "screw3", Why::Missing));
+        }
+    }
+    let tilt = "bed_tilt";
+    if config.has(tilt) {
+        let or = |key| config.number_or(tilt, key, 0.0, -10.0..=10.0);
+        more.tilt = Some([or("x_adjust")?, or("y_adjust")?, or("z_adjust")?]);
+        more.tilts = places(config, tilt, "points")?;
+        more.across[1] = across(tilt)?;
+    }
+    Ok(more)
 }
 
 /// Where to measure the bed, if it is to be.
@@ -836,6 +987,13 @@ fn bed(
         max: to,
         count: count.map(|count| (count as usize).min(MESH)),
         fade: [whole, none.max(whole)],
+        across: [
+            // The probe is not always out of the way before it is up.
+            config
+                .number_or(section, "horizontal_move_z", 5.0, 0.1..=100.0)?
+                .max(1.0),
+            config.number_or(section, "speed", 50.0, 0.1..=2000.0)?,
+        ],
     }))
 }
 
@@ -1684,15 +1842,7 @@ fn extras(
                 What::Fan(slot, fan(config, section, kind)?, speed(1.0)?, rule)
             }
             "output_pin" | "pwm_tool" | "pwm_cycle_time" => {
-                let yes = |key| {
-                    let value = config.get(section, key);
-                    value.is_some_and(|value| {
-                        ["true", "yes", "1", "on"]
-                            .iter()
-                            .any(|yes| value.eq_ignore_ascii_case(yes))
-                    })
-                };
-                let shares = kind != "output_pin" || yes("pwm");
+                let shares = kind != "output_pin" || config.is_yes(section, "pwm");
                 let scale = match shares {
                     true => or("scale", 1.0, f32::MIN_POSITIVE..=1e9)?,
                     false => 1.0,

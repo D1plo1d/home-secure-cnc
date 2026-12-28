@@ -243,7 +243,7 @@ pub fn start(
     head: &'static mut Option<Head>,
 ) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
-    static STACK: StaticCell<Stack<{ 80 * 1024 }>> = StaticCell::new();
+    static STACK: StaticCell<Stack<{ 84 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {
         run(parts, link, head)
     });

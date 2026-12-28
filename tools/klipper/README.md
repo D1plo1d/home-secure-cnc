@@ -24,6 +24,10 @@ tools/klipper/compare.py job printer.cfg job.gcode 100 100 10
   `SET_GCODE_OFFSET`, `G10`, `G11`, `SET_RETRACTION`, states that are saved and restored,
   commands that nobody knows, macros (`MACROS`), and places and filament said from zero or from where it is.
 
+`compare.py bends 1 30` does the same with what is done to a move between the G-code and the
+motors: objects that are left out, axes that are not square, a bed that leans, and towers to find a setting
+with. Of 122 such jobs one was off, by 4 µm: its extruder turned round every 0.02 mm.
+
 A step may be off by 1 µm, by 5 µs and by 2 µs for each second of the job. CI compares sixty
 jobs. `compare.py seed <n>` shows one of them in detail, and `docs/motion.md` has what came out
 and what is different on purpose.
@@ -57,7 +61,7 @@ simulated as Print Secure's are, where `reference.py` runs it without.
   heaters never get hot at quite the same moment: each wait is held against how hot its own heater was.
 - `extras.py 1 100` makes up printers with what not every one has: more fans of every kind, pins, lights,
   servos and a chamber heater. It compares what every pin and every light is told, and when.
-- `refusals.py` gives both some 250 lines, one at a time. What only one refuses is in there, with why.
+- `refusals.py` gives both some 320 lines, one at a time. What only one refuses is in there, with why.
 
 `outputs.py show <seed>` and `heat.py show <seed>` show one of them. What came out is in
 [`docs/machine.md`](../../docs/machine.md#beside-klipper).

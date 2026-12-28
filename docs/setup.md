@@ -153,12 +153,13 @@ that is on a CAN bus is used as it is, with its pins and its driver ([`head.md`]
 | `[printer]` | `kinematics` (`cartesian`, `corexy`, `delta`), speeds, accelerations, `delta_radius`, `print_radius` |
 | `[stepper_x]`, `_y`, `_z` | distances, steps, switches, homing |
 | `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too |
-| `[probe]`, `[bltouch]` | offsets, speed. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
+| `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |
 | `[verify_heater extruder]`, `heater_bed`, `[idle_timeout]` | as in Klipper, but for `gcode` |
 | `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
+| `[skew_correction]`, `[bed_tilt]`, `[screws_tilt_adjust]`, `[force_move]`, `[sdcard_loop]`, `[exclude_object]` | as in Klipper. Up to four `[skew_correction name]`, eight screws and nine `points` |
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |

@@ -159,6 +159,11 @@ impl<const N: usize> Engine<N> {
         self.planner.is_full()
     }
 
+    /// Whether about so many seconds of moves are queued.
+    pub fn has_enough(&self, seconds: f32) -> bool {
+        self.planner.has_enough(seconds)
+    }
+
     /// Where the machine is going to end up, in millimetres.
     pub fn end(&self) -> [f32; 3] {
         self.planner.end()

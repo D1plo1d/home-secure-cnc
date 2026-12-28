@@ -127,6 +127,10 @@ fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
         made: place.made.concat(),
         z: place.z,
         raised: place.raised,
+        left_out: {
+            let all = place.left_out.iter().flatten();
+            all.flat_map(|(object, at)| [*object, *at]).collect()
+        },
     };
     let mut bytes = trail.to_delimited();
     bytes.resize(RECORD, 0);
@@ -171,6 +175,10 @@ fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
         ],
         z: trail.z,
         raised: trail.raised,
+        left_out: {
+            let mut all = trail.left_out.as_chunks().0.iter();
+            core::array::from_fn(|_| all.next().map(|[object, at]| (*object, *at)))
+        },
     };
     Some((trail, place))
 }
@@ -463,6 +471,7 @@ mod tests {
                 made: [[10.0, 20.0, 0.2], [30.0, 40.0, 5.0]],
                 z: 4.8,
                 raised: 10.0,
+                left_out: core::array::from_fn(|i| (i < 2).then_some((7 + i as u32, 99))),
             };
             let bytes = write(&place, &job, 9, mesh.is_some());
             assert_eq!(bytes.len(), RECORD);
@@ -475,6 +484,7 @@ mod tests {
             );
             assert_eq!((back.fan, back.speed, back.zero), (0.5, 1.2, place.zero));
             assert_eq!((back.made, back.z, back.raised), (place.made, 4.8, 10.0));
+            assert_eq!(back.left_out, place.left_out);
             assert_eq!(back.mesh.is_some(), mesh.is_some());
             if let (Some(a), Some(b)) = (back.mesh, mesh) {
                 for (x, y) in [(10.0, 12.0), (99.0, 150.0), (200.0, 210.0), (0.0, 300.0)] {

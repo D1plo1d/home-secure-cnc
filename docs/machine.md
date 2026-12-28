@@ -107,7 +107,7 @@ is in [`motion.md`](motion.md#beside-klipper-step-by-step).) All of that is simu
 - **What not every machine has** (`extras.py`): in 300 made-up printers with fans of every kind, pins,
   lights and servos every pin and light was told the same at the same time, but for one fan that
   went at another speed for half a second in Klipper.
-- **What is refused** (`refusals.py`): 252 lines, good and bad.
+- **What is refused** (`refusals.py`): 318 lines, good and bad.
 
 What was different by accident, and is as with Klipper now:
 
@@ -141,10 +141,10 @@ What was different by accident, and is as with Klipper now:
 ### What Klipper has and this does not
 
 A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`SET_STEPPER_ENABLE`, `FORCE_MOVE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, templates for
+`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, templates for
 lights and pins (`[display_template]`), lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
-and the like) and a second extruder. One that heats something there is not ends the print. `PID_CALIBRATE` is in the app and not in G-code, and so is
-all that `SAVE_CONFIG` is for.
+and the like) and a second extruder. One that heats something there is not ends the print. What `PID_CALIBRATE` comes to is kept from the
+app, and so is all else that `SAVE_CONFIG` is for.
 
 ## Homing
 
@@ -283,6 +283,15 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
     `G11`, `SET_RETRACTION`;
   - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`. There is one
     mesh, whatever its name. If none is known, the last one measures it;
+  - what is done to a move on its way to the motors: `SET_SKEW`, `SKEW_PROFILE LOAD=`, `GET_CURRENT_SKEW`,
+    `CALC_MEASURED_SKEW` (with `[skew_correction]`), `[bed_tilt]`, `TUNING_TOWER`, and
+    `EXCLUDE_OBJECT` and what goes with it: see [below](#something-has-come-off);
+  - asking the probe: `PROBE`, `PROBE_ACCURACY`, `SCREWS_TILT_CALCULATE` (`[screws_tilt_adjust]`),
+    `BED_TILT_CALIBRATE`. All read `samples` and what goes with it. The app shows what came out;
+  - one motor by itself: `STEPPER_BUZZ`, and with `[force_move]` `FORCE_MOVE` and
+    `SET_KINEMATIC_POSITION`;
+  - going round: `SDCARD_LOOP_BEGIN`, `SDCARD_LOOP_END`, `SDCARD_LOOP_DESIST` (`[sdcard_loop]`);
+  - `PID_CALIBRATE`;
   - the job: `PAUSE`, `CANCEL_PRINT`, and `M112`, which turns everything off.
 - Macros from the machine's `printer.cfg`: [`macros.md`](macros.md).
 - All that a job says like that is for that job alone, `M204`, `M220`, `M221` and `G92` too, and
@@ -291,10 +300,31 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
   Klipper.
 - As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
 - Other `M` codes and word commands are passed over, as Klipper passes over what it does not
-  know. Of Klipper's, these would change where or how the head goes: `SET_KINEMATIC_POSITION`, `FORCE_MOVE`, `MANUAL_STEPPER`, `SYNC_EXTRUDER_MOTION`, `SET_SKEW`,
-  `BED_MESH_OFFSET` and `TUNING_TOWER`.
+  know. Of Klipper's, these would change where or how the head goes: `MANUAL_STEPPER`, `SYNC_EXTRUDER_MOTION` and
+  `BED_MESH_OFFSET`.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.
+
+### Something has come off
+
+A slicer that is told to label what it prints says which object each line is for
+(`EXCLUDE_OBJECT_DEFINE`, `EXCLUDE_OBJECT_START`, `EXCLUDE_OBJECT_END`). If one comes off the bed while it
+prints, the app has a list and a picture of what is on it, and one touch leaves that out while
+the rest goes on. Another has it made again. Up to 16 can be left out. What goes on is what Klipper's
+`[exclude_object]` makes of it, step for step (`tools/klipper/compare.py bends`), and it is remembered
+over a power cut.
+
+The printer reads some ten seconds ahead, or 128 moves if those are shorter. That much of the object is
+still made.
+
+### What is different on purpose here
+
+| | Klipper | here |
+|---|---|---|
+| `FORCE_MOVE` and `STEPPER_BUZZ` without `ACCEL` | from rest to full speed at once | speeds up as the machine may |
+| `SET_SKEW`, `TUNING_TOWER`, a bed's tilt, objects that are left out | until it is restarted | for that job |
+| `BED_TILT_CALIBRATE` | `SAVE_CONFIG` writes it down | the app says what to write into the settings |
+| `EXCLUDE_OBJECT` for the first time while a tower is made | fails when the next object begins | works |
 
 ## Not built yet
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan};
+use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan, SCREWS, SKEWS, Skew};
 use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
@@ -95,6 +95,71 @@ pub struct Probe {
     pub pin: bool,
     /// Whether it is Z's switch as well. If not, it is [`Inputs::probe`](crate::Inputs).
     pub homes: bool,
+    /// How often it feels each place.
+    pub samples: Samples,
+}
+
+/// How often to feel the bed at each place, and what that comes to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Samples {
+    /// How often.
+    pub count: u8,
+    /// How far to go up in between, in millimetres, and how fast, mm/s.
+    pub lift: [f32; 2],
+    /// How much they may differ, in millimetres, and how often to begin again if they do.
+    pub tolerance: f32,
+    /// See [`Self::tolerance`].
+    pub retries: u8,
+    /// Whether the middle one counts, and not the average.
+    pub median: bool,
+}
+
+impl Samples {
+    /// Once.
+    pub const USUAL: Self = Self {
+        count: 1,
+        lift: [2.0, 5.0],
+        tolerance: 0.1,
+        retries: 0,
+        median: false,
+    };
+}
+
+/// The most places to feel how the bed leans.
+pub const TILTS: usize = 9;
+
+/// What some machines have in their settings for commands that others do not know.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct More {
+    /// `[force_move]`: a job may move a motor by itself, and say where the head is.
+    pub force: bool,
+    /// `[sdcard_loop]`.
+    pub loops: bool,
+    /// `[skew_correction]`, and those that have a name.
+    pub skews: Option<[Option<(u64, Skew)>; SKEWS]>,
+    /// Where the bed's screws are.
+    pub screws: [Option<[f32; 2]>; SCREWS],
+    /// `[bed_tilt]`: how much higher the bed is for each millimetre of X and of Y, and at
+    /// zero; and where to feel that.
+    pub tilt: Option<[f32; 3]>,
+    /// See [`Self::tilt`].
+    pub tilts: [Option<[f32; 2]>; TILTS],
+    /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
+    /// and per second. And between the places for the tilt.
+    pub across: [[f32; 2]; 2],
+}
+
+impl More {
+    /// Nothing of all that.
+    pub const NONE: Self = Self {
+        force: false,
+        loops: false,
+        skews: None,
+        screws: [None; SCREWS],
+        tilt: None,
+        tilts: [None; TILTS],
+        across: [[5.0, 50.0]; 2],
+    };
 }
 
 /// Where to measure how flat the bed is.
@@ -108,6 +173,8 @@ pub struct BedArea {
     pub count: [usize; 2],
     /// How high the head follows the bed whole, and from where on not at all.
     pub fade: [f32; 2],
+    /// How high to go across, in millimetres, and how fast, mm/s.
+    pub across: [f32; 2],
 }
 
 /// What says whether there is filament.
@@ -259,6 +326,8 @@ pub struct Profile {
     /// motor goes: the millimetres that `engine` has for one, which are not true. It
     /// only turns to be measured then.
     pub unmeasured: [Option<f32>; 4],
+    /// What takes a section of its own.
+    pub more: More,
 }
 
 impl Profile {
