@@ -65,10 +65,8 @@ STEP files can be printed as well, and DXF drawings cut by a laser.
 ## Where it is
 
 There is too little room in the firmware for it. So it is a file like Cura's, on the SD card and from
-there in the browser: 97 kB for the slicer, and 2.4 MB for what reads STEP. The app gets each when it is
-first needed, from this repository, and devices that share a queue give them to each other
-([`slicer.md`](slicer.md#which-slicer-a-printer-has)). A printer without a card asks for them again after a
-restart.
+there in the browser: 97 kB for the slicer, and 2.4 MB for what reads STEP. Or without a card only in the
+browser. [`slicer.md`](slicer.md#which-slicer-a-printer-has) says how they get there.
 
 `crates/hs-mill` does the work, in WebAssembly (`web/mill/build.sh`). `web/mill` is its page, and
 `web/cutter/drawing.js` reads drawings for this and for the laser. `web/step` has what reads STEP. All of

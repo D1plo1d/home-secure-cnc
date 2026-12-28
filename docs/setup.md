@@ -5,7 +5,7 @@ The app asks.
 
 ## In the app
 
-1. **Which one.** 617 of Cura's printers by name, any other printer, a CNC
+1. **Which one.** 617 of Cura's printers by name ([where that list is](slicer.md#which-slicer-a-printer-has); without it the rest of this still works), any other printer, a CNC
    mill, or a laser cutter. What it has can be changed right after, or at any later time: a print
    head, a laser, a spindle, or several of them. What is known of the rest stays, and only what the
    new tool brings is asked for and tried. If Cura has one name for several, which of them exactly.
@@ -208,8 +208,8 @@ reads the barcode in it (EAN-13, EAN-8, UPC-A). The photo stays in the browser.
 
 The number is looked up in a list of 13,616, from two open databases:
 [OpenPrintTag's](https://github.com/OpenPrintTag/openprinttag-database) and the
-[Open Filament Database](https://openfilamentdatabase.org). It comes with the
-slicer, from the device, so nobody is told what you buy. Many spools are in no
+[Open Filament Database](https://openfilamentdatabase.org). The
+browser has the whole list, from the device or from where it is published, so nobody is told what you buy. Many spools are in no
 list. Then a person says what it is once, and the device knows that barcode from
 then on, up to 60 of them. That comes before the list, so a mistake in it can be
 put right too.

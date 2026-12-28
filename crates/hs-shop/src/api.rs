@@ -367,8 +367,16 @@ impl<F: Files> Shop<F> {
                 if offer.approved && !owner {
                     return Some(Err("owner"));
                 }
+                if self.is_copying() {
+                    // From the card, and it may well be this one.
+                    return Some(Err("busy"));
+                }
                 let wanted = self.offer_slicer(&offer.release, &offer.signature, offer.approved);
                 Some(wanted.map(|wanted| number(wanted.into())))
+            }
+            What::GetSlicer(role) => {
+                let role = Role::ALL.get(role as usize)?;
+                no(self.ask_for(*role), "gone")
             }
             What::GiveSlicer(piece) => Some(self.give_pack(piece.at, &piece.data).map(|()| DONE)),
             What::Rolls => {
@@ -683,13 +691,20 @@ impl<F: Files> Shop<F> {
                 });
             }
             j.count("lapses", self.lapses.all().count() as u32);
-            for (role, name) in Role::ALL.into_iter().zip(["pack", "mills", "reads"]) {
+            for (role, name) in Role::ALL
+                .into_iter()
+                .zip(["pack", "mills", "reads", "cuts", "lists"])
+            {
                 let (here, wanted) = (self.release_here(role), self.release_wanted(role));
-                let Some(release) = here.or(wanted) else {
+                let known = self.release_known(role);
+                let Some(release) = here.or(wanted).or(known) else {
                     continue;
                 };
                 j.object(name, |j| {
                     j.yes("here", here.is_some());
+                    if here.is_none() && self.is_near(role) {
+                        j.yes("near", true);
+                    }
                     write_release(j, release);
                     if let Some(wanted) = wanted {
                         let (got, coming) = self.pack_stands(role);
