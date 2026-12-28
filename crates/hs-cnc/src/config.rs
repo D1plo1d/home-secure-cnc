@@ -30,9 +30,9 @@ use crate::extra::{
 };
 use crate::{
     BED, BedArea, Control, Cooling, Does, Extra, Extras, FanConfig, FilamentSensor, HEATERS,
-    HeaterConfig, HomeConfig, Kind, Laser, More, NOZZLE, Names, NozzleFan, Order, Pin, Probe,
-    Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
-    Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
+    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, Lifts, More, NOZZLE, Names, NozzleFan, Order,
+    Pin, Probe, Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS,
+    Samples, Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -977,7 +977,55 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         more.tilts = places(config, tilt, "points")?;
         more.across[1] = across(tilt)?;
     }
+    more.lifts = lifts(config, &across)?;
     Ok(more)
+}
+
+/// How several motors make level what they lift: `[quad_gantry_level]`, or `[z_tilt]`.
+fn lifts(
+    config: &Config<'_>,
+    across: &dyn Fn(&'static str) -> Result<[f32; 2], Wrong>,
+) -> Result<Option<Lifts>, Wrong> {
+    let quad = config.has("quad_gantry_level");
+    let (section, key) = match quad {
+        true => ("quad_gantry_level", "gantry_corners"),
+        false => ("z_tilt", "z_positions"),
+    };
+    // Only motors on boards of its own can go by themselves: this chip has pins for one.
+    let own = ["stepper_z", "stepper_z1", "stepper_z2", "stepper_z3"];
+    let count = own.iter().take_while(|section| {
+        let pin = config.get(section, "step_pin");
+        pin.is_some_and(|pin| config.is_on_board(pin))
+    });
+    let count = count.count();
+    if !config.has(section) || count < 2 {
+        return Ok(None);
+    }
+    let at: [_; LIFTS] = places(config, section, key)?;
+    let given = at.iter().flatten().count();
+    let felt = places(config, section, "points")?;
+    let places = felt.iter().flatten().count();
+    let fits = match quad {
+        true => count == 4 && given == 2 && places == 4,
+        false => count == given && places >= 2,
+    };
+    if !fits {
+        return Err(wrong(section, key, Why::Clash));
+    }
+    let or = |key, usual, range| config.number_or(section, key, usual, range);
+    Ok(Some(Lifts {
+        quad,
+        places: felt,
+        at,
+        count: count as u8,
+        retries: or("retries", 0.0, 0.0..=255.0)? as u8,
+        tolerance: or("retry_tolerance", 0.0, 0.0..=10.0)?,
+        most: match quad {
+            true => or("max_adjust", 4.0, f32::MIN_POSITIVE..=1000.0)?,
+            false => f32::INFINITY,
+        },
+        across: across(section)?,
+    }))
 }
 
 /// Where to measure the bed, if it is to be.

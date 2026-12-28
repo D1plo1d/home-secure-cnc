@@ -3,11 +3,12 @@
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::gcode::{Value, Words};
+use crate::lift::{Levels, Lifting, Next};
 use crate::script::{LINE, LINES, Script};
 use crate::{
     Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP,
     HEATERS, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
-    SENSORS, SLOTS, Samples, Set, Shaping, Stands, What, command,
+    SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -780,7 +781,13 @@ enum Purpose {
     Screws(f32, i8),
     /// How it leans.
     Tilt,
+    /// How far each of the motors that lift something has to go for that to be level.
+    Lift(Levels),
 }
+
+/// Milliseconds between the last step of some motors that lift something and the first of others:
+/// longer than a board has any ahead of their time.
+const LIFTS_REST: u32 = 50;
 
 /// The most times that a place is felt.
 pub(crate) const SAMPLES: usize = 32;
@@ -1111,6 +1118,10 @@ pub struct Controller<const N: usize> {
     /// Where the probe's pin was last told to be, and when.
     pin: Option<(bool, u32)>,
     seek: Option<Seek>,
+    /// The motors that lift something go by themselves: how far that is, what comes after it, and
+    /// since when the last of it has been played. And whether it is level.
+    lifting: Option<(Lifting, Levels, Option<u32>)>,
+    level: bool,
     /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
     /// And whether it has, so that what is still to come is not made.
     arms: Option<u8>,
@@ -1311,6 +1322,8 @@ impl<const N: usize> Controller<N> {
             apart: false,
             pin: None,
             seek: None,
+            lifting: None,
+            level: false,
             arms: None,
             armed: None,
             halted: false,
@@ -2247,7 +2260,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.returning = None;
         self.seek = None;
-        (self.arms, self.halted) = (None, false);
+        (self.arms, self.halted, self.lifting) = (None, false, None);
         self.turning = None;
         self.touch_off = None;
         // In, whatever it was at.
@@ -2300,7 +2313,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
-        (self.arms, self.halted) = (None, false);
+        (self.arms, self.halted, self.lifting) = (None, false, None);
         self.forget();
         self.spindle = 0.0;
         self.coolant = false;
@@ -2553,6 +2566,7 @@ impl<const N: usize> Controller<N> {
                 }
                 false
             }
+            State::Homing if self.lifting.is_some() => self.lift_on(),
             State::Homing if self.leveling.is_some() => self.level_on(),
             State::Homing => self.home_on(),
             State::Running | State::Errand => self.run(),
@@ -3818,7 +3832,12 @@ impl<const N: usize> Controller<N> {
                 self.after(Then::Tune(which, to));
             }
             // What feels the bed.
-            b"PROBE" | b"PROBE_ACCURACY" | b"SCREWS_TILT_CALCULATE" | b"BED_TILT_CALIBRATE" => {
+            b"PROBE"
+            | b"PROBE_ACCURACY"
+            | b"SCREWS_TILT_CALCULATE"
+            | b"BED_TILT_CALIBRATE"
+            | b"QUAD_GANTRY_LEVEL"
+            | b"Z_TILT_ADJUST" => {
                 let Some(probe) = self.profile.probe else {
                     return Ok(());
                 };
@@ -3831,6 +3850,21 @@ impl<const N: usize> Controller<N> {
                     b"PROBE_ACCURACY" => {
                         let count = within("SAMPLES", 1.0..=SAMPLES as f32)?;
                         Purpose::Accuracy(here, count.unwrap_or(10.0) as u8)
+                    }
+                    b"QUAD_GANTRY_LEVEL" | b"Z_TILT_ADJUST" => {
+                        let quad = &*name == b"QUAD_GANTRY_LEVEL";
+                        let Some(lifts) = more.lifts.filter(|lifts| lifts.quad == quad) else {
+                            return Ok(());
+                        };
+                        let retries = within("RETRIES", 0.0..=30.0)?.map(|n| n as u8);
+                        let tolerance = within("RETRY_TOLERANCE", 0.0..=1.0)?;
+                        Purpose::Lift(Levels {
+                            retries: retries.unwrap_or(lifts.retries),
+                            tolerance: tolerance.unwrap_or(lifts.tolerance),
+                            tried: 0,
+                            before: None,
+                            worse: 0,
+                        })
                     }
                     b"BED_TILT_CALIBRATE" if more.tilts[..3].contains(&None) => return Ok(()),
                     b"BED_TILT_CALIBRATE" => Purpose::Tilt,
@@ -5783,6 +5817,7 @@ impl<const N: usize> Controller<N> {
             }
             Purpose::Screws(..) => of(&self.profile.more.screws),
             Purpose::Tilt => of(&self.profile.more.tilts),
+            Purpose::Lift(_) => of(&self.profile.more.lifts?.places),
         }
     }
 
@@ -5799,6 +5834,11 @@ impl<const N: usize> Controller<N> {
             Purpose::Mesh(bed) => bed.across,
             Purpose::Screws(..) => self.profile.more.across[0],
             Purpose::Tilt => self.profile.more.across[1],
+            Purpose::Lift(_) => self
+                .profile
+                .more
+                .lifts
+                .map_or([5.0, 50.0], |lifts| lifts.across),
             _ => self.profile.bed.map_or([5.0, 50.0], |bed| bed.across),
         };
         let above = height.max(probe.height + 1.0);
@@ -5909,6 +5949,67 @@ impl<const N: usize> Controller<N> {
         true
     }
 
+    /// The motors that lift something go on by themselves, one after the other, until it is level.
+    fn lift_on(&mut self) -> bool {
+        let Some((mut now, levels, rests)) = self.lifting else {
+            return false;
+        };
+        if !self.engine.is_done() {
+            return false;
+        }
+        // Another one goes with them only once the last steps have been made: a board has some
+        // of them ahead.
+        let Some(rests) = rests else {
+            self.lifting = Some((now, levels, Some(self.moments)));
+            return false;
+        };
+        let ahead = ((self.delay * 1000.0) as u32 + LIFTS_REST) * MOMENTS;
+        if self.moments.wrapping_sub(rests) < ahead {
+            return false;
+        }
+        let job = self.leveling.is_some_and(|leveling| leveling.job);
+        now.at += 1;
+        if now.at < now.count {
+            let gap = now.gap();
+            self.lifting = Some((now, levels, None));
+            if gap > 0.0 {
+                let from = self.engine.end()[2];
+                let speed = self.leveling.map_or(5.0, |leveling| leveling.how.lift[1]);
+                self.move_z(from + gap, speed);
+            }
+            return true;
+        }
+        // All have gone as far as they should, and Z is where it is in the middle of that.
+        self.lifting = None;
+        let mut end = self.engine.end();
+        end[2] -= now.most();
+        self.engine.set_position(end);
+        let again = self.leveling.take();
+        match now.then {
+            Next::Again => {
+                let how = again.map_or(Samples::USUAL, |leveling| leveling.how);
+                self.feel(Purpose::Lift(levels), how, job)
+            }
+            then => {
+                self.level = then == Next::Done;
+                self.follow_as_before();
+                self.go_on(job);
+                if then == Next::Fails {
+                    self.fails(job, Trouble::Uneven);
+                }
+                true
+            }
+        }
+    }
+
+    /// Something that a job or a person asked for did not work.
+    fn fails(&mut self, job: bool, trouble: Trouble) {
+        match job {
+            true => self.fail(trouble),
+            false => self.trouble = Some(trouble),
+        }
+    }
+
     /// Goes by how uneven the bed is, if it did until it was looked at for something else.
     fn follow_as_before(&mut self) {
         if self.homed == [true; 3]
@@ -5989,6 +6090,31 @@ impl<const N: usize> Controller<N> {
                     self.fail(Trouble::Uneven);
                     return true;
                 }
+            }
+            Purpose::Lift(mut levels) => {
+                let Some(lifts) = self.profile.more.lifts else {
+                    return false;
+                };
+                let [dx, dy] = probe.offset;
+                let mut felt = [[0.0; 3]; TILTS];
+                let mut count = 0;
+                for (i, [x, y]) in lifts.places.iter().flatten().enumerate() {
+                    felt[i] = [x + dx, y + dy, now.height[i / MESH][i % MESH]];
+                    count += 1;
+                }
+                let felt = &felt[..count];
+                let of = |pick: fn(f32, f32) -> f32| felt.iter().map(|at| at[2]).reduce(pick);
+                let apart = of(f32::max).zip(of(f32::min)).map_or(0.0, |(a, b)| a - b);
+                let Some(by) = lifts.adjust(felt) else {
+                    self.follow_as_before();
+                    self.go_on(now.job);
+                    self.fails(now.job, Trouble::Uneven);
+                    return true;
+                };
+                let lifting = Lifting::new(by, lifts.count, levels.next(apart));
+                self.leveling = Some(*now);
+                self.lifting = Some((lifting, levels, None));
+                return true;
             }
             Purpose::Tilt => {
                 let places = self.profile.more.tilts.iter().flatten().enumerate();
@@ -6211,7 +6337,10 @@ impl<const N: usize> Controller<N> {
 
     /// Which of the motors with Z's steps make them, as bits.
     pub fn lifts(&self) -> u8 {
-        !0
+        match &self.lifting {
+            Some((now, ..)) if now.at > 0 => now.lifts(),
+            _ => !0,
+        }
     }
 
     /// Whether the motors make what was rendered last. They do not if they have stopped by

@@ -287,6 +287,9 @@ pub struct Machine<const N: usize = 128> {
     pub plate: f64,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
+    /// A gantry that hangs at four corners, each with a motor of its own on a board of its own: two
+    /// that are opposite to each other, and how much higher each really is than it should be.
+    pub gantry: Option<([[f64; 2]; 2], [f64; 4])>,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
     /// touch it felt still shows.
     pin: (bool, bool, u32),
@@ -384,6 +387,7 @@ impl<const N: usize> Machine<N> {
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
             bed: |_, _| 0.0,
+            gantry: None,
             pin: (false, false, 0),
             dragged: 0,
             before: [start[0], start[1]],
@@ -543,10 +547,25 @@ impl<const N: usize> Machine<N> {
         self.controller.put_aside(place, warm)
     }
 
+    /// How high the head is over there, which depends on all four corners of a gantry.
+    pub fn height(&self, at: [f64; 2], z: f64) -> f64 {
+        let (Some(([low, high], off)), Some(boards)) = (&self.gantry, &self.boards) else {
+            return z;
+        };
+        let steps = f64::from(self.profile.engine.machine.steppers[2].steps_per_mm);
+        let went = |i: usize| boards.steps[2][i].0 as f64 / steps;
+        let up = |i: usize| z + off[i] + went(i) - went(0);
+        let share = [0, 1].map(|k| (at[k] - low[k]) / (high[k] - low[k]));
+        let left = up(0) + share[1] * (up(1) - up(0));
+        let right = up(3) + share[1] * (up(2) - up(3));
+        left + share[0] * (right - left)
+    }
+
     /// Whether the probe feels the bed, with the head at `at`.
     fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
         let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
-        let touches = at[2] - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
+        let up = self.height([there[0], there[1]], at[2]);
+        let touches = up - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
         if !probe.pin {
             return touches;
         }

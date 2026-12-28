@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::Lifts;
 use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan, SCREWS, SKEWS, Skew};
 use hs_motion::{EngineConfig, Shaper};
 
@@ -151,6 +152,8 @@ pub struct More {
     pub tilt: Option<[f32; 3]>,
     /// See [`Self::tilt`].
     pub tilts: [Option<[f32; 2]>; TILTS],
+    /// `[quad_gantry_level]` or `[z_tilt]`: how several motors make level what they lift.
+    pub lifts: Option<Lifts>,
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
@@ -167,6 +170,7 @@ impl More {
         screws: [None; SCREWS],
         tilt: None,
         tilts: [None; TILTS],
+        lifts: None,
         across: [[5.0, 50.0]; 2],
     };
 }

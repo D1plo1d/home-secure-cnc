@@ -727,3 +727,52 @@ fn finds_its_end_without_switches() {
         }
     }
 }
+
+/// Four motors lift the gantry, each at a corner that hangs a little higher or lower.
+#[test]
+fn a_gantry_gets_level() {
+    if built().is_none() {
+        return;
+    }
+    let mut text = all_on_boards(WAYS[0].0);
+    for (i, [step, dir, enable, uart]) in [
+        ["PD3", "PD0", "PD5", "PD2"],
+        ["PE7", "!PD6", "PD7", "PE8"],
+        ["PD11", "PD12", "PD13", "PD10"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let i = i + 1;
+        text += &format!(
+            "[stepper_z{i}]\nstep_pin: {step}\ndir_pin: {dir}\nenable_pin: !{enable}\n\
+             microsteps: 16\nrotation_distance: 8\n[tmc2209 stepper_z{i}]\nuart_pin: {uart}\n\
+             run_current: 0.6\n"
+        );
+    }
+    text += "[quad_gantry_level]\ngantry_corners:\n  -60, -10\n  310, 320\npoints:\n  30, 30\n  \
+             30, 220\n  220, 220\n  220, 30\nspeed: 200\nhorizontal_move_z: 10\n\
+             retry_tolerance: 0.02\nretries: 5\nmax_adjust: 30\n";
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    let corners = [[-60.0, -10.0], [310.0, 320.0]];
+    machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    let apart = |machine: &Machine| {
+        let places = [[30.0, 30.0], [30.0, 220.0], [220.0, 220.0], [220.0, 30.0]];
+        let heights = places.map(|at| machine.height(at, 0.0));
+        let [least, most] = [f64::min, f64::max].map(|f| heights.into_iter().reduce(f).unwrap());
+        most - least
+    };
+    let before = apart(&machine);
+    machine.start("G28\nQUAD_GANTRY_LEVEL\nG28 Z\nG1 X125 Y125 Z10 F6000\n");
+    assert!(machine.finish(200), "{:?}", status(&machine));
+    assert_eq!(status(&machine).ended, Some(Ended::Done));
+    let after = apart(&machine);
+    println!("{before:.3} mm apart before, {after:.4} mm after");
+    assert!(before > 1.0 && after < 0.02, "{after} mm apart");
+    // The motors are where the controller believes them to be, over the middle.
+    let up = machine.height([125.0, 125.0], machine.position()[2]);
+    assert!((up - 10.0).abs() < 0.02, "{up}");
+}
