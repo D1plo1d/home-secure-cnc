@@ -214,6 +214,7 @@ fn moonraker() -> Reach {
         serial: String::new(),
         code: String::new(),
         slot: 2,
+        on_card: false,
     }
 }
 
@@ -225,6 +226,7 @@ fn bambu() -> Reach {
         serial: "01P00A000000001".into(),
         code: "12345678".into(),
         slot: 3,
+        on_card: true,
     }
 }
 

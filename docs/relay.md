@@ -53,12 +53,14 @@ host: 192.168.1.40       # an address or a .local name; nothing on the cable
 serial: 01P00A000000001  # Bambu Lab's
 code: 12345678           # its access code, or Moonraker's API key if it asks for one
 slot: 3                  # AMS slot, 0 for the holder; of a U1 the head, 0 for what the file says
+files: card              # Bambu Lab's: how a file is named to it, card or ftp
 size: 256, 256, 250
 nozzle_diameter: 0.4
 ```
 
 `web/printers/relay.json` has the models, sizes and nozzles, out of OrcaSlicer's profiles
-(`relay.py`).
+(`relay.py`). How a Bambu Lab is told what to print was compared with
+[ha-bambulab](https://github.com/greghesp/ha-bambulab), which many people use.
 
 ## How it works
 
@@ -86,7 +88,8 @@ nozzle_diameter: 0.4
 
 - One filament for each print. A file with several is refused, except on a U1 that prints with
   whichever heads the file says.
-- Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D): how to say which one prints is not known.
+- Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D), and the A2L: how to say which nozzle prints, or
+  which place of the A2L's AMS lite feeds it, is not worked out.
 - Other Snapmakers (2.0, J1, Artisan) speak something else.
 - Slicing in the app for these printers, their cameras, and filament that they know by its chip.
 - Files stay on the printer: its storage has to be cleared there from time to time.

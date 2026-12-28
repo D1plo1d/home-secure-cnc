@@ -47,6 +47,9 @@ pub struct Reach {
     /// the back, or a place in an AMS, from 1 on. Of Snapmaker's with several heads: which
     /// head, from 1 on, or 0 for whichever the file says.
     pub slot: u8,
+    /// `files`: whether one of Bambu Lab's knows a file that it was sent by where its card is
+    /// (`card`), as the older ones want it, or by how it came (`ftp`).
+    pub on_card: bool,
 }
 
 impl fmt::Debug for Reach {
@@ -137,6 +140,13 @@ impl Reach {
             serial: word("serial", is_bambu, 32)?,
             code: word("code", is_bambu, 64)?,
             slot,
+            on_card: match get("files") {
+                "card" => true,
+                "ftp" => false,
+                _ if !is_bambu => false,
+                "" => return Err(wrong("files", Why::Missing)),
+                _ => return Err(wrong("files", Why::Unsupported)),
+            },
         })
     }
 }
@@ -197,7 +207,7 @@ mod tests {
 
     const U1: &str =
         "[relay]\nspeaks: moonraker\nway: cable\nsize: 270, 270, 270\nnozzle_diameter: 0.4\n";
-    const P1S: &str = "[relay]\nspeaks: bambu\nway: network\nhost: 192.168.1.40\nserial: 01P00A000000001\ncode: 12345678\nslot: 2\nsize: 256, 256, 256\nnozzle_diameter: 0.4\n";
+    const P1S: &str = "[relay]\nspeaks: bambu\nway: network\nhost: 192.168.1.40\nserial: 01P00A000000001\ncode: 12345678\nslot: 2\nfiles: card\nsize: 256, 256, 256\nnozzle_diameter: 0.4\n";
 
     fn config(settings: &str) -> Result<StationConfig, Wrong> {
         let text = |text: &str| text.to_string();
@@ -215,6 +225,7 @@ mod tests {
         assert!(p1s.can.sees_to_itself());
         let reach = p1s.reach.unwrap();
         assert_eq!((reach.slot, reach.way), (2, Way::Network));
+        assert!(reach.on_card);
         assert!(!alloc::format!("{reach:?}").contains("12345678"));
     }
 
@@ -225,6 +236,7 @@ mod tests {
             (P1S, "serial: 01P00A000000001\n", "serial", Why::Missing),
             (P1S, "host: 192.168.1.40\n", "host", Why::Missing),
             (P1S, "way: network\n", "way", Why::Missing),
+            (P1S, "files: card\n", "files", Why::Missing),
             (P1S, "size: 256, 256, 256\n", "size", Why::Missing),
             (
                 U1,

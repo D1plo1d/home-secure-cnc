@@ -44,6 +44,7 @@ pub(crate) struct Bambu {
     serial: String,
     code: String,
     slot: u8,
+    on_card: bool,
     /// One for what is said, and one for files: each server only knows its own sessions.
     trust: Option<[Trust; 2]>,
     client: String,
@@ -72,6 +73,7 @@ impl Bambu {
             serial: reach.serial.clone(),
             code: reach.code.clone(),
             slot: reach.slot,
+            on_card: reach.on_card,
             trust: trust().zip(trust()).map(|(a, b)| [a, b]),
             client: format!("printspool-{:02x}{:02x}{:02x}", own[0], own[1], own[2]),
             link: Link::new(SAYS),
@@ -204,18 +206,25 @@ impl Bambu {
                 let mut from = alloc::vec![-1; usize::from(upload.pack.filament())];
                 from.push(i32::from(self.slot) - 1);
                 let name = &upload.name;
+                let place = match self.on_card {
+                    true => "file:///sdcard/",
+                    false => "ftp:///",
+                };
                 self.out.push(json!({"print": {
                     "command": "project_file",
                     "param": PLATE,
                     "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0",
                     "subtask_name": name,
                     "file": "",
-                    "url": format!("ftp:///{name}.gcode.3mf"),
+                    "url": format!("{place}{name}.gcode.3mf"),
                     "md5": "",
                     "timelapse": false,
                     "bed_type": "auto",
-                    "bed_levelling": true,
+                    // The newer ones go by the numbers.
+                    "bed_leveling": true,
+                    "auto_bed_leveling": 1,
                     "flow_cali": false,
+                    "extrude_cali_flag": 0,
                     "vibration_cali": true,
                     "layer_inspect": false,
                     "use_ams": self.slot > 0,

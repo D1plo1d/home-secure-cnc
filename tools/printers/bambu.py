@@ -41,7 +41,7 @@ def change(**what):
 
 
 def go(asked):
-    path = FILES + "/" + re.fullmatch(r"ftp:///([\w.-]+)", asked["url"])[1]
+    path = FILES + "/" + re.fullmatch(r"(?:ftp:///|file:///sdcard/)([\w.-]+)", asked["url"])[1]
     change(gcode_state="PREPARE", subtask_name=asked["subtask_name"], mc_percent=0, print_error=0)
     with zipfile.ZipFile(path) as z:
         gcode = z.read(asked["param"])

@@ -76,7 +76,7 @@ globalThis.hsRelay = (() => {
   async function save() {
     const trim = (key) => made[key].trim(), printer = printers.find((p) => p.model === made.model);
     const size = printer ? printer.size : ["wide", "deep", "high"].map((k) => Number(trim(k).replace(",", ".")));
-    const lines = { speaks: made.speaks, way: made.way, host: made.way === "cable" ? "" : trim("host"), serial: isBambu() ? trim("serial").toUpperCase() : "", code: trim("code"), slot: made.slot || "0", size: size.join(", "), nozzle_diameter: made.nozzle };
+    const lines = { speaks: made.speaks, way: made.way, host: made.way === "cable" ? "" : trim("host"), serial: isBambu() ? trim("serial").toUpperCase() : "", code: trim("code"), slot: made.slot || "0", files: printer?.files || "", size: size.join(", "), nozzle_diameter: made.nozzle };
     const settings = `[relay]\n${Object.entries(lines).filter(([, v]) => v !== "").map(([k, v]) => `${k}: ${v}\n`).join("")}`;
     made.busy = true; made.wrong = "";
     try {

@@ -6,8 +6,13 @@ calls the model, how large it is, and which nozzles there are for it.
 
     web/printers/relay.py <a clone of https://github.com/OrcaSlicer/OrcaSlicer>
 
-Those with more than one nozzle of Bambu Lab's are left out: which of them prints, their
-printers have to be told in a way that nobody has written down yet.
+Of Bambu Lab's those with more than one nozzle are left out: which of them prints, they have to
+be told in a way that nobody has written down yet. So is the A2L, whose AMS lite counts its
+places in a way of its own.
+
+`files` is how one of theirs wants to be told which file to print: the older ones by its place on
+the card. That is from https://github.com/greghesp/ha-bambulab, `LEGACY_SDCARD_PRINTERS`, on
+2026-12-28.
 """
 import json
 import pathlib
@@ -16,6 +21,9 @@ import sys
 
 clone = pathlib.Path(sys.argv[1])
 commit = subprocess.run(["git", "-C", clone, "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+
+
+ON_CARD = {"Bambu Lab " + name for name in ("X1", "X1 Carbon", "X1E", "P1P", "P1S", "A1", "A1 mini")}
 
 
 def printers(maker, wanted, speaks):
@@ -45,10 +53,11 @@ def printers(maker, wanted, speaks):
         # Another nozzle may make it a little smaller.
         size = [min(axis) for axis in zip(*sizes)]
         heads = max(heads)
-        if speaks == "bambu" and heads > 1:
+        if speaks == "bambu" and (heads > 1 or name.endswith("A2L")):
             print("left out:", name, file=sys.stderr)
             continue
-        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), "heads": heads}
+        told = {"files": "card" if name in ON_CARD else "ftp"} if speaks == "bambu" else {}
+        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), "heads": heads, **told}
 
 
 found = [*printers("BBL", lambda name: True, "bambu"), *printers("Snapmaker", lambda name: name == "Snapmaker U1", "moonraker")]
