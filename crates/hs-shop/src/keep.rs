@@ -11,6 +11,7 @@ use crate::{
     File, HERE, Job, Key, Material, Member, Names, Package, Part, Queue, Roll, RollId, Share,
     Shared, Shop, Size, Station, StationConfig, wire,
 };
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::Ended;
@@ -130,9 +131,16 @@ impl<F: Files> Shop<F> {
     ///
     /// Nothing changes if the bytes make no sense.
     pub fn restore_bytes(&mut self, bytes: &[u8]) -> bool {
-        let Some(kept) = w::State::decode_delimited(bytes).and_then(read) else {
-            return false;
-        };
+        // Reading goes deep into the stack: what is done after it takes nothing meanwhile.
+        match read_all(bytes) {
+            Some(kept) => self.go_on_from(kept),
+            None => false,
+        }
+    }
+
+    #[inline(never)]
+    fn go_on_from(&mut self, kept: Box<Kept>) -> bool {
+        let kept = *kept;
         let (mut queue, mut mine, mut given) = (kept.queue, kept.mine, kept.given);
         if self.files.keeps() == Keeps::ForNow {
             let next_id = queue.next_id;
@@ -487,6 +495,13 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         films: kept.films,
         variables: kept.variables,
     })
+}
+
+#[inline(never)]
+fn read_all(bytes: &[u8]) -> Option<Box<Kept>> {
+    w::State::decode_delimited(bytes)
+        .and_then(read)
+        .map(Box::new)
 }
 
 fn read(state: w::State) -> Option<Kept> {

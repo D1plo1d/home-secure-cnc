@@ -5,18 +5,19 @@
 use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
+use crate::line::Listed;
 use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
 use crate::{
-    Can, Fit, HERE, Job, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId, Sees,
-    Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
+    Can, Fit, HERE, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId,
+    Sees, Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source, State, Status, Told,
-    Trouble, Why, Wrong,
+    BED, Command, Ended, Fault, Head, HeadFault, HeatFault, Kind, Reason, Refusal, Source, State,
+    Status, Told, Trouble, Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -356,7 +357,8 @@ impl<F: Files> Shop<F> {
             },
             // For another device of the group: a number to ask for the answer with.
             What::PassOn(on) => {
-                let ticket = self.pass_on(wire::member(&on.device)?, on.request);
+                let group = on.group.map(wire::u16_of);
+                let ticket = self.pass_on(wire::member(&on.device)?, group, on.request);
                 Some(ticket.map(number).ok_or("away"))
             }
             What::AnswerOf(ticket) => Some(match self.passed_on(ticket.number) {
@@ -382,6 +384,20 @@ impl<F: Files> Shop<F> {
                 no(self.ask_for(*role), "gone")
             }
             What::GiveSlicer(piece) => Some(self.give_pack(piece.at, &piece.data).map(|()| DONE)),
+            What::ChangeJob(change) => no(self.change_job(change)?, "not now"),
+            What::Line(page) => {
+                let most = page.most.min(100) as usize;
+                Some(Ok(Said::Json(self.line_list(
+                    page.skip as usize,
+                    most,
+                    page.made,
+                ))))
+            }
+            What::Survey(survey) => Some(Ok(number(self.survey(survey)))),
+            What::Surveyed(number) => Some(match self.surveyed(number) {
+                Some(json) => Ok(Said::Json(json)),
+                None => Err("gone"),
+            }),
             What::Rolls => {
                 let mut json = Json::new();
                 json.list("", |j| {
@@ -569,28 +585,30 @@ impl<F: Files> Shop<F> {
         json.end()
     }
 
-    /// Puts a package in another place: 0 is before everything of every device.
+    /// Puts a package in another place among those here: 0 is before everything of every
+    /// device.
     fn move_package(&mut self, id: u32, to: usize) -> Option<()> {
-        let first = self.rank_at(false);
-        let packages = &mut self.queue.packages;
-        let from = packages.iter().position(|p| p.id == id)?;
-        let package = packages.remove(from);
-        let to = to.min(packages.len());
-        let rank = match (
-            to.checked_sub(1).map(|i| packages[i].rank),
-            packages.get(to),
-        ) {
-            (None, _) => first,
-            // Between two, or as near as can be if there is nothing between them.
-            (Some(before), Some(after)) => before + (after.rank - before) / 2,
-            (Some(before), None) => before.saturating_add(crate::group::RANK),
+        let packages = &self.queue.packages;
+        let called = |package: &Package| {
+            let job = Self::job_of(package);
+            let (home, no) = package.called();
+            let home = self.group.absolute(home);
+            wire::from_key(job.unwrap_or(Key { home, no }))
         };
-        packages.insert(to, package);
-        if !self.change_package(id, Change::Rank(rank)) {
-            self.queue.packages[to].rank = rank;
-            self.sort();
-        }
-        Some(())
+        let package = packages.iter().find(|p| p.id == id)?;
+        let mut others = packages.iter().filter(|p| p.id != id);
+        let what = match to {
+            0 => w::ChangeJobWhat::First,
+            to => match others.nth(to) {
+                Some(before) => w::ChangeJobWhat::Before(called(before)),
+                None => w::ChangeJobWhat::Last,
+            },
+        };
+        let change = w::ChangeJob {
+            job: Some(called(package)),
+            what: Some(what),
+        };
+        self.change_job(change).map(|_| ())
     }
 
     /// A machine, by the name its device has for the app.
@@ -652,6 +670,21 @@ impl<F: Files> Shop<F> {
         json.object("", |j| {
             j.count("rev", self.seen());
             self.write_group(j);
+            // There are more printers than those of this group.
+            if self.has_others() {
+                j.object("line", |j| {
+                    j.count("rev", self.line_rev());
+                    let (made, open): (Vec<bool>, Vec<bool>) = self
+                        .group
+                        .line
+                        .jobs()
+                        .map(Listed::is_made)
+                        .partition(|made| *made);
+                    j.count("total", open.len() as u32);
+                    j.count("made", made.len() as u32);
+                    j.text("me", &hex(&self.group.me));
+                });
+            }
             if self.slicer.is_some() {
                 j.yes("slicer", true);
                 j.list("interfaces", |j| {
@@ -755,6 +788,13 @@ impl<F: Files> Shop<F> {
             });
         });
         json.end()
+    }
+
+    /// Whether there are printers of other groups that share the line, as far as was heard
+    /// lately.
+    pub(crate) fn has_others(&self) -> bool {
+        let heard = self.group.line.heard;
+        heard.is_some_and(|at| self.group.now.wrapping_sub(at) < 600_000)
     }
 
     /// Who shares the queue, if anybody does.
@@ -1010,6 +1050,10 @@ impl<F: Files> Shop<F> {
         if package.origin.is_some() {
             j.yes("guest", true);
         }
+        if let Some(job) = package.origin.map(|origin| origin.job) {
+            let home = hex(&job.home);
+            j.text("job", &alloc::format!("{home}-{:010}", job.no));
+        }
         // Nobody but this device has it, or nobody knows, or the group has.
         let (home, no) = package.called();
         let home = hex(&self.group.absolute(home));
@@ -1171,6 +1215,7 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::OutOfBounds => "out of bounds",
         Refusal::CannotDo => "cannot",
         Refusal::Unmeasured => "not measured",
+        Refusal::NoHead => "no head",
         Refusal::Open => "lid open",
         Refusal::Uncooled => "not cooled",
     })
@@ -1352,10 +1397,25 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
+                    Fault::Head(HeadFault::Lost) => "head lost",
+                    Fault::Head(HeadFault::Sensor) => "head sensor",
+                    Fault::Head(HeadFault::Late) => "head late",
+                    Fault::Head(HeadFault::Stopped) => "head stopped",
+                    Fault::Head(HeadFault::Program) => "head program",
+                    Fault::Head(HeadFault::Driver) => "head driver",
                 },
             );
         }
         _ => {}
+    }
+    if let Head::Missing(other) = status.head {
+        j.yes("headless", true);
+        if let Some(uuid) = other {
+            let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
+            let digits = uuid.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]);
+            let digits: String = digits.collect();
+            j.text("heard", &digits);
+        }
     }
     j.text("uses", kind(status.tool));
     if status.cools {

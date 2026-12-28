@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // One queue over several groups (docs/fleet.md): three simulated devices, each in a group of
-// its own, as a group is taken for full here with one. What is added on one is made by all.
+// its own, as a group is taken for full here with one. What is added on one is made by all, from
+// the top of one list down, and all printers can be seen and seen to from any of them.
 //
 //   node tools/shop-sim/fleet.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
@@ -79,7 +80,7 @@ try {
   check(!(await shop()).group, "the others are in groups of their own");
   step("three printers work together, each in a group of its own");
 
-  await app.locator("#files").setInputFiles(print("tile", 60));
+  await app.locator("#files").setInputFiles(print("tile", 220));
   const more = app.locator("#sheet, body").getByRole("button", { name: /^Make \d+ part/ });
   await more.click({ timeout: 30000 });
   await app.locator(".package", { hasText: "tile" }).getByRole("button", { name: /More about/ }).click();
@@ -88,21 +89,86 @@ try {
   await until("others have some of it", async () => (await part("tile")).away >= 2, 150);
   await picture("given");
   check((await shop()).packages[0].copies === 6, "six of them");
-  await app.locator(".package", { hasText: "tile" }).getByText(/given to other printers/).waitFor({ timeout: 10000 });
+  await app.locator(".package", { hasText: "tile" }).getByText(/of 6, making 3/).waitFor({ timeout: 30000 });
   step("groups that have nothing to do get some of what was added");
+
+  const farm = app.locator("#farm .farm"), sheet = app.locator("#sheet");
+  await farm.getByText(/3 at work/).waitFor({ timeout: 40000 });
+  check(/^\s*All printers\s*3/.test(await farm.innerText()), "three printers");
+  check(await app.locator("#stations .card").count() === 1, "only the one that is open is on the first screen");
+  await picture("all-printers-card");
+  await farm.click();
+  await sheet.getByRole("button", { name: /3 at work/ }).waitFor({ timeout: 20000 });
+  await until("all are listed", async () => await sheet.locator(".roll").count() === 3);
+  await picture("all-printers");
+  const names = await sheet.locator(".roll").evaluateAll((all) => all.map((one) => one.querySelector(".grow span").textContent));
+  check(String(names) === "Ada,Ada,Bo", `by name: ${names}`);
+  await sheet.locator("#farm-text").pressSequentially("bo");
+  await until("one is found", async () => await sheet.locator(".roll").count() === 1 && /Bo/.test(await sheet.locator(".roll").innerText()));
+  await picture("found");
+  step("all printers are counted, listed and found by their names");
+
+  await sheet.locator(".roll").click();
+  await sheet.getByRole("button", { name: "Pause" }).click({ timeout: 40000 });
+  await sheet.getByText("Paused").waitFor({ timeout: 40000 });
+  await picture("far-printer");
+  await sheet.getByRole("button", { name: "Carry on" }).click();
+  await sheet.getByRole("button", { name: "Pause" }).waitFor({ timeout: 40000 });
+  await sheet.getByRole("button", { name: /More about/ }).click();
+  await sheet.getByText("Starting the next print").waitFor({ timeout: 10000 });
+  await sheet.getByRole("button", { name: "Back" }).click();
+  await sheet.getByRole("button", { name: "Pause" }).waitFor({ timeout: 10000 });
+  await sheet.getByRole("button", { name: "All printers" }).click();
+  await until("the list again, as it was", async () => await sheet.locator(".roll").count() === 1 && await sheet.locator("#farm-text").inputValue() === "bo", 20);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await sheet.waitFor({ state: "hidden" });
+  step("a printer of another group can be seen to from here");
 
   await open("bench");
   await until("Bo prints it", async () => (await shop()).stations[0].work.is === "making", 120);
   const bo = await shop();
   check(bo.stations[0].name === "Bo" && bo.stations[0].work.name === "tile", "Bo has the file");
   check(bo.packages[0].guest, "it knows whose it is");
-  await app.getByText("Added on a printer further away.").first().waitFor({ timeout: 10000 });
+  // What is in its own queue is only some of it.
+  await app.locator(".package", { hasText: "tile" }).getByText(/of 6, making 3 · PLA/).waitFor({ timeout: 40000 });
+  check(await app.locator(".package").count() === 1, "it is there once");
   await picture("guest");
   step("a printer of another group prints it, with the file from there");
+
+  const order = async (page_ = app) => page_.locator("#queue .package h3").allInnerTexts();
+  for (const name of ["later", "urgent"]) {
+    await app.locator("#files").setInputFiles(print(name, 40 + name.length));
+    await app.getByRole("button", { name: /^Make \d+ part/ }).click({ timeout: 30000 });
+    await app.locator(".package", { hasText: name }).waitFor({ timeout: 20000 });
+  }
+  check(String(await order()) === "tile,later,urgent", `the last one is last: ${await order()}`);
+  await open("shed");
+  await until("the same list on another one", async () => String(await order()) === "tile,later,urgent", 40);
+  await picture("one-list");
+  await app.getByRole("button", { name: "Make urgent next" }).click();
+  await until("it is at the top", async () => String(await order()) === "urgent,tile,later", 20);
+  await app.getByText("urgent is next").waitFor();
+  await picture("moved-to-the-top");
+  await app.getByRole("button", { name: "Undo" }).click();
+  await until("it is back where it was", async () => String(await order()) === "tile,later,urgent", 20);
+  await app.getByRole("button", { name: "Make urgent next" }).click();
+  await until("it is at the top again", async () => String(await order()) === "urgent,tile,later", 20);
+  await app.locator(".package", { hasText: "later" }).getByRole("button", { name: /More about/ }).click();
+  await app.locator("#sheet").getByRole("button", { name: "Hold it back" }).click();
+  await app.locator("#sheet").getByRole("button", { name: "Let it go ahead" }).waitFor({ timeout: 20000 });
+  await picture("job");
+  await app.locator("#sheet").getByRole("button", { name: "Done" }).click();
+  await app.locator(".package", { hasText: "later" }).getByText(/held back/).waitFor({ timeout: 10000 });
+  await open("bench");
+  await until("everybody has heard", async () => String(await order()) === "urgent,tile,later", 40);
+  step("there is one list, and what is moved to the top on any printer is at the top on all");
 
   const done = app.getByRole("button", { name: "It came out well" });
   await done.waitFor({ timeout: 400000 });
   await done.click();
+  await until("Bo goes on with what is first now", async () => (await shop()).stations[0].work.name === "urgent", 60);
+  await picture("next");
+  step("the next printer that is free begins with that");
   await open("workshop");
   await until("it is counted where it was added", async () => (await part("tile")).made >= 1, 90);
   await picture("counted");

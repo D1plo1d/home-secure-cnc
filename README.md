@@ -27,6 +27,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
 - A camera, a USB webcam or one of Home Secure's own: the print live in the app, and a time
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
+- **A print head on a CAN bus**, such as with an EBB36: its board keeps the Klipper that it has
+  ([`docs/head.md`](docs/head.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).
@@ -87,6 +89,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 |---|---|
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
+| `crates/hs-head` | what is said to a board on the print head |
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
@@ -100,6 +103,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `tools/drawings`, `tools/step` | compares how DXF files are read, and makes STEP files for the tests |
 | `tools/klipper` | compares every step with those of Klipper |
+| `tools/head-board` | a print head's board that is not there, with Klipper's own code on it |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
 | `bench/device` | what motion costs on the chip |
@@ -128,8 +132,9 @@ build it.
 
 Some parts keep the licences they came with, and may be combined with the rest:
 
-- `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, and `plan.rs`, `shaper.rs` and `delta.rs` in
-  `crates/hs-motion/src`, follow Klipper's code and are under
+- `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, `plan.rs`, `shaper.rs` and `delta.rs` in
+  `crates/hs-motion/src`, and `clock.rs`, `driver.rs`, `line.rs`, `steps.rs` and `wire.rs` in
+  `crates/hs-head/src`, follow Klipper's code and are under
   version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).

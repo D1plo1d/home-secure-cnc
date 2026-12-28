@@ -491,11 +491,9 @@ impl<F: Files> Shop<F> {
 
     /// Puts the packages in the order that all devices have them in.
     pub(crate) fn sort(&mut self) {
-        let me = self.group.me;
-        self.queue.packages.sort_by_key(|package| {
-            let (home, no) = package.called();
-            (package.rank, if home == HERE { me } else { home }, no)
-        });
+        let mut packages = core::mem::take(&mut self.queue.packages);
+        packages.sort_by_cached_key(|package| self.order_of(package));
+        self.queue.packages = packages;
     }
 
     /// Takes a package into the queue, if its list is here.
@@ -621,7 +619,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// What the machines that a file was sliced for can do, each sort once.
-    fn can_do(&self, only: Option<&Vec<Which>>) -> Vec<&Can> {
+    pub(crate) fn can_do(&self, only: Option<&Vec<Which>>) -> Vec<&Can> {
         let mut sorts: Vec<&Can> = Vec::new();
         let only = only.map_or(&[][..], |only| only);
         for view in self.views(false).filter(|v| only.contains(&v.which)) {

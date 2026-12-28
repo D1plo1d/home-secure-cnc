@@ -23,6 +23,7 @@ mod controller;
 mod extra;
 mod fan;
 mod gcode;
+mod head;
 mod heat;
 mod profile;
 mod script;
@@ -44,6 +45,9 @@ pub use extra::{
 };
 pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};
+pub use head::{
+    DriverConfig, HEAD_PINS, HEAD_SWITCHES, Head, HeadConfig, HeadFault, HeadHeater, HeadPin,
+};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use profile::{

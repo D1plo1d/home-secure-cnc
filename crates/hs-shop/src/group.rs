@@ -12,13 +12,16 @@
 
 use crate::agree::Board;
 use crate::api::not_understood;
+use crate::farm::Farm;
 use crate::lend::Lending;
+use crate::line::{Line, Order};
 use crate::queue::{HERE, Job, Key, Member, Which};
 use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::slicer::{Release, Role};
 use crate::talk::{Heard, Talk};
 use crate::{Can, Material, Shared, wire};
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -65,6 +68,10 @@ pub(crate) struct Seat {
     pub(crate) taking: Option<Job>,
     /// Parts it could not have, and until when to leave them alone.
     pub(crate) shy: Vec<(Key, u32, u32)>,
+    /// Whether something in the line came before what there was for it, when that was looked
+    /// at last, and how everything was then.
+    #[allow(clippy::type_complexity)]
+    pub(crate) behind: Option<(u32, (u32, u32, Option<Order>), bool)>,
 }
 
 /// A machine of another device, as that one describes it.
@@ -161,7 +168,12 @@ pub(crate) struct Group {
     tickets: Tickets,
     next: u32,
     /// What it has to do with other groups.
-    pub(crate) lending: Lending,
+    pub(crate) lending: Box<Lending>,
+    pub(crate) line: Box<Line>,
+    pub(crate) farm: Box<Farm>,
+    /// What devices of other groups have asked for their apps: they are answered once the
+    /// machines are at hand.
+    pub(crate) asked: Vec<(Member, u32, Vec<u8>)>,
 }
 
 impl Default for Group {
@@ -186,7 +198,10 @@ impl Default for Group {
             events: VecDeque::new(),
             tickets: Vec::new(),
             next: 0,
-            lending: Lending::default(),
+            lending: Box::default(),
+            line: Box::default(),
+            farm: Box::default(),
+            asked: Vec::new(),
         }
     }
 }
@@ -227,6 +242,16 @@ impl Group {
             .iter()
             .filter(move |other| !present || self.is_present(other))
             .flat_map(|other| other.stations.iter().map(|s| s.view(other.id)))
+    }
+
+    /// Says something to another device of the group, that may be lost.
+    pub(crate) fn tell(&mut self, to: Member, what: w::PacketWhat) {
+        self.talk.tell(to, what);
+    }
+
+    /// Says hello at the next look, and not when it is time.
+    pub(crate) fn greet(&mut self) {
+        self.hello = None;
     }
 
     /// A number for a request.
@@ -305,6 +330,7 @@ impl<F: Files> Shop<F> {
         if group.me == HERE {
             group.talk = Talk::new(random as u32);
             group.next = (random >> 32) as u32;
+            group.farm.start(random.rotate_left(17) as u32);
         }
         group.me = me;
         group
@@ -382,8 +408,11 @@ impl<F: Files> Shop<F> {
                 }
                 None
             }
-            // The rest is between groups.
-            _ => None,
+            // The rest has to do with other groups.
+            what => {
+                self.hear_mate(from, what);
+                None
+            }
         };
         match heard {
             Some(Heard::Question(number, question)) => {
@@ -494,7 +523,7 @@ impl<F: Files> Shop<F> {
 
     // ---- Questions of others ----
 
-    fn answer_other(
+    pub(crate) fn answer_other(
         &mut self,
         from: Member,
         question: &[u8],
@@ -511,7 +540,7 @@ impl<F: Files> Shop<F> {
         match what {
             // Not further than that.
             What::PassOn(_) | What::AnswerOf(_) => return not_understood(),
-            What::Look => {
+            What::Look if self.group.others.iter().any(|other| other.id == from) => {
                 let until = self.group.now.wrapping_add(WATCH_FOR);
                 self.group.watched.retain(|(who, _)| *who != from);
                 self.group.watched.push((from, until));
@@ -522,7 +551,7 @@ impl<F: Files> Shop<F> {
         self.answer(false, what, drives)
     }
 
-    fn answered(&mut self, ticket: u32, answer: Option<Vec<u8>>) {
+    pub(crate) fn answered(&mut self, ticket: u32, answer: Option<Vec<u8>>) {
         if let Some(one) = self.group.tickets.iter_mut().find(|t| t.0 == ticket) {
             // Empty for one that will not come.
             one.2 = Some(answer.unwrap_or_default());
@@ -532,9 +561,15 @@ impl<F: Files> Shop<F> {
     // ---- For the app ----
 
     /// Passes a request of the app on to another device. Its number, to ask for the
-    /// answer with.
-    pub(crate) fn pass_on(&mut self, to: Member, request: Vec<u8>) -> Option<u32> {
-        if !self.group.is_there(to) {
+    /// answer with. `group`: that of one that is not of this one.
+    pub(crate) fn pass_on(
+        &mut self,
+        to: Member,
+        group: Option<u16>,
+        request: Vec<u8>,
+    ) -> Option<u32> {
+        let near = self.group.is_there(to);
+        if !near && group.is_none_or(|group| Some(group) == self.group.lending.number()) {
             return None;
         }
         let ticket = self.group.number();
@@ -550,7 +585,10 @@ impl<F: Files> Shop<F> {
             what: Some(w::QuestionWhat::PassedOn(request)),
         };
         let question = question.to_bytes();
-        self.group.talk.ask(now, to, ticket, question);
+        match group.filter(|_| !near) {
+            None => self.group.talk.ask(now, to, ticket, question),
+            Some(group) => self.ask_far(to, group, ticket, question),
+        }
         Some(ticket)
     }
 
@@ -580,16 +618,6 @@ impl<F: Files> Shop<F> {
             self.group
                 .talk
                 .tell(who, w::PacketWhat::Event(event.into()));
-        }
-    }
-
-    /// The place behind everything in the queue, or before.
-    pub(crate) fn rank_at(&self, last: bool) -> i32 {
-        let ranks = self.queue.packages.iter().map(|package| package.rank);
-        if last {
-            ranks.max().unwrap_or(-RANK).saturating_add(RANK)
-        } else {
-            ranks.min().unwrap_or(RANK).saturating_sub(RANK)
         }
     }
 

@@ -250,6 +250,36 @@ message Request {
     // For a device without a card: a slicer that another device has (a `Role`). From then on
     // it is on its way.
     uint32 get_slicer = 33;
+    // Something about a job, whichever printer it was added on.
+    ChangeJob change_job = 34;
+    // Answered with JSON: the jobs of all printers, in their order.
+    Page line = 35;
+    // Answered with a number: all printers are asked how they stand.
+    Survey survey = 36;
+    // Answered with JSON: what has come of that so far.
+    uint32 surveyed = 37;
+  }
+}
+
+// So many from there on.
+message Page {
+  uint32 skip = 1;
+  uint32 most = 2;
+  // Those that are made, in place of those that are not.
+  bool made = 3;
+}
+
+message ChangeJob {
+  Key job = 1;
+  oneof what {
+    Nothing remove = 2;
+    // Before all others.
+    Nothing first = 3;
+    // Right before that one.
+    Key before = 4;
+    Nothing last = 5;
+    uint32 copies = 6;
+    bool hold = 7;
   }
 }
 
@@ -513,6 +543,8 @@ message PassOn {
   bytes device = 1;
   // A `Request`, as it was written: this device may not know what is in it.
   bytes request = 2;
+  // The group of a device that is in another one.
+  optional uint32 group = 3;
 }
 
 message Ticket { uint32 number = 1; }
@@ -552,8 +584,20 @@ message Packet {
     Offer offer = 6;
     Take take = 7;
     Taken taken = 8;
-    Search search = 9;
+    Listed listed = 10;
+    Digest digest = 11;
+    Known known = 12;
+    Lacks lacks = 13;
+    JobChange job_change = 14;
+    // Within a group.
+    PassedOver passed_over = 15;
+    // To all devices, and back.
+    Survey survey = 16;
+    Surveyed surveyed = 17;
+    Relay relay = 18;
+    Holds holds = 19;
   }
+  reserved 9;
 }
 
 // One packet of something longer.
@@ -728,6 +772,18 @@ message Lot {
   uint32 first = 6;
 }
 
+// For the group that a job was added in, from each that has some of it: whoever looks for something
+// to make is sent where some of it is not begun. Said when it changes, and now and then. What
+// nobody says that they have is on its way between two groups, and will be somebody's in a moment.
+message Holds {
+  uint32 group = 1;
+  Key job = 2;
+  // Of each part, how many nobody has begun, and how many there are together with those that
+  // machines of this group are making or have made. None: nothing any more.
+  repeated uint32 left = 3;
+  repeated uint32 all = 4;
+}
+
 // Where the group that takes it has it from. The package's key there is the token, and 0.
 message Origin {
   uint32 group = 1;
@@ -742,9 +798,11 @@ message Origin {
   // How many of the part each of the package's copies has, and how many copies there are.
   uint32 each = 7;
   uint32 copies = 8;
+  // The package that somebody added, whichever groups this has come through.
+  Key job = 9;
 }
 
-// "We have machines that do nothing."
+// "We have machines that do nothing, and would like to make this."
 message Idle {
   uint32 group = 1;
   // The answer has it too.
@@ -754,9 +812,13 @@ message Idle {
   repeated uint32 count = 4;
   // They would put other filament on for it.
   bool loads = 5;
+  // The first in the line that they could make. What comes before it will do too.
+  Key job = 6;
+  // Within a group: who asks.
+  bytes device = 7;
 }
 
-// "You could make this." Nobody keeps it for them.
+// "You could make this." It is kept for them for a moment. Or: "Not here, but there."
 message Offer {
   uint32 group = 1;
   fixed32 number = 2;
@@ -765,6 +827,17 @@ message Offer {
   OfPart of = 4;
   bytes list = 5;
   uint32 added = 6;
+  // As in `Origin`.
+  Key job = 7;
+  sint32 rank = 8;
+  // Within a group: for whom.
+  bytes device = 9;
+  // Another group has some of it.
+  optional uint32 go_to = 10;
+  // All of it is spoken for, and of what comes behind it up to this one, which is not.
+  Key go_for = 11;
+  // It is being settled who has it: ask again in a moment.
+  bool wait = 12;
 }
 
 // "We have this lot of yours, and it stands so."
@@ -798,17 +871,175 @@ message Taken {
   OfPart of = 11;
 }
 
-// "Who can make this?" It is passed on from device to device, so it gets to all of the fleet.
-message Search {
-  uint32 group = 1;
-  // Whom to answer.
-  bytes device = 2;
-  fixed32 number = 3;
-  Needs needs = 4;
-  Wish wish = 5;
+// ---------------------------------------------------------------- the line
+//
+// All jobs of all groups in the order that they are made in, as every device has them:
+// `docs/fleet.md`, "The line".
+
+// A package, as the group that it was added in tells of it.
+message Listed {
+  Key key = 1;
+  uint32 group = 2;
+  // The higher of two is right: the group's newest record of it, and which half hour it is,
+  // as one that nobody tells of any more goes after a while.
+  uint64 term = 3;
+  uint32 count = 4;
+  uint32 beat = 5;
+  sint32 rank = 6;
+  uint32 copies = 7;
+  bool held = 8;
+  // Somebody has taken it out.
+  bool gone = 9;
+  string name = 10;
+  uint32 added = 11;
+  repeated Stands parts = 12;
+  // What it asks of machines: there are so many, and together they are this. Not all of them need
+  // to be here.
+  uint32 ways_count = 13;
+  fixed32 ways_are = 14;
+  repeated Way ways = 15;
+  // How often it was told since those three were as they are.
+  uint32 turn = 16;
+}
+
+// How a part of one stands.
+message Stands {
+  string name = 1;
+  // In each of the package.
+  uint32 copies = 2;
+  uint32 made = 3;
+  uint32 making = 4;
+  // How many nobody has begun, and may.
+  uint32 left = 5;
+  bool held = 6;
+}
+
+// One way to make a part: a file, as far as it matters for who can.
+message Way {
+  uint32 number = 1;
+  uint32 part = 2;
+  Needs needs = 3;
+  Wish wish = 4;
+  // Only for machines that can do the same as one of these.
+  bool sliced = 5;
   repeated Station like = 6;
-  // To everybody. Otherwise it is only for the group of the device that gets it.
-  bool pass_on = 7;
+}
+
+// "Is this what you have too?"
+message Digest {
+  uint32 group = 1;
+  uint32 count = 2;
+  fixed64 sum = 3;
+}
+
+// "It is not. We have these."
+message Known {
+  uint32 group = 1;
+  // By their keys, each behind the one before.
+  repeated KnownJob jobs = 2;
+  // All behind this one, and up to the last of them, or to the end.
+  Key behind = 3;
+  bool end = 4;
+}
+
+message KnownJob {
+  Key key = 1;
+  uint64 term = 2;
+  uint32 count = 3;
+  uint32 beat = 4;
+  bool gone = 5;
+  uint32 turn = 6;
+}
+
+// "Then tell us of those."
+message Lacks {
+  uint32 group = 1;
+  repeated Key jobs = 2;
+}
+
+// For the group that a package was added in. Said until it is so.
+message JobChange {
+  uint32 group = 1;
+  fixed32 number = 2;
+  Key job = 3;
+  oneof what {
+    Nothing remove = 4;
+    sint32 rank = 5;
+    uint32 copies = 6;
+    bool hold = 7;
+  }
+}
+
+// "These are spoken for, or cannot be had now." What such a machine could make, from the one in
+// the line until before the other, or that one alone.
+message PassedOver {
+  Station machine = 1;
+  Key from = 2;
+  Key until = 3;
+  // Milliseconds.
+  uint32 lasts = 4;
+}
+
+// ---------------------------------------------------------------- how all printers stand
+
+// "How do you stand?" Every device says it to those that it is linked with, once, and gathers
+// what they answer.
+message Survey {
+  uint32 group = 1;
+  fixed32 number = 2;
+  // Of which machines names are wanted: 1 << their `How`, added up. 0: none.
+  uint32 states = 3;
+  // And only of those with this in their name, in small letters.
+  string text = 4;
+  // The first ones behind this one.
+  Row behind = 5;
+}
+
+// All that has been gathered so far, in place of what was said before.
+message Surveyed {
+  fixed32 number = 1;
+  // How many machines there are in each `How`.
+  repeated uint32 counts = 2;
+  // How many of them were asked for, and the first of those.
+  uint32 found = 3;
+  repeated Row rows = 4;
+}
+
+enum How {
+  FREE = 0;
+  WORKS = 1;
+  // It is done, and somebody has to take it off.
+  EMPTY = 2;
+  FILAMENT = 3;
+  // It has stopped, or something did not come out.
+  TROUBLE = 4;
+  // Something else that a person has to see to.
+  ASKS = 5;
+  RESTS = 6;
+}
+
+message Row {
+  string name = 1;
+  bytes device = 2;
+  uint32 number = 3;
+  uint32 group = 4;
+  // `How`.
+  uint32 how = 5;
+  // What it makes, or has made, how much of that is done, in hundredths, and how many seconds
+  // it takes from now on.
+  string what = 6;
+  uint32 done = 7;
+  uint32 seconds = 8;
+}
+
+// A packet for a device that whoever sends it has no link with: any device of its group passes
+// it on, and the answer back.
+message Relay {
+  uint32 group = 1;
+  bytes to = 2;
+  bytes from = 3;
+  Said question = 4;
+  Said answer = 5;
 }
 
 message List {

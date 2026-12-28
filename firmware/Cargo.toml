@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 hs-cnc = { path = "../crates/hs-cnc", features = ["lent"] }
+hs-head = { path = "../crates/hs-head" }
 hs-motion = { path = "../crates/hs-motion", features = ["lent"] }
 hs-screen = { path = "../crates/hs-screen" }
 hs-shop = { path = "../crates/hs-shop" }
@@ -45,6 +46,8 @@ panic = "abort"
 # What runs against the clock, and the cryptography, are built for speed. The
 # chip's library has to be, to run the program from external RAM.
 [profile.release.package.hs-motion]
+opt-level = 3
+[profile.release.package.hs-head]
 opt-level = 3
 [profile.release.package.esp-hal]
 opt-level = 3

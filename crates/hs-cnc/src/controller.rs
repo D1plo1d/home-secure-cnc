@@ -5,9 +5,9 @@ use crate::extra::{Around, Works};
 use crate::gcode::{Value, Words};
 use crate::script::{LINE, LINES, Script};
 use crate::{
-    Answer, Ask, BED, BedArea, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP, HEATERS, HeatFault,
-    Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction, SENSORS, SLOTS, Samples,
-    Set, Shaping, Stands, What, command,
+    Answer, Ask, BED, BedArea, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP, HEATERS, Head,
+    HeadFault, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
+    SENSORS, SLOTS, Samples, Set, Shaping, Stands, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -161,6 +161,8 @@ pub enum Fault {
     Switch(usize),
     /// The motion went wrong: a bug.
     Motion,
+    /// Something is wrong with the board on its print head.
+    Head(HeadFault),
 }
 
 /// What is wrong with a job.
@@ -383,6 +385,8 @@ pub enum Refusal {
     OutOfBounds,
     /// The machine has no such thing.
     CannotDo,
+    /// The board on its print head does not answer.
+    NoHead,
     /// Nobody has measured yet how far its motors move it.
     Unmeasured,
     /// The lid is open.
@@ -392,7 +396,7 @@ pub enum Refusal {
 }
 
 /// What the machine's switches say.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
     /// Whether the home switch of X, Y and Z is pressed.
     pub home: [bool; 3],
@@ -406,6 +410,9 @@ pub struct Inputs {
     pub open: bool,
     /// Whether a laser is without cooling.
     pub uncooled: bool,
+    /// How long ago the switches of X, Y and Z and the probe were pressed, in seconds, if that
+    /// is only known now. It took that long to be told by the board that they are on.
+    pub late: [f32; 4],
 }
 
 /// What to do with everything that is not a motor.
@@ -498,6 +505,8 @@ pub struct Status {
     pub open: bool,
     /// Whether it is without cooling, if anything says so.
     pub uncooled: bool,
+    /// The board on its print head, if it has one.
+    pub head: Head,
     /// Which axes know where they are.
     pub homed: [bool; 3],
     /// Whether an axis without a switch does not know where it is, so that nothing works
@@ -1176,6 +1185,8 @@ pub struct Controller<const N: usize> {
     /// How hot the bed stays meanwhile.
     bed_rests: f32,
     spindle_before: f32,
+    /// The board on the print head, if there is one.
+    head: Head,
 }
 
 impl<const N: usize> Controller<N> {
@@ -1339,6 +1350,7 @@ impl<const N: usize> Controller<N> {
             reheat: [0.0; HEATERS],
             bed_rests: 0.0,
             spindle_before: 0.0,
+            head: Head::None,
         };
         new.engine.use_laser(new.tool == Kind::Laser);
         // Nothing may light before there is a job.
@@ -1394,6 +1406,7 @@ impl<const N: usize> Controller<N> {
             may_light: self.may_light(),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
+            head: self.head,
             homed: self.homed,
             lost: self.is_lost(),
             position: [x, y, z],
@@ -1486,6 +1499,7 @@ impl<const N: usize> Controller<N> {
             return Err(Refusal::Busy);
         }
         self.is_measured(command)?;
+        self.has_head(command)?;
         match command {
             Command::Start(len) => {
                 if self.state != State::Idle || !self.engine.is_done() {
@@ -1983,6 +1997,45 @@ impl<const N: usize> Controller<N> {
         match unknown {
             true => Err(Refusal::Unmeasured),
             false => Ok(()),
+        }
+    }
+
+    /// Refuses what takes the print head, until the board on it has answered.
+    fn has_head(&self, command: Command) -> Result<(), Refusal> {
+        let takes = matches!(
+            command,
+            Command::Start(_)
+                | Command::Extrude(..)
+                | Command::Home(_)
+                | Command::Here
+                | Command::Jog(..)
+                | Command::Nudge(..)
+                | Command::Trim(_)
+                | Command::TouchOff(_)
+                | Command::Level
+                | Command::Frame(..)
+                | Command::Advance(_)
+                | Command::Heat(..)
+                | Command::Fan(_)
+                | Command::Tune(..)
+                | Command::Turn(..)
+                | Command::Find(..)
+        );
+        match self.head {
+            Head::Missing(_) if takes => Err(Refusal::NoHead),
+            _ => Ok(()),
+        }
+    }
+
+    /// Says how the board on the print head is. Until it is ready nothing moves or heats.
+    pub fn set_head(&mut self, head: Head) {
+        self.head = head;
+    }
+
+    /// The board on the print head has given up, or does not answer: everything stops.
+    pub fn head_fails(&mut self, fault: HeadFault) {
+        if !matches!(self.state, State::Stopped(_)) {
+            self.stop(Fault::Head(fault));
         }
     }
 
@@ -4731,6 +4784,7 @@ impl<const N: usize> Controller<N> {
         }
         self.take(Kind::Printer)?;
         self.is_measured(Command::Start(place.len))?;
+        self.has_head(Command::Start(place.len))?;
         let [low, high] = place.made;
         let sound = place.z.is_finite() && low.iter().chain(&high).all(|v| v.is_finite());
         if !self.can_return() || place.raised != 0.0 || !sound {
@@ -6011,10 +6065,10 @@ impl<const N: usize> Controller<N> {
         if let Some(seek) = &mut self.seek
             && seek.hit.is_none()
         {
-            let pressed = match seek.feels {
-                Feels::Probe => inputs.probe,
-                Feels::Switch => inputs.home[seek.axis],
-                Feels::Any => inputs.home != [false; 3],
+            let (pressed, late) = match seek.feels {
+                Feels::Probe => (inputs.probe, inputs.late[3]),
+                Feels::Switch => (inputs.home[seek.axis], inputs.late[seek.axis]),
+                Feels::Any => (inputs.home != [false; 3], 0.0),
             };
             if pressed {
                 // A probe's pin goes in by itself when it touches.
@@ -6025,7 +6079,7 @@ impl<const N: usize> Controller<N> {
                 let limits = &self.profile.engine.limits;
                 let fastest = limits.axis_speed[seek.axis].min(limits.speed);
                 let speed = seek.speed.clamp(-fastest, fastest);
-                let behind = speed * (self.engine.lag() + self.delay);
+                let behind = speed * (self.engine.lag() + self.delay + late);
                 seek.hit = Some(self.engine.position()[seek.axis] - behind);
                 let accel = limits.axis_accel[seek.axis];
                 self.engine.brake(accel);
@@ -6265,6 +6319,11 @@ impl<const N: usize> Controller<N> {
                 }
                 continue;
             };
+            // Nobody knows yet how hot it is, and it cannot be on.
+            if i == NOZZLE && matches!(self.head, Head::Missing(_)) && readings[i].is_none() {
+                self.power[i] = 0.0;
+                continue;
+            }
             match heater.step(readings[i]) {
                 Ok(power) => self.power[i] = power,
                 Err(fault) => {

@@ -11,13 +11,52 @@ printers, and puts them into groups of twelve, so that cameras can be added. Gro
 work are a *team*: cells whose numbers have the same upper six bits (`docs/protocols/cluster.md`
 of Home Secure). A team has room for 1,024 groups, and a fleet for 64 teams.
 
+## One list, from the top down
+
+All printers work off one list. **What is at the top is begun first**, on the next printer that is
+free and can make it as it is, wherever in the shop that is and wherever the job was added. Whoever
+moves a job to the top, on any printer, has it made next.
+
+Every device has the whole list (`crates/hs-shop/src/line.rs`): of each job its place, how many are
+still to be begun, and what a machine needs to make it. It does not have the files. The group that a
+job was added in says how it stands (`Listed`), and that is passed on from device to device. What
+got lost is found by comparing sums with others about every 20 seconds (`Digest`). A change from
+another group goes to the job's own (`JobChange`), which agrees to it and tells everybody.
+
+A machine that is free **begins nothing while there is some of an earlier job that it could make and
+that is nobody's yet**. This is how its group gets some (`crates/hs-shop/src/lend.rs`):
+
+- It asks the group of the first job in the list that suits it.
+- That group gives it some, or sends it on to a group that has some left. Every group that has some
+  of a job tells the job's own how many it has and how many of those are not begun (`Holds`). If the
+  numbers do not add up, some are on their way between two groups, and whoever asks is told to wait
+  a moment.
+- If all are spoken for, it is told which job is next, and to the one that asks after that, the one
+  behind that. So a hundred printers that become free at once get a hundred jobs, in order.
+
+What it means and what it does not:
+
+- **A print that has begun is never interrupted** for one that was moved to the top.
+- **A job waits for a printer that has its material on**, and those behind it go on meanwhile on
+  printers that it does not suit. A printer is only asked to change filament once there has been
+  nothing else for it for 20 seconds.
+- **For some seconds two printers can begin in the other order.** The last copies of a job take a
+  moment to get to their printers, and one that becomes free just then begins with the next job.
+  In 300 simulated runs with 80 to 120 printers the longest that this went on was 1.2 seconds in the
+  middle one, less than 6 in 99 of 100, and 7 at the most.
+- **Whoever is cut off does not hear of a change**, and goes on with what its group has.
+- Two jobs that are added in different groups within a second or two can be in the list in
+  either order.
+
+The order is not what keeps count. If all that is said about it were wrong, prints would be made in
+the wrong order, and still each exactly once: that is what lots are for.
+
 ## Lots
 
-A group whose machines have had nothing to do for three seconds asks three others, picked at
-random, what they have. It takes the oldest work that it is offered: a *lot*, some copies of one
-part. A lot goes into the group's own queue, and its files are fetched from the group that gave
-it. A group offers half of what it has left, and gives on what it was given itself, so work
-spreads by doubling. No device knows of more than its own group makes.
+What a group gets of a job is a *lot*, some copies of one part. It goes into the group's own queue,
+and its files are fetched from the group that gave it. A group gives on what it was given itself, up
+to eight lots of a part, so work spreads fast. No device counts more than what its own group makes
+and gives.
 
 **Nothing is made twice**, though the two groups never vote together:
 
@@ -36,22 +75,20 @@ dropped.
 printing. Its lot stays its own until it says how it came out, or a person says "Take back". That is
 for printers that are gone for good: what they had begun is then made twice.
 
-How many are made goes back along the way that the lot came. The group where a package was
-added has the whole count.
+How many are made goes back along the way that the lot came. The group where a job was added has
+the whole count.
 
-## Who gets what
+## All printers
 
-- **Work that no machine of the group can make** is called out to the devices that others are linked
-  with, and passed on by each once (`Search`), so that a single suitable printer among thousands is
-  found.
-- **Work that is only waiting** is told of to a group at random now and then, which helps when
-  all others gave up asking for a while.
-- A group is first offered what fits the filament that its machines have. Only when there is
-  nothing of that kind for a while is it offered what needs another filament.
-- Files that the app sliced for certain printers can be made by others of the same model that can do
-  exactly the same.
-- Of what the three groups offer, the oldest is taken. So the order is *about* first come, first
-  served; "Make it first" holds within a group.
+"All printers" in the app shows how many there are, how many are at work, free or resting, and how
+many need somebody, and which. Any of them can be found by its name, opened and seen to from there: paused,
+given filament, or told that its bed is empty.
+
+No device keeps that. The one that is asked asks those that it is linked with (`Survey`), they ask
+others, and every one answers once, to whoever asked it, with everything that came back to it
+(`Surveyed`, `crates/hs-shop/src/farm.rs`). Names come a dozen at a time. The app asks every 20
+seconds while the page is on the screen, and never otherwise. What is then said to one printer goes
+through any device of its group (`Relay`).
 
 ## What it costs
 
@@ -61,29 +98,34 @@ added on one of them.
 
 | After it was added | |
 |---|---|
-| half of the printers are printing | 50 s |
-| 90 % | 68 s |
-| 99 % | 104 s |
-| all | 5.6 min |
-| all 12,000 are made, with prints of 10 to 30 minutes | 58 min |
+| half of the printers are printing | 19 s |
+| 90 % | 22 s |
+| 99 % | 28 s |
+| all | 35 s |
 
-Exactly 12,000 prints were begun. Until all were printing, each printer had sent 154 bytes to other
-groups on average, and 1.7 bytes a second while there was nothing to do. The time to fetch the
-file is not in this.
+Then 100 copies of something urgent are added on another printer, and moved to the top on a third
+while all are at work, with about eight becoming free every second. **All 100 are begun within 18
+seconds**, on the next printers that are free. The longest that another one began too early was 3
+seconds.
 
-22,500 random histories of a few groups, with packets lost, late and said twice, restarts and
+Exactly 12,100 prints were begun. Until all were printing, each printer had sent 1 kB to other groups
+on average, and 1.1 bytes a second while there was nothing to do. Counting all printers takes 5
+seconds, and 84 bytes from each. The time to fetch the files is not in this.
+
+3,100 random histories of a few groups, with packets lost, late and said twice, restarts and
 whole groups cut off, ended with exactly as many prints begun as were asked for, and none lost.
-
-A group asks less and less often while there is nothing, once a minute at least.
 
 ## Limits
 
 - **Never tried on chips.** What was tried with whole devices, over real encrypted
   connections, is three simulated printers in three groups, in Chrome
   (`tools/shop-sim/fleet.mjs`).
-- The app shows the group of the printer that is open, and how many prints were given to others.
-  There is no page that shows all groups.
 - A group's records have room for about fifty packages. What was given to it counts too.
-- A part's record names at most eight groups that have lots of it. The rest goes through those.
-- A new package can take some minutes to reach the last idle groups, as each asks at most once a
-  minute after a long time without work.
+- A part's record names at most fourteen groups that have lots of it: eight, and six more for
+  copies that are left over. The rest goes through those.
+- The list has room for 1,000 jobs, with the made ones that nobody has taken out yet.
+- Of an assembly with more than 64 different parts, the rest are made by the group that it was
+  added in alone.
+- What did not come out is seen to on a printer of the group that the job was added in.
+- Whoever has several thousand printers scans each of them once: there is no way yet to add a
+  box of them together.
