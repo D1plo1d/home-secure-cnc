@@ -8,6 +8,8 @@ use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 
+use hs_cnc::Stands;
+
 use crate::config::Section;
 use crate::value::Error;
 use crate::{Macros, parse};
@@ -152,6 +154,41 @@ impl Macros {
     /// Whether there is something to run that no job calls.
     pub fn wants(&self) -> bool {
         !self.waiting.is_empty()
+    }
+
+    /// Says what somebody has asked for.
+    pub(crate) fn answer(&mut self, what: &str, stands: &Stands) {
+        let place = |[x, y, z]: [f64; 3], e: f64| format!("X:{x:.3} Y:{y:.3} Z:{z:.3} E:{e:.3}");
+        let [x, y, z, e] = stands.at;
+        let text = match what {
+            "M105" => {
+                let heat = |[now, to, _]: [f32; 3]| format!("{now:.1} /{to:.1}");
+                let [nozzle, bed] = stands.heat.map(|h| h.map(heat));
+                let bed = bed.map(|bed| format!("B:{bed}"));
+                let nozzle = nozzle.map(|nozzle| format!("T0:{nozzle}"));
+                [bed, nozzle]
+                    .into_iter()
+                    .flatten()
+                    .collect::<alloc::vec::Vec<_>>()
+                    .join(" ")
+            }
+            "M114" => {
+                let [x, y, z, e] = stands.said;
+                place([x, y, z], e)
+            }
+            "GET_POSITION" => {
+                self.says.say(&format!("machine: {}", place([x, y, z], e)));
+                let [x, y, z, e] = stands.said;
+                format!("gcode: {}", place([x, y, z], e))
+            }
+            "GET_GCODE_OFFSET" => {
+                let [x, y, z, _] = stands.offset;
+                format!("offset: X:{x:.3} Y:{y:.3} Z:{z:.3}")
+            }
+            "STATUS" => "Printer is ready".into(),
+            _ => "All that there is: docs/machine.md, G-code".into(),
+        };
+        self.says.say(&text);
     }
 
     /// Forgets what waits.

@@ -22,6 +22,8 @@ mod filters;
 mod number;
 mod parse;
 mod printer;
+mod save;
+mod show;
 mod value;
 
 use alloc::collections::VecDeque;
@@ -37,6 +39,8 @@ use errand::{Errand, Later};
 pub use errand::{Event, Says};
 use filters::Given;
 use printer::Printer;
+pub use save::{Finding, edited};
+use show::Shown;
 pub use value::Error;
 use value::{Value, fail, put};
 
@@ -91,8 +95,32 @@ pub struct Macros {
     /// The time, in milliseconds.
     now: u32,
     says: Says,
+    /// What goes by a template, and when that was looked at last.
+    shown: Vec<Shown>,
+    showed: u32,
+    /// How the machine stood last.
+    seen: Option<Stands>,
+    /// What was found out about the machine, and whether that is to be written down.
+    found: Vec<Finding>,
+    saves: bool,
     /// What is on the bed.
     parts: Parts,
+}
+
+/// Whether a line goes by how the printer stands when it comes to that.
+fn looks(line: &str) -> bool {
+    const LOOK: [&str; 7] = [
+        "Z_OFFSET_APPLY_PROBE",
+        "Z_OFFSET_APPLY_ENDSTOP",
+        "SKEW_PROFILE",
+        "SAVE_CONFIG",
+        "M105",
+        "M114",
+        "GET_POSITION",
+    ];
+    let name = command(line.as_bytes());
+    LOOK.iter()
+        .any(|look| name.eq_ignore_ascii_case(look.as_bytes()))
 }
 
 const ERRAND: usize = usize::MAX;
@@ -144,6 +172,7 @@ impl Macros {
             });
         }
         new.later = errand::laters(&sections)?;
+        show::check(&sections)?;
         new.sections = sections;
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
@@ -214,6 +243,7 @@ impl Macros {
         out: &mut Vec<u8>,
     ) -> Result<bool, Error> {
         out.clear();
+        self.seen = Some(*stands);
         if self.job != stands.job {
             self.job = stands.job;
             self.begin();
@@ -236,7 +266,7 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.is_called(&line).is_some();
+            let calls = self.is_called(&line).is_some() || looks(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
                 return Ok(false);
             }
@@ -370,6 +400,24 @@ impl Macros {
                 if !self.delay(&id, seconds) {
                     return fail(format!("The value '{id}' is not valid for ID"));
                 }
+            }
+            "SET_LED_TEMPLATE" => {
+                self.go_by(line)?;
+            }
+            "SET_PIN" => {
+                if !self.go_by(line)? {
+                    give(line)?;
+                }
+            }
+            "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
+            "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
+            "SAVE_CONFIG" => self.save(stands),
+            "SKEW_PROFILE" => match told(line, "SAVE") {
+                Ok(name) => self.keep_skew(&name, stands),
+                Err(_) => give(line)?,
+            },
+            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
+                self.answer(&name, stands);
             }
             "BED_MESH_CALIBRATE" => match self.adapted(line) {
                 Some(line) => give(&line)?,

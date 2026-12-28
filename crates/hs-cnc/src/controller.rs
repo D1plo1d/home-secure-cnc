@@ -320,6 +320,8 @@ pub enum Command {
     /// [`Extras::all`](crate::Extras): how fast, as `SET_PIN` has it, how far or how hot, or red,
     /// green, blue and white.
     Set(u8, [f32; 4]),
+    /// The same for one light of a chain, counted from one.
+    Light(u8, u16, [f32; 4]),
     /// Run jobs at this share of their speed, from 0.1 to 3.
     Speed(f32),
     /// Run a laser's job at this share of its power, from 0.1 to 2, but never above the most
@@ -1827,6 +1829,18 @@ impl<const N: usize> Controller<N> {
                 self.extras.set(at.into(), set);
                 Ok(())
             }
+            Command::Light(at, light, to) => {
+                let what = self.profile.extras.all.get(at as usize).copied().flatten();
+                let sound = to.iter().all(|v| (0.0..=1.0).contains(v));
+                match what.map(|extra| extra.what) {
+                    Some(What::Chain(count, ..)) if sound && (1..=count).contains(&light) => {
+                        let colour = to.map(|v| (v * 255.0 + 0.5) as u8);
+                        self.extras.set(at.into(), Set::Colour(light, colour, true));
+                        Ok(())
+                    }
+                    _ => Err(Refusal::CannotDo),
+                }
+            }
             Command::Speed(to) => {
                 if !(0.1..=3.0).contains(&to) {
                     return Err(Refusal::CannotDo);
@@ -3296,6 +3310,10 @@ impl<const N: usize> Controller<N> {
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
+            skew: self.bend.skew(),
+            makes: self.job,
+            tired: self.tired,
+            ended: self.ended,
             job: self.jobs,
             at: [at[0], at[1], at[2], used],
             said: core::array::from_fn(|i| match i {

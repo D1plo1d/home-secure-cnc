@@ -30,7 +30,7 @@ globalThis.hsSetup = (() => {
   /** Of these only what the firmware knows is kept (`hs_cnc::Settings`): it is long enough as it is. */
   const ONLY = (name) => name === "fan" ? /^(max_power|kick_start_time|off_below)$/ : name === "idle_timeout" ? /^timeout$/ : null;
   // These are kept as they are written, line by line, but for what is only said about them.
-  const isMacro = (name) => /^(gcode_macro|delayed_gcode)\s/.test(name) || name === "homing_override";
+  const isMacro = (name) => /^(gcode_macro|delayed_gcode|display_template)\s/.test(name) || name === "homing_override";
   /** What else has lines of G-code in it, and which of its settings do. */
   const SAYS = { idle_timeout: /^gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */

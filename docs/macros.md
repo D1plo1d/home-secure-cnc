@@ -67,6 +67,13 @@ The same way these are run, when it is time:
 **`[homing_override]`** is what `G28` comes to, with `axes` and `set_position_x`, `_y` and `_z`, also
 when somebody presses Home. In it `G28` is the machine's own.
 
+**Lights and pins by a template**: `[display_template]` with `param_`, `render()`, `SET_LED_TEMPLATE` and
+`SET_PIN TEMPLATE=`. They are worked out twice a second, whatever the machine does.
+
+**`SAVE_CONFIG`** writes into the settings what was found out: `PID_CALIBRATE`, `BED_TILT_CALIBRATE`,
+`Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP` and `SKEW_PROFILE SAVE=`. In a print it waits until that is
+over: Klipper ends the print for it. As with Klipper the machine has to home again.
+
 `BED_MESH_CALIBRATE` may say which part of the bed (`MESH_MIN`, `MESH_MAX`, `PROBE_COUNT`, and for round
 beds `MESH_RADIUS`, `MESH_ORIGIN`, `ROUND_PROBE_COUNT`), or find that out: with `ADAPTIVE=1` it is where
 the job says that it has something. A mesh of a part of the bed is for that job alone. If no job
@@ -90,6 +97,7 @@ printer's own ([`machine.md`](machine.md)).
 | What a job changes: variables, limits, offsets | lasts until a restart | is for that job |
 | What is typed while nothing is made | speeds, zeros and `G91` stay | each begins as a job does |
 | `[idle_timeout]`'s `gcode` | in place of switching off | besides |
+| `SAVE_CONFIG` in a print | ends it | waits until it is over |
 | Homing and probing in a pause | possible, and loses the print | refused |
 | Numbers | whole ones of any size | up to 18 digits, or it is wrong |
 | How long one may take | any | so many steps that a loop without an end is found, and 64 kB of lines |

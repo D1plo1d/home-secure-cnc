@@ -18,7 +18,7 @@ use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
     SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
 };
-use hs_macro::{Event, Macros};
+use hs_macro::{Event, Finding, Macros};
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
@@ -1312,12 +1312,57 @@ impl<F: Files> Shop<F> {
             State::Running => status.job,
             _ => false,
         };
+        for command in station.macros.shows(&status) {
+            let _ = drive.command(command);
+        }
+        if status.state == State::Idle
+            && !matches!(station.work, Work::Making(_))
+            && let Some(found) = station.macros.take_findings(&status.tuned)
+        {
+            self.write_down(i, &found, drive);
+        }
+        let station = &mut self.stations[i];
         // It asks for it as soon as it can.
         let since = self.now.wrapping_sub(station.sent);
         if may && station.macros.wants() && since >= 200 {
             station.sent = self.now;
             let _ = drive.command(Command::Errand);
         }
+    }
+
+    /// Klipper's `SAVE_CONFIG`: what a machine has found out about itself is among its settings.
+    fn write_down(&mut self, i: usize, found: &[Finding], drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        let config = &station.config;
+        let settings = hs_macro::edited(&config.settings, found);
+        let of = (
+            config.name.clone(),
+            config.can.model.clone(),
+            config.cura.clone(),
+        );
+        let new = match settings.len() <= LONGEST_SETTINGS {
+            true => StationConfig::read(of.0, of.1, of.2, config.slicing.clone(), settings)
+                .map_err(|why| format!("!! [{}] {}: that cannot be", why.section, why.key)),
+            false => Err("!! There is no room for that among the settings".into()),
+        };
+        let mut room = Box::new(None);
+        let done = new.and_then(|new| {
+            let settings = Settings::read_to(&new.settings, &mut room);
+            let done = settings.is_ok_and(|settings| drive.set_up(settings));
+            if done {
+                station.macros.renew(macros(&new));
+                station.config = new;
+                station.installed = true;
+                // It counts from nothing again.
+                station.fed = None;
+            }
+            done.then_some(())
+                .ok_or_else(|| "!! The machine is busy".into())
+        });
+        station
+            .macros
+            .say(&done.err().unwrap_or_else(|| "Written down".into()));
+        self.changed();
     }
 
     /// Has a machine obey what somebody has typed, or the name of a macro: at once, or between two

@@ -7,12 +7,12 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use hs_cnc::{BED, NOZZLE, Stands, Told};
+use hs_cnc::{BED, Ended, NOZZLE, Stands, Told};
 
 use crate::Macros;
 use crate::config::typed;
 use crate::eval::Sees;
-use crate::value::Value;
+use crate::value::{Error, Value};
 
 pub(crate) struct Printer<'a> {
     pub(crate) macros: &'a Macros,
@@ -157,7 +157,7 @@ impl Printer<'_> {
                 ("config", self.settings(false)),
                 ("settings", self.settings(true)),
                 ("warnings", Value::list(Vec::new())),
-                ("save_config_pending", Value::Bool(false)),
+                ("save_config_pending", Value::Bool(self.macros.has_found())),
                 ("save_config_pending_items", Value::dict(Vec::new())),
             ]),
             "gcode" => {
@@ -167,7 +167,14 @@ impl Printer<'_> {
                 Value::named([("commands", Value::dict(all.collect()))])
             }
             "idle_timeout" => Value::named([
-                ("state", Value::text("Printing")),
+                (
+                    "state",
+                    Value::text(match (now.makes, now.tired) {
+                        (true, _) => "Printing",
+                        (_, true) => "Idle",
+                        _ => "Ready",
+                    }),
+                ),
                 ("printing_time", float(now.seconds)),
                 ("idle_timeout", Value::Float(600.0)),
             ]),
@@ -179,7 +186,14 @@ impl Printer<'_> {
                 ("filament_used", short(now.used)),
                 (
                     "state",
-                    Value::text(if now.paused { "paused" } else { "printing" }),
+                    Value::text(match now.ended {
+                        _ if now.paused => "paused",
+                        _ if now.makes => "printing",
+                        None => "standby",
+                        Some(Ended::Done) => "complete",
+                        Some(Ended::Cancelled) => "cancelled",
+                        Some(Ended::Failed(..)) => "error",
+                    }),
                 ),
                 ("message", Value::text("")),
                 (
@@ -190,7 +204,7 @@ impl Printer<'_> {
             "virtual_sdcard" => Value::named([
                 ("file_path", Value::None),
                 ("progress", Value::Float(made)),
-                ("is_active", Value::Bool(!now.paused)),
+                ("is_active", Value::Bool(now.makes && !now.paused)),
                 ("file_position", Value::Int(now.byte.into())),
                 ("file_size", Value::Int(now.len.into())),
             ]),
@@ -327,6 +341,10 @@ impl Printer<'_> {
 }
 
 impl Sees for Printer<'_> {
+    fn renders(&self, name: &str, told: Vec<(Rc<str>, Value)>) -> Result<String, Error> {
+        self.shown(name, told)
+    }
+
     fn say(&self, text: &str) {
         self.said.borrow_mut().push(text.into());
     }

@@ -1941,7 +1941,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => { if (e.target.dataset.light) { const { light, i } = e.target.dataset; setThing(i, light, ...[1, 3, 5].map((at) => parseInt(e.target.value.slice(at, at + 2), 16) / 255)).catch((error) => toast(`Could not reach the device: ${error.message}`)); } else if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") ACTS.close();
-  if (e.key === "Enter" && e.target.id === "say") $("sheet").querySelector("[data-act=say]").click();
+  if (e.key === "Enter" && e.target.id === "say") hsMacros.say();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }
 });
 for (const [name, on] of [["dragover", true], ["dragleave", false], ["drop", false]]) {
