@@ -36,6 +36,22 @@ impl Role {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct How(pub u32);
+
+impl How {
+    pub const FREE: Self = Self(0);
+    pub const WORKS: Self = Self(1);
+    /// It is done, and somebody has to take it off.
+    pub const EMPTY: Self = Self(2);
+    pub const FILAMENT: Self = Self(3);
+    /// It has stopped, or something did not come out.
+    pub const TROUBLE: Self = Self(4);
+    /// Something else that a person has to see to.
+    pub const ASKS: Self = Self(5);
+    pub const RESTS: Self = Self(6);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome(pub u32);
 
 impl Outcome {
@@ -627,6 +643,14 @@ pub enum RequestWhat {
     /// For a device without a card: a slicer that another device has (a `Role`). From then on
     /// it is on its way.
     GetSlicer(u32),
+    /// Something about a job, whichever printer it was added on.
+    ChangeJob(ChangeJob),
+    /// Answered with JSON: the jobs of all printers, in their order.
+    Line(Page),
+    /// Answered with a number: all printers are asked how they stand.
+    Survey(Survey),
+    /// Answered with JSON: what has come of that so far.
+    Surveyed(u32),
 }
 
 impl RequestWhat {
@@ -663,6 +687,10 @@ impl RequestWhat {
     pub const LOOK_THROUGH: u32 = 31;
     pub const FETCH_FILE: u32 = 32;
     pub const GET_SLICER: u32 = 33;
+    pub const CHANGE_JOB: u32 = 34;
+    pub const LINE: u32 = 35;
+    pub const SURVEY: u32 = 36;
+    pub const SURVEYED: u32 = 37;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -673,7 +701,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 33;
+    pub const LAST: u32 = 37;
 }
 
 impl Owned for Request {
@@ -828,6 +856,26 @@ impl Owned for Request {
                 let Some(RequestWhat::GetSlicer(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            274 => {
+                if !matches!(self.what, Some(RequestWhat::ChangeJob(_))) { self.what = Some(RequestWhat::ChangeJob(Default::default())); }
+                let Some(RequestWhat::ChangeJob(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            282 => {
+                if !matches!(self.what, Some(RequestWhat::Line(_))) { self.what = Some(RequestWhat::Line(Default::default())); }
+                let Some(RequestWhat::Line(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            290 => {
+                if !matches!(self.what, Some(RequestWhat::Survey(_))) { self.what = Some(RequestWhat::Survey(Default::default())); }
+                let Some(RequestWhat::Survey(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            296 => {
+                if !matches!(self.what, Some(RequestWhat::Surveyed(_))) { self.what = Some(RequestWhat::Surveyed(Default::default())); }
+                let Some(RequestWhat::Surveyed(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
             _ => return None,
         })
     }
@@ -868,6 +916,115 @@ impl Owned for Request {
             Some(RequestWhat::LookThrough(v)) => { put_message(out, 31, v); }
             Some(RequestWhat::FetchFile(v)) => { put_u64(out, 32, u64::from(*v)); }
             Some(RequestWhat::GetSlicer(v)) => { put_u64(out, 33, u64::from(*v)); }
+            Some(RequestWhat::ChangeJob(v)) => { put_message(out, 34, v); }
+            Some(RequestWhat::Line(v)) => { put_message(out, 35, v); }
+            Some(RequestWhat::Survey(v)) => { put_message(out, 36, v); }
+            Some(RequestWhat::Surveyed(v)) => { put_u64(out, 37, u64::from(*v)); }
+        }
+    }
+}
+
+/// So many from there on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Page {
+    pub skip: u32,
+    pub most: u32,
+    /// Those that are made, in place of those that are not.
+    pub made: bool,
+}
+
+impl Page {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for Page {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.skip),
+            16 => To::U32(&mut self.most),
+            24 => To::Bool(&mut self.made),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.skip));
+        some_u64(out, 2, u64::from(self.most));
+        some_u64(out, 3, u64::from(self.made));
+    }
+}
+
+/// What `ChangeJob::what` is one of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChangeJobWhat {
+    Remove,
+    /// Before all others.
+    First,
+    /// Right before that one.
+    Before(Key),
+    Last,
+    Copies(u32),
+    Hold(bool),
+}
+
+impl ChangeJobWhat {
+    pub const REMOVE: u32 = 2;
+    pub const FIRST: u32 = 3;
+    pub const BEFORE: u32 = 4;
+    pub const LAST: u32 = 5;
+    pub const COPIES: u32 = 6;
+    pub const HOLD: u32 = 7;
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChangeJob {
+    pub job: Option<Key>,
+    /// `None`: nothing, or something that is not known.
+    pub what: Option<ChangeJobWhat>,
+}
+
+impl ChangeJob {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 7;
+}
+
+impl Owned for ChangeJob {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Message(self.job.get_or_insert_with(Default::default)),
+            18 => { self.what = Some(ChangeJobWhat::Remove); return None }
+            26 => { self.what = Some(ChangeJobWhat::First); return None }
+            34 => {
+                if !matches!(self.what, Some(ChangeJobWhat::Before(_))) { self.what = Some(ChangeJobWhat::Before(Default::default())); }
+                let Some(ChangeJobWhat::Before(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            42 => { self.what = Some(ChangeJobWhat::Last); return None }
+            48 => {
+                if !matches!(self.what, Some(ChangeJobWhat::Copies(_))) { self.what = Some(ChangeJobWhat::Copies(Default::default())); }
+                let Some(ChangeJobWhat::Copies(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
+            56 => {
+                if !matches!(self.what, Some(ChangeJobWhat::Hold(_))) { self.what = Some(ChangeJobWhat::Hold(Default::default())); }
+                let Some(ChangeJobWhat::Hold(v)) = &mut self.what else { return None };
+                To::Bool(v)
+            }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if let Some(v) = &self.job { put_message(out, 1, v); }
+        match &self.what {
+            None => {}
+            Some(ChangeJobWhat::Remove) => put_length(out, 2, 0),
+            Some(ChangeJobWhat::First) => put_length(out, 3, 0),
+            Some(ChangeJobWhat::Before(v)) => { put_message(out, 4, v); }
+            Some(ChangeJobWhat::Last) => put_length(out, 5, 0),
+            Some(ChangeJobWhat::Copies(v)) => { put_u64(out, 6, u64::from(*v)); }
+            Some(ChangeJobWhat::Hold(v)) => { put_u64(out, 7, u64::from(*v)); }
         }
     }
 }
@@ -2068,11 +2225,13 @@ pub struct PassOn {
     pub device: Vec<u8>,
     /// A `Request`, as it was written: this device may not know what is in it.
     pub request: Vec<u8>,
+    /// The group of a device that is in another one.
+    pub group: Option<u32>,
 }
 
 impl PassOn {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 2;
+    pub const LAST: u32 = 3;
 }
 
 impl Owned for PassOn {
@@ -2080,6 +2239,7 @@ impl Owned for PassOn {
         Some(match tag {
             10 => To::Bytes(&mut self.device),
             18 => To::Bytes(&mut self.request),
+            24 => To::U32(self.group.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -2087,6 +2247,7 @@ impl Owned for PassOn {
     fn write(&self, out: &mut Vec<u8>) {
         some_bytes(out, 1, &self.device);
         some_bytes(out, 2, &self.request);
+        if let Some(v) = &self.group { put_u64(out, 3, u64::from(*v)); }
     }
 }
 
@@ -2212,7 +2373,18 @@ pub enum PacketWhat {
     Offer(Offer),
     Take(Take),
     Taken(Taken),
-    Search(Search),
+    Listed(Listed),
+    Digest(Digest),
+    Known(Known),
+    Lacks(Lacks),
+    JobChange(JobChange),
+    /// Within a group.
+    PassedOver(PassedOver),
+    /// To all devices, and back.
+    Survey(Survey),
+    Surveyed(Surveyed),
+    Relay(Relay),
+    Holds(Holds),
 }
 
 impl PacketWhat {
@@ -2224,7 +2396,16 @@ impl PacketWhat {
     pub const OFFER: u32 = 6;
     pub const TAKE: u32 = 7;
     pub const TAKEN: u32 = 8;
-    pub const SEARCH: u32 = 9;
+    pub const LISTED: u32 = 10;
+    pub const DIGEST: u32 = 11;
+    pub const KNOWN: u32 = 12;
+    pub const LACKS: u32 = 13;
+    pub const JOB_CHANGE: u32 = 14;
+    pub const PASSED_OVER: u32 = 15;
+    pub const SURVEY: u32 = 16;
+    pub const SURVEYED: u32 = 17;
+    pub const RELAY: u32 = 18;
+    pub const HOLDS: u32 = 19;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2235,7 +2416,7 @@ pub struct Packet {
 
 impl Packet {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 9;
+    pub const LAST: u32 = 19;
 }
 
 impl Owned for Packet {
@@ -2281,9 +2462,54 @@ impl Owned for Packet {
                 let Some(PacketWhat::Taken(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
-            74 => {
-                if !matches!(self.what, Some(PacketWhat::Search(_))) { self.what = Some(PacketWhat::Search(Default::default())); }
-                let Some(PacketWhat::Search(v)) = &mut self.what else { return None };
+            82 => {
+                if !matches!(self.what, Some(PacketWhat::Listed(_))) { self.what = Some(PacketWhat::Listed(Default::default())); }
+                let Some(PacketWhat::Listed(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            90 => {
+                if !matches!(self.what, Some(PacketWhat::Digest(_))) { self.what = Some(PacketWhat::Digest(Default::default())); }
+                let Some(PacketWhat::Digest(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            98 => {
+                if !matches!(self.what, Some(PacketWhat::Known(_))) { self.what = Some(PacketWhat::Known(Default::default())); }
+                let Some(PacketWhat::Known(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            106 => {
+                if !matches!(self.what, Some(PacketWhat::Lacks(_))) { self.what = Some(PacketWhat::Lacks(Default::default())); }
+                let Some(PacketWhat::Lacks(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            114 => {
+                if !matches!(self.what, Some(PacketWhat::JobChange(_))) { self.what = Some(PacketWhat::JobChange(Default::default())); }
+                let Some(PacketWhat::JobChange(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            122 => {
+                if !matches!(self.what, Some(PacketWhat::PassedOver(_))) { self.what = Some(PacketWhat::PassedOver(Default::default())); }
+                let Some(PacketWhat::PassedOver(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            130 => {
+                if !matches!(self.what, Some(PacketWhat::Survey(_))) { self.what = Some(PacketWhat::Survey(Default::default())); }
+                let Some(PacketWhat::Survey(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            138 => {
+                if !matches!(self.what, Some(PacketWhat::Surveyed(_))) { self.what = Some(PacketWhat::Surveyed(Default::default())); }
+                let Some(PacketWhat::Surveyed(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            146 => {
+                if !matches!(self.what, Some(PacketWhat::Relay(_))) { self.what = Some(PacketWhat::Relay(Default::default())); }
+                let Some(PacketWhat::Relay(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            154 => {
+                if !matches!(self.what, Some(PacketWhat::Holds(_))) { self.what = Some(PacketWhat::Holds(Default::default())); }
+                let Some(PacketWhat::Holds(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
             _ => return None,
@@ -2301,7 +2527,16 @@ impl Owned for Packet {
             Some(PacketWhat::Offer(v)) => { put_message(out, 6, v); }
             Some(PacketWhat::Take(v)) => { put_message(out, 7, v); }
             Some(PacketWhat::Taken(v)) => { put_message(out, 8, v); }
-            Some(PacketWhat::Search(v)) => { put_message(out, 9, v); }
+            Some(PacketWhat::Listed(v)) => { put_message(out, 10, v); }
+            Some(PacketWhat::Digest(v)) => { put_message(out, 11, v); }
+            Some(PacketWhat::Known(v)) => { put_message(out, 12, v); }
+            Some(PacketWhat::Lacks(v)) => { put_message(out, 13, v); }
+            Some(PacketWhat::JobChange(v)) => { put_message(out, 14, v); }
+            Some(PacketWhat::PassedOver(v)) => { put_message(out, 15, v); }
+            Some(PacketWhat::Survey(v)) => { put_message(out, 16, v); }
+            Some(PacketWhat::Surveyed(v)) => { put_message(out, 17, v); }
+            Some(PacketWhat::Relay(v)) => { put_message(out, 18, v); }
+            Some(PacketWhat::Holds(v)) => { put_message(out, 19, v); }
         }
     }
 }
@@ -2876,6 +3111,43 @@ impl Owned for Lot {
     }
 }
 
+/// For the group that a job was added in, from each that has some of it: whoever looks for something
+/// to make is sent where some of it is not begun. Said when it changes, and now and then. What
+/// nobody says that they have is on its way between two groups, and will be somebody's in a moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Holds {
+    pub group: u32,
+    pub job: Option<Key>,
+    /// Of each part, how many nobody has begun, and how many there are together with those that
+    /// machines of this group are making or have made. None: nothing any more.
+    pub left: Vec<u32>,
+    pub all: Vec<u32>,
+}
+
+impl Holds {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 4;
+}
+
+impl Owned for Holds {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => To::Message(self.job.get_or_insert_with(Default::default)),
+            24 | 26 => To::U32s(&mut self.left),
+            32 | 34 => To::U32s(&mut self.all),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if let Some(v) = &self.job { put_message(out, 2, v); }
+        u32::put_all(out, 3, &self.left);
+        u32::put_all(out, 4, &self.all);
+    }
+}
+
 /// Where the group that takes it has it from. The package's key there is the token, and 0.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Origin {
@@ -2891,11 +3163,13 @@ pub struct Origin {
     /// How many of the part each of the package's copies has, and how many copies there are.
     pub each: u32,
     pub copies: u32,
+    /// The package that somebody added, whichever groups this has come through.
+    pub job: Option<Key>,
 }
 
 impl Origin {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 8;
+    pub const LAST: u32 = 9;
 }
 
 impl Owned for Origin {
@@ -2909,6 +3183,7 @@ impl Owned for Origin {
             48 => To::U32(&mut self.first),
             56 => To::U32(&mut self.each),
             64 => To::U32(&mut self.copies),
+            74 => To::Message(self.job.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -2922,10 +3197,11 @@ impl Owned for Origin {
         some_u64(out, 6, u64::from(self.first));
         some_u64(out, 7, u64::from(self.each));
         some_u64(out, 8, u64::from(self.copies));
+        if let Some(v) = &self.job { put_message(out, 9, v); }
     }
 }
 
-/// "We have machines that do nothing."
+/// "We have machines that do nothing, and would like to make this."
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Idle {
     pub group: u32,
@@ -2936,11 +3212,15 @@ pub struct Idle {
     pub count: Vec<u32>,
     /// They would put other filament on for it.
     pub loads: bool,
+    /// The first in the line that they could make. What comes before it will do too.
+    pub job: Option<Key>,
+    /// Within a group: who asks.
+    pub device: Vec<u8>,
 }
 
 impl Idle {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 5;
+    pub const LAST: u32 = 7;
 }
 
 impl Owned for Idle {
@@ -2951,6 +3231,8 @@ impl Owned for Idle {
             26 => { self.machines.push(Default::default()); To::Message(self.machines.last_mut()?) }
             32 | 34 => To::U32s(&mut self.count),
             40 => To::Bool(&mut self.loads),
+            50 => To::Message(self.job.get_or_insert_with(Default::default)),
+            58 => To::Bytes(&mut self.device),
             _ => return None,
         })
     }
@@ -2961,10 +3243,12 @@ impl Owned for Idle {
         for v in &self.machines { put_message(out, 3, v); }
         u32::put_all(out, 4, &self.count);
         some_u64(out, 5, u64::from(self.loads));
+        if let Some(v) = &self.job { put_message(out, 6, v); }
+        some_bytes(out, 7, &self.device);
     }
 }
 
-/// "You could make this." Nobody keeps it for them.
+/// "You could make this." It is kept for them for a moment. Or: "Not here, but there."
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Offer {
     pub group: u32,
@@ -2974,11 +3258,22 @@ pub struct Offer {
     pub of: Option<OfPart>,
     pub list: Vec<u8>,
     pub added: u32,
+    /// As in `Origin`.
+    pub job: Option<Key>,
+    pub rank: i32,
+    /// Within a group: for whom.
+    pub device: Vec<u8>,
+    /// Another group has some of it.
+    pub go_to: Option<u32>,
+    /// All of it is spoken for, and of what comes behind it up to this one, which is not.
+    pub go_for: Option<Key>,
+    /// It is being settled who has it: ask again in a moment.
+    pub wait: bool,
 }
 
 impl Offer {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 12;
 }
 
 impl Owned for Offer {
@@ -2990,6 +3285,12 @@ impl Owned for Offer {
             34 => To::Message(self.of.get_or_insert_with(Default::default)),
             42 => To::Bytes(&mut self.list),
             48 => To::U32(&mut self.added),
+            58 => To::Message(self.job.get_or_insert_with(Default::default)),
+            64 => To::I32(&mut self.rank),
+            74 => To::Bytes(&mut self.device),
+            80 => To::U32(self.go_to.get_or_insert_with(Default::default)),
+            90 => To::Message(self.go_for.get_or_insert_with(Default::default)),
+            96 => To::Bool(&mut self.wait),
             _ => return None,
         })
     }
@@ -3001,6 +3302,12 @@ impl Owned for Offer {
         if let Some(v) = &self.of { put_message(out, 4, v); }
         some_bytes(out, 5, &self.list);
         some_u64(out, 6, u64::from(self.added));
+        if let Some(v) = &self.job { put_message(out, 7, v); }
+        some_u64(out, 8, unsigned(self.rank));
+        some_bytes(out, 9, &self.device);
+        if let Some(v) = &self.go_to { put_u64(out, 10, u64::from(*v)); }
+        if let Some(v) = &self.go_for { put_message(out, 11, v); }
+        some_u64(out, 12, u64::from(self.wait));
     }
 }
 
@@ -3107,47 +3414,554 @@ impl Owned for Taken {
     }
 }
 
-/// "Who can make this?" It is passed on from device to device, so it gets to all of the fleet.
+/// A package, as the group that it was added in tells of it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Search {
+pub struct Listed {
+    pub key: Option<Key>,
     pub group: u32,
-    /// Whom to answer.
-    pub device: Vec<u8>,
+    /// The higher of two is right: the group's newest record of it, and which half hour it is,
+    /// as one that nobody tells of any more goes after a while.
+    pub term: u64,
+    pub count: u32,
+    pub beat: u32,
+    pub rank: i32,
+    pub copies: u32,
+    pub held: bool,
+    /// Somebody has taken it out.
+    pub gone: bool,
+    pub name: String,
+    pub added: u32,
+    pub parts: Vec<Stands>,
+    /// What it asks of machines: there are so many, and together they are this. Not all of them need
+    /// to be here.
+    pub ways_count: u32,
+    pub ways_are: u32,
+    pub ways: Vec<Way>,
+    /// How often it was told since those three were as they are.
+    pub turn: u32,
+}
+
+impl Listed {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 16;
+}
+
+impl Owned for Listed {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Message(self.key.get_or_insert_with(Default::default)),
+            16 => To::U32(&mut self.group),
+            24 => To::U64(&mut self.term),
+            32 => To::U32(&mut self.count),
+            40 => To::U32(&mut self.beat),
+            48 => To::I32(&mut self.rank),
+            56 => To::U32(&mut self.copies),
+            64 => To::Bool(&mut self.held),
+            72 => To::Bool(&mut self.gone),
+            82 => To::Text(&mut self.name),
+            88 => To::U32(&mut self.added),
+            98 => { self.parts.push(Default::default()); To::Message(self.parts.last_mut()?) }
+            104 => To::U32(&mut self.ways_count),
+            117 => To::U32(&mut self.ways_are),
+            122 => { self.ways.push(Default::default()); To::Message(self.ways.last_mut()?) }
+            128 => To::U32(&mut self.turn),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if let Some(v) = &self.key { put_message(out, 1, v); }
+        some_u64(out, 2, u64::from(self.group));
+        some_u64(out, 3, self.term);
+        some_u64(out, 4, u64::from(self.count));
+        some_u64(out, 5, u64::from(self.beat));
+        some_u64(out, 6, unsigned(self.rank));
+        some_u64(out, 7, u64::from(self.copies));
+        some_u64(out, 8, u64::from(self.held));
+        some_u64(out, 9, u64::from(self.gone));
+        some_bytes(out, 10, self.name.as_bytes());
+        some_u64(out, 11, u64::from(self.added));
+        for v in &self.parts { put_message(out, 12, v); }
+        some_u64(out, 13, u64::from(self.ways_count));
+        if self.ways_are != 0 { put_fixed32(out, 14, self.ways_are); }
+        for v in &self.ways { put_message(out, 15, v); }
+        some_u64(out, 16, u64::from(self.turn));
+    }
+}
+
+/// How a part of one stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stands {
+    pub name: String,
+    /// In each of the package.
+    pub copies: u32,
+    pub made: u32,
+    pub making: u32,
+    /// How many nobody has begun, and may.
+    pub left: u32,
+    pub held: bool,
+}
+
+impl Stands {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 6;
+}
+
+impl Owned for Stands {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.name),
+            16 => To::U32(&mut self.copies),
+            24 => To::U32(&mut self.made),
+            32 => To::U32(&mut self.making),
+            40 => To::U32(&mut self.left),
+            48 => To::Bool(&mut self.held),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.name.as_bytes());
+        some_u64(out, 2, u64::from(self.copies));
+        some_u64(out, 3, u64::from(self.made));
+        some_u64(out, 4, u64::from(self.making));
+        some_u64(out, 5, u64::from(self.left));
+        some_u64(out, 6, u64::from(self.held));
+    }
+}
+
+/// One way to make a part: a file, as far as it matters for who can.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Way {
     pub number: u32,
+    pub part: u32,
     pub needs: Option<Needs>,
     pub wish: Option<Wish>,
+    /// Only for machines that can do the same as one of these.
+    pub sliced: bool,
     pub like: Vec<Station>,
-    /// To everybody. Otherwise it is only for the group of the device that gets it.
-    pub pass_on: bool,
 }
 
-impl Search {
+impl Way {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 7;
+    pub const LAST: u32 = 6;
 }
 
-impl Owned for Search {
+impl Owned for Way {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.number),
+            16 => To::U32(&mut self.part),
+            26 => To::Message(self.needs.get_or_insert_with(Default::default)),
+            34 => To::Message(self.wish.get_or_insert_with(Default::default)),
+            40 => To::Bool(&mut self.sliced),
+            50 => { self.like.push(Default::default()); To::Message(self.like.last_mut()?) }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.number));
+        some_u64(out, 2, u64::from(self.part));
+        if let Some(v) = &self.needs { put_message(out, 3, v); }
+        if let Some(v) = &self.wish { put_message(out, 4, v); }
+        some_u64(out, 5, u64::from(self.sliced));
+        for v in &self.like { put_message(out, 6, v); }
+    }
+}
+
+/// "Is this what you have too?"
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Digest {
+    pub group: u32,
+    pub count: u32,
+    pub sum: u64,
+}
+
+impl Digest {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for Digest {
     fn field(&mut self, tag: u32) -> Option<To<'_>> {
         Some(match tag {
             8 => To::U32(&mut self.group),
-            18 => To::Bytes(&mut self.device),
-            29 => To::U32(&mut self.number),
-            34 => To::Message(self.needs.get_or_insert_with(Default::default)),
-            42 => To::Message(self.wish.get_or_insert_with(Default::default)),
-            50 => { self.like.push(Default::default()); To::Message(self.like.last_mut()?) }
-            56 => To::Bool(&mut self.pass_on),
+            16 => To::U32(&mut self.count),
+            25 => To::U64(&mut self.sum),
             _ => return None,
         })
     }
 
     fn write(&self, out: &mut Vec<u8>) {
         some_u64(out, 1, u64::from(self.group));
+        some_u64(out, 2, u64::from(self.count));
+        if self.sum != 0 { put_fixed64(out, 3, self.sum); }
+    }
+}
+
+/// "It is not. We have these."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Known {
+    pub group: u32,
+    /// By their keys, each behind the one before.
+    pub jobs: Vec<KnownJob>,
+    /// All behind this one, and up to the last of them, or to the end.
+    pub behind: Option<Key>,
+    pub end: bool,
+}
+
+impl Known {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 4;
+}
+
+impl Owned for Known {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => { self.jobs.push(Default::default()); To::Message(self.jobs.last_mut()?) }
+            26 => To::Message(self.behind.get_or_insert_with(Default::default)),
+            32 => To::Bool(&mut self.end),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        for v in &self.jobs { put_message(out, 2, v); }
+        if let Some(v) = &self.behind { put_message(out, 3, v); }
+        some_u64(out, 4, u64::from(self.end));
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KnownJob {
+    pub key: Option<Key>,
+    pub term: u64,
+    pub count: u32,
+    pub beat: u32,
+    pub gone: bool,
+    pub turn: u32,
+}
+
+impl KnownJob {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 6;
+}
+
+impl Owned for KnownJob {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Message(self.key.get_or_insert_with(Default::default)),
+            16 => To::U64(&mut self.term),
+            24 => To::U32(&mut self.count),
+            32 => To::U32(&mut self.beat),
+            40 => To::Bool(&mut self.gone),
+            48 => To::U32(&mut self.turn),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if let Some(v) = &self.key { put_message(out, 1, v); }
+        some_u64(out, 2, self.term);
+        some_u64(out, 3, u64::from(self.count));
+        some_u64(out, 4, u64::from(self.beat));
+        some_u64(out, 5, u64::from(self.gone));
+        some_u64(out, 6, u64::from(self.turn));
+    }
+}
+
+/// "Then tell us of those."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lacks {
+    pub group: u32,
+    pub jobs: Vec<Key>,
+}
+
+impl Lacks {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for Lacks {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => { self.jobs.push(Default::default()); To::Message(self.jobs.last_mut()?) }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        for v in &self.jobs { put_message(out, 2, v); }
+    }
+}
+
+/// What `JobChange::what` is one of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum JobChangeWhat {
+    Remove,
+    Rank(i32),
+    Copies(u32),
+    Hold(bool),
+}
+
+impl JobChangeWhat {
+    pub const REMOVE: u32 = 4;
+    pub const RANK: u32 = 5;
+    pub const COPIES: u32 = 6;
+    pub const HOLD: u32 = 7;
+}
+
+/// For the group that a package was added in. Said until it is so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JobChange {
+    pub group: u32,
+    pub number: u32,
+    pub job: Option<Key>,
+    /// `None`: nothing, or something that is not known.
+    pub what: Option<JobChangeWhat>,
+}
+
+impl JobChange {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 7;
+}
+
+impl Owned for JobChange {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            21 => To::U32(&mut self.number),
+            26 => To::Message(self.job.get_or_insert_with(Default::default)),
+            34 => { self.what = Some(JobChangeWhat::Remove); return None }
+            40 => {
+                if !matches!(self.what, Some(JobChangeWhat::Rank(_))) { self.what = Some(JobChangeWhat::Rank(Default::default())); }
+                let Some(JobChangeWhat::Rank(v)) = &mut self.what else { return None };
+                To::I32(v)
+            }
+            48 => {
+                if !matches!(self.what, Some(JobChangeWhat::Copies(_))) { self.what = Some(JobChangeWhat::Copies(Default::default())); }
+                let Some(JobChangeWhat::Copies(v)) = &mut self.what else { return None };
+                To::U32(v)
+            }
+            56 => {
+                if !matches!(self.what, Some(JobChangeWhat::Hold(_))) { self.what = Some(JobChangeWhat::Hold(Default::default())); }
+                let Some(JobChangeWhat::Hold(v)) = &mut self.what else { return None };
+                To::Bool(v)
+            }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.number != 0 { put_fixed32(out, 2, self.number); }
+        if let Some(v) = &self.job { put_message(out, 3, v); }
+        match &self.what {
+            None => {}
+            Some(JobChangeWhat::Remove) => put_length(out, 4, 0),
+            Some(JobChangeWhat::Rank(v)) => { put_i32(out, 5, *v); }
+            Some(JobChangeWhat::Copies(v)) => { put_u64(out, 6, u64::from(*v)); }
+            Some(JobChangeWhat::Hold(v)) => { put_u64(out, 7, u64::from(*v)); }
+        }
+    }
+}
+
+/// "These are spoken for, or cannot be had now." What such a machine could make, from the one in
+/// the line until before the other, or that one alone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PassedOver {
+    pub machine: Option<Station>,
+    pub from: Option<Key>,
+    pub until: Option<Key>,
+    /// Milliseconds.
+    pub lasts: u32,
+}
+
+impl PassedOver {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 4;
+}
+
+impl Owned for PassedOver {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Message(self.machine.get_or_insert_with(Default::default)),
+            18 => To::Message(self.from.get_or_insert_with(Default::default)),
+            26 => To::Message(self.until.get_or_insert_with(Default::default)),
+            32 => To::U32(&mut self.lasts),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if let Some(v) = &self.machine { put_message(out, 1, v); }
+        if let Some(v) = &self.from { put_message(out, 2, v); }
+        if let Some(v) = &self.until { put_message(out, 3, v); }
+        some_u64(out, 4, u64::from(self.lasts));
+    }
+}
+
+/// "How do you stand?" Every device says it to those that it is linked with, once, and gathers
+/// what they answer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Survey {
+    pub group: u32,
+    pub number: u32,
+    /// Of which machines names are wanted: 1 << their `How`, added up. 0: none.
+    pub states: u32,
+    /// And only of those with this in their name, in small letters.
+    pub text: String,
+    /// The first ones behind this one.
+    pub behind: Option<Row>,
+}
+
+impl Survey {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 5;
+}
+
+impl Owned for Survey {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            21 => To::U32(&mut self.number),
+            24 => To::U32(&mut self.states),
+            34 => To::Text(&mut self.text),
+            42 => To::Message(self.behind.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        if self.number != 0 { put_fixed32(out, 2, self.number); }
+        some_u64(out, 3, u64::from(self.states));
+        some_bytes(out, 4, self.text.as_bytes());
+        if let Some(v) = &self.behind { put_message(out, 5, v); }
+    }
+}
+
+/// All that has been gathered so far, in place of what was said before.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Surveyed {
+    pub number: u32,
+    /// How many machines there are in each `How`.
+    pub counts: Vec<u32>,
+    /// How many of them were asked for, and the first of those.
+    pub found: u32,
+    pub rows: Vec<Row>,
+}
+
+impl Surveyed {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 4;
+}
+
+impl Owned for Surveyed {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            13 => To::U32(&mut self.number),
+            16 | 18 => To::U32s(&mut self.counts),
+            24 => To::U32(&mut self.found),
+            34 => { self.rows.push(Default::default()); To::Message(self.rows.last_mut()?) }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if self.number != 0 { put_fixed32(out, 1, self.number); }
+        u32::put_all(out, 2, &self.counts);
+        some_u64(out, 3, u64::from(self.found));
+        for v in &self.rows { put_message(out, 4, v); }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub name: String,
+    pub device: Vec<u8>,
+    pub number: u32,
+    pub group: u32,
+    /// `How`.
+    pub how: u32,
+    /// What it makes, or has made, how much of that is done, in hundredths, and how many seconds
+    /// it takes from now on.
+    pub what: String,
+    pub done: u32,
+    pub seconds: u32,
+}
+
+impl Row {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 8;
+}
+
+impl Owned for Row {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.name),
+            18 => To::Bytes(&mut self.device),
+            24 => To::U32(&mut self.number),
+            32 => To::U32(&mut self.group),
+            40 => To::U32(&mut self.how),
+            50 => To::Text(&mut self.what),
+            56 => To::U32(&mut self.done),
+            64 => To::U32(&mut self.seconds),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.name.as_bytes());
         some_bytes(out, 2, &self.device);
-        if self.number != 0 { put_fixed32(out, 3, self.number); }
-        if let Some(v) = &self.needs { put_message(out, 4, v); }
-        if let Some(v) = &self.wish { put_message(out, 5, v); }
-        for v in &self.like { put_message(out, 6, v); }
-        some_u64(out, 7, u64::from(self.pass_on));
+        some_u64(out, 3, u64::from(self.number));
+        some_u64(out, 4, u64::from(self.group));
+        some_u64(out, 5, u64::from(self.how));
+        some_bytes(out, 6, self.what.as_bytes());
+        some_u64(out, 7, u64::from(self.done));
+        some_u64(out, 8, u64::from(self.seconds));
+    }
+}
+
+/// A packet for a device that whoever sends it has no link with: any device of its group passes
+/// it on, and the answer back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Relay {
+    pub group: u32,
+    pub to: Vec<u8>,
+    pub from: Vec<u8>,
+    pub question: Option<Said>,
+    pub answer: Option<Said>,
+}
+
+impl Relay {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 5;
+}
+
+impl Owned for Relay {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.group),
+            18 => To::Bytes(&mut self.to),
+            26 => To::Bytes(&mut self.from),
+            34 => To::Message(self.question.get_or_insert_with(Default::default)),
+            42 => To::Message(self.answer.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.group));
+        some_bytes(out, 2, &self.to);
+        some_bytes(out, 3, &self.from);
+        if let Some(v) = &self.question { put_message(out, 4, v); }
+        if let Some(v) = &self.answer { put_message(out, 5, v); }
     }
 }
 
