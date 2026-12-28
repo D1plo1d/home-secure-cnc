@@ -3,6 +3,7 @@
 use crate::agree::{Outcome, What};
 use crate::group::{Group, Seat};
 use crate::keep::Away;
+use crate::line::Order;
 use crate::rolls::END;
 use crate::share::key_of;
 use crate::slicer::{Beside, Giving, Held, Role, Slicer};
@@ -448,8 +449,10 @@ pub struct Station {
     /// What it makes is called, if that is of the group's queue.
     pub guest: Option<Names>,
     pub(crate) seat: Seat,
-    /// It is free, and there is nothing in the queue that it could make as it is.
+    /// It is free, and there is nothing in the queue that it could begin with as it is.
     pub(crate) idle: bool,
+    /// How it stands, for whoever looks at all machines: [`Shop::how`].
+    pub(crate) how: (hs_wire::How, u8, u32),
     /// Not to be given anything to do.
     pub resting: bool,
     /// Whether whatever drives it knows its settings.
@@ -495,6 +498,7 @@ impl Station {
             guest: None,
             seat: Seat::default(),
             idle: false,
+            how: (hs_wire::How::ASKS, 0, 0),
             resting: false,
         }
     }
@@ -528,6 +532,8 @@ pub(crate) struct Candidate {
     pub(crate) fit: Fit,
     pub(crate) job: Job,
     pub(crate) share: Share,
+    /// Where it is in the line.
+    pub(crate) order: Order,
 }
 
 impl View<'_> {
@@ -924,7 +930,6 @@ impl<F: Files> Shop<F> {
         }
         package.rank = self.rank_at(true);
         (package.share, package.origin) = (Share::Own, None);
-        self.group.lending.news(self.group.now);
         let id = package.id;
         self.queue.packages.push(package);
         self.changed();
@@ -1084,6 +1089,7 @@ impl<F: Files> Shop<F> {
                     // Another group may have changed its mind.
                     let settled = package.origin.is_none_or(|origin| origin.settled);
                     settled
+                        && !self.is_stopped(package)
                         && self.group.board.decides()
                         && !shy.iter().any(|(k, i, _)| (*k, *i) == (key, at))
                 }
@@ -1107,6 +1113,7 @@ impl<F: Files> Shop<F> {
                     file,
                 },
                 share: package.share,
+                order: self.order_of(package),
             };
             match fit {
                 _ if away => {}
@@ -1133,9 +1140,16 @@ impl<F: Files> Shop<F> {
         for (i, drive) in drives.iter_mut().enumerate().take(self.stations.len()) {
             self.install(i, *drive);
             self.serve(i, *drive);
+            self.stations[i].how = self.how(i, &drive.status());
         }
         self.agree();
         self.lend();
+        self.tend_line();
+        self.tend_farm();
+        for (from, number, question) in core::mem::take(&mut self.group.asked) {
+            let answer = self.answer_other(from, &question, drives);
+            self.answer_far(from, number, answer);
+        }
         self.tend_lapses();
         // A machine that is at work needs the card for its job.
         if !self
@@ -1525,7 +1539,16 @@ impl<F: Files> Shop<F> {
             self.unclaim(i);
         } else {
             let waits = self.stations[i].seat.taking.is_some();
-            match self.candidate(i) {
+            // Something further away may come first, and what is there as it is comes before
+            // what needs other filament.
+            let candidate = self.candidate(i).filter(|candidate| match candidate.share {
+                Share::Own => true,
+                _ => {
+                    let ready = candidate.fit == Fit::Ready;
+                    !self.is_behind(i, ready.then_some(candidate.order))
+                }
+            });
+            match candidate {
                 Some(Candidate {
                     fit: Fit::Load(material),
                     job,
@@ -1547,6 +1570,7 @@ impl<F: Files> Shop<F> {
                     fit: Fit::Ready,
                     job,
                     share,
+                    ..
                 }) => match share {
                     Share::Own => {
                         // There may be no answer for as long as others are gone.
@@ -1561,8 +1585,13 @@ impl<F: Files> Shop<F> {
                             part.take(job.set);
                         }
                     }
-                    _ if !waits => self.claim(i, job),
-                    _ => {}
+                    // Until it has it, somebody could be needed for it.
+                    _ => {
+                        idle = true;
+                        if !waits {
+                            self.claim(i, job);
+                        }
+                    }
                 },
                 // Whatever they started it for is made elsewhere, or gone.
                 None if !waits => (self.stations[i].go, idle) = (false, true),
@@ -1570,7 +1599,11 @@ impl<F: Files> Shop<F> {
             }
         }
         let station = &mut self.stations[i];
-        station.idle = idle;
+        if core::mem::replace(&mut station.idle, idle) != idle {
+            // Whoever looks for work for all of them has to know at once.
+            self.group.greet();
+        }
+        let station = &mut self.stations[i];
         if station.wants != wants || station.next != next {
             (station.wants, station.next) = (wants, next);
             self.changed();

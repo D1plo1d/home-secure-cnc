@@ -25,8 +25,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use hs_wire::{self as w, Message};
 
-/// The most lots that a part is given out in at once: a record has room for no more.
+/// In how many lots a part is given out at once, and how many more there may be for a copy that is
+/// left over then: a record has room for no more.
 const LOTS: usize = 8;
+const SPARE_LOTS: usize = 6;
 
 /// Since when a record has been as it is: `hs_device::Version`.
 pub type Version = (u64, u32);
@@ -138,6 +140,8 @@ pub struct Origin {
     pub(crate) each: u16,
     /// How many copies there are.
     pub(crate) copies: u16,
+    /// The package that somebody added, whichever groups this has come through.
+    pub job: Key,
 }
 
 impl Origin {
@@ -151,13 +155,16 @@ impl Origin {
             first: wire::from_first(self.first),
             each: self.each.into(),
             copies: self.copies.into(),
+            job: Some(wire::from_key(self.job)),
         }
     }
 
     fn from_wire(from: &w::Origin) -> Option<Self> {
+        let of = wire::part(from.of.as_ref()?)?;
         Some(Self {
+            job: from.job.as_ref().map_or(Some(of.0), wire::key)?,
             group: from.group.try_into().ok()?,
-            of: wire::part(from.of.as_ref()?)?,
+            of,
             settled: from.settled,
             since: (from.term, from.count),
             first: wire::first(from.first),
@@ -327,7 +334,27 @@ impl Tally {
 
     /// Whether another lot may be given.
     pub(crate) fn has_room_for_lot(&self) -> bool {
-        self.lots.len() < LOTS && self.bytes().len() + 40 <= LONGEST
+        self.room_for_lots() > 0
+    }
+
+    /// How many more lots may be given.
+    pub(crate) fn room_for_lots(&self) -> usize {
+        let room = LONGEST.saturating_sub(self.bytes().len()) / 48;
+        let lots = LOTS.saturating_sub(self.lots.len());
+        // What is left over, or has come back from one that failed, goes out in a lot of its own.
+        let more = usize::from(self.lots.len() < LOTS + SPARE_LOTS);
+        lots.max(more).min(room)
+    }
+
+    /// How many of this group's nobody has begun, and may, wherever: `copies` of the package.
+    pub(crate) fn left(&self, copies: u16) -> u32 {
+        // What cannot be given waits for a machine here.
+        if self.held || !self.has_room_for_lot() {
+            return 0;
+        }
+        let all = u32::from(self.copies) * u32::from(copies);
+        let taken = u32::from(self.made()) + self.claims.len() as u32 + u32::from(self.away());
+        all.saturating_sub(taken)
     }
 
     /// Which one the first of a lot would be, if that matters, and how many there can be in
@@ -645,7 +672,7 @@ impl Tally {
                 let all = usize::from(self.copies) * usize::from(whole.0);
                 let taken = usize::from(self.made()) + self.claims.len() + usize::from(self.away());
                 let left = all.saturating_sub(taken).min(u16::MAX.into()) as u16;
-                if self.held || whole.1 || left == 0 || self.lots.len() >= LOTS {
+                if self.held || whole.1 || left == 0 || self.lots.len() >= LOTS + SPARE_LOTS {
                     return Err(());
                 }
                 let (first, count) = self.lot_place(whole.0, left.min(*count));
@@ -856,6 +883,11 @@ impl Board {
         let first = || self.first.get(&key)?.get(usize::from(at));
         let known = self.parts.get(&(key, at)).map(|(_, tally)| tally);
         known.or_else(first)
+    }
+
+    /// Since when a package's record is as it is.
+    pub(crate) fn version(&self, key: Key) -> Option<Version> {
+        self.packages.get(&key).map(|(version, _)| *version)
     }
 
     /// Whose a package is by the group's records, if it is another group's.

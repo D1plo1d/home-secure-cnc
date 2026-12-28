@@ -15,6 +15,9 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use hs_wire as w;
+use w::Message;
+
 mod works;
 use works::{gcode, package, part, printer};
 
@@ -506,6 +509,11 @@ impl Fleet {
                     self.far.0 += 1;
                     self.far.1 += packet.len() as u64;
                     self.far.2 = self.far.2.max(packet.len());
+                    assert!(
+                        packet.len() <= LONGEST,
+                        "{} bytes: {packet:?}",
+                        packet.len()
+                    );
                     let to = &mut self.groups[to];
                     let i = i.unwrap_or_else(|| random() as usize % to.devices.len());
                     // Some come twice, much later.
@@ -585,8 +593,86 @@ impl Fleet {
         self.groups.iter().map(Group::making).sum()
     }
 
+    /// The first that was added in that group.
     fn package(&self, group: usize, i: usize) -> Option<&Package> {
-        self.groups[group].devices[i].shop.queue.packages.first()
+        let mut packages = self.groups[group].devices[i].shop.queue.packages.iter();
+        packages.find(|package| package.origin.is_none())
+    }
+
+    fn devices(&self) -> impl Iterator<Item = &Device> {
+        self.groups.iter().flat_map(|group| &group.devices)
+    }
+
+    /// Has the app of a device ask something, and gives what it answers.
+    fn ask(&mut self, group: usize, i: usize, what: w::RequestWhat) -> w::AnswerWhat {
+        let device = &mut self.groups[group].devices[i];
+        works::ask(&mut device.shop, &mut [&mut device.press], what)
+    }
+
+    /// The names of all jobs in the line, as one device has it.
+    fn line(&mut self, group: usize, i: usize) -> Vec<(String, w::Key)> {
+        let page = w::Page { skip: 0, most: 100 };
+        let w::AnswerWhat::Json(json) = self.ask(group, i, w::RequestWhat::Line(page)) else {
+            panic!("no line");
+        };
+        let mut out = Vec::new();
+        for job in json.split("{\"key\":\"").skip(1) {
+            let (home, rest) = job.split_once('-').unwrap();
+            let (number, rest) = rest.split_once('"').unwrap();
+            let name = rest.split("\"name\":\"").nth(1).unwrap();
+            let home = (0..8).map(|i| u8::from_str_radix(&home[2 * i..2 * i + 2], 16).unwrap());
+            let key = w::Key {
+                home: home.collect(),
+                number: number.parse().unwrap(),
+            };
+            out.push((name.split('"').next().unwrap().into(), key));
+        }
+        out
+    }
+
+    /// How many copies each group has of each job that nobody there has begun, for whoever looks
+    /// into a failure.
+    #[allow(dead_code)]
+    fn waiting(&self) -> String {
+        let mut out = format!("at {} ms:", self.now);
+        for group in &self.groups {
+            for p in &group.devices[0].shop.queue.packages {
+                for part in &p.parts {
+                    let left = (part.copies * p.copies).saturating_sub(part.made + part.making);
+                    if left > 0 {
+                        let from = p.origin.map(|o| (o.group, o.settled));
+                        let works = group.devices.iter().map(|d| d.shop.stations[0].work);
+                        let free = works.filter(|work| *work == Work::Clear).count();
+                        out += &format!(
+                            " {} has {left} of {} from {from:?}, {free} free;",
+                            group.number, p.name
+                        );
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Runs on, and gives what every print is of that is begun meanwhile, and when.
+    fn watch(&mut self, seconds: u32) -> Vec<(u32, String)> {
+        let mut was: Vec<u32> = self.devices().map(|d| d.press.begun).collect();
+        let mut seen = Vec::new();
+        for _ in 0..seconds * 1000 / STEP {
+            self.step();
+            if std::env::var("WAITING").is_ok() && self.now.is_multiple_of(1000) {
+                println!("{}", self.waiting());
+            }
+            let now = self.now;
+            for (device, was) in self.groups.iter().flat_map(|g| &g.devices).zip(&mut was) {
+                if device.press.begun != *was {
+                    *was = device.press.begun;
+                    let names = device.shop.stations[0].guest.clone();
+                    seen.push((now, names.unwrap_or_default().package));
+                }
+            }
+        }
+        seen
     }
 
     /// Nothing of another group's is left anywhere.
@@ -650,6 +736,37 @@ fn ten_thousand_printers_make_what_is_added_on_one() {
         "in {took} s, {bytes:.0} bytes from each; the longest packet {}",
         fleet.far.2
     );
+    // Somebody has something urgent, and moves it to the top on another printer.
+    let text = gcode("PLA", 0.2, 41);
+    fleet.groups[groups / 2].devices[2].add("Urgent", 1, &[("urgent", 100, &text)]);
+    fleet.run(10);
+    let far = groups - 1;
+    let (_, job) = fleet.line(far, 1).into_iter().next_back().unwrap();
+    let first = w::ChangeJob {
+        job: Some(job),
+        what: Some(w::ChangeJobWhat::First),
+    };
+    fleet.ask(far, 1, w::RequestWhat::ChangeJob(first));
+    let mut begun = fleet.watch(5);
+    let late = begun.len();
+    begun.extend(fleet.watch(115));
+    let (count, worst) = slips(&begun[late..], |a, b| a == "Urgent" && b == "Lamps");
+    let urgent = begun.iter().filter(|(_, name)| name == "Urgent");
+    println!(
+        "{} of 100 urgent ones begun, the last after {:?} ms, among {} in two minutes; \
+         {count} others up to {worst} ms too early",
+        urgent.clone().count(),
+        urgent.last().map(|(at, _)| at - (fleet.now - 120_000)),
+        begun.len(),
+    );
+    let before = fleet.far.1;
+    let (json, steps) = survey(&mut fleet, far, w::Survey::default());
+    println!(
+        "all printers counted after {} ms, {} bytes from each: {json}",
+        steps * STEP,
+        (fleet.far.1 - before) / all as u64
+    );
+    let wanted = wanted + 100;
     fleet.until(20_000, "all are made", |f| {
         f.package(0, 1).is_some_and(Package::is_made)
     });
@@ -854,10 +971,10 @@ fn a_package_that_is_taken_out_goes_everywhere_and_one_taken_back_is_made_here()
     let away = left(&fleet).away;
     assert!(away > 0);
     let key = left(&fleet).id;
-    let request = hs_wire::RequestWhat::ChangePart(hs_wire::ChangePart {
+    let request = w::RequestWhat::ChangePart(w::ChangePart {
         package: id,
         part: key,
-        what: Some(hs_wire::ChangePartWhat::TakeBack),
+        what: Some(w::ChangePartWhat::TakeBack),
     });
     let device = &mut fleet.groups[0].devices[0];
     works::ask(&mut device.shop, &mut [&mut device.press], request);
@@ -901,4 +1018,299 @@ fn sixteen_printers_of_one_group_all_make_the_same_part() {
     let text = gcode("PLA", 0.2, 40);
     fleet.groups[0].devices[3].add("Lamps", 40, &[("lamp", 2, &text)]);
     fleet.until(60, "all sixteen print", |f| f.groups[0].making() == 16);
+}
+
+/// Has a device of a group ask all others how they stand, and gives what it says in the end and
+/// after how many steps.
+fn survey(fleet: &mut Fleet, group: usize, about: w::Survey) -> (String, u32) {
+    let w::AnswerWhat::Number(number) = fleet.ask(group, 1, w::RequestWhat::Survey(about)) else {
+        panic!("not asked");
+    };
+    for step in 0..100 {
+        fleet.step();
+        let json = fleet.ask(group, 1, w::RequestWhat::Surveyed(number));
+        let w::AnswerWhat::Json(json) = json else {
+            panic!("{json:?}");
+        };
+        if json.contains("\"over\":true") {
+            return (json, step);
+        }
+    }
+    panic!("it is never over");
+}
+
+/// How many prints were begun too early, and by how many milliseconds at most: a later job was
+/// begun although there was some of an earlier one that was only begun after that.
+fn slips(begun: &[(u32, String)], is_before: impl Fn(&str, &str) -> bool) -> (usize, u32) {
+    let late = begun.iter().enumerate().map(|(at, (when, name))| {
+        let later = begun[at + 1..].iter();
+        let late = later.filter(|(_, other)| is_before(other, name));
+        late.map(|(then, _)| then - when).max().unwrap_or(0)
+    });
+    let late: Vec<u32> = late.filter(|late| *late > 0).collect();
+    (late.len(), late.into_iter().max().unwrap_or(0))
+}
+
+/// Seeds to try: more of them with `RUNS`, and others with `FROM`.
+fn seeds(first: u64) -> std::ops::Range<u64> {
+    let runs = std::env::var("RUNS").map_or(3, |runs| runs.parse().unwrap());
+    let first = std::env::var("FROM").map_or(first, |from| from.parse().unwrap());
+    first..first + runs
+}
+
+/// What is first in the line is begun first, on whatever printer is free next, wherever it was
+/// added.
+#[test]
+fn jobs_are_made_in_the_order_of_the_line() {
+    for number in seeds(11) {
+        seed(number);
+        let mut fleet = Fleet::of(20, 4, 120_000);
+        fleet.run(3);
+        // All have something to do for a while.
+        let text = gcode("PLA", 0.2, 40);
+        fleet.groups[7].devices[2].add("Zero", 1, &[("zero", 80, &text)]);
+        fleet.until(60, "all print", |f| f.making() == 80);
+        for k in 1..=12 {
+            let text = gcode("PLA", 0.2, 40 + k);
+            let (g, i) = (random() as usize % 20, random() as usize % 4);
+            fleet.groups[g].devices[i].add(&format!("Job {k:02}"), 1, &[("part", 10, &text)]);
+            fleet.run(3);
+        }
+        let names = |line: Vec<(String, w::Key)>| line.into_iter().map(|(name, _)| name);
+        fleet.run(20);
+        let line: Vec<String> = names(fleet.line(3, 1)).collect();
+        for g in 0..20 {
+            assert_eq!(names(fleet.line(g, 0)).collect::<Vec<_>>(), line);
+        }
+        let begun = fleet.watch(900);
+        assert_eq!(fleet.begun(), 200);
+        // The last copies of a job are on their way to their printers for a few seconds, and
+        // others are free meanwhile.
+        let place = |name: &str| line.iter().position(|other| other == name);
+        let (count, worst) = slips(&begun, |a, b| place(a) < place(b));
+        println!("run {number}: {count} of 120 begun up to {worst} ms too early");
+        if std::env::var("WAITING").is_ok() {
+            println!("{line:?}\n{begun:?}");
+        }
+        assert!(worst <= SLIP, "{begun:?}");
+    }
+}
+
+/// The most that one device can say to another at once: `hs_device`'s `MAX_MACHINE_MESSAGE`.
+const LONGEST: usize = 1_100;
+
+/// For how many milliseconds the last copies of a job may be on their way.
+const SLIP: u32 = 15_000;
+
+/// Whatever is moved to the top is what every printer begins next, once it has heard.
+#[test]
+fn what_is_moved_to_the_top_is_begun_next_everywhere() {
+    for number in seeds(12) {
+        seed(number);
+        is_begun_next();
+    }
+}
+
+fn is_begun_next() {
+    let mut fleet = Fleet::of(30, 4, 100_000);
+    fleet.run(3);
+    let text = gcode("PLA", 0.2, 40);
+    fleet.groups[0].devices[0].add("Bulk", 1, &[("bulk", 2_000, &text)]);
+    fleet.until(90, "all print", |f| f.making() == 120);
+    // By now every group has some of it that is not begun.
+    fleet.run(60);
+    let text = gcode("PLA", 0.2, 41);
+    fleet.groups[13].devices[2].add("Urgent", 1, &[("urgent", 30, &text)]);
+    let before: Vec<_> = fleet.watch(10);
+    assert!(before.iter().all(|(_, name)| name == "Bulk"));
+    // Somebody moves it whose printer has nothing to do with it.
+    let (_, key) = fleet.line(22, 1).into_iter().next_back().unwrap();
+    let change = |what| {
+        let job = Some(key.clone());
+        w::RequestWhat::ChangeJob(w::ChangeJob {
+            job,
+            what: Some(what),
+        })
+    };
+    let done = fleet.ask(22, 1, change(w::ChangeJobWhat::First));
+    assert_eq!(done, w::AnswerWhat::Done);
+    // Until everybody has heard, and has begun with what it was getting the file of.
+    let first = fleet.watch(5);
+    let next = fleet.watch(60);
+    let (slipped, worst) = slips(&next, |a, b| a == "Urgent" && b == "Bulk");
+    let urgent = |begun: &[(u32, String)]| begun.iter().filter(|(_, n)| n == "Urgent").count();
+    println!("{slipped} begun up to {worst} ms too early");
+    if std::env::var("WAITING").is_ok() {
+        println!("[\"Zero\", \"Urgent\", \"Bulk\"]\n{next:?}");
+    }
+    assert_eq!(urgent(&first) + urgent(&next), 30, "{next:?}");
+    assert!(worst <= SLIP, "{next:?}");
+    // All but the last few are what comes next everywhere.
+    let count = 20_usize.saturating_sub(urgent(&first));
+    assert_eq!(urgent(&next[..count]), count, "{next:?}");
+
+    // Held back it is begun nowhere, and it can be taken out from far away.
+    let text = gcode("PLA", 0.2, 42);
+    fleet.groups[4].devices[0].add("Other", 1, &[("other", 500, &text)]);
+    fleet.run(3);
+    let (_, key) = fleet.line(9, 0).into_iter().next_back().unwrap();
+    let change = |what| {
+        let job = Some(key.clone());
+        w::RequestWhat::ChangeJob(w::ChangeJob {
+            job,
+            what: Some(what),
+        })
+    };
+    fleet.ask(9, 0, change(w::ChangeJobWhat::First));
+    fleet.run(30);
+    fleet.ask(17, 3, change(w::ChangeJobWhat::Hold(true)));
+    // Some have been getting its file already.
+    fleet.watch(5);
+    let held = fleet.watch(60);
+    assert!(
+        held.len() > 20 && held.iter().all(|(_, name)| name == "Bulk"),
+        "{held:?}"
+    );
+}
+
+/// Of a hundred printers that wait for something, each gets another thing at once.
+#[test]
+fn many_small_jobs_go_to_many_printers_at_once() {
+    seed(13);
+    let mut fleet = Fleet::of(25, 4, 600_000);
+    fleet.run(30);
+    for k in 0..40 {
+        let text = gcode("PLA", 0.2, 40 + k);
+        fleet.groups[k as usize % 3].devices[k as usize % 4].add(
+            &format!("Job {k}"),
+            1,
+            &[("part", 1, &text)],
+        );
+    }
+    let took = fleet.until(60, "all are begun", |f| f.begun() == 40);
+    println!("40 jobs on 40 printers after {took} s");
+    assert!(took < 25);
+}
+
+fn list(json: &str, what: &str) -> Vec<u32> {
+    let rest = json.split(&format!("\"{what}\":[")).nth(1).unwrap();
+    let list = rest.split(']').next().unwrap();
+    list.split(',').filter_map(|n| n.parse().ok()).collect()
+}
+
+/// Every printer is counted once, and any of them can be found and asked something.
+#[test]
+fn all_printers_can_be_seen_from_one() {
+    seed(14);
+    let name = |g: u16, i: usize| format!("Printer {:03}", usize::from(g) * 4 + i);
+    let config = |g, i| StationConfig {
+        name: name(g, i),
+        ..printer("Ada", 250.0, 80)
+    };
+    let groups = (0..60).map(|g| Group::new(g, (0..4).map(|i| config(g, i)).collect(), 600_000));
+    let mut fleet = Fleet::new(groups.collect());
+    fleet.tended = false;
+    fleet.run(3);
+    let text = gcode("PLA", 0.2, 40);
+    fleet.groups[2].devices[0].add("Lamps", 1, &[("lamp", 100, &text)]);
+    fleet.until(60, "a hundred print", |f| f.making() == 100);
+    let free = |d: &Device| d.shop.stations[0].work == Work::Clear;
+    let (at, one) = (0..60)
+        .flat_map(|g| (0..4).map(move |i| (g, i)))
+        .find(|(g, i)| free(&fleet.groups[*g].devices[*i]))
+        .unwrap();
+    let number = at * 4 + one;
+    fleet.groups[at].devices[one].shop.stations[0].resting = true;
+    fleet.run(3);
+    let survey = |fleet: &mut Fleet, states: u32, text: &str, behind: Option<w::Row>| {
+        let about = w::Survey {
+            states,
+            text: text.into(),
+            behind,
+            ..w::Survey::default()
+        };
+        survey(fleet, 30, about)
+    };
+    let before = fleet.far;
+    let (json, steps) = survey(&mut fleet, 0, "", None);
+    let bytes = (fleet.far.1 - before.1) / 240;
+    println!("after {} ms, {bytes} bytes from each: {json}", steps * STEP);
+    let counts = list(&json, "counts");
+    assert_eq!(counts.iter().sum::<u32>(), 240, "{counts:?}");
+    let resting = counts[w::How::RESTS.0 as usize];
+    let working = counts[w::How::WORKS.0 as usize];
+    assert_eq!((working, resting), (100, 1));
+    // Those that work, a page at a time.
+    let mut names: Vec<String> = Vec::new();
+    let mut behind = None;
+    loop {
+        let (json, _) = survey(&mut fleet, 1 << w::How::WORKS.0, "", behind);
+        let page: Vec<(String, String)> = json
+            .split("{\"name\":\"")
+            .skip(1)
+            .map(|row| {
+                let device = row.split("\"device\":\"").nth(1).unwrap();
+                (row[..11].into(), device[..16].into())
+            })
+            .collect();
+        let Some((last, device)) = page.last().cloned() else {
+            break;
+        };
+        let byte = |i: usize| u8::from_str_radix(&device[2 * i..2 * i + 2], 16).unwrap();
+        behind = Some(w::Row {
+            name: last,
+            device: (0..8).map(byte).collect(),
+            ..w::Row::default()
+        });
+        names.extend(page.into_iter().map(|(name, _)| name));
+    }
+    assert_eq!(names.len(), 100);
+    assert!(names.is_sorted());
+    let (json, _) = survey(&mut fleet, 127, &format!("r {number:03}"), None);
+    assert!(
+        json.contains("\"found\":1,") && json.contains(&name(at as u16, one)),
+        "{json}"
+    );
+
+    // Something is asked of that one, as if the app had it open.
+    let rest = w::RequestWhat::Filament(w::Filament {
+        machine: 0,
+        what: Some(w::FilamentWhat::Resting(true)),
+    });
+    let on = w::PassOn {
+        device: id_of(at as u16, one).into(),
+        request: w::Request {
+            what: Some(w::RequestWhat::Look),
+        }
+        .to_bytes(),
+        group: Some(at as u32),
+    };
+    let answer = |fleet: &mut Fleet, on: w::PassOn| {
+        let w::AnswerWhat::Number(number) = fleet.ask(30, 1, w::RequestWhat::PassOn(on)) else {
+            panic!("not passed on");
+        };
+        for _ in 0..80 {
+            fleet.step();
+            let ticket = w::RequestWhat::AnswerOf(w::Ticket { number });
+            match fleet.ask(30, 1, ticket) {
+                w::AnswerWhat::Refused(why) if why == "not yet" => {}
+                w::AnswerWhat::PassedOn(bytes) => return w::Answer::decode(&bytes).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no answer");
+    };
+    let look = answer(&mut fleet, on.clone());
+    let Some(w::AnswerWhat::Json(json)) = look.what else {
+        panic!("{look:?}");
+    };
+    assert!(json.contains(&name(at as u16, one)) && json.contains("\"resting\":true"));
+    let request = w::Request { what: Some(rest) }.to_bytes();
+    let on = w::PassOn {
+        device: id_of(12, 0).into(),
+        group: Some(12),
+        request,
+    };
+    answer(&mut fleet, on);
+    assert!(fleet.groups[12].devices[0].shop.stations[0].resting);
 }

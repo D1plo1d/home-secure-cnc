@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use hs_wire::{Message, Packet, PacketWhat as What, Said};
 
 /// The most that fits in one packet, with what goes in front.
-const PIECE: usize = 1080;
+const PIECE: usize = 1040;
 /// The longest question or answer.
 const LONGEST: usize = 200 * 1024;
 /// Milliseconds until a question is asked again, at first and at most.
