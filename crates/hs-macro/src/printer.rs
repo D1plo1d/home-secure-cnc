@@ -6,7 +6,8 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use hs_cnc::{BED, NOZZLE, Stands};
+use core::cell::RefCell;
+use hs_cnc::{BED, NOZZLE, Stands, Told};
 
 use crate::Macros;
 use crate::config::typed;
@@ -16,6 +17,8 @@ use crate::value::Value;
 pub(crate) struct Printer<'a> {
     pub(crate) macros: &'a Macros,
     pub(crate) stands: &'a Stands,
+    /// What it says to people.
+    pub(crate) said: RefCell<Vec<String>>,
 }
 
 /// Those that are always there.
@@ -277,16 +280,35 @@ impl Printer<'_> {
             }
             "probe" | "bltouch" => Value::named([
                 ("last_query", Value::Bool(false)),
-                ("last_z_result", Value::Float(0.0)),
+                (
+                    "last_z_result",
+                    match self.stands.told {
+                        Told::Probe([.., z]) => short(z),
+                        _ => Value::Float(0.0),
+                    },
+                ),
             ]),
+            "screws_tilt_adjust" => {
+                let failed = Value::Bool(false);
+                Value::named([("error", failed), ("max_deviation", Value::None)])
+            }
+            "skew_correction" => Value::named([("current_profile_name", Value::text(""))]),
             "display_status" => {
                 let done = f64::from(self.stands.byte) / f64::from(self.stands.len.max(1));
-                Value::named([("progress", Value::Float(done)), ("message", Value::None)])
+                let shows = match &*self.macros.says().shows {
+                    "" => Value::None,
+                    text => Value::text(text),
+                };
+                Value::named([("progress", Value::Float(done)), ("message", shows)])
             }
             "exclude_object" => Value::named([
-                ("objects", Value::list(Vec::new())),
-                ("excluded_objects", Value::list(Vec::new())),
-                ("current_object", Value::None),
+                ("objects", self.macros.objects()),
+                ("excluded_objects", self.macros.named(&self.stands.left_out)),
+                ("current_object", {
+                    let named = self.macros.named(&[self.stands.object]);
+                    let named = named.items().unwrap_or_default();
+                    named.first().cloned().unwrap_or(Value::None)
+                }),
             ]),
             _ if name.starts_with("filament_switch_sensor ")
                 || name.starts_with("filament_motion_sensor ") =>
@@ -305,6 +327,10 @@ impl Printer<'_> {
 }
 
 impl Sees for Printer<'_> {
+    fn say(&self, text: &str) {
+        self.said.borrow_mut().push(text.into());
+    }
+
     fn object(&self, name: &str) -> Option<Value> {
         self.known(name).or_else(|| self.section(name))
     }

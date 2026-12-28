@@ -7,7 +7,7 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, Retraction};
+use crate::{EXTRAS, OUT, Object, Retraction, Told};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -108,9 +108,24 @@ impl Names {
                 return None;
             }
         }
-        let own = ["SET_GCODE_VARIABLE", "SAVE_VARIABLE"];
-        let fits = names.len == 0 || own.iter().all(|name| names.add(name.as_bytes()));
-        fits.then_some(names)
+        let has = |wanted: &str| {
+            let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
+            heads.any(|head| head.trim_start().starts_with(wanted))
+        };
+        let own: [(bool, &[&str]); 5] = [
+            // What people are to see.
+            (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
+            (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
+            (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
+            (has("homing_override]"), &["G28"]),
+            // Of what is on the bed the other core knows.
+            (
+                has("bed_mesh]") && has("exclude_object]"),
+                &["BED_MESH_CALIBRATE"],
+            ),
+        ];
+        let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);
+        own.all(|name| names.add(name.as_bytes())).then_some(names)
     }
 }
 
@@ -205,6 +220,12 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// The object that the job is at, and those that are left out.
+    pub object: Option<Object>,
+    /// See [`Self::object`].
+    pub left_out: [Option<Object>; OUT],
+    /// What the last command came to that asks something.
+    pub told: Told,
 }
 
 /// The lines of a macro that are being obeyed.
@@ -314,6 +335,7 @@ mod tests {
                 .iter()
                 .all(|name| !names.has(name.as_bytes()))
         );
-        assert_eq!(Names::read("[printer]\n"), Some(Names::NONE));
+        assert!(!Names::read("[printer]\n").unwrap().has(b"G28"));
+        assert!(Names::read("[homing_override]\n").unwrap().has(b"G28"));
     }
 }

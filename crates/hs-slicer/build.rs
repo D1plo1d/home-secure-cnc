@@ -23,8 +23,8 @@ fn main() {
         released(releases, name, &out);
     }
 
-    // What the app fetches to set a printer up, to read a spool's barcode, and to open an
-    // assembly.
+    // What the app fetches to set a printer up, to read a spool's barcode, to open an
+    // assembly, and to run macros.
     let web = Path::new("../../web");
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
@@ -32,6 +32,7 @@ fn main() {
         ("drawing.js", "cutter/drawing.js"),
         ("assembly.js", "shop-app/assembly.js"),
         ("book.js", "shop-app/book.js"),
+        ("macros.js", "shop-app/macros.js"),
         ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
     ] {

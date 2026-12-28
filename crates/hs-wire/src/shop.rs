@@ -1417,6 +1417,8 @@ pub enum CommandWhat {
     LetGo,
     Set(Set),
     LeaveOut(LeaveOut),
+    /// Lines of G-code that somebody has typed, or the name of a macro.
+    Say(String),
 }
 
 impl CommandWhat {
@@ -1449,6 +1451,7 @@ impl CommandWhat {
     pub const LET_GO: u32 = 28;
     pub const SET: u32 = 29;
     pub const LEAVE_OUT: u32 = 30;
+    pub const SAY: u32 = 31;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1460,7 +1463,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 30;
+    pub const LAST: u32 = 31;
 }
 
 impl Owned for Command {
@@ -1568,6 +1571,11 @@ impl Owned for Command {
                 let Some(CommandWhat::LeaveOut(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            250 => {
+                if !matches!(self.what, Some(CommandWhat::Say(_))) { self.what = Some(CommandWhat::Say(Default::default())); }
+                let Some(CommandWhat::Say(v)) = &mut self.what else { return None };
+                To::Text(v)
+            }
             _ => return None,
         })
     }
@@ -1605,6 +1613,7 @@ impl Owned for Command {
             Some(CommandWhat::LetGo) => put_length(out, 28, 0),
             Some(CommandWhat::Set(v)) => { put_message(out, 29, v); }
             Some(CommandWhat::LeaveOut(v)) => { put_message(out, 30, v); }
+            Some(CommandWhat::Say(v)) => { put_bytes(out, 31, v.as_bytes()); }
         }
     }
 }

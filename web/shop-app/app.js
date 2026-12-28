@@ -274,6 +274,7 @@ function doing(station) {
   const { live, work } = station;
   switch (live.state) {
     case "homing": return "Finding its place";
+    case "errand": return "Running a macro";
     case "running": return live.heating ? "Warming up" : live.cools ? "Letting the nozzle cool, so that it does not drip" : live.uses === "printer" ? "Printing" : "Cutting";
     case "pausing": return "Coming to a pause";
     case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
@@ -388,7 +389,7 @@ function stationCard(station, i) {
     <p class="muted small figures" data-live="${i}">${liveLine(station)}</p>${glitching(station).map(([name]) => `<p class="small danger">Check the ${name}'s thermistor wiring</p>`).join("")}
     ${at ? `<div class="making"><canvas width="208" height="208" data-see="${i}" aria-hidden="true"></canvas><div class="grow"><p>${esc(work.name || "")}</p>
       ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
-      <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${runsOut(station)}
+      <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${station.shows ? `<p class="muted small">${esc(station.shows)}</p>` : ""}${runsOut(station)}
       ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : live.state === "returning" ? `<button class="side" data-act="cancel" data-i="${i}">Stop here</button>` : ""}</div></div>` : ""}
     ${asks(station, i)}${watched(station, i) ? `<div class="actions"><button class="side" data-act="eye" data-i="${i}">Camera</button></div>` : ""}</div>`;
 }
@@ -803,6 +804,7 @@ function stationSheet(i) {
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
     ${shop.slicer && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
+    ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
@@ -1823,6 +1825,8 @@ const ACTS = {
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
   home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }),
   level: (d) => command(d.i, { level: {} }),
+  macros: async (d) => (await script("macros.js", "hsMacros")).open(+d.i),
+  "macro-open": (d) => hsMacros.toggle(+d.k), "macro-run": (d) => hsMacros.run(+d.k), say: () => hsMacros.say(),
   parts: (d) => open(() => partsSheet(+d.i)),
   part: (d) => { const { live, work } = shop.stations[d.i], name = [...seen.get(work.file).parts.keys()][d.k]; return command(d.i, { leaveOut: { name, out: !(live.leftOut || []).includes(objectOf(name)) } }); },
   advance: (d) => command(d.i, { advance: shop.stations[d.i].belt }),
@@ -1937,6 +1941,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => { if (e.target.dataset.light) { const { light, i } = e.target.dataset; setThing(i, light, ...[1, 3, 5].map((at) => parseInt(e.target.value.slice(at, at + 2), 16) / 255)).catch((error) => toast(`Could not reach the device: ${error.message}`)); } else if (e.target.id === "scan") { const [photo] = e.target.files; if (photo) scan(photo); } else if (e.target.type === "file") { add(e.target.files); e.target.value = ""; } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") ACTS.close();
+  if (e.key === "Enter" && e.target.id === "say") $("sheet").querySelector("[data-act=say]").click();
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }
 });
 for (const [name, on] of [["dragover", true], ["dragleave", false], ["drop", false]]) {

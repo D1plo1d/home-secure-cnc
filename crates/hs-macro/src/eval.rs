@@ -40,6 +40,8 @@ pub(crate) trait Sees {
     fn object(&self, name: &str) -> Option<Value>;
     /// All that there are.
     fn objects(&self) -> Vec<String>;
+    /// Has people know something.
+    fn say(&self, _text: &str) {}
 }
 
 pub(crate) struct Run<'a> {
@@ -726,7 +728,11 @@ impl Run<'_> {
                 self.stops = true;
                 Value::text("")
             }
-            // Nobody reads what it says.
+            "action_respond_info" => {
+                let text = given.all.first().map(Value::shown).unwrap_or_default();
+                self.printer.say(&text);
+                Value::text("")
+            }
             _ => Value::text(""),
         })
     }
