@@ -566,3 +566,37 @@ fn a_print_longer_than_one_file_of_places_and_a_card_that_fills_up() {
     let again = again(&works, &card, &bytes);
     assert!(again.shop.can_go_on(0));
 }
+
+#[test]
+fn a_layer_that_begins_is_written_down_at_once() {
+    let card = Card::new(1 << 24);
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    works.load(0, "PLA", "#ffffff");
+    works.shop.clear(0, true);
+    // Layers that follow each other quickly.
+    let mut job = gcode("PLA", 0.2, 60).replace("G1 Z10\n", "");
+    for layer in 2..=40 {
+        let (z, x) = (0.2 * f64::from(layer), 40 + layer % 2 * 4);
+        job += &format!(";LAYER_CHANGE\nG1 Z{z:.1} F1200\nG1 X{x} E0.2 F6000\n");
+    }
+    let file = works.file("quick.gcode", &job);
+    let quick = package("Quick", 1, vec![part("quick", 1, &[file])]);
+    works.shop.add(quick).unwrap();
+    works.until(300, "it prints", |w| w.rigs[0].status().laying == 3);
+    let kept = works.shop.to_bytes();
+    let layers = |bytes: usize| job[..bytes].matches(";LAYER_CHANGE").count();
+    let (mut late, mut most) = (0, 0);
+    while works.rigs[0].status().laying < 35 {
+        works.step();
+        let status = works.rigs[0].status();
+        let then = again(&works, &card, &kept);
+        let noted = then.shop.got_to(0).unwrap() * status.len as f32;
+        let is_late = layers(noted.round() as usize + 1) + 1 < status.laying as usize;
+        late = if is_late { late + 1 } else { 0 };
+        most = most.max(late);
+    }
+    assert!(
+        most <= 2,
+        "for {most} looks it was still in the layer below"
+    );
+}
