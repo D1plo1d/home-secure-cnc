@@ -101,7 +101,9 @@ machines can make.
 
 ## Who makes what
 
-Each free machine takes the first part in the queue that it can make as it is. A
+Each free machine takes the first part in the queue that it can make as it is, so what
+is moved to the top is made next. With more printers than one group has, that holds for
+all of them ([`fleet.md`](fleet.md)). A
 machine is free when it has nothing to do **and a person has said that its bed is
 clear**: nothing starts by itself on a bed that may have something on it. Only a
 belt clears itself: it goes on until what was made has fallen off, and takes the
