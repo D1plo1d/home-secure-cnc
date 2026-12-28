@@ -1199,6 +1199,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
     // It has been brought up to date, to a version that has dropped the one from here.
     yard.up[1] = false;
     let hello = |lowest, highest| w::Packet {
+        wants: 0,
         what: Some(w::PacketWhat::Hello(w::Hello {
             lowest,
             highest,
@@ -1213,7 +1214,14 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
     // Nothing that it says is taken for something else.
     let event = w::PacketWhat::Event("{\"rev\":1}".into());
-    told(&mut yard, 0, &w::Packet { what: Some(event) });
+    told(
+        &mut yard,
+        0,
+        &w::Packet {
+            what: Some(event),
+            wants: 0,
+        },
+    );
     let heard = yard.devices[0].with(|shop, drives| shop.event(drives));
     assert!(heard.is_none_or(|event| !event.starts_with(b"{\"from\"")));
     // One that has only added to it is understood.

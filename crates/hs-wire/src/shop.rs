@@ -2394,6 +2394,7 @@ pub enum PacketWhat {
     Surveyed(Surveyed),
     Relay(Relay),
     Holds(Holds),
+    Got(Got),
 }
 
 impl PacketWhat {
@@ -2415,22 +2416,27 @@ impl PacketWhat {
     pub const SURVEYED: u32 = 17;
     pub const RELAY: u32 = 18;
     pub const HOLDS: u32 = 19;
+    pub const GOT: u32 = 20;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Packet {
+    /// If that is not 0, whoever hears this says so, with `Got` and this number. Until then it is
+    /// said again a few times, with the same number: whoever has it already does nothing more.
+    pub wants: u32,
     /// `None`: nothing, or something that is not known.
     pub what: Option<PacketWhat>,
 }
 
 impl Packet {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 19;
+    pub const LAST: u32 = 21;
 }
 
 impl Owned for Packet {
     fn field(&mut self, tag: u32) -> Option<To<'_>> {
         Some(match tag {
+            173 => To::U32(&mut self.wants),
             10 => {
                 if !matches!(self.what, Some(PacketWhat::Question(_))) { self.what = Some(PacketWhat::Question(Default::default())); }
                 let Some(PacketWhat::Question(v)) = &mut self.what else { return None };
@@ -2521,6 +2527,11 @@ impl Owned for Packet {
                 let Some(PacketWhat::Holds(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            162 => {
+                if !matches!(self.what, Some(PacketWhat::Got(_))) { self.what = Some(PacketWhat::Got(Default::default())); }
+                let Some(PacketWhat::Got(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -2546,7 +2557,33 @@ impl Owned for Packet {
             Some(PacketWhat::Surveyed(v)) => { put_message(out, 17, v); }
             Some(PacketWhat::Relay(v)) => { put_message(out, 18, v); }
             Some(PacketWhat::Holds(v)) => { put_message(out, 19, v); }
+            Some(PacketWhat::Got(v)) => { put_message(out, 20, v); }
         }
+        if self.wants != 0 { put_fixed32(out, 21, self.wants); }
+    }
+}
+
+/// "I have heard that."
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Got {
+    pub number: u32,
+}
+
+impl Got {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 1;
+}
+
+impl Owned for Got {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            13 => To::U32(&mut self.number),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if self.number != 0 { put_fixed32(out, 1, self.number); }
     }
 }
 
@@ -3131,11 +3168,14 @@ pub struct Holds {
     /// machines of this group are making or have made. None: nothing any more.
     pub left: Vec<u32>,
     pub all: Vec<u32>,
+    /// Which device says so, and which time it is: what it said before that comes too late.
+    pub device: Vec<u8>,
+    pub turn: u32,
 }
 
 impl Holds {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 4;
+    pub const LAST: u32 = 6;
 }
 
 impl Owned for Holds {
@@ -3145,6 +3185,8 @@ impl Owned for Holds {
             18 => To::Message(self.job.get_or_insert_with(Default::default)),
             24 | 26 => To::U32s(&mut self.left),
             32 | 34 => To::U32s(&mut self.all),
+            42 => To::Bytes(&mut self.device),
+            48 => To::U32(&mut self.turn),
             _ => return None,
         })
     }
@@ -3154,6 +3196,8 @@ impl Owned for Holds {
         if let Some(v) = &self.job { put_message(out, 2, v); }
         u32::put_all(out, 3, &self.left);
         u32::put_all(out, 4, &self.all);
+        some_bytes(out, 5, &self.device);
+        some_u64(out, 6, u64::from(self.turn));
     }
 }
 
@@ -3580,16 +3624,21 @@ impl Owned for Way {
 }
 
 /// "Is this what you have too?"
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Digest {
     pub group: u32,
     pub count: u32,
     pub sum: u64,
+    /// How many devices with machines the group has.
+    pub devices: u32,
+    /// The jobs are in 32 heaps, by a hash of their keys: the lower half of each heap's sum, four
+    /// bytes for each, the lowest first. So only what differs has to be named.
+    pub heaps: Vec<u8>,
 }
 
 impl Digest {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 5;
 }
 
 impl Owned for Digest {
@@ -3598,6 +3647,8 @@ impl Owned for Digest {
             8 => To::U32(&mut self.group),
             16 => To::U32(&mut self.count),
             25 => To::U64(&mut self.sum),
+            32 => To::U32(&mut self.devices),
+            42 => To::Bytes(&mut self.heaps),
             _ => return None,
         })
     }
@@ -3606,6 +3657,8 @@ impl Owned for Digest {
         some_u64(out, 1, u64::from(self.group));
         some_u64(out, 2, u64::from(self.count));
         if self.sum != 0 { put_fixed64(out, 3, self.sum); }
+        some_u64(out, 4, u64::from(self.devices));
+        some_bytes(out, 5, &self.heaps);
     }
 }
 
@@ -3618,11 +3671,13 @@ pub struct Known {
     /// All behind this one, and up to the last of them, or to the end.
     pub behind: Option<Key>,
     pub end: bool,
+    /// Only of these heaps: 1 << the number of each, added up. 0: of all.
+    pub heaps: u32,
 }
 
 impl Known {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 4;
+    pub const LAST: u32 = 5;
 }
 
 impl Owned for Known {
@@ -3632,6 +3687,7 @@ impl Owned for Known {
             18 => { self.jobs.push(Default::default()); To::Message(self.jobs.last_mut()?) }
             26 => To::Message(self.behind.get_or_insert_with(Default::default)),
             32 => To::Bool(&mut self.end),
+            40 => To::U32(&mut self.heaps),
             _ => return None,
         })
     }
@@ -3641,6 +3697,7 @@ impl Owned for Known {
         for v in &self.jobs { put_message(out, 2, v); }
         if let Some(v) = &self.behind { put_message(out, 3, v); }
         some_u64(out, 4, u64::from(self.end));
+        some_u64(out, 5, u64::from(self.heaps));
     }
 }
 
@@ -3864,11 +3921,22 @@ pub struct Surveyed {
     /// How many of them were asked for, and the first of those.
     pub found: u32,
     pub rows: Vec<Row>,
+    /// How many devices have answered.
+    pub devices: u32,
+    /// Which time this one says it.
+    pub turn: u32,
+    /// Only if no names are wanted: how many devices with machines each group has, so that it is
+    /// known how many have not answered. 1 to 16 is what the group says itself, 17 to 32 is 16 more
+    /// than what others remember of one, and 0 is not known. By the lower ten bits of the group's
+    /// number: six bits for each, the lowest first; or for a few of them two bytes, the lower one
+    /// first, with that number in the ten lower bits and the size in the others.
+    pub sizes: Vec<u8>,
+    pub few_sizes: Vec<u8>,
 }
 
 impl Surveyed {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 4;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for Surveyed {
@@ -3878,6 +3946,10 @@ impl Owned for Surveyed {
             16 | 18 => To::U32s(&mut self.counts),
             24 => To::U32(&mut self.found),
             34 => { self.rows.push(Default::default()); To::Message(self.rows.last_mut()?) }
+            40 => To::U32(&mut self.devices),
+            48 => To::U32(&mut self.turn),
+            58 => To::Bytes(&mut self.sizes),
+            66 => To::Bytes(&mut self.few_sizes),
             _ => return None,
         })
     }
@@ -3887,6 +3959,10 @@ impl Owned for Surveyed {
         u32::put_all(out, 2, &self.counts);
         some_u64(out, 3, u64::from(self.found));
         for v in &self.rows { put_message(out, 4, v); }
+        some_u64(out, 5, u64::from(self.devices));
+        some_u64(out, 6, u64::from(self.turn));
+        some_bytes(out, 7, &self.sizes);
+        some_bytes(out, 8, &self.few_sizes);
     }
 }
 
