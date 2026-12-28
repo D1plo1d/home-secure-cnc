@@ -21,7 +21,7 @@ hs-shop = { path = "../../crates/hs-shop" }
 hs-wire = { path = "../../crates/hs-wire" }
 hs-shop-app = { path = "../../crates/hs-shop-app" }
 hs-shop-device = { path = "../../crates/hs-shop-device" }
-hs-slicer = { path = "../../crates/hs-slicer", features = ["pack"] }
+hs-slicer = { path = "../../crates/hs-slicer", features = ["files"] }
 motion-sim = { path = "../motion-sim" }
 fatfs = "0.3.6"
 getrandom = "0.4"

@@ -4,7 +4,7 @@
 // with a passkey, and setting the workshop up as a new device.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,12 +50,14 @@ export async function start(port = 0, more = [], called = "", env = {}) {
 /**
  * Opens Chrome and sets the workshop up. `wrong(text)` hears of errors in the page.
  * `address` is what to open, if not what the simulator says for this computer;
- * `prepare(page)` is called before it is.
+ * `prepare(page)` is called before it is. No test reaches the internet: where the slicers are
+ * published nothing answers, unless a test puts something there with `publish`.
  */
 export async function visit(running, wrong, address, prepare) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--no-proxy-server"] });
   const wide = process.env.WIDE ? { width: 1280, height: 800 } : { width: 390, height: 844 };
   const context = await browser.newContext({ viewport: wide, deviceScaleFactor: 1, colorScheme: process.env.SCHEME || "light" });
+  await context.route(PUBLISHED, (r) => r.abort("internetdisconnected"));
   const page = await context.newPage();
   page.on("pageerror", (e) => { console.log(`    page exception: ${e.message}`); wrong(e.message); });
   page.on("console", (m) => { if (m.type() === "error") console.log(`    console: ${m.text()}`); });
@@ -72,6 +74,26 @@ export async function visit(running, wrong, address, prepare) {
   const app = page.frameLocator("#app");
   await app.locator("#stations .card, #more .card").first().waitFor({ timeout: address ? 60000 : 30000 });
   return { browser, page, app };
+}
+const PUBLISHED = /^https:\/\/(raw\.githubusercontent\.com|cdn\.jsdelivr\.net)\//;
+export const RELEASES = join(import.meta.dirname, "../../web/slicer/releases");
+/**
+ * Has the slicers and lists of this repository be where they are published, or, by the name of
+ * the file, what `other` says instead: bytes, or null for none. `on`: which hosts answer. What
+ * is asked for is in the list that this returns; `shut()` cuts it off again.
+ */
+export async function publish(page, other = {}, on = /raw\.githubusercontent/) {
+  const asked = [], cors = { "Access-Control-Allow-Origin": "*" };
+  await page.unroute(PUBLISHED);
+  await page.route(PUBLISHED, (r) => {
+    const url = r.request().url(), [, place, name] = url.match(/([\d.]+)\/([^/]+)$/), at = join(RELEASES, place, name);
+    asked.push(url);
+    if (!on.test(url)) return r.abort("internetdisconnected");
+    const body = name in other ? other[name] : existsSync(at) ? readFileSync(at) : null;
+    return body ? r.fulfill({ body, headers: cors }) : r.fulfill({ status: 404, headers: cors });
+  });
+  asked.shut = () => page.unroute(PUBLISHED);
+  return asked;
 }
 /** Fills in the network for a device that is being set up. */
 export async function fillIn(page, name) {

@@ -31,7 +31,7 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).
 - **Slicing in the app**: drop in a model, look at the layers, print it. The slicer
-  is Cura, running in your browser, and comes from the printer itself. Each printer
+  is Cura, running in your browser, and comes from the printer's SD card, or once from GitHub. Each printer
   has a slicing profile, and a model is sliced for every one that could make it.
   The slicer is updated apart from the firmware, and another one can take its place
   ([`docs/slicer.md`](docs/slicer.md)).
@@ -72,6 +72,15 @@ own: set it up as well, and have the two share a queue.
 and used from your phone. The phone plays music that the computer has to hear, so
 it needs a microphone, and both have to be on the same network.
 
+## Put it on a board
+
+```sh
+./flash-it.sh
+```
+
+With an ESP32-S31 board on the USB cable, this flashes the firmware and fills the SD card in it with the slicers and the
+lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody has tried that on a real board yet either.
+
 ## What is where
 
 | | |
@@ -86,6 +95,7 @@ it needs a microphone, and both have to be on the same network.
 | `web/cutter`, `crates/hs-cut` | from a drawing to G-code for a laser, in the app |
 | `web/mill`, `crates/hs-mill` | from a model or a drawing to G-code for a mill, in the app |
 | `web/step` | reads STEP files, in the app |
+| `flash-it.sh`, `crates/hs-cardfill`, `firmware/card` | puts the firmware on a board, and all of these on its SD card |
 | `tools/assembly`, `examples` | packing an assembly, and one to try |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `tools/drawings`, `tools/step` | compares how DXF files are read, and makes STEP files for the tests |

@@ -5,7 +5,7 @@ use crate::group::{Group, Seat};
 use crate::keep::Away;
 use crate::rolls::END;
 use crate::share::key_of;
-use crate::slicer::{Giving, Held, Role, Slicer};
+use crate::slicer::{Beside, Giving, Held, Role, Slicer};
 use crate::{
     Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Package, Queue,
     Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
@@ -88,6 +88,11 @@ pub trait Files {
     fn rescue(&mut self, _id: u32) -> bool {
         false
     }
+    /// Reads from a file that a computer has put on the card, in a directory of its root.
+    /// Returns how many bytes: none if there is no such file.
+    fn read_beside(&mut self, _directory: &str, _name: &str, _at: u32, _out: &mut [u8]) -> usize {
+        0
+    }
 }
 
 /// How long files last.
@@ -156,6 +161,9 @@ impl<C: Files> Files for Store<C> {
     }
     fn rescue(&mut self, id: u32) -> bool {
         self.files().rescue(id)
+    }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        self.files().read_beside(directory, name, at, out)
     }
 }
 
@@ -620,6 +628,8 @@ pub struct Shop<F> {
     pub(crate) held: [Held; Role::ALL.len()],
     /// The slicer that the app has offered last, and while it brings it.
     pub(crate) offered: Role,
+    /// What a computer has put on the card.
+    pub(crate) beside: Beside,
     pub(crate) giving: Option<Giving>,
     /// See [`Self::set_naming`].
     pub(crate) naming: Option<(NameFile, Random)>,
@@ -704,6 +714,7 @@ impl<F: Files> Shop<F> {
             slicer: None,
             held: Default::default(),
             offered: Role::Prints,
+            beside: Beside::New,
             giving: None,
             naming: None,
             copies: Vec::new(),
@@ -1126,6 +1137,14 @@ impl<F: Files> Shop<F> {
         self.agree();
         self.lend();
         self.tend_lapses();
+        // A machine that is at work needs the card for its job.
+        if !self
+            .stations
+            .iter()
+            .any(|s| matches!(s.work, Work::Making(_)))
+        {
+            self.look_beside();
+        }
         for i in 0..drives.len().min(self.stations.len()) {
             self.give_work(i, drives);
         }

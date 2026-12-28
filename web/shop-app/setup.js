@@ -194,7 +194,21 @@ globalThis.hsSetup = (() => {
     </style><div></div>`;
     document.body.append(root);
     const body = root.lastElementChild;
-    const book = await printerBook(), klipper = JSON.parse(await slicerText("klipper.json"));
+    let book = null, klipper = null, missing = "";
+    /** The printers to begin with. Without that list one can still be set up, by saying more. */
+    async function getBook() {
+      body.innerHTML = `<div class="top"><h3 class="big">${i === null ? "Which one do you have?" : "One moment"}</h3><button class="side" data-early>Cancel</button></div><p class="muted" id="su-wait">${i === null ? "Getting the list of printers…" : ""}</p>`;
+      body.querySelector("[data-early]").onclick = () => root.remove();
+      missing = "";
+      try { book = await printerBook(); } catch (e) {
+        missing = wrongWith(e);
+        book = { list: [["custom", "Custom printer", ""]], get: (id) => (id === "custom" ? { name: "Custom printer", overrides: {} } : undefined) };
+      }
+    }
+    await getBook();
+    klipper = JSON.parse(await slicerText("klipper.json"));
+    // Nobody waited for it.
+    if (!root.isConnected) return;
 
     let over = false, screen = at, find = "", problem = "", busy = false, shown = "";
     // What is being set up.
@@ -376,7 +390,11 @@ globalThis.hsSetup = (() => {
 
     // ---- which one
 
+    const OTHERS = `<button data-model="custom">Another 3D printer</button><button data-mill>A CNC router or mill</button><button data-laser>A laser cutter</button>`;
     function which() {
+      if (missing) return `<div class="needs bad"><p>The list of printers is not here</p><p class="small" style="margin-top:.3rem">${esc(missing)}</p></div>${forNextTime()}
+        <div class="actions" style="margin-top:1rem"><button class="main" data-book style="text-align:center;border:0">Try again</button></div>
+        <h2>Without the list</h2><p class="muted small">You are asked more about a printer: its size and how it moves. Or paste its Klipper settings.</p>${OTHERS}`;
       const words = find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
       let count = 0;
       for (const [id, name, maker] of book.list) {
@@ -390,7 +408,7 @@ globalThis.hsSetup = (() => {
       return `${words.length
         ? makers.map((m) => `<h2>${esc(m)}</h2>${groups.get(m).map(row).join("")}`).join("") || `<p class="muted" style="padding:1rem 0">No printer has that name. Try a shorter word, or choose another one below.</p>`
         : makers.map((m) => `<details><summary>${esc(m)}</summary>${groups.get(m).map(row).join("")}</details>`).join("")}
-        <h2>Not in the list</h2><button data-model="custom">Another 3D printer</button><button data-mill>A CNC router or mill</button><button data-laser>A laser cutter</button>`;
+        <h2>Not in the list</h2>${OTHERS}`;
     }
 
     /** Which of those that Cura has one name for. */
@@ -1026,7 +1044,7 @@ globalThis.hsSetup = (() => {
       if (screen === "which") {
         if (!$("su-find")) {
           body.innerHTML = `<div class="top"><h3 class="big">Which one do you have?</h3><button class="side" data-go="close">Cancel</button></div>
-            <input type="text" id="su-find" placeholder="Search ${book.list.length - 1} printers" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Search printers"><p class="danger" id="su-problem" style="margin-top:.6rem"></p><div class="models"></div>`;
+            <input type="text" id="su-find" ${missing ? "hidden" : ""} placeholder="Search ${book.list.length - 1} printers" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Search printers"><p class="danger" id="su-problem" style="margin-top:.6rem"></p><div class="models"></div>`;
           $("su-find").value = find;
           $("su-find").oninput = () => { find = $("su-find").value; problem = ""; draw(); };
         }
@@ -1086,6 +1104,7 @@ globalThis.hsSetup = (() => {
         if (d.which) { const k = d.which === "none" ? null : +d.which; made.which.chosen = k === null ? "" : made.which.files[k].name; return choose(made.which.id, k); }
         if ("mill" in d) return chooseMill();
         if ("laser" in d) return chooseLaser();
+        if ("book" in d) { await getBook(); return root.isConnected && go("which"); }
         if (d.go) { problem = ""; if (screen === "check") await letGo(); return d.go === "close" ? close() : go(d.go); }
         if (d.set) {
           problem = "";

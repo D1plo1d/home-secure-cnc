@@ -61,9 +61,7 @@ try {
   const feed = "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/1.0/cura.slicer", cors = { "Access-Control-Allow-Origin": "*" };
   const release = readFileSync(join(import.meta.dirname, "../../web/slicer/releases/1.0/cura.slicer")), wrong = Buffer.from(release);
   wrong[5000] ^= 1;
-  await page.route("https://raw.githubusercontent.com/**", (r) => r.fulfill({ status: 404, headers: cors }));
-  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
-  await sheet.getByText("It is not to be had there just now").waitFor();
+  await sheet.getByText("GitHub, where it is published, cannot be reached").waitFor();
   const choose = async (buffer) => {
     const chooses = page.waitForEvent("filechooser");
     await sheet.getByRole("button", { name: "Choose a file" }).click();
@@ -71,9 +69,9 @@ try {
   };
   await choose(wrong);
   await sheet.getByText("The file is damaged").waitFor({ timeout: 30000 });
-  const publish = async (buffer) => { await page.unroute("https://raw.githubusercontent.com/**"); await page.route(feed, (r) => r.fulfill({ body: buffer, headers: cors })); };
+  const publish = async (buffer) => { await page.unroute(feed); await page.route("https://raw.githubusercontent.com/**", (r) => r.fulfill({ status: 404, headers: cors })); await page.route(feed, (r) => r.fulfill({ body: buffer, headers: cors })); };
   await publish(release);
-  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
+  await sheet.getByRole("button", { name: "Try again" }).click();
   await prep.waitFor({ timeout: 30000 });
   step("a printer without a slicer is given it, and takes only the right one");
   await button("Slice").waitFor({ timeout: 60000 });
@@ -290,7 +288,7 @@ try {
   await choose(release);
   await sheet.getByText(/^Cura .* is for something else$/).waitFor({ timeout: 30000 });
   await page.route(`${front3}1.2/mill.slicer`, (r) => r.fulfill({ body: readFileSync(join(import.meta.dirname, "../../web/slicer/releases/1.2/mill.slicer")), headers: cors }));
-  await sheet.getByRole("button", { name: "Get it from GitHub" }).click();
+  await sheet.getByRole("button", { name: "Try again" }).click();
   await app.frameLocator("#miller").locator("#mill").getByText("24 × 16 × 5 mm").waitFor({ timeout: 30000 });
   await picture("mill");
   await app.frameLocator("#miller").getByRole("button", { name: "Cancel" }).click();

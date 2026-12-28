@@ -15,6 +15,7 @@
 //!
 //! And on this board GPIO42, which its own light is on.
 
+use crate::holder::card_holder;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
 use hs_device::Onboarding;
 use hs_firmware::aes::AesParts;
@@ -61,6 +62,7 @@ type Shared = (
 
 /// Shares the chip out.
 pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
+    let (spi, clock, to, from, select) = card_holder!(p);
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
@@ -68,13 +70,13 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         button: p.GPIO43.into(),
         light: [p.GPIO44.into(), p.GPIO45.into(), p.GPIO46.into()],
         sound: None,
-        // The holder on the board. Any plain one will do, at 3.3 V.
+        // See `holder.rs`.
         card: Some(CardHolder {
-            spi: p.SPI2,
-            clock: p.GPIO24.into(),
-            to: p.GPIO25.into(),
-            from: p.GPIO20.into(),
-            select: p.GPIO23.into(),
+            spi,
+            clock: clock.into(),
+            to: to.into(),
+            from: from.into(),
+            select: select.into(),
         }),
         flash: p.FLASH,
         timer: p.TIMG0,

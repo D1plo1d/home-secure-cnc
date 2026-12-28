@@ -177,6 +177,14 @@ jobs:
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
           firmware/partitions/8mb.csv 60
+      # What fills the SD card is flashed in front of the files for it, which begin a megabyte
+      # further (`STAGE_AT` in `crates/hs-cardfill`).
+      - name: Build what fills the SD card
+        run: |
+          firmware/card/build.sh
+          echo 'card, app, ota_0, 0x10000, 0x100000,' > card.csv
+          home-safe/firmware/check-size.py \
+            firmware/card/target/riscv32imafc-unknown-none-elf/release/hs-card-writer card.csv 60
 
   workshop:
     name: A workshop in Chrome
@@ -224,6 +232,8 @@ jobs:
           cargo clippy --release --locked --all-targets -- -D warnings
           cargo test --release --locked
           cargo build --release --locked --target wasm32-unknown-unknown
+      - name: The script that flashes a printer and fills its card, without a board
+        run: tools/flash-test.sh card.img
       - name: Set it up, send it files, and watch it make them
         run: |
           npm install --no-save --no-audit --no-fund playwright-core jsqr
@@ -264,11 +274,13 @@ jobs:
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out
         run: timeout 900 node tools/shop-sim/slice.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Where the slicers and lists come from, with a card and without, with the internet and without
+        run: FILLED_CARD=card.img timeout 600 node tools/shop-sim/stock.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: An assembly, from its file to finished parts that know what they belong to
         run: timeout 900 node tools/shop-sim/assembly.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The slicer in Safari's engine
         run: |
-          cargo run --release --locked -p hs-slicer --features pack --example files -- target/slicer
+          cargo run --release --locked -p hs-slicer --features files --example files -- target/slicer
           npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps webkit
           BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots

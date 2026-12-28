@@ -6,10 +6,29 @@ A 3D printer that is a Home Secure device, on one chip.
 heated anything with it. The pins in `src/board.rs` are those of WeAct's ESP32-S31 Core Board
 ([below](#what-goes-where)), and nobody has wired one up.
 
+## Flashing
+
+Connect the board by USB (on WeAct's over USB@FS), with an SD card in its holder, and
+
 ```sh
-rustup target add riscv32imafc-unknown-none-elf
-firmware/build.sh
+./flash-it.sh
 ```
+
+That builds the firmware, fills the card with the [slicers and lists](../docs/slicer.md#which-slicer-a-printer-has)
+that are in this repository, and flashes the firmware. The first time it gets what it needs to
+build from the internet; after that, or after `./flash-it.sh --build`, it needs none, and neither does the
+printer. A printer that is set up already stays so. `./flash-it.sh --help` has the rest: several boards, no
+card, or a card that is in the computer.
+
+How the card gets filled: all of the files are 3.7 MB, more than the firmware's place has room for beside
+it. So a small program (`firmware/card`) is flashed first, with the files behind it from 0x110000 on, where the two
+places for firmware are. It copies them to the card, reads them back, and says so over the cable. The firmware is then flashed over both.
+What is behind those, the printer's own data, is not touched. The work is done by `crates/hs-cardfill`, which is tested
+with cards made on a computer, and the script by `tools/flash-test.sh`, with a board that is not there.
+
+To try first: does the small program find the card, and how long does it take for all of it.
+
+To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/build.sh`.
 
 ## How it is put together
 
@@ -66,7 +85,7 @@ What the board needs:
 
 For [WeAct's ESP32-S31 Core Board](https://github.com/WeActStudio/WeActStudio.ESP32S31-A)
 (ESP32S31-A), with 16 MB of flash and 16 MB of external RAM. For another board with this chip
-change `src/board.rs`, whose beginning says which pins to leave alone.
+change `src/board.rs`, whose beginning says which pins to leave alone, and `src/holder.rs` for its SD card.
 
 **Its pins are 3.3 V and drive signals only.** Motors need drivers, and heaters and fans need
 transistors.
@@ -111,14 +130,13 @@ board might not start. The board's own light is on GPIO42.
 ## The slicer
 
 The app slices models in the browser, and gets the slicer from here
-([`docs/slicer.md`](../docs/slicer.md)). It is not in the image: the app gives it to the
-first printer, which keeps it on its SD card and passes it on. The app fetches it from
-GitHub for that, or takes `web/slicer/releases/1.0/cura.slicer` if there is no internet. It
+([`docs/slicer.md`](../docs/slicer.md)). It is not in the image, and neither are the lists of
+printers and filaments: they are on the SD card, or without one each browser gets them from GitHub and keeps them. It
 is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that it has
 to be signed with, as for the firmware.
 
 The printer has a partition table of its own with larger app slots
-(`partitions/8mb.csv`): flash with that one, not with Home Secure's.
+(`partitions/8mb.csv`): `flash-it.sh` flashes with that one, and Home Secure's will not do.
 
 ## The SD card
 

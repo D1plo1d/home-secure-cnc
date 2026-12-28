@@ -100,9 +100,12 @@ impl<F: Files> Shop<F> {
                 height: height.into(),
             }),
             // One that is not here is asked for anew.
-            release: self.release_here(Role::Prints).map(Release::to_wire),
+            release: self
+                .releases_kept()
+                .find(|release| release.role == Role::Prints)
+                .map(Release::to_wire),
             others: self
-                .releases_here()
+                .releases_kept()
                 .filter(|release| release.role != Role::Prints)
                 .map(Release::to_wire)
                 .collect(),

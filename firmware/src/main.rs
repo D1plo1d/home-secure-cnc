@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod board;
+mod holder;
 mod link;
 mod motion;
 mod screen;
@@ -69,6 +70,9 @@ impl Files for Card {
     fn rescue(&mut self, id: u32) -> bool {
         self.0.rescue(id)
     }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        self.0.read_beside(directory, name, at, out).unwrap_or(0)
+    }
     fn keeps(&self) -> Keeps {
         match self.0.is_lost() {
             false => Keeps::Lasting,
@@ -85,7 +89,7 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
         part: hs_slicer::part,
         interfaces: hs_slicer::INTERFACES,
         signed: hs_shop_device::signed,
-        first: hs_slicer::RELEASE,
+        first: hs_slicer::RELEASES,
     });
     // What `hs_device::Machine::keep` has room for.
     shop.set_most_kept(16_000);

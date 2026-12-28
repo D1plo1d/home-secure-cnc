@@ -19,7 +19,7 @@ fn main() {
     let strict = "\"use strict\";\n";
     assert_eq!(script.matches(strict).count(), 1);
     let script = script.replace(strict, &format!("{strict}{wire}"));
-    let filled = "const SLICER_FROM = \"SLICER_FROM\";";
+    let filled = "const SLICER_FROM = [\"SLICER_FROM\"];";
     assert_eq!(script.matches(filled).count(), 1);
     let script = script.replace(filled, &format!("const SLICER_FROM = {:?};", slicer()));
     let link = "<script src=\"app.js\"></script>";
@@ -98,17 +98,22 @@ fn wire(app: &Path) -> String {
 }
 
 /// Where a browser finds the newest slicer for each interface that one has needed, as
-/// `<major>.<minor>/cura.slicer`: `HS_SLICER`, or this repository on GitHub, or nowhere for an app
+/// `<major>.<minor>/cura.slicer`, the best place first: `HS_SLICER`, or this repository on GitHub, or nowhere for an app
 /// whose source is elsewhere.
-fn slicer() -> String {
+fn slicer() -> Vec<String> {
     println!("cargo:rerun-if-env-changed=HS_SLICER");
     if let Ok(at) = env::var("HS_SLICER") {
-        return at;
+        return vec![at];
     }
     if env::var("HS_SOURCE").is_ok() {
-        return String::new();
+        return Vec::new();
     }
-    "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/".into()
+    let (project, path) = ("D1plo1d/home-secure-cnc", "web/slicer/releases/");
+    vec![
+        format!("https://raw.githubusercontent.com/{project}/main/{path}"),
+        // Copies of what GitHub has, for when that does not answer.
+        format!("https://cdn.jsdelivr.net/gh/{project}@main/{path}"),
+    ]
 }
 
 fn commit(what: &str) -> Option<String> {
