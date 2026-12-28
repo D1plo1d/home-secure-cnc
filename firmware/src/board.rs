@@ -2,8 +2,18 @@
 
 //! The board: its pins. What machine it drives is set up in the app.
 //!
-//! **The pins are placeholders.** There is no such board yet. Change them to
-//! match yours.
+//! They are those of WeAct's ESP32-S31 Core Board (ESP32S31-A), whose card holder this uses.
+//! README.md has them as a table. **Nobody has wired one up yet.** Change them to match yours,
+//! but leave alone, on any board with this chip:
+//!
+//! - GPIO36, which it looks at when it starts, to know which voltage its flash gets: were a
+//!   switch to hold it low, the board might not start.
+//! - GPIO60 and 61, which say whether it starts at all or waits to be flashed.
+//!
+//! It looks at GPIO37 too, for where a debugger is, so only something that listens goes there.
+//! And GPIO58 is where it says that it starts: nothing that moves, heats or burns.
+//!
+//! And on this board GPIO42, which its own light is on.
 
 use crate::holder::card_holder;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
@@ -56,8 +66,9 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
-        button: p.GPIO9.into(),
-        light: [p.GPIO11.into(), p.GPIO12.into(), p.GPIO13.into()],
+        // The one that says KEY.
+        button: p.GPIO43.into(),
+        light: [p.GPIO44.into(), p.GPIO45.into(), p.GPIO46.into()],
         sound: None,
         // See `holder.rs`.
         card: Some(CardHolder {
@@ -92,44 +103,44 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             p.GPIO17.into(),
             p.GPIO18.into(),
             p.GPIO19.into(),
-            p.GPIO20.into(),
-            p.GPIO21.into(),
+            p.GPIO12.into(),
+            p.GPIO13.into(),
         ],
         // The drivers' enable pin: low for on.
-        enable: p.GPIO22.into(),
+        enable: p.GPIO11.into(),
         // A laser's two pins: how much light there is, and whether there may be any. Without
         // the second, which goes to what lets the laser have its power, there is none
         // whatever the first says. Both need a resistor to ground.
         laser: LaserParts {
-            pulses: p.GPIO23.into(),
+            pulses: p.GPIO49.into(),
             gate: p.GPIO1.into(),
             // Closed to ground while the lid is shut, and while it is cooled.
-            lid: p.GPIO24.into(),
-            cooling: p.GPIO25.into(),
+            lid: p.GPIO56.into(),
+            cooling: p.GPIO57.into(),
             // What keeps the smoke off its lens, and what draws the fumes off.
-            air: p.GPIO0.into(),
-            exhaust: p.GPIO8.into(),
+            air: p.GPIO55.into(),
+            exhaust: p.GPIO54.into(),
         },
         // The switches of X, Y and Z, and the filament's: closed to ground.
         switches: [
-            p.GPIO36.into(),
-            p.GPIO37.into(),
-            p.GPIO38.into(),
-            p.GPIO39.into(),
+            p.GPIO4.into(),
+            p.GPIO5.into(),
+            p.GPIO6.into(),
+            p.GPIO7.into(),
         ],
         // What feels the bed, if anything: a probe, whether or not Z has a switch too.
-        probe: p.GPIO45.into(),
+        probe: p.GPIO8.into(),
         // What has a BLTouch put its pin out or in: its control wire.
-        probe_pin: p.GPIO46.into(),
+        probe_pin: p.GPIO9.into(),
         servo: p.RMT,
         servo_channel: p.RMT_CH0,
         // The gates of the nozzle's and the bed's heaters, and of the fan. Each
         // needs a resistor to ground, so that it is off while the chip starts
         // or restarts.
-        heaters: [p.GPIO40.into(), p.GPIO43.into()],
-        fan: p.GPIO42.into(),
+        heaters: [p.GPIO40.into(), p.GPIO39.into()],
+        fan: p.GPIO38.into(),
         // The nozzle's own fan: Klipper's `[heater_fan]`.
-        nozzle_fan: p.GPIO44.into(),
+        nozzle_fan: p.GPIO35.into(),
         adc: p.ADC2,
         nozzle_sensor: p.GPIO50,
         bed_sensor: p.GPIO51,
@@ -144,12 +155,13 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
     let screen = ScreenParts {
         spi: p.SPI3,
         dma: p.DMA_AXI_CH1,
-        clock: p.GPIO33.into(),
-        data: p.GPIO34.into(),
-        select: p.GPIO35.into(),
-        command: p.GPIO47.into(),
+        clock: p.GPIO47.into(),
+        data: p.GPIO58.into(),
+        select: p.GPIO0.into(),
+        // It only listens, so it cannot be in the way when the chip starts.
+        command: p.GPIO37.into(),
         reset: p.GPIO48.into(),
-        light: p.GPIO49.into(),
+        light: p.GPIO59.into(),
         i2c: p.I2C0,
         finger_data: p.GPIO2.into(),
         finger_clock: p.GPIO3.into(),

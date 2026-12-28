@@ -96,7 +96,7 @@ fi
 if [ -z "$port" ]; then
   ports="$("$flasher" list-ports --name-only 2>/dev/null | grep . || true)"
   case "$(printf '%s' "$ports" | grep -c . || true)" in
-    0) stop "No board is connected. Is the USB cable one for data, and in the board's own USB socket? On Linux you may have to be in the group “dialout”. To name its port: ./flash-it.sh --port <port>" ;;
+    0) stop "No board is connected. Is the USB cable one for data, and in the socket that the board is flashed over (USB@FS on WeAct's)? On Linux you may have to be in the group “dialout”. To name its port: ./flash-it.sh --port <port>" ;;
     1) port="$ports" ;;
     *) stop "More than one board is connected:
 $ports
