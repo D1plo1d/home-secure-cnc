@@ -39,7 +39,8 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 
 - **Pulses.** The display controller's parallel bus sends a byte every
   microsecond from memory, by DMA, without end. Its eight data lines are the
-  step and direction pins of four motors. Core 1 keeps 12 ms of bytes ahead, a
+  step and direction pins of four motors, or of three with
+  [a print head on a CAN bus](../docs/head.md). Core 1 keeps 12 ms of bytes ahead, a
   millisecond at a time.
 - **Room.** A millisecond of everything on core 1 takes about 70% of the chip's 320,000
   cycles for the worst job there is, by an emulator with a model of the caches
@@ -47,7 +48,7 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
-- **Stacks.** Core 1 has 80 kB, and what is large (the plan, what the filters remember) is in a
+- **Stacks.** Core 1 has 84 kB, and what is large (the plan, what the filters remember) is in a
   `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
   get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
@@ -99,7 +100,7 @@ transistors.
 | GPIO14, 15 | X: step, direction |
 | GPIO16, 17 | Y: step, direction |
 | GPIO18, 19 | Z: step, direction |
-| GPIO12, 13 | Extruder: step, direction |
+| GPIO12, 13 | Extruder: step, direction. With [a print head on a CAN bus](../docs/head.md#wiring): TXD and RXD of its transceiver |
 | GPIO11 | All drivers' enable, low for on |
 | GPIO4, 5, 6 | Switches of X, Y and Z, closed to ground |
 | GPIO7 | The filament's switch or wheel |

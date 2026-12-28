@@ -96,6 +96,20 @@ impl Thermistor {
         let [c1, c2, c3] = self.c;
         (1.0 / (c1 + c2 * ln + c3 * ln * ln * ln) - KELVIN) as f32
     }
+
+    /// The pin's share of the supply voltage at a temperature, °C: the other way round.
+    pub fn share_at(&self, temperature: f32) -> f32 {
+        // The hotter it is, the lower. Twenty halvings are finer than any converter.
+        let (mut low, mut high) = (0.0f32, 1.0f32);
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            match self.read(middle) > temperature {
+                true => low = middle,
+                false => high = middle,
+            }
+        }
+        (low + high) / 2.0
+    }
 }
 
 /// What a converter reads for voltages that are known, so that nothing has to be
