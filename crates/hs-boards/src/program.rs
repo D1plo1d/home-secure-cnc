@@ -27,7 +27,7 @@ const COLOURS: usize = 20;
 /// A motor, or several that make the same steps.
 pub(crate) struct Motors {
     pub axis: u8,
-    /// What the board calls each, which of its kind it is, and whether it turns the other way
+    /// What the board calls each, which of the machine's it is, and whether it turns the other way
     /// round than the first of all.
     pub all: Vec<(u32, u8, bool)>,
 }
@@ -345,7 +345,7 @@ impl Program {
             ];
             maker.tell(Say::ConfigStepper, &parts, &[])?;
             // The first of those with the same steps has its pins turned round here already.
-            let first = motors.iter().find(|m| m.axis == motor.axis && m.which == 0);
+            let first = motors.iter().find(|m| m.number == motor.axis);
             let turned = first.is_some_and(|first| first.dir.inverted) != motor.dir.inverted;
             let group = match self.motors.iter_mut().find(|m| m.axis == motor.axis) {
                 Some(group) => group,
@@ -357,7 +357,7 @@ impl Program {
                     self.motors.last_mut()?
                 }
             };
-            group.all.push((oid, motor.which, turned));
+            group.all.push((oid, motor.number, turned));
             // Several may be switched on together.
             if let Some(enable) = &motor.enable
                 && !enables.iter().any(|known| known.name == enable.name)

@@ -29,15 +29,17 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BedArea, Control, Cooling, Does, Extra, Extras, FanConfig, FilamentSensor, HEATERS,
-    HeaterConfig, HomeConfig, Kind, Laser, More, NOZZLE, Names, NozzleFan, Order, Pin, Probe,
-    Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
-    Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
+    BED, BedArea, Carriages, Control, Cooling, Does, EXTRUDERS, Extra, Extras, FIRST_SWITCHES,
+    FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS,
+    Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, Pin, Probe, Profile,
+    Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping,
+    Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
     Shaper, StepperConfig,
 };
+use libm::fabsf;
 
 /// A machine's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -590,7 +592,40 @@ impl Settings {
                 (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
             }
         }
-        let extras = extras(config, laser.is_some(), &mut heaters, &mut sensors)?;
+        let mut taken = reserved(config, laser.is_some());
+        let first = Feeder {
+            heater: NOZZLE as u8,
+            motor: Some(3),
+            press: [
+                engine.machine.pressure_advance,
+                engine.machine.pressure_smooth,
+            ],
+            speed: engine.limits.axis_speed[3],
+            accel: engine.limits.axis_accel[3],
+            feed: engine.limits.feed,
+            jump: engine.limits.extruder_jump,
+            coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
+        };
+        let mut motors = Motors {
+            config,
+            steppers: &steppers,
+            taken: &mut taken,
+            all: [None; MORE_MOTORS],
+        };
+        motors.add_joining(kinematics)?;
+        let carriages = carriages(&mut motors, kinematics, [min, max])?;
+        let feeders = match prints {
+            true => feeders(config, &mut motors, first, [max_speed, accel])?,
+            false => [Some(first), None, None, None],
+        };
+        motors.add_named()?;
+        let motors = motors.all;
+        let lifts = 1 + motors
+            .iter()
+            .flatten()
+            .filter(|motor| motor.line == 2)
+            .count();
+        let extras = extras(config, taken, &mut heaters, &mut sensors)?;
         wired(config, &heaters, &sensors)?;
         Ok(out.insert(Self {
             profile: Profile {
@@ -632,7 +667,13 @@ impl Settings {
                     _ => 0.0,
                 },
                 unmeasured,
-                more: more(config)?,
+                more: More {
+                    gantry: gantry(config, lifts)?,
+                    ..more(config)?
+                },
+                motors,
+                feeders,
+                carriages,
             },
             sensors,
             closes: [false, false, false, false, filament.1],
@@ -1327,8 +1368,21 @@ fn turn(steps: f32) -> f32 {
 
 /// How many steps a motor makes until what it drives has gone round once.
 fn steps_in_a_turn(config: &Config<'_>, section: &'static str) -> Result<f32, Wrong> {
-    let steps = config.number_or(section, "full_steps_per_rotation", 200.0, 20.0..=1000.0)?;
-    let parts = config.number(section, "microsteps", 1.0..=256.0)?;
+    steps_in_a_turn_of(config, section, section)
+}
+
+/// The same of a section that has a name that people give it.
+fn steps_in_a_turn_of(
+    config: &Config<'_>,
+    section: &str,
+    known: &'static str,
+) -> Result<f32, Wrong> {
+    let full = "full_steps_per_rotation";
+    let steps = config.number_in(section, known, full, 200.0, 20.0..=1000.0)?;
+    if config.get(section, "microsteps").is_none() {
+        return Err(wrong(known, "microsteps", Why::Missing));
+    }
+    let parts = config.number_in(section, known, "microsteps", 16.0, 1.0..=256.0)?;
     let mut gears = 1.0;
     for pair in config.get(section, "gear_ratio").unwrap_or("").split(',') {
         if pair.trim().is_empty() {
@@ -1338,7 +1392,7 @@ fn steps_in_a_turn(config: &Config<'_>, section: &'static str) -> Result<f32, Wr
             let (a, b): (f32, f32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
             Some(a / b).filter(|ratio| (0.01..=1000.0).contains(ratio))
         });
-        gears *= ratio.ok_or(wrong(section, "gear_ratio", Why::Number))?;
+        gears *= ratio.ok_or(wrong(known, "gear_ratio", Why::Number))?;
     }
     Ok(steps * parts * gears)
 }
@@ -1387,6 +1441,354 @@ fn stall_pin<'a>(config: &Config<'a>, kind: &str, motor: &str) -> Option<(&'a st
         .into_iter()
         .find(|key| config.get(section, key).is_some())?;
     Some((section, key))
+}
+
+/// The motors that are not the first of their line, and those of a delta's towers.
+const MORE: [(u8, &str); 14] = [
+    (0, "stepper_x1"),
+    (0, "stepper_x2"),
+    (0, "stepper_x3"),
+    (1, "stepper_y1"),
+    (1, "stepper_y2"),
+    (1, "stepper_y3"),
+    (2, "stepper_z1"),
+    (2, "stepper_z2"),
+    (2, "stepper_z3"),
+    (2, "stepper_z4"),
+    (2, "stepper_z5"),
+    (0, "stepper_a1"),
+    (1, "stepper_b1"),
+    (2, "stepper_c1"),
+];
+
+/// A spare pin by its name: `gpio56`. It is taken then.
+fn take_pin(text: &str, taken: &mut u64) -> Result<u8, Why> {
+    let name = text.trim_start_matches(['^', '~', '!', ' ']);
+    let number = name.strip_prefix("gpio").and_then(|n| n.parse().ok());
+    let number = number.filter(|n| SPARE_PINS.contains(n));
+    let number: u8 = number.ok_or(Why::Unsupported)?;
+    if *taken >> number & 1 != 0 {
+        return Err(Why::Clash);
+    }
+    *taken |= 1 << number;
+    Ok(number)
+}
+
+/// The motors that people give a name, and what comes before it.
+const NAMED: [&str; 2] = ["extruder_stepper", "manual_stepper"];
+/// The other print heads.
+const HEADS: [&str; EXTRUDERS - 1] = ["extruder1", "extruder2", "extruder3"];
+const OTHER: &str = "dual_carriage";
+
+/// Every motor but the first four. The pins that they need are taken then.
+struct Motors<'a, 'c> {
+    config: &'a Config<'c>,
+    steppers: &'a [StepperConfig; 4],
+    taken: &'a mut u64,
+    all: [Option<Motor>; MORE_MOTORS],
+}
+
+impl Motors<'_, '_> {
+    /// Adds one, and says which it is.
+    fn add(
+        &mut self,
+        section: &str,
+        known: &'static str,
+        line: u8,
+        role: Role,
+        first: Option<&str>,
+    ) -> Result<u8, Wrong> {
+        let config = self.config;
+        let turn = steps_in_a_turn_of(config, section, known)?;
+        let missing = |key| wrong(known, key, Why::Missing);
+        config
+            .get(section, "rotation_distance")
+            .ok_or(missing("rotation_distance"))?;
+        let far = config.number_in(section, known, "rotation_distance", 1.0, 0.01..=1000.0)?;
+        let steps = turn / far;
+        if !(0.5..=4000.0).contains(&steps) {
+            return Err(wrong(known, "rotation_distance", Why::Number));
+        }
+        let mut pin = |key: &'static str| {
+            let text = config.get(section, key).ok_or(missing(key))?;
+            take_pin(text, self.taken).map_err(|why| wrong(known, key, why))
+        };
+        let there = |key| {
+            let pin = config.get(section, key);
+            pin.is_some_and(|pin| config.is_on_board(pin))
+        };
+        // On a board of the machine's own they are for `hs-boards` to read.
+        let pins = match there("step_pin") {
+            true => None,
+            false => Some([pin("step_pin")?, pin("dir_pin")?]),
+        };
+        let free = self.all.iter().position(Option::is_none);
+        let free = free.ok_or(wrong(known, "step_pin", Why::Unsupported))?;
+        let own = config.get(section, "endstop_pin");
+        let own = own.filter(|pin| !pin.contains("virtual_endstop"));
+        let shared = first.and_then(|first| config.get(first, "endstop_pin"));
+        let switch = match own.filter(|own| Some(*own) != shared) {
+            None => None,
+            Some(_) if there("endstop_pin") => {
+                let does = Does::Feels((FIRST_SWITCHES + free) as u8);
+                config.found(does, section, "endstop_pin");
+                Some((None, is_reversed(own)))
+            }
+            Some(_) => Some((Some(pin("endstop_pin")?), is_reversed(own))),
+        };
+        let turned = is_reversed(config.get(section, "dir_pin"));
+        let bare = section.split_once(' ').map_or(section, |(_, name)| name);
+        self.all[free] = Some(Motor {
+            marks: [section, bare.trim()].map(|name| Words::mark(name.as_bytes())),
+            role,
+            line,
+            turned: turned != self.steppers[usize::from(line)].reversed,
+            steps,
+            turn,
+            pins,
+            switch,
+        });
+        Ok((free + self.steppers.len()) as u8)
+    }
+
+    /// Those that go together with the first of their line.
+    fn add_joining(&mut self, kinematics: Kinematics) -> Result<(), Wrong> {
+        let config = self.config;
+        let firsts = match kinematics {
+            Kinematics::Delta(_) => TOWERS,
+            _ => AXES,
+        };
+        for (line, section) in MORE {
+            let first = firsts[usize::from(line)];
+            // Klipper counts on from one until there is none.
+            let (of, number) = section.split_at(section.len() - 1);
+            let is_next = |other: &str| {
+                let before = other.strip_prefix(of).and_then(|n| n.parse::<u8>().ok());
+                before.map(|n| n + 1) == number.parse().ok()
+            };
+            let before = number == "1" || MORE.iter().any(|(_, o)| is_next(o) && config.has(o));
+            if first != of || !config.has(section) || !before {
+                continue;
+            }
+            let main = &self.steppers[usize::from(line)];
+            // They go by the same pulses.
+            if !config.is_unmeasured(measures(first)) {
+                let is = stepper(config, section, line)?.steps_per_mm;
+                if fabsf(is / main.steps_per_mm - 1.0) > 1e-5 {
+                    return Err(wrong(section, "rotation_distance", Why::Clash));
+                }
+            }
+            self.add(section, section, line, Role::Joins, Some(first))?;
+        }
+        Ok(())
+    }
+
+    /// Those with a name.
+    fn add_named(&mut self) -> Result<(), Wrong> {
+        let config = self.config;
+        for section in config.0.lines().filter_map(heading) {
+            let Some((kind, _)) = section.split_once(' ') else {
+                continue;
+            };
+            let Some(known) = NAMED.into_iter().find(|known| *known == kind) else {
+                continue;
+            };
+            let or = |key, usual, range| config.number_in(section, known, key, usual, range);
+            let role = match known == NAMED[0] {
+                true => Role::Helps(match config.get(section, "extruder") {
+                    None => None,
+                    Some("extruder") => Some(0),
+                    Some(name) => {
+                        let at = HEADS.iter().position(|head| *head == name);
+                        let at = at.filter(|_| config.has(name));
+                        Some(at.ok_or(wrong(known, "extruder", Why::Unsupported))? as u8 + 1)
+                    }
+                }),
+                false => Role::Manual(
+                    [
+                        or("velocity", 5.0, 0.001..=FASTEST)?,
+                        or("accel", 0.0, 0.0..=1e9)?,
+                    ],
+                    [
+                        or("position_min", f32::MIN, f32::MIN..=f32::MAX)?,
+                        or("position_max", f32::MAX, f32::MIN..=f32::MAX)?,
+                    ],
+                ),
+            };
+            self.add(section, known, 3, role, None)?;
+        }
+        Ok(())
+    }
+}
+
+/// An axis with a second carriage, if there is one.
+#[inline(never)]
+fn carriages(
+    motors: &mut Motors<'_, '_>,
+    kinematics: Kinematics,
+    [min, max]: [[f32; 3]; 2],
+) -> Result<Option<Carriages>, Wrong> {
+    let config = motors.config;
+    if !config.has(OTHER) {
+        return Ok(None);
+    }
+    let axis = match config.get(OTHER, "axis") {
+        Some("x" | "X") => 0,
+        Some("y" | "Y") => 1,
+        Some(_) => return Err(wrong(OTHER, "axis", Why::Unsupported)),
+        None => return Err(wrong(OTHER, "axis", Why::Missing)),
+    };
+    // The motors of the others move both axes.
+    if kinematics != Kinematics::Cartesian {
+        return Err(wrong("printer", "kinematics", Why::Unsupported));
+    }
+    let own = [
+        config.number_or(OTHER, "position_min", 0.0, -FAR..=FAR)?,
+        config.number(OTHER, "position_max", -FAR..=FAR)?,
+    ];
+    let first = [min[axis], max[axis]];
+    if own[1] - own[0] < 10.0 {
+        return Err(wrong(OTHER, "position_max", Why::Clash));
+    }
+    let (home, _) = switch(config, OTHER, own[0], own[1])?;
+    let (of_first, _) = switch(config, AXES[axis], first[0], first[1])?;
+    if home.by_hand || of_first.by_hand {
+        return Err(wrong(OTHER, "endstop_pin", Why::NoSwitch));
+    }
+    let usual = fabsf(first[0] - own[0]).min(fabsf(first[1] - own[1]));
+    let motor = motors.add(OTHER, OTHER, axis as u8, Role::Carriage, None)?;
+    let main = motors.steppers[axis].steps_per_mm;
+    let same =
+        motors.all[usize::from(motor) - 4].is_some_and(|m| fabsf(m.steps / main - 1.0) < 1e-5);
+    if !same {
+        return Err(wrong(OTHER, "rotation_distance", Why::Clash));
+    }
+    Ok(Some(Carriages {
+        axis: axis as u8,
+        motor,
+        reach: [first, own],
+        home: [of_first, home],
+        apart: config.number_or(OTHER, "safe_distance", usual, 0.0..=FAR)?,
+    }))
+}
+
+/// How filament is pushed into each nozzle but the first, of which this is.
+#[inline(never)]
+fn feeders(
+    config: &Config<'_>,
+    motors: &mut Motors<'_, '_>,
+    first: Feeder,
+    [max_speed, accel]: [f32; 2],
+) -> Result<[Option<Feeder>; EXTRUDERS], Wrong> {
+    let mut out = [None; EXTRUDERS];
+    out[0] = Some(first);
+    for (i, e) in HEADS.into_iter().enumerate() {
+        if !config.has(e) {
+            break;
+        }
+        let motor = match ["step_pin", "dir_pin", "rotation_distance"]
+            .iter()
+            .any(|key| config.get(e, key).is_some())
+        {
+            true => Some(motors.add(e, e, 3, Role::Extruder(i as u8 + 1), None)?),
+            false => None,
+        };
+        let steps = motor
+            .and_then(|m| motors.all[usize::from(m) - 4])
+            .map(|m| m.steps);
+        let steps = steps.unwrap_or(motors.steppers[3].steps_per_mm);
+        out[i + 1] = Some(Feeder {
+            heater: sense(config, e, e)? as u8,
+            motor,
+            ..feeder(config, e, steps, [max_speed, accel])?
+        });
+    }
+    Ok(out)
+}
+
+/// What an extruder does unless it is told otherwise.
+fn feeder(
+    config: &Config<'_>,
+    e: &'static str,
+    steps_per_mm: f32,
+    [max_speed, accel]: [f32; 2],
+) -> Result<Feeder, Wrong> {
+    // What Klipper has an extruder do by itself unless it is told: as much as when the
+    // head goes as fast as it can and lays down a line four nozzles wide and high.
+    let nozzle = config.number(e, "nozzle_diameter", 0.05..=3.0)?;
+    let filament = config.number_or(e, "filament_diameter", 1.75, 1.0..=5.0)?;
+    let alone = 4.0 * nozzle * nozzle / (core::f32::consts::PI * 0.25 * filament * filament);
+    let speed = config.number_or(
+        e,
+        "max_extrude_only_velocity",
+        max_speed * alone,
+        0.1..=100_000.0,
+    )?;
+    let accel = config.number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?;
+    let smooth = config.number_or(e, "pressure_advance_smooth_time", 0.04, 0.0..=0.2)?;
+    Ok(Feeder {
+        heater: NOZZLE as u8,
+        motor: Some(3),
+        press: [
+            config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
+            smooth.min(0.05),
+        ],
+        speed: speed.min(FASTEST).min(MOST_STEPS / steps_per_mm),
+        accel: accel.min(HARDEST),
+        feed: FASTEST.min(MOST_FEED / steps_per_mm),
+        jump: config.number_or(e, "instantaneous_corner_velocity", 1.0, 0.0..=100.0)?,
+        coldest: config.number_or(e, "min_extrude_temp", 170.0, 0.0..=500.0)?,
+    })
+}
+
+/// How a gantry is put straight, with so many motors that lift it.
+#[inline(never)]
+fn gantry(
+    config: &Config<'_>,
+    motors: usize,
+) -> Result<Option<(Gantry, [Option<[f32; 2]>; TILTS])>, Wrong> {
+    let (tilt, quad) = ("z_tilt", "quad_gantry_level");
+    let section = match (config.has(tilt), config.has(quad)) {
+        (false, false) => return Ok(None),
+        (true, false) => tilt,
+        (false, true) => quad,
+        (true, true) => return Err(wrong(quad, "points", Why::Clash)),
+    };
+    let key = match section == tilt {
+        true => "z_positions",
+        false => "gantry_corners",
+    };
+    let at: [Option<[f32; 2]>; LIFTS] = places(config, section, key)?;
+    let points: [Option<[f32; 2]>; TILTS] = places(config, section, "points")?;
+    let count = |all: &[Option<[f32; 2]>]| all.iter().flatten().count();
+    let fits = match section == tilt {
+        true => motors >= 2 && count(&at) == motors,
+        false => motors == 4 && count(&at) >= 2,
+    };
+    if !fits {
+        return Err(wrong(section, key, Why::Clash));
+    }
+    let enough = match section == tilt {
+        true => count(&points) >= 2,
+        false => count(&points) == 4,
+    };
+    if !enough {
+        return Err(wrong(section, "points", Why::Missing));
+    }
+    let gantry = Gantry {
+        at,
+        twists: match section == tilt {
+            true => None,
+            false => Some(config.number_or(section, "max_adjust", 4.0, 0.001..=100.0)?),
+        },
+        across: [
+            config.number_or(section, "horizontal_move_z", 5.0, 0.0..=100.0)?,
+            config.number_or(section, "speed", 50.0, 0.01..=10_000.0)?,
+        ],
+        retries: config.number_or(section, "retries", 0.0, 0.0..=30.0)? as u8,
+        tolerance: config.number_or(section, "retry_tolerance", 0.0, 0.0..=1.0)?,
+    };
+    Ok(Some((gantry, points)))
 }
 
 fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<StepperConfig, Wrong> {
@@ -1784,8 +2186,8 @@ impl Pins {
 const SERVOS: usize = 2;
 
 /// The sections of these, for what is said if something is wrong with one.
-const KNOWN: [&str; 13] = {
-    let mut all = ["static_digital_output"; 13];
+const KNOWN: [&str; 14] = {
+    let mut all = ["static_digital_output"; 14];
     let mut i = 0;
     while i < crate::KINDS.len() {
         all[i] = crate::KINDS[i];
@@ -1794,22 +2196,12 @@ const KNOWN: [&str; 13] = {
     all
 };
 
-/// Fans, pins, lights, servos, heaters and sensors that not every machine has. The heaters and
-/// the sensors of these go to `heaters` and `sensors`.
-#[inline(never)]
-fn extras(
-    config: &Config<'_>,
-    laser: bool,
-    heaters: &mut [Option<HeaterConfig>; HEATERS],
-    sensors: &mut [Thermistor; HEATERS],
-) -> Result<Extras, Wrong> {
-    let mut pins = Pins {
-        slots: [None; crate::SLOTS],
-        // Those of a laser are its own.
-        taken: match laser {
-            true => SPARE_PINS[..LASER_PINS].iter().map(|pin| 1u64 << pin).sum(),
-            false => 0,
-        },
+/// The pins that what is known to be there needs, as bits.
+fn reserved(config: &Config<'_>, laser: bool) -> u64 {
+    // Those of a laser are its own.
+    let mut taken = match laser {
+        true => SPARE_PINS[..LASER_PINS].iter().map(|pin| 1u64 << pin).sum(),
+        false => 0,
     };
     let kind_is = |section: &str, kind: &str| section.split_ascii_whitespace().next() == Some(kind);
     for (kinds, pin) in [
@@ -1822,9 +2214,25 @@ fn extras(
     ] {
         let mut sections = config.0.lines().filter_map(heading);
         if sections.any(|section| kinds.iter().any(|kind| kind_is(section, kind))) {
-            pins.taken |= 1 << pin;
+            taken |= 1 << pin;
         }
     }
+    taken
+}
+
+/// Fans, pins, lights, servos, heaters and sensors that not every machine has. The heaters and
+/// the sensors of these go to `heaters` and `sensors`.
+#[inline(never)]
+fn extras(
+    config: &Config<'_>,
+    taken: u64,
+    heaters: &mut [Option<HeaterConfig>; HEATERS],
+    sensors: &mut [Thermistor; HEATERS],
+) -> Result<Extras, Wrong> {
+    let mut pins = Pins {
+        slots: [None; crate::SLOTS],
+        taken,
+    };
     // A pin that a thermistor is on switches nothing.
     for section in extra_sections(config.0) {
         let Some((kind, _)) = is_extra(section) else {
@@ -1864,8 +2272,10 @@ fn extras(
                         "heater_bed" => BED,
                         name => {
                             let own = sections().find(|section| {
-                                is_extra(section) == Some(("heater_generic", name))
-                                    || (is_extra(name).is_some() && *section == name)
+                                matches!(
+                                    is_extra(section),
+                                    Some(("heater_generic" | "extruder", of)) if of == name
+                                ) || (is_extra(name).is_some() && *section == name)
                             });
                             let own = own.ok_or(no(key, Why::Unsupported))?;
                             sense(config, own, "heater_generic")?
@@ -2026,7 +2436,7 @@ fn extras(
                 }
                 What::Servo(slot, [least, most], angle, start)
             }
-            "heater_generic" => {
+            "heater_generic" | "extruder" => {
                 let at = sees(kind)?;
                 if at >= HEATERS {
                     return Err(no("sensor_type", Why::Unsupported));

@@ -450,9 +450,9 @@ fn stop_is_at_once() {
     // What the pins still have, a tenth of a second for the heater, and the way there.
     machine.run(250);
     is_off(&mut machine);
-    let steps = board(&mut machine).steps[3][0];
+    let steps = board(&mut machine).steps[3];
     machine.run(500);
-    assert_eq!(board(&mut machine).steps[3][0], steps);
+    assert_eq!(board(&mut machine).steps[3], steps);
     // And on it goes.
     machine.controller.command(Command::Clear).unwrap();
     let (job, _) = self::job(1);

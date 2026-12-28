@@ -24,6 +24,7 @@ mod extra;
 mod fan;
 mod gcode;
 mod heat;
+mod motor;
 mod pin;
 mod profile;
 mod script;
@@ -47,7 +48,10 @@ pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
-pub use pin::{BoardFault, Boards, Does, Pin, SWITCHES};
+pub use motor::{
+    Carriages, Driven, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor, Role,
+};
+pub use pin::{BoardFault, Boards, Does, FIRST_SWITCHES, Pin, SWITCHES};
 pub use profile::{
     BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Probe, Profile, Retraction, Samples,
     Shaping, Source, TILTS, Tools,

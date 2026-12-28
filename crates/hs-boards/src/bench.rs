@@ -80,7 +80,7 @@ impl Bench {
     /// what the boards say to them in. Returns how many blocks there were.
     pub fn turn(&mut self, now: u64, words: &[u16], frames: u32) -> u32 {
         let moves = Moves {
-            lifts: !0,
+            driven: hs_cnc::Driven { on: !0, turned: 0 },
             counts: true,
             lights: false,
         };

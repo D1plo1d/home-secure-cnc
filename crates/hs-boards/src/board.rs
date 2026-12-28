@@ -11,7 +11,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, Does, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, Colour, Does, Driven, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +27,8 @@ pub(crate) enum Way {
 /// What there is to know about pulses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moves {
-    /// Which of the motors with Z's steps make them, as bits.
-    pub lifts: u8,
+    /// Which of the motors make the steps of their line, and which of them turned round.
+    pub driven: Driven,
     /// Whether they are made at all. They are not behind the place where a motor has stopped by
     /// itself.
     pub counts: bool,
@@ -165,6 +165,8 @@ pub struct Board {
     /// Bytes of its list that the other core has not got yet.
     piece: Option<(u32, [u8; PIECE as usize], usize)>,
     groups: Vec<Group>,
+    /// The motors that make steps.
+    driven: Driven,
     /// Which driver has its turn: they do not talk at the same time.
     turn: usize,
     /// Whether motors are to be on.
@@ -201,6 +203,7 @@ impl Board {
             near: false,
             piece: None,
             groups: groups.collect(),
+            driven: Driven::FIRST,
             turn: 0,
             holds: false,
             arms: None,
@@ -896,7 +899,7 @@ impl Board {
     /// goes to the board. The bits of each are its step and its direction, those of X lowest.
     pub(crate) fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
         let Moves {
-            lifts,
+            driven,
             counts,
             lights,
         } = moves;
@@ -906,6 +909,7 @@ impl Board {
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;
         let together = self.way.together();
+        let before = core::mem::replace(&mut self.driven, driven);
         // How long there is until the first of them.
         let end = at + words.len() as u64;
         for i in 0..self.groups.len() {
@@ -933,52 +937,50 @@ impl Board {
                     full |= !line.say(text);
                 }
             };
-            let theirs = || {
+            let mut say = |driven: Driven, say| {
                 let all = motors.all.iter();
-                all.filter(|(_, which, _)| group.axis != 2 || lifts >> which & 1 != 0)
-            };
-            let read = group
-                .steps
-                .read(words, bits, (clock, speed), together, &mut |say| {
-                    for (oid, _, turned) in theirs() {
-                        match say {
-                            steps::Say::Dir(high) => {
-                                let parts = [(P::Oid, *oid), (P::Dir, (high != *turned).into())];
-                                tell(Say::Dir, &parts);
-                            }
-                            steps::Say::From(clock) => {
-                                tell(Say::From, &[(P::Oid, *oid), (P::Clock, clock)]);
-                            }
-                            steps::Say::Steps {
-                                interval,
-                                count,
-                                add,
-                            } => {
-                                let parts = [
-                                    (P::Oid, *oid),
-                                    (P::Interval, interval),
-                                    (P::Count, count.into()),
-                                    (P::Add, i32::from(add) as u32),
-                                ];
-                                tell(Say::Steps, &parts);
-                            }
+                for (oid, number, turned) in
+                    all.filter(|(_, number, _)| driven.has((*number).into()))
+                {
+                    let turned = *turned != (driven.turned >> number & 1 != 0);
+                    match say {
+                        steps::Say::Dir(high) => {
+                            let parts = [(P::Oid, *oid), (P::Dir, (high != turned).into())];
+                            tell(Say::Dir, &parts);
+                        }
+                        steps::Say::From(clock) => {
+                            tell(Say::From, &[(P::Oid, *oid), (P::Clock, clock)]);
+                        }
+                        steps::Say::Steps {
+                            interval,
+                            count,
+                            add,
+                        } => {
+                            let parts = [
+                                (P::Oid, *oid),
+                                (P::Interval, interval),
+                                (P::Count, count.into()),
+                                (P::Add, i32::from(add) as u32),
+                            ];
+                            tell(Say::Steps, &parts);
                         }
                     }
+                }
+            };
+            if before != driven {
+                // Others go from here on, which have to be told all that these know.
+                group.steps.end(speed, &mut |text| say(before, text));
+            }
+            let read = group
+                .steps
+                .read(words, bits, (clock, speed), together, &mut |text| {
+                    say(driven, text);
                 });
             if full {
                 self.fault = Some(BoardFault::Late);
             }
             if read.is_none_or(|said| said > 0 && end < now + said as u64 + EARLY) {
                 return self.falls_behind(now);
-            }
-        }
-    }
-
-    /// Other motors of Z's make its steps from here on. Only from rest.
-    pub fn change_lifts(&mut self) {
-        for group in &mut self.groups {
-            if group.axis == 2 {
-                group.steps.begin();
             }
         }
     }

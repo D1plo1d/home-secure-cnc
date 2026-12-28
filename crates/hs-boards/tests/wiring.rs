@@ -67,7 +67,7 @@ fn pins_of_the_head_are_its_own() {
     let [head] = &wiring.boards[..] else { panic!() };
     assert_eq!(head.at, At::Can([0xef, 0x8c, 0xf2, 0x4c, 0x2b, 0x30]));
     let [motor] = &head.motors[..] else { panic!() };
-    assert_eq!((motor.axis, motor.which), (3, 0));
+    assert_eq!((motor.axis, motor.number), (3, 3));
     assert_eq!(motor.step, pin("PD0", 0, false));
     assert_eq!(motor.dir, pin("PD1", 0, true));
     assert_eq!(motor.enable, Some(pin("PD2", 0, true)));

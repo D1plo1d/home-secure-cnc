@@ -8,7 +8,7 @@ use crate::wiring::{At, BOARDS, Takes, Wiring};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, HEATERS, Inputs, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Outputs, SWITCHES};
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
 pub const RATES: [u32; 3] = [1_000_000, 500_000, 250_000];
@@ -49,8 +49,6 @@ pub struct Boards {
     other: Option<[u8; 6]>,
     /// Whose turn it is to say something on the bus.
     turn: usize,
-    /// Which of the motors with Z's steps make them.
-    lifts: u8,
     /// What [`Self::tend`] was told last.
     arms: Option<u8>,
 }
@@ -79,7 +77,6 @@ impl Boards {
             numbers: [false; BOARDS],
             other: None,
             turn: 0,
-            lifts: !0,
             arms: None,
         };
         for (i, board) in wiring.boards.iter().enumerate() {
@@ -223,11 +220,7 @@ impl Boards {
     /// Pulses, a word a microsecond, whose first leaves this chip `at`. The bits of each are its
     /// step and its direction, those of X lowest.
     pub fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
-        let changes = core::mem::replace(&mut self.lifts, moves.lifts) != moves.lifts;
         for board in &mut self.boards {
-            if changes {
-                board.change_lifts();
-            }
             board.play(now, at, words, moves);
         }
     }
@@ -271,9 +264,16 @@ impl Boards {
     }
 
     /// Puts what the switches on them say in place of what this chip's own pins do.
-    /// `closes` is `Settings::closes`, and `probe_is_z` whether the probe is Z's switch.
-    pub fn look(&self, now: u64, closes: [bool; 5], probe_is_z: bool, inputs: &mut Inputs) {
-        let [x, y, z, probe, filament] = self.switches(now);
+    /// `closes` is `Settings::closes`, then come those of `Profile::motors`, and `probe_is_z` whether the probe is Z's switch.
+    pub fn look(
+        &self,
+        now: u64,
+        (closes, closes_more): ([bool; FIRST_SWITCHES], &[bool; MORE_MOTORS]),
+        probe_is_z: bool,
+        inputs: &mut Inputs,
+    ) {
+        let all = self.switches(now);
+        let [x, y, z, probe, filament, ..] = all;
         // A press from before anybody looked for it is not late.
         let late = |felt: Felt| {
             if felt.for_long < 0.1 {
@@ -296,6 +296,12 @@ impl Boards {
         if let Some(filament) = filament {
             inputs.no_filament = filament.low != closes[4];
             inputs.wheel = filament.low;
+        }
+        for (i, felt) in all[FIRST_SWITCHES..].iter().enumerate() {
+            if let Some(felt) = felt {
+                inputs.more[i] = felt.low == closes_more[i];
+                inputs.more_late[i] = late(*felt);
+            }
         }
         // This chip's own pins have nothing to say of those, whether they are known or not.
         for i in 0..3 {

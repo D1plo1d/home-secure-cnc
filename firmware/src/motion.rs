@@ -908,7 +908,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             controller.render(&mut words, inputs);
             if let Some(boards) = &mut boards {
                 let moves = Moves {
-                    lifts: controller.lifts(),
+                    driven: controller.driven(),
                     counts: controller.counts(),
                     lights: controller.lights(),
                 };

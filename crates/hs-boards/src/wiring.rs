@@ -6,7 +6,7 @@
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, Settings, Thermistor, Why, Wrong};
+use hs_cnc::{Config, Does, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -77,8 +77,9 @@ pub struct Driver {
 pub struct Motor {
     /// Whose steps it makes: those of X, Y, Z or the filament.
     pub axis: u8,
-    /// Which of those with the same steps it is.
-    pub which: u8,
+    /// Which of the machine's it is: those of the four lines first, and then
+    /// `Profile::motors`.
+    pub number: u8,
     /// Its pins.
     pub step: Pin,
     /// See `step`.
@@ -141,8 +142,9 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
     Wrong { section, key, why }
 }
 
-/// Sections of motors, whose steps they make, and which of those.
-fn motor(section: &str) -> Option<(&'static str, u8, u8)> {
+/// What a motor is called if something is wrong with it, whose steps it makes, and which of the
+/// machine's it is.
+fn motor(settings: &Settings, section: &str) -> Option<(&'static str, u8, u8)> {
     const ALL: [(&str, u8); 7] = [
         ("stepper_x", 0),
         ("stepper_y", 1),
@@ -152,16 +154,32 @@ fn motor(section: &str) -> Option<(&'static str, u8, u8)> {
         ("stepper_c", 2),
         ("extruder", 3),
     ];
-    let (known, axis) = ALL
-        .into_iter()
-        .find(|(name, _)| section.starts_with(name))?;
-    let which = match &section[known.len()..] {
-        "" => 0,
-        more => more.parse().ok().filter(|which| (1..8).contains(which))?,
-    };
-    // Another extruder is another tool.
-    (axis < 3 || which == 0).then_some((known, axis, which))
+    if let Some((known, axis)) = ALL.into_iter().find(|(name, _)| *name == section) {
+        return Some((known, axis, axis));
+    }
+    let mark = Words::mark(section.as_bytes());
+    let motors = settings.profile.motors.iter().enumerate();
+    let (i, axis) = motors
+        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
+        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
+    const MORE: [&str; 5] = [
+        "extruder_stepper",
+        "manual_stepper",
+        "dual_carriage",
+        "stepper_x",
+        "stepper_y",
+    ];
+    let known = MORE.into_iter().find(|name| section.starts_with(name));
+    let known = known.or_else(|| {
+        ALL.into_iter()
+            .map(|(name, _)| name)
+            .find(|name| section.starts_with(name))
+    });
+    Some((known?, axis, (ALL_LINES + i) as u8))
 }
+
+/// How many lines there are, each with a first motor.
+const ALL_LINES: usize = 4;
 
 /// Twelve digits, as Klipper writes them.
 fn uuid(text: &str) -> Option<[u8; 6]> {
@@ -304,7 +322,7 @@ impl Wiring {
                 return Err(wrong("mcu", "serial", Why::Clash));
             }
         }
-        wiring.add_motors(&config)?;
+        wiring.add_motors(&config, settings)?;
         for (does, board, pin) in found.into_inner() {
             wiring.add(settings, does, &board, pin);
         }
@@ -329,9 +347,9 @@ impl Wiring {
         Ok((settings, wiring))
     }
 
-    fn add_motors(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+    fn add_motors(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         for section in config.sections() {
-            let Some((known, axis, which)) = motor(section) else {
+            let Some((known, axis, number)) = motor(settings, section) else {
                 continue;
             };
             let Some(step) = config
@@ -354,7 +372,7 @@ impl Wiring {
             let usual = if driver.is_some() { 1e-7 } else { 2e-6 };
             let new = Motor {
                 axis,
-                which,
+                number,
                 step: step.into(),
                 dir,
                 enable: pin("enable_pin")?,
@@ -373,7 +391,7 @@ impl Wiring {
         }
         // All that make the same steps have to be there, or none.
         for section in config.sections() {
-            let Some((known, axis, _)) = motor(section) else {
+            let Some((known, axis, _)) = motor(settings, section) else {
                 continue;
             };
             let mut motors = self.boards.iter().flat_map(|board| &board.motors);
@@ -420,8 +438,8 @@ impl Wiring {
             let no = wrong(section, "endstop_pin", Why::NoSwitch);
             let pin = config.get(section, "endstop_pin").ok_or(no)?;
             let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
-            let (axis, which) = motor(of).map(|(_, axis, which)| (axis, which)).ok_or(no)?;
-            let feels = |motor: &Motor| (motor.axis, motor.which) == (axis, which);
+            let (_, _, number) = motor(settings, of).ok_or(no)?;
+            let feels = |motor: &Motor| motor.number == number;
             let moves = |motor: &Motor| (motor.axis < 2) == (i < 2) && motor.axis < 3;
             for board in &mut self.boards {
                 let Some(at) = board.motors.iter().position(feels) else {
@@ -476,7 +494,7 @@ impl Wiring {
             reads: reads.fold(0, |all, i| all | 1 << i),
             fan: self.does(|does| *does == Does::Fan),
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
-            feels: (0..5)
+            feels: (0..SWITCHES as u8)
                 .filter(|i| self.does(|does| *does == Does::Feels(*i)))
                 .fold(0, |all, i| all | 1 << i),
             lights: self.does(|does| matches!(does, Does::Chain(..))),
@@ -500,5 +518,5 @@ pub struct Takes {
     /// The lights in a chain.
     pub lights: bool,
     /// The switches, as bits.
-    pub feels: u8,
+    pub feels: u16,
 }

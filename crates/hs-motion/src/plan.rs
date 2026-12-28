@@ -349,6 +349,16 @@ impl<const N: usize> Planner<N> {
         }
     }
 
+    /// See [`Engine::set_limits`](crate::Engine::set_limits).
+    pub(crate) fn set_limits(&mut self, limits: &Limits) -> bool {
+        if !limits.valid() {
+            return false;
+        }
+        self.limits = *limits;
+        self.set_pace(self.pace);
+        true
+    }
+
     /// Where the machine is going to end up, in millimetres.
     pub fn end(&self) -> [f32; 3] {
         self.exact_end().map(|at| at as f32)

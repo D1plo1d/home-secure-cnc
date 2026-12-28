@@ -6,6 +6,8 @@
 //! pins `PB3` and `name:PB3`. `hs-boards` talks to them, in Klipper's own words, so they keep
 //! the Klipper that they have.
 
+use crate::MORE_MOTORS;
+
 /// A pin of such a board, as it is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pin<'a> {
@@ -48,8 +50,11 @@ pub enum Does {
     Feels(u8),
 }
 
-/// The switches of X, Y and Z, the probe, and the filament's.
-pub const SWITCHES: usize = 5;
+/// The switches of X, Y and Z, the probe, and the filament's. Then come those of
+/// [`Profile::motors`](crate::Profile).
+pub const SWITCHES: usize = FIRST_SWITCHES + MORE_MOTORS;
+/// See [`SWITCHES`].
+pub const FIRST_SWITCHES: usize = 5;
 
 /// How the boards are that the machine has of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

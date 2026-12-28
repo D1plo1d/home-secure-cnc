@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan, SCREWS, SKEWS, Skew};
+use crate::{
+    Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS,
+    Motor, NozzleFan, SCREWS, SKEWS, Skew,
+};
 use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
@@ -154,6 +157,8 @@ pub struct More {
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
+    /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
+    pub gantry: Option<(Gantry, [Option<[f32; 2]>; TILTS])>,
 }
 
 impl More {
@@ -168,6 +173,7 @@ impl More {
         tilt: None,
         tilts: [None; TILTS],
         across: [[5.0, 50.0]; 2],
+        gantry: None,
     };
 }
 
@@ -337,6 +343,12 @@ pub struct Profile {
     pub unmeasured: [Option<f32>; 4],
     /// What takes a section of its own.
     pub more: More,
+    /// The motors that are not the first of their line.
+    pub motors: [Option<Motor>; MORE_MOTORS],
+    /// Its print heads, the first of which is always there.
+    pub feeders: [Option<Feeder>; EXTRUDERS],
+    /// An axis with two carriages.
+    pub carriages: Option<Carriages>,
 }
 
 impl Profile {
