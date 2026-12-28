@@ -293,15 +293,15 @@ impl Settings {
         // Many lasers have nothing that goes up or down.
         let flat = tools == Tools::only(Kind::Laser) && !config.has(z);
         let steppers = [
-            stepper(config, x, 0)?,
-            stepper(config, y, 1)?,
+            stepper(&config, x, 0)?,
+            stepper(&config, y, 1)?,
             match flat {
                 true => motor(2, 100.0, false),
-                false => stepper(config, z, 2)?,
+                false => stepper(&config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
             match prints {
-                true => stepper(config, "extruder", 3)?,
+                true => stepper(&config, "extruder", 3)?,
                 false => motor(3, 100.0, false),
             },
         ];
@@ -325,7 +325,7 @@ impl Settings {
         if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
-        let probe = probe(config)?;
+        let probe = probe(&config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
                 (min[2], max[2]) = (-50.0, BELT.0);
@@ -356,7 +356,7 @@ impl Settings {
                 _ if belt.is_some() && is_none(config.get(axis, "endstop_pin")) => {
                     return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
                 }
-                _ => switch(config, axis, min[i], max[i])?,
+                _ => switch(&config, axis, min[i], max[i])?,
             };
         }
         if let Some((probe, on)) = probe
@@ -373,7 +373,7 @@ impl Settings {
         if home[2].at_max {
             profile.home_order = [2, 0, 1];
         }
-        profile.home_z_over = match home_z_over(config, min, max)? {
+        profile.home_z_over = match home_z_over(&config, min, max)? {
             // A probe has to be over the bed.
             None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
                 [0, 1].map(|i| {
@@ -384,7 +384,7 @@ impl Settings {
             place => place,
         };
         if let Some((probe, _)) = probe {
-            profile.bed = bed(config, &probe, min, max)?;
+            profile.bed = bed(&config, &probe, min, max)?;
             profile.probe = Some(probe);
         }
         profile.belt = belt;
