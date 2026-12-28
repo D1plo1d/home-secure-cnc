@@ -427,7 +427,7 @@ impl<F: Files> Shop<F> {
             let package = packages.find(|package| package.share == Share::Shared(job.key));
             let now = package.filter(|_| ours);
             let now = now.and_then(|package| self.stands_now(package, job.key));
-            now.map_or_else(|| Cow::Borrowed(job), Cow::Owned)
+            now.map_or(Cow::Borrowed(job), Cow::Owned)
         });
         let jobs: Vec<Cow<'_, Listed>> = jobs.filter(|job| job.is_made() == made).collect();
         json.object("", |j| {
