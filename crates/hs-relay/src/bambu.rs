@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What Bambu Lab's printers let others say with "LAN Only" and "Developer Mode" on, as
+//! <https://github.com/Doridian/OpenBambuAPI> has written it down: MQTT for how it stands and
+//! what to do, and FTP for the files.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use hs_cnc::Command;
+use hs_shop::Reach;
+use serde_json::{Value, json};
+
+use crate::ftp::Upload;
+use crate::link::Link;
+use crate::mqtt::{self, Packet};
+use crate::pack::PLATE;
+use crate::tls::{Random, Trust};
+use crate::{Doing, Language, Told, Wires};
+
+const PORT: u16 = 8883;
+const SAYS: usize = 0;
+/// How long to wait before connecting again, in milliseconds.
+const AGAIN: u64 = 5000;
+/// How long connecting may take.
+const CONNECTS: u64 = 20_000;
+/// How often something is said, so that the printer stays.
+const PINGS: u64 = 20_000;
+/// It has not said anything for so long. A printer that is on says something every few
+/// seconds, or at least that it heard the ping.
+const SILENT: u64 = 65_000;
+/// How often it is asked for everything. The makers of the P1 ask not to do so often: its
+/// computer is small.
+const EVERYTHING: u64 = 5 * 60_000;
+/// Its error when a person has pressed Stop on it.
+const PRESSED_STOP: u64 = 0x0300_400c;
+/// How fast it is at each of its four speeds.
+const SPEEDS: [f32; 4] = [0.5, 1.0, 1.24, 1.66];
+
+pub(crate) struct Bambu {
+    host: String,
+    serial: String,
+    code: String,
+    slot: u8,
+    /// One for what is said, and one for files: each server only knows its own sessions.
+    trust: Option<[Trust; 2]>,
+    client: String,
+    link: Link,
+    /// When this connection began, or when the next one is due.
+    since: u64,
+    trying: bool,
+    welcome: bool,
+    pinged: u64,
+    heard: u64,
+    asked: u64,
+    said: u32,
+    out: Vec<Value>,
+    upload: Option<Box<Upload>>,
+    /// To be given up.
+    gone: Option<Box<Upload>>,
+}
+
+impl Bambu {
+    pub(crate) fn new(reach: &Reach, makers: &'static [u8], random: Random) -> Self {
+        let trust = || Trust::new(&reach.serial, makers, random);
+        let mut own = [0; 6];
+        random(&mut own);
+        Self {
+            host: reach.host.clone(),
+            serial: reach.serial.clone(),
+            code: reach.code.clone(),
+            slot: reach.slot,
+            trust: trust().zip(trust()).map(|(a, b)| [a, b]),
+            client: format!("printspool-{:02x}{:02x}{:02x}", own[0], own[1], own[2]),
+            link: Link::new(SAYS),
+            since: 0,
+            trying: false,
+            welcome: false,
+            pinged: 0,
+            heard: 0,
+            asked: 0,
+            said: 0,
+            out: Vec::new(),
+            upload: None,
+            gone: None,
+        }
+    }
+
+    fn lost(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told, why: String) {
+        self.link.hang_up(wires);
+        (self.trying, self.welcome, self.since) = (false, false, now + AGAIN);
+        self.out.clear();
+        told.there = false;
+        told.problem = why;
+    }
+
+    fn talk(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told) -> Result<(), String> {
+        let Some([trust, _]) = &self.trust else {
+            return Err("No serial number looks like that.".into());
+        };
+        if !self.trying {
+            if now < self.since {
+                return Ok(());
+            }
+            self.link.open(wires, &self.host, PORT);
+            (self.trying, self.since, self.heard) = (true, now, now);
+        }
+        self.link.pump(wires)?;
+        if self.link.connected && !self.link.is_open() {
+            self.link.seal(trust)?;
+        }
+        if self.link.is_open() && self.pinged == 0 {
+            let hello = mqtt::connect(&self.client, "bblp", &self.code);
+            self.link.say(&hello)?;
+            self.pinged = now.max(1);
+        }
+        while let Some(heard) = self.link.heard() {
+            let odd = |_| "Something answers there, and it is no printer.".to_string();
+            match mqtt::next(heard).map_err(odd)? {
+                None => break,
+                Some(Packet::Welcome(0)) => {
+                    let topic = format!("device/{}/report", self.serial);
+                    self.link.say(&mqtt::subscribe(&topic))?;
+                    (self.welcome, self.asked) = (true, 0);
+                }
+                Some(Packet::Welcome(_)) => {
+                    return Err("It does not accept the access code.".into());
+                }
+                Some(Packet::Message(message)) => {
+                    hear(&crate::json(&message)["print"], told);
+                }
+                Some(Packet::Other) => {}
+            }
+            self.heard = now;
+        }
+        if self.link.closed {
+            return Err(match self.welcome {
+                true => "It has hung up.".into(),
+                false => "Nothing answers at its address.".into(),
+            });
+        }
+        if !self.welcome {
+            return match now.saturating_sub(self.since) > CONNECTS {
+                true => Err("Nothing answers at its address.".into()),
+                false => Ok(()),
+            };
+        }
+        if now.saturating_sub(self.heard) > SILENT {
+            return Err("It does not answer any more.".into());
+        }
+        if self.asked == 0 || now.saturating_sub(self.asked) > EVERYTHING {
+            self.asked = now.max(1);
+            self.publish(
+                json!({"pushing": {"command": "pushall", "version": 1, "push_target": 1}}),
+            )?;
+        }
+        for message in core::mem::take(&mut self.out) {
+            self.publish(message)?;
+        }
+        if now.saturating_sub(self.pinged) > PINGS {
+            self.pinged = now;
+            self.link.say(&mqtt::PING)?;
+        }
+        self.link.pump(wires)
+    }
+
+    /// Says something, with the next number in it.
+    fn publish(&mut self, mut message: Value) -> Result<(), String> {
+        self.said += 1;
+        if let Some(object) = message.as_object_mut() {
+            for part in object.values_mut() {
+                part["sequence_id"] = self.said.to_string().into();
+            }
+        }
+        let topic = format!("device/{}/request", self.serial);
+        let message = message.to_string();
+        self.link.say(&mqtt::publish(&topic, message.as_bytes()))
+    }
+
+    fn print(&mut self, command: &str, param: String) {
+        self.out
+            .push(json!({"print": {"command": command, "param": param}}));
+    }
+
+    fn send(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told) {
+        if let Some(mut gone) = self.gone.take() {
+            gone.hang_up(wires);
+        }
+        let Some(mut upload) = self.upload.take() else {
+            return;
+        };
+        match upload.tick(now, &self.host, &self.code, wires) {
+            Ok(false) => self.upload = Some(upload),
+            Ok(true) => {
+                upload.hang_up(wires);
+                if !self.welcome {
+                    let why = "The connection was lost before it was told to print.";
+                    told.taken = Some(Err(why.into()));
+                    return;
+                }
+                // Of the file's filaments the one that it prints with comes from that slot.
+                let mut from = alloc::vec![-1; usize::from(upload.pack.filament())];
+                from.push(i32::from(self.slot) - 1);
+                let name = &upload.name;
+                self.out.push(json!({"print": {
+                    "command": "project_file",
+                    "param": PLATE,
+                    "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0",
+                    "subtask_name": name,
+                    "file": "",
+                    "url": format!("ftp:///{name}.gcode.3mf"),
+                    "md5": "",
+                    "timelapse": false,
+                    "bed_type": "auto",
+                    "bed_levelling": true,
+                    "flow_cali": false,
+                    "vibration_cali": true,
+                    "layer_inspect": false,
+                    "use_ams": self.slot > 0,
+                    "ams_mapping": from,
+                }}));
+                told.taken = Some(Ok(()));
+            }
+            Err(why) => {
+                upload.hang_up(wires);
+                told.taken = Some(Err(why));
+            }
+        }
+    }
+}
+
+/// Takes in what it says of itself. Some of them only say what has changed.
+fn hear(print: &Value, told: &mut Told) {
+    let command = print["command"].as_str().unwrap_or("");
+    if command != "push_status" {
+        // An answer to something that it was told.
+        let result = print["result"].as_str().unwrap_or("");
+        if !result.is_empty() && !result.eq_ignore_ascii_case("success") {
+            let reason = print["reason"].as_str().unwrap_or("").trim();
+            let why = match reason {
+                r if r.to_ascii_lowercase().contains("verif") => {
+                    "It does not do as it is told: switch on Developer Mode in its settings.".into()
+                }
+                "" => "It does not do as it is told.".to_string(),
+                r => format!("It does not do as it is told: {r}"),
+            };
+            if command == "project_file" {
+                told.refused = Some(why);
+            } else {
+                told.seen.says = why;
+            }
+        }
+        return;
+    }
+    let seen = &mut told.seen;
+    let number = |key: &str| {
+        let value = &print[key];
+        value
+            .as_f64()
+            .or_else(|| value.as_str()?.trim().parse().ok())
+            .map(|n| n as f32)
+    };
+    let set = |key: &str, into: &mut f32| {
+        if let Some(value) = number(key) {
+            *into = value;
+        }
+    };
+    set("nozzle_temper", &mut seen.heat[0]);
+    set("bed_temper", &mut seen.heat[1]);
+    set("nozzle_target_temper", &mut seen.want[0]);
+    set("bed_target_temper", &mut seen.want[1]);
+    if let Some(percent) = number("mc_percent") {
+        seen.share = (percent / 100.0).clamp(0.0, 1.0);
+    }
+    if let Some(layer) = number("layer_num") {
+        seen.layer = layer as u32;
+    }
+    if let Some(minutes) = number("mc_remaining_time") {
+        seen.minutes_left = Some(minutes as u16);
+    }
+    if let Some(speed) = number("spd_mag") {
+        seen.speed = speed / 100.0;
+    }
+    if let Some(name) = print["subtask_name"].as_str() {
+        seen.name = name.into();
+    }
+    if let Some(error) = print["print_error"].as_u64() {
+        seen.error = error;
+        seen.says = match error {
+            0 | PRESSED_STOP => String::new(),
+            error => format!(
+                "It shows error {:04X}-{:04X}: its screen says more.",
+                error >> 16 & 0xffff,
+                error & 0xffff
+            ),
+        };
+    }
+    if let Some(state) = print["gcode_state"].as_str() {
+        seen.doing = match state {
+            "PREPARE" | "SLICING" | "RUNNING" => Doing::Prints,
+            "PAUSE" => Doing::Waits,
+            "FINISH" => Doing::Done,
+            "FAILED" => Doing::GaveUp,
+            _ => Doing::Nothing,
+        };
+        told.known = true;
+    }
+    if seen.error == PRESSED_STOP && seen.doing == Doing::GaveUp {
+        seen.doing = Doing::Cancelled;
+    }
+    if told.known {
+        (told.there, told.is_new) = (true, true);
+        told.problem.clear();
+    }
+}
+
+impl Language for Bambu {
+    fn tick(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told) {
+        self.send(now, wires, told);
+        if let Err(why) = self.talk(now, wires, told) {
+            self.pinged = 0;
+            told.known = false;
+            self.lost(now, wires, told, why);
+        }
+    }
+
+    fn begin(&mut self, name: &str, len: u32) {
+        let trust = self.trust.as_ref().map(|[_, files]| files.clone());
+        self.upload = Some(Box::new(Upload::new(name, len, trust)));
+    }
+
+    fn room(&self) -> usize {
+        self.upload.as_ref().map_or(0, |upload| upload.room())
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        if let Some(upload) = &mut self.upload {
+            upload.pack.feed(bytes);
+        }
+    }
+
+    fn abandon(&mut self) {
+        self.gone = self.upload.take();
+    }
+
+    fn say(&mut self, what: Command) -> bool {
+        match what {
+            Command::Pause => self.print("pause", String::new()),
+            Command::Resume => self.print("resume", String::new()),
+            Command::Cancel | Command::Stop => self.print("stop", String::new()),
+            Command::Heat(which, to) => {
+                let code = ["M104", "M140"][which.min(1)];
+                self.print("gcode_line", format!("{code} S{to:.0}\n"));
+            }
+            Command::Speed(share) => {
+                let far = |i: &usize| (SPEEDS[*i] - share).abs();
+                let level = (0..4).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(1);
+                self.print("print_speed", (level + 1).to_string());
+            }
+            _ => return false,
+        }
+        true
+    }
+}

@@ -186,6 +186,7 @@ impl Printer {
             cura: String::new(),
             way: 80.0,
             slicing: String::new(),
+            reach: None,
             settings: String::new(),
             levels: false,
             bed: None,

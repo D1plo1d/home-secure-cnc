@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Against the servers that are in such printers: a real Moonraker, and a real Mosquitto and
+//! vsftpd as Bambu Lab's have them. `tools/printers/run.sh` starts them and then this.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use hs_cnc::{Command, Ended, Fault, Reason, State, Trouble};
+use hs_relay::Relay;
+use hs_relay::sockets::Sockets;
+use hs_shop::{Drive, Reach, Speaks, Way};
+
+static MAKER: &[u8] = include_bytes!("maker.bin");
+
+struct Printer {
+    relay: Relay,
+    wires: Sockets,
+    began: Instant,
+    file: Vec<u8>,
+    printed: PathBuf,
+}
+
+fn random(bytes: &mut [u8]) {
+    getrandom::fill(bytes).unwrap();
+}
+
+fn at(name: &str) -> PathBuf {
+    let folder = std::env::var("PRINTERS").expect("tools/printers/run.sh sets it");
+    PathBuf::from(folder).join(name)
+}
+
+/// G-code of so many layers, with something special after the third.
+fn gcode(layers: usize, special: &str) -> Vec<u8> {
+    let mut file = String::from("; made up\nM620 S1A\nT1\n");
+    for layer in 0..layers {
+        file.push_str(&format!(";LAYER:{layer}\n"));
+        for i in 0..150 {
+            file.push_str(&format!("G1 X{i}.{layer} Y{} E0.0{i}\n", i * 7 % 200));
+        }
+        if layer == 2 {
+            file.push_str(special);
+        }
+    }
+    file.into_bytes()
+}
+
+impl Printer {
+    fn new(reach: &Reach, printed: PathBuf) -> Self {
+        let mut relay = Relay::new(random).believing(MAKER);
+        assert!(relay.beyond().is_none());
+        assert!(relay.reach(reach));
+        let ports = [(8883, 18883), (990, 10990), (7125, 17125)];
+        let wires = Sockets::new("127.0.0.1", &ports);
+        Self {
+            relay,
+            wires,
+            began: Instant::now(),
+            file: Vec::new(),
+            printed,
+        }
+    }
+
+    fn step(&mut self) {
+        let now = self.began.elapsed().as_millis() as u64 + 1;
+        self.relay.tick(now, &mut self.wires);
+        while let Some((at, room)) = self.relay.wants() {
+            let at = at as usize;
+            let piece = self.file[at..at + room.min(5000)].to_vec();
+            assert_eq!(self.relay.feed(at as u32, &piece), piece.len());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    fn until(&mut self, what: &str, mut is: impl FnMut(&Relay) -> bool) {
+        let since = Instant::now();
+        while !is(&self.relay) {
+            let late = since.elapsed() > Duration::from_secs(30);
+            let status = self.relay.status();
+            let stands = (
+                status.state,
+                status.ended,
+                status.layer,
+                self.relay.beyond(),
+            );
+            assert!(!late, "never {what}: {stands:?}");
+            self.step();
+        }
+    }
+
+    fn there(&mut self) {
+        self.until("there", |r| r.beyond().unwrap().there);
+    }
+
+    fn start(&mut self, name: &str, file: Vec<u8>) {
+        let _ = fs::remove_file(&self.printed);
+        self.relay.called(name, 1000.0);
+        let len = file.len() as u32;
+        self.file = file;
+        self.relay.command(Command::Start(len)).unwrap();
+        assert!(self.relay.status().job);
+    }
+
+    fn over(&mut self) -> Ended {
+        self.until("over", |r| !r.status().job);
+        self.relay.status().ended.unwrap()
+    }
+
+    fn why(&self) -> &str {
+        &self.relay.beyond().unwrap().why
+    }
+
+    /// Everything that is the same whatever it speaks.
+    fn does_everything(&mut self) {
+        self.there();
+        let status = self.relay.status();
+        assert_eq!((status.state, status.job), (State::Idle, false));
+        assert!(status.heat[0] > 20.0 && status.heat[1] > 20.0);
+
+        // All of a file gets there, as it was.
+        let file = gcode(40, "");
+        self.start("all-of-it", file.clone());
+        self.until("sending", |r| r.beyond().unwrap().sent.unwrap_or(0) > 0);
+        self.until("printing", |r| r.status().layer > 0);
+        assert_eq!(self.over(), Ended::Done);
+        assert!(fs::read(&self.printed).unwrap() == file);
+        assert_eq!(self.relay.status().at, file.len() as u32);
+        assert!((self.relay.status().fed - 1000.0).abs() < 1.0);
+
+        // The same once more: that it is done from the last time does not count.
+        self.start("all-of-it", file);
+        self.until("printing", |r| r.status().layer > 0);
+        assert_eq!(self.over(), Ended::Done);
+
+        // Pausing, going on, and how fast.
+        self.start("waits", gcode(8, ";WAIT\n"));
+        self.until("at the third layer", |r| r.status().layer == 3);
+        self.relay.command(Command::Pause).unwrap();
+        assert_eq!(self.relay.status().state, State::Pausing);
+        let waits = State::Waiting(Reason::Asked);
+        self.until("paused", |r| r.status().state == waits);
+        self.relay.command(Command::Speed(1.24)).unwrap();
+        self.until("faster", |r| (r.status().speed - 1.24).abs() < 0.01);
+        self.relay.command(Command::Resume).unwrap();
+        assert_eq!(self.over(), Ended::Done);
+
+        // Giving it up, and what the printer itself gives up.
+        self.start("given-up", gcode(8, ";WAIT\n"));
+        self.until("at the third layer", |r| r.status().layer == 3);
+        assert!(self.relay.command(Command::Start(1)).is_err());
+        self.relay.command(Command::Cancel).unwrap();
+        assert_eq!(self.over(), Ended::Cancelled);
+        self.start("breaks", gcode(8, ";BREAK\n"));
+        assert_eq!(self.over(), Ended::Failed(Trouble::Itself, 0));
+        assert!(!self.why().is_empty());
+
+        // Given up while the file is still on its way: nothing is printed.
+        self.start("never", gcode(400, ""));
+        self.until("sending", |r| r.beyond().unwrap().sent.unwrap_or(0) > 0);
+        self.relay.command(Command::Cancel).unwrap();
+        assert_eq!(self.relay.status().ended, Some(Ended::Cancelled));
+        for _ in 0..200 {
+            self.step();
+        }
+        assert!(!self.relay.beyond().unwrap().busy);
+        assert_eq!(self.relay.status().state, State::Idle);
+
+        self.relay.command(Command::Heat(0, 215.0)).unwrap();
+        self.until("told to heat", |r| r.status().heat_target[0] == 215.0);
+        self.relay.command(Command::Heat(0, 0.0)).unwrap();
+        self.until("told to cool", |r| r.status().heat_target[0] == 0.0);
+    }
+
+    /// With one place for its filament, a file cannot have two.
+    fn takes_one_filament(&mut self) {
+        self.start("two", gcode(8, "T3\n"));
+        assert_eq!(self.over(), Ended::Failed(Trouble::Itself, 0));
+        assert!(self.why().contains("several filaments"));
+    }
+
+    /// The relay goes off in the middle of a print, and the printer goes on.
+    fn finds_it_again(&mut self, reach: &Reach) {
+        let file = gcode(8, ";WAIT\n");
+        self.start("goes-on", file.clone());
+        self.until("at the third layer", |r| r.status().layer == 3);
+        let mut other = Self::new(reach, self.printed.clone());
+        // To somebody who has not started it, it is busy with something else.
+        other.there();
+        assert!(other.relay.beyond().unwrap().busy);
+        assert!(other.relay.command(Command::Start(1)).is_err());
+        other.relay.called("goes-on", 1000.0);
+        other.relay.find_again(file.len() as u32);
+        other.until("found", |r| r.status().layer == 3 && r.status().job);
+        other.relay.command(Command::Pause).unwrap();
+        other.until("paused", |r| {
+            r.status().state == State::Waiting(Reason::Asked)
+        });
+        other.relay.command(Command::Resume).unwrap();
+        assert_eq!(other.over(), Ended::Done);
+        assert_eq!(self.over(), Ended::Done);
+        // And if it is about something else by then, that is said.
+        other.relay.called("long-ago", 1000.0);
+        other.relay.find_again(10);
+        assert!(matches!(other.over(), Ended::Failed(Trouble::Itself, 0)));
+    }
+}
+
+fn moonraker() -> Reach {
+    Reach {
+        speaks: Speaks::Moonraker,
+        way: Way::Cable,
+        host: String::new(),
+        serial: String::new(),
+        code: String::new(),
+        slot: 2,
+    }
+}
+
+fn bambu() -> Reach {
+    Reach {
+        speaks: Speaks::Bambu,
+        way: Way::Network,
+        host: "127.0.0.1".into(),
+        serial: "01P00A000000001".into(),
+        code: "12345678".into(),
+        slot: 3,
+    }
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn a_real_moonraker() {
+    let reach = moonraker();
+    let mut printer = Printer::new(&reach, at("moonraker/printed"));
+    printer.does_everything();
+    printer.finds_it_again(&reach);
+    printer.takes_one_filament();
+    // Whatever filament the file was sliced for, the second head prints it.
+    let heads = fs::read_to_string(at("moonraker/heads.json")).unwrap();
+    assert!(heads.starts_with(r#"{"0": 1, "1": 1, "#), "{heads}");
+    assert_eq!(heads.matches(": 1").count(), 16);
+    // Everything off, and on again.
+    printer.start("stopped", gcode(8, ";WAIT\n"));
+    printer.until("at the third layer", |r| r.status().layer == 3);
+    printer.relay.command(Command::Stop).unwrap();
+    assert_eq!(printer.over(), Ended::Failed(Trouble::Itself, 0));
+    assert_eq!(printer.relay.status().state, State::Stopped(Fault::Pressed));
+    printer.relay.command(Command::Clear).unwrap();
+    printer.until("on again", |r| r.status().state == State::Idle);
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn real_servers_as_bambu_labs_have_them() {
+    let reach = bambu();
+    let mut printer = Printer::new(&reach, at("bambu/printed"));
+    printer.does_everything();
+    printer.finds_it_again(&reach);
+    printer.takes_one_filament();
+    // The file prints with its second filament, and that is in the third slot.
+    let asked = fs::read_to_string(at("bambu/printed.json")).unwrap();
+    assert!(asked.contains(r#""ams_mapping": [-1, 2]"#), "{asked}");
+    assert!(asked.contains(r#""use_ams": true"#));
+    printer.start("without-developer-mode", gcode(3, ""));
+    assert_eq!(printer.over(), Ended::Failed(Trouble::Itself, 0));
+    assert!(printer.why().contains("Developer Mode"));
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn whoever_is_not_that_printer_is_not_told_the_code() {
+    let is_said = |reach: &Reach, says: &str| {
+        let mut printer = Printer::new(reach, at("none"));
+        printer.until(says, |r| r.beyond().unwrap().says.contains(says));
+        assert!(!printer.relay.beyond().unwrap().there);
+        assert!(printer.relay.command(Command::Start(1)).is_err());
+        printer
+    };
+    is_said(
+        &Reach {
+            serial: "01P00A000000002".into(),
+            ..bambu()
+        },
+        "another serial number",
+    );
+    is_said(
+        &Reach {
+            code: "87654321".into(),
+            ..bambu()
+        },
+        "does not accept the access code",
+    );
+    is_said(
+        &Reach {
+            host: "127.0.0.9".into(),
+            ..bambu()
+        },
+        "Nothing answers",
+    );
+    // Without the tests' maker, only Bambu Lab's own are believed.
+    let mut relay = Relay::new(random);
+    relay.reach(&bambu());
+    let mut printer = Printer::new(&bambu(), at("none"));
+    printer.relay = relay;
+    printer.until("a stranger", |r| {
+        r.beyond().unwrap().says.contains("Bambu Lab")
+    });
+}

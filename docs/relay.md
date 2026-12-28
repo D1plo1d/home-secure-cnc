@@ -1,0 +1,112 @@
+# Printers that keep their maker's firmware
+
+A Snapmaker or a Bambu Lab moves itself well enough. What it lacks is a queue of your own, and a
+door that is not open to everybody on the Wi-Fi. A **relay** is an ESP32-S31 beside the printer,
+with PrintSpool's queue and app on it. It gives the printer files and says when to print them, the
+way the printer's maker lets others do that. **Nothing on the printer is changed**: unplug the
+relay, turn the printer's settings back, and it is as it was.
+
+**Nothing of this has met a real printer or run on a chip.** What was tried is under
+[Tried with](#tried-with).
+
+## Two ways to the printer
+
+| | USB cable | Your Wi-Fi |
+|---|---|---|
+| For | Snapmaker U1, and other printers with Moonraker whose USB socket takes a network adapter | the same, and Bambu Lab |
+| How | the relay is the printer's network adapter, and the only thing on the other end ([home-safe's `usb-cable.md`](../home-safe/docs/usb-cable.md)) | the relay speaks to the printer's address |
+| Who else reaches the printer | nobody, **once its own Wi-Fi is off** | whoever is on the Wi-Fi, as before |
+| Whether the printer reaches the internet | no | if your router lets it |
+| Printers for each relay | one | four, with the one on the cable |
+
+What the Wi-Fi way does protect is the way from you to the relay, from wherever you are. It does
+not protect the printer from what is beside it on the network. Moonraker, as the U1 comes with it,
+does as anybody there says, unsealed. Bambu Lab's ask for the access code, sealed, and the relay
+checks that the printer has the certificate which Bambu Lab gave to that serial number.
+
+**Bambu Lab's cannot be on the cable**: nobody has found that any of them takes a USB network
+adapter.
+
+## Setting one up
+
+Flash a board ([`relay/README.md`](../relay/README.md)), set it up like any Home Secure device, and
+pick the printer in the app. It asks for nothing that it could know, and for the nozzle and where
+the filament comes from it makes no guess.
+
+- **Snapmaker U1, cable**: plug it in, and switch off the printer's Wi-Fi.
+- **Snapmaker U1, Wi-Fi**: its address.
+- **Bambu Lab**: switch on *LAN Only* and then *Developer Mode* in its network settings. That
+  costs its cloud and the Handy app until both are off again, and Bambu Lab gives no support
+  for it. Then its address, its access code and its serial number.
+- **Another with Klipper**: anything with Moonraker, by its size and what your slicer calls it.
+
+Files come from the slicer that the printer's maker has, as G-code or `.gcode.3mf`. The relay
+matches them by the model and the nozzle that is written in them, and by the filament.
+
+## What is written down about one
+
+```ini
+[relay]
+speaks: bambu            # or moonraker
+way: network             # or cable
+host: 192.168.1.40       # an address or a .local name; nothing on the cable
+serial: 01P00A000000001  # Bambu Lab's
+code: 12345678           # its access code, or Moonraker's API key if it asks for one
+slot: 3                  # AMS slot, 0 for the holder; of a U1 the head, 0 for what the file says
+size: 256, 256, 250
+nozzle_diameter: 0.4
+```
+
+`web/printers/relay.json` has the models, sizes and nozzles, out of OrcaSlicer's profiles
+(`relay.py`).
+
+## How it works
+
+| | |
+|---|---|
+| `crates/hs-relay` | a printer as a `Drive` of the queue, and the two languages. No I/O |
+| `crates/hs-shop/src/reach.rs` | the settings |
+| `web/shop-app/relay.js` | setting one up, and taking the G-code out of a `.gcode.3mf` |
+| `relay` | the firmware |
+| `tools/printers` | real servers to try it with |
+
+- A file goes from the card to the printer in pieces and is never whole in memory. For Bambu Lab's
+  the relay packs it into a `.gcode.3mf` as it passes.
+- **Moonraker**: asked once a second how it stands. **Bambu Lab**: MQTT for that and for what to do,
+  FTP for the file, both over TLS 1.2.
+- A job counts as begun when the printer says that it prints the file of that name, and gets
+  5 minutes for that. Every job has a name that no other has.
+- If the relay goes off, the print goes on. Afterwards it asks the printer what has become of it.
+- What somebody starts at the printer's own screen is left alone, and the queue waits.
+- *Stop everything now* switches a printer with Klipper off. The U1's Moonraker does not take that
+  over HTTP, so it is sent as `M112`, which Klipper hears between two lines. Bambu Lab's have
+  nothing like it: there it stops the print. **It is no emergency stop.** Use the printer's own switch.
+
+## What it does not do
+
+- One filament for each print. A file with several is refused, except on a U1 that prints with
+  whichever heads the file says.
+- Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D): how to say which one prints is not known.
+- Other Snapmakers (2.0, J1, Artisan) speak something else.
+- Slicing in the app for these printers, their cameras, and filament that they know by its chip.
+- Files stay on the printer: its storage has to be cleared there from time to time.
+- A printer that gets another address on the Wi-Fi has to be told in the app, unless it has a
+  `.local` name. Have the router keep the address.
+- Bambu Lab may change what its printers take with any update. None of it is theirs officially.
+
+## Tried with
+
+`tools/printers/run.sh` runs `crates/hs-relay/tests/printers.rs`, and with
+`node tools/shop-sim/relay.mjs …` behind it the whole flow in Chrome, with
+
+- a real Moonraker, and once by hand Snapmaker's own from the U1's published source. Klipper behind it is
+  made up (`klippy.py`);
+- a real Mosquitto and a real vsftpd that wants the session of the first connection on the second,
+  as Bambu Lab's do. Certificates are of a made-up maker, and the printer behind them is made up
+  after [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI) (`bambu.py`).
+
+And the USB adapter with a real Linux in an emulator, in home-safe.
+
+**To try first on real ones**, next to the printer and with a small file: whether the U1 takes the
+relay for its network adapter and gives it enough power; whether a Bambu Lab takes the
+`.gcode.3mf` that the relay packs; pause, go on, stop; and pulling the relay's plug in the middle.

@@ -1,0 +1,111 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Runs a command, or the relay's tests, next to what listens in printers that keep their own
+# firmware: a real Moonraker, and Mosquitto and vsftpd set up as Bambu Lab's have them.
+#   tools/printers/run.sh [command...]
+# Needs mosquitto, vsftpd, python3-paho-mqtt, root for vsftpd (a user `bblp` is made), and
+# Moonraker: MOONRAKER says how to start it (`pip install moonraker` has `moonraker`).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+certs=$root/home-safe/tools/test-certs
+moonraker=${MOONRAKER:-moonraker}
+serial=01P00A000000001
+code=12345678
+[ "$(id -u)" = 0 ] || sudo=sudo
+PRINTERS=${PRINTERS:-$(mktemp -d)}
+export PRINTERS
+mkdir -p "$PRINTERS/moonraker/gcodes" "$PRINTERS/moonraker/config" "$PRINTERS/bambu/card" "$PRINTERS/empty"
+chmod 755 "$PRINTERS" "$PRINTERS/bambu" "$PRINTERS/empty"
+pids=
+stop() {
+  for pid in $pids; do ${sudo:-} kill "$pid" 2> /dev/null || true; done
+}
+trap stop EXIT INT TERM
+
+# Moonraker, and Klipper behind it.
+cat > "$PRINTERS/moonraker/config/moonraker.conf" <<END
+[server]
+host: 127.0.0.1
+port: 17125
+klippy_uds_address: $PRINTERS/moonraker/klippy.sock
+[machine]
+provider: none
+validate_service: False
+[authorization]
+trusted_clients:
+  127.0.0.0/8
+END
+python3 "$here/klippy.py" "$PRINTERS/moonraker/klippy.sock" "$PRINTERS/moonraker/gcodes" > "$PRINTERS/klippy.log" 2>&1 &
+pids="$pids $!"
+$moonraker -d "$PRINTERS/moonraker" > "$PRINTERS/moonraker.log" 2>&1 &
+pids="$pids $!"
+
+# Mosquitto, which only takes the access code.
+cp "$certs/maker-machine-chain.pem" "$PRINTERS/bambu/chain.pem"
+cp "$certs/maker-machine-key.pem" "$PRINTERS/bambu/key.pem"
+chmod 644 "$PRINTERS/bambu/key.pem"
+rm -f "$PRINTERS/bambu/users"
+mosquitto_passwd -c -b "$PRINTERS/bambu/users" bblp "$code" 2> /dev/null
+chmod 644 "$PRINTERS/bambu/users"
+cat > "$PRINTERS/bambu/mosquitto.conf" <<END
+listener 18883 127.0.0.1
+certfile $PRINTERS/bambu/chain.pem
+keyfile $PRINTERS/bambu/key.pem
+tls_version tlsv1.2
+listener 18884 127.0.0.1
+allow_anonymous false
+password_file $PRINTERS/bambu/users
+END
+mosquitto -c "$PRINTERS/bambu/mosquitto.conf" > "$PRINTERS/mosquitto.log" 2>&1 &
+pids="$pids $!"
+
+# vsftpd: sealed from the first byte on, and the file's connection has to belong to the first.
+id bblp > /dev/null 2>&1 || ${sudo:-} useradd -m -s /bin/bash bblp
+echo "bblp:$code" | ${sudo:-} chpasswd
+${sudo:-} chown bblp "$PRINTERS/bambu/card"
+cat > "$PRINTERS/bambu/vsftpd.conf" <<END
+listen=YES
+listen_address=127.0.0.1
+listen_port=10990
+background=NO
+anonymous_enable=NO
+local_enable=YES
+write_enable=YES
+local_umask=022
+chroot_local_user=YES
+allow_writeable_chroot=YES
+local_root=$PRINTERS/bambu/card
+secure_chroot_dir=$PRINTERS/empty
+pasv_min_port=15000
+pasv_max_port=15100
+seccomp_sandbox=NO
+pam_service_name=vsftpd
+ssl_enable=YES
+implicit_ssl=YES
+require_ssl_reuse=YES
+strict_ssl_read_eof=YES
+strict_ssl_write_shutdown=NO
+ssl_tlsv12=YES
+ssl_ciphers=ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256
+rsa_cert_file=$PRINTERS/bambu/chain.pem
+rsa_private_key_file=$PRINTERS/bambu/key.pem
+END
+${sudo:-} chown root "$PRINTERS/bambu/vsftpd.conf"
+${sudo:-} "$(command -v vsftpd || echo /usr/sbin/vsftpd)" "$PRINTERS/bambu/vsftpd.conf" > "$PRINTERS/vsftpd.log" 2>&1 &
+pids="$pids $!"
+sleep 1
+python3 "$here/bambu.py" 127.0.0.1 18884 "$serial" "$code" "$PRINTERS/bambu/card" "$PRINTERS/bambu/printed" > "$PRINTERS/bambu.log" 2>&1 &
+pids="$pids $!"
+
+for _ in $(seq 60); do
+  curl -s -f --noproxy 127.0.0.1 "http://127.0.0.1:17125/printer/info" > /dev/null && break
+  sleep 0.5
+done
+if [ $# = 0 ]; then
+  set -- cargo test --manifest-path "$root/Cargo.toml" --locked -p hs-relay --test printers -- --ignored --test-threads 1
+fi
+"$@" || {
+  tail -n 30 "$PRINTERS"/*.log
+  exit 1
+}

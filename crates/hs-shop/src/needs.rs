@@ -208,6 +208,14 @@ pub struct Can {
 }
 
 impl Can {
+    /// How hot a printer gets that keeps its own firmware: that sees to it.
+    pub const ITS_OWN: [f32; 2] = [f32::INFINITY; 2];
+
+    /// Whether it keeps its own firmware, which knows what it can do and where its ends are.
+    pub fn sees_to_itself(&self) -> bool {
+        self.heat == Self::ITS_OWN
+    }
+
     /// Whether what was sliced for this machine can go on another: it is of the same model, and
     /// nothing about it is different.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
@@ -298,6 +306,9 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if !needs.model.is_empty() && !needs.model.eq_ignore_ascii_case(&can.model) {
         return Some(Never::Model);
     }
+    // Whoever sliced it for exactly this one knew where it may go: some of them wipe their
+    // nozzle beside the bed. If not, the printer stops it.
+    let trusted = can.sees_to_itself() && !needs.model.is_empty();
     let fits = |i: usize| match needs.kind {
         // Slicers write down places on the bed.
         Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
@@ -309,7 +320,7 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
         Shape::Round(reach) => needs.reach <= reach + 0.01,
         _ => true,
     };
-    if !(0..3).all(fits) || !round {
+    if !trusted && (!(0..3).all(fits) || !round) {
         return Some(Never::Size);
     }
     if needs.nozzle > 0 && needs.nozzle.abs_diff(can.nozzle) > 20 {

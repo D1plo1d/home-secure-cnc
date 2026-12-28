@@ -23,15 +23,22 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 8] = [
+const PARTS: &[(&str, &[u8])] = &[
+    #[cfg(feature = "drives")]
     part!("setup.js"),
+    #[cfg(feature = "drives")]
+    part!("macros.js"),
+    #[cfg(feature = "drives")]
+    part!("klipper.json"),
+    #[cfg(feature = "relay")]
+    part!("relay.js"),
+    #[cfg(feature = "relay")]
+    part!("relay.json"),
     part!("scan.js"),
     part!("drawing.js"),
     part!("assembly.js"),
     part!("book.js"),
-    part!("macros.js"),
     part!("film.js"),
-    part!("klipper.json"),
 ];
 
 /// The interfaces between the app and a slicer that this app has, by semantic version: of
@@ -79,7 +86,7 @@ mod tests {
 
     #[test]
     fn has_what_the_app_asks_for() {
-        for (name, bytes) in PARTS {
+        for &(name, bytes) in PARTS {
             assert!(bytes.starts_with(&[0x1f, 0x8b]), "{name}");
             assert_eq!(part(name), Some(bytes));
         }
