@@ -130,10 +130,22 @@ impl Printer<'_> {
             "heaters" => {
                 let names = ["extruder", "heater_bed"].into_iter().zip(now.heat);
                 let names = names.filter(|(_, heat)| heat.is_some());
-                let names: Vec<Value> = names.map(|(name, _)| Value::text(name)).collect();
+                let mut heaters: Vec<Value> = names.map(|(name, _)| Value::text(name)).collect();
+                let mut sensors = heaters.clone();
+                for section in &self.macros.sections {
+                    let name = &*section.name;
+                    let kind = hs_cnc::is_extra(name).map(|(kind, _)| kind);
+                    if kind == Some("heater_generic") {
+                        heaters.push(Value::text(name));
+                    }
+                    if let Some("heater_generic" | "temperature_sensor" | "temperature_fan") = kind
+                    {
+                        sensors.push(Value::text(name));
+                    }
+                }
                 Value::named([
-                    ("available_heaters", Value::list(names.clone())),
-                    ("available_sensors", Value::list(names)),
+                    ("available_heaters", Value::list(heaters)),
+                    ("available_sensors", Value::list(sensors)),
                     ("available_monitors", Value::list(Vec::new())),
                 ])
             }
@@ -201,6 +213,46 @@ impl Printer<'_> {
         })
     }
 
+    /// A fan, a pin and the like: `hs_cnc::Extras`.
+    fn thing(&self, name: &str) -> Option<Value> {
+        let sections = self.macros.sections.iter().map(|section| &*section.name);
+        let things = sections.filter(|name| hs_cnc::is_extra(name).is_some());
+        let at = things.into_iter().position(|thing| thing == name)?;
+        let [now, to, power] = *self.stands.extras.get(at)?;
+        let (kind, _) = hs_cnc::is_extra(name)?;
+        let warm = || float(libm::round(f64::from(now) * 100.0) / 100.0);
+        Some(match kind {
+            "heater_generic" => Value::named([
+                ("temperature", warm()),
+                ("target", short(to)),
+                ("power", short(power)),
+            ]),
+            "temperature_sensor" => Value::named([
+                ("temperature", warm()),
+                ("measured_min_temp", warm()),
+                ("measured_max_temp", warm()),
+            ]),
+            "temperature_fan" => Value::named([
+                ("speed", short(power)),
+                ("rpm", Value::None),
+                ("temperature", warm()),
+                ("target", short(to)),
+            ]),
+            "output_pin" | "pwm_tool" | "pwm_cycle_time" | "servo" => {
+                Value::named([("value", short(now))])
+            }
+            "led" => {
+                let all = now as u32;
+                let [_, red, green, blue] = all.to_be_bytes().map(|v| f64::from(v) / 255.0);
+                let colour = [red, green, blue].map(Value::Float).into_iter();
+                let colour: Vec<Value> = colour.chain([short(to)]).collect();
+                Value::named([("color_data", Value::list(vec![Value::list(colour)]))])
+            }
+            "neopixel" => return None,
+            _ => Value::named([("speed", short(now)), ("rpm", Value::None)]),
+        })
+    }
+
     /// What is there if `printer.cfg` has a section of that name.
     fn section(&self, name: &str) -> Option<Value> {
         let has = |name: &str| self.macros.sections.iter().any(|s| s.name == name);
@@ -210,6 +262,9 @@ impl Printer<'_> {
         }
         if !has(name) {
             return None;
+        }
+        if let Some(thing) = self.thing(name) {
+            return Some(thing);
         }
         Some(match name {
             "save_variables" => Value::named([("variables", self.macros.saved())]),
@@ -268,7 +323,7 @@ impl Sees for Printer<'_> {
 }
 
 /// The commands that are there without any macro, for `printer.gcode.commands`.
-const COMMANDS: [&str; 42] = [
+const COMMANDS: [&str; 47] = [
     "BED_MESH_CALIBRATE",
     "BED_MESH_CLEAR",
     "BED_MESH_PROFILE",
@@ -304,10 +359,15 @@ const COMMANDS: [&str; 42] = [
     "RESTORE_GCODE_STATE",
     "RESUME",
     "SAVE_GCODE_STATE",
+    "SET_FAN_SPEED",
     "SET_GCODE_OFFSET",
     "SET_HEATER_TEMPERATURE",
     "SET_INPUT_SHAPER",
+    "SET_LED",
+    "SET_PIN",
     "SET_PRESSURE_ADVANCE",
+    "SET_SERVO",
+    "SET_TEMPERATURE_FAN_TARGET",
     "SET_VELOCITY_LIMIT",
     "TEMPERATURE_WAIT",
     "TURN_OFF_HEATERS",

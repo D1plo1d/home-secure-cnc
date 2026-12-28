@@ -14,5 +14,9 @@ publish.workspace = true
 hs-motion.workspace = true
 libm.workspace = true
 
+[features]
+# See hs-motion's.
+lent = ["hs-motion/lent"]
+
 [lints]
 workspace = true

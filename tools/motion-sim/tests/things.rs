@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a machine has besides what all have: more fans, pins, lights, servos, a chamber's
+//! heater and sensors (`hs_cnc::Extras`).
+
+use hs_cnc::{
+    Command, Ended, Extras, Fault, HeatFault, Level, Refusal, Settings, State, Status, Trouble, Why,
+};
+use motion_sim::machine::{CHIP_TEMP, Machine};
+
+const PLAIN: &str = include_str!("../../../crates/hs-cnc/tests/ender3-v2.cfg");
+
+const MORE: &str = "
+[fan_generic exhaust]
+pin: gpio56
+kick_start_time: 0
+[output_pin lamp]
+pin: !gpio57
+pwm: true
+scale: 100
+value: 20
+shutdown_value: 0
+[heater_generic chamber]
+heater_pin: gpio7
+sensor_type: Generic 3950
+sensor_pin: gpio54
+control: watermark
+min_temp: 0
+max_temp: 70
+[verify_heater chamber]
+check_gain_time: 120
+[controller_fan board]
+pin: gpio9
+kick_start_time: 0
+idle_timeout: 5
+idle_speed: 0.4
+[temperature_fan chip]
+pin: gpio8
+sensor_type: temperature_mcu
+control: watermark
+min_temp: 0
+max_temp: 90
+target_temp: 40
+[temperature_sensor room]
+sensor_type: Generic 3950
+sensor_pin: gpio55
+[servo flap]
+pin: gpio1
+initial_angle: 90
+[neopixel strip]
+pin: gpio42
+chain_count: 4
+color_order: GRBW
+initial_RED: 0.5
+[output_pin valve]
+pin: gpio49
+";
+
+fn settings(more: &str) -> Settings {
+    let text = format!("{PLAIN}{more}");
+    Settings::read(&text).unwrap_or_else(|why| panic!("{why:?}"))
+}
+
+fn machine() -> Machine {
+    Machine::new(settings(MORE).profile, [100.0, 100.0, 20.0])
+}
+
+/// What the pin does that something has.
+fn pin(machine: &Machine, extras: &Extras, number: u8) -> Level {
+    let slot = extras
+        .slots
+        .iter()
+        .position(|slot| slot.is_some_and(|slot| slot.pins == 1 << number));
+    machine.outputs.slots[slot.expect("it is given something to do")]
+}
+
+fn says(status: &Status, at: usize) -> f32 {
+    status.extras[at][0]
+}
+
+fn ended(machine: &mut Machine, job: &str) -> Option<Ended> {
+    machine.start(job);
+    assert!(machine.finish(3000), "{job}");
+    machine.controller.status().ended
+}
+
+#[test]
+fn a_job_can_have_them_all_do_something() {
+    let extras = settings(MORE).profile.extras;
+    let mut machine = machine();
+    machine.run(500);
+    // As they are at first.
+    assert_eq!(pin(&machine, &extras, 56).share, 0.0);
+    assert_eq!(pin(&machine, &extras, 57).share, 0.2);
+    let slot = extras.slots.iter().flatten().find(|s| s.pins == 1 << 57);
+    assert_eq!(slot.unwrap().inverted, 1 << 57);
+    assert!((pin(&machine, &extras, 1).share * 20.0 - 1.5).abs() < 1e-4);
+    assert_eq!(machine.colours.len(), 1);
+    assert_eq!(machine.colours[0].1.colour, [128, 0, 0, 0]);
+
+    let job = "G28\nG1 X10 Y10 F6000\nG1 X100 F600\nSET_FAN_SPEED FAN=exhaust SPEED=0.7\n\
+               SET_PIN PIN=lamp VALUE=55\nSET_SERVO SERVO=flap ANGLE=0\nSET_PIN PIN=valve VALUE=1\n\
+               SET_LED LED=strip INDEX=2 GREEN=1 TRANSMIT=0\nSET_LED LED=strip BLUE=0.2\nG1 X110\n";
+    machine.start(job);
+    assert!(machine.until(200, |m| pin(m, &extras, 56).share > 0.0));
+    // When the head is there, and no sooner.
+    let x = machine.position()[0];
+    assert!((99.7..103.0).contains(&x), "{x}");
+    assert_eq!(pin(&machine, &extras, 56).share, 0.7);
+    assert_eq!(pin(&machine, &extras, 57).share, 0.55);
+    assert!((pin(&machine, &extras, 1).share * 20.0 - 1.0).abs() < 1e-4);
+    assert_eq!(pin(&machine, &extras, 49).share, 1.0);
+    let told: Vec<_> = machine.colours[1..].iter().map(|(_, told)| told).collect();
+    assert_eq!(
+        [told[0].light, told[1].light],
+        [2, 0],
+        "{told:?} are the two"
+    );
+    assert_eq!([told[0].shows, told[1].shows], [false, true]);
+    assert_eq!(told[1].colour, [0, 0, 51, 0]);
+    assert!(machine.finish(100));
+    // They stay as they are after it, as with Klipper.
+    let status = machine.controller.status();
+    assert_eq!(says(&status, 0), 0.7);
+    assert!((says(&status, 1) - 55.0).abs() < 1e-3);
+}
+
+#[test]
+fn what_makes_no_sense_ends_the_job() {
+    let mut machine = machine();
+    for (line, trouble) in [
+        ("SET_PIN PIN=lamp VALUE=101", Trouble::CannotDo),
+        ("SET_PIN PIN=lamp", Trouble::Unreadable),
+        ("SET_PIN PIN=valve VALUE=0.5", Trouble::CannotDo),
+        ("SET_PIN PIN=nothing VALUE=1", Trouble::CannotDo),
+        ("SET_FAN_SPEED FAN=board SPEED=1", Trouble::CannotDo),
+        ("SET_SERVO SERVO=flap", Trouble::Unreadable),
+        ("SET_LED LED=strip INDEX=5 RED=1", Trouble::CannotDo),
+        ("SET_LED LED=strip RED=2", Trouble::CannotDo),
+        (
+            "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=chip TARGET=95",
+            Trouble::CannotDo,
+        ),
+        (
+            "SET_HEATER_TEMPERATURE HEATER=chamber TARGET=80",
+            Trouble::TooHot,
+        ),
+        (
+            "SET_HEATER_TEMPERATURE HEATER=room TARGET=30",
+            Trouble::CannotDo,
+        ),
+        ("TEMPERATURE_WAIT SENSOR=room MINIMUM=30", Trouble::CannotDo),
+    ] {
+        let failed = Some(Ended::Failed(trouble, 1));
+        assert_eq!(ended(&mut machine, &format!("{line}\n")), failed, "{line}");
+    }
+    // Without any servo or light nobody knows the command, as with Klipper.
+    let mut bare = Machine::new(settings("").profile, [100.0, 100.0, 20.0]);
+    let done = Some(Ended::Done);
+    for line in ["SET_SERVO SERVO=flap ANGLE=1", "SET_LED LED=strip RED=1"] {
+        assert_eq!(ended(&mut bare, &format!("{line}\n")), done, "{line}");
+    }
+}
+
+#[test]
+fn a_chamber_gets_warm() {
+    let extras = settings(MORE).profile.extras;
+    let mut machine = machine();
+    let job = "SET_HEATER_TEMPERATURE HEATER=chamber TARGET=45\n\
+               TEMPERATURE_WAIT SENSOR=\"heater_generic chamber\" MINIMUM=44\nG4 P100\n\
+               TEMPERATURE_WAIT SENSOR=\"temperature_sensor room\" MAXIMUM=30\n";
+    machine.start(job);
+    machine.run(5000);
+    assert_eq!(pin(&machine, &extras, 7).share, 1.0);
+    assert_eq!(machine.controller.status().extras[2][1], 45.0);
+    assert!(machine.finish(3000));
+    assert!(machine.blocks[2].now > 43.0, "{}", machine.blocks[2].now);
+    // Off with the job, as the others are.
+    machine.run(300);
+    assert_eq!(pin(&machine, &extras, 7).share, 0.0);
+
+    machine
+        .controller
+        .command(Command::Set(2, [50.0, 0.0, 0.0, 0.0]))
+        .unwrap();
+    machine.run(500);
+    assert_eq!(pin(&machine, &extras, 7).share, 1.0);
+    let hot = machine
+        .controller
+        .command(Command::Set(2, [71.0, 0.0, 0.0, 0.0]));
+    assert_eq!(hot, Err(Refusal::TooHot));
+    // Its heater comes loose.
+    machine.blocks[2] = hs_cnc::Block::new(0.0, 0.01);
+    assert!(machine.until(400, |m| m.controller.status().state != State::Idle));
+    let fault = Fault::Heat(2, HeatFault::NotHeating);
+    assert_eq!(machine.controller.status().state, State::Stopped(fault));
+    machine.run(200);
+    // Everything goes to what it is to be then: fans that cool go on, the rest is off.
+    for (number, share) in [
+        (56, 0.0),
+        (57, 0.0),
+        (7, 0.0),
+        (1, 0.0),
+        (49, 0.0),
+        (9, 1.0),
+    ] {
+        assert_eq!(pin(&machine, &extras, number).share, share, "{number}");
+    }
+}
+
+#[test]
+fn fans_that_go_by_themselves() {
+    let extras = settings(MORE).profile.extras;
+    let mut machine = machine();
+    machine.run(1000);
+    // The chip is at 45 °C, and is to be at 40 °C.
+    assert_eq!(pin(&machine, &extras, 8).share, 1.0);
+    assert_eq!(CHIP_TEMP, 45.0);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.0);
+    machine
+        .controller
+        .command(Command::Home([true; 3]))
+        .unwrap();
+    machine.run(500);
+    assert_eq!(pin(&machine, &extras, 9).share, 1.0);
+    assert!(machine.finish(100));
+    // The motors hold.
+    machine.run(10_000);
+    assert_eq!(pin(&machine, &extras, 9).share, 1.0);
+    machine.start("M84\nG4 P20000\n");
+    machine.run(2_000);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.4);
+    machine.run(5_000);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.0);
+    assert!(machine.finish(100));
+
+    machine
+        .controller
+        .command(Command::Set(4, [60.0, 0.0, 0.0, 0.0]))
+        .unwrap();
+    machine.run(500);
+    assert_eq!(pin(&machine, &extras, 8).share, 0.0);
+}
+
+#[test]
+fn a_sensor_that_cuts_out_now_and_then_is_counted() {
+    let mut machine = machine();
+    machine.start("M104 S200\nG4 P30000\n");
+    machine.run(3000);
+    for times in 1..=5 {
+        machine.sensor = false;
+        machine.run(600);
+        machine.sensor = true;
+        machine.run(900);
+        assert_eq!(machine.controller.status().glitches[0], times);
+    }
+    assert!(machine.finish(100));
+    let status = machine.controller.status();
+    assert_eq!(status.ended, Some(Ended::Done));
+    assert_eq!(status.glitches, [5, 0, 0, 0, 0]);
+    // The next job begins from nothing.
+    machine.start("G4 P100\n");
+    assert!(machine.finish(100));
+    assert_eq!(machine.controller.status().glitches[0], 0);
+    // One that is gone for good is a fault, as ever.
+    machine.sensor = false;
+    machine.run(2000);
+    let fault = Fault::Heat(0, HeatFault::Sensor);
+    assert_eq!(machine.controller.status().state, State::Stopped(fault));
+}
+
+#[test]
+fn settings_that_do_not_go_together_are_refused() {
+    let wrong = |more: &str| Settings::read(&format!("{PLAIN}{more}")).unwrap_err();
+    for (more, key, why) in [
+        ("[output_pin a]\npin: PA5\n", "pin", Why::Unsupported),
+        ("[output_pin a]\n", "pin", Why::Missing),
+        (
+            "[output_pin a]\npin: gpio56\n[fan_generic b]\npin: gpio56\n",
+            "pin",
+            Why::Clash,
+        ),
+        ("[output_pin a]\npin: gpio12\n", "pin", Why::Unsupported),
+        // What feels the bed has it already, and there a thermistor is.
+        (
+            "[probe]\npin: ^x\nz_offset: 1\n[output_pin a]\npin: gpio8\n",
+            "pin",
+            Why::Clash,
+        ),
+        (
+            "[temperature_sensor b]\nsensor_type: Generic 3950\nsensor_pin: gpio54\n\
+             [output_pin a]\npin: gpio54\n",
+            "pin",
+            Why::Clash,
+        ),
+        (
+            "[temperature_sensor a]\nsensor_type: Generic 3950\nsensor_pin: gpio56\n",
+            "sensor_pin",
+            Why::Unsupported,
+        ),
+        (
+            "[neopixel a]\npin: gpio42\ncolor_order: GGB\n",
+            "color_order",
+            Why::Unsupported,
+        ),
+        (
+            "[fan_generic b]\npin: gpio56\nmax_power: 2\n",
+            "max_power",
+            Why::Number,
+        ),
+    ] {
+        let wrong = wrong(more);
+        assert_eq!((wrong.key, wrong.why), (key, why), "{more}");
+    }
+    // Several pins that do the same, and one that is always on.
+    let more = "[multi_pin both]\npins: gpio56, !gpio57\n[fan_generic a]\npin: multi_pin:both\n\
+                [static_digital_output on]\npins: gpio7, !gpio9\n[heater_fan bed]\n\
+                pin: gpio8\nheater: heater_bed\nheater_temp: 40\n";
+    let profile = settings(more).profile;
+    let [fan, always, bed, ..] = profile
+        .extras
+        .slots
+        .map(|slot| slot.map(|s| (s.pins, s.inverted)));
+    assert_eq!(fan, Some((1 << 56 | 1 << 57, 1 << 57)));
+    assert!([always, bed].contains(&Some((1 << 7 | 1 << 9, 1 << 9))));
+    let mut machine = Machine::new(profile, [100.0, 100.0, 20.0]);
+    machine.run(300);
+    assert_eq!(pin(&machine, &profile.extras, 8).share, 0.0);
+    machine.controller.command(Command::Heat(1, 60.0)).unwrap();
+    machine.run(300);
+    assert_eq!(pin(&machine, &profile.extras, 8).share, 1.0);
+}

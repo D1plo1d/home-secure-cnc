@@ -220,6 +220,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         bed: None,
         unchecked: false,
         unmeasured: false,
+        things: Vec::new(),
         slicing: String::new(),
         settings: String::new(),
     }

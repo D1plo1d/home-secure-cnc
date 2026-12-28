@@ -16,6 +16,7 @@ hs-motion = { path = "../../crates/hs-motion" }
 hs-cnc = { path = "../../crates/hs-cnc" }
 
 [target.'cfg(target_os = "none")'.dependencies]
+embedded-alloc = { version = "0.7", default-features = false, features = ["llff"] }
 riscv-rt = { version = "0.18", features = ["single-hart"] }
 riscv = { version = "0.16", features = ["critical-section-single-hart"] }
 

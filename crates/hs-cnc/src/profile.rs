@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{FanConfig, HeaterConfig, NozzleFan};
+use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan};
 use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
@@ -225,8 +225,10 @@ pub struct Profile {
     /// The bed is a belt, and Z moves it. How far it goes on when something is done,
     /// for that to fall off, in millimetres.
     pub belt: Option<f32>,
-    /// The nozzle and the bed.
-    pub heaters: [Option<HeaterConfig>; 2],
+    /// The nozzle and the bed, and those that are among the `extras`.
+    pub heaters: [Option<HeaterConfig>; HEATERS],
+    /// Whatever else it has.
+    pub extras: Extras,
     /// The part's fan.
     pub fan: FanConfig,
     /// The nozzle's own.

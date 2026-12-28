@@ -36,6 +36,8 @@ been compared with what Klipper does: [below](#beside-klipper).
   never hotter than the print had it. It warms up again as soon as somebody starts to
   change the filament. A print that waits because the power went has its bed rest at the
   same temperature, if it was heated ([below](#after-a-power-cut)).
+- One reading that makes no sense is passed over, and may be a plug that comes loose. They are
+  counted from when a job begins, and at three the app says whose thermistor's wiring to look at.
 - The nozzle's own fan runs while the nozzle is on or above 50 °C, or as `[heater_fan]` says.
 - A fan that starts, or is to go much faster, gets all of its power for 0.1 s first. That, and what
   is too little for it to turn, is what `[fan]` says: `kick_start_time`, `off_below`, `max_power`.
@@ -46,6 +48,31 @@ They hold until a print says `M84` or `M18`, or for as long as the heaters may s
 to do. Nobody knows where the head is after that, so it homes before it moves again. They go on
 holding in a pause, on a mill and a laser, on a machine with an axis that a person has to push to its
 end, and while a print that lost its power waits.
+
+## What not every machine has
+
+More fans, pins, lights, servos, a chamber heater and sensors, each a section of `printer.cfg` with
+a name (`crates/hs-cnc/src/extra.rs`). What they do, and the commands for them, are Klipper's:
+
+| Section | Commands |
+|---|---|
+| `[fan_generic]` | `SET_FAN_SPEED` |
+| `[heater_fan]`, `[controller_fan]` | go by themselves |
+| `[temperature_fan]` | `SET_TEMPERATURE_FAN_TARGET` |
+| `[output_pin]`, `[pwm_cycle_time]`, `[pwm_tool]`, `[static_digital_output]` | `SET_PIN` |
+| `[led]`, `[neopixel]` | `SET_LED` |
+| `[servo]` | `SET_SERVO` |
+| `[heater_generic]` | `SET_HEATER_TEMPERATURE`, `TEMPERATURE_WAIT` |
+| `[temperature_sensor]` | `TEMPERATURE_WAIT` |
+
+Any of them can be on several pins (`[multi_pin]`). They can be switched in the app too, and macros
+can ask how they are (`printer["fan_generic hall"].speed`). They change when the head gets to the
+line, in the order of the job, and stay as they are when it is over; heaters go off then. If
+everything is stopped, pins go to their `shutdown_value`, fans that cool something go as fast as they
+can, and the rest is off.
+
+How many there can be is up to the board: [`setup.md`](setup.md#pins). There are 16 at most, two of
+them servos.
 
 ## What stops the machine
 
@@ -76,7 +103,10 @@ is in [`motion.md`](motion.md#beside-klipper-step-by-step).) All of that is simu
 - **Whole prints** (`outputs.py`): in 520 made-up ones with some 1400 waits both fans went as fast and
   at the same time, the heaters were asked for the same, every wait was over when Klipper's rule
   says so, and the motors were let go when they should be.
-- **What is refused** (`refusals.py`): 206 lines, good and bad.
+- **What not every machine has** (`extras.py`): in 300 made-up printers with fans of every kind, pins,
+  lights and servos every pin and light was told the same at the same time, but for one fan that
+  went at another speed for half a second in Klipper.
+- **What is refused** (`refusals.py`): 252 lines, good and bad.
 
 What was different by accident, and is as with Klipper now:
 
@@ -101,16 +131,18 @@ What was different by accident, and is as with Klipper now:
 | In a pause that is too long | motors off too, so that the print is lost | the motors hold |
 | `M109 R`, `M190 R`, `G4 S` | passed over | as in Marlin |
 | Fans | when the head is there | up to 0.1 s later, as they are looked at ten times a second |
+| `SET_TEMPERATURE_FAN_TARGET` | as it is read | when the head is there |
+| A servo that is told `WIDTH=0` first | goes on with where it began | is off |
+| Lights in a chain of several kinds | each may want its colours in an order of its own | all want them alike |
 | `G20` | an error | inches |
 | `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
 
 ### What Klipper has and this does not
 
 A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`[fan_generic]` and `SET_FAN_SPEED`, `[controller_fan]`, `[temperature_fan]`, `[output_pin]` and `SET_PIN`,
-`[led]` and `SET_LED`, `[servo]`, `[temperature_sensor]`, `SET_STEPPER_ENABLE`, `FORCE_MOVE`,
-`SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, `[heater_generic]` and a second extruder. One that
-heats something there is not ends the print. `PID_CALIBRATE` is in the app and not in G-code, and so is
+`SET_STEPPER_ENABLE`, `FORCE_MOVE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, templates for
+lights and pins (`[display_template]`), lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
+and the like) and a second extruder. One that heats something there is not ends the print. `PID_CALIBRATE` is in the app and not in G-code, and so is
 all that `SAVE_CONFIG` is for.
 
 ## Homing
@@ -240,8 +272,8 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 - Klipper's own commands that have to do with what is made (`crates/hs-cnc/src/gcode.rs` reads
   them, with quotes, as Klipper does):
   - when nobody is there: `SET_IDLE_TIMEOUT`;
-  - heat: `SET_HEATER_TEMPERATURE`, `TURN_OFF_HEATERS`, `TEMPERATURE_WAIT`, for `extruder` and
-    `heater_bed`;
+  - heat: `SET_HEATER_TEMPERATURE`, `TURN_OFF_HEATERS`, `TEMPERATURE_WAIT`;
+  - fans, pins, lights and servos: [above](#what-not-every-machine-has);
   - how moves are planned: `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `SET_INPUT_SHAPER`,
     `SET_EXTRUDER_ROTATION_DISTANCE`;
   - where things are: `SET_GCODE_OFFSET`, `SAVE_GCODE_STATE`, `RESTORE_GCODE_STATE` (eight names

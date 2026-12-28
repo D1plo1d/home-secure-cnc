@@ -3,6 +3,7 @@
 use crate::beam::{BeamConfig, Laser};
 use crate::filter::{Shaped, Smoothed, lateness};
 use crate::plan::MOST_ADVANCE;
+use crate::room::Filters;
 use crate::stepper::Stepper;
 use crate::{
     AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
@@ -61,7 +62,8 @@ const fn tail(lag: usize, longest: u32) -> u32 {
 
 /// Turns the plan into step pulses, with much the same work for every sample
 /// whatever the plan is (`docs/motion.md` has the counts).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub struct Renderer {
     kinematics: Kinematics,
     /// X, Y and Z are where the motors are, and not the head: while a machine whose
@@ -98,47 +100,61 @@ pub struct Renderer {
 impl Renderer {
     /// A renderer for a machine at rest at `position`, in millimetres. `None`
     /// if the settings make no sense, or two pins are the same.
+    #[cfg(not(feature = "lent"))]
     pub fn new(config: &MachineConfig, position: [f32; 3]) -> Option<Self> {
-        let [x, y, z] = position.map(units);
-        let position = [x, y, z, 0];
+        Self::is_sound(config).then(|| Self::with(Filters::new(), config, position))
+    }
+
+    /// Whether the settings make sense.
+    pub(crate) fn is_sound(config: &MachineConfig) -> bool {
         let sensible = (0.0..=MOST_ADVANCE).contains(&config.pressure_advance)
             && (0.0..=0.05).contains(&config.pressure_smooth);
         if !sensible {
-            return None;
+            return false;
         }
-        let (lag, longest) = lateness(&config.shapers, config.pressure_smooth);
-        let steppers = [
-            Stepper::new(&config.steppers[0])?,
-            Stepper::new(&config.steppers[1])?,
-            Stepper::new(&config.steppers[2])?,
-            Stepper::new(&config.steppers[3])?,
-        ];
-        let laser = match &config.beam {
-            Some(beam) => Some(Laser::new(beam)?),
-            None => None,
-        };
-        // The extruder's may be the same as the laser's: only one of them works at a time,
+        let (lag, _) = lateness(&config.shapers, config.pressure_smooth);
+        // The extruder's pin may be the same as the laser's: only one of them works at a time,
         // and who has the pins connects them to the one that does.
-        let light = laser.as_ref().map_or(0, Laser::pin);
-        if steppers[..E]
-            .iter()
-            .flat_map(Stepper::pins)
-            .any(|pin| pin == light)
-        {
-            return None;
-        }
-        let mut used = 0;
-        for pin in steppers.iter().flat_map(Stepper::pins) {
-            if used & pin != 0 {
-                return None;
+        let light = match &config.beam {
+            Some(beam) => match Laser::new(beam) {
+                Some(laser) => laser.pin(),
+                None => return false,
+            },
+            None => 0,
+        };
+        let mut used = light;
+        for (i, stepper) in config.steppers.iter().enumerate() {
+            let Some(stepper) = Stepper::new(stepper) else {
+                return false;
+            };
+            if i == E {
+                used &= !light;
             }
-            used |= pin;
+            for pin in stepper.pins() {
+                if used & pin != 0 {
+                    return false;
+                }
+                used |= pin;
+            }
         }
         if let Kinematics::Delta(delta) = &config.kinematics
             && !delta.is_sound()
         {
-            return None;
+            return false;
         }
+        config
+            .shapers
+            .iter()
+            .all(|shaper| Shaped::fits(shaper, lag))
+            && Smoothed::fits(config.pressure_smooth, lag)
+    }
+
+    /// The same with this room. The settings have to be sound, as `new` finds out.
+    pub fn with(room: Filters, config: &MachineConfig, position: [f32; 3]) -> Self {
+        let [x, y, z] = position.map(units);
+        let position = [x, y, z, 0];
+        let (lag, longest) = lateness(&config.shapers, config.pressure_smooth);
+        let [a, b, c] = room.axes;
         let mut renderer = Self {
             kinematics: config.kinematics,
             apart: false,
@@ -147,19 +163,20 @@ impl Renderer {
             ticks: 0,
             position,
             axes: [
-                Shaped::new(&config.shapers[0], lag)?,
-                Shaped::new(&config.shapers[1], lag)?,
-                Shaped::new(&config.shapers[2], lag)?,
+                Shaped::new(a, &config.shapers[0], lag),
+                Shaped::new(b, &config.shapers[1], lag),
+                Shaped::new(c, &config.shapers[2], lag),
             ],
-            extruder: Smoothed::new(config.pressure_smooth, lag)?,
+            extruder: Smoothed::new(room.extruder, config.pressure_smooth, lag),
             pressure_smooth: match config.pressure_advance {
                 // Klipper smooths nothing without it, so nor is there anything to smooth.
                 0.0 => 0.0,
                 _ => config.pressure_smooth,
             },
-            laser,
+            laser: config.beam.as_ref().and_then(Laser::new),
             lights: false,
-            steppers,
+            steppers: [0, 1, 2, 3]
+                .map(|i| Stepper::new(&config.steppers[i]).expect("they have been looked at")),
             lag: lag as u32,
             tail: tail(lag, longest),
             shapers: config.shapers,
@@ -170,7 +187,15 @@ impl Renderer {
         };
         renderer.extruder.set_window(renderer.pressure_smooth);
         renderer.reset(position);
-        Some(renderer)
+        renderer
+    }
+
+    /// Lets go of its room. It is of no use after that.
+    pub(crate) fn take_room(&mut self) -> Filters {
+        Filters {
+            axes: self.axes.each_mut().map(Shaped::take_room),
+            extruder: self.extruder.take_room(),
+        }
     }
 
     /// Calls the place where the machine rests `position`, in units.

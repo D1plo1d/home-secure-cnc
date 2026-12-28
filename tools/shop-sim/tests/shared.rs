@@ -191,6 +191,7 @@ impl Printer {
             bed: None,
             unchecked: false,
             unmeasured: false,
+            things: Vec::new(),
         };
         let mut shop = Shop::new(
             vec![config],

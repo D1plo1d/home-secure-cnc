@@ -14,7 +14,8 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    Answer, Ask, Command, Ended, Kind, Place, Reason, Refusal, Settings, State, Status, Wrong,
+    Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
+    Settings, State, Status, What as Is, Wrong, extra_sections,
 };
 use hs_macro::Macros;
 
@@ -270,6 +271,8 @@ pub struct StationConfig {
     /// Somebody is still going to measure how far something of it moves, so it cannot
     /// change its material by itself either.
     pub unmeasured: bool,
+    /// Fans, lights and the like that not every machine has.
+    pub things: Vec<Thing>,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -278,10 +281,9 @@ pub struct StationConfig {
     pub settings: String,
 }
 
-/// The longest settings of a machine without its macros, and the longest slicing profile, in
-/// bytes.
+/// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
-/// The longest settings with macros.
+/// The longest settings of a machine, with its macros.
 pub const LONGEST_SETTINGS: usize = 9000;
 /// The thinnest layer a printer is trusted with, in micrometres.
 const FINEST: u16 = 80;
@@ -316,7 +318,7 @@ impl StationConfig {
             },
             finest: FINEST,
             nozzle: (read.nozzle * 1000.0) as u16,
-            heat: read.profile.heaters.map(|h| h.map_or(0.0, |h| h.max_temp)),
+            heat: [NOZZLE, BED].map(|i| read.profile.heaters[i].map_or(0.0, |h| h.max_temp)),
             spindle: read.profile.spindle,
             scale: read.profile.laser.map_or(0.0, |laser| laser.scale),
         };
@@ -331,11 +333,60 @@ impl StationConfig {
             bed: read.bed,
             unchecked: read.unchecked,
             unmeasured: read.unmeasured,
+            things: things(&settings, &read.profile),
             slicing,
             settings,
         };
         Ok((config, read))
     }
+}
+
+/// Something that not every machine has: `hs_cnc::Extras`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Thing {
+    /// Its section in the settings, `fan_generic exhaust` say. Nothing for one that sees to
+    /// itself.
+    pub name: String,
+    /// The most that it can be told, and whether there is anything between that and nothing.
+    pub most: f32,
+    /// See [`Self::most`].
+    pub between: bool,
+    /// Which of the machine's sensors it has, if it has one: `hs_cnc::SENSORS`.
+    pub sensor: Option<u8>,
+}
+
+/// All of them, in the order of `hs_cnc::Extras::all`.
+fn things(settings: &str, profile: &Profile) -> Vec<Thing> {
+    let of = |(name, extra): (&str, &Option<Extra>)| {
+        let Some(extra) = extra else {
+            return Thing::default();
+        };
+        let (most, between) = match extra.what {
+            Is::Fan(.., Rule::Cools(cooling)) => (cooling.range[1], true),
+            Is::Pin(_, scale, shares, _) => (scale, shares),
+            Is::Servo(_, _, angle, _) => (angle, true),
+            Is::Heater(at, _) => {
+                let heater = profile.heaters[at as usize];
+                (heater.map_or(0.0, |h| h.max_temp), true)
+            }
+            _ => (1.0, true),
+        };
+        let sensor = match extra.what {
+            Is::Fan(.., Rule::Cools(cooling)) => Some(cooling.sensor),
+            Is::Heater(at, _) | Is::Sensor(at, _) => Some(at),
+            _ => None,
+        };
+        Thing {
+            name: name.into(),
+            most,
+            between,
+            sensor,
+        }
+    };
+    extra_sections(settings)
+        .zip(&profile.extras.all)
+        .map(of)
+        .collect()
 }
 
 /// The macros in a machine's settings, which were looked at when it was set up.

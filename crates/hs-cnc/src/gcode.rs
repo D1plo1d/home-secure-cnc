@@ -94,6 +94,12 @@ impl Line {
     }
 }
 
+fn mark(bytes: impl Iterator<Item = u8>) -> u64 {
+    bytes.fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
+        (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// One of Klipper's own commands: a word, and what it is told, as `KEY=value`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Words<'a> {
@@ -115,6 +121,11 @@ impl<'a> Words<'a> {
         let end = text.iter().position(ends).unwrap_or(text.len());
         let (name, rest) = text.split_at(end);
         Some(Self { name, rest })
+    }
+
+    /// The [`Value::mark`] of a value that is written like this.
+    pub fn mark(name: &[u8]) -> u64 {
+        mark(name.iter().copied())
     }
 
     /// Whether this is the command, in capitals or not.
@@ -244,9 +255,7 @@ impl<'a> Value<'a> {
 
     /// A number that stands for it, and as good as surely for nothing else (FNV-1a).
     pub fn mark(self) -> u64 {
-        self.bytes().fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
-            (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
+        mark(self.bytes())
     }
 }
 

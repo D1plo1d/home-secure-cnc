@@ -6,9 +6,9 @@
 
 use crate::{Printer, printer_config};
 use hs_cnc::{
-    Answer, Block, Command, Controller, FanConfig, FilamentSensor, HeaterConfig, HomeConfig,
-    Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile, Refusal, Settings, State,
-    TICK_MS, Tools, Verify,
+    Answer, Block, Colour, Command, Controller, Extras, FanConfig, FilamentSensor, HEATERS,
+    HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
+    Refusal, SENSORS, Settings, State, TICK_MS, Tools, Verify, What,
 };
 use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -74,7 +74,10 @@ pub fn printer_profile() -> Profile {
                 smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::BED,
             }),
+            None,
+            None,
         ],
+        extras: Extras::NONE,
         fan: FanConfig::USUAL,
         nozzle_fan: NozzleFan::USUAL,
         idle: 600.0,
@@ -96,7 +99,7 @@ pub fn mill_profile() -> Profile {
     let mut profile = printer_profile();
     profile.tools = Tools::only(Kind::Mill);
     profile.sensor = FilamentSensor::None;
-    profile.heaters = [None; 2];
+    profile.heaters = [None; HEATERS];
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;
     profile.home[2] = HomeConfig {
@@ -261,12 +264,14 @@ pub struct Machine<const N: usize = 128> {
     start: [f64; 3],
     /// Where the switches of X, Y and Z, or of a delta's carriages, really are.
     pub ends: [f64; 3],
-    /// Its nozzle and bed.
-    pub blocks: [Block; 2],
+    /// Its nozzle and bed, and what else has a sensor.
+    pub blocks: [Block; HEATERS],
+    /// What the lights in a chain have been told, and when, in milliseconds.
+    pub colours: Vec<(u32, Colour)>,
     /// How many times [`TICK_MS`] it takes until they get the power that they are to have.
     /// None on a real one.
     pub heat_late: usize,
-    powers: VecDeque<[f32; 2]>,
+    powers: VecDeque<[f32; HEATERS]>,
     /// What everything but the motors does.
     pub outputs: Outputs,
     /// How high what the probe touches is, in the machine.
@@ -291,6 +296,9 @@ pub struct Machine<const N: usize = 128> {
     fed_before: f64,
     /// Whether the nozzle's sensor is plugged in.
     pub sensor: bool,
+    /// Its plug is loose: so many of its next readings are nonsense. The heater is looked at
+    /// after every third.
+    pub glitches: u32,
     /// Whether a laser's lid is open.
     pub open: bool,
     /// Whether its chiller has stopped.
@@ -321,6 +329,9 @@ pub struct Machine<const N: usize = 128> {
     pub path: Option<Vec<[f64; 4]>>,
 }
 
+/// How warm the chip says that it is itself, °C.
+pub const CHIP_TEMP: f32 = 45.0;
+
 impl Machine {
     /// A machine whose head was left at `start`.
     pub fn new(profile: Profile, start: [f64; 3]) -> Self {
@@ -342,7 +353,14 @@ impl<const N: usize> Machine<N> {
             ends: profile.home.map(|home| f64::from(home.at)),
             profile,
             start,
-            blocks: [Block::new(5.0, 0.012), Block::new(1.2, 0.006)],
+            blocks: [
+                Block::new(5.0, 0.012),
+                Block::new(1.2, 0.006),
+                // A chamber, and something that the bed warms.
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
+            ],
+            colours: Vec::new(),
             heat_late: 0,
             powers: VecDeque::new(),
             outputs: Outputs::default(),
@@ -357,6 +375,7 @@ impl<const N: usize> Machine<N> {
             went_by: 0.0,
             fed_before: 0.0,
             sensor: true,
+            glitches: 0,
             open: false,
             uncooled: false,
             lit: false,
@@ -556,17 +575,30 @@ impl<const N: usize> Machine<N> {
             inputs.probe |= !pin;
         }
         if self.ms.is_multiple_of(TICK_MS) {
-            self.powers.push_back(self.outputs.heat);
+            let [nozzle, bed] = self.outputs.heat;
+            // What nothing heats the bed warms.
+            let mut heat = [nozzle, bed, bed, bed];
+            for extra in self.profile.extras.all.iter().flatten() {
+                if let What::Heater(at, slot) = extra.what {
+                    heat[at as usize] = self.outputs.slots[slot as usize].share;
+                }
+            }
+            self.powers.push_back(heat);
             let late = self.powers.len() > self.heat_late;
             let powers = match late {
                 true => self.powers.pop_front().unwrap_or_default(),
-                false => [0.0; 2],
+                false => [0.0; HEATERS],
             };
-            let readings = [0, 1].map(|i| {
+            let mut readings = [Some(CHIP_TEMP); SENSORS];
+            for (i, reading) in readings.iter_mut().enumerate().take(HEATERS) {
                 let seen = self.blocks[i].step(powers[i], TICK_MS as f32 / 1000.0);
-                (i == 1 || self.sensor).then_some(seen)
-            });
+                *reading = (i != 0 || self.sensor && self.glitches == 0).then_some(seen);
+            }
+            self.glitches = self.glitches.saturating_sub(1);
             self.outputs = self.controller.tick(self.ms, readings);
+            while let Some(colour) = self.controller.colour() {
+                self.colours.push((self.ms, colour));
+            }
         }
         while !self.fed
             && let Some((at, room)) = self.controller.wants()

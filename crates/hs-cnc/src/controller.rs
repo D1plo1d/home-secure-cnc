@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::extra::{Around, Works};
 use crate::gcode::Words;
-use crate::script::{LINE, Script};
+use crate::script::{LINE, LINES, Script};
 use crate::{
-    Answer, Ask, BED, Fan, FilamentSensor, HEAT_STEP, HeatFault, Heater, Kind, Line, NOZZLE, Names,
-    Profile, Retraction, Shaping, Stands, command,
+    Answer, Ask, BED, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater,
+    Kind, Level, Line, NOZZLE, Names, Profile, Retraction, SENSORS, SLOTS, Set, Shaping, Stands,
+    What, command,
 };
 use hs_motion::{
-    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, SLOT_HZ, SLOTS_PER_SAMPLE,
-    millimetres, units,
+    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, Room, SLOT_HZ,
+    SLOTS_PER_SAMPLE, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabsf, sincosf, sqrtf};
 
@@ -149,7 +151,8 @@ pub enum Reason {
 pub enum Fault {
     /// Somebody pressed stop.
     Pressed,
-    /// Something is wrong with this heater.
+    /// Something is wrong with this heater, or what is behind the last of them is a sensor alone:
+    /// one of [`SENSORS`](crate::SENSORS).
     Heat(usize, HeatFault),
     /// This axis did not find its switch, or its switch is stuck.
     Switch(usize),
@@ -263,6 +266,10 @@ pub enum Command {
     Heat(usize, f32),
     /// Turn the part's fan, from 0 to 1.
     Fan(f32),
+    /// Has one of the machine's other things do something, by its place in
+    /// [`Extras::all`](crate::Extras): how fast, as `SET_PIN` has it, how far or how hot, or red,
+    /// green, blue and white.
+    Set(u8, [f32; 4]),
     /// Run jobs at this share of their speed, from 0.1 to 3.
     Speed(f32),
     /// Run a laser's job at this share of its power, from 0.1 to 2, but never above the most
@@ -354,6 +361,9 @@ pub struct Inputs {
 pub struct Outputs {
     /// Power for the nozzle and the bed, from 0 to 1.
     pub heat: [f32; 2],
+    /// What the board's spare pins do, for those that have something to do:
+    /// [`Extras::slots`](crate::Extras).
+    pub slots: [Level; SLOTS],
     /// The part's fan, from 0 to 1.
     pub fan: f32,
     /// The nozzle's own fan, which keeps the heat out of the filament above it, from 0 to 1.
@@ -403,6 +413,12 @@ pub struct Status {
     pub heat_again: [f32; 2],
     /// See [`Command::BedRests`].
     pub bed_rests: f32,
+    /// What the machine's other things are at: how fast, how much or how hot, how hot they
+    /// should be, and how fast or hard they go for that. In the order of [`Extras::all`](crate::Extras).
+    pub extras: [[f32; 3]; EXTRAS],
+    /// How often each sensor has read what cannot be for a moment, since the last job began:
+    /// its wire may be loose.
+    pub glitches: [u16; SENSORS],
     /// Whether it is waiting for a heater.
     pub heating: bool,
     /// The fan, from 0 to 1.
@@ -455,9 +471,9 @@ pub struct Status {
     /// they are.
     pub holds: bool,
     /// Which heaters are finding out their settings.
-    pub tuning: [bool; 2],
+    pub tuning: [bool; HEATERS],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
-    pub tuned: [Option<[f32; 3]>; 2],
+    pub tuned: [Option<[f32; 3]>; HEATERS],
     /// How often the job did not come in time, since it began, so that the head had to slow
     /// down for no other reason.
     pub waits: u32,
@@ -521,6 +537,8 @@ enum Change {
     Heat(usize, f32),
     /// A laser's air.
     Air(bool),
+    /// One of the machine's other things.
+    Extra(u8, Set),
 }
 
 /// What a job waits for before its next line.
@@ -789,17 +807,72 @@ struct Saved {
     at: [f64; 3],
 }
 
+/// What is large in a [`Controller`]: see [`hs_motion::Rooms`].
+#[derive(Debug, Default)]
+pub struct Rooms {
+    motion: hs_motion::Rooms,
+    fed: Room<u8>,
+    text: Room<u8>,
+}
+
+/// Memory for [`Rooms`], for a controller with room for `N` moves. Nothing but zeros.
+#[cfg(feature = "lent")]
+#[derive(Debug)]
+pub struct Space<const N: usize> {
+    motion: hs_motion::Space<N>,
+    fed: [u8; FED],
+    text: [u8; LINES],
+}
+
+#[cfg(feature = "lent")]
+impl<const N: usize> Space<N> {
+    /// That.
+    pub const NEW: Self = Self {
+        motion: hs_motion::Space::NEW,
+        fed: [0; FED],
+        text: [0; LINES],
+    };
+
+    /// Lends it all.
+    pub fn lend(&'static mut self) -> Rooms {
+        Rooms {
+            motion: self.motion.lend(),
+            fed: &mut self.fed,
+            text: &mut self.text,
+        }
+    }
+}
+
+#[cfg(not(feature = "lent"))]
+impl Rooms {
+    /// Room for `count` moves.
+    pub fn new(count: usize) -> Self {
+        let zeros = |count: usize| -> Room<u8> { alloc::vec![0; count].into() };
+        Self {
+            motion: hs_motion::Rooms::new(count),
+            fed: zeros(FED),
+            text: zeros(LINES),
+        }
+    }
+}
+
 /// A 3D printer or CNC machine, with room for `N` queued moves.
 ///
 /// Call [`Self::render`] for pulses, [`Self::work`] again and again in between,
 /// and [`Self::tick`] ten times a second. None of them takes long.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub struct Controller<const N: usize> {
     profile: Profile,
     engine: Engine<N>,
-    heaters: [Option<Heater>; 2],
+    heaters: [Option<Heater>; HEATERS],
     /// What they get until the next look at them.
-    power: [f32; 2],
+    power: [f32; HEATERS],
+    /// The machine's other things, what the sensors say that are no heater's, °C, and how often
+    /// in a row and in all that was nonsense.
+    extras: Works,
+    temps: [f32; SENSORS],
+    odd: [(u8, u16); SENSORS],
     /// Calls of [`Self::tick`] until then.
     look_in: u32,
     state: State,
@@ -810,7 +883,8 @@ pub struct Controller<const N: usize> {
     /// Nobody has told it the time yet.
     fresh: bool,
 
-    fed: [u8; FED],
+    /// Room for [`FED`] bytes.
+    fed: Room<u8>,
     fed_from: u32,
     fed_to: u32,
     line: [u8; LINE],
@@ -931,7 +1005,7 @@ pub struct Controller<const N: usize> {
     aside: Option<[f32; 3]>,
     parked: bool,
     /// What to heat the nozzle and bed to again after a long pause.
-    reheat: [f32; 2],
+    reheat: [f32; HEATERS],
     /// How hot the bed stays meanwhile.
     bed_rests: f32,
     spindle_before: f32,
@@ -941,33 +1015,72 @@ impl<const N: usize> Controller<N> {
     /// A machine that has just been switched on. `delay` is how long the pins
     /// are behind [`Self::render`], in seconds. `None` if the profile makes no
     /// sense.
+    #[cfg(not(feature = "lent"))]
     pub fn new(profile: &Profile, delay: f32) -> Option<Self> {
+        Self::is_sound(profile, delay).then(|| Self::with(Rooms::new(N), profile, delay))
+    }
+
+    fn start(profile: &Profile) -> [f32; 3] {
         let limits = &profile.engine.limits;
-        let start = [0, 1, 2].map(|i| 0.0f32.clamp(limits.min[i], limits.max[i]));
+        [0, 1, 2].map(|i| 0.0f32.clamp(limits.min[i], limits.max[i]))
+    }
+
+    /// Whether the profile makes sense.
+    pub fn is_sound(profile: &Profile, delay: f32) -> bool {
         let mut order = profile.home_order;
         order.sort_unstable();
-        if order != [0, 1, 2] || !(0.0..1.0).contains(&delay) {
-            return None;
+        order == [0, 1, 2]
+            && (0.0..1.0).contains(&delay)
+            && profile.engine.is_sound(Self::start(profile))
+    }
+
+    /// Makes this another machine that has just been switched on, in the same room, and at
+    /// once: only at rest, with every pulse out. `false` if the profile makes no sense, and it
+    /// is what it was then.
+    #[inline(never)]
+    pub fn become_another(&mut self, profile: &Profile) -> bool {
+        if !Self::is_sound(profile, self.delay) {
+            return false;
         }
+        let rooms = Rooms {
+            motion: self.engine.take_rooms(),
+            fed: core::mem::take(&mut self.fed),
+            text: self.script.take_room(),
+        };
+        *self = Self::with(rooms, profile, self.delay);
+        true
+    }
+
+    /// The same as `new`, in this room, which has to be for `N` moves.
+    ///
+    /// # Panics
+    ///
+    /// If the profile makes no [sense](Self::is_sound).
+    #[inline(never)]
+    pub fn with(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
+        let engine = Engine::with(rooms.motion, &profile.engine, Self::start(profile));
         let mut new = Self {
             profile: *profile,
-            engine: Engine::new(&profile.engine, start)?,
+            engine: engine.expect("it is sound"),
             heaters: profile.heaters.map(|h| h.map(Heater::new)),
-            power: [0.0; 2],
+            power: [0.0; HEATERS],
+            extras: Works::new(&profile.extras),
+            temps: [0.0; SENSORS],
+            odd: [(0, 0); SENSORS],
             look_in: 0,
             state: State::Idle,
             delay,
             now: 0,
             since: 0,
             fresh: true,
-            fed: [0; FED],
+            fed: rooms.fed,
             fed_from: 0,
             fed_to: 0,
             line: [0; LINE],
             line_len: 0,
             line_no: 0,
             names: Names::NONE,
-            script: Script::new(),
+            script: Script::new(rooms.text),
             ends: None,
             called: 0,
             began: 0,
@@ -1039,7 +1152,7 @@ impl<const N: usize> Controller<N> {
             reason: Reason::Asked,
             aside: None,
             parked: false,
-            reheat: [0.0; 2],
+            reheat: [0.0; HEATERS],
             bed_rests: 0.0,
             spindle_before: 0.0,
         };
@@ -1051,13 +1164,14 @@ impl<const N: usize> Controller<N> {
             // where they are.
             new.part();
         }
-        Some(new)
+        new
     }
 
     /// How things stand.
     pub fn status(&self) -> Status {
         let [x, y, z, e] = self.engine.position();
-        let heat = |f: fn(&Heater) -> f32| self.heaters.map(|h| h.as_ref().map_or(0.0, f));
+        let heat =
+            |f: fn(&Heater) -> f32| [NOZZLE, BED].map(|i| self.heaters[i].as_ref().map_or(0.0, f));
         Status {
             state: self.state,
             tool: self.tool,
@@ -1075,8 +1189,13 @@ impl<const N: usize> Controller<N> {
             minutes_left: self.minutes_left,
             heat: heat(Heater::now),
             heat_target: heat(Heater::target),
-            heat_again: self.reheat,
+            heat_again: [self.reheat[NOZZLE], self.reheat[BED]],
             bed_rests: self.bed_rests,
+            extras: self.extras.says(&self.around(false), &self.power),
+            glitches: core::array::from_fn(|i| {
+                let heater = self.heaters.get(i).and_then(Option::as_ref);
+                heater.map_or(self.odd[i].1, Heater::glitches)
+            }),
             heating: matches!(self.hold, Some(Hold::Heat(_) | Hold::HeatWithin(..)))
                 || (self.state == State::Resuming && !self.is_hot()),
             fan: self.fan,
@@ -1498,6 +1617,17 @@ impl<const N: usize> Controller<N> {
                 self.fan = to;
                 Ok(())
             }
+            Command::Set(at, to) => {
+                let extras = &self.profile.extras.all;
+                let what = extras.get(at as usize).copied().flatten().map(|e| e.what);
+                let what = what.ok_or(Refusal::CannotDo)?;
+                if let What::Heater(heater, _) = what {
+                    return self.command(Command::Heat(heater.into(), to[0]));
+                }
+                let set = Works::told(&what, to).ok_or(Refusal::CannotDo)?;
+                self.extras.set(at.into(), set);
+                Ok(())
+            }
             Command::Speed(to) => {
                 if !(0.1..=3.0).contains(&to) {
                     return Err(Refusal::CannotDo);
@@ -1803,6 +1933,29 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// What a sensor says, °C, whether or not there is a heater to it.
+    fn temp(&self, which: usize) -> f32 {
+        let heater = self.heaters.get(which).and_then(Option::as_ref);
+        heater.map_or(self.temps[which], Heater::now)
+    }
+
+    /// See [`Around`].
+    fn around(&self, looked: bool) -> Around {
+        Around {
+            targets: self.heaters.map(|h| h.map_or(0.0, |h| h.target())),
+            temps: core::array::from_fn(|i| self.temp(i)),
+            holds: self.holds(),
+            stopped: matches!(self.state, State::Stopped(_)),
+            looked,
+        }
+    }
+
+    /// What the lights in a chain are told next, if anything. To be asked until there is
+    /// nothing more, after every [`Self::tick`].
+    pub fn colour(&mut self) -> Option<Colour> {
+        self.extras.colour()
+    }
+
     // ---- Stopping ----
 
     /// Turns everything off, now.
@@ -1833,7 +1986,7 @@ impl<const N: usize> Controller<N> {
         for heater in self.heaters.iter_mut().flatten() {
             heater.set(0.0);
         }
-        self.reheat = [0.0; 2];
+        self.reheat = [0.0; HEATERS];
         self.bed_rests = 0.0;
         self.fan = 0.0;
         self.changes_waiting = 0;
@@ -1957,6 +2110,9 @@ impl<const N: usize> Controller<N> {
     fn begin(&mut self, len: u32) {
         self.forget();
         self.watched = true;
+        self.odd = self.odd.map(|(times, _)| (times, 0));
+        let heaters = self.heaters.iter_mut().flatten();
+        heaters.for_each(Heater::forget_glitches);
         self.was = self.engine.place();
         self.furthest = self.was[E];
         self.wheel.2 = self.was[E];
@@ -2397,7 +2553,7 @@ impl<const N: usize> Controller<N> {
                 self.hold = None;
             }
             Some(Hold::HeatWithin(which, low, high)) => {
-                if self.heaters[which].is_some_and(|h| !(low..=high).contains(&h.now())) {
+                if !(low..=high).contains(&self.temp(which)) {
                     return false;
                 }
                 self.hold = None;
@@ -2713,6 +2869,7 @@ impl<const N: usize> Controller<N> {
             speed: self.speed,
             flow: self.modes.flow,
             relative: [self.modes.relative, self.modes.relative_e],
+            extras: self.extras.says(&self.around(false), &self.power),
             heat: [NOZZLE, BED].map(|i| {
                 let heater = self.heaters[i].as_ref()?;
                 let target = target(i).unwrap_or(heater.target());
@@ -2747,10 +2904,17 @@ impl<const N: usize> Controller<N> {
             Some(number) if !range.contains(&number) => Err(Trouble::CannotDo),
             number => Ok(number),
         };
-        let which = |key: &str| match words.value(key) {
-            Some(name) if name.is("extruder") => Ok(NOZZLE),
-            Some(name) if name.is("heater_bed") => Ok(BED),
-            _ => Err(Trouble::CannotDo),
+        let which = |key: &str| {
+            let name = words.value(key).ok_or(Trouble::CannotDo)?;
+            let mut room = [0; 64];
+            match name.text(&mut room).map_err(|_| Trouble::CannotDo)? {
+                "extruder" => Ok(NOZZLE),
+                "heater_bed" => Ok(BED),
+                name => {
+                    let sensor = self.extras.sensor(name, key == "HEATER");
+                    sensor.ok_or(Trouble::CannotDo)
+                }
+            }
         };
         // There is one extruder, so naming it is as good as not.
         let extruder = || match words.value("EXTRUDER") {
@@ -2767,8 +2931,11 @@ impl<const N: usize> Controller<N> {
         let sound = || words.check().map_err(|_| Trouble::Unreadable);
         match &*name {
             b"TURN_OFF_HEATERS" => {
-                self.change(Change::Heat(NOZZLE, 0.0));
-                self.change(Change::Heat(BED, 0.0));
+                for heater in 0..HEATERS {
+                    if self.heaters[heater].is_some() {
+                        self.change(Change::Heat(heater, 0.0));
+                    }
+                }
             }
             b"SET_IDLE_TIMEOUT" => {
                 sound()?;
@@ -2787,7 +2954,7 @@ impl<const N: usize> Controller<N> {
                 sound()?;
                 let which = which("SENSOR")?;
                 let (low, high) = (number("MINIMUM")?, number("MAXIMUM")?);
-                if self.heaters[which].is_none() {
+                if which < 2 && self.heaters[which].is_none() {
                     return Err(Trouble::CannotDo);
                 }
                 if low.is_none() && high.is_none() {
@@ -2947,7 +3114,11 @@ impl<const N: usize> Controller<N> {
             }
             b"CANCEL_PRINT" if self.script.is_on => self.ends = Some(Ends::Cancels),
             b"CANCEL_PRINT" => self.after(Then::Cancel),
-            _ => {}
+            _ => {
+                if let Some((at, set)) = self.extras.read(words)? {
+                    self.change(Change::Extra(at, set));
+                }
+            }
         }
         Ok(())
     }
@@ -3630,6 +3801,15 @@ impl<const N: usize> Controller<N> {
     /// waits until it does.
     fn change(&mut self, change: Change) {
         if self.is_reading() {
+            // The nozzle, the bed and the part's fan are known. What it had everything else do
+            // is found out like this.
+            match change {
+                Change::Extra(at, set) => self.extras.set(at.into(), set),
+                Change::Heat(which, to) if which > BED => {
+                    let _ = self.heat(which, to);
+                }
+                _ => {}
+            }
             return;
         }
         if self.changes_waiting == CHANGES {
@@ -3648,6 +3828,7 @@ impl<const N: usize> Controller<N> {
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
             }
+            Change::Extra(at, set) => self.extras.set(at.into(), set),
         }
         self.changes.rotate_left(1);
         self.changes_waiting -= 1;
@@ -4840,7 +5021,7 @@ impl<const N: usize> Controller<N> {
     /// To be called ten times a second ([`TICK_MS`]) with the time in
     /// milliseconds, which may wrap round, and what the nozzle's and the bed's
     /// sensors read, °C. Says what to do with everything that is not a motor.
-    pub fn tick(&mut self, now: u32, readings: [Option<f32>; 2]) -> Outputs {
+    pub fn tick(&mut self, now: u32, readings: [Option<f32>; SENSORS]) -> Outputs {
         self.now = now;
         // One that is new on a machine that has been on for long has not been idle for
         // that long: what was asked of it before this counts from now.
@@ -4859,13 +5040,14 @@ impl<const N: usize> Controller<N> {
         {
             self.pause_soon(Reason::RanOut);
         }
-        if self.look_in == 0 {
+        let looked = self.look_in == 0;
+        if looked {
             self.look_in = LOOK_EVERY;
             self.look(readings);
         }
         self.look_in -= 1;
         if matches!(self.state, State::Stopped(_)) {
-            self.power = [0.0; 2];
+            self.power = [0.0; HEATERS];
         }
         for (power, heater) in self.power.iter_mut().zip(&self.heaters) {
             // Off is at once, not at the next look.
@@ -4909,7 +5091,7 @@ impl<const N: usize> Controller<N> {
                     }
                 }
                 State::Waiting(_) => {
-                    let rests = [0.0, self.bed_rests];
+                    let rests = [0.0, self.bed_rests, 0.0, 0.0];
                     for ((heater, reheat), rest) in
                         self.heaters.iter_mut().zip(&mut self.reheat).zip(rests)
                     {
@@ -4939,8 +5121,11 @@ impl<const N: usize> Controller<N> {
         let fan = fan.step(wanted, TICK_MS);
         let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
+        let around = self.around(looked);
+        let slots = self.extras.tick(TICK_MS, &around, &self.power);
         Outputs {
-            heat: self.power,
+            heat: [self.power[NOZZLE], self.power[BED]],
+            slots,
             fan,
             nozzle_fan,
             air: match is_laser {
@@ -4956,9 +5141,30 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Looks at the heaters, every [`HEAT_STEP`].
-    fn look(&mut self, readings: [Option<f32>; 2]) {
-        for i in 0..2 {
-            let Some(heater) = &mut self.heaters[i] else {
+    fn look(&mut self, readings: [Option<f32>; SENSORS]) {
+        let ranges = self.extras.ranges();
+        for i in 0..SENSORS {
+            let Some(Some(heater)) = self.heaters.get_mut(i) else {
+                let Some([low, high]) = ranges[i] else {
+                    continue;
+                };
+                let (times, all) = &mut self.odd[i];
+                match readings[i].filter(|temp| (low..=high).contains(temp)) {
+                    Some(temp) => {
+                        self.temps[i] = temp;
+                        *all += u16::from(*times > 0);
+                        *times = 0;
+                    }
+                    // As with a heater.
+                    None => *times = times.saturating_add(1),
+                }
+                if *times == 4 && !matches!(self.state, State::Stopped(_)) {
+                    let fault = match readings[i] {
+                        Some(temp) if temp > high => HeatFault::TooHot,
+                        _ => HeatFault::Sensor,
+                    };
+                    self.stop(Fault::Heat(i, fault));
+                }
                 continue;
             };
             match heater.step(readings[i]) {
