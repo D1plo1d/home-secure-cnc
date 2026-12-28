@@ -54,7 +54,8 @@ pub struct Line {
 impl Line {
     /// Begins with this number. If the board expects the one after it, what it answers looks as
     /// if it had got the first. So whoever gets no other answer begins again with
-    /// [`Self::number`].
+    /// [`Self::number`], and what may not wait for that is said twice: the board gets one of
+    /// them.
     pub fn new(first: u8) -> Self {
         Self {
             waiting: [0; WAITING],
@@ -142,6 +143,10 @@ impl Line {
             len += next;
             self.from = (self.from + 1 + next) % WAITING;
             self.held -= 1 + next;
+            if !self.known {
+                // What is said twice then goes in two blocks, see `new`.
+                break;
+            }
         }
         self.flying[self.count].len = len as u8;
         self.count += 1;

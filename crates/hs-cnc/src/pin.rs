@@ -48,8 +48,11 @@ pub enum Does {
     Feels(u8),
 }
 
-/// The switches of X, Y and Z, the probe, and the filament's.
-pub const SWITCHES: usize = 5;
+/// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses.
+pub const SWITCHES: usize = 6;
+/// The last of [`SWITCHES`]: what feels the nozzle pressing on it, somewhere beside the bed.
+/// Those that lift the nozzle stop by themselves then.
+pub const PRESSED: u8 = 5;
 
 /// How the boards are that the machine has of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

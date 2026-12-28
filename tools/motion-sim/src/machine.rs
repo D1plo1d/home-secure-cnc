@@ -290,6 +290,10 @@ pub struct Machine<const N: usize = 128> {
     /// A gantry that hangs at four corners, each with a motor of its own on a board of its own: two
     /// that are opposite to each other, and how much higher each really is than it should be.
     pub gantry: Option<([[f64; 2]; 2], [f64; 4])>,
+    /// How much higher the nozzle is when its probe feels something than the settings say.
+    pub probe_off: f64,
+    /// Where something feels the nozzle pressing on it, and how high that is.
+    pub pad: Option<([f64; 2], f64)>,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
     /// touch it felt still shows.
     pin: (bool, bool, u32),
@@ -388,6 +392,8 @@ impl<const N: usize> Machine<N> {
             plate: f64::NEG_INFINITY,
             bed: |_, _| 0.0,
             gantry: None,
+            probe_off: 0.0,
+            pad: None,
             pin: (false, false, 0),
             dragged: 0,
             before: [start[0], start[1]],
@@ -565,7 +571,8 @@ impl<const N: usize> Machine<N> {
     fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
         let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
         let up = self.height([there[0], there[1]], at[2]);
-        let touches = up - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
+        let touches =
+            up - f64::from(probe.height) - self.probe_off <= (self.bed)(there[0], there[1]);
         if !probe.pin {
             return touches;
         }
@@ -617,6 +624,10 @@ impl<const N: usize> Machine<N> {
                 at <= self.ends[i]
             };
             inputs.home[i] = self.switches && there && !home.by_hand;
+        }
+        if let Some((place, height)) = self.pad {
+            let near = (0..2).all(|i| (at[i] - place[i]).abs() < 4.0);
+            inputs.presses.0 = near && self.height([at[0], at[1]], at[2]) <= height;
         }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);

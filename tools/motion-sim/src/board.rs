@@ -127,6 +127,8 @@ pub struct Sim {
     pub waited: usize,
     /// How much of the time the bus has been busy, at most, in any tenth of a second.
     pub busiest: f64,
+    /// For how long what waited for a serial wire kept that busy, at most, in milliseconds.
+    pub backlog: f64,
     /// All of that, and how many tenths of a second.
     pub busy: (f64, f64),
     used: f64,
@@ -157,6 +159,7 @@ impl Sim {
             waited: 0,
             busiest: 0.0,
             busy: (0.0, 0.0),
+            backlog: 0.0,
             used: 0.0,
         }
     }
@@ -185,7 +188,14 @@ impl Sim {
             probe = home[2];
             home[2] = false;
         }
-        let pressed = [home[0], home[1], home[2], probe, !inputs.no_filament];
+        let pressed = [
+            home[0],
+            home[1],
+            home[2],
+            probe,
+            !inputs.no_filament,
+            inputs.presses.0,
+        ];
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
             let mut sensors = own.sensors.iter().enumerate();
             for job in &board.jobs {
@@ -376,13 +386,17 @@ impl Sim {
             };
             // What the chip keeps goes out at the pace of the wire.
             own.busy[0] = own.busy[0].max(now as f64);
-            while own.hears.len() < 16
+            while own.busy[0] < now as f64 + 1500.0
                 && let Some((data, len)) = board.say(now)
             {
                 own.busy[0] += len as f64 * 1e7 / f64::from(baud);
                 let len = len as u8;
                 own.hears
                     .push_back((own.busy[0], Frame { id: 0, data, len }));
+            }
+            if matches!(own.at, At::Serial(..)) {
+                let waits = (own.busy[0] - now as f64) / 1000.0;
+                self.backlog = self.backlog.max(waits);
             }
         }
     }

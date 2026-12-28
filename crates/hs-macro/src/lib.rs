@@ -419,6 +419,17 @@ impl Macros {
             "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
                 self.answer(&name, stands);
             }
+            // By how much somebody wants it to be off is kept, as with Sovol's own.
+            "Z_OFFSET_CALIBRATION" => {
+                let kept = self.kept.iter().find(|(name, _)| name == "offsetadjust");
+                let adjust = kept.and_then(|(_, value)| {
+                    value.trim_matches(['\'', '"']).trim().parse::<f32>().ok()
+                });
+                give(&format!(
+                    "Z_OFFSET_CALIBRATION ADJUST={:.4}",
+                    adjust.unwrap_or(0.0)
+                ))?;
+            }
             "BED_MESH_CALIBRATE" => match self.adapted(line) {
                 Some(line) => give(&line)?,
                 None => give(line)?,

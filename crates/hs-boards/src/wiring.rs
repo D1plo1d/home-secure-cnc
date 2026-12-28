@@ -6,7 +6,7 @@
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, Settings, Thermistor, Why, Wrong};
+use hs_cnc::{Config, Does, PRESSED, SWITCHES, Settings, Thermistor, Why, Wrong};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -445,6 +445,15 @@ impl Wiring {
                 return Err(no);
             }
         }
+        // So do those that lift the nozzle, if it presses on something.
+        for board in &self.boards {
+            let presses = |job: &Job| job.does == Does::Feels(PRESSED);
+            let lifts = |board: &Board| board.motors.iter().filter(|m| m.axis == 2).count();
+            let all: usize = self.boards.iter().map(lifts).sum();
+            if board.jobs.iter().any(presses) && (lifts(board) == 0 || lifts(board) != all) {
+                return Err(wrong("probe_pressure", "pin", Why::Clash));
+            }
+        }
         Ok(())
     }
 
@@ -476,7 +485,7 @@ impl Wiring {
             reads: reads.fold(0, |all, i| all | 1 << i),
             fan: self.does(|does| *does == Does::Fan),
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
-            feels: (0..5)
+            feels: (0..SWITCHES as u8)
                 .filter(|i| self.does(|does| *does == Does::Feels(*i)))
                 .fold(0, |all, i| all | 1 << i),
             lights: self.does(|does| matches!(does, Does::Chain(..))),

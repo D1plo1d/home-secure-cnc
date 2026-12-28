@@ -31,8 +31,9 @@ use crate::extra::{
 use crate::{
     BED, BedArea, Control, Cooling, Does, Extra, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Kind, LIFTS, Laser, Lifts, More, NOZZLE, Names, NozzleFan, Order,
-    Pin, Probe, Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS,
-    Samples, Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
+    PRESSED, Pin, Presses, Probe, Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS,
+    SMOOTH_TIME, SPARE_PINS, SWITCHES, Samples, Shaping, Slot, Source, Thermistor, Tools, Verify,
+    What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -49,7 +50,7 @@ pub struct Settings {
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
     /// pressed, and not when it is let go; then the same of a probe that is not Z's
     /// switch, and of the filament's switch while there is filament.
-    pub closes: [bool; 5],
+    pub closes: [bool; SWITCHES],
     /// Width of the nozzle, in millimetres. Zero for a mill.
     pub nozzle: f32,
     /// How far filament goes from where it is pushed in to the nozzle, in
@@ -347,7 +348,7 @@ impl Settings {
             slow: 2.0,
             back_off: 4.0,
         }; 3];
-        let mut closes = [false; 5];
+        let mut closes = [false; SWITCHES];
         let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
         let belt = match config.get("home_secure", "belt_clear") {
             None if !endless => None,
@@ -423,7 +424,7 @@ impl Settings {
         }
         profile.belt = belt;
         // The filament's is known already.
-        closes[4] = all.closes[4];
+        closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
         Ok(all)
     }
@@ -635,7 +636,14 @@ impl Settings {
                 more: more(config)?,
             },
             sensors,
-            closes: [false, false, false, false, filament.1],
+            closes: [
+                false,
+                false,
+                false,
+                false,
+                filament.1,
+                is_reversed(config.get("probe_pressure", "pin")),
+            ],
             nozzle: match prints {
                 false => 0.0,
                 true => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
@@ -662,7 +670,7 @@ impl Settings {
         let mut ends = [0.0; 3];
         let mut angles = [210.0, 330.0, 90.0];
         let mut home = [None; 3];
-        let mut closes = [false; 5];
+        let mut closes = [false; SWITCHES];
         for (i, tower) in TOWERS.into_iter().enumerate() {
             // Those of the first count for the others, unless they say otherwise.
             arms[i] = match i {
@@ -743,7 +751,7 @@ impl Settings {
             profile.bed = bed(config, &probe, min, max)?;
         }
         // The filament's is known already.
-        closes[4] = all.closes[4];
+        closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
         if !profile.engine.is_sound([0.0, 0.0, low.max(0.0)]) {
             return Err(wrong(p, "delta_radius", Why::Clash));
@@ -978,7 +986,39 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         more.across[1] = across(tilt)?;
     }
     more.lifts = lifts(config, &across)?;
+    more.presses = presses(config)?;
     Ok(more)
+}
+
+/// How it is found out how high the nozzle is over its probe: Sovol's `[z_offset_calibration]`, with
+/// a pad beside the bed that feels being pressed, `[probe_pressure]`. That has to be on a board of
+/// the machine's own, which stops the motors that press.
+fn presses(config: &Config<'_>) -> Result<Option<Presses>, Wrong> {
+    let (section, pad) = ("z_offset_calibration", "probe_pressure");
+    let is_there = config
+        .get(pad, "pin")
+        .is_some_and(|pin| config.is_on_board(pin));
+    if !config.has(section) || !is_there {
+        return Ok(None);
+    }
+    let at = |key| {
+        let at = config.pair(section, key, false)?;
+        at.ok_or(wrong(section, key, Why::Missing))
+    };
+    let or = |key, usual, range| config.number_or(section, key, usual, range);
+    let speed = config.number_or(pad, "speed", 5.0, 0.1..=20.0)?;
+    Ok(Some(Presses {
+        middle: at("center_xy_position")?,
+        pad: at("endstop_xy_position")?,
+        hop: [
+            or("z_hop", 10.0, 1.0..=100.0)?,
+            or("z_hop_speed", 5.0, 0.1..=100.0)?,
+        ],
+        across: or("speed", 180.0, 0.1..=1000.0)?,
+        thick: or("internalendstopoffset", 0.75, -10.0..=10.0)?,
+        speed,
+        samples: samples(config, pad)?,
+    }))
 }
 
 /// How several motors make level what they lift: `[quad_gantry_level]`, or `[z_tilt]`.
@@ -1274,6 +1314,9 @@ fn wired(
         }
     } else if !config.found(probe, "probe", "pin") {
         config.found(probe, "smart_effector", "pin");
+    }
+    if config.has("z_offset_calibration") {
+        config.found(Does::Feels(PRESSED), "probe_pressure", "pin");
     }
     let filament = config.sections().find(|name| {
         let kind = name.split_ascii_whitespace().next();
@@ -2344,7 +2387,7 @@ mod tests {
         assert_eq!((bed.max_temp, bed.verify), (130.0, Verify::BED));
         assert_eq!(s.sensors, [Thermistor::epcos(); HEATERS]);
         assert_eq!(s.profile.home[0].fast, 50.0);
-        assert_eq!((s.nozzle, s.closes), (0.4, [false; 5]));
+        assert_eq!((s.nozzle, s.closes), (0.4, [false; SWITCHES]));
         assert_eq!(s.profile.tools, Tools::only(Kind::Printer));
     }
 

@@ -49,10 +49,10 @@ pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use lift::{LIFTS, Lifts};
-pub use pin::{BoardFault, Boards, Does, Pin, SWITCHES};
+pub use pin::{BoardFault, Boards, Does, PRESSED, Pin, SWITCHES};
 pub use profile::{
-    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Probe, Profile, Retraction, Samples,
-    Shaping, Source, TILTS, Tools,
+    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,
+    Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Scale, Thermistor};

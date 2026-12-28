@@ -394,24 +394,28 @@ fn a_sensor_that_comes_off_stops_it() {
 
 #[test]
 fn a_driver_that_loses_its_power_stops_it() {
-    let Some(mut machine) = ready(1_000_000, None) else {
-        return;
-    };
-    let (job, _) = job(20);
-    machine.start(&job);
-    assert!(
-        machine.until(200, |machine| status(machine).used > 10.0),
-        "{:?}",
-        status(&machine)
-    );
-    // It forgets what it was told, and would make other steps of the same pulses.
-    board(&mut machine).powered = false;
-    machine.run(3);
-    board(&mut machine).powered = true;
-    assert!(machine.until(3, |machine| stopped(machine).is_some()));
-    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
-    machine.run(500);
-    is_off(&mut machine);
+    // At different moments, as what is on its way to the board just then is not the same.
+    for later in 0..12 {
+        let Some(mut machine) = ready(1_000_000, None) else {
+            return;
+        };
+        let (job, _) = job(20);
+        machine.start(&job);
+        assert!(
+            machine.until(200, |machine| status(machine).used > 10.0),
+            "{:?}",
+            status(&machine)
+        );
+        machine.run(37 * later);
+        // It forgets what it was told, and would make other steps of the same pulses.
+        board(&mut machine).powered = false;
+        machine.run(3);
+        board(&mut machine).powered = true;
+        assert!(machine.until(3, |machine| stopped(machine).is_some()));
+        assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+        machine.run(100);
+        is_off(&mut machine);
+    }
 }
 
 #[test]
@@ -725,6 +729,66 @@ fn finds_its_end_without_switches() {
                 "{at:?} {known:?}"
             );
         }
+    }
+}
+
+/// Sovol's way to find out how high the nozzle is over its probe: it presses on a pad beside the
+/// bed, and the board stops it.
+#[test]
+fn a_nozzle_finds_out_how_high_it_is() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0)
+        + "[probe_pressure]\npin: ^!PE12\nspeed: 1.0\n[z_offset_calibration]\n\
+           center_xy_position: 125, 125\nendstop_xy_position: 230, 240\nz_hop: 10\n\
+           z_hop_speed: 15\n[save_variables]\nfilename: x\n[gcode_macro KEEP]\ngcode:\n \
+           SAVE_VARIABLE VARIABLE=offsetadjust VALUE=\"'0.05'\"\n";
+    let text = text.replace(
+        "z_offset: 0.5",
+        "z_offset: 0.5\ny_offset: 10\nx_offset: -17",
+    );
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.set_macros(&text).unwrap();
+    // The probe feels metal, and that is a little below the pad's top.
+    machine.bed = |x, y| {
+        let near = (x - 230.0).abs() < 8.0 && (y - 240.0).abs() < 8.0;
+        if near { 1.2 - 0.75 } else { 0.0 }
+    };
+    machine.pad = Some(([230.0, 240.0], 1.2));
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    for (off, adjust) in [(0.13, 0.0), (-0.21, 0.05)] {
+        machine.probe_off = off;
+        let keep = if adjust > 0.0 { "KEEP\n" } else { "" };
+        machine.start(&format!(
+            "G28\n{keep}Z_OFFSET_CALIBRATION\nG1 X100 Y100 Z5 F6000\n"
+        ));
+        let mut deepest = f64::INFINITY;
+        while machine.controller.status().job {
+            machine.step();
+            let at = machine.position();
+            if (at[0] - 230.0).abs() < 1.0 && (at[1] - 240.0).abs() < 1.0 {
+                deepest = deepest.min(at[2]);
+            }
+            assert!(machine.ms < 300_000, "{:?}", status(&machine));
+        }
+        assert_eq!(
+            status(&machine).ended,
+            Some(Ended::Done),
+            "{:?}",
+            machine.said
+        );
+        machine.run(50);
+        // The nozzle really is as high as the job said, and by as much higher as somebody wants.
+        let up = machine.position()[2];
+        println!(
+            "the nozzle is at {up:.4} for 5, and pressed {:.4} deep",
+            1.2 - deepest
+        );
+        assert!((up - 5.0 - adjust).abs() < 0.01, "{up}");
+        assert!(deepest > 1.2 - 0.02, "it pressed {} deep", 1.2 - deepest);
     }
 }
 

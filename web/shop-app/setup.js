@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "display_status", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "display_status", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
@@ -33,6 +33,8 @@ globalThis.hsSetup = (() => {
   const isMacro = (name) => /^(gcode_macro|delayed_gcode|display_template)\s/.test(name) || name === "homing_override";
   /** What else has lines of G-code in it, and which of its settings do. */
   const SAYS = { idle_timeout: /^gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
+  /** Places that are written each on a line of its own. */
+  const PLACES = { bed_tilt: /^points$/, quad_gantry_level: /^(points|gantry_corners)$/, z_tilt: /^(points|z_positions)$/ };
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
   const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
@@ -86,11 +88,12 @@ globalThis.hsSetup = (() => {
         continue;
       }
       // Places are often written each on a line of its own.
-      if (many === "points" && /^\s+[-\d]/.test(line)) { section.points = [section.points, line.replace(/[#;].*/, "").trim()].filter(Boolean).join(", "); continue; }
-      if (many && many !== "points" && /^\s/.test(line)) { const bare = line.replace(/#.*/, "").trim(); if (bare) section[many] = `${section[many] || ""}\n ${bare}`; continue; }
+      const places = many && PLACES[name]?.test(many);
+      if (places && /^\s+[-\d]/.test(line)) { section[many] = [section[many], line.replace(/[#;].*/, "").trim().replace(/,$/, "")].filter(Boolean).join(", "); continue; }
+      if (many && !places && /^\s/.test(line)) { const bare = line.replace(/#.*/, "").trim(); if (bare) section[many] = `${section[many] || ""}\n ${bare}`; continue; }
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
-      if (line.trim()) many = found && (section === out.bed_tilt && found[1].toLowerCase() === "points" || SAYS[name]?.test(found[1].toLowerCase())) ? found[1].toLowerCase() : "";
-      if (many && many !== "points") { if (found) section[many] = found[2].trim(); continue; }
+      if (line.trim()) many = found && (PLACES[name] || SAYS[name])?.test(found[1].toLowerCase()) ? found[1].toLowerCase() : "";
+      if (many && !PLACES[name]) { if (found) section[many] = found[2].trim(); continue; }
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
       // Which pin it is `wire` sees to.
@@ -118,7 +121,9 @@ globalThis.hsSetup = (() => {
     // So are a sensor's resistors, and what drives a motor that is wired to it.
     for (const s of ["extruder", "heater_bed"]) if (out[s] && !isWhole(out, boards, out[s].sensor_pin)) { delete out[s].pullup_resistor; delete out[s].inline_resistor; }
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
-    for (const s of Object.keys(out)) if (/^stepper_[xyz]\d/.test(s) && !isThere(s) || /^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || s === "smart_effector" && !isWhole(out, boards, out[s].pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^stepper_[xyz]\d/.test(s) && !isThere(s) || /^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin)) delete out[s];
+    // Only motors of their own can make level what they lift.
+    if (!out.stepper_z1) { delete out.quad_gantry_level; delete out.z_tilt; }
     // There is one pin for these, and a wheel notices more.
     if (out[WHEEL]) { delete out[FILAMENT]; out[WHEEL].detection_length ??= "7"; }
     return out;
@@ -581,7 +586,7 @@ globalThis.hsSetup = (() => {
       if (laser && made.blank && known(c.printer.kinematics)) add("How it moves", "lifts", "Does a motor move the head or the table up and down?", { pick: [[false, "No"], [true, "Yes"]], always: true, help: "Many lasers are focused by hand.", get: () => made.lifts, set: (v) => { made.lifts = v === "true"; const keep = structuredClone(c); rebuild(c, c.printer.kinematics, false, made.size, false, !made.lifts); for (const s of ["stepper_x", "stepper_y"]) c[s] = keep[s]; } });
       if (made.pasted) add("Its own boards", "mains", "What drives its motors?", { pick: [["own", "The boards that it has"], ["here", "Drivers wired to this board"]], always: true, help: "Its own boards keep the Klipper that they have, and everything that is wired to them. This one takes the place of the computer that they were connected to.", get: () => made.mains, set: (v) => { made.mains = v; read(made.pasted); } });
       for (const s of Object.keys(c)) if (c[s].serial !== undefined) {
-        add("Its own boards", `wire-${s.replace(/\W+/g, "-")}`, `How is ${s === "mcu" ? "the mainboard" : `its board ${boardName(s)}`} connected?`, { always: true, pick: [["usb", "USB"], ["uart1", "Serial wire 1"], ["uart2", "Serial wire 2"]], help: "Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on. Wire 2 is GPIO 16 and 17. For those its Klipper has to be made for that serial port, at 250000 baud.", get: () => c[s].serial, set: (v) => { c[s].serial = v; } });
+        add("Its own boards", `wire-${s.replace(/\W+/g, "-")}`, `How is ${s === "mcu" ? "the mainboard" : `its board ${boardName(s)}`} connected?`, { always: true, pick: [["usb", "USB"], ["uart1", "Serial wire 1"], ["uart2", "Serial wire 2"]], help: "Wire 1 is GPIO 14, to what the board hears on, and GPIO 15, from what it says on. Wire 2 is GPIO 16 and 17. For those its Klipper has to be made for that serial port, and as fast as it goes: 1000000 baud.", get: () => c[s].serial, set: (v) => { c[s].serial = v; if (v.startsWith("uart")) c[s].baud ??= 1000000; else delete c[s].baud; } });
       }
       const moving = known(c.printer.kinematics), theirs = made.marlin && c.printer.kinematics === made.marlin.moves ? made.marlin : {}, counts = theirs.steps || [];
 

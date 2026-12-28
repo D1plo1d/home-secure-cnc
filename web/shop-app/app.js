@@ -943,6 +943,7 @@ function found({ screws = [], screwTurn = 0.5, live: { told } }) {
   const mm = (v) => `${(v / 1000).toFixed(3)} mm`, box = (title, lines) => `<div class="group" id="told"><div><p>${title}</p>${lines.map((line) => `<p class="muted small figures">${line}</p>`).join("")}</div></div>`;
   if (told.probe) return box(`The bed is at ${mm(told.probe[2])}`, [`At X ${Math.round(told.probe[0] / 1000)}, Y ${Math.round(told.probe[1] / 1000)}`]);
   if (told.accuracy) return box(`The probe is off by ${mm(told.accuracy[4])}`, [`From ${mm(told.accuracy[1])} to ${mm(told.accuracy[0])}, ${mm(told.accuracy[2])} on average`]);
+  if (told.offset !== undefined) return box(`The nozzle goes ${mm(Math.abs(told.offset))} ${told.offset < 0 ? "lower" : "higher"}`, ["That is what it found out about how high it is over its probe."]);
   if (told.tilt) return box("The bed leans", [`${mm(told.tilt[0] * 100)} for 100 mm to the right, ${mm(told.tilt[1] * 100)} for 100 mm to the back`, "The nozzle follows it until the machine is switched off. To keep that, write it into its settings:", `x_adjust: ${(told.tilt[0] / 1e6).toFixed(6)}, y_adjust: ${(told.tilt[1] / 1e6).toFixed(6)}, z_adjust: ${(told.tilt[2] / 1000).toFixed(4)}`]);
   if (told.skew) return box("How far its axes are from square", ["XY", "XZ", "YZ"].filter((_, k) => told.skew[k] || !k).map((name) => `${name}: ${(told.skew[["XY", "XZ", "YZ"].indexOf(name)] / 1e6).toFixed(6)}`));
   if (!told.screws) return "";

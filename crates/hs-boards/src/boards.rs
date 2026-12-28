@@ -272,8 +272,8 @@ impl Boards {
 
     /// Puts what the switches on them say in place of what this chip's own pins do.
     /// `closes` is `Settings::closes`, and `probe_is_z` whether the probe is Z's switch.
-    pub fn look(&self, now: u64, closes: [bool; 5], probe_is_z: bool, inputs: &mut Inputs) {
-        let [x, y, z, probe, filament] = self.switches(now);
+    pub fn look(&self, now: u64, closes: [bool; SWITCHES], probe_is_z: bool, inputs: &mut Inputs) {
+        let [x, y, z, probe, filament, presses] = self.switches(now);
         // A press from before anybody looked for it is not late.
         let late = |felt: Felt| {
             if felt.for_long < 0.1 {
@@ -304,6 +304,7 @@ impl Boards {
                 inputs.home[i] = false;
             }
         }
+        inputs.presses = presses.map_or((false, 0.0), |felt| (felt.low == closes[5], late(felt)));
         if filament.is_none() && self.takes.feels >> 4 & 1 != 0 {
             inputs.no_filament = false;
         }

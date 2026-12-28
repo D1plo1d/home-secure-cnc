@@ -7,8 +7,8 @@ use crate::lift::{Levels, Lifting, Next};
 use crate::script::{LINE, LINES, Script};
 use crate::{
     Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP,
-    HEATERS, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
-    SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, What, command,
+    HEATERS, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, PRESSED, Probe, Profile,
+    Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -253,6 +253,8 @@ pub enum Told {
     Tilt([f32; 3]),
     /// `CALC_MEASURED_SKEW`, or for `GET_CURRENT_SKEW` three of them.
     Skew([f32; 3]),
+    /// `Z_OFFSET_CALIBRATION`: how much higher or lower the nozzle goes from now on.
+    Offset(f32),
     /// An errand came to nothing.
     Failed(Trouble),
 }
@@ -414,8 +416,10 @@ pub struct Inputs {
     /// How long ago the switches of X, Y and Z and the probe were pressed, in seconds, if that
     /// is only known now. It took that long to be told by the board that they are on.
     pub late: [f32; 4],
+    /// Whether the nozzle presses on what feels that, and how long ago that began.
+    pub presses: (bool, f32),
     /// Which of X, Y and Z the boards stop by themselves as soon as its motor feels its end, or
-    /// none; nothing at all while that is changing: [`Controller::arms`].
+    /// with [`PRESSED`](crate::PRESSED) Z as soon as the nozzle presses on something, or none; nothing at all while that is changing: [`Controller::arms`].
     pub armed: Option<Option<u8>>,
 }
 
@@ -719,6 +723,8 @@ enum Feels {
     Any,
     /// [`Inputs::probe`].
     Probe,
+    /// [`Inputs::presses`].
+    Pressed,
 }
 
 /// Looking for a switch.
@@ -783,6 +789,8 @@ enum Purpose {
     Tilt,
     /// How far each of the motors that lift something has to go for that to be level.
     Lift(Levels),
+    /// How high the nozzle is over the probe, and by how much more it is to be off then.
+    Offset(f32),
 }
 
 /// Milliseconds between the last step of some motors that lift something and the first of others:
@@ -808,6 +816,13 @@ struct Leveling {
     /// What is known so far; not a number where it could not be felt.
     height: [[f32; MESH]; MESH],
     job: bool,
+}
+
+impl Leveling {
+    /// Whether it is the nozzle itself that feels this place.
+    fn presses(&self) -> bool {
+        matches!(self.purpose, Purpose::Offset(_)) && self.place < 2
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2261,6 +2276,7 @@ impl<const N: usize> Controller<N> {
         self.returning = None;
         self.seek = None;
         (self.arms, self.halted, self.lifting) = (None, false, None);
+        self.level = false;
         self.turning = None;
         self.touch_off = None;
         // In, whatever it was at.
@@ -3426,6 +3442,7 @@ impl<const N: usize> Controller<N> {
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
+            level: self.level,
             follows: self.engine.mesh().is_some(),
         }
     }
@@ -3837,7 +3854,8 @@ impl<const N: usize> Controller<N> {
             | b"SCREWS_TILT_CALCULATE"
             | b"BED_TILT_CALIBRATE"
             | b"QUAD_GANTRY_LEVEL"
-            | b"Z_TILT_ADJUST" => {
+            | b"Z_TILT_ADJUST"
+            | b"Z_OFFSET_CALIBRATION" => {
                 let Some(probe) = self.profile.probe else {
                     return Ok(());
                 };
@@ -3850,6 +3868,10 @@ impl<const N: usize> Controller<N> {
                     b"PROBE_ACCURACY" => {
                         let count = within("SAMPLES", 1.0..=SAMPLES as f32)?;
                         Purpose::Accuracy(here, count.unwrap_or(10.0) as u8)
+                    }
+                    b"Z_OFFSET_CALIBRATION" if more.presses.is_none() => return Ok(()),
+                    b"Z_OFFSET_CALIBRATION" => {
+                        Purpose::Offset(within("ADJUST", -5.0..=5.0)?.unwrap_or(0.0))
                     }
                     b"QUAD_GANTRY_LEVEL" | b"Z_TILT_ADJUST" => {
                         let quad = &*name == b"QUAD_GANTRY_LEVEL";
@@ -3882,6 +3904,9 @@ impl<const N: usize> Controller<N> {
                     }
                 };
                 self.check_homed()?;
+                if let Purpose::Offset(_) = purpose {
+                    self.set_off(0.0);
+                }
                 self.after(Then::Feel(purpose, how));
             }
             // In a macro the rest of that comes first.
@@ -4304,6 +4329,7 @@ impl<const N: usize> Controller<N> {
     /// Switches the motors off as soon as everything rests. What has a switch has to home again.
     fn let_go(&mut self) {
         self.loose = true;
+        self.level = false;
         match self.is_delta() {
             true => self.part(),
             false => self.homed = self.profile.known(),
@@ -5551,6 +5577,24 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Whether there is anything at which the boards stop its motors by themselves.
+    fn stops_itself(&self) -> bool {
+        self.profile.home.iter().any(|home| home.stalls) || self.profile.more.presses.is_some()
+    }
+
+    /// If its motors have stopped by themselves, that is where they are, and not where they were
+    /// to go.
+    fn stopped_there(&mut self, axis: usize) {
+        if core::mem::take(&mut self.halted)
+            && let Some(hit) = self.seek.and_then(|seek| seek.hit)
+        {
+            let mut at = self.engine.end();
+            at[axis] = hit;
+            self.engine.set_position(at);
+        }
+        self.arms = None;
+    }
+
     /// Goes towards (`away` false) or away from an axis's switch.
     fn home_move(&mut self, axis: usize, by: f32, speed: f32) {
         let mut to = self.engine.end();
@@ -5576,21 +5620,13 @@ impl<const N: usize> Controller<N> {
             return false;
         }
         let axis = homing.axis;
-        if core::mem::take(&mut self.halted)
-            && let Some(hit) = self.seek.and_then(|seek| seek.hit)
-        {
-            // Its motors have stopped where it was then, and not where they were to.
-            let mut at = self.engine.end();
-            at[axis] = hit;
-            self.engine.set_position(at);
-        }
+        self.stopped_there(axis);
         let stalls = self.profile.home[axis].stalls;
         self.arms = match homing.step {
             HomeStep::Seek | HomeStep::Touch if stalls => Some(axis as u8),
             _ => None,
         };
-        let feels = self.profile.home.iter().any(|home| home.stalls);
-        if feels && self.armed != Some(self.arms) {
+        if self.stops_itself() && self.armed != Some(self.arms) {
             return false;
         }
         // With a pin, it is in while the head goes anywhere, and out to feel.
@@ -5818,6 +5854,16 @@ impl<const N: usize> Controller<N> {
             Purpose::Screws(..) => of(&self.profile.more.screws),
             Purpose::Tilt => of(&self.profile.more.tilts),
             Purpose::Lift(_) => of(&self.profile.more.lifts?.places),
+            // Twice with the nozzle itself, and then with the probe at the same place.
+            Purpose::Offset(_) => {
+                let ([x, y], [dx, dy]) =
+                    (self.profile.more.presses?.pad, self.profile.probe?.offset);
+                match now.place {
+                    0 | 1 => Some(([x + dx, y + dy], [0, now.place])),
+                    2 => Some(([x, y], [0, 2])),
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -5834,6 +5880,10 @@ impl<const N: usize> Controller<N> {
             Purpose::Mesh(bed) => bed.across,
             Purpose::Screws(..) => self.profile.more.across[0],
             Purpose::Tilt => self.profile.more.across[1],
+            Purpose::Offset(_) => {
+                let presses = self.profile.more.presses;
+                presses.map_or([10.0, 50.0], |presses| [presses.hop[0], presses.across])
+            }
             Purpose::Lift(_) => self
                 .profile
                 .more
@@ -5879,23 +5929,38 @@ impl<const N: usize> Controller<N> {
                 }
             }
             LevelStep::Feel => {
-                if !self.set_pin(true) {
+                let presses = self.profile.more.presses;
+                let presses = presses.filter(|_| now.presses());
+                if presses.is_none() && !self.set_pin(true) {
                     return false;
                 }
-                let feels = match probe.homes {
-                    true => Feels::Switch,
-                    false => Feels::Probe,
+                // The board has to know first that it is to stop the motors.
+                self.arms = presses.map(|_| PRESSED);
+                if self.stops_itself() && self.armed != Some(self.arms) {
+                    return false;
+                }
+                let (feels, to, speed) = match (presses, probe.homes) {
+                    (Some(presses), _) => {
+                        let low = self.profile.engine.limits.min[2];
+                        (Feels::Pressed, low, presses.speed)
+                    }
+                    (_, true) => (Feels::Switch, probe.height - BELOW, probe.speed),
+                    (_, false) => (Feels::Probe, probe.height - BELOW, probe.speed),
                 };
                 self.seek = Some(Seek {
                     axis: 2,
                     feels,
-                    speed: -probe.speed,
+                    speed: -speed,
                     hit: None,
                 });
-                self.move_z(probe.height - BELOW, probe.speed);
+                self.move_z(to, speed);
                 now.step = LevelStep::Note;
             }
             LevelStep::Note => {
+                self.stopped_there(2);
+                if self.stops_itself() && self.armed != Some(None) {
+                    return false;
+                }
                 let Some(hit) = self.seek.take().and_then(|seek| seek.hit) else {
                     self.stop(Fault::Switch(2));
                     return false;
@@ -5905,6 +5970,10 @@ impl<const N: usize> Controller<N> {
                 now.step = LevelStep::Go;
                 let (count, tolerance) = match now.purpose {
                     Purpose::Accuracy(_, count) => (count, f32::INFINITY),
+                    Purpose::Offset(_) if now.place < 2 => {
+                        let samples = self.profile.more.presses.map_or(now.how, |p| p.samples);
+                        (samples.count, samples.tolerance)
+                    }
                     _ => (now.how.count, now.how.tolerance),
                 };
                 let seen = &mut now.seen[..usize::from(now.sample)];
@@ -6002,6 +6071,12 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Has the nozzle go so much higher from now on than it is told: `SET_GCODE_OFFSET Z=`.
+    fn set_off(&mut self, to: f32) {
+        let by = to - core::mem::replace(&mut self.modes.offset[2], to);
+        self.zero[2] += by;
+    }
+
     /// Something that a job or a person asked for did not work.
     fn fails(&mut self, job: bool, trouble: Trouble) {
         match job {
@@ -6090,6 +6165,20 @@ impl<const N: usize> Controller<N> {
                     self.fail(Trouble::Uneven);
                     return true;
                 }
+            }
+            Purpose::Offset(adjust) => {
+                let Some(presses) = self.profile.more.presses else {
+                    return false;
+                };
+                let [a, b, probed, ..] = now.height[0];
+                // The way there from where the probe felt it, less what the pad has over the bed.
+                let off = (a + b) / 2.0 - probed - presses.thick + adjust + probe.height;
+                self.set_off(libm::roundf(off * 1000.0) / 1000.0);
+                self.tell(Told::Offset(self.modes.offset[2]));
+                let [x, y] = presses.middle;
+                let up = self.engine.end()[2];
+                let _ = self.push([x, y, up], 0.0, presses.across, Beam::Off);
+                self.engine.go();
             }
             Purpose::Lift(mut levels) => {
                 let Some(lifts) = self.profile.more.lifts else {
@@ -6232,6 +6321,7 @@ impl<const N: usize> Controller<N> {
             let (pressed, late) = match seek.feels {
                 Feels::Probe => (inputs.probe, inputs.late[3]),
                 Feels::Switch => (inputs.home[seek.axis], inputs.late[seek.axis]),
+                Feels::Pressed => inputs.presses,
                 Feels::Any => (inputs.home != [false; 3], 0.0),
             };
             if pressed {
@@ -6246,7 +6336,7 @@ impl<const N: usize> Controller<N> {
                 let behind = speed * (self.engine.lag() + self.delay + late);
                 seek.hit = Some(self.engine.position()[seek.axis] - behind);
                 let accel = limits.axis_accel[seek.axis];
-                self.halted = self.arms == Some(seek.axis as u8);
+                self.halted = self.arms.is_some();
                 self.engine.brake(accel);
             }
         }

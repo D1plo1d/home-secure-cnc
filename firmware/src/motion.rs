@@ -38,7 +38,7 @@ use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
     CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
-    SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
+    SPARE_PINS, SWITCHES, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
@@ -814,7 +814,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
-    let mut closes = [true; 5];
+    let mut closes = [true; SWITCHES];
     let mut probe_is_z = false;
     // The boards that it has of its own. The memory for them is the other core's.
     let mut boards: Option<Box<Boards>> = None;
@@ -900,6 +900,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 open,
                 uncooled,
                 late: [0.0; 4],
+                presses: (false, 0.0),
                 armed: None,
             };
             if let Some(boards) = &boards {

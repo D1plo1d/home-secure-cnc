@@ -1322,6 +1322,7 @@ fn told(j: &mut Json, status: &Status) {
             }
             // Much less than a micrometre for each millimetre counts.
             Told::Tilt([x, y, z]) => all(j, "tilt", &[1000.0 * x, 1000.0 * y, z]),
+            Told::Offset(off) => j.number("offset", 1000.0 * off),
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
         }
     });

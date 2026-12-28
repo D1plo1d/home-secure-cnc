@@ -132,6 +132,25 @@ impl Samples {
 /// The most places to feel how the bed leans.
 pub const TILTS: usize = 9;
 
+/// How it is found out how high the nozzle is over its probe: Sovol's `[z_offset_calibration]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Presses {
+    /// Where the head goes in the end, and where the nozzle presses, in millimetres.
+    pub middle: [f32; 2],
+    /// See `middle`.
+    pub pad: [f32; 2],
+    /// How high it goes in between, and how fast.
+    pub hop: [f32; 2],
+    /// How fast it goes across, mm/s.
+    pub across: f32,
+    /// How much further the pad is from where it feels it than the bed is.
+    pub thick: f32,
+    /// How fast it presses, mm/s, and how often.
+    pub speed: f32,
+    /// See `speed`.
+    pub samples: Samples,
+}
+
 /// What some machines have in their settings for commands that others do not know.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct More {
@@ -154,6 +173,8 @@ pub struct More {
     pub tilts: [Option<[f32; 2]>; TILTS],
     /// `[quad_gantry_level]` or `[z_tilt]`: how several motors make level what they lift.
     pub lifts: Option<Lifts>,
+    /// How it is found out how high the nozzle is over its probe.
+    pub presses: Option<Presses>,
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
@@ -171,6 +192,7 @@ impl More {
         tilt: None,
         tilts: [None; TILTS],
         lifts: None,
+        presses: None,
         across: [[5.0, 50.0]; 2],
     };
 }

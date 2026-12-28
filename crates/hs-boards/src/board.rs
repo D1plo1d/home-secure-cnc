@@ -99,6 +99,16 @@ impl Way {
         }
     }
 
+    /// How much too early a step may come, in microseconds, so that there is less to say: up to
+    /// what Klipper allows.
+    fn error(self) -> u8 {
+        match self {
+            Self::Can(rate) => [3, 10, 25][rate],
+            Self::Serial => 25,
+            Self::Usb => 3,
+        }
+    }
+
     /// How long before its time anything else is said that happens at a certain one, in
     /// microseconds. What waits on the way there goes first.
     fn ahead(self) -> u64 {
@@ -182,7 +192,7 @@ impl Board {
         let groups = (0..4u8).filter(|axis| motors[usize::from(*axis)]);
         let groups = groups.map(|axis| Group {
             axis,
-            steps: Steps::new(),
+            steps: Steps::new(way.error()),
             out: false,
         });
         let mut out = Self {
@@ -328,7 +338,9 @@ impl Board {
         // A board that is still there is to stop at once, and not when it has waited for long
         // enough. What waits is of no use.
         self.line = Line::new(self.line.number());
-        self.tell(Say::Reset, &[], &[]);
+        for _ in 0..2 {
+            self.tell(Say::Reset, &[], &[]);
+        }
     }
 
     /// Nothing that it has said counts any more, and it knows nothing.
@@ -428,7 +440,7 @@ impl Board {
             let switch = &self.program.as_ref().map(|p| &p.switches[i]);
             let Some(switch) = switch else { continue };
             // What a motor feels is of no interest while nobody looks for its end.
-            let wanted = switch.feels.is_none() && switch.high.is_none();
+            let wanted = !switch.stops && switch.high.is_none();
             let lost = |asked: Option<u64>| match asked {
                 Some(asked) => now.saturating_sub(asked) > CALL,
                 None => wanted,
@@ -542,8 +554,7 @@ impl Board {
 
     fn is_all_known(&self) -> bool {
         self.program.as_ref().is_some_and(|program| {
-            let known =
-                |switch: &crate::program::Switch| switch.high.is_some() || switch.feels.is_some();
+            let known = |switch: &crate::program::Switch| switch.high.is_some() || switch.stops;
             program
                 .sensors
                 .iter()
@@ -711,7 +722,7 @@ impl Board {
     pub fn set_arms(&mut self, arms: Option<u8>) {
         let stalls = |i: u8| {
             let mut switches = self.program.iter().flat_map(|p| &p.switches);
-            switches.any(|switch| switch.at == i && switch.feels.is_some())
+            switches.any(|switch| switch.at == i && switch.stops)
         };
         let arms = arms.filter(|i| self.step == Step::Ready && stalls(*i));
         if arms == self.arms {
@@ -770,7 +781,7 @@ impl Board {
         let driver = switch
             .feels
             .map(|driver| &program.drivers[usize::from(driver)]);
-        if driver.is_none_or(|driver| driver.is_told() != Some(List::Feel)) {
+        if driver.is_some_and(|driver| driver.is_told() != Some(List::Feel)) {
             return;
         }
         let high = !switch.inverted;
@@ -911,6 +922,7 @@ impl Board {
                 return;
             };
             let group = &mut self.groups[i];
+            group.steps.error = self.way.error();
             if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
                 group.out |= group.axis < 3;
             }
@@ -999,7 +1011,7 @@ impl Board {
         let mut out = [None; SWITCHES];
         for switch in self.program.iter().flat_map(|p| &p.switches) {
             // What a motor feels while nobody goes there is nothing.
-            if switch.feels.is_some() && self.arms != Some(switch.at) {
+            if switch.stops && self.arms != Some(switch.at) {
                 continue;
             }
             if let Some(high) = switch.high {
@@ -1188,7 +1200,7 @@ impl Board {
                 };
                 switch.high = Some(high);
                 // Nobody waits for a motor that has stopped to feel any more.
-                if switch.feels.is_none() {
+                if !switch.stops {
                     self.watch(now, i, !high, |_| false);
                 }
             }
