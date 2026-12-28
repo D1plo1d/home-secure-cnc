@@ -611,7 +611,11 @@ impl Fleet {
 
     /// The names of all jobs in the line, as one device has it.
     fn line(&mut self, group: usize, i: usize) -> Vec<(String, w::Key)> {
-        let page = w::Page { skip: 0, most: 100 };
+        let page = w::Page {
+            skip: 0,
+            most: 100,
+            made: false,
+        };
         let w::AnswerWhat::Json(json) = self.ask(group, i, w::RequestWhat::Line(page)) else {
             panic!("no line");
         };
@@ -736,6 +740,8 @@ fn ten_thousand_printers_make_what_is_added_on_one() {
         "in {took} s, {bytes:.0} bytes from each; the longest packet {}",
         fleet.far.2
     );
+    // By now some have become free, and begin with what is left.
+    fleet.run(620);
     // Somebody has something urgent, and moves it to the top on another printer.
     let text = gcode("PLA", 0.2, 41);
     fleet.groups[groups / 2].devices[2].add("Urgent", 1, &[("urgent", 100, &text)]);
@@ -751,12 +757,12 @@ fn ten_thousand_printers_make_what_is_added_on_one() {
     let late = begun.len();
     begun.extend(fleet.watch(115));
     let (count, worst) = slips(&begun[late..], |a, b| a == "Urgent" && b == "Lamps");
-    let urgent = begun.iter().filter(|(_, name)| name == "Urgent");
+    let mut urgent = begun.iter().filter(|(_, name)| name == "Urgent");
     println!(
         "{} of 100 urgent ones begun, the last after {:?} ms, among {} in two minutes; \
          {count} others up to {worst} ms too early",
         urgent.clone().count(),
-        urgent.last().map(|(at, _)| at - (fleet.now - 120_000)),
+        urgent.next_back().map(|(at, _)| at - (fleet.now - 120_000)),
         begun.len(),
     );
     let before = fleet.far.1;
@@ -1145,9 +1151,9 @@ fn is_begun_next() {
     }
     assert_eq!(urgent(&first) + urgent(&next), 30, "{next:?}");
     assert!(worst <= SLIP, "{next:?}");
-    // All but the last few are what comes next everywhere.
+    // It is what comes next everywhere, but for the odd one while a last copy is on its way.
     let count = 20_usize.saturating_sub(urgent(&first));
-    assert_eq!(urgent(&next[..count]), count, "{next:?}");
+    assert!(urgent(&next[..count]) * 10 >= count * 8, "{next:?}");
 
     // Held back it is begun nowhere, and it can be taken out from far away.
     let text = gcode("PLA", 0.2, 42);

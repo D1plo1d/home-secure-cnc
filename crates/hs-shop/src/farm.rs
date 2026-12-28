@@ -13,11 +13,12 @@
 use crate::group::hex;
 use crate::json::Json;
 use crate::lend::Far;
-use crate::line::From;
-use crate::queue::Member;
+use crate::line::{From, Listed};
+use crate::queue::{Member, Share};
 use crate::shop::{Files, Shop, Work};
 use crate::talk::{Heard, Talk};
 use crate::wire;
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Ended, Reason, State, Status};
@@ -411,11 +412,26 @@ impl<F: Files> Shop<F> {
     }
 
     /// The jobs of all groups in their order, for the app.
-    pub(crate) fn line_list(&self, skip: usize, most: usize) -> String {
+    /// Another one whenever something in the line may look different.
+    pub(crate) fn line_rev(&self) -> u32 {
+        self.group.line.rev.wrapping_add(self.group.view)
+    }
+
+    pub(crate) fn line_list(&self, skip: usize, most: usize, made: bool) -> String {
         let mut json = Json::new();
-        let jobs: Vec<_> = self.group.line.jobs().collect();
+        let jobs = self.group.line.jobs();
+        // Of this group's own it is known here at once how they stand.
+        let jobs = jobs.map(|job| {
+            let ours = Some(job.group) == self.group.lending.number() && self.is_sure();
+            let mut packages = self.queue.packages.iter();
+            let package = packages.find(|package| package.share == Share::Shared(job.key));
+            let now = package.filter(|_| ours);
+            let now = now.and_then(|package| self.stands_now(package, job.key));
+            now.map_or_else(|| Cow::Borrowed(job), Cow::Owned)
+        });
+        let jobs: Vec<Cow<'_, Listed>> = jobs.filter(|job| job.is_made() == made).collect();
         json.object("", |j| {
-            j.count("rev", self.group.line.rev);
+            j.count("rev", self.line_rev());
             j.count("total", jobs.len() as u32);
             j.list("jobs", |j| {
                 for job in jobs.iter().skip(skip).take(most) {

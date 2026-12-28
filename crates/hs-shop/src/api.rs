@@ -5,6 +5,7 @@
 use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
+use crate::line::Listed;
 use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
@@ -384,7 +385,11 @@ impl<F: Files> Shop<F> {
             What::ChangeJob(change) => no(self.change_job(change)?, "not now"),
             What::Line(page) => {
                 let most = page.most.min(100) as usize;
-                Some(Ok(Said::Json(self.line_list(page.skip as usize, most))))
+                Some(Ok(Said::Json(self.line_list(
+                    page.skip as usize,
+                    most,
+                    page.made,
+                ))))
             }
             What::Survey(survey) => Some(Ok(number(self.survey(survey)))),
             What::Surveyed(number) => Some(match self.surveyed(number) {
@@ -666,8 +671,16 @@ impl<F: Files> Shop<F> {
             // There are more printers than those of this group.
             if self.has_others() {
                 j.object("line", |j| {
-                    j.count("rev", self.group.line.rev);
-                    j.count("total", self.group.line.jobs().count() as u32);
+                    j.count("rev", self.line_rev());
+                    let (made, open): (Vec<bool>, Vec<bool>) = self
+                        .group
+                        .line
+                        .jobs()
+                        .map(Listed::is_made)
+                        .partition(|made| *made);
+                    j.count("total", open.len() as u32);
+                    j.count("made", made.len() as u32);
+                    j.text("me", &hex(&self.group.me));
                 });
             }
             if self.slicer.is_some() {

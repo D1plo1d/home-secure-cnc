@@ -93,12 +93,20 @@ impl Listed {
         self.stamp.0
     }
 
-    /// Whether something of it may be begun.
+    /// Whether there is nothing more to make of it.
+    pub(crate) fn is_made(&self) -> bool {
+        let copies = u32::from(self.copies);
+        self.parts
+            .iter()
+            .all(|part| part.made >= part.copies * copies)
+    }
+
     /// What decides whether and when it is begun.
     fn place(&self) -> (Order, bool, bool) {
         (self.order(), self.held, self.is_gone())
     }
 
+    /// Whether something of it may be begun.
     fn is_open(&self) -> bool {
         !self.is_gone() && !self.held && self.parts.iter().any(|part| part.left > 0)
     }
@@ -578,7 +586,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// How one of this group's jobs stands, by its records.
-    fn stands_now(&self, package: &Package, key: Key) -> Option<Listed> {
+    pub(crate) fn stands_now(&self, package: &Package, key: Key) -> Option<Listed> {
         let board = &self.group.board;
         let sheet = board.package(key)?;
         let mut newest = board.version(key)?;

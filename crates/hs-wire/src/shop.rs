@@ -929,11 +929,13 @@ impl Owned for Request {
 pub struct Page {
     pub skip: u32,
     pub most: u32,
+    /// Those that are made, in place of those that are not.
+    pub made: bool,
 }
 
 impl Page {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 2;
+    pub const LAST: u32 = 3;
 }
 
 impl Owned for Page {
@@ -941,6 +943,7 @@ impl Owned for Page {
         Some(match tag {
             8 => To::U32(&mut self.skip),
             16 => To::U32(&mut self.most),
+            24 => To::Bool(&mut self.made),
             _ => return None,
         })
     }
@@ -948,6 +951,7 @@ impl Owned for Page {
     fn write(&self, out: &mut Vec<u8>) {
         some_u64(out, 1, u64::from(self.skip));
         some_u64(out, 2, u64::from(self.most));
+        some_u64(out, 3, u64::from(self.made));
     }
 }
 

@@ -265,6 +265,8 @@ message Request {
 message Page {
   uint32 skip = 1;
   uint32 most = 2;
+  // Those that are made, in place of those that are not.
+  bool made = 3;
 }
 
 message ChangeJob {

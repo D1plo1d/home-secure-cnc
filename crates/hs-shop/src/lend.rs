@@ -181,11 +181,13 @@ impl Holder {
 }
 
 /// What there is of a job that no group says it has, of each part, and since when.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Between {
     job: Key,
     parts: Vec<u32>,
     since: u32,
+    /// Whether that is so long ago that nobody waits for it any more.
+    lost: bool,
 }
 
 /// Somebody who has asked for a lot, and waits to hear whether they have it.
@@ -355,7 +357,11 @@ impl<F: Files> Shop<F> {
             return;
         }
         if group.is_some_and(|group| group != number.into()) {
+            let is_first = !self.has_others();
             self.group.line.heard = Some(self.group.now);
+            if is_first {
+                self.news();
+            }
         }
         match what {
             PacketWhat::Idle(idle) => self.others_idle(from_id, None, idle),
@@ -669,8 +675,8 @@ impl<F: Files> Shop<F> {
             }
         }
         for job in jobs {
-            let known = self.group.lending.told.iter();
-            let known = known.filter(|(known, ..)| *known == job).next_back();
+            let mut known = self.group.lending.told.iter();
+            let known = known.rfind(|(known, ..)| *known == job);
             let since = known.map(|(.., at)| now.wrapping_sub(*at));
             if since.is_some_and(|since| since < HOLDS.0) {
                 continue;
@@ -736,6 +742,12 @@ impl<F: Files> Shop<F> {
             return;
         };
         let holders = &mut self.group.lending.holders;
+        let known = holders
+            .iter()
+            .find(|known| (known.job, u32::from(known.group)) == (job, holds.group));
+        let same = known.map_or(holds.all.is_empty(), |known| {
+            (&known.has.left, &known.has.all) == (&holds.left, &holds.all)
+        });
         holders.retain(|known| {
             (known.job, u32::from(known.group)) != (job, holds.group) && known.is_there(now)
         });
@@ -754,7 +766,10 @@ impl<F: Files> Shop<F> {
             });
         }
         self.count_between();
-        self.group.line.rev = self.group.line.rev.wrapping_add(1);
+        if !same {
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
     }
 
     /// Works out what there is of this group's jobs that is on its way from one group to
@@ -782,16 +797,24 @@ impl<F: Files> Shop<F> {
             let known = self.group.lending.between.iter();
             let mut known = known.filter(|known| known.job == job && known.parts == parts);
             let since = known.next().map_or(now, |known| known.since);
-            between.push(Between { job, parts, since });
+            between.push(Between {
+                job,
+                parts,
+                since,
+                lost: now.wrapping_sub(since) >= ON_ITS_WAY,
+            });
         }
-        self.group.lending.between = between;
+        if self.group.lending.between != between {
+            self.group.lending.between = between;
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
     }
 
     /// Of how many of a part of this group's job it will be known in a moment who has them.
     fn between(&self, job: Key, part: usize) -> u32 {
-        let now = self.group.now;
         let mut known = self.group.lending.between.iter();
-        let known = known.find(|b| b.job == job && now.wrapping_sub(b.since) < ON_ITS_WAY);
+        let known = known.find(|known| known.job == job && !known.lost);
         known.map_or(0, |known| known.parts.get(part).copied().unwrap_or(0))
     }
 
