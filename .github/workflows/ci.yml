@@ -282,7 +282,8 @@ jobs:
         run: |
           cargo run --release --locked -p hs-slicer --features files --example files -- target/slicer
           npm install --no-save --no-audit --no-fund playwright
-          npx playwright install --with-deps webkit
+          # The download has hung for half an hour once.
+          timeout 300 npx playwright install --with-deps webkit || timeout 300 npx playwright install --with-deps webkit
           BROWSER=webkit timeout 300 node web/slicer/test.mjs target/slicer shots
       - if: always()
         uses: actions/upload-artifact@v4
