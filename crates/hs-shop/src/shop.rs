@@ -1225,6 +1225,7 @@ impl<F: Files> Shop<F> {
         self.tend_line();
         self.tend_farm();
         self.answer_asked_far(drives);
+        self.group.tell_again();
         self.begin_with_all(drives);
     }
 

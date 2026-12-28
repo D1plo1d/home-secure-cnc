@@ -19,6 +19,7 @@ use crate::queue::{HERE, Job, Key, Member, Which};
 use crate::share::Coming;
 use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::slicer::{Release, Role};
+use crate::sure::{Sure, To};
 use crate::talk::{Heard, Talk};
 use crate::{Can, Material, Shared, wire};
 use alloc::boxed::Box;
@@ -72,6 +73,8 @@ pub(crate) struct Seat {
     /// at last, and how everything was then.
     #[allow(clippy::type_complexity)]
     pub(crate) behind: Option<(u32, (u32, u32, Option<Order>), bool)>,
+    /// What comes before it, when to ask how that stands, and how often that was asked.
+    pub(crate) waits: Option<(Key, u32, u32)>,
 }
 
 /// A machine of another device, as that one describes it.
@@ -171,6 +174,7 @@ pub(crate) struct Group {
     pub(crate) lending: Box<Lending>,
     pub(crate) line: Box<Line>,
     pub(crate) farm: Box<Farm>,
+    pub(crate) sure: Sure,
     /// What devices of other groups have asked for their apps: they are answered once the
     /// machines are at hand.
     pub(crate) asked: Vec<(Member, u32, Vec<u8>)>,
@@ -201,6 +205,7 @@ impl Default for Group {
             lending: Box::default(),
             line: Box::default(),
             farm: Box::default(),
+            sure: Sure::default(),
             asked: Vec::new(),
         }
     }
@@ -246,7 +251,18 @@ impl Group {
 
     /// Says something to another device of the group, that may be lost.
     pub(crate) fn tell(&mut self, to: Member, what: w::PacketWhat) {
-        self.talk.tell(to, what);
+        let packet = self.sure.packet(To::Mate(to), what);
+        self.talk.tell(to, &packet);
+    }
+
+    /// Says again what nobody has heard.
+    pub(crate) fn tell_again(&mut self) {
+        while let Some((to, packet)) = self.sure.again(self.now) {
+            match to {
+                To::Mate(id) => self.talk.tell(id, &packet),
+                To::Far(to) => self.lending.tell_packet(to, packet),
+            }
+        }
     }
 
     /// Says hello at the next look, and not when it is time.
@@ -331,6 +347,7 @@ impl<F: Files> Shop<F> {
             group.talk = Talk::new(random as u32);
             group.next = (random >> 32) as u32;
             group.farm.start(random.rotate_left(17) as u32);
+            group.sure.start(random.rotate_left(41) as u32);
         }
         group.me = me;
         group
@@ -383,7 +400,11 @@ impl<F: Files> Shop<F> {
         if !self.group.others.iter().any(|other| other.id == from) {
             return;
         }
-        let Some(what) = w::Packet::decode(packet).and_then(|packet| packet.what) else {
+        let Some(packet) = w::Packet::decode(packet) else {
+            return;
+        };
+        let wants = packet.wants;
+        let Some(what) = packet.what else {
             return;
         };
         if let w::PacketWhat::Hello(hello) = what {
@@ -393,6 +414,13 @@ impl<F: Files> Shop<F> {
         let known = self.group.others.iter().find(|other| other.id == from);
         if known.is_none_or(|other| other.apart.is_some()) {
             return;
+        }
+        if wants != 0 {
+            let got = w::PacketWhat::Got(w::Got { number: wants });
+            self.group.tell(from, got);
+            if !self.group.sure.is_new(from, wants) {
+                return;
+            }
         }
         let heard = match what {
             w::PacketWhat::Question(said) => self.group.talk.hear_question(now, from, said),
@@ -471,7 +499,7 @@ impl<F: Files> Shop<F> {
         for id in to {
             for hello in &hellos {
                 let hello = w::PacketWhat::Hello(hello.clone());
-                self.group.talk.tell(id, hello);
+                self.group.tell(id, hello);
             }
         }
     }
@@ -615,9 +643,7 @@ impl<F: Files> Shop<F> {
             .watched
             .retain(|(_, until)| (until.wrapping_sub(now) as i32) > 0);
         for (who, _) in self.group.watched.clone() {
-            self.group
-                .talk
-                .tell(who, w::PacketWhat::Event(event.into()));
+            self.group.tell(who, w::PacketWhat::Event(event.into()));
         }
     }
 

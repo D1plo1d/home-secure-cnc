@@ -27,11 +27,19 @@ use crate::group::{OtherStation, read_station};
 use crate::line::{From, Order};
 use crate::queue::{HERE, Key, Member, Share, Which};
 use crate::shop::{Files, Shop, View};
+use crate::sure::To;
 use crate::{Fit, wire};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_wire::{self as w, Message, PacketWhat};
+
+/// Something on its way out.
+#[derive(Clone, Debug)]
+enum Say {
+    New(PacketWhat),
+    Again(w::Packet),
+}
 
 /// To whom something is said outside of the group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +64,7 @@ const DRY: u32 = 20_000;
 const ANSWER: u32 = 2_500;
 const TRIES: u32 = 4;
 /// How long to wait for what has been offered, before something else is looked for.
-const COMES: u32 = 15_000;
+pub(crate) const COMES: u32 = 15_000;
 /// Until asking again while it is being settled who has what.
 const AGAIN: u32 = 600;
 /// Through how many groups to follow a job.
@@ -163,6 +171,8 @@ struct Has {
 struct Holder {
     job: Key,
     group: u16,
+    /// Which device said so, and which time that was.
+    said: (Vec<u8>, u32),
     has: Has,
     heard: u32,
 }
@@ -206,7 +216,7 @@ pub(crate) struct Lending {
     number: Option<u16>,
     /// The time of day at some moment: seconds since 1970, and milliseconds here.
     clock: Option<(u32, u32)>,
-    out: VecDeque<(Far, PacketWhat)>,
+    out: VecDeque<(Far, Say)>,
     round: Option<Round>,
     /// Since when machines have been without work, and since when there has been nothing for
     /// them.
@@ -224,6 +234,8 @@ pub(crate) struct Lending {
     sure: bool,
     /// What this group has of others', as it was told last, and when.
     told: Vec<(Key, Has, u32)>,
+    /// How often it was told.
+    turn: u32,
     /// Jobs whose groups did not answer, and how often.
     away: Vec<(Key, u32)>,
     /// How often in a row a job was sent for in vain.
@@ -284,7 +296,14 @@ impl Lending {
     /// The next thing to say.
     pub(crate) fn tell(&mut self, to: Far, what: PacketWhat) {
         if self.out.len() < WAITING {
-            self.out.push_back((to, what));
+            self.out.push_back((to, Say::New(what)));
+        }
+    }
+
+    /// Something that was said before.
+    pub(crate) fn tell_packet(&mut self, to: Far, packet: w::Packet) {
+        if self.out.len() < WAITING {
+            self.out.push_back((to, Say::Again(packet)));
         }
     }
 
@@ -324,14 +343,21 @@ impl<F: Files> Shop<F> {
 
     /// The next thing to say to a device of another group.
     pub fn say_far(&mut self) -> Option<(Far, Vec<u8>)> {
-        let (to, what) = self.group.lending.out.pop_front()?;
-        let packet = w::Packet { what: Some(what) };
+        let (to, say) = self.group.lending.out.pop_front()?;
+        let packet = match say {
+            Say::New(what) => self.group.sure.packet(To::Far(to), what),
+            Say::Again(packet) => packet,
+        };
         Some((to, packet.to_bytes()))
     }
 
     /// Something a device of another group said.
     pub fn hear_far(&mut self, from_id: Member, packet: &[u8]) {
-        let Some(what) = w::Packet::decode(packet).and_then(|packet| packet.what) else {
+        let Some(packet) = w::Packet::decode(packet) else {
+            return;
+        };
+        let wants = packet.wants;
+        let Some(what) = packet.what else {
             return;
         };
         let Some(number) = self.group.lending.number else {
@@ -357,6 +383,12 @@ impl<F: Files> Shop<F> {
         if group.is_some_and(|group| !is_team(number, group)) {
             return;
         }
+        if let PacketWhat::Digest(digest) = &what
+            && let Ok(group) = digest.group.try_into()
+        {
+            let now = self.group.now;
+            self.group.farm.remember(now, group, digest.devices);
+        }
         if group.is_some_and(|group| group != number.into()) {
             let is_first = !self.has_others();
             self.group.line.heard = Some(self.group.now);
@@ -364,7 +396,15 @@ impl<F: Files> Shop<F> {
                 self.news();
             }
         }
+        if wants != 0 {
+            let got = PacketWhat::Got(w::Got { number: wants });
+            self.group.lending.tell(Far::Device(from_id), got);
+            if !self.group.sure.is_new(from_id, wants) {
+                return;
+            }
+        }
         match what {
+            PacketWhat::Got(got) => self.group.sure.got(got.number),
             PacketWhat::Idle(idle) => self.others_idle(from_id, None, idle),
             PacketWhat::Offer(offer) => self.offered(from_id, &offer),
             PacketWhat::Take(take) => _ = self.others_take(from_id, &take),
@@ -381,6 +421,7 @@ impl<F: Files> Shop<F> {
     /// Something of all this that another device of the group said.
     pub(crate) fn hear_mate(&mut self, from: Member, what: PacketWhat) {
         match what {
+            PacketWhat::Got(got) => self.group.sure.got(got.number),
             PacketWhat::Idle(idle) => {
                 if let Some(whom) = wire::member(&idle.device) {
                     self.others_idle(whom, Some(from), idle);
@@ -706,7 +747,10 @@ impl<F: Files> Shop<F> {
             if !has.all.is_empty() {
                 lending.told.push((job, has.clone(), now));
             }
+            lending.turn = lending.turn.wrapping_add(1);
             let holds = w::Holds {
+                device: self.group.me.into(),
+                turn: self.group.lending.turn,
                 group: group.into(),
                 job: Some(wire::from_key(job)),
                 left: has.left,
@@ -738,7 +782,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// The device that speaks for the group, if it is another one.
-    fn speaker(&self) -> Option<Member> {
+    pub(crate) fn speaker(&self) -> Option<Member> {
         let others = self.group.others.iter();
         let present = others.filter(|other| self.group.is_present(other));
         present.map(|other| other.id).min()
@@ -753,15 +797,21 @@ impl<F: Files> Shop<F> {
         let known = holders
             .iter()
             .find(|known| (known.job, u32::from(known.group)) == (job, holds.group));
+        let late = |known: &Holder| {
+            known.said.0 == holds.device && (holds.turn.wrapping_sub(known.said.1) as i32) < 0
+        };
+        // What it said since has come before this.
+        if known.is_some_and(late) {
+            return;
+        }
         let same = known.map_or(holds.all.is_empty(), |known| {
             (&known.has.left, &known.has.all) == (&holds.left, &holds.all)
         });
         holders.retain(|known| {
             (known.job, u32::from(known.group)) != (job, holds.group) && known.is_there(now)
         });
-        if let Ok(group) = holds.group.try_into()
-            && !holds.all.is_empty()
-        {
+        if let Ok(group) = holds.group.try_into() {
+            // One that has nothing any more is known too, until what it said before cannot come.
             let has = Has {
                 left: holds.left,
                 all: holds.all,
@@ -769,6 +819,7 @@ impl<F: Files> Shop<F> {
             holders.push(Holder {
                 job,
                 group,
+                said: (holds.device, holds.turn),
                 has,
                 heard: now,
             });

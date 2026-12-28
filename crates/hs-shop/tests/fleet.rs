@@ -441,6 +441,8 @@ struct Fleet {
     groups: Vec<Group>,
     near: Vec<Vec<usize>>,
     lose: u32,
+    /// The same between groups.
+    lose_far: u32,
     tended: bool,
     /// What was said between groups: packets and bytes, and the longest.
     far: (u64, u64, usize),
@@ -456,6 +458,7 @@ impl Fleet {
             near: (0..count).map(|g| near(g).collect()).collect(),
             groups,
             lose: 0,
+            lose_far: 0,
             tended: true,
             far: (0, 0, 0),
             threads: 1,
@@ -487,6 +490,7 @@ impl Fleet {
                 }
             });
         }
+        let lose = self.lose_far;
         for g in 0..self.groups.len() {
             for (i, to, packet) in core::mem::take(&mut self.groups[g].out) {
                 let from = self.groups[g].devices[i].id;
@@ -715,6 +719,7 @@ fn ten_thousand_printers_make_what_is_added_on_one() {
     let (groups, each) = (printers().div_ceil(16), 16);
     // Prints of ten minutes to half an hour.
     let mut fleet = Fleet::of(groups, each, 1_200_000);
+    loses(&mut fleet);
     fleet.threads = std::thread::available_parallelism().map_or(1, usize::from);
     fleet.run(3);
     let all = groups * each;
@@ -822,6 +827,7 @@ fn nothing_is_made_twice_or_lost_whatever_happens() {
         seed(run);
         let mut fleet = Fleet::of(7, 3, 30_000);
         fleet.lose = 4 + run as u32 % 5;
+        fleet.lose_far = fleet.lose;
         fleet.run(3);
         let mut wanted = 0;
         for (g, count) in [(0, 90), (3, 25)] {
@@ -1057,6 +1063,13 @@ fn slips(begun: &[(u32, String)], is_before: impl Fn(&str, &str) -> bool) -> (us
     (late.len(), late.into_iter().max().unwrap_or(0))
 }
 
+/// One in how many packets gets lost, if that is said with `LOSE` within groups and `LOSE_FAR`
+/// between them.
+fn loses(fleet: &mut Fleet) {
+    let of = |name| std::env::var(name).map_or(0, |one| one.parse().unwrap());
+    (fleet.lose, fleet.lose_far) = (of("LOSE"), of("LOSE_FAR"));
+}
+
 /// Seeds to try: more of them with `RUNS`, and others with `FROM`.
 fn seeds(first: u64) -> std::ops::Range<u64> {
     let runs = std::env::var("RUNS").map_or(3, |runs| runs.parse().unwrap());
@@ -1071,6 +1084,11 @@ fn jobs_are_made_in_the_order_of_the_line() {
     for number in seeds(11) {
         seed(number);
         let mut fleet = Fleet::of(20, 4, 120_000);
+        loses(&mut fleet);
+        // Every other time one packet of twenty is lost.
+        if number.is_multiple_of(2) && fleet.lose == 0 {
+            (fleet.lose, fleet.lose_far) = (20, 20);
+        }
         fleet.run(3);
         // All have something to do for a while.
         let text = gcode("PLA", 0.2, 40);
@@ -1106,7 +1124,7 @@ fn jobs_are_made_in_the_order_of_the_line() {
 const LONGEST: usize = 1_100;
 
 /// For how many milliseconds the last copies of a job may be on their way.
-const SLIP: u32 = 15_000;
+const SLIP: u32 = 20_000;
 
 /// Whatever is moved to the top is what every printer begins next, once it has heard.
 #[test]
@@ -1119,6 +1137,7 @@ fn what_is_moved_to_the_top_is_begun_next_everywhere() {
 
 fn is_begun_next() {
     let mut fleet = Fleet::of(30, 4, 100_000);
+    loses(&mut fleet);
     fleet.run(3);
     let text = gcode("PLA", 0.2, 40);
     fleet.groups[0].devices[0].add("Bulk", 1, &[("bulk", 2_000, &text)]);
@@ -1216,6 +1235,7 @@ fn all_printers_can_be_seen_from_one() {
     let groups = (0..60).map(|g| Group::new(g, (0..4).map(|i| config(g, i)).collect(), 600_000));
     let mut fleet = Fleet::new(groups.collect());
     fleet.tended = false;
+    loses(&mut fleet);
     fleet.run(3);
     let text = gcode("PLA", 0.2, 40);
     fleet.groups[2].devices[0].add("Lamps", 1, &[("lamp", 100, &text)]);
@@ -1319,4 +1339,34 @@ fn all_printers_can_be_seen_from_one() {
     };
     answer(&mut fleet, on);
     assert!(fleet.groups[12].devices[0].shop.stations[0].resting);
+}
+
+/// Whoever looks at all printers sees all of them though packets get lost, and is told how many
+/// have not answered.
+#[test]
+fn printers_that_do_not_answer_are_missed() {
+    for number in seeds(21) {
+        seed(number);
+        let mut fleet = Fleet::of(40, 4, 600_000);
+        (fleet.lose, fleet.lose_far) = (20, 20);
+        // Until others remember how large each group is.
+        fleet.run(120);
+        let missing = |fleet: &mut Fleet| {
+            let (json, _) = survey(fleet, 30, w::Survey::default());
+            let there: u32 = list(&json, "counts").iter().sum();
+            let missing = json.split("\"missing\":").nth(1).unwrap();
+            let missing: u32 = missing.split(',').next().unwrap().parse().unwrap();
+            (there, missing)
+        };
+        assert_eq!(missing(&mut fleet), (160, 0));
+        // One of a group, one that speaks for its group, and a whole group.
+        fleet.switch(3, 2, false);
+        fleet.switch(8, 0, false);
+        (0..4).for_each(|i| fleet.switch(17, i, false));
+        fleet.run(120);
+        assert_eq!(missing(&mut fleet), (154, 6));
+        (0..4).for_each(|i| fleet.switch(17, i, true));
+        fleet.run(30);
+        assert_eq!(missing(&mut fleet), (158, 2));
+    }
 }

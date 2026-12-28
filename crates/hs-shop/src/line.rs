@@ -14,7 +14,7 @@
 //! whatever the line says.
 
 use crate::agree::What;
-use crate::lend::Far;
+use crate::lend::{COMES, Far};
 use crate::queue::{File, HERE, Key, Member, Package, Part, Share};
 use crate::shop::{Files, Shop, View};
 use crate::{Fit, wire};
@@ -30,9 +30,16 @@ const LOOK: u32 = 250;
 /// How long it takes at least until how far a job is gets told again.
 const PROGRESS: u32 = 20_000;
 /// Between comparing with others.
-const COMPARE: u32 = 20_000;
+const COMPARE: u32 = 5_000;
+/// Every which time also with those of other groups.
+const FAR: u32 = 4;
+/// Into how many heaps the jobs are put for that.
+const HEAPS: usize = 32;
 /// How long after something new this device does not compare: more of it may be on its way.
 const FRESH: u32 = 2_500;
+/// How long a machine waits for something to be made somewhere else until its device asks whether
+/// there still is any. After that twice as long each time.
+const ASK_AFTER: u32 = 1_500;
 /// Seconds after which a job is told of again whatever has become of it, and how many times
 /// that it is known without being heard of.
 const BEAT: u32 = 1_800;
@@ -87,6 +94,13 @@ pub(crate) struct Listed {
 impl Listed {
     pub(crate) fn order(&self) -> Order {
         (self.rank, self.key.home, self.key.no)
+    }
+
+    /// Another number whenever something has happened to it.
+    fn sum(&self) -> u64 {
+        let (gone, term, count, beat, turn) = self.stamp;
+        let when = mix(mix(mix(term, count.into()), beat.into()), turn.into());
+        mix(mix(hash_key(self.key), when), gone.into())
     }
 
     pub(crate) fn is_gone(&self) -> bool {
@@ -169,7 +183,11 @@ pub(crate) struct Line {
     /// When it last did.
     changed: u32,
     looked: u32,
+    /// The lots that are on their way to this group, and since when.
+    coming: Vec<(Key, u32)>,
     compare: u32,
+    /// How often it has.
+    compared: u32,
     answered: u32,
     /// Each of this group's jobs as it was looked at last, how many of it others had left, and
     /// whether it has to be looked at again.
@@ -204,6 +222,15 @@ fn hash_key(key: Key) -> u64 {
     mix(mix(1, u64::from_be_bytes(key.home)), key.no.into())
 }
 
+fn heap_of(key: Key) -> usize {
+    hash_key(key) as usize % HEAPS
+}
+
+/// Whether a job is in one of these heaps. 0: all of them.
+fn is_among(heaps: u32, key: Key) -> bool {
+    heaps == 0 || heaps & 1 << heap_of(key) != 0
+}
+
 /// The same for all machines that can make the same now, but for how much filament they have.
 pub(crate) fn sort_of(view: &View<'_>) -> u32 {
     let sort = w::Station {
@@ -229,14 +256,38 @@ impl Line {
     }
 
     fn sum(&self) -> u64 {
-        let one = |job: &Listed| {
-            let (gone, term, count, beat, turn) = job.stamp;
-            let when = mix(mix(mix(term, count.into()), beat.into()), turn.into());
-            mix(mix(hash_key(job.key), when), gone.into())
-        };
-        self.jobs
+        let jobs = self.jobs.iter();
+        jobs.fold(0, |sum, job| sum.wrapping_add(job.sum()))
+    }
+
+    /// The same for each heap.
+    fn heaps(&self) -> Vec<u8> {
+        if self.jobs.is_empty() {
+            return Vec::new();
+        }
+        let mut heaps = [0_u32; HEAPS];
+        for job in &self.jobs {
+            let heap = &mut heaps[heap_of(job.key)];
+            *heap = heap.wrapping_add(job.sum() as u32);
+        }
+        heaps.iter().flat_map(|sum| sum.to_le_bytes()).collect()
+    }
+
+    /// The heaps that are not the same with somebody else.
+    fn other_heaps(&self, theirs: &[u8]) -> u32 {
+        let ours = self.heaps();
+        if theirs.len() != ours.len() {
+            return 0;
+        }
+        let pairs = ours
+            .as_chunks::<4>()
+            .0
             .iter()
-            .fold(0, |sum, job| sum.wrapping_add(one(job)))
+            .zip(theirs.as_chunks::<4>().0);
+        let differ = pairs
+            .enumerate()
+            .filter(|(_, (ours, theirs))| ours != theirs);
+        differ.fold(0, |heaps, (at, _)| heaps | 1 << at)
     }
 
     /// Takes in what is newer than what is known. Whether anything was.
@@ -495,7 +546,13 @@ impl<F: Files> Shop<F> {
         }
         let views = self.views(false);
         let view = { views }.nth(i);
-        let behind = view.is_some_and(|view| self.ahead(&view, until, false).is_some());
+        let first = view
+            .as_ref()
+            .and_then(|view| self.ahead(view, until, false));
+        let first = first.map(|job| (job.key, job.group));
+        let comes = view.is_some_and(|view| self.comes_first(&view, until));
+        self.ask_how_it_stands(i, first);
+        let behind = first.is_some() || comes;
         self.stations[i].seat.behind = Some((now, state, behind));
         behind
     }
@@ -503,6 +560,77 @@ impl<F: Files> Shop<F> {
     /// Whether this device's group is one of several that may work together.
     pub(crate) fn is_in_line(&self) -> bool {
         self.group.lending.number().is_some() && self.group.board.decides()
+    }
+
+    /// Whether some of an earlier job is on its way to this group, and a machine could make it.
+    /// Until it is here, nobody else has it, so nothing else says that it comes first.
+    fn comes_first(&self, view: &View<'_>, until: Option<Order>) -> bool {
+        self.group.line.coming.iter().any(|(lot, since)| {
+            let origin = self
+                .group
+                .board
+                .package(*lot)
+                .and_then(|sheet| sheet.origin);
+            let job = origin.and_then(|origin| Some((origin, self.group.line.get(origin.job)?)));
+            self.group.now.wrapping_sub(*since) < COMES
+                && job.is_some_and(|(origin, job)| {
+                    let left = |part| u32::from(part == origin.of.1 as usize);
+                    until.is_none_or(|until| job.order() < until)
+                        && !job.held
+                        && !job.is_gone()
+                        && job.suits(view, false, left)
+                })
+        })
+    }
+
+    /// Finds the lots that this group has written down, and of which nothing can be begun yet.
+    fn look_what_comes(&mut self) {
+        let mut coming = Vec::new();
+        for key in self.group.board.keys() {
+            let Some(sheet) = self.group.board.package(key) else {
+                continue;
+            };
+            let mut packages = self.queue.packages.iter();
+            let here = packages.any(|package| {
+                package.share == Share::Shared(key) && package.origin.is_none_or(|o| o.settled)
+            });
+            if sheet.origin.is_none() || sheet.copies == 0 || here {
+                continue;
+            }
+            let mut known = self.group.line.coming.iter();
+            let since = known.find(|(known, _)| *known == key);
+            coming.push((key, since.map_or(self.group.now, |(_, since)| *since)));
+        }
+        if self.group.line.coming != coming {
+            self.group.line.coming = coming;
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+        }
+    }
+
+    /// A machine waits because something comes before what there is for it. If that goes on, this
+    /// device may have missed that there is none of that any more, so it asks.
+    fn ask_how_it_stands(&mut self, i: usize, first: Option<(Key, u16)>) {
+        let now = self.group.now;
+        let waits = &mut self.stations[i].seat.waits;
+        let Some((job, group)) = first else {
+            *waits = None;
+            return;
+        };
+        let times = match *waits {
+            Some((known, due, _)) if known == job && !is_due(due, now) => return,
+            Some((known, _, times)) if known == job => times + 1,
+            _ => 0,
+        };
+        *waits = Some((job, now.wrapping_add(ASK_AFTER << times.min(4)), times));
+        if times == 0 {
+            return;
+        }
+        let lacks = self.lacks([wire::from_key(job)].into());
+        if Some(group) != self.group.lending.number() {
+            self.group.lending.tell(Far::Group(group), lacks);
+        } else if let Some(first) = self.speaker() {
+            self.group.tell(first, lacks);
+        }
     }
 
     /// Has machines of one sort not wait for some jobs for a while: those that they could make,
@@ -695,13 +823,17 @@ impl<F: Files> Shop<F> {
             line.rev = line.rev.wrapping_add(1);
         }
         self.forget_old();
+        self.look_what_comes();
         if self.group.board.decides() && self.speaks() {
             self.tell_of_ours();
         }
         self.ask_for_changes();
         if is_due(self.group.line.compare, now) {
+            let line = &mut self.group.line;
+            line.compared = line.compared.wrapping_add(1);
+            let far = line.compared.is_multiple_of(FAR);
             self.group.line.compare = now.wrapping_add(self.about(COMPARE));
-            self.compare();
+            self.compare(far);
         }
     }
 
@@ -839,13 +971,16 @@ impl<F: Files> Shop<F> {
             PacketWhat::Digest(digest) => {
                 let line = &self.group.line;
                 let same = digest.sum == line.sum() && digest.count as usize == line.jobs.len();
-                let busy = now.wrapping_sub(line.changed) < FRESH && !line.jobs.is_empty()
-                    || now.wrapping_sub(line.answered) < 1_000;
+                let heaps = line.other_heaps(&digest.heaps);
+                // One that does not say which: then a lot of it may only be on its way.
+                let busy =
+                    heaps == 0 && now.wrapping_sub(line.changed) < FRESH && !line.jobs.is_empty()
+                        || now.wrapping_sub(line.answered) < 1_000;
                 if same || busy {
                     return;
                 }
                 self.group.line.answered = now;
-                for known in self.name_all() {
+                for known in self.name_all(heaps) {
                     answer(self, PacketWhat::Known(known));
                 }
             }
@@ -884,13 +1019,15 @@ impl<F: Files> Shop<F> {
         })
     }
 
-    /// Asks others whether they have the same.
-    fn compare(&mut self) {
+    /// Asks others whether they have the same: one of the group, or also those of other groups.
+    fn compare(&mut self, far: bool) {
         let line = &self.group.line;
         let digest = PacketWhat::Digest(w::Digest {
             group: self.group.lending.number().unwrap_or_default().into(),
             count: line.jobs.len() as u32,
             sum: line.sum(),
+            devices: self.group.others.len() as u32 + 1,
+            heaps: line.heaps(),
         });
         let dice = self.dice() as usize;
         let group = &mut self.group;
@@ -898,12 +1035,15 @@ impl<F: Files> Shop<F> {
         if let Some(mate) = up.get(dice % up.len().max(1)) {
             group.tell(*mate, digest.clone());
         }
-        group.lending.tell(Far::Near, digest);
+        if far {
+            group.lending.tell(Far::Near, digest);
+        }
     }
 
-    /// All jobs that this device knows of, by name.
-    fn name_all(&self) -> Vec<w::Known> {
-        let mut jobs: Vec<&Listed> = self.group.line.jobs.iter().collect();
+    /// All jobs of some heaps that this device knows of, by name.
+    fn name_all(&self, heaps: u32) -> Vec<w::Known> {
+        let jobs = self.group.line.jobs.iter();
+        let mut jobs: Vec<&Listed> = jobs.filter(|job| is_among(heaps, job.key)).collect();
         jobs.sort_by_key(|job| job.key);
         let name = |job: &&Listed| {
             let (gone, term, count, beat, turn) = job.stamp;
@@ -926,11 +1066,13 @@ impl<F: Files> Shop<F> {
                 jobs: jobs.iter().map(name).collect(),
                 behind,
                 end: false,
+                heaps,
             });
         }
         if out.is_empty() {
             out.push(w::Known {
                 group,
+                heaps,
                 ..w::Known::default()
             });
         }
@@ -953,7 +1095,8 @@ impl<F: Files> Shop<F> {
             .collect();
         let last = theirs.last().map(|(key, _)| *key);
         let within = |key: Key| {
-            behind.is_none_or(|behind| key > behind)
+            is_among(known.heaps, key)
+                && behind.is_none_or(|behind| key > behind)
                 && (known.end || last.is_some_and(|last| key <= last))
         };
         let ours = self.group.line.jobs.iter().filter(|job| within(job.key));
