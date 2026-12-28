@@ -594,11 +594,11 @@ message Packet {
     Surveyed surveyed = 17;
     Relay relay = 18;
     Holds holds = 19;
-    Got got = 21;
+    Got got = 20;
   }
   // If that is not 0, whoever hears this says so, with `Got` and this number. Until then it is
   // said again a few times, with the same number: whoever has it already does nothing more.
-  fixed32 wants = 20;
+  fixed32 wants = 21;
   reserved 9;
 }
 

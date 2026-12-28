@@ -2407,7 +2407,7 @@ impl PacketWhat {
     pub const SURVEYED: u32 = 17;
     pub const RELAY: u32 = 18;
     pub const HOLDS: u32 = 19;
-    pub const GOT: u32 = 21;
+    pub const GOT: u32 = 20;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2427,7 +2427,7 @@ impl Packet {
 impl Owned for Packet {
     fn field(&mut self, tag: u32) -> Option<To<'_>> {
         Some(match tag {
-            165 => To::U32(&mut self.wants),
+            173 => To::U32(&mut self.wants),
             10 => {
                 if !matches!(self.what, Some(PacketWhat::Question(_))) { self.what = Some(PacketWhat::Question(Default::default())); }
                 let Some(PacketWhat::Question(v)) = &mut self.what else { return None };
@@ -2518,7 +2518,7 @@ impl Owned for Packet {
                 let Some(PacketWhat::Holds(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
-            170 => {
+            162 => {
                 if !matches!(self.what, Some(PacketWhat::Got(_))) { self.what = Some(PacketWhat::Got(Default::default())); }
                 let Some(PacketWhat::Got(v)) = &mut self.what else { return None };
                 To::Message(v)
@@ -2548,9 +2548,9 @@ impl Owned for Packet {
             Some(PacketWhat::Surveyed(v)) => { put_message(out, 17, v); }
             Some(PacketWhat::Relay(v)) => { put_message(out, 18, v); }
             Some(PacketWhat::Holds(v)) => { put_message(out, 19, v); }
-            Some(PacketWhat::Got(v)) => { put_message(out, 21, v); }
+            Some(PacketWhat::Got(v)) => { put_message(out, 20, v); }
         }
-        if self.wants != 0 { put_fixed32(out, 20, self.wants); }
+        if self.wants != 0 { put_fixed32(out, 21, self.wants); }
     }
 }
 
