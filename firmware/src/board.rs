@@ -94,8 +94,7 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
     let motion = MotionParts {
         bus: p.LCD_CAM,
         dma: p.DMA_AXI_CH0,
-        // Step and direction of X, Y, Z and the extruder, in the order of the
-        // bits in `hs_cnc::Settings`.
+        // Step and direction of X, Y and Z, in the order of the bits in `hs_cnc::Settings`.
         pulses: [
             p.GPIO14.into(),
             p.GPIO15.into(),
@@ -103,9 +102,11 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             p.GPIO17.into(),
             p.GPIO18.into(),
             p.GPIO19.into(),
-            p.GPIO12.into(),
-            p.GPIO13.into(),
         ],
+        // And of the extruder. If its motor is wired to a board on the print head, these go to
+        // a CAN transceiver instead: TXD and RXD.
+        extruder: [p.GPIO12.into(), p.GPIO13.into()],
+        can: p.TWAI0,
         // The drivers' enable pin: low for on.
         enable: p.GPIO11.into(),
         // A laser's two pins: how much light there is, and whether there may be any. Without

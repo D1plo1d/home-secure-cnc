@@ -12,6 +12,7 @@
 
 use esp_hal::Blocking;
 use esp_hal::analog::adc::{Adc, AdcConfig, AdcPin, Attenuation, FULL_SCALE, ZERO_DIFF_CODE};
+use esp_hal::canfd::{self, CanFd, StandardId};
 use esp_hal::dma::DmaTxStreamBuf;
 use esp_hal::dma_tx_stream_buffer;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
@@ -19,6 +20,7 @@ use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
 use esp_hal::peripherals::{
     ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, LCD_CAM, RMT, RMT_CH0, TIMG1,
+    TWAI0,
 };
 use esp_hal::rmt::{PulseCode, Rmt, RmtConfig, TxChannel, TxConfig};
 use esp_hal::system::Stack;
@@ -26,8 +28,10 @@ use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_rtos::CurrentThreadHandle;
 use hs_cnc::{
-    Controller, Inputs, Outputs, Profile, Refusal, Scale, Share, State, TICK_MS, Thermistor,
+    Controller, HeadConfig, Inputs, Outputs, Profile, Refusal, Scale, Share, State, TICK_MS,
+    Thermistor,
 };
+use hs_head::{Frame, Head, Power};
 use hs_motion::SLOT_HZ;
 use static_cell::StaticCell;
 
@@ -67,7 +71,9 @@ const TELL_PIN: Duration = Duration::from_millis(400);
 pub struct MotionParts {
     pub bus: LCD_CAM<'static>,
     pub dma: DMA_AXI_CH0<'static>,
-    pub pulses: [AnyPin<'static>; 8],
+    pub pulses: [AnyPin<'static>; 6],
+    pub extruder: [AnyPin<'static>; 2],
+    pub can: TWAI0<'static>,
     pub enable: AnyPin<'static>,
     pub laser: LaserParts,
     pub switches: [AnyPin<'static>; 4],
@@ -98,22 +104,42 @@ pub struct LaserParts {
     pub exhaust: AnyPin<'static>,
 }
 
-/// What the pulses leave by.
+/// Bits of the extruder's step and direction in a word of pulses.
+const EXTRUDER: [u16; 2] = [1 << 6, 1 << 7];
+
+/// What works at the end of the pulses' last two lines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    /// The extruder's motor.
+    Motor,
+    /// A laser.
+    Laser,
+    /// The extruder's motor is on a board that is on a CAN bus, and is told by that. With a
+    /// laser beside it that is here.
+    Board { laser: bool },
+}
+
+/// What the pulses leave by, and the bus of a print head's board.
 struct Bus {
     lcd: LCD_CAM<'static>,
     dma: DMA_AXI_CH0<'static>,
-    pins: [AnyPin<'static>; 8],
+    pins: [AnyPin<'static>; 6],
+    extruder: [AnyPin<'static>; 2],
     light: AnyPin<'static>,
+    can: TWAI0<'static>,
 }
+
+type Pulses<'a> = I8080Transfer<'a, DmaTxStreamBuf, Blocking>;
 
 impl Bus {
     /// Starts to play the pulses, beginning with nothing, and with the extruder's motor or the
-    /// laser connected. What is not is low, whatever the pulses say. `None` if the chip will not.
+    /// laser connected, or its pins on the CAN bus. What is not is low, whatever the pulses say.
+    /// `None` if the chip will not.
     fn play(
         &mut self,
         mut ahead: DmaTxStreamBuf,
-        lights: bool,
-    ) -> Option<I8080Transfer<'_, DmaTxStreamBuf, Blocking>> {
+        last: Last,
+    ) -> Option<(Pulses<'_>, Option<Can<'_>>)> {
         ahead.push_with(|all| {
             all.fill(0);
             all.len()
@@ -125,7 +151,8 @@ impl Bus {
         let off = |pin| {
             Output::new(pin, Level::Low, OutputConfig::default());
         };
-        let [x_step, x_dir, y_step, y_dir, z_step, z_dir, e_step, e_dir] = &mut self.pins;
+        let [x_step, x_dir, y_step, y_dir, z_step, z_dir] = &mut self.pins;
+        let [e_step, e_dir] = &mut self.extruder;
         let bus = bus
             .with_data0(x_step.reborrow())
             .with_data1(x_dir.reborrow())
@@ -133,24 +160,112 @@ impl Bus {
             .with_data3(y_dir.reborrow())
             .with_data4(z_step.reborrow())
             .with_data5(z_dir.reborrow());
-        let bus = if lights {
-            off(e_step.reborrow());
-            off(e_dir.reborrow());
-            bus.with_data6(self.light.reborrow())
-        } else {
-            off(self.light.reborrow());
-            bus.with_data6(e_step.reborrow())
-                .with_data7(e_dir.reborrow())
+        let bus = match last {
+            Last::Laser | Last::Board { laser: true } => bus.with_data6(self.light.reborrow()),
+            Last::Motor | Last::Board { laser: false } => {
+                off(self.light.reborrow());
+                bus
+            }
         };
-        bus.send(BusCommand::<u8>::None, 0, ahead).ok()
+        let (bus, can) = match last {
+            Last::Motor => {
+                let bus = bus
+                    .with_data6(e_step.reborrow())
+                    .with_data7(e_dir.reborrow());
+                (bus, None)
+            }
+            Last::Laser => {
+                off(e_step.reborrow());
+                off(e_dir.reborrow());
+                (bus, None)
+            }
+            Last::Board { .. } => {
+                let can = CanFd::new(self.can.reborrow(), canfd::Config::default()).ok()?;
+                let can = can.with_tx(e_step.reborrow()).with_rx(e_dir.reborrow());
+                (bus, Some(Can { can, rate: 0 }))
+            }
+        };
+        Some((bus.send(BusCommand::<u8>::None, 0, ahead).ok()?, can))
     }
 }
 
+/// The bus that a print head's board is on.
+struct Can<'a> {
+    can: CanFd<'a, Blocking>,
+    /// Bits a second, once it is on.
+    rate: u32,
+}
+
+impl Can<'_> {
+    /// Takes what has come to `head`, and sends what that says. To be called every millisecond
+    /// or so: the chip keeps some twenty frames, which take two and a half to come.
+    fn tend(&mut self, head: &mut Head) {
+        if self.rate != head.rate() {
+            self.rate = head.rate();
+            // Sixteen parts of a bit, of which the last three come after it is looked at.
+            let config = canfd::Config::default();
+            let timing = canfd::Timing {
+                baud_rate_prescaler: (5_000_000 / self.rate) as u8,
+                ..config.nominal_timing()
+            };
+            // Should the bus be held low it does not start, and nobody answers.
+            let _ = self.can.apply_config(&config.with_nominal_timing(timing));
+            let _ = self.can.start();
+        }
+        while self.can.rx_frame_count() > 0 {
+            let Ok(frame) = self.can.receive() else { break };
+            let canfd::Id::Standard(id) = frame.id() else {
+                continue;
+            };
+            let bytes = frame.payload();
+            if bytes.len() > 8 || frame.is_request() {
+                continue;
+            }
+            let mut data = [0; 8];
+            data[..bytes.len()].copy_from_slice(bytes);
+            let frame = Frame {
+                id: id.as_raw(),
+                data,
+                len: bytes.len() as u8,
+            };
+            head.hear(micros(), &frame);
+        }
+        // Of those that wait the chip sends the one in its first buffer first. So they stay in
+        // order as long as all are put in together, which takes less time than sending one.
+        let buffers = self.can.tx_buffer_count();
+        if !(0..buffers).all(|i| self.can.tx_buffer_state(i).is_writable()) {
+            return;
+        }
+        for _ in 0..buffers {
+            let Some(frame) = head.say(micros()) else {
+                break;
+            };
+            let id = StandardId::new(frame.id).unwrap_or(StandardId::ZERO);
+            let frame = canfd::Frame::new(id, &frame.data[..usize::from(frame.len)]);
+            // One that does not go out is said again.
+            let _ = frame.map(|frame| self.can.transmit(&frame));
+        }
+    }
+}
+
+/// Microseconds since the chip started.
+fn micros() -> u64 {
+    Instant::now().duration_since_epoch().as_micros()
+}
+
 /// Starts the motion on the second core. The scheduler has to be running.
-pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
+/// `head` is where what is known of a print head's board is kept.
+pub fn start(
+    parts: MotionParts,
+    core: CPU_CTRL<'static>,
+    link: &'static Link,
+    head: &'static mut Option<Head>,
+) {
     // The controller is 40 kB, and putting it together takes twice that again.
     static STACK: StaticCell<Stack<{ 128 * 1024 }>> = StaticCell::new();
-    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
+    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {
+        run(parts, link, head);
+    });
 }
 
 /// Reads the two thermistors.
@@ -276,7 +391,7 @@ fn renew(controller: &mut Controller<128>, profile: &Profile, delay: f32) -> boo
     }
 }
 
-fn run(parts: MotionParts, link: &'static Link) {
+fn run(parts: MotionParts, link: &'static Link, head: &'static mut Option<Head>) {
     // The scheduler puts the radio's tasks on whichever core is doing less. It is
     // never this one.
     CurrentThreadHandle::get().set_priority(PRIORITY);
@@ -340,13 +455,19 @@ fn run(parts: MotionParts, link: &'static Link) {
         lcd: parts.bus,
         dma: parts.dma,
         pins: parts.pulses,
+        extruder: parts.extruder,
+        can: parts.can,
         light: parts.laser.pulses,
     };
     let ahead = dma_tx_stream_buffer!(CHUNK * AHEAD, CHUNK);
-    let mut lights = false;
-    let Some(mut pulses) = bus.play(ahead, lights) else {
+    let mut last = Last::Motor;
+    let Some((mut pulses, mut can)) = bus.play(ahead, last) else {
         return;
     };
+    // When the next word of the pulses is on the pins. They are counted by the same crystal as
+    // time is.
+    let ahead_us = (AHEAD * CHUNK) as u64;
+    let mut plays = micros() + ahead_us;
 
     let delay = (AHEAD * CHUNK) as f32 / SLOT_HZ as f32;
     // No machine, and so no heat, until somebody has said what this drives.
@@ -356,6 +477,8 @@ fn run(parts: MotionParts, link: &'static Link) {
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; 5];
     let mut probe_is_z = false;
+    // What is wired to a board on the print head.
+    let mut on_head: Option<HeadConfig> = None;
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
     // Once there is a first reading.
@@ -372,7 +495,12 @@ fn run(parts: MotionParts, link: &'static Link) {
 
     loop {
         // The machine rests, but its last steps may still be on their way.
-        if controller.lights() != lights {
+        let wanted = match (head.is_some(), controller.lights()) {
+            (true, laser) => Last::Board { laser },
+            (false, true) => Last::Laser,
+            (false, false) => Last::Motor,
+        };
+        if wanted != last {
             laser.set_low();
             let since = Instant::now();
             while pulses.available_bytes() < CHUNK * AHEAD && since.elapsed() < STUCK {
@@ -380,9 +508,10 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
             // The last few are on their way out of the chip.
             while !pulses.is_done() && since.elapsed() < STUCK {}
-            lights = controller.lights();
+            last = wanted;
             let (_, ahead) = pulses.cancel();
-            let Some(again) = bus.play(ahead, lights) else {
+            drop(can);
+            let Some(again) = bus.play(ahead, last) else {
                 // As when the pulses run dry.
                 powers.wanted = Outputs::default();
                 powers.tend();
@@ -391,7 +520,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                     core::hint::spin_loop();
                 }
             };
-            pulses = again;
+            (pulses, can) = again;
+            plays = micros() + ahead_us;
             filled = Instant::now();
         }
         // Pulses come first. An empty buffer, or one that nothing leaves any more,
@@ -409,24 +539,33 @@ fn run(parts: MotionParts, link: &'static Link) {
         }
         let ready = AHEAD - (pulses.available_bytes() / CHUNK).min(AHEAD);
         least = least.min(ready as u8);
+        if let (Some(head), Some(can)) = (&mut *head, &mut can) {
+            can.tend(head);
+        }
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
             let low = [0, 1, 2, 3].map(|i| switches[i].is_low());
             let felt = probe.is_low();
             let z = if probe_is_z { felt } else { low[2] };
-            controller.render(
-                &mut words,
-                Inputs {
-                    home: [low[0] == closes[0], low[1] == closes[1], z == closes[2]],
-                    probe: felt == closes[3],
-                    no_filament: low[3] != closes[4],
-                    wheel: low[3],
-                    // A laser's lid and its cooling connect their pins to ground while all is
-                    // well, so that a wire that has come off is not.
-                    open: lid.is_high(),
-                    uncooled: cooling.is_high(),
-                },
-            );
+            let mut inputs = Inputs {
+                home: [low[0] == closes[0], low[1] == closes[1], z == closes[2]],
+                probe: felt == closes[3],
+                no_filament: low[3] != closes[4],
+                wheel: low[3],
+                // A laser's lid and its cooling connect their pins to ground while all is
+                // well, so that a wire that has come off is not.
+                open: lid.is_high(),
+                uncooled: cooling.is_high(),
+                late: [0.0; 4],
+            };
+            if let Some(head) = &*head {
+                head.look(micros(), closes, probe_is_z, &mut inputs);
+            }
+            controller.render(&mut words, inputs);
+            if let Some(head) = head.as_mut().filter(|_| !controller.lights()) {
+                head.play(micros(), plays, &words, EXTRUDER);
+            }
+            plays += CHUNK as u64;
             laser.set_level(Level::from(controller.may_light()));
             let mut done = 0;
             while done < CHUNK {
@@ -444,6 +583,20 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
             powers.tend();
         }
+        if let Some(head) = &mut *head {
+            let now = micros();
+            if let Some((at, bytes)) = head.piece() {
+                link.list(at, bytes);
+                head.took();
+            }
+            link.words(|words| head.set_words(now, words));
+            head.set_near(now, controller.is_seeking());
+            head.tend(now);
+            controller.set_head(head.stands());
+            if let Some(fault) = head.fault() {
+                controller.head_fails(fault);
+            }
+        }
         if let Some(settings) = link.settings() {
             // Only from rest, when every pulse is out and nothing is hot on
             // purpose for a job.
@@ -457,6 +610,16 @@ fn run(parts: MotionParts, link: &'static Link) {
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
                         probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
+                        // One that is wired as it was goes on as it did.
+                        if on_head != settings.head {
+                            let sensor = &settings.sensors[0];
+                            *head = settings.head.map(|on| Head::new(&on, sensor, micros()));
+                            on_head = settings.head;
+                        }
+                        controller.set_head(match &*head {
+                            Some(head) => head.stands(),
+                            None => hs_cnc::Head::None,
+                        });
                         Ok(())
                     }
                     false => Err(Refusal::CannotDo),
@@ -501,7 +664,32 @@ fn run(parts: MotionParts, link: &'static Link) {
         if next_look <= Instant::now() {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
-            powers.wanted = controller.tick(ms, sensors.read());
+            let mut readings = sensors.read();
+            if let (Some(on), Some(head)) = (&on_head, &*head)
+                && on.heater.is_some()
+            {
+                readings[0] = head.nozzle(micros());
+            }
+            let mut wanted = controller.tick(ms, readings);
+            if let (Some(on), Some(head)) = (&on_head, &mut *head) {
+                head.set(Power {
+                    heat: wanted.heat[0],
+                    fan: wanted.fan,
+                    nozzle_fan: wanted.nozzle_fan,
+                    holds: controller.status().holds,
+                });
+                // What is there is not here, whatever may be connected to these pins.
+                if on.heater.is_some() {
+                    wanted.heat[0] = 0.0;
+                }
+                if on.fan[0].is_some() {
+                    wanted.fan = 0.0;
+                }
+                if on.nozzle_fan[0].is_some() {
+                    wanted.nozzle_fan = 0.0;
+                }
+            }
+            powers.wanted = wanted;
             link.say_place(controller.place());
             enable.set_level(Level::from(!controller.status().holds));
             if link.is_other_alive() {

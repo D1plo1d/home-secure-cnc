@@ -42,6 +42,7 @@ use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
+use motion_sim::board::{self, Board};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
 use std::fs;
 use std::path::PathBuf;
@@ -165,6 +166,13 @@ impl Drive for Rig {
         machine.controller.set_names(&settings.names);
         machine.fed = true;
         machine.ms = self.machine.ms;
+        // Of `tools/head-board`, if that was built.
+        if settings.head.is_some()
+            && let Some(path) = board::built()
+        {
+            let board = Board::new(&path, settings, machine.ms);
+            machine = machine.with_board(board);
+        }
         if settings.profile.tools.has(Kind::Mill) {
             machine.plate = -40.0;
         }
@@ -298,6 +306,12 @@ impl World {
                 rig.machine.push(to);
             }
             Some("switches") => rig.hand = Some(Instant::now()),
+            // The print head's cable, out or in again.
+            Some("cable") => {
+                if let Some(board) = &mut rig.machine.board {
+                    board.plugged = !board.plugged;
+                }
+            }
             _ => {}
         }
         // A new spool, once it is pushed in.

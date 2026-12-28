@@ -347,9 +347,11 @@ async fn main(spawner: Spawner) -> ! {
         app: hs_shop_app::APP,
         onboarding: board::ONBOARDING,
         machine: move || {
-            motion::start(moving, core, &LINK);
+            // It is in external RAM, too: the other core has enough on its own.
+            motion::start(moving, core, &LINK, Box::leak(Box::new(None)));
             // Too much for internal memory, so it is in external RAM.
-            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak());
+            let list = vec![0; link::LIST].leak();
+            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak(), list);
             Some(Box::new(Printer {
                 // Until the card is found.
                 shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),

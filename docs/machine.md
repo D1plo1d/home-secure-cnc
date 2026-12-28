@@ -59,6 +59,7 @@ The controller turns everything off, and stays so until a person clears it, when
 | It loses heat | 120 °C·s spent more than 5 °C under the target |
 | An axis misses its switch, or the switch is stuck | it goes 110% of its way, or the switch stays pressed |
 | The motion goes wrong | the plan ran dry while moving, or steps did not fit |
+| The board on the print head does not answer, or stops | [`head.md`](head.md#what-stops-it) |
 | Somebody presses stop | at once, wherever it is |
 
 This is as safe as Klipper, and no safer: a transistor that fails closed heats
@@ -267,4 +268,4 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 
 Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
 resonance, pressure advance), several nozzles, several motors for
-Z.
+Z, a print head that is connected by USB.

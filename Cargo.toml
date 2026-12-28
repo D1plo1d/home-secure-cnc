@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 hs-motion = { path = "crates/hs-motion" }
 hs-cnc = { path = "crates/hs-cnc" }
+hs-head = { path = "crates/hs-head" }
 hs-macro = { path = "crates/hs-macro" }
 hs-shop = { path = "crates/hs-shop" }
 hs-wire = { path = "crates/hs-wire" }

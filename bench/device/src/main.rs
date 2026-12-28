@@ -415,6 +415,46 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     report("job", "all of 1 ms", &turn);
 }
 
+/// The board on a print head: a millisecond in which filament goes in fast and with pressure
+/// advance, so that every step comes a little sooner or later than the last.
+fn head(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
+    use hs_cnc::{HeadConfig, HeadPin};
+    let pin = HeadPin::new("PA0", 0, false).unwrap();
+    let config = HeadConfig {
+        uuid: [0; 6],
+        step: pin,
+        dir: pin,
+        enable: None,
+        driver: None,
+        heater: None,
+        fan: [None; 2],
+        nozzle_fan: [None; 2],
+        switches: [None; 5],
+    };
+    for (name, gap) in [("35 mm/s", 24.0f32), ("flat out", 6.0)] {
+        let mut bench = hs_head::bench::Bench::new(&config, 1_000_000);
+        let mut turn = Tally::default();
+        let (mut at, mut words, mut blocks) = (0.0f32, [0u16; 1000], 0);
+        for ms in 0..2000u32 {
+            words.fill(0);
+            while at < 1000.0 {
+                words[at as usize] = 1 << 6;
+                at += gap * (1.0 + 0.3 * libm::sinf(ms as f32 * 0.02));
+            }
+            at -= 1000.0;
+            let start = now();
+            let time = 1_000_000 + u64::from(ms) * 1000;
+            blocks += bench.turn(time, &words, [1 << 6, 1 << 7]);
+            turn.add(now() - start);
+        }
+        assert!(
+            bench.head.fault().is_none() && blocks > 500,
+            "{blocks} blocks"
+        );
+        report("head", name, &turn);
+    }
+}
+
 const TEXT: usize = 48 * 1024;
 
 struct Text {
@@ -437,6 +477,20 @@ impl core::fmt::Write for Text {
 #[cfg(target_os = "none")]
 mod bare_metal {
     use core::fmt::Write;
+
+    /// Reading what a board understands takes memory. That is not done here.
+    struct Nothing;
+
+    // SAFETY: it never gives any out.
+    unsafe impl core::alloc::GlobalAlloc for Nothing {
+        unsafe fn alloc(&self, _: core::alloc::Layout) -> *mut u8 {
+            core::ptr::null_mut()
+        }
+        unsafe fn dealloc(&self, _: *mut u8, _: core::alloc::Layout) {}
+    }
+
+    #[global_allocator]
+    static NOTHING: Nothing = Nothing;
 
     /// QEMU `virt` machine: 16550 UART data register.
     const UART: *mut u8 = 0x1000_0000 as *mut u8;
@@ -491,13 +545,15 @@ mod bare_metal {
         super::delta(instructions, report);
         super::picture(instructions, report);
         super::job(instructions, report);
+        super::head(instructions, report);
         let _ = writeln!(
             Console,
-            "SIZE,renderer {},planner {},segment {},controller {}",
+            "SIZE,renderer {},planner {},segment {},controller {},head {}",
             size_of::<super::Renderer>(),
             size_of::<super::Planner<128>>(),
             size_of::<super::Segment>(),
-            size_of::<super::Controller<128>>()
+            size_of::<super::Controller<128>>(),
+            size_of::<hs_head::Head>()
         );
         exit(false)
     }
@@ -520,4 +576,5 @@ fn main() {
     delta(now, report);
     picture(now, report);
     job(now, report);
+    head(now, report);
 }

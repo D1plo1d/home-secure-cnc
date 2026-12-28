@@ -6,7 +6,7 @@ use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
-use hs_cnc::{BED, Fault, HeatFault, Status, Trouble};
+use hs_cnc::{BED, Fault, HeadFault, HeatFault, Status, Trouble};
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
 /// The colours that filament is said to have.
@@ -171,6 +171,26 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                 format!("{name} did not find its switch"),
                 "Check that nothing is in the way and that the switch clicks.",
             )
+        }
+        Fault::Head(fault) => {
+            let off = "Everything is off. Check the cable to the print head.";
+            match fault {
+                HeadFault::Lost => ("The print head does not answer".into(), off),
+                HeadFault::Sensor => (
+                    "The nozzle sensor is not reading".into(),
+                    "Everything is off. Switch the machine off at the wall and check the sensor's wire.",
+                ),
+                HeadFault::Late => ("The print head was told too late".into(), off),
+                HeadFault::Stopped => ("The print head stopped".into(), off),
+                HeadFault::Program => (
+                    "The print head's Klipper does not suit".into(),
+                    "Flash the print head's board with a current Klipper, and check its pins.",
+                ),
+                HeadFault::Driver => (
+                    "The filament's motor does not answer".into(),
+                    "Everything is off. Check the driver on the print head's board.",
+                ),
+            }
         }
         Fault::Motion => (
             "The motors could not keep up".into(),

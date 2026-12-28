@@ -15,8 +15,8 @@ use crate::{
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source, State, Status, Trouble,
-    Why, Wrong,
+    BED, Command, Ended, Fault, Head, HeadFault, HeatFault, Kind, Reason, Refusal, Source, State,
+    Status, Trouble, Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -1137,6 +1137,7 @@ fn refused(refusal: Refusal) -> Answer {
         Refusal::OutOfBounds => "out of bounds",
         Refusal::CannotDo => "cannot",
         Refusal::Unmeasured => "not measured",
+        Refusal::NoHead => "no head",
         Refusal::Open => "lid open",
         Refusal::Uncooled => "not cooled",
     })
@@ -1286,10 +1287,25 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
                     Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
+                    Fault::Head(HeadFault::Lost) => "head lost",
+                    Fault::Head(HeadFault::Sensor) => "head sensor",
+                    Fault::Head(HeadFault::Late) => "head late",
+                    Fault::Head(HeadFault::Stopped) => "head stopped",
+                    Fault::Head(HeadFault::Program) => "head program",
+                    Fault::Head(HeadFault::Driver) => "head driver",
                 },
             );
         }
         _ => {}
+    }
+    if let Head::Missing(other) = status.head {
+        j.yes("headless", true);
+        if let Some(uuid) = other {
+            let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
+            let digits = uuid.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]);
+            let digits: String = digits.collect();
+            j.text("heard", &digits);
+        }
     }
     j.text("uses", kind(status.tool));
     if status.cools {

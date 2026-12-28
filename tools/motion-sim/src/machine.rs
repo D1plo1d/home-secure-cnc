@@ -4,6 +4,7 @@
 //! that heat up, and a [`Controller`] that knows of them only what a real one
 //! would.
 
+use crate::board::Board;
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Answer, Block, Command, Controller, FanConfig, FilamentSensor, HeaterConfig, HomeConfig,
@@ -314,6 +315,9 @@ pub struct Machine<const N: usize = 128> {
     pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
     buffer: VecDeque<([u16; MS], bool)>,
+    /// The board on its print head, if it has one. What is wired to that this chip knows only
+    /// from it.
+    pub board: Option<Board>,
     /// Milliseconds since it was switched on.
     pub ms: u32,
     /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
@@ -368,9 +372,16 @@ impl<const N: usize> Machine<N> {
             macros: Macros::default(),
             said: None,
             buffer: VecDeque::from([([0; MS], false); BEHIND]),
+            board: None,
             ms: 0,
             path: None,
         }
+    }
+
+    /// Gives it a print head with a board of its own.
+    pub fn with_board(mut self, board: Board) -> Self {
+        self.board = Some(board);
+        self
     }
 
     /// Has its motors really make so many steps a millimetre, whatever its profile says;
@@ -555,18 +566,37 @@ impl<const N: usize> Machine<N> {
             inputs.home[2] |= !(pin && homes);
             inputs.probe |= !pin;
         }
+        if let Some(board) = &mut self.board {
+            board.look(self.ms, &mut inputs, self.blocks[0].now);
+            self.controller.set_head(board.head.stands());
+            if let Some(fault) = board.head.fault() {
+                self.controller.head_fails(fault);
+            }
+            board
+                .head
+                .set_near(u64::from(self.ms) * 1000, self.controller.is_seeking());
+        }
         if self.ms.is_multiple_of(TICK_MS) {
             self.powers.push_back(self.outputs.heat);
             let late = self.powers.len() > self.heat_late;
-            let powers = match late {
+            let mut powers = match late {
                 true => self.powers.pop_front().unwrap_or_default(),
                 false => [0.0; 2],
             };
-            let readings = [0, 1].map(|i| {
+            if let Some(board) = &mut self.board {
+                powers[0] = board.heated();
+            }
+            let mut readings = [0, 1].map(|i| {
                 let seen = self.blocks[i].step(powers[i], TICK_MS as f32 / 1000.0);
                 (i == 1 || self.sensor).then_some(seen)
             });
+            if let Some(board) = &self.board {
+                readings[0] = board.nozzle(self.ms);
+            }
             self.outputs = self.controller.tick(self.ms, readings);
+            if let Some(board) = &mut self.board {
+                board.set(&self.outputs, self.controller.status().holds);
+            }
         }
         while !self.fed
             && let Some((at, room)) = self.controller.wants()
@@ -582,8 +612,14 @@ impl<const N: usize> Machine<N> {
         }
         let mut words = [0; MS];
         self.controller.render(&mut words, inputs);
+        if let Some(board) = &mut self.board {
+            board.play(self.ms, BEHIND as u32, &words);
+        }
         self.buffer.push_back((words, self.controller.lights()));
-        let (words, lights) = self.buffer.pop_front().expect("never empty");
+        let (mut words, lights) = self.buffer.pop_front().expect("never empty");
+        if let Some(board) = &mut self.board {
+            board.run(self.ms, &mut words);
+        }
         self.play(&words, lights);
         self.ms += 1;
         if let Some(path) = &mut self.path {

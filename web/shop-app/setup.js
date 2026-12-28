@@ -24,14 +24,29 @@ globalThis.hsSetup = (() => {
   const LONGEST = { plain: 3000, macros: 9000 };
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
+  // A board on the print head, on a CAN bus, is used as it is, with its own pins (`hs_cnc::HeadConfig`).
+  const isBoards = (name) => /^(mcu \S+|tmc22\d\d extruder|multi_pin .+|smart_effector)$/.test(name);
+  const BOARDS = /^(canbus_uuid|uart_pin|tx_pin|uart_address|run_current|hold_current|sense_resistor|interpolate|stealthchop_threshold|pins|pin|[xyz]_offset|speed)$/;
+  /** The board that the extruder's motor is wired to, if that has a `canbus_uuid`. */
+  function boardOf(text) {
+    let section = "", board = ""; const buses = new Set();
+    for (const line of text.split(/\r?\n/)) {
+      section = /^\[([^\]]+)\]/.exec(line)?.[1].trim() ?? section;
+      if (section === "extruder") board = /^step_pin\s*[:=][\s^~!]*([^\s:#;]+)\s*:/.exec(line)?.[1] ?? board;
+      if (section.startsWith("mcu ") && /^canbus_uuid\s*[:=]/.test(line)) buses.add(section.slice(4).trim());
+    }
+    return buses.has(board) ? board : "";
+  }
   /** The settings that matter here, as sections of names and values. */
   function parse(text) {
     const out = {}; let section = null, only = null, macro = null;
+    const all = text.replace(/^#\*# ?/gm, ""), board = boardOf(all);
+    const isOnIt = (pin) => board && pin.replace(/^[\s^~!]+/, "").split(":")[0].trim() === board && pin.includes(":");
     // What Klipper found out itself it keeps at the end, behind a mark.
-    for (const line of text.replace(/^#\*# ?/gm, "").split(/\r?\n/)) {
+    for (const line of all.split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
       // Klipper's people give it any name.
-      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isFan(name) ? (out[name] ||= {}) : null; only = ONLY(name); macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      if (head) { const name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isFan(name) || (board && isBoards(name) && (name.startsWith("mcu ") ? name.slice(4).trim() === board : true)) ? (out[name] ||= {}) : null; only = isBoards(name) ? BOARDS : ONLY(name); macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
       if (macro) {
         // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
         const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();
@@ -41,6 +56,9 @@ globalThis.hsSetup = (() => {
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
+      // What is on the head is kept as it is, and a fan of several pins.
+      if (/_pins?$|^pins?$/.test(key) && (value.split(",").some(isOnIt) || (board && value.startsWith("multi_pin:")) || (key === "endstop_pin" && board && /^probe:[xy]_/.test(value)))) { section[key] = value.replace(/\s+/g, ""); continue; }
+      if (board && section === out.extruder && /^(pullup|inline)_resistor$/.test(key) && value) { section[key] = value; continue; }
       if (section === out[FILAMENT]) { if (key === "switch_pin") section.switch_pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (section === out[WHEEL]) { if (key === "switch_pin") section.switch_pin = "^"; else if (key === "detection_length") section[key] = value; continue; }
       // Only shut or not counts, and shut is connected to ground.
@@ -52,14 +70,18 @@ globalThis.hsSetup = (() => {
       if (key === "endstop_pin") value = value.toLowerCase() === "none" ? "none" : value.includes("z_virtual_endstop") ? "probe:z_virtual_endstop" : value.includes("virtual_endstop") ? "^!" : value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^";
       section[key] = value;
     }
+    // A fan of pins that are not on the head is the board's here, too.
+    for (const s of Object.keys(out)) if (s.startsWith("multi_pin ") && !known(out[s].pins)) delete out[s];
     // There is one pin for these, and a wheel notices more.
     if (out[WHEEL]) { delete out[FILAMENT]; out[WHEEL].detection_length ??= "7"; }
     return out;
   }
+  /** A pin the other way round. */
+  const turned = (pin) => (pin.includes("!") ? pin.replace("!", "") : pin.replace(/^[\^~]*/, "$&!"));
   /** What is not known yet ("") is not written. */
   const known = (v) => v !== "" && v !== undefined;
   function write(config) {
-    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter((s) => isSensor(s) || isFan(s))];
+    const names = [...SECTIONS.filter((s) => config[s]), ...Object.keys(config).filter((s) => isSensor(s) || isFan(s) || isBoards(s))];
     const macros = Object.keys(config).filter(isMacro).map((s) => `[${s}]\n${config[s].lines.join("\n")}\n`).join("");
     return macros + names.map((s) => `[${s}]\n${Object.entries(config[s]).filter(([, v]) => known(v)).map(([k, v]) => `${k}: ${v}\n`).join("")}`).join("");
   }
@@ -75,7 +97,7 @@ globalThis.hsSetup = (() => {
   /** Whether an axis has no switch, so that a person pushes it to its end. */
   const isByHand = (config, s) => config[s]?.endstop_pin === "none";
   /** What feels the bed: a section's name, or nothing. */
-  const feeler = (config) => ["bltouch", "probe"].find((s) => config[s]);
+  const feeler = (config) => ["bltouch", "probe", "smart_effector"].find((s) => config[s]);
 
   /** The motors and switches of a machine of which only the size is known, once it is known how it moves. */
   function frame(kinematics, endless, size, mill, flat, prints) {
@@ -152,7 +174,7 @@ globalThis.hsSetup = (() => {
   }
 
   // What the device says is wrong, in words.
-  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
+  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", smart_effector: "The probe", mcu: "The print head's board", heater_fan: "The nozzle's fan", fan: "The fan", filament_switch_sensor: "The filament's switch", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
   function wrong({ section, key, why }) {
     const who = NAMES[section] || section;
     if (why === "no switch" && section === "stepper_z") return "Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.";
@@ -163,6 +185,9 @@ globalThis.hsSetup = (() => {
     if (key === "cooling_pin" && why === "missing") return "A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin. A diode without one says none.";
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
     if (key === "pwm_pin") return "A laser that is on while its wire is low would be on while this chip starts. It needs an inverter in between.";
+    if (key === "canbus_uuid") return "The canbus_uuid of the print head's board has twelve digits and letters. Klipper calls it that, too.";
+    if (/_pin$|^pin$/.test(key) && why === "unsupported") return section === "extruder" && key === "step_pin" ? "Something is wired to a board on the print head, and the filament's motor is not. That is not supported: the motor has to be there too." : `${who}: ${key} is wired in a way that is not supported. There can be one board on the print head, and a driver there has to be a TMC2208 or TMC2209.`;
+    if (/_pin$|^pin$/.test(key) && why === "clash") return `${who}: ${key} has to be on the print head's board as well.`;
     if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
     return `${who}: ${key} ${{ missing: "is missing", number: "is not a number that makes sense", clash: "does not go with the rest", unsupported: "is not supported" }[why]}.`;
   }
@@ -741,7 +766,7 @@ globalThis.hsSetup = (() => {
     }
     /** All motors go the right way and as far as they should. */
     const motorsAreRight = () => headIsMeasured() && Array.from({ length: motorCount() }, (_, k) => moved[k] === "ok" || k === 3 && made.todo.has("turn-e")).every(Boolean);
-    const reverse = (s) => { const at = made.config[s]; if (at.dir_pin) delete at.dir_pin; else at.dir_pin = "!"; };
+    const reverse = (s) => { const at = made.config[s]; if (at.dir_pin?.includes(":")) at.dir_pin = turned(at.dir_pin); else if (at.dir_pin) delete at.dir_pin; else at.dir_pin = "!"; };
     const isCoreXy = () => made.config.printer.kinematics === "corexy";
     const motorCount = () => (isMill() ? axes().length - 1 : 4);
     let measuring = null;
@@ -1181,7 +1206,7 @@ globalThis.hsSetup = (() => {
             if (d.feed === "out") { if (!(far >= 5)) throw new Error("That was too short. Pull it back and try again"); await change(() => { made.config.home_secure.filament_path = far; made.todo.delete("path"); }); hot = 0; }
           }
         }
-        if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = s[key] === "^!" ? "^" : "^!"; seen.on = []; seen.off = []; });
+        if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = turned(s[key]); seen.on = []; seen.off = []; });
         if (d.lower) await atRest(() => command(i, Math.abs(d.lower) > 1 ? { jog: { z: +d.lower, speed: 40 } } : { trim: +d.lower }));
         if (d.paper === "start") { problem = ""; await overBed(shop.stations[i]); paper = "down"; }
         if (d.paper === "stop") paper = "";

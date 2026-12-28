@@ -6,6 +6,7 @@
 //! pins, one word a microsecond, as the motor drivers would, and says where
 //! that puts the head. [`run`] prints a list of moves on it.
 
+pub mod board;
 pub mod gcode;
 pub mod machine;
 pub mod physics;
