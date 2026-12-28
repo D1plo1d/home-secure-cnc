@@ -47,7 +47,20 @@ impl Card {
         if !path.exists() {
             format(path)?;
         }
-        let file = File::options().read(true).write(true).open(path)?;
+        Self::with(File::options().read(true).write(true).open(path)?)
+    }
+
+    /// A new card that is gone when this program ends.
+    pub fn passing() -> io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("shop-sim-{}.img", std::process::id()));
+        format(&path)?;
+        let file = File::options().read(true).write(true).open(&path)?;
+        // It is there as long as it is open.
+        std::fs::remove_file(&path)?;
+        Self::with(file)
+    }
+
+    fn with(file: File) -> io::Result<Self> {
         let is_in = Arc::new(AtomicBool::new(true));
         let image = Image {
             file: RefCell::new(file),
@@ -191,6 +204,17 @@ impl Files for Card {
     }
     fn rescue(&mut self, id: u32) -> bool {
         self.ask(move |files| files.rescue(id))
+    }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        let (directory, name) = (directory.to_owned(), name.to_owned());
+        let mut bytes = vec![0; out.len()];
+        let bytes = self.ask(move |files| {
+            let count = files.read_beside(&directory, &name, at, &mut bytes);
+            bytes.truncate(count.unwrap_or(0));
+            bytes
+        });
+        out[..bytes.len()].copy_from_slice(&bytes);
+        bytes.len()
     }
     fn keeps(&self) -> Keeps {
         match self.lost.load(Ordering::Relaxed) {

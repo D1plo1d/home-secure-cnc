@@ -54,12 +54,12 @@ Not one with an XPT2046: that is for a pen, and is not supported.
 |---|---|
 | VCC | 5 V, if its maker says so; its signals have to be 3.3 V |
 | GND | ground |
-| LCD_CS | GPIO35 |
+| LCD_CS | GPIO0 |
 | LCD_RST and CTP_RST, both | GPIO48 |
-| LCD_RS | GPIO47 |
-| SDI | GPIO34 |
-| SCK | GPIO33 |
-| LED | GPIO49 |
+| LCD_RS | GPIO37 |
+| SDI | GPIO58 (TX0 on WeAct's board) |
+| SCK | GPIO47 |
+| LED | GPIO59 (RX0 on WeAct's board) |
 | CTP_SDA | GPIO2 |
 | CTP_SCL | GPIO3 |
 | SDO, CTP_INT, SD_CS | nothing |

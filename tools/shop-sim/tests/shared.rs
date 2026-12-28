@@ -24,8 +24,8 @@ use hs_device::{
 };
 use hs_provision::{Hostname, Ssid, WifiSecret};
 use hs_shop::{
-    Can, Drive, Interface, Material, Memory, Package, Part, Release, Role, Shape, Shop,
-    StationConfig, Work,
+    Can, Drive, Files, Interface, Keeps, Material, Memory, Package, Part, Release, Role, Shape,
+    Shop, StationConfig, Work,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 use motion_sim::machine::{Machine, printer_profile};
@@ -72,9 +72,58 @@ impl Drive for Rig {
     }
 }
 
+/// Files in memory, or on a card that has files on it which a computer has put there.
+struct Slot {
+    memory: Memory,
+    there: Vec<(u32, u32)>,
+    card: Given,
+}
+
+impl Files for Slot {
+    fn create(&mut self, id: u32, len: u32) -> bool {
+        self.there.push((id, len));
+        self.memory.create(id, len)
+    }
+    fn write(&mut self, id: u32, at: u32, bytes: &[u8]) -> bool {
+        self.memory.write(id, at, bytes)
+    }
+    fn read(&mut self, id: u32, at: u32, out: &mut [u8]) -> usize {
+        self.memory.read(id, at, out)
+    }
+    fn remove(&mut self, id: u32) {
+        self.there.retain(|(there, _)| *there != id);
+        self.memory.remove(id);
+    }
+    fn list(&self) -> Vec<(u32, u32)> {
+        self.there
+            .iter()
+            .filter(|_| self.card.is_some())
+            .copied()
+            .collect()
+    }
+    fn keeps(&self) -> Keeps {
+        match self.card {
+            Some(_) => Keeps::Lasting,
+            None => Keeps::ForNow,
+        }
+    }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        assert_eq!(directory, hs_shop::BESIDE);
+        let card = self.card.as_ref().expect("only of a card");
+        let file = card.iter().find(|(there, _)| *there == name);
+        let bytes = file.and_then(|(_, bytes)| bytes.get(at as usize..));
+        let bytes = bytes.unwrap_or_default();
+        let count = bytes.len().min(out.len());
+        out[..count].copy_from_slice(&bytes[..count]);
+        count
+    }
+}
+
+type Given = Option<Vec<(&'static str, Vec<u8>)>>;
+
 /// One printer: its shop, and what moves.
 struct Printer {
-    shop: Shop<Memory>,
+    shop: Shop<Slot>,
     rig: Rig,
     spares: hs_shop_device::Spares,
 }
@@ -115,7 +164,7 @@ impl hs_device::Files for Card {
 }
 
 impl Printer {
-    fn new(name: &str) -> Self {
+    fn new(name: &str, card: Given) -> Self {
         let mut machine = Machine::new(printer_profile(), [30.0, 20.0, 5.0]);
         machine.fed = true;
         let config = StationConfig {
@@ -144,7 +193,14 @@ impl Printer {
             unmeasured: false,
             things: Vec::new(),
         };
-        let mut shop = Shop::new(vec![config], Memory::new(1 << 20));
+        let mut shop = Shop::new(
+            vec![config],
+            Slot {
+                memory: Memory::new(1 << 20),
+                there: Vec::new(),
+                card,
+            },
+        );
         shop.stations[0].loaded = Some(Material {
             kind: "PLA".into(),
             colour: "#ffffff".into(),
@@ -305,9 +361,19 @@ fn address(i: usize) -> SocketAddr {
 impl Workshop {
     /// Printers of one owner, of which the first `members` are a group.
     fn new(count: usize, members: usize) -> Self {
+        Self::with(count, members, |_| None)
+    }
+
+    /// The same, with cards.
+    fn with(count: usize, members: usize, card: impl Fn(usize) -> Given) -> Self {
         let now = Instant::from_micros(5_000_000);
         let printers: Vec<_> = (0..count)
-            .map(|i| Shared(Rc::new(RefCell::new(Printer::new(&format!("Printer {i}"))))))
+            .map(|i| {
+                Shared(Rc::new(RefCell::new(Printer::new(
+                    &format!("Printer {i}"),
+                    card(i),
+                ))))
+            })
             .collect();
         let mut flash: Vec<_> = (0..count).map(|_| Own(vec![0xff; 256 * 1024])).collect();
         let mut devices: Vec<_> = (0..count)
@@ -695,6 +761,17 @@ fn slicer(name: &str, interface: Interface, serial: u32, len: u32) -> (Vec<u8>, 
     };
     (bytes, release)
 }
+/// Has a printer know of slicers, of which its firmware was made with one.
+fn know(workshop: &Workshop, i: usize, first: &Release) {
+    // For good, as what is in firmware is.
+    let first: &'static [u8] = first.to_bytes().leak();
+    workshop.printer(i).shop.set_slicer(hs_shop::Slicer {
+        part: |_| None,
+        interfaces: &[(2, 4, 1), (3, 1, 0)],
+        signed: |_, signature| signature[0] == 1,
+        first: vec![first].leak(),
+    });
+}
 fn offer(
     workshop: &Workshop,
     i: usize,
@@ -713,29 +790,28 @@ fn give(workshop: &mut Workshop, i: usize, bytes: &[u8]) -> Result<(), &'static 
 
 #[test]
 fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
-    // The release that is in the source is of the slicer beside it, and signed.
-    let whole = include_bytes!("../../../web/slicer/releases/1.0/cura.slicer");
-    let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
-    let (record, signature) = whole[2..2 + len].split_at(len - 2420);
-    let real = Release::read(record).expect("it can be read");
-    assert!(record == hs_slicer::RELEASE);
-    assert!(real.pack == hs_shop_device::name_of_pack(hs_slicer::PACK_BYTES));
-    assert!(hs_shop_device::signed(record, signature));
-    assert!(!hs_shop_device::signed(&record[1..], signature));
-    let mut has = hs_slicer::INTERFACES.iter();
-    assert!(has.any(|has| hs_shop::runs(*has, real.interface)));
+    // The releases that are in the source are of what is beside them, and signed; and there is
+    // one for each role.
+    let mut roles = Role::ALL.to_vec();
+    for (whole, first) in hs_slicer::FILES.iter().zip(hs_slicer::RELEASES) {
+        let len = usize::from(u16::from_be_bytes([whole[0], whole[1]]));
+        let (record, signature) = whole[2..2 + len].split_at(len - 2420);
+        let real = Release::read(record).expect("it can be read");
+        assert!(record == *first);
+        assert!(real.pack == hs_shop_device::name_of_pack(&whole[2 + len..]));
+        assert!(hs_shop_device::signed(record, signature));
+        assert!(!hs_shop_device::signed(&record[1..], signature));
+        let mut has = hs_slicer::INTERFACES.iter();
+        assert!(has.any(|has| hs_shop::runs(*has, real.interface)));
+        roles.retain(|role| *role != real.role);
+    }
+    assert_eq!(roles, []);
 
     let (bytes, first) = slicer("Cura", (2, 0, 3), 5, 200_000);
-    static FIRST: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     // The first two share a queue, the third is on its own.
-    let mut workshop = Workshop::new(3, 2);
+    let mut workshop = Workshop::with(3, 2, |_| Some(Vec::new()));
     for i in 0..3 {
-        workshop.printer(i).shop.set_slicer(hs_shop::Slicer {
-            part: |_| None,
-            interfaces: &[(2, 4, 1), (3, 1, 0)],
-            signed: |_, signature| signature[0] == 1,
-            first: FIRST.get_or_init(|| first.to_bytes()),
-        });
+        know(&workshop, i, &first);
     }
     let state = |w: &Workshop, i: usize| w.printer(i).look();
     let has = |w: &Workshop, i: usize, version: &str| {
@@ -806,12 +882,12 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     assert!(has(&workshop, 1, "6.0") && !state(&workshop, 1).contains("\"next\""));
     // The one that it shares a queue with takes it too.
     workshop.run(60, "the first has the newer one", |w| has(w, 0, "6.0"));
-    // It is still known after a restart, though there is no card here that keeps it, and the firmware's own does not take its place.
+    // It is still there after a restart, and the firmware's own does not take its place.
     let kept = workshop.printer(0).shop.to_bytes();
     assert!(workshop.printer(0).shop.restore_bytes(&kept));
     assert!(state(&workshop, 0).contains("\"version\":\"6.0\""));
     assert!(!state(&workshop, 0).contains("\"version\":\"5.0\""));
-    workshop.run(60, "the first has it once more", |w| has(w, 0, "6.0"));
+    assert!(has(&workshop, 0, "6.0"));
 
     // One for mills has a place of its own beside it, and a page can ask for either.
     let (bytes, mut mills) = slicer("Mill", (2, 0, 0), 3, 30_000);
@@ -829,12 +905,8 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
         };
         assert_eq!(piece.size, size);
     }
-    // It is known after a restart. Without a card the others do not get it unasked.
-    let kept = workshop.printer(0).shop.to_bytes();
-    assert!(workshop.printer(0).shop.restore_bytes(&kept));
-    workshop.run(60, "Cura is there again", |w| has(w, 0, "6.0"));
-    assert!(state(&workshop, 0).contains("\"mills\":{\"here\":false"));
-    assert!(!state(&workshop, 1).contains("\"mills\""));
+    // The other of the group takes it too, before anybody there needs one.
+    workshop.run(60, "the other has it", |w| has_mills(w, 1));
 
     // Another slicer, which nobody has signed, if a person says so.
     let (other, release) = slicer("Blocks", (2, 0, 0), 1, 5000);
@@ -847,4 +919,129 @@ fn a_slicer_that_one_printer_is_given_all_of_the_owners_have() {
     // Which is that printer's own matter.
     assert!(has(&workshop, 1, "6.0"));
     assert!(state(&workshop, 0).contains("\"here\":true,\"name\":\"Blocks\""));
+}
+
+/// What a computer writes to a card: a release as it is published.
+fn published(release: &Release, bytes: &[u8], signed: bool) -> Vec<u8> {
+    let record = release.to_bytes();
+    let len = (record.len() + 2420) as u16;
+    let signature = [u8::from(signed); 2420];
+    [&len.to_be_bytes()[..], &record, &signature, bytes].concat()
+}
+
+#[test]
+fn what_a_computer_has_put_on_the_card_is_there_without_anybody() {
+    let role = |mut made: (Vec<u8>, Release), role| {
+        made.1.role = role;
+        made
+    };
+    let cura = slicer("Cura", (2, 0, 0), 5, 200_000);
+    let mill = role(slicer("Mill", (2, 0, 0), 2, 9_000), Role::Mills);
+    let step = role(slicer("STEP", (2, 0, 0), 2, 8_160), Role::Reads);
+    let laser = role(slicer("Laser", (2, 0, 0), 2, 7_000), Role::Cuts);
+    let lists = role(slicer("Lists", (9, 0, 0), 2, 7_000), Role::Lists);
+    let whole = |made: &(Vec<u8>, Release), signed| published(&made.1, &made.0, signed);
+    let mut changed = whole(&laser, true);
+    *changed.last_mut().unwrap() ^= 1;
+    let card = vec![
+        ("PRINTS.SLI", whole(&cura, true)),
+        // Not signed; cut short; changed; and for another firmware.
+        ("MILLS.SLI", whole(&mill, false)),
+        ("READS.SLI", whole(&step, true)[..9000].to_vec()),
+        ("CUTS.SLI", changed),
+        ("LISTS.SLI", whole(&lists, true)),
+    ];
+    let good = vec![
+        ("PRINTS.SLI", whole(&cura, true)),
+        ("MILLS.SLI", whole(&mill, true)),
+        ("READS.SLI", whole(&step, true)),
+        ("CUTS.SLI", whole(&laser, true)),
+        // One of these has the name of another.
+        ("LISTS.SLI", whole(&laser, true)),
+    ];
+    // Each on its own, as they would give each other what is missing.
+    let alone = |card: &Vec<_>| {
+        let workshop = Workshop::with(2, 0, |i| (i == 0).then(|| card.clone()));
+        know(&workshop, 0, &cura.1);
+        workshop
+    };
+    let (mut workshop, mut bad) = (alone(&good), alone(&card));
+    let here = |w: &Workshop| {
+        let state = w.printer(0).look();
+        ["pack", "mills", "reads", "cuts", "lists"]
+            .map(|name| state.contains(&format!("\"{name}\":{{\"here\":true")))
+    };
+    workshop.run(5, "", |_| false);
+    bad.run(5, "", |_| false);
+    assert_eq!(here(&bad), [true, false, false, false, false]);
+    assert_eq!(here(&workshop), [true, true, true, true, false]);
+    let read = What::ReadPart(w::ReadPart {
+        name: "reader.pack".into(),
+        at: 8_000,
+    });
+    let Said::Piece(piece) = workshop.printer(0).ask(read) else {
+        panic!("it is there");
+    };
+    assert_eq!((piece.size, &piece.data[..]), (8_160, &step.0[8_000..]));
+    // What is on the card does not take the place of what is newer.
+    let newer = slicer("Cura", (2, 0, 0), 6, 1_000);
+    assert_eq!(offer(&workshop, 0, &newer.1, true, false), Ok(true));
+    assert_eq!(give(&mut workshop, 0, &newer.0), Ok(()));
+    let kept = workshop.printer(0).shop.to_bytes();
+    assert!(workshop.printer(0).shop.restore_bytes(&kept));
+    workshop.run(5, "", |_| false);
+    assert!(
+        workshop
+            .printer(0)
+            .look()
+            .contains("\"name\":\"Cura\",\"version\":\"6.0\"")
+    );
+}
+
+#[test]
+fn a_printer_without_a_card_only_knows_which_there_are() {
+    let (bytes, first) = slicer("Cura", (2, 0, 0), 5, 100_000);
+    // They share a queue, and only the second has a card.
+    let mut workshop = Workshop::with(2, 2, |i| (i == 1).then(Vec::new));
+    know(&workshop, 0, &first);
+    know(&workshop, 1, &first);
+    let state = |w: &Workshop| w.printer(0).look();
+    let is = |version: &str| {
+        format!("\"pack\":{{\"here\":false,\"name\":\"Cura\",\"version\":\"{version}\"")
+    };
+    assert!(state(&workshop).contains(&is("5.0")));
+    assert!(!state(&workshop).contains("\"next\""));
+
+    // It says whether a release is signed, and does not want the rest.
+    let next = slicer("Cura", (2, 0, 0), 6, 90_000);
+    assert_eq!(
+        offer(&workshop, 0, &next.1, false, false),
+        Err("not signed")
+    );
+    assert_eq!(offer(&workshop, 0, &next.1, true, false), Ok(false));
+    assert!(state(&workshop).contains(&is("6.0")));
+    // Which the browsers that come later hear, also after a restart, until its firmware was
+    // made with a newer one.
+    let kept = workshop.printer(0).shop.to_bytes();
+    know(&workshop, 0, &first);
+    assert!(workshop.printer(0).shop.restore_bytes(&kept));
+    assert!(state(&workshop).contains(&is("6.0")));
+    know(&workshop, 0, &slicer("Cura", (2, 0, 0), 7, 80_000).1);
+    assert!(workshop.printer(0).shop.restore_bytes(&kept));
+    assert!(state(&workshop).contains(&is("7.0")));
+
+    // Another printer has one. It comes only when somebody asks for it.
+    let get = || What::GetSlicer(0);
+    assert_eq!(workshop.printer(0).ask(get()), Said::Refused("gone".into()));
+    assert_eq!(offer(&workshop, 1, &first, true, false), Ok(true));
+    assert_eq!(give(&mut workshop, 1, &bytes), Ok(()));
+    workshop.run(60, "it hears of that one", |w| {
+        state(w).contains("\"near\":true")
+    });
+    workshop.run(30, "", |_| false);
+    assert!(state(&workshop).contains("\"here\":false"));
+    assert!(matches!(workshop.printer(0).ask(get()), Said::Done));
+    workshop.run(60, "it is there", |w| {
+        state(w).contains("\"pack\":{\"here\":true,\"name\":\"Cura\",\"version\":\"5.0\"")
+    });
 }

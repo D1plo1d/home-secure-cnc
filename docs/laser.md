@@ -99,14 +99,14 @@ the watchdog restarts the chip half a second later.
 
 ### Wiring it
 
-| Pin (placeholders, `firmware/src/board.rs`) | To |
+| Pin (`firmware/src/board.rs`) | To |
 |---|---|
-| GPIO23 | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
+| GPIO49 | the laser's power input (PWM, TTL, `IN`), with a resistor to ground |
 | GPIO1 | what lets it have its power: a relay, or the enable input. Also with a resistor to ground |
-| GPIO24 | the lid's switch or sensor, to ground |
-| GPIO25 | the flow switch or the chiller's contact, to ground |
-| GPIO0 | air at the nozzle: `M7` and `M8`, `M9` |
-| GPIO8 | what draws the fumes off: during a job and for a minute after |
+| GPIO56 | the lid's switch or sensor, to ground |
+| GPIO57 | the flow switch or the chiller's contact, to ground |
+| GPIO55 | air at the nozzle: `M7` and `M8`, `M9` |
+| GPIO54 | what draws the fumes off: during a job and for a minute after |
 
 All of them are the laser's alone, so a printer's pins are free for a print head, a probe and a
 filament sensor on the same machine.
@@ -160,8 +160,7 @@ is set, and there somebody does stand next to it.
 
 A slicer like the one for printing, behind the same [interface](slicer.md), and in the same kind of
 frame that reaches nothing else. `web/cutter` is its page and reads the drawing, and
-`crates/hs-cut`, in WebAssembly, makes the G-code. It is 45 kB, comes with the firmware, and is
-fetched when it is first needed. The drawing stays in the browser.
+`crates/hs-cut`, in WebAssembly, makes the G-code. It is 49 kB, and is where [all of them are](slicer.md#which-slicer-a-printer-has). The drawing stays in the browser.
 
 - Each colour of lines or areas, or each layer of a DXF file ([what it reads](mill.md#which-files)), is cut, marked or engraved, or left out. Areas are engraved line by
   line, to and fro. What several areas of one colour cover is burnt once.

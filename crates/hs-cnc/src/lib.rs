@@ -36,9 +36,9 @@ pub use controller::{
     Status, TICK_MS, Trouble,
 };
 pub use extra::{
-    CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras, HEATERS, KINDS, LASER_PINS,
-    Level, Order, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Set, Slot, What, extra_sections,
-    is_extra,
+    BLTOUCH_PIN, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras, FILAMENT_PIN,
+    HEATERS, KINDS, LASER_PINS, Level, Order, PROBE_PIN, Rule, SENSE_PINS, SENSORS, SLOTS,
+    SPARE_PINS, Set, Slot, What, extra_sections, is_extra,
 };
 pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};

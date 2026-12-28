@@ -189,6 +189,7 @@ impl<F: Files> Shop<F> {
                     }
                     // It is not being made on a device that is gone.
                     What::NotBeingMade => return no(self.forget_gone(id, at), "not now"),
+                    What::TakeBack => return no(self.take_back(id, at), "not now"),
                 };
                 let absolute = match &what {
                     Change::Wish(wish) => Change::Wish(self.absolute_wish(wish)),
@@ -362,8 +363,16 @@ impl<F: Files> Shop<F> {
                 if offer.approved && !owner {
                     return Some(Err("owner"));
                 }
+                if self.is_copying() {
+                    // From the card, and it may well be this one.
+                    return Some(Err("busy"));
+                }
                 let wanted = self.offer_slicer(&offer.release, &offer.signature, offer.approved);
                 Some(wanted.map(|wanted| number(wanted.into())))
+            }
+            What::GetSlicer(role) => {
+                let role = Role::ALL.get(role as usize)?;
+                no(self.ask_for(*role), "gone")
             }
             What::GiveSlicer(piece) => Some(self.give_pack(piece.at, &piece.data).map(|()| DONE)),
             What::Rolls => {
@@ -678,13 +687,20 @@ impl<F: Files> Shop<F> {
                 });
             }
             j.count("lapses", self.lapses.all().count() as u32);
-            for (role, name) in Role::ALL.into_iter().zip(["pack", "mills", "reads"]) {
+            for (role, name) in Role::ALL
+                .into_iter()
+                .zip(["pack", "mills", "reads", "cuts", "lists"])
+            {
                 let (here, wanted) = (self.release_here(role), self.release_wanted(role));
-                let Some(release) = here.or(wanted) else {
+                let known = self.release_known(role);
+                let Some(release) = here.or(wanted).or(known) else {
                     continue;
                 };
                 j.object(name, |j| {
                     j.yes("here", here.is_some());
+                    if here.is_none() && self.is_near(role) {
+                        j.yes("near", true);
+                    }
                     write_release(j, release);
                     if let Some(wanted) = wanted {
                         let (got, coming) = self.pack_stands(role);
@@ -965,6 +981,10 @@ impl<F: Files> Shop<F> {
         if let Some(book) = package.book {
             j.count("book", book);
         }
+        // Some of what printers of another group have in their queue.
+        if package.origin.is_some() {
+            j.yes("guest", true);
+        }
         // Nobody but this device has it, or nobody knows, or the group has.
         let (home, no) = package.called();
         let home = hex(&self.group.absolute(home));
@@ -990,6 +1010,10 @@ impl<F: Files> Shop<F> {
         j.count("copies", part.copies.into());
         j.count("made", part.made.into());
         j.count("making", part.making.into());
+        if part.away > 0 {
+            // Of those, how many other groups are to make.
+            j.count("away", part.away.into());
+        }
         j.yes("held", part.held);
         // Which of the package's copies those are for.
         let sets = part.for_each(package.copies);

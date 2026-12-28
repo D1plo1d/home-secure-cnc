@@ -90,6 +90,8 @@ red_pin: PE11
 pin: PE12
 [fan_generic exhaust]
 pin: PE14
+[fan_generic hall]
+pin: PE15
 [fan_generic one_too_many]
 pin: PE13
 `;
@@ -118,7 +120,7 @@ try {
   const wiring = await setup().locator("#su-wiring").innerText();
   await setup().locator("#su-wiring").scrollIntoViewIfNeeded();
   await picture("wiring");
-  check(/Electronics\s+GPIO 0/.test(wiring) && /Chamber\s+the heater on GPIO 24, the thermistor on GPIO 54/.test(wiring) && /Caselight\s+GPIO 25/.test(wiring) && /Status leds\s+GPIO 61/.test(wiring), `each has a pin of this board (${wiring})`);
+  check(/Electronics\s+GPIO 56/.test(wiring) && /Chamber\s+the heater on GPIO 1, the thermistor on GPIO 54/.test(wiring) && /Caselight\s+GPIO 49/.test(wiring) && /Status leds\s+GPIO 42/.test(wiring), `each has a pin of this board (${wiring})`);
   check(/Left out: One too many\./.test(wiring) && /Left out: Outside\. A sensor like that/.test(wiring), `and what does not fit is said (${wiring})`);
   check(!/usb|beeper/i.test(wiring), "what is only its old board's business is not there");
   await app.getByRole("button", { name: "Later" }).click();

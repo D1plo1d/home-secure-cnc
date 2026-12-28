@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Puts slicers together, each as one file for printers: `releases/1.0/cura.slicer` for prints,
-`releases/1.2/mill.slicer` for mills (`web/mill`), and `releases/1.2/step.slicer`, which reads STEP
-(`web/step`).
+`releases/1.2/mill.slicer` for mills (`web/mill`), `releases/1.2/laser.slicer` for laser cutters
+(`web/cutter`), and `releases/1.2/step.slicer`, which reads STEP (`web/step`). A fifth such file has
+no program in it: `releases/1.2/lists.slicer` is the printers that Cura knows, and which filament
+a barcode is on (`web/filament`).
 
     web/slicer/pack.py release cura [<cura-wasm's web/dist>]    after any change to it
     web/slicer/pack.py release mill
     web/slicer/pack.py release step [<occt-import-js's dist>]
+    web/slicer/pack.py release laser
+    web/slicer/pack.py release lists
     web/slicer/pack.py check                                    whether all are of what is here
 
 What is in such a file, and what a slicer is to the app, is in `docs/slicer.md`. This is
@@ -15,6 +19,8 @@ their own part of it, which only they read:
     pack  = length[4] ‖ the page, by gzip ‖ rest
     rest  = length[4] ‖ {"name": [length of each block..]..} ‖ blocks
     block = 9 × (5 × pb + lp) + lc[1] ‖ length[4, the lowest byte first] ‖ LZMA
+
+The lists have no page, but only the rest, with gzip for blocks: the app itself reads them.
 
 What this was chosen by, 2026-12-24, in Chrome, from the first byte to an engine that is
 compiled (2.4 MB), with as many kB a second as a chip may manage:
@@ -38,10 +44,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # The oldest version of the interface that each can do with: `docs/slicer.md`. When one needs a
 # newer one its file goes to another directory, and the last one that needed less stays.
-INTERFACES = {"cura": "1.0.0", "mill": "1.2.0", "step": "1.2.0"}
-ROLES = {"cura": "prints", "mill": "mills", "step": "reads"}
+INTERFACES = {"cura": "1.0.0", "mill": "1.2.0", "step": "1.2.0", "laser": "1.2.0", "lists": "1.2.0"}
+ROLES = {"cura": "prints", "mill": "mills", "step": "reads", "laser": "cuts", "lists": "lists"}
 FILES = {name: HERE / "releases" / needs.rpartition(".")[0] / f"{name}.slicer" for name, needs in INTERFACES.items()}
 SIGNATURE = 2420
+ROLE_LISTS = 4  # As in `proto/shop.proto`.
 # Cura's own modules, in the order they need each other.
 MODULES = ["dom", "view", "scene", "tools", "settings", "core"]
 
@@ -93,7 +100,10 @@ PAGES = {
     "cura": cura,
     "mill": lambda: other("mill", "Mill", "cutter/drawing.js", "mill/models.js", "mill/screen.js"),
     "step": lambda: other("step", "STEP", "step/reader.js"),
+    "laser": lambda: other("cutter", "Laser", "cutter/drawing.js", "cutter/screen.js"),
 }
+# The engines that are kept built here.
+ENGINES = {"mill": ROOT / "web/mill/engine.wasm", "laser": ROOT / "web/cutter/engine.wasm"}
 # What occt-import-js 0.0.23 has: `web/step/SOURCE.md`.
 OCCT = {
     "occt-import-js.js": "3fb44ce11d00611f9b3f3c5775d520ebab48930c1f08279b7b1316f05f0d3379",
@@ -116,11 +126,12 @@ def without_text_as_code(script):
     return script
 
 
-def printers():
+def printers(alike=False):
     """Every printer that Cura knows. Most of what is said of one is said of others too,
     so each saying is kept once: `t` has pairs of a name and a value, and an object is the
-    numbers of its pairs, `{"d": [..]}`."""
-    pairs, known = [], {}
+    numbers of its pairs, `{"d": [..]}`. `alike`: with pairs that are alike beside each other,
+    of which gzip makes a quarter less."""
+    pairs, known, order = [], {}, []
     compact = lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
 
     def shorten(value):
@@ -133,14 +144,38 @@ def printers():
             key = compact([name, v])
             if key not in known:
                 v = shorten(v)
+                order.append((1 + max((order[n][0] for n in inside(v)), default=-1), key))
                 pairs.append([name, v])
                 known[key] = len(pairs) - 1
             numbers.append(known[key])
         return {"d": numbers}
 
+    def inside(value):
+        if isinstance(value, list):
+            return [n for v in value for n in inside(v)]
+        return value["d"] if isinstance(value, dict) else []
+
+    def renumbered(value, now):
+        if isinstance(value, list):
+            return [renumbered(v, now) for v in value]
+        return {"d": [now[n] for n in value["d"]]} if isinstance(value, dict) else value
+
     every = json.loads(gzip.decompress((HERE / "cura/printers.json.gz").read_bytes()))
     short = {name: shorten(printer) for name, printer in every.items()}
+    if alike:
+        places = sorted(range(len(pairs)), key=order.__getitem__)
+        now = {old: new for new, old in enumerate(places)}
+        pairs = [[pairs[old][0], renumbered(pairs[old][1], now)] for old in places]
+        short = {name: renumbered(printer, now) for name, printer in short.items()}
     return compact({"t": pairs, "p": short}).encode()
+
+
+def lists():
+    """What is in the lists, by name."""
+    return {
+        "printers.json": printers(alike=True),
+        "filaments.json": gzip.decompress((ROOT / "web/filament/filaments.json.gz").read_bytes()),
+    }
 
 
 def blocks(data, lc, count):
@@ -188,8 +223,10 @@ def read(file):
     record, pack = file[2 : 2 + size], file[2 + size :]
     release = fields(record[:-SIGNATURE])
     assert release[5] == hashlib.sha256(pack).digest()
-    size, = struct.unpack(">I", pack[:4])
-    screen, rest = gzip.decompress(pack[4 : 4 + size]), pack[4 + size :]
+    screen, rest = None, pack
+    if fields(record[:-SIGNATURE]).get(9) != ROLE_LISTS:
+        size, = struct.unpack(">I", pack[:4])
+        screen, rest = gzip.decompress(pack[4 : 4 + size]), pack[4 + size :]
     size, = struct.unpack(">I", rest[:4])
     at, parts = 4 + size, {}
     for name, sizes in json.loads(rest[4:at]).items():
@@ -212,8 +249,12 @@ def parts_of(name, dist, parts):
             ]:
                 parts[part] = list(blocks((dist / path).read_bytes(), lc, count))
         parts["printers.json"] = list(blocks(printers(), 4, 1))
-    elif name == "mill":
-        parts["engine.wasm"] = list(blocks((ROOT / "web/mill/engine.wasm").read_bytes(), 4, 1))
+    elif name in ENGINES:
+        parts["engine.wasm"] = list(blocks(ENGINES[name].read_bytes(), 4, 1))
+    elif name == "lists":
+        import zopfli.gzip
+
+        parts = {part: [zopfli.gzip.compress(text, numiterations=5)] for part, text in lists().items()}
     elif dist:
         both = {file: (dist / file).read_bytes() for file in OCCT}
         for file, sha in OCCT.items():
@@ -229,12 +270,14 @@ def is_of_what_is_here(name):
     if not FILES[name].exists():
         return False
     _, _, screen, parts = read(FILES[name].read_bytes())
+    if name == "lists":
+        return {part: gzip.decompress(some) for part, (some,) in parts.items()} == lists()
     whole = lambda part: b"".join(map(unblock, parts[part]))
     same = screen == PAGES[name]()
     if name == "cura":
         same &= whole("printers.json") == printers()
-    elif name == "mill":
-        same &= whole("engine.wasm") == (ROOT / "web/mill/engine.wasm").read_bytes()
+    elif name in ENGINES:
+        same &= whole("engine.wasm") == ENGINES[name].read_bytes()
     else:
         closures = (ROOT / "web/step/closures.js").read_text()
         crafts, calls = closures[closures.index("function craft") :].split("var __emval_get_method_caller")
@@ -249,7 +292,7 @@ def version_of(name, serial):
     if name == "cura":
         cura = re.search(r"UltiMaker Cura ([\d.]+)", (HERE / "cura/SOURCE.md").read_text())[1].rstrip(".")
         return "Cura", f"{cura}, release {serial}"
-    return {"mill": "Mill", "step": "STEP"}[name], f"release {serial}"
+    return {"mill": "Mill", "step": "STEP", "laser": "Laser", "lists": "Lists"}[name], f"release {serial}"
 
 
 def release(name, dist):
@@ -259,8 +302,9 @@ def release(name, dist):
     _, _, _, parts = read(file.read_bytes()) if file.exists() else (0, "", b"", {})
     parts = parts_of(name, dist, parts)
     head = json.dumps({part: [len(b) for b in some] for part, some in parts.items()}, separators=(",", ":")).encode()
-    front = zopfli.gzip.compress(PAGES[name](), numiterations=15)
-    pack = struct.pack(">I", len(front)) + front + struct.pack(">I", len(head)) + head
+    front = zopfli.gzip.compress(PAGES[name](), numiterations=15) if name in PAGES else b""
+    pack = struct.pack(">I", len(front)) + front if front else b""
+    pack += struct.pack(">I", len(head)) + head
     pack += b"".join(block for some in parts.values() for block in some)
     file.parent.mkdir(parents=True, exist_ok=True)
     # One more than the last that was committed, for whichever interface, however often it is

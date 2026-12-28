@@ -162,11 +162,11 @@ def some(lines):
         "[fan]\npin: gpio51\n"
     )
     extras = (
-        "[fan_generic hall]\npin: gpio0\n[controller_fan board]\npin: gpio8\n"
-        "[output_pin lamp]\npin: gpio24\npwm: True\nscale: 255\n[output_pin relay]\npin: gpio25\n"
-        "[neopixel strip]\npin: gpio61\nchain_count: 3\n[servo arm]\npin: gpio56\n"
+        "[fan_generic hall]\npin: gpio9\n[controller_fan board]\npin: gpio8\n"
+        "[output_pin lamp]\npin: gpio1\npwm: True\nscale: 255\n[output_pin relay]\npin: gpio49\n"
+        "[neopixel strip]\npin: gpio42\nchain_count: 3\n[servo arm]\npin: gpio56\n"
         "[temperature_fan loft]\npin: gpio57\nsensor_type: Generic 3950\nsensor_pin: gpio55\nmin_temp: 0\n"
-        "max_temp: 90\ncontrol: watermark\n[heater_generic chamber]\nheater_pin: gpio60\n"
+        "max_temp: 90\ncontrol: watermark\n[heater_generic chamber]\nheater_pin: gpio7\n"
         "sensor_type: Generic 3950\nsensor_pin: gpio54\ncontrol: watermark\nmin_temp: 0\nmax_temp: 80\n"
     )
     more = "[mcu]\nserial: /dev/null\n[force_move]\nenable_force_move: True\n[gcode_arcs]\n"

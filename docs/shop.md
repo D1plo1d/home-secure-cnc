@@ -16,9 +16,10 @@ in.
 
 The app takes models (STL, OBJ, 3MF, STEP) as well as G-code, and slices them itself, in
 the browser: `web/slicer`, with Cura ported to WebAssembly
-([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The device gives the app the
-slicer when somebody has a model, 0.9 MB, so it works without the internet
-and there is no other server to trust. Models never leave the browser.
+([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The app gets the
+slicer when somebody has a model, 0.9 MB: from the device's SD card, which works without the
+internet, or if there is no card from the browser, which has got it once. There is no other
+server to trust. Models never leave the browser.
 [Where the slicer is](#where-the-slicer-is) says how the device came by it.
 
 - What is loaded is chosen already, and the layers that are usual for the nozzle.
@@ -75,14 +76,11 @@ the app says that the queue is full. Of one that is shared see
 
 ## Where the slicer is
 
-It is too large for the firmware and changes on its own, so it is a file on the SD card,
-or in memory without one. Printers get it from each other, or from the app, and a newer
-one without new firmware. The browser keeps it, so it comes from the printer only when
-that has another one. [`slicer.md`](slicer.md) has all of it, and how another slicer can
+It is too large for the firmware and changes on its own, so it is a file on the SD card, and so are the
+lists of printers and filaments. `flash-it.sh` puts them there together with the firmware, or the app does
+that when it is first opened, or another printer. Without a card each browser gets them from where they are published, and keeps them. A newer
+one needs no new firmware. [`slicer.md`](slicer.md#which-slicer-a-printer-has) has all of it, and how another slicer can
 take its place.
-
-What the app needs to set printers up and read barcodes is in the firmware (0.4 MB), so
-all of that works before the slicer is there.
 
 ## Packages
 
@@ -258,8 +256,10 @@ changes, the app asks for everything again.
 A printer's chip drives one machine, so several printers are several devices. They
 share one queue once their owner has said that they work together: "Share the queue
 with another printer" in the app of any of them. Home Secure sees to who is of the
-group and to what they say to each other (its `docs/protocols/cluster.md`); at most
-sixteen. Whoever may use one of them can then use them all.
+group and to what they say to each other (its `docs/protocols/cluster.md`). Whoever may use one of
+them can then use them all. A *group* is at most sixteen devices, which agree on what
+follows; more than that are many groups with one queue between them:
+[`fleet.md`](fleet.md).
 
 **The queue belongs to the group, and not to any one device.** Every device has all of
 it. The one that a package was added on can be switched off for good, and the others go
@@ -352,4 +352,4 @@ one's app, it also sends that one what its machines say twice a second.
 ## Not built yet
 
 Several spools in one printer; printing with several
-filaments at once; groups of more than sixteen.
+filaments at once.

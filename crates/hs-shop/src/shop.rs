@@ -5,7 +5,7 @@ use crate::group::{Group, Seat};
 use crate::keep::Away;
 use crate::rolls::END;
 use crate::share::key_of;
-use crate::slicer::{Giving, Held, Role, Slicer};
+use crate::slicer::{Beside, Giving, Held, Role, Slicer};
 use crate::{
     Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Package, Queue,
     Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
@@ -89,6 +89,11 @@ pub trait Files {
     fn rescue(&mut self, _id: u32) -> bool {
         false
     }
+    /// Reads from a file that a computer has put on the card, in a directory of its root.
+    /// Returns how many bytes: none if there is no such file.
+    fn read_beside(&mut self, _directory: &str, _name: &str, _at: u32, _out: &mut [u8]) -> usize {
+        0
+    }
 }
 
 /// How long files last.
@@ -157,6 +162,9 @@ impl<C: Files> Files for Store<C> {
     }
     fn rescue(&mut self, id: u32) -> bool {
         self.files().rescue(id)
+    }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        self.files().read_beside(directory, name, at, out)
     }
 }
 
@@ -491,6 +499,8 @@ pub struct Station {
     /// What it makes is called, if that is of the group's queue.
     pub guest: Option<Names>,
     pub(crate) seat: Seat,
+    /// It is free, and there is nothing in the queue that it could make as it is.
+    pub(crate) idle: bool,
     /// Not to be given anything to do.
     pub resting: bool,
     /// Whether whatever drives it knows its settings.
@@ -535,6 +545,7 @@ impl Station {
             wants: None,
             guest: None,
             seat: Seat::default(),
+            idle: false,
             resting: false,
         }
     }
@@ -558,6 +569,8 @@ pub(crate) struct View<'a> {
     pub(crate) changing: Option<&'a Material>,
     /// The part that it asks for material for, if others know of it.
     pub(crate) asks: Option<(Key, u32)>,
+    /// It has nothing to do.
+    pub(crate) idle: bool,
 }
 
 /// Something in the queue that a machine could make: [`Fit::Ready`], or what it would
@@ -573,6 +586,7 @@ impl View<'_> {
     fn fit(&self, file: &File, part: &crate::Part, loaded: Option<&Material>) -> Fit {
         if let Some(only) = &file.only
             && !only.contains(&self.which)
+            && !file.like.iter().any(|can| can.is_same(self.can))
         {
             return Fit::Never(Never::Sliced);
         }
@@ -580,7 +594,7 @@ impl View<'_> {
     }
 
     /// The same with what is loaded, as far as that goes.
-    fn fit_now(&self, file: &File, part: &crate::Part) -> Fit {
+    pub(crate) fn fit_now(&self, file: &File, part: &crate::Part) -> Fit {
         match self.fit(file, part, self.loaded) {
             // Another roll of the same.
             Fit::Ready if self.lacks(file) => self.fit(file, part, None),
@@ -665,6 +679,8 @@ pub struct Shop<F> {
     pub(crate) held: [Held; Role::ALL.len()],
     /// The slicer that the app has offered last, and while it brings it.
     pub(crate) offered: Role,
+    /// What a computer has put on the card.
+    pub(crate) beside: Beside,
     pub(crate) giving: Option<Giving>,
     /// See [`Self::set_naming`].
     pub(crate) naming: Option<(NameFile, Random)>,
@@ -749,6 +765,7 @@ impl<F: Files> Shop<F> {
             slicer: None,
             held: Default::default(),
             offered: Role::Prints,
+            beside: Beside::New,
             giving: None,
             naming: None,
             copies: Vec::new(),
@@ -889,6 +906,7 @@ impl<F: Files> Shop<F> {
             len: upload.len,
             needs: upload.scanner.finish(),
             only: upload.only,
+            like: Vec::new(),
             own: true,
             here: true,
             shared: upload.naming.map(Naming::finish),
@@ -956,7 +974,8 @@ impl<F: Files> Shop<F> {
             return Err(NotTaken::GroupFull);
         }
         package.rank = self.rank_at(true);
-        package.share = Share::Own;
+        (package.share, package.origin) = (Share::Own, None);
+        self.group.lending.news(self.group.now);
         let id = package.id;
         self.queue.packages.push(package);
         self.changed();
@@ -1004,7 +1023,7 @@ impl<F: Files> Shop<F> {
 
     /// Every machine that counts for this queue: this device's, and what is known
     /// of the others'. `present`: only of devices that are there.
-    fn views(&self, present: bool) -> impl Iterator<Item = View<'_>> {
+    pub(crate) fn views(&self, present: bool) -> impl Iterator<Item = View<'_>> {
         let ours = self.stations.iter().map(|s| View {
             which: Which::here(s.no.into()),
             can: &s.config.can,
@@ -1016,6 +1035,7 @@ impl<F: Files> Shop<F> {
             resting: s.resting || s.config.unchecked,
             changing: s.guide.as_ref().and_then(|guide| guide.to.as_ref()),
             asks: s.wants.as_ref().map(|(job, _)| (key_of(job), job.part)),
+            idle: s.idle,
         });
         ours.chain(self.group.views(present))
     }
@@ -1048,7 +1068,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// Whether a machine could make a part, and from which of its files.
-    fn fit_part(&self, view: &View<'_>, part: &crate::Part) -> (Fit, u32) {
+    pub(crate) fn fit_part(&self, view: &View<'_>, part: &crate::Part) -> (Fit, u32) {
         let mut best = (Fit::Never(Never::Kind), 0);
         for file in part.files.iter().filter_map(|id| self.queue.file(*id)) {
             let fit = view.fit_now(file, part);
@@ -1101,6 +1121,7 @@ impl<F: Files> Shop<F> {
                 .wants
                 .as_ref()
                 .map(|(job, _)| (key_of(job), job.part)),
+            idle: station.idle,
         };
         let mut wants = None;
         for (package, at, part) in self.queue.open() {
@@ -1111,7 +1132,11 @@ impl<F: Files> Shop<F> {
                 // Not while nobody can say whose it is to make.
                 Share::Shared(key) => {
                     let shy = &station.seat.shy;
-                    self.group.board.decides() && !shy.iter().any(|(k, i, _)| (*k, *i) == (key, at))
+                    // Another group may have changed its mind.
+                    let settled = package.origin.is_none_or(|origin| origin.settled);
+                    settled
+                        && self.group.board.decides()
+                        && !shy.iter().any(|(k, i, _)| (*k, *i) == (key, at))
                 }
                 Share::Given(_) => false,
             };
@@ -1161,7 +1186,16 @@ impl<F: Files> Shop<F> {
             self.serve(i, *drive);
         }
         self.agree();
+        self.lend();
         self.tend_lapses();
+        // A machine that is at work needs the card for its job.
+        if !self
+            .stations
+            .iter()
+            .any(|s| matches!(s.work, Work::Making(_)))
+        {
+            self.look_beside();
+        }
         for i in 0..drives.len().min(self.stations.len()) {
             self.give_work(i, drives);
         }
@@ -1536,6 +1570,7 @@ impl<F: Files> Shop<F> {
             self.stations[i].go = false;
         }
         let (mut wants, mut next) = (None, None);
+        let mut idle = false;
         if self.keeps == Keeps::Lost || !self.is_free(i, &*drives[i]) {
             // Whatever it asked for is for others.
             self.unclaim(i);
@@ -1546,7 +1581,7 @@ impl<F: Files> Shop<F> {
                     fit: Fit::Load(material),
                     job,
                     ..
-                }) if !waits => wants = Some((job, material)),
+                }) if !waits => (wants, idle) = (Some((job, material)), true),
                 Some(Candidate {
                     fit: Fit::Ready,
                     job,
@@ -1581,11 +1616,12 @@ impl<F: Files> Shop<F> {
                     _ => {}
                 },
                 // Whatever they started it for is made elsewhere, or gone.
-                None if !waits => self.stations[i].go = false,
+                None if !waits => (self.stations[i].go, idle) = (false, true),
                 _ => {}
             }
         }
         let station = &mut self.stations[i];
+        station.idle = idle;
         if station.wants != wants || station.next != next {
             (station.wants, station.next) = (wants, next);
             self.changed();

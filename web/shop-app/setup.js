@@ -18,8 +18,13 @@ globalThis.hsSetup = (() => {
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
   const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|multi_pin|verify_heater)\s+\S/;
   const isExtra = (name) => EXTRA.test(name);
-  /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, `SENSE_PINS` and `CHAIN_PIN`. The first four are a laser's if there is one. */
-  const PINS = { spare: [0, 8, 24, 25, 56, 57, 60], sense: [54, 55], chain: [61] };
+  /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
+  const PINS = { spare: [56, 57, 1, 49, 9, 8, 7, 55, 54], sense: [54, 55], chain: [42] };
+  /** Those that nothing else of a machine needs. */
+  const freePins = (c) => {
+    const taken = [...(c.laser ? [54, 55, 56, 57, 1, 49] : []), ...(c.bltouch ? [9, 8] : c.probe ? [8] : []), ...(c[FILAMENT] || c[WHEEL] ? [7] : [])];
+    return new Set([...PINS.spare, ...PINS.chain].filter((pin) => !taken.includes(pin)));
+  };
   /** Of these only what the firmware knows is kept (`hs_cnc::Settings`): it is long enough as it is. */
   const ONLY = (name) => name === "fan" ? /^(max_power|kick_start_time|off_below)$/ : name === "idle_timeout" ? /^timeout$/ : null;
   // These are kept as they are written, line by line, but for what is only said about them.
@@ -89,28 +94,34 @@ globalThis.hsSetup = (() => {
    * Says what there was no pin for, or nothing to do it with, and takes that out.
    */
   function wire(config, foreign) {
-    const free = { spare: PINS.spare.slice(config.laser ? 4 : 0), sense: [...PINS.sense], chain: [...PINS.chain] }, left = [];
+    const free = freePins(config), left = [], got = new Map();
     const all = Object.keys(config).filter(isExtra).sort((a, b) => b.startsWith("multi_pin ") - a.startsWith("multi_pin "));
-    const take = (from, pin) => { const at = free[from].indexOf(pin); return at >= 0 && free[from].splice(at, 1).length > 0; };
     const bare = (pin) => pin.trim().replace(/^[\^~! ]+/, ""), turned = (pin) => (/^[\^~ ]*!/.test(pin.trim()) ? "!" : "");
-    const mine = (pin) => { const n = /^gpio(\d+)$/.exec(bare(pin)); return n && Number(n[1]); };
-    // What is right already stays where it is.
-    const kept = new Set();
-    for (const s of all) for (const [key, from] of foreign ? [] : pinsOf(config, s)) config[s][key].split(",").forEach((pin, k) => { if (mine(pin) !== null && take(from, mine(pin))) kept.add(`${s} ${key} ${k}`); });
-    const back = (s) => { for (const [key, from] of pinsOf(config, s)) config[s][key].split(",").forEach((pin, k) => { if (kept.has(`${s} ${key} ${k}`)) free[from].push(mine(pin)); }); };
-    for (const s of all) {
-      const kind = s.split(/\s/)[0], out = (why = "pins") => { left.push([s, why]); back(s); delete config[s]; };
-      if (foreign && isBoards(s)) { delete config[s]; continue; }
-      // It is of something that is not there any more.
-      if (kind === "verify_heater") { const of = s.replace(/^\S+\s+/, ""); if (!config[of] && !config[`heater_generic ${of}`]) delete config[s]; continue; }
-      if (isNozzleFan(config, s)) { delete config[s].pin; continue; }
-      const { sensor_type: sensor } = config[s];
-      if (sensor !== undefined && !SENSORS.includes(sensor) && !config[`thermistor ${sensor}`] && !/^temperature_(mcu|host)$/.test(sensor)) { out("sensor"); continue; }
-      const pins = pinsOf(config, s);
-      if (kind === "servo" && all.slice(0, all.indexOf(s)).filter((other) => config[other] && other.startsWith("servo ")).length >= 2) { out(); continue; }
-      if (pins.some(([key, from]) => config[s][key].split(",").filter((pin, k) => !pin.includes("multi_pin:") && !kept.has(`${s} ${key} ${k}`)).length > free[from].length)) { out(); continue; }
-      if (pins.some(([key]) => { const of = /multi_pin:\s*(\S+)/.exec(config[s][key]); return of && !Object.keys(config).some((m) => m.startsWith("multi_pin ") && m.slice(10).trim() === of[1]); })) { out(); continue; }
-      for (const [key, from] of pins) config[s][key] = config[s][key].split(",").map((pin, k) => (pin.includes("multi_pin:") || kept.has(`${s} ${key} ${k}`) ? pin.trim() : `${turned(pin)}gpio${free[from].shift()}`)).join(", ");
+    const ours = (pin, from) => { const n = Number(/^gpio(\d+)$/.exec(bare(pin))?.[1] ?? NaN); return PINS[from].includes(n) && free.has(n) ? n : null; };
+    /** What of a section needs a pin: each setting may name several. */
+    const needs = (s) => pinsOf(config, s).flatMap(([key, from]) => config[s][key].split(",").map((pin, k) => ({ at: `${s} ${key} ${k}`, pin, from })).filter(({ pin }) => !pin.includes("multi_pin:")));
+    const take = (at, pin) => { free.delete(pin); got.set(at, pin); };
+    // What is not there any more, is another board's own business, or cannot be done.
+    for (const s of [...all]) {
+      const kind = s.split(/\s/)[0], of = s.replace(/^\S+\s+/, ""), sensor = config[s].sensor_type;
+      if (foreign && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
+      else if (isNozzleFan(config, s)) delete config[s].pin;
+      else if (sensor !== undefined && !SENSORS.includes(sensor) && !config[`thermistor ${sensor}`] && !/^temperature_(mcu|host)$/.test(sensor)) { left.push([s, "sensor"]); delete config[s]; }
+    }
+    const there = all.filter((s) => config[s]);
+    // What is right already stays where it is, and few pins can measure: those go first.
+    if (!foreign) for (const s of there) for (const { at, pin, from } of needs(s)) { const n = ours(pin, from); if (n !== null) take(at, n); }
+    for (const s of there) for (const { at, from } of needs(s)) if (from === "sense" && !got.has(at)) { const n = PINS.sense.find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+    for (const s of there) {
+      const wanted = needs(s), before = there.slice(0, there.indexOf(s)).filter((other) => config[other]);
+      for (const { at, from } of wanted) if (!got.has(at)) { const n = PINS[from].find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+      const many = pinsOf(config, s).map(([key]) => /multi_pin:\s*(\S+)/.exec(config[s][key])?.[1]).filter(Boolean);
+      if (wanted.some(({ at }) => !got.has(at)) || many.some((name) => !config[`multi_pin ${name}`]) || s.startsWith("servo ") && before.filter((other) => other.startsWith("servo ")).length >= 2) {
+        for (const { at } of wanted) if (got.has(at)) { free.add(got.get(at)); got.delete(at); }
+        left.push([s, "pins"]); delete config[s];
+        continue;
+      }
+      for (const [key] of pinsOf(config, s)) config[s][key] = config[s][key].split(",").map((pin, k) => (pin.includes("multi_pin:") ? pin.trim() : `${turned(pin)}gpio${got.get(`${s} ${key} ${k}`)}`)).join(", ");
       // The pull-ups are this board's.
       if (config[s].sensor_pin) { delete config[s].pullup_resistor; delete config[s].inline_resistor; }
     }
@@ -216,7 +227,7 @@ globalThis.hsSetup = (() => {
     if (key === "cooling_pin" && why === "missing") return "A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin. A diode without one says none.";
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
     if (key === "pwm_pin") return "A laser that is on while its wire is low would be on while this chip starts. It needs an inverter in between.";
-    if (/pin/.test(key) && why === "unsupported") return `${who}: ${key} is not a pin of this board that is free for that. There are ${PINS.spare.map((n) => `gpio${n}`).join(", ")}, for thermistors ${PINS.sense.map((n) => `gpio${n}`).join(" and ")}, and for lights in a chain gpio${PINS.chain[0]}.`;
+    if (/pin/.test(key) && why === "unsupported") return `${who}: ${key} is not a pin of this board that is free for that. There are ${PINS.spare.map((n) => `gpio${n}`).join(", ")}, but for what a laser, a probe and the filament's switch take, for thermistors ${PINS.sense.map((n) => `gpio${n}`).join(" and ")}, and for lights in a chain gpio${PINS.chain[0]}.`;
     if (/pin/.test(key) && why === "clash") return `${who}: ${key} is taken already.`;
     if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
     return `${who}: ${key} ${{ missing: "is missing", number: "is not a number that makes sense", clash: "does not go with the rest", unsupported: "is not supported" }[why]}.`;
@@ -249,7 +260,21 @@ globalThis.hsSetup = (() => {
     </style><div></div>`;
     document.body.append(root);
     const body = root.lastElementChild;
-    const book = await printerBook(), klipper = JSON.parse(await slicerText("klipper.json"));
+    let book = null, klipper = null, missing = "";
+    /** The printers to begin with. Without that list one can still be set up, by saying more. */
+    async function getBook() {
+      body.innerHTML = `<div class="top"><h3 class="big">${i === null ? "Which one do you have?" : "One moment"}</h3><button class="side" data-early>Cancel</button></div><p class="muted" id="su-wait">${i === null ? "Getting the list of printers…" : ""}</p>`;
+      body.querySelector("[data-early]").onclick = () => root.remove();
+      missing = "";
+      try { book = await printerBook(); } catch (e) {
+        missing = wrongWith(e);
+        book = { list: [["custom", "Custom printer", ""]], get: (id) => (id === "custom" ? { name: "Custom printer", overrides: {} } : undefined) };
+      }
+    }
+    await getBook();
+    klipper = JSON.parse(await slicerText("klipper.json"));
+    // Nobody waited for it.
+    if (!root.isConnected) return;
 
     let over = false, screen = at, find = "", problem = "", busy = false, shown = "";
     // What is being set up.
@@ -433,7 +458,11 @@ globalThis.hsSetup = (() => {
 
     // ---- which one
 
+    const OTHERS = `<button data-model="custom">Another 3D printer</button><button data-mill>A CNC router or mill</button><button data-laser>A laser cutter</button>`;
     function which() {
+      if (missing) return `<div class="needs bad"><p>The list of printers is not here</p><p class="small" style="margin-top:.3rem">${esc(missing)}</p></div>${forNextTime()}
+        <div class="actions" style="margin-top:1rem"><button class="main" data-book style="text-align:center;border:0">Try again</button></div>
+        <h2>Without the list</h2><p class="muted small">You are asked more about a printer: its size and how it moves. Or paste its Klipper settings.</p>${OTHERS}`;
       const words = find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
       let count = 0;
       for (const [id, name, maker] of book.list) {
@@ -447,7 +476,7 @@ globalThis.hsSetup = (() => {
       return `${words.length
         ? makers.map((m) => `<h2>${esc(m)}</h2>${groups.get(m).map(row).join("")}`).join("") || `<p class="muted" style="padding:1rem 0">No printer has that name. Try a shorter word, or choose another one below.</p>`
         : makers.map((m) => `<details><summary>${esc(m)}</summary>${groups.get(m).map(row).join("")}</details>`).join("")}
-        <h2>Not in the list</h2><button data-model="custom">Another 3D printer</button><button data-mill>A CNC router or mill</button><button data-laser>A laser cutter</button>`;
+        <h2>Not in the list</h2>${OTHERS}`;
     }
 
     /** Which of those that Cura has one name for. */
@@ -684,7 +713,7 @@ globalThis.hsSetup = (() => {
       return `<div class="group" id="su-wiring"><div><p>What else it has</p><p class="small muted">${rows.length ? "Wire each to this pin of the board, through a transistor or a driver as its own board had. Lights in a chain and servos take the pin itself." : ""}</p></div>
         ${rows.map(([s, pins]) => `<div class="row"><div class="grow">${esc(nameOf(s))}</div><span class="muted small" style="max-width:65%;text-align:right">${esc(pins)}</span></div>`).join("")}
         ${left("sensor").length ? `<div><p class="small"><strong>Left out:</strong> ${left("sensor").join(", ")}. A sensor like that is not supported.</p></div>` : ""}
-        ${left("pins").length ? `<div><p class="small"><strong>Left out:</strong> ${left("pins").join(", ")}. This board has ${PINS.spare.length} pins to switch things with${c.laser ? `, of which the laser takes 4` : ""}, ${PINS.sense.length} for thermistors and one for lights in a chain, and can tell two servos where to go.</p></div>` : ""}</div>`;
+        ${left("pins").length ? `<div><p class="small"><strong>Left out:</strong> ${left("pins").join(", ")}. This board has ${PINS.spare.length} pins for such things, ${PINS.sense.length} of which can take a thermistor, and one more for lights in a chain. ${freePins(c).size > PINS.spare.length ? "" : "A laser, a probe and a switch for the filament take some of them. "}It can tell two servos where to go.</p></div>` : ""}</div>`;
     }
     /** Takes what is typed on that screen into the settings, whether it is all there or not. False if something of it makes no sense. */
     function gather() {
@@ -760,6 +789,8 @@ globalThis.hsSetup = (() => {
     }
     /** Gives the settings to the device. */
     async function save() {
+      // A tool or a probe that was added since may need some of the pins.
+      made.left.push(...wire(made.config, false));
       note();
       const settings = write(made.config);
       const size = new TextEncoder().encode(settings).length;
@@ -1096,7 +1127,7 @@ globalThis.hsSetup = (() => {
       if (screen === "which") {
         if (!$("su-find")) {
           body.innerHTML = `<div class="top"><h3 class="big">Which one do you have?</h3><button class="side" data-go="close">Cancel</button></div>
-            <input type="text" id="su-find" placeholder="Search ${book.list.length - 1} printers" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Search printers"><p class="danger" id="su-problem" style="margin-top:.6rem"></p><div class="models"></div>`;
+            <input type="text" id="su-find" ${missing ? "hidden" : ""} placeholder="Search ${book.list.length - 1} printers" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Search printers"><p class="danger" id="su-problem" style="margin-top:.6rem"></p><div class="models"></div>`;
           $("su-find").value = find;
           $("su-find").oninput = () => { find = $("su-find").value; problem = ""; draw(); };
         }
@@ -1156,6 +1187,7 @@ globalThis.hsSetup = (() => {
         if (d.which) { const k = d.which === "none" ? null : +d.which; made.which.chosen = k === null ? "" : made.which.files[k].name; return choose(made.which.id, k); }
         if ("mill" in d) return chooseMill();
         if ("laser" in d) return chooseLaser();
+        if ("book" in d) { await getBook(); return root.isConnected && go("which"); }
         if (d.go) { problem = ""; if (screen === "check") await letGo(); return d.go === "close" ? close() : go(d.go); }
         if (d.set) {
           problem = "";

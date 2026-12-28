@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod board;
+mod holder;
 mod lights;
 mod link;
 mod motion;
@@ -70,6 +71,9 @@ impl Files for Card {
     fn rescue(&mut self, id: u32) -> bool {
         self.0.rescue(id)
     }
+    fn read_beside(&mut self, directory: &str, name: &str, at: u32, out: &mut [u8]) -> usize {
+        self.0.read_beside(directory, name, at, out).unwrap_or(0)
+    }
     fn keeps(&self) -> Keeps {
         match self.0.is_lost() {
             false => Keeps::Lasting,
@@ -86,7 +90,7 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
         part: hs_slicer::part,
         interfaces: hs_slicer::INTERFACES,
         signed: hs_shop_device::signed,
-        first: hs_slicer::RELEASE,
+        first: hs_slicer::RELEASES,
     });
     // What `hs_device::Machine::keep` has room for.
     shop.set_most_kept(16_000);
@@ -247,7 +251,19 @@ impl hs_device::Machine for Printer {
     }
 
     fn cell(&mut self, cell: &hs_device::Cell, random: u64) {
-        self.shop.set_group(cell.me, &cell.others, random);
+        hs_shop_device::cell(&mut self.shop, cell, random);
+    }
+
+    fn clock(&mut self, unix_ms: u64) {
+        self.shop.set_clock(unix_ms);
+    }
+
+    fn say_far(&mut self) -> Option<(hs_device::Far, Vec<u8>)> {
+        hs_shop_device::say_far(&mut self.shop)
+    }
+
+    fn hear_far(&mut self, from: hs_device::Member, message: &[u8]) {
+        self.shop.hear_far(from, message);
     }
 
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {

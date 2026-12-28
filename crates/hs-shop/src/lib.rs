@@ -26,6 +26,7 @@ mod guide;
 mod json;
 mod keep;
 mod lapse;
+mod lend;
 mod needs;
 mod queue;
 mod rolls;
@@ -37,10 +38,11 @@ mod talk;
 mod trail;
 mod wire;
 
-pub use agree::{Change, Decision, Version, merge};
+pub use agree::{Change, Decision, Origin, Version, merge};
 pub use group::Names;
 pub use guide::{Guide, Step};
 pub use lapse::{Camera, Sees, Through};
+pub use lend::Far;
 pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
 pub use queue::{
     File, HERE, Job, Key, Member, Naming, Package, Part, Piece, Queue, Share, Shared, Which,
@@ -51,4 +53,4 @@ pub use shop::{
     Drive, Files, Keeps, LONGEST, LONGEST_SETTINGS, Memory, NameFile, NotSetUp, NotTaken, PARKS,
     Random, Shop, Station, StationConfig, Store, Work, corner,
 };
-pub use slicer::{Interface, Release, Role, Slicer, runs};
+pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};

@@ -21,7 +21,7 @@ scale: 100
 value: 20
 shutdown_value: 0
 [heater_generic chamber]
-heater_pin: gpio60
+heater_pin: gpio7
 sensor_type: Generic 3950
 sensor_pin: gpio54
 control: watermark
@@ -30,7 +30,7 @@ max_temp: 70
 [verify_heater chamber]
 check_gain_time: 120
 [controller_fan board]
-pin: gpio0
+pin: gpio9
 kick_start_time: 0
 idle_timeout: 5
 idle_speed: 0.4
@@ -45,15 +45,15 @@ target_temp: 40
 sensor_type: Generic 3950
 sensor_pin: gpio55
 [servo flap]
-pin: gpio24
+pin: gpio1
 initial_angle: 90
 [neopixel strip]
-pin: gpio61
+pin: gpio42
 chain_count: 4
 color_order: GRBW
 initial_RED: 0.5
 [output_pin valve]
-pin: gpio25
+pin: gpio49
 ";
 
 fn settings(more: &str) -> Settings {
@@ -94,7 +94,7 @@ fn a_job_can_have_them_all_do_something() {
     assert_eq!(pin(&machine, &extras, 57).share, 0.2);
     let slot = extras.slots.iter().flatten().find(|s| s.pins == 1 << 57);
     assert_eq!(slot.unwrap().inverted, 1 << 57);
-    assert!((pin(&machine, &extras, 24).share * 20.0 - 1.5).abs() < 1e-4);
+    assert!((pin(&machine, &extras, 1).share * 20.0 - 1.5).abs() < 1e-4);
     assert_eq!(machine.colours.len(), 1);
     assert_eq!(machine.colours[0].1.colour, [128, 0, 0, 0]);
 
@@ -108,8 +108,8 @@ fn a_job_can_have_them_all_do_something() {
     assert!((99.7..103.0).contains(&x), "{x}");
     assert_eq!(pin(&machine, &extras, 56).share, 0.7);
     assert_eq!(pin(&machine, &extras, 57).share, 0.55);
-    assert!((pin(&machine, &extras, 24).share * 20.0 - 1.0).abs() < 1e-4);
-    assert_eq!(pin(&machine, &extras, 25).share, 1.0);
+    assert!((pin(&machine, &extras, 1).share * 20.0 - 1.0).abs() < 1e-4);
+    assert_eq!(pin(&machine, &extras, 49).share, 1.0);
     let told: Vec<_> = machine.colours[1..].iter().map(|(_, told)| told).collect();
     assert_eq!(
         [told[0].light, told[1].light],
@@ -171,20 +171,20 @@ fn a_chamber_gets_warm() {
                TEMPERATURE_WAIT SENSOR=\"temperature_sensor room\" MAXIMUM=30\n";
     machine.start(job);
     machine.run(5000);
-    assert_eq!(pin(&machine, &extras, 60).share, 1.0);
+    assert_eq!(pin(&machine, &extras, 7).share, 1.0);
     assert_eq!(machine.controller.status().extras[2][1], 45.0);
     assert!(machine.finish(3000));
     assert!(machine.blocks[2].now > 43.0, "{}", machine.blocks[2].now);
     // Off with the job, as the others are.
     machine.run(300);
-    assert_eq!(pin(&machine, &extras, 60).share, 0.0);
+    assert_eq!(pin(&machine, &extras, 7).share, 0.0);
 
     machine
         .controller
         .command(Command::Set(2, [50.0, 0.0, 0.0, 0.0]))
         .unwrap();
     machine.run(500);
-    assert_eq!(pin(&machine, &extras, 60).share, 1.0);
+    assert_eq!(pin(&machine, &extras, 7).share, 1.0);
     let hot = machine
         .controller
         .command(Command::Set(2, [71.0, 0.0, 0.0, 0.0]));
@@ -199,10 +199,10 @@ fn a_chamber_gets_warm() {
     for (number, share) in [
         (56, 0.0),
         (57, 0.0),
-        (60, 0.0),
-        (24, 0.0),
-        (25, 0.0),
-        (0, 1.0),
+        (7, 0.0),
+        (1, 0.0),
+        (49, 0.0),
+        (9, 1.0),
     ] {
         assert_eq!(pin(&machine, &extras, number).share, share, "{number}");
     }
@@ -216,22 +216,22 @@ fn fans_that_go_by_themselves() {
     // The chip is at 45 °C, and is to be at 40 °C.
     assert_eq!(pin(&machine, &extras, 8).share, 1.0);
     assert_eq!(CHIP_TEMP, 45.0);
-    assert_eq!(pin(&machine, &extras, 0).share, 0.0);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.0);
     machine
         .controller
         .command(Command::Home([true; 3]))
         .unwrap();
     machine.run(500);
-    assert_eq!(pin(&machine, &extras, 0).share, 1.0);
+    assert_eq!(pin(&machine, &extras, 9).share, 1.0);
     assert!(machine.finish(100));
     // The motors hold.
     machine.run(10_000);
-    assert_eq!(pin(&machine, &extras, 0).share, 1.0);
+    assert_eq!(pin(&machine, &extras, 9).share, 1.0);
     machine.start("M84\nG4 P20000\n");
     machine.run(2_000);
-    assert_eq!(pin(&machine, &extras, 0).share, 0.4);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.4);
     machine.run(5_000);
-    assert_eq!(pin(&machine, &extras, 0).share, 0.0);
+    assert_eq!(pin(&machine, &extras, 9).share, 0.0);
     assert!(machine.finish(100));
 
     machine
@@ -280,14 +280,26 @@ fn settings_that_do_not_go_together_are_refused() {
             "pin",
             Why::Clash,
         ),
-        ("[output_pin a]\npin: gpio54\n", "pin", Why::Unsupported),
+        ("[output_pin a]\npin: gpio12\n", "pin", Why::Unsupported),
+        // What feels the bed has it already, and there a thermistor is.
+        (
+            "[probe]\npin: ^x\nz_offset: 1\n[output_pin a]\npin: gpio8\n",
+            "pin",
+            Why::Clash,
+        ),
+        (
+            "[temperature_sensor b]\nsensor_type: Generic 3950\nsensor_pin: gpio54\n\
+             [output_pin a]\npin: gpio54\n",
+            "pin",
+            Why::Clash,
+        ),
         (
             "[temperature_sensor a]\nsensor_type: Generic 3950\nsensor_pin: gpio56\n",
             "sensor_pin",
             Why::Unsupported,
         ),
         (
-            "[neopixel a]\npin: gpio61\ncolor_order: GGB\n",
+            "[neopixel a]\npin: gpio42\ncolor_order: GGB\n",
             "color_order",
             Why::Unsupported,
         ),
@@ -302,7 +314,7 @@ fn settings_that_do_not_go_together_are_refused() {
     }
     // Several pins that do the same, and one that is always on.
     let more = "[multi_pin both]\npins: gpio56, !gpio57\n[fan_generic a]\npin: multi_pin:both\n\
-                [static_digital_output on]\npins: gpio60, !gpio0\n[heater_fan bed]\n\
+                [static_digital_output on]\npins: gpio7, !gpio9\n[heater_fan bed]\n\
                 pin: gpio8\nheater: heater_bed\nheater_temp: 40\n";
     let profile = settings(more).profile;
     let [fan, always, bed, ..] = profile
@@ -310,7 +322,7 @@ fn settings_that_do_not_go_together_are_refused() {
         .slots
         .map(|slot| slot.map(|s| (s.pins, s.inverted)));
     assert_eq!(fan, Some((1 << 56 | 1 << 57, 1 << 57)));
-    assert!([always, bed].contains(&Some((1 << 60 | 1, 1))));
+    assert!([always, bed].contains(&Some((1 << 7 | 1 << 9, 1 << 9))));
     let mut machine = Machine::new(profile, [100.0, 100.0, 20.0]);
     machine.run(300);
     assert_eq!(pin(&machine, &profile.extras, 8).share, 0.0);

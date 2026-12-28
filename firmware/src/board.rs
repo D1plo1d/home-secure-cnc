@@ -2,9 +2,20 @@
 
 //! The board: its pins. What machine it drives is set up in the app.
 //!
-//! **The pins are placeholders.** There is no such board yet. Change them to
-//! match yours.
+//! They are those of WeAct's ESP32-S31 Core Board (ESP32S31-A), whose card holder this uses.
+//! README.md has them as a table. **Nobody has wired one up yet.** Change them to match yours,
+//! but leave alone, on any board with this chip:
+//!
+//! - GPIO36, which it looks at when it starts, to know which voltage its flash gets: were a
+//!   switch to hold it low, the board might not start.
+//! - GPIO60 and 61, which say whether it starts at all or waits to be flashed.
+//!
+//! It looks at GPIO37 too, for where a debugger is, so only something that listens goes there.
+//! And GPIO58 is where it says that it starts: nothing that moves, heats or burns.
+//!
+//! And on this board GPIO42, which its own light is on.
 
+use crate::holder::card_holder;
 use esp_hal::Async;
 use esp_hal::peripherals::{CPU_CTRL, USB_HS};
 use esp_hal::rmt::{Rmt, RmtConfig, TxConfig};
@@ -15,7 +26,7 @@ use hs_firmware::{CardHolder, Parts};
 use static_cell::StaticCell;
 
 use crate::lights::LightParts;
-use crate::motion::{LaserParts, MotionParts};
+use crate::motion::MotionParts;
 use crate::screen::ScreenParts;
 
 /// How many machines this chip drives. The motors, the switches and the heaters
@@ -69,22 +80,25 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             let config = TxConfig::default().with_tick_rate(Rate::from_mhz(20));
             rmt.async_tx_channel(all, config).ok()
         }),
-        // Lights in a chain: `hs_cnc::CHAIN_PIN`.
-        pin: p.GPIO61.into(),
+        // Lights in a chain: `hs_cnc::CHAIN_PIN`. The board's own light is on it too, and does
+        // what the first of them does.
+        pin: p.GPIO42.into(),
     };
+    let (spi, clock, to, from, select) = card_holder!(p);
     let home = Parts {
         // A light over the bed, say: what the plain switch of a device drives.
         output: p.GPIO10.into(),
-        button: p.GPIO9.into(),
-        light: [p.GPIO11.into(), p.GPIO12.into(), p.GPIO13.into()],
+        // The one that says KEY.
+        button: p.GPIO43.into(),
+        light: [p.GPIO44.into(), p.GPIO45.into(), p.GPIO46.into()],
         sound: None,
-        // Any plain holder for SD cards, at 3.3 V.
+        // See `holder.rs`.
         card: Some(CardHolder {
-            spi: p.SPI2,
-            clock: p.GPIO4.into(),
-            to: p.GPIO5.into(),
-            from: p.GPIO6.into(),
-            select: p.GPIO7.into(),
+            spi,
+            clock: clock.into(),
+            to: to.into(),
+            from: from.into(),
+            select: select.into(),
         }),
         flash: p.FLASH,
         timer: p.TIMG0,
@@ -111,45 +125,37 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             p.GPIO17.into(),
             p.GPIO18.into(),
             p.GPIO19.into(),
-            p.GPIO20.into(),
-            p.GPIO21.into(),
+            p.GPIO12.into(),
+            p.GPIO13.into(),
         ],
         // The drivers' enable pin: low for on.
-        enable: p.GPIO22.into(),
-        // A laser's two pins: how much light there is, and whether there may be any. Without
-        // the second, which goes to what lets the laser have its power, there is none
-        // whatever the first says. Both need a resistor to ground.
-        laser: LaserParts {
-            pulses: p.GPIO23.into(),
-            gate: p.GPIO1.into(),
-        },
-        // What nothing on every machine needs: `printer.cfg` says what they are for, by their
-        // numbers, which are `hs_cnc::SPARE_PINS`. With a laser the first is the air at its lens,
-        // the second draws the fumes off, and the third and the fourth are closed to ground
-        // while its lid is shut and while it is cooled.
+        enable: p.GPIO11.into(),
+        // What not every machine needs. What they are for the settings say: a laser, a probe, a
+        // switch for the filament, and whatever `printer.cfg` names by their numbers, which are
+        // `hs_cnc::SPARE_PINS`, in this order. Any that switches something that is hot or
+        // bright needs a resistor to ground, so that it is off while the chip starts.
+        //
+        // Two of them can measure as well. With a laser the first is the air at its lens, and
+        // the second draws the fumes off. For more thermistors: `hs_cnc::SENSE_PINS`.
+        twins: (p.GPIO55, p.GPIO54),
         spare: [
-            p.GPIO0.into(),
-            p.GPIO8.into(),
-            p.GPIO24.into(),
-            p.GPIO25.into(),
+            // Closed to ground while a laser's lid is shut, and while it is cooled.
             p.GPIO56.into(),
             p.GPIO57.into(),
-            p.GPIO60.into(),
+            // Whether a laser may light at all, and how much it does. The first goes to what
+            // lets it have its power: without it there is no light whatever the second says.
+            p.GPIO1.into(),
+            p.GPIO49.into(),
+            // What has a BLTouch put its pin out or in: its control wire.
+            p.GPIO9.into(),
+            // What feels the bed: a probe, whether or not Z has a switch too.
+            p.GPIO8.into(),
+            // The filament's switch or wheel.
+            p.GPIO7.into(),
         ],
-        // For more thermistors: `hs_cnc::SENSE_PINS`.
-        more_sensors: (p.GPIO54, p.GPIO55),
         chip_sensor: p.TSENS,
-        // The switches of X, Y and Z, and the filament's: closed to ground.
-        switches: [
-            p.GPIO36.into(),
-            p.GPIO37.into(),
-            p.GPIO38.into(),
-            p.GPIO39.into(),
-        ],
-        // What feels the bed, if anything: a probe, whether or not Z has a switch too.
-        probe: p.GPIO45.into(),
-        // What has a BLTouch put its pin out or in: its control wire.
-        probe_pin: p.GPIO46.into(),
+        // The switches of X, Y and Z: closed to ground.
+        switches: [p.GPIO4.into(), p.GPIO5.into(), p.GPIO6.into()],
         pin_wire: pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH0, config).ok()),
         servos: [
             pulses.and_then(|rmt| rmt.tx_channel(p.RMT_CH1, config).ok()),
@@ -158,10 +164,10 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         // The gates of the nozzle's and the bed's heaters, and of the fan. Each
         // needs a resistor to ground, so that it is off while the chip starts
         // or restarts.
-        heaters: [p.GPIO40.into(), p.GPIO43.into()],
-        fan: p.GPIO42.into(),
+        heaters: [p.GPIO40.into(), p.GPIO39.into()],
+        fan: p.GPIO38.into(),
         // The nozzle's own fan: Klipper's `[heater_fan]`.
-        nozzle_fan: p.GPIO44.into(),
+        nozzle_fan: p.GPIO35.into(),
         adc: p.ADC2,
         nozzle_sensor: p.GPIO50,
         bed_sensor: p.GPIO51,
@@ -176,12 +182,13 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
     let screen = ScreenParts {
         spi: p.SPI3,
         dma: p.DMA_AXI_CH1,
-        clock: p.GPIO33.into(),
-        data: p.GPIO34.into(),
-        select: p.GPIO35.into(),
-        command: p.GPIO47.into(),
+        clock: p.GPIO47.into(),
+        data: p.GPIO58.into(),
+        select: p.GPIO0.into(),
+        // It only listens, so it cannot be in the way when the chip starts.
+        command: p.GPIO37.into(),
         reset: p.GPIO48.into(),
-        light: p.GPIO49.into(),
+        light: p.GPIO59.into(),
         i2c: p.I2C0,
         finger_data: p.GPIO2.into(),
         finger_clock: p.GPIO3.into(),

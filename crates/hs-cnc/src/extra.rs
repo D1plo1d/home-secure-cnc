@@ -14,14 +14,24 @@ use crate::heat::HEAT_STEP;
 use crate::{Fan, FanConfig, Trouble, Words};
 
 /// The board's pins that a `printer.cfg` may give something to do, by their numbers:
-/// `firmware/src/board.rs` has them too. The first [`LASER_PINS`] are taken if there is a laser.
-pub const SPARE_PINS: [u8; 7] = [0, 8, 24, 25, 56, 57, 60];
-/// See [`SPARE_PINS`].
-pub const LASER_PINS: usize = 4;
-/// Those that can tell a voltage: for thermistors, with a resistor to their supply.
+/// `firmware/src/board.rs` has them too. The first [`LASER_PINS`] are a laser's if there is one,
+/// and the last are [`BLTOUCH_PIN`], [`PROBE_PIN`] and [`FILAMENT_PIN`].
+pub const SPARE_PINS: [u8; 9] = [55, 54, 56, 57, 1, 49, BLTOUCH_PIN, PROBE_PIN, FILAMENT_PIN];
+/// See [`SPARE_PINS`]: the air at its lens, what draws the fumes off, its lid, its cooling,
+/// whether it may light, and how much it does.
+pub const LASER_PINS: usize = 6;
+/// The control wire of a `[bltouch]`, if there is one.
+pub const BLTOUCH_PIN: u8 = 9;
+/// What feels the bed, if there is anything.
+pub const PROBE_PIN: u8 = 8;
+/// The filament's switch or wheel, if there is one.
+pub const FILAMENT_PIN: u8 = 7;
+/// Those of [`SPARE_PINS`] that can tell a voltage: for thermistors, with a resistor to their
+/// supply.
 pub const SENSE_PINS: [u8; 2] = [54, 55];
-/// The one for lights in a chain, whose colours are told to them one after the other.
-pub const CHAIN_PIN: u8 = 61;
+/// The one for lights in a chain, whose colours are told to them one after the other. The
+/// board's own light is on it too, and is as the first of them.
+pub const CHAIN_PIN: u8 = 42;
 
 /// The most of these that a machine has.
 pub const EXTRAS: usize = 16;

@@ -25,7 +25,7 @@ from compare import STEPS, head, without
 from heat import Live
 from outputs import FAN, NOZZLE_FAN, PLACED, ROWS, Moments, fans, levels
 
-SPARE = [0, 8, 24, 25, 56, 57, 60]
+SPARE = [55, 54, 56, 57, 1, 49, 9, 8, 7]
 # The same pin by the name that Klipper's stand-in for a board has for it.
 THERE = {str(pin): str(100 + i) for i, pin in enumerate(SPARE)}
 THEIRS = {"gpio54": "analog2", "gpio55": "analog3"}
@@ -63,6 +63,8 @@ class Made:
         self.at = (120, 120, 10)
         pins = SPARE[:]
         dice.shuffle(pins)
+        # A thermistor may be on two of them.
+        pins = [n for n in pins if n not in (54, 55)]
         pin = lambda: f"{dice.choice(['', '', '!'])}gpio{pins.pop()}"
         self.asked, self.rules, self.cools, says = [], [], [], []
         number = lambda text: int(re.search(r"\d+", text)[0])
@@ -146,7 +148,7 @@ class Made:
         self.order = None
         if dice.random() < 0.6:
             count, self.order = dice.randint(1, 12), dice.choice(["GRB", "RGB", "GRBW", "BRG", "RGBW"])
-            config += f"[neopixel chain]\npin: gpio61\nchain_count: {count}\ncolor_order: {self.order}\n"
+            config += f"[neopixel chain]\npin: gpio42\nchain_count: {count}\ncolor_order: {self.order}\n"
             config += maybe(0.5, f"initial_RED: {r(0, 1, 2)}\ninitial_BLUE: {r(0, 1, 2)}\n")
             says.append(lambda: f"SET_LED LED=chain GREEN={r(0, 1, 2)} BLUE={r(0, 1, 2)} WHITE={r(0, 1, 2)}"
                         + (f" INDEX={dice.randint(1, count)}" if dice.random() < 0.6 else "")

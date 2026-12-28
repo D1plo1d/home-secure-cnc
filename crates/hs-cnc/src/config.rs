@@ -20,7 +20,10 @@
 //! An axis without a switch has `endstop_pin: none`. A person pushes it to one of its ends
 //! by hand then, and `position_endstop` is where that is.
 
-use crate::extra::{CHAIN_PIN, CHIP, LASER_PINS, SERVO, extra_sections, is_extra};
+use crate::extra::{
+    BLTOUCH_PIN, CHAIN_PIN, CHIP, FILAMENT_PIN, LASER_PINS, PROBE_PIN, SERVO, extra_sections,
+    is_extra,
+};
 use crate::{
     BED, BedArea, Control, Cooling, Extra, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Kind, Laser, NOZZLE, Names, NozzleFan, Order, Probe, Profile,
@@ -1270,6 +1273,36 @@ fn extras(
             false => 0,
         },
     };
+    let kind_is = |section: &str, kind: &str| section.split_ascii_whitespace().next() == Some(kind);
+    for (kinds, pin) in [
+        (["bltouch", "bltouch"], BLTOUCH_PIN),
+        (["bltouch", "probe"], PROBE_PIN),
+        (
+            ["filament_switch_sensor", "filament_motion_sensor"],
+            FILAMENT_PIN,
+        ),
+    ] {
+        let mut sections = config.0.lines().filter_map(heading);
+        if sections.any(|section| kinds.iter().any(|kind| kind_is(section, kind))) {
+            pins.taken |= 1 << pin;
+        }
+    }
+    // A pin that a thermistor is on switches nothing.
+    for section in extra_sections(config.0) {
+        let Some((kind, _)) = is_extra(section) else {
+            continue;
+        };
+        if config.get(section, "sensor_pin").is_none() {
+            continue;
+        }
+        if let at @ ..HEATERS = sense(config, section, kind)? {
+            let bit = 1 << SENSE_PINS[at - 2];
+            if pins.taken & bit != 0 {
+                return Err(wrong(kind, "sensor_pin", Why::Clash));
+            }
+            pins.taken |= bit;
+        }
+    }
     let mut out = Extras::NONE;
     let mut own = false;
     let mut used = [false; HEATERS + 1];

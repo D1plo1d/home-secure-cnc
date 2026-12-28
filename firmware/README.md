@@ -3,13 +3,32 @@
 A 3D printer that is a Home Secure device, on one chip.
 
 **Built in CI, never run.** Nobody has flashed this, turned a motor with it or
-heated anything with it. The pins in `src/board.rs` are placeholders: no such
-board exists yet.
+heated anything with it. The pins in `src/board.rs` are those of WeAct's ESP32-S31 Core Board
+([below](#what-goes-where)), and nobody has wired one up.
+
+## Flashing
+
+Connect the board by USB (on WeAct's over USB@FS), with an SD card in its holder, and
 
 ```sh
-rustup target add riscv32imafc-unknown-none-elf
-firmware/build.sh
+./flash-it.sh
 ```
+
+That builds the firmware, fills the card with the [slicers and lists](../docs/slicer.md#which-slicer-a-printer-has)
+that are in this repository, and flashes the firmware. The first time it gets what it needs to
+build from the internet; after that, or after `./flash-it.sh --build`, it needs none, and neither does the
+printer. A printer that is set up already stays so. `./flash-it.sh --help` has the rest: several boards, no
+card, or a card that is in the computer.
+
+How the card gets filled: all of the files are 3.7 MB, more than the firmware's place has room for beside
+it. So a small program (`firmware/card`) is flashed first, with the files behind it from 0x110000 on, where the two
+places for firmware are. It copies them to the card, reads them back, and says so over the cable. The firmware is then flashed over both.
+What is behind those, the printer's own data, is not touched. The work is done by `crates/hs-cardfill`, which is tested
+with cards made on a computer, and the script by `tools/flash-test.sh`, with a board that is not there.
+
+To try first: does the small program find the card, and how long does it take for all of it.
+
+To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/build.sh`.
 
 ## How it is put together
 
@@ -62,10 +81,49 @@ What the board needs:
   Another value reads wrong temperatures.
 - **Motor drivers with a step and a direction pin.** How many microsteps they are
   set to is asked for in the app.
-- **Transistors for what else is switched.** Seven spare pins, two for thermistors and one for lights:
-  [`docs/setup.md`](../docs/setup.md#pins).
+- **Transistors for what else is switched**, and a resistor to ground on each of their gates.
 - **A resistor to ground on each heater's gate**, as on any printer board. While
   the chip starts or restarts, its pins drive nothing.
+
+## What goes where
+
+For [WeAct's ESP32-S31 Core Board](https://github.com/WeActStudio/WeActStudio.ESP32S31-A)
+(ESP32S31-A), with 16 MB of flash and 16 MB of external RAM. For another board with this chip
+change `src/board.rs`, whose beginning says which pins to leave alone, and `src/holder.rs` for its SD card.
+
+**Its pins are 3.3 V and drive signals only.** Motors need drivers, and heaters and fans need
+transistors.
+
+| Pin | To |
+|---|---|
+| GPIO14, 15 | X: step, direction |
+| GPIO16, 17 | Y: step, direction |
+| GPIO18, 19 | Z: step, direction |
+| GPIO12, 13 | Extruder: step, direction |
+| GPIO11 | All drivers' enable, low for on |
+| GPIO4, 5, 6 | Switches of X, Y and Z, closed to ground |
+| GPIO7 | The filament's switch or wheel |
+| GPIO8, 9 | A probe, and a BLTouch's control wire |
+| GPIO40, 39 | Gates of the nozzle's and the bed's heater, each with a resistor to ground |
+| GPIO38, 35 | Gates of the part's fan and the nozzle's own, each with a resistor to ground |
+| GPIO50, 51 | Thermistors of the nozzle and the bed |
+| GPIO52, 53 | What they are measured against: ground, and half their supply |
+| GPIO44, 45, 46 | Status light: red, green, blue |
+| GPIO10 | A plain switch, such as a light over the bed |
+| GPIO42 | Lights in a chain; the board's own is the first |
+| GPIO1, 49, 54 to 57 | [A laser](../docs/laser.md#wiring-it) |
+| GPIO0, 2, 3, 37, 47, 48, 58, 59 | [A screen](../docs/screen.md#which-one) |
+| On the board | The holder for an SD card (GPIO20 to 25), and KEY (GPIO43) as the button |
+
+GPIO58 and 59 are on the small header for a serial adapter, as TX0 and RX0. Flash the board over
+its USB@FS port. Its other one, USB@HS, is where a webcam goes; it gives out no 5 V, which the
+webcam needs from elsewhere.
+
+Without a laser, a probe or a switch for the filament their pins can do something else, which
+`printer.cfg` says: more fans, lights, a chamber heater ([`docs/setup.md`](../docs/setup.md#pins)).
+
+Leave GPIO36 alone: the chip looks at it when it starts, and with something holding it low the
+board might not start.
 
 ## The first time, in order
 
@@ -80,29 +138,27 @@ What the board needs:
 ## The slicer
 
 The app slices models in the browser, and gets the slicer from here
-([`docs/slicer.md`](../docs/slicer.md)). It is not in the image: the app gives it to the
-first printer, which keeps it on its SD card and passes it on. The app fetches it from
-GitHub for that, or takes `web/slicer/releases/1.0/cura.slicer` if there is no internet. It
+([`docs/slicer.md`](../docs/slicer.md)). It is not in the image, and neither are the lists of
+printers and filaments: they are on the SD card, or without one each browser gets them from GitHub and keeps them. It
 is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that it has
 to be signed with, as for the firmware.
 
 The printer has a partition table of its own with larger app slots
-(`partitions/16mb.csv`): flash with that one (`--flash-size 16mb`), not with Home Secure's. So it
-needs a module with **16 MB of flash**, as on Espressif's ESP32-S31-Function-CoreBoard-1.
+(`partitions/8mb.csv`): `flash-it.sh` flashes with that one, and Home Secure's will not do.
 
 ## The SD card
 
 For the files in the queue: with a card in, they and the queue are still there
 after a restart, and a print can go on after a power cut
-([how](../docs/shop.md#a-print-that-was-cut-short)). Without one they are in 8 MB of external RAM, and gone. Any plain
-card holder wired for SPI will do, at 3.3 V:
+([how](../docs/shop.md#a-print-that-was-cut-short)). Without one they are in 8 MB of external RAM, and gone. WeAct's
+board has a holder. On another, any plain one wired for SPI will do, at 3.3 V:
 
 | Holder | Pin |
 |---|---|
-| clock | GPIO4 |
-| data in (to the card) | GPIO5 |
-| data out (from it) | GPIO6 |
-| select | GPIO7 |
+| clock | GPIO24 |
+| data in (to the card), CMD | GPIO25 |
+| data out (from it), DAT0 | GPIO20 |
+| select, DAT3 | GPIO23 |
 
 The card has to be FAT16 or FAT32. Cards up to 32 GB are sold so; larger ones have
 to be formatted as FAT32 first. What else is on it stays. Put it in before the
@@ -125,9 +181,9 @@ say in the app that it could not keep up
 
 ## A probe
 
-What feels the bed goes on GPIO45, with the chip's own resistor to 3.3 V, whether or
+What feels the bed goes on GPIO8, with the chip's own resistor to 3.3 V, whether or
 not Z has a switch as well. Many probes put out more than 3.3 V: those need two
-resistors in between. A BLTouch's control wire goes on GPIO46: a pulse of 650 µs has
+resistors in between. A BLTouch's control wire goes on GPIO9: a pulse of 650 µs has
 it put its pin out, and one of 1,475 µs take it in, as Klipper does.
 
 To try first, far above the bed: does the pin go out and in when it homes, and does
@@ -135,7 +191,7 @@ touching it with a finger stop Z.
 
 ## A switch for the filament
 
-One that is pressed while there is filament goes on GPIO39, to ground. The setup asks
+One that is pressed while there is filament goes on GPIO7, to ground. The setup asks
 whether there is one, and has it tried with a piece of filament; "Wrong way round" is for
 one that opens instead. Without one leave the pin alone.
 
@@ -148,15 +204,14 @@ in the wheels, and does the unloading push it back out.
 
 ## A laser
 
-A laser has pins of its own, so a print head can be on the same machine. Its two are GPIO23, how
+A laser has pins of its own, so a print head can be on the same machine. Its two are GPIO49, how
 much light there is, and GPIO1, without which there is none. The first is connected to the pulses
 only while it is the laser that works; otherwise the extruder's is. Which goes where, and what has to be so before one is
 connected: [`docs/laser.md`](../docs/laser.md#wiring-it).
 
 ## A screen
 
-A small touch screen is optional: an ILI9341 with an FT6336, on GPIO2, 3, 33 to 35 and 47
-to 49. Which one, how it is wired and what to try first:
+A small touch screen is optional: an ILI9341 with an FT6336. Which one, how it is wired and what to try first:
 [`docs/screen.md`](../docs/screen.md).
 
 ## Not there yet
