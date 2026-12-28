@@ -103,7 +103,10 @@ fn prints_with_its_own_board(share: usize) {
     let all: serde_json::Value = serde_json::from_str(text).unwrap();
     let mut wrong = Vec::new();
     let configs = all["configs"].as_object().unwrap();
-    let whole = configs.iter().filter(|(_, of)| of["wires"].is_string());
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let whole = configs
+        .iter()
+        .filter(|(name, of)| of["wires"].is_string() && (only.is_empty() || only.split(",").any(|o| name.contains(o))));
     for (name, of) in whole.skip(share).step_by(SHARES) {
         let settings = of["settings"].as_str().unwrap();
         // Somebody has to say how it is connected.

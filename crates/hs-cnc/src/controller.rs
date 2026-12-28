@@ -5750,7 +5750,7 @@ impl<const N: usize> Controller<N> {
             self.state = State::Idle;
             return false;
         };
-        if !self.engine.is_done() {
+        if !self.engine.is_done() || self.ahead > 0 {
             return false;
         }
         let axis = homing.axis;
@@ -6055,7 +6055,7 @@ impl<const N: usize> Controller<N> {
             self.go_on(false);
             return false;
         };
-        if !self.engine.is_done() {
+        if !self.engine.is_done() || self.ahead > 0 {
             return false;
         }
         let [height, across] = match now.purpose {
@@ -6363,7 +6363,7 @@ impl<const N: usize> Controller<N> {
 
     /// How many milliseconds further ahead than the pins everything may be rendered, if no motor
     /// is on this chip: what has to go over wires to another board has that much more time for
-    /// it. Not while it [`Self::is_seeking`], so that it stops soon.
+    /// it. Not while it homes or touches something, so that it stops soon.
     pub fn set_far(&mut self, far: u8) {
         self.far = far;
     }
@@ -6379,15 +6379,15 @@ impl<const N: usize> Controller<N> {
     /// [`Self::is_seeking`], no more than a millisecond at once, so that the
     /// switches are read often.
     pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
-        if self.is_seeking() {
-            if self.ahead > 0 {
+        if self.engine.rests() {
+            if !self.looks() {
+                self.ahead = self.ahead.max(self.far);
+            } else if self.ahead > 0 {
                 // What was rendered before is over first.
                 self.ahead -= 1;
                 out.fill(0);
                 return;
             }
-        } else if self.engine.rests() {
-            self.ahead = self.ahead.max(self.far);
         }
         self.pressed = inputs.home;
         self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u8::from(inputs.more[i]) << i);
@@ -6537,6 +6537,11 @@ impl<const N: usize> Controller<N> {
     /// themselves, until everybody knows where they are.
     pub fn counts(&self) -> bool {
         !self.halted
+    }
+
+    /// Whether what switches say matters now, or to what it does next.
+    fn looks(&self) -> bool {
+        self.state == State::Homing || self.seek.is_some() || self.turning.is_some()
     }
 
     /// Whether it is looking for a switch, or stops if there is one.
