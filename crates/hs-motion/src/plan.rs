@@ -376,6 +376,12 @@ impl<const N: usize> Planner<N> {
         self.len + 1 >= N
     }
 
+    /// Whether there is more motion in the queue than that, in seconds. It only looks when there
+    /// is a multiple of eight, as it takes about as long as reading a line does.
+    pub fn has_enough(&self, seconds: f32) -> bool {
+        self.len.is_multiple_of(8) && self.queued_seconds() > seconds
+    }
+
     /// Seconds of motion in the queue, at the least.
     pub fn queued_seconds(&self) -> f32 {
         (0..self.len)

@@ -395,7 +395,15 @@ message Command {
     // Let the motors go, so that it can be pushed.
     Nothing let_go = 28;
     Set set = 29;
+    LeaveOut leave_out = 30;
   }
+}
+
+// What is left of an object of the file is not made, or is made after all.
+message LeaveOut {
+  // As the file calls it.
+  string name = 1;
+  bool out = 2;
 }
 
 // Has one of a machine's other things do something: a fan, a light, a pin.
@@ -954,6 +962,9 @@ message Trail {
   // How low the head is, and how much higher it is held next to the print.
   float z = 13;
   float raised = 14;
+  // The objects that somebody has left out: which, and from what byte on, one after the
+  // other.
+  repeated uint32 left_out = 15;
 }
 
 // How uneven a bed is.

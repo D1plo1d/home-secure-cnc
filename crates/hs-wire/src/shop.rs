@@ -1416,6 +1416,7 @@ pub enum CommandWhat {
     /// Let the motors go, so that it can be pushed.
     LetGo,
     Set(Set),
+    LeaveOut(LeaveOut),
 }
 
 impl CommandWhat {
@@ -1447,6 +1448,7 @@ impl CommandWhat {
     pub const HERE: u32 = 27;
     pub const LET_GO: u32 = 28;
     pub const SET: u32 = 29;
+    pub const LEAVE_OUT: u32 = 30;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1458,7 +1460,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 29;
+    pub const LAST: u32 = 30;
 }
 
 impl Owned for Command {
@@ -1561,6 +1563,11 @@ impl Owned for Command {
                 let Some(CommandWhat::Set(v)) = &mut self.what else { return None };
                 To::Message(v)
             }
+            242 => {
+                if !matches!(self.what, Some(CommandWhat::LeaveOut(_))) { self.what = Some(CommandWhat::LeaveOut(Default::default())); }
+                let Some(CommandWhat::LeaveOut(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -1597,7 +1604,36 @@ impl Owned for Command {
             Some(CommandWhat::Here) => put_length(out, 27, 0),
             Some(CommandWhat::LetGo) => put_length(out, 28, 0),
             Some(CommandWhat::Set(v)) => { put_message(out, 29, v); }
+            Some(CommandWhat::LeaveOut(v)) => { put_message(out, 30, v); }
         }
+    }
+}
+
+/// What is left of an object of the file is not made, or is made after all.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LeaveOut {
+    /// As the file calls it.
+    pub name: String,
+    pub out: bool,
+}
+
+impl LeaveOut {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 2;
+}
+
+impl Owned for LeaveOut {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.name),
+            16 => To::Bool(&mut self.out),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.name.as_bytes());
+        some_u64(out, 2, u64::from(self.out));
     }
 }
 
@@ -3573,11 +3609,14 @@ pub struct Trail {
     /// How low the head is, and how much higher it is held next to the print.
     pub z: f32,
     pub raised: f32,
+    /// The objects that somebody has left out: which, and from what byte on, one after the
+    /// other.
+    pub left_out: Vec<u32>,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 14;
+    pub const LAST: u32 = 15;
 }
 
 impl Owned for Trail {
@@ -3597,6 +3636,7 @@ impl Owned for Trail {
             101 | 98 => To::F32s(&mut self.made),
             109 => To::F32(&mut self.z),
             117 => To::F32(&mut self.raised),
+            120 | 122 => To::U32s(&mut self.left_out),
             _ => return None,
         })
     }
@@ -3616,6 +3656,7 @@ impl Owned for Trail {
         f32::put_all(out, 12, &self.made);
         if self.z.to_bits() != 0 { put_fixed32(out, 13, self.z.to_bits()); }
         if self.raised.to_bits() != 0 { put_fixed32(out, 14, self.raised.to_bits()); }
+        u32::put_all(out, 15, &self.left_out);
     }
 }
 
