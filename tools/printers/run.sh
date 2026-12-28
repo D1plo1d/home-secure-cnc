@@ -41,12 +41,19 @@ pids="$pids $!"
 $moonraker -d "$PRINTERS/moonraker" > "$PRINTERS/moonraker.log" 2>&1 &
 pids="$pids $!"
 
+# From a place of their own: where they are installed, newer Ubuntus let them read only their
+# usual files.
+mkdir -p "$PRINTERS/bin"
+for server in mosquitto mosquitto_passwd vsftpd; do
+  cp "$(PATH=$PATH:/usr/sbin command -v $server)" "$PRINTERS/bin/$server"
+done
+
 # Mosquitto, which only takes the access code.
 cp "$certs/maker-machine-chain.pem" "$PRINTERS/bambu/chain.pem"
 cp "$certs/maker-machine-key.pem" "$PRINTERS/bambu/key.pem"
 chmod 644 "$PRINTERS/bambu/key.pem"
 rm -f "$PRINTERS/bambu/users"
-mosquitto_passwd -c -b "$PRINTERS/bambu/users" bblp "$code" 2> /dev/null
+"$PRINTERS/bin/mosquitto_passwd" -c -b "$PRINTERS/bambu/users" bblp "$code" 2> /dev/null
 chmod 644 "$PRINTERS/bambu/users"
 cat > "$PRINTERS/bambu/mosquitto.conf" <<END
 listener 18883 127.0.0.1
@@ -57,7 +64,7 @@ listener 18884 127.0.0.1
 allow_anonymous false
 password_file $PRINTERS/bambu/users
 END
-mosquitto -c "$PRINTERS/bambu/mosquitto.conf" > "$PRINTERS/mosquitto.log" 2>&1 &
+"$PRINTERS/bin/mosquitto" -c "$PRINTERS/bambu/mosquitto.conf" > "$PRINTERS/mosquitto.log" 2>&1 &
 pids="$pids $!"
 
 # vsftpd: sealed from the first byte on, and the file's connection has to belong to the first.
@@ -92,7 +99,7 @@ rsa_cert_file=$PRINTERS/bambu/chain.pem
 rsa_private_key_file=$PRINTERS/bambu/key.pem
 END
 ${sudo:-} chown root "$PRINTERS/bambu/vsftpd.conf"
-${sudo:-} "$(command -v vsftpd || echo /usr/sbin/vsftpd)" "$PRINTERS/bambu/vsftpd.conf" > "$PRINTERS/vsftpd.log" 2>&1 &
+${sudo:-} "$PRINTERS/bin/vsftpd" "$PRINTERS/bambu/vsftpd.conf" > "$PRINTERS/vsftpd.log" 2>&1 &
 pids="$pids $!"
 sleep 1
 python3 "$here/bambu.py" 127.0.0.1 18884 "$serial" "$code" "$PRINTERS/bambu/card" "$PRINTERS/bambu/printed" > "$PRINTERS/bambu.log" 2>&1 &
