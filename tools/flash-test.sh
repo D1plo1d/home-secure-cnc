@@ -56,7 +56,7 @@ run
 [ $code = 0 ] && [ -f "$dir/runs" ] || fail "a board and a card"
 [ "$(grep -c ' is on it' "$dir/said")" = 5 ] || fail "five files"
 says "The printer has everything"
-grep -q -- '--partition-table firmware/partitions/8mb.csv --erase-parts otadata' "$dir/asked" || fail "partitions"
+grep -q -- '--partition-table firmware/partitions/16mb.csv --erase-parts otadata' "$dir/asked" || fail "partitions"
 run
 [ $code = 0 ] && [ "$(grep -c ' was there' "$dir/said")" = 5 ] || fail "a second time"
 

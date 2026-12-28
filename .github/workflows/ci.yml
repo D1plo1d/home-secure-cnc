@@ -196,7 +196,7 @@ jobs:
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          firmware/partitions/8mb.csv 60
+          firmware/partitions/16mb.csv 60
       # What fills the SD card is flashed in front of the files for it, which begin a megabyte
       # further (`STAGE_AT` in `crates/hs-cardfill`).
       - name: Build what fills the SD card

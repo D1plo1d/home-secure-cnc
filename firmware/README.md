@@ -145,7 +145,7 @@ is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that
 to be signed with, as for the firmware.
 
 The printer has a partition table of its own with larger app slots
-(`partitions/8mb.csv`): `flash-it.sh` flashes with that one, and Home Secure's will not do.
+(`partitions/16mb.csv`, two of 6 MB): `flash-it.sh` flashes with that one, and Home Secure's will not do.
 
 ## The SD card
 

@@ -1,15 +1,15 @@
-# The printer's partitions on 8 MB of flash.
+# The printer's partitions on 16 MB of flash.
 #
-# Two app slots for updates over the air, each 3.4 MB: Home Secure's own table has
+# Two app slots for updates over the air, each 6 MB: Home Secure's own table has
 # 2.5 MB, which is not enough with the app and all that is in it. flash-it.sh uses
 # both for a moment, for what goes on the SD card (crates/hs-cardfill). `hs` is the storage of home-safe/firmware/src/storage.rs,
-# which uses the first 264 of its 272 sectors.
+# which uses the first 264 of its 272 sectors. Some 3 MB behind it are free.
 # Changing this later means flashing over USB.
 #
 # Name,   Type, SubType,   Offset,   Size,     Flags
 nvs,      data, nvs,       0x9000,   0x4000,
 otadata,  data, ota,       0xd000,   0x2000,
 phy_init, data, phy,       0xf000,   0x1000,
-ota_0,    app,  ota_0,     0x10000,  0x370000,
-ota_1,    app,  ota_1,     0x380000, 0x370000,
-hs,       data, undefined, 0x6f0000, 0x110000, encrypted
+ota_0,    app,  ota_0,     0x10000,  0x600000,
+ota_1,    app,  ota_1,     0x610000, 0x600000,
+hs,       data, undefined, 0xc10000, 0x110000, encrypted

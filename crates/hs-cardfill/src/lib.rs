@@ -33,8 +33,8 @@ pub const DIRECTORY: &str = "PRINTSPL";
 
 /// Where a stage is in the flash: a megabyte is left for the program before it.
 pub const STAGE_AT: u32 = 0x11_0000;
-/// Where it has to end: there the printer's own data begins (`firmware/partitions/8mb.csv`).
-pub const STAGE_END: u32 = 0x6f_0000;
+/// Where it has to end: there the printer's own data begins (`firmware/partitions/16mb.csv`).
+pub const STAGE_END: u32 = 0xc1_0000;
 
 const SECTOR: usize = 4096;
 const MAGIC: [u8; 4] = *b"PSC1";
