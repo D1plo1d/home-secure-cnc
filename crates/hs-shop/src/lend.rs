@@ -219,8 +219,9 @@ pub(crate) struct Lending {
     /// Who has some of this group's jobs, and what is on its way.
     holders: Vec<Holder>,
     between: Vec<Between>,
-    /// Since when this device speaks for its group.
+    /// Since when this device speaks for its group, and whether that is long enough.
     speaks: Option<u32>,
+    sure: bool,
     /// What this group has of others', as it was told last, and when.
     told: Vec<(Key, Has, u32)>,
     /// Jobs whose groups did not answer, and how often.
@@ -451,6 +452,12 @@ impl<F: Files> Shop<F> {
         }
         let now = self.group.now;
         self.group.lending.speaks.get_or_insert(now);
+        let sure = self.is_sure();
+        if core::mem::replace(&mut self.group.lending.sure, sure) != sure {
+            // From now on it is what the others say that is shown.
+            self.group.line.rev = self.group.line.rev.wrapping_add(1);
+            self.news();
+        }
         self.report();
         self.tell_holds();
         self.count_between();
