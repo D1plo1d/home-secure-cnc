@@ -144,6 +144,9 @@ pub struct More {
     pub tilt: Option<[f32; 3]>,
     /// See [`Self::tilt`].
     pub tilts: [Option<[f32; 2]>; TILTS],
+    /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
+    /// and per second. And between the places for the tilt.
+    pub across: [[f32; 2]; 2],
 }
 
 impl More {
@@ -155,6 +158,7 @@ impl More {
         screws: [None; SCREWS],
         tilt: None,
         tilts: [None; TILTS],
+        across: [[5.0, 50.0]; 2],
     };
 }
 

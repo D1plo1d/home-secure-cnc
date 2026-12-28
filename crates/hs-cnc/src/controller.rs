@@ -521,6 +521,10 @@ pub struct Status {
     pub least: Option<u8>,
 }
 
+/// It does not read further ahead than this, in seconds, however few moves that is: what
+/// somebody has it leave out is what it has not read yet. No machine takes as long to slow down.
+const ENOUGH: f32 = 10.0;
+
 /// A job that comes when there are fewer seconds of motion left than this comes late.
 const LATE: f32 = 0.1;
 
@@ -2728,7 +2732,7 @@ impl<const N: usize> Controller<N> {
             self.force_on();
             return true;
         }
-        if self.engine.is_full() {
+        if self.engine.is_full() || !self.bend.is_inside() && self.engine.has_enough(ENOUGH) {
             return false;
         }
         // It reads on once some are made, so that none is made too early. A line has a few.
@@ -5384,9 +5388,12 @@ impl<const N: usize> Controller<N> {
     /// Where the probe has to be next, and where that is written down. Nothing once all of it is
     /// done.
     fn place_to_feel(&self, now: &Leveling) -> Option<([f32; 2], [usize; 2])> {
+        // Of these the settings say where the nozzle is.
         let of = |places: &[Option<[f32; 2]>]| {
-            let place = (*places.get(now.place)?)?;
-            Some((place, [now.place / MESH, now.place % MESH]))
+            let [x, y] = (*places.get(now.place)?)?;
+            let [dx, dy] = self.profile.probe?.offset;
+            let k = [now.place / MESH, now.place % MESH];
+            Some(([x + dx, y + dy], k))
         };
         match &now.purpose {
             Purpose::Mesh(bed) => {
@@ -5424,6 +5431,8 @@ impl<const N: usize> Controller<N> {
         }
         let [height, across] = match now.purpose {
             Purpose::Mesh(bed) => bed.across,
+            Purpose::Screws(..) => self.profile.more.across[0],
+            Purpose::Tilt => self.profile.more.across[1],
             _ => self.profile.bed.map_or([5.0, 50.0], |bed| bed.across),
         };
         let above = height.max(probe.height + 1.0);
@@ -5452,6 +5461,12 @@ impl<const N: usize> Controller<N> {
                         let _ = self.push(to, 0.0, across, Beam::Off);
                     }
                     now.step = LevelStep::Feel;
+                } else if !matches!(now.purpose, Purpose::Mesh(_)) {
+                    self.leveling = None;
+                    self.follow_as_before();
+                    self.go_on(now.job);
+                    self.fail(Trouble::OutOfBounds);
+                    return true;
                 } else {
                     // Off a round bed's edge: as its neighbour.
                     now.place += 1;
@@ -5610,7 +5625,9 @@ impl<const N: usize> Controller<N> {
             }
             Purpose::Tilt => {
                 let places = self.profile.more.tilts.iter().flatten().enumerate();
-                let places = places.map(|(i, [x, y])| [*x, *y, now.height[i / MESH][i % MESH]]);
+                let [dx, dy] = probe.offset;
+                let places =
+                    places.map(|(i, [x, y])| [x + dx, y + dy, now.height[i / MESH][i % MESH]]);
                 match plane(places.filter(|[_, _, z]| z.is_finite())) {
                     Some(tilt) => {
                         self.tilt = tilt;

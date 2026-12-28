@@ -890,6 +890,11 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         }
         more.skews = Some(skews);
     }
+    let across = |section| {
+        let height = config.number_or(section, "horizontal_move_z", 5.0, 0.0..=100.0)?;
+        let speed = config.number_or(section, "speed", 50.0, 0.01..=10_000.0)?;
+        Ok([height, speed])
+    };
     let screws = "screws_tilt_adjust";
     if config.has(screws) {
         const KEYS: [&str; SCREWS] = [
@@ -898,6 +903,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         for (screw, key) in more.screws.iter_mut().zip(KEYS) {
             *screw = config.pair(screws, key, false)?;
         }
+        more.across[0] = across(screws)?;
         if more.screws[..3].contains(&None) {
             return Err(wrong(screws, "screw3", Why::Missing));
         }
@@ -907,6 +913,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         let or = |key| config.number_or(tilt, key, 0.0, -10.0..=10.0);
         more.tilt = Some([or("x_adjust")?, or("y_adjust")?, or("z_adjust")?]);
         more.tilts = places(config, tilt, "points")?;
+        more.across[1] = across(tilt)?;
     }
     Ok(more)
 }
