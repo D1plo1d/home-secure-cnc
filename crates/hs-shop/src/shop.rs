@@ -289,7 +289,7 @@ pub struct StationConfig {
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
-pub const LONGEST_SETTINGS: usize = 9000;
+pub const LONGEST_SETTINGS: usize = 40_000;
 /// The thinnest layer a printer is trusted with, in micrometres.
 const FINEST: u16 = 80;
 

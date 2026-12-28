@@ -144,8 +144,8 @@ printers and filaments: they are on the SD card, or without one each browser get
 is updated on its own, from the printer's menu. `HS_RELEASE_KEY` is the key that it has
 to be signed with, as for the firmware.
 
-The printer has a partition table of its own with larger app slots
-(`partitions/8mb.csv`): `flash-it.sh` flashes with that one, and Home Secure's will not do.
+The printer has a partition table of its own for 16 MB of flash, with app slots of 7 MB
+(`partitions/16mb.csv`): `flash-it.sh` flashes with that one, and Home Secure's will not do.
 
 ## The SD card
 

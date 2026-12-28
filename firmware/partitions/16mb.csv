@@ -1,0 +1,16 @@
+# The printer's partitions on 16 MB of flash, which boards with an ESP32-S31 have (WeAct's; the
+# one of Waveshare has 32).
+#
+# Two app slots for updates over the air, each 7 MB: what is in one is copied to external RAM
+# when the chip starts, so that is what limits it. flash-it.sh uses both for a moment, for what
+# goes on the SD card (crates/hs-cardfill). `hs` is the storage of
+# home-safe/firmware/src/storage.rs, with room for 64 kB of a machine's settings and queue.
+# Changing this later means flashing over USB.
+#
+# Name,   Type, SubType,   Offset,   Size,     Flags
+nvs,      data, nvs,       0x9000,   0x4000,
+otadata,  data, ota,       0xd000,   0x2000,
+phy_init, data, phy,       0xf000,   0x1000,
+ota_0,    app,  ota_0,     0x10000,  0x700000,
+ota_1,    app,  ota_1,     0x710000, 0x700000,
+hs,       data, undefined, 0xe10000, 0x1f0000, encrypted

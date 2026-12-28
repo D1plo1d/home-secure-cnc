@@ -32,7 +32,7 @@ globalThis.hsSetup = (() => {
   // These are kept as they are written, line by line, but for what is only said about them.
   const isMacro = (name) => name.startsWith("gcode_macro ");
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
-  const LONGEST = 9000;
+  const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // A board on the print head, on a CAN bus, is used as it is, with its own pins (`hs_cnc::HeadConfig`).
