@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A print head with a board of its own on a CAN bus, which has Klipper on it: its own code for
-//! boards, run by `tools/head-board`. Without that having been built (`tools/head-board/build.sh`)
-//! these pass over everything; CI sets `HEAD_BOARD`, and then they do not.
+//! Printers with boards of their own, which have Klipper on them: its own code for boards, run by
+//! `tools/own-board`. Without that having been built (`tools/own-board/build.sh`) these pass over
+//! everything; CI sets `OWN_BOARD`, and then they do not.
 
-use hs_cnc::{Command, Ended, Fault, Head, HeadFault, Settings, State, Status};
-use motion_sim::board::{Board, UUID, built};
+use hs_boards::Wiring;
+use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, Settings, State, Status};
+use motion_sim::board::{Sim, UUID, built};
 use motion_sim::machine::Machine;
 
 /// A printer with a board such as BTT's EBB36 on its head: its motor, heater, sensor, fans, X's
 /// switch and the probe.
-fn settings(uuid: &str) -> Settings {
+fn settings(uuid: &str) -> (Settings, Wiring) {
     let text = format!(
         "\
 [mcu]
@@ -93,35 +94,41 @@ shaper_freq_y: 38
 filament_path: 60
 "
     );
-    Settings::read(&text).expect("the settings make sense")
+    read(&text)
+}
+
+fn read(text: &str) -> (Settings, Wiring) {
+    let mut out = None;
+    let (settings, wiring) = Wiring::read(text, &mut out).expect("the settings make sense");
+    (*settings, wiring)
 }
 
 /// The machine, unless the board was not built.
 fn machine() -> Option<Machine> {
     let Some(path) = built() else {
-        assert!(std::env::var("HEAD_BOARD").is_err(), "no board there");
+        assert!(std::env::var("OWN_BOARD").is_err(), "no board there");
         return None;
     };
-    let settings = settings(UUID);
-    let board = Board::new(&path, &settings, 0);
-    Some(Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_board(board))
+    let (settings, wiring) = settings(UUID);
+    let boards = Sim::new(&path, &settings, wiring, 0);
+    Some(Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards))
 }
 
 fn status(machine: &Machine) -> Status {
     machine.controller.status()
 }
 
-fn board(machine: &mut Machine) -> &mut Board {
-    machine.board.as_mut().expect("it has one")
+fn board(machine: &mut Machine) -> &mut Sim {
+    machine.boards.as_mut().expect("it has one")
 }
 
 fn is_ready(machine: &Machine) -> bool {
-    status(machine).head == Head::Ready
+    status(machine).boards == Boards::Ready
 }
 
-fn stopped(machine: &Machine) -> Option<HeadFault> {
+fn stopped(machine: &Machine) -> Option<BoardFault> {
     match status(machine).state {
-        State::Stopped(Fault::Head(fault)) => Some(fault),
+        State::Stopped(Fault::Board(_, fault)) => Some(fault),
         _ => None,
     }
 }
@@ -129,12 +136,12 @@ fn stopped(machine: &Machine) -> Option<HeadFault> {
 #[test]
 fn another_board_says_who_it_is() {
     let Some(path) = built() else { return };
-    let settings = settings("0123456789ab");
-    let board = Board::new(&path, &settings, 0);
-    let mut machine = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_board(board);
+    let (settings, wiring) = settings("0123456789ab");
+    let boards = Sim::new(&path, &settings, wiring, 0);
+    let mut machine = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
     machine.run(500);
-    println!("{:02x?}", status(&machine).head);
-    assert!(matches!(status(&machine).head, Head::Missing(Some(_))));
+    println!("{:02x?}", status(&machine).boards);
+    assert!(matches!(status(&machine).boards, Boards::Missing(0, Some(_))));
     assert!(
         machine
             .controller
@@ -204,7 +211,7 @@ fn prints_with_everything_on_the_head() {
     assert!(waited < 16, "{waited} frames at once");
 
     // The same with everything wired to this chip. The filament goes in at the same time.
-    let settings = settings(UUID);
+    let (settings, _) = settings(UUID);
     let mut wired = Machine::new(settings.profile, [80.0, 60.0, 20.0]);
     wired.blocks[0].set(200.0);
     wired.run(ms);
@@ -283,10 +290,10 @@ fn finds_its_place_as_well_as_with_wires() {
         (250_000, [12.9, 90.0, 11.1]),
     ] {
         let Some(path) = built() else { return };
-        let settings = settings(UUID);
-        let mut board = Board::new(&path, &settings, 0);
-        board.rate = rate;
-        let mut machine = Machine::new(settings.profile, start).with_board(board);
+        let (settings, wiring) = settings(UUID);
+        let mut boards = Sim::new(&path, &settings, wiring, 0);
+        boards.rate = rate;
+        let mut machine = Machine::new(settings.profile, start).with_boards(boards);
         assert!(machine.until(20, is_ready));
         machine.run(400);
         machine
@@ -309,8 +316,9 @@ fn finds_its_place_as_well_as_with_wires() {
 fn is_off(machine: &mut Machine) {
     assert_eq!(status(machine).heat_target, [0.0; 2]);
     let board = board(machine);
-    assert!(!board.is_on(5), "the heater is on");
-    assert!(!board.is_on(2), "the motor holds");
+    let heater = board.is_on(|does| *does == Does::Heats(0));
+    assert_eq!(heater, Some(false), "the heater is on");
+    assert_eq!(board.holds(3), Some(false), "the motor holds");
 }
 
 #[test]
@@ -324,17 +332,18 @@ fn a_cable_that_comes_off_stops_it() {
     board(&mut machine).plugged = false;
     let ms = machine.ms;
     assert!(machine.until(5, |machine| stopped(machine).is_some()));
-    assert_eq!(stopped(&machine), Some(HeadFault::Lost));
+    assert_eq!(stopped(&machine), Some(BoardFault::Lost));
     assert!(machine.ms - ms < 700, "after {} ms", machine.ms - ms);
     // Nobody can tell the head to stop heating. Three seconds after it was told last it does
     // that by itself, and its own fan goes on.
     machine.run(3500);
     is_off(&mut machine);
-    assert!(board(&mut machine).is_on(9), "the nozzle's fan is off");
+    let fan = board(&mut machine).is_on(|does| *does == Does::NozzleFan);
+    assert_eq!(fan, Some(true), "the nozzle's fan is off");
     // It says why until somebody has looked, and does nothing without its head.
     machine.controller.command(Command::Clear).unwrap();
     machine.run(3000);
-    assert!(matches!(status(&machine).head, Head::Missing(None)));
+    assert!(matches!(status(&machine).boards, Boards::Missing(0, None)));
     assert!(machine.controller.command(Command::Heat(0, 100.0)).is_err());
     assert_eq!(status(&machine).state, State::Idle);
     // It is back as soon as it is plugged in.
@@ -397,7 +406,7 @@ fn a_driver_that_loses_its_power_stops_it() {
     machine.run(3);
     board(&mut machine).powered = true;
     assert!(machine.until(3, |machine| stopped(machine).is_some()));
-    assert_eq!(stopped(&machine), Some(HeadFault::Driver));
+    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
     machine.run(500);
     is_off(&mut machine);
 }
@@ -434,9 +443,9 @@ fn stop_is_at_once() {
     // What the pins still have, a tenth of a second for the heater, and the way there.
     machine.run(250);
     is_off(&mut machine);
-    let steps = board(&mut machine).steps;
+    let steps = board(&mut machine).steps[3][0];
     machine.run(500);
-    assert_eq!(board(&mut machine).steps, steps);
+    assert_eq!(board(&mut machine).steps[3][0], steps);
     // And on it goes.
     machine.controller.command(Command::Clear).unwrap();
     let (job, _) = self::job(1);

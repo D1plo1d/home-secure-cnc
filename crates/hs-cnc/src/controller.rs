@@ -5,8 +5,8 @@ use crate::extra::{Around, Works};
 use crate::gcode::{Value, Words};
 use crate::script::{LINE, LINES, Script};
 use crate::{
-    Answer, Ask, BED, BedArea, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP, HEATERS, Head,
-    HeadFault, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
+    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP,
+    HEATERS, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, Probe, Profile, Retraction,
     SENSORS, SLOTS, Samples, Set, Shaping, Stands, What, command,
 };
 use hs_motion::{
@@ -157,8 +157,8 @@ pub enum Fault {
     Switch(usize),
     /// The motion went wrong: a bug.
     Motion,
-    /// Something is wrong with the board on its print head.
-    Head(HeadFault),
+    /// Something is wrong with this one of the boards that it has of its own.
+    Board(u8, BoardFault),
 }
 
 /// What is wrong with a job.
@@ -363,8 +363,8 @@ pub enum Refusal {
     OutOfBounds,
     /// The machine has no such thing.
     CannotDo,
-    /// The board on its print head does not answer.
-    NoHead,
+    /// One of the boards that it has of its own does not answer.
+    NoBoard,
     /// Nobody has measured yet how far its motors move it.
     Unmeasured,
     /// The lid is open.
@@ -391,6 +391,9 @@ pub struct Inputs {
     /// How long ago the switches of X, Y and Z and the probe were pressed, in seconds, if that
     /// is only known now. It took that long to be told by the board that they are on.
     pub late: [f32; 4],
+    /// Which of X, Y and Z the boards stop by themselves as soon as its motor feels its end, or
+    /// none; nothing at all while that is changing: [`Controller::arms`].
+    pub armed: Option<Option<u8>>,
 }
 
 /// What to do with everything that is not a motor.
@@ -481,8 +484,8 @@ pub struct Status {
     pub open: bool,
     /// Whether it is without cooling, if anything says so.
     pub uncooled: bool,
-    /// The board on its print head, if it has one.
-    pub head: Head,
+    /// The boards that it has of its own, if it has any.
+    pub boards: Boards,
     /// Which axes know where they are.
     pub homed: [bool; 3],
     /// Whether an axis without a switch does not know where it is, so that nothing works
@@ -1069,6 +1072,11 @@ pub struct Controller<const N: usize> {
     /// Where the probe's pin was last told to be, and when.
     pin: Option<(bool, u32)>,
     seek: Option<Seek>,
+    /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
+    /// And whether it has, so that what is still to come is not made.
+    arms: Option<u8>,
+    armed: Option<Option<u8>>,
+    halted: bool,
     turning: Option<Turning>,
     /// The thickness of the plate being touched, when that is what for.
     touch_off: Option<f32>,
@@ -1146,8 +1154,8 @@ pub struct Controller<const N: usize> {
     /// How hot the bed stays meanwhile.
     bed_rests: f32,
     spindle_before: f32,
-    /// The board on the print head, if there is one.
-    head: Head,
+    /// The boards that it has of its own, if it has any.
+    boards: Boards,
 }
 
 impl<const N: usize> Controller<N> {
@@ -1257,6 +1265,9 @@ impl<const N: usize> Controller<N> {
             apart: false,
             pin: None,
             seek: None,
+            arms: None,
+            armed: None,
+            halted: false,
             turning: None,
             touch_off: None,
             pressed: [false; 3],
@@ -1304,7 +1315,7 @@ impl<const N: usize> Controller<N> {
             reheat: [0.0; HEATERS],
             bed_rests: 0.0,
             spindle_before: 0.0,
-            head: Head::None,
+            boards: Boards::None,
         };
         new.engine.use_laser(new.tool == Kind::Laser);
         // Nothing may light before there is a job.
@@ -1359,7 +1370,7 @@ impl<const N: usize> Controller<N> {
             may_light: self.may_light(),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
-            head: self.head,
+            boards: self.boards,
             homed: self.homed,
             lost: self.is_lost(),
             position: [x, y, z],
@@ -1452,7 +1463,7 @@ impl<const N: usize> Controller<N> {
             return Err(Refusal::Busy);
         }
         self.is_measured(command)?;
-        self.has_head(command)?;
+        self.has_boards(command)?;
         match command {
             Command::Start(len) => {
                 if self.state != State::Idle || !self.engine.is_done() {
@@ -1939,8 +1950,8 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// Refuses what takes the print head, until the board on it has answered.
-    fn has_head(&self, command: Command) -> Result<(), Refusal> {
+    /// Refuses what takes the boards that it has of its own, until they have answered.
+    fn has_boards(&self, command: Command) -> Result<(), Refusal> {
         let takes = matches!(
             command,
             Command::Start(_)
@@ -1960,21 +1971,22 @@ impl<const N: usize> Controller<N> {
                 | Command::Turn(..)
                 | Command::Find(..)
         );
-        match self.head {
-            Head::Missing(_) if takes => Err(Refusal::NoHead),
+        match self.boards {
+            Boards::Missing(..) if takes => Err(Refusal::NoBoard),
             _ => Ok(()),
         }
     }
 
-    /// Says how the board on the print head is. Until it is ready nothing moves or heats.
-    pub fn set_head(&mut self, head: Head) {
-        self.head = head;
+    /// Says how the boards are that it has of its own. Until they are ready nothing moves or heats.
+    pub fn set_boards(&mut self, boards: Boards) {
+        self.boards = boards;
     }
 
-    /// The board on the print head has given up, or does not answer: everything stops.
-    pub fn head_fails(&mut self, fault: HeadFault) {
+    /// One of the boards that it has of its own has given up, or does not answer: everything
+    /// stops.
+    pub fn board_fails(&mut self, board: u8, fault: BoardFault) {
         if !matches!(self.state, State::Stopped(_)) {
-            self.stop(Fault::Head(fault));
+            self.stop(Fault::Board(board, fault));
         }
     }
 
@@ -2174,6 +2186,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.returning = None;
         self.seek = None;
+        (self.arms, self.halted) = (None, false);
         self.turning = None;
         self.touch_off = None;
         // In, whatever it was at.
@@ -2225,6 +2238,7 @@ impl<const N: usize> Controller<N> {
         self.leveling = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
+        (self.arms, self.halted) = (None, false);
         self.forget();
         self.spindle = 0.0;
         self.coolant = false;
@@ -4520,7 +4534,7 @@ impl<const N: usize> Controller<N> {
         }
         self.take(Kind::Printer)?;
         self.is_measured(Command::Start(place.len))?;
-        self.has_head(Command::Start(place.len))?;
+        self.has_boards(Command::Start(place.len))?;
         let [low, high] = place.made;
         let sound = place.z.is_finite() && low.iter().chain(&high).all(|v| v.is_finite());
         if !self.can_return() || place.raised != 0.0 || !sound {
@@ -5254,6 +5268,23 @@ impl<const N: usize> Controller<N> {
             return false;
         }
         let axis = homing.axis;
+        if core::mem::take(&mut self.halted)
+            && let Some(hit) = self.seek.and_then(|seek| seek.hit)
+        {
+            // Its motors have stopped where it was then, and not where they were to.
+            let mut at = self.engine.end();
+            at[axis] = hit;
+            self.engine.set_position(at);
+        }
+        let stalls = self.profile.home[axis].stalls;
+        self.arms = match homing.step {
+            HomeStep::Seek | HomeStep::Touch if stalls => Some(axis as u8),
+            _ => None,
+        };
+        let feels = self.profile.home.iter().any(|home| home.stalls);
+        if feels && self.armed != Some(self.arms) {
+            return false;
+        }
         // With a pin, it is in while the head goes anywhere, and out to feel.
         let feels = axis == 2 && self.profile.probe.is_some_and(|probe| probe.homes);
         let ready = match homing.step {
@@ -5359,7 +5390,11 @@ impl<const N: usize> Controller<N> {
                     hit: None,
                 });
                 self.home_move(axis, towards * all, config.fast);
-                HomeStep::Back
+                // Klipper goes back and touches again only if it has somewhere to go.
+                match stalls && config.back_off == 0.0 {
+                    true => HomeStep::Off,
+                    false => HomeStep::Back,
+                }
             }
             HomeStep::Back => {
                 // From where the switch closed: slowing down took it further.
@@ -5389,8 +5424,10 @@ impl<const N: usize> Controller<N> {
                     at[axis] = config.at + (self.engine.position()[axis] - hit);
                     self.engine.set_position(at);
                     self.homed[axis] = true;
-                    let past = at[axis] - config.at;
-                    self.home_move(axis, -towards * config.back_off - past, config.fast);
+                    let away = config.back_off + towards * (at[axis] - config.at);
+                    if away != 0.0 {
+                        self.home_move(axis, -towards * away, config.fast);
+                    }
                 } else {
                     fail = true;
                 }
@@ -5769,6 +5806,7 @@ impl<const N: usize> Controller<N> {
     pub fn render(&mut self, out: &mut [u16], inputs: Inputs) {
         self.pressed = inputs.home;
         self.felt = inputs.probe;
+        self.armed = inputs.armed;
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
         if self.tool == Kind::Laser {
             self.keep_in();
@@ -5806,6 +5844,7 @@ impl<const N: usize> Controller<N> {
                 let behind = speed * (self.engine.lag() + self.delay + late);
                 seek.hit = Some(self.engine.position()[seek.axis] - behind);
                 let accel = limits.axis_accel[seek.axis];
+                self.halted = self.arms == Some(seek.axis as u8);
                 self.engine.brake(accel);
             }
         }
@@ -5885,6 +5924,24 @@ impl<const N: usize> Controller<N> {
             && self.connected > self.delay
             && !matches!(self.state, State::Stopped(_))
             && ((self.job && works) || self.engine.out_for() < self.delay + 0.002)
+    }
+
+    /// Which of X, Y and Z is looked for by what its motor feels, if any is. The boards of the
+    /// machine's own that its motors are on stop them by themselves then, and say so in
+    /// [`Inputs::armed`] once that is so, and once it no longer is.
+    pub fn arms(&self) -> Option<u8> {
+        self.arms
+    }
+
+    /// Which of the motors with Z's steps make them, as bits.
+    pub fn lifts(&self) -> u8 {
+        !0
+    }
+
+    /// Whether the motors make what was rendered last. They do not if they have stopped by
+    /// themselves, until everybody knows where they are.
+    pub fn counts(&self) -> bool {
+        !self.halted
     }
 
     /// Whether it is looking for a switch, or stops if there is one.
@@ -6029,6 +6086,8 @@ impl<const N: usize> Controller<N> {
                         *all += u16::from(*times > 0);
                         *times = 0;
                     }
+                    // Its board has not said yet.
+                    None if matches!(self.boards, Boards::Missing(..)) => {}
                     // As with a heater.
                     None => *times = times.saturating_add(1),
                 }
@@ -6042,7 +6101,7 @@ impl<const N: usize> Controller<N> {
                 continue;
             };
             // Nobody knows yet how hot it is, and it cannot be on.
-            if i == NOZZLE && matches!(self.head, Head::Missing(_)) && readings[i].is_none() {
+            if matches!(self.boards, Boards::Missing(..)) && readings[i].is_none() {
                 self.power[i] = 0.0;
                 continue;
             }

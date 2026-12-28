@@ -4,6 +4,8 @@
 // Steps are put into few words as Klipper's klippy/chelper/stepcompress.c does it
 // (https://www.klipper3d.org), rewritten in Rust.
 
+use alloc::vec::Vec;
+
 /// The most steps that are put together: those of five milliseconds of the fastest that an
 /// extruder's motor is asked to go.
 const MOST: usize = 1000;
@@ -28,7 +30,7 @@ pub enum Say {
 pub struct Steps {
     /// The steps that have not been said yet, in ticks from the start of the first piece that had
     /// one.
-    held: [i32; MOST],
+    held: Vec<i32>,
     len: usize,
     /// When the first of them is, in microseconds from there.
     began: usize,
@@ -149,7 +151,7 @@ fn run(times: &Times<'_>) -> (i32, i32, i32) {
 impl Steps {
     pub fn new() -> Self {
         Self {
-            held: [0; MOST],
+            held: alloc::vec![0; MOST],
             len: 0,
             began: 0,
             clock: 0,
@@ -158,6 +160,12 @@ impl Steps {
             dir: None,
             last: None,
         }
+    }
+
+    /// Begins again: the board's motor is at rest, and may have forgotten all that it was told.
+    pub fn begin(&mut self) {
+        (self.len, self.pieces, self.step) = (0, 0, false);
+        (self.dir, self.last) = (None, None);
     }
 
     /// Reads a piece of pulses, a word a microsecond, of which the first is at `clock` by the

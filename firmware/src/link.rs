@@ -19,7 +19,7 @@ use esp_hal::time::{Duration, Instant};
 use hs_cnc::{
     Ahead, Answer, Ask, Colour, Command, HeadConfig, Order, Place, Refusal, Settings, Status,
 };
-use hs_head::Words;
+use hs_boards::Words;
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.

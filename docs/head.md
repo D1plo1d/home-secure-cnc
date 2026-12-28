@@ -67,7 +67,7 @@ board on the bus, a head that is connected by USB, and a head without the extrud
 
 ## How it works
 
-`crates/hs-head` is all of what is said, without I/O. `Head` is on the core with the motors and takes no memory.
+`crates/hs-boards` is all of what is said, without I/O. `Head` is on the core with the motors and takes no memory.
 `Words` is made on the other core, once for each time that the board starts: a board has a list of
 what can be said to it and by which number, which is different in every version of Klipper.
 

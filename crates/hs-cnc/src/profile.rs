@@ -69,6 +69,9 @@ pub struct HomeConfig {
     /// There is no switch: a person pushes the axis to its end, with the motors off, and says
     /// so ([`Command::Here`](crate::Command)).
     pub by_hand: bool,
+    /// There is no switch, but its motor feels that it cannot go on, and those that move it stop
+    /// by themselves then. Klipper's `tmc2209_stepper_x:virtual_endstop`.
+    pub stalls: bool,
     /// Whether the switch, or where it is pushed to, is at the high end.
     pub at_max: bool,
     /// Where the axis is when the switch is just pressed, or when it has been pushed to its

@@ -103,6 +103,11 @@ impl Line {
         true
     }
 
+    /// How many bytes there is room for.
+    pub fn room(&self) -> usize {
+        WAITING - self.held
+    }
+
     /// Whether nothing is left to be sent, though not all of it may have arrived.
     pub fn is_all_out(&self) -> bool {
         self.held == 0 && self.out == self.count && self.frame_at == self.frame_len

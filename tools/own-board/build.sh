@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds target/own-board/can and target/own-board/serial: a printer's own board that is not
+# there, on a CAN bus or a serial wire, out of Klipper's own code for boards
+# (`tools/klipper/setup.sh`). With a commit, of that Klipper instead, and from elsewhere if that
+# is not in Klipper's own:
+#   tools/own-board/build.sh <commit> <where to put them> [repository]
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=$PWD
+from=target/klipper
+out=${2:-target/own-board}
+if [ -n "${1:-}" ]; then
+  from=target/klipper-$1
+  if [ ! -d "$from" ]; then
+    git init --quiet "$from"
+    git -C "$from" fetch --quiet --depth 1 "${3:-https://github.com/Klipper3d/klipper}" "$1"
+    git -C "$from" checkout --quiet --detach FETCH_HEAD
+  fi
+elif [ ! -d "$from" ]; then
+  tools/klipper/setup.sh > /dev/null
+fi
+for way in can serial; do
+  to=$here/$out/klipper-$way
+  mkdir -p "$to"
+  cp -r "$from"/{src,lib,scripts,klippy,Makefile} "$to/"
+  cd "$to"
+  # Klipper's own simulator has no bus. What it had for a chip stays there and is not built.
+  chip=src/simulator
+  cp "$here/tools/own-board/board.c" $chip/board.c
+  cat > $chip/Makefile <<'MAKE'
+dirs-y += src/simulator src/generic lib/fast-hash
+CFLAGS += -Ilib/fast-hash
+src-y += simulator/board.c generic/crc16_ccitt.c generic/alloc.c generic/timer_irq.c
+MAKE
+  if [ $way = can ]; then
+    echo "src-y += generic/canserial.c generic/canbus.c ../lib/fast-hash/fasthash.c" >> $chip/Makefile
+    sed -i '/config SERIAL/,/default y/d' $chip/Kconfig
+  else
+    echo "src-y += generic/serial_irq.c" >> $chip/Makefile
+  fi
+  # It says that it is a chip that there is, for what is different from one to the next.
+  sed -i 's/default 20000000/default 64000000/; s/^endif/config MCU\n    string\n    default "stm32f407xx"\n\nendif/' $chip/Kconfig
+  echo CONFIG_MACH_SIMU=y > .config
+  make olddefconfig > /dev/null
+  make > make.log 2>&1 || { tail -30 make.log; exit 1; }
+  cp out/klipper.elf "../$way"
+  cd "$here"
+done

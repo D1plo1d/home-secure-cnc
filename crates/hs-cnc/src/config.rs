@@ -17,22 +17,22 @@
 //! that may be missing: `turn-x`, `turn-y`, `turn-z`, `turn-a` for a delta's towers,
 //! `turn-e`, `end-x`, `end-y`, `path`.
 //!
-//! Pins of an `[mcu name]` that has a `canbus_uuid` are the exception: `name:PB3` is a pin of
-//! a board on the print head, and is used as it is ([`HeadConfig`]).
+//! Pins of an `[mcu]` or an `[mcu name]` that has a `canbus_uuid`, or whose `serial` is a wire of
+//! this chip, are the exception: they are on a board of the machine's own, and used as they are
+//! ([`Pin`]).
 //!
 //! An axis without a switch has `endstop_pin: none`. A person pushes it to one of its ends
 //! by hand then, and `position_endstop` is where that is.
 
 use crate::extra::{
-    BLTOUCH_PIN, CHAIN_PIN, CHIP, FILAMENT_PIN, LASER_PINS, PROBE_PIN, SERVO, extra_sections,
-    is_extra,
+    BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, FILAMENT_PIN, LASER_PINS, PROBE_PIN, SERVO,
+    extra_sections, is_extra,
 };
 use crate::{
-    BED, BedArea, Control, Cooling, DriverConfig, Extra, Extras, FanConfig, FilamentSensor,
-    HEATERS, HeadConfig, HeadHeater, HeadPin, HeaterConfig, HomeConfig, Kind, Laser, More, NOZZLE,
-    Names, NozzleFan, Order, Probe, Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS,
-    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Thermistor, Tools, Verify, What,
-    Words,
+    BED, BedArea, Control, Cooling, Does, Extra, Extras, FanConfig, FilamentSensor, HEATERS,
+    HeaterConfig, HomeConfig, Kind, Laser, More, NOZZLE, Names, NozzleFan, Order, Pin, Probe,
+    Profile, Retraction, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
+    Shaping, Slot, Source, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -65,8 +65,6 @@ pub struct Settings {
     pub unmeasured: bool,
     /// The names of its macros.
     pub names: Names,
-    /// What is wired to a board on the print head, if there is one.
-    pub head: Option<HeadConfig>,
 }
 
 /// What is wrong with a machine's settings.
@@ -95,15 +93,28 @@ pub enum Why {
     Clash,
 }
 
-struct Config<'a>(&'a str);
+///
+/// Whoever wants to know which pins are on boards of the machine's own is told of each.
+pub struct Config<'a>(pub &'a str, Option<&'a dyn Fn(Does, Pin<'_>)>);
 
 impl<'a> Config<'a> {
-    fn has(&self, section: &str) -> bool {
+    /// Of a text that nobody has to be told of the pins of.
+    pub fn new(text: &'a str) -> Self {
+        Self(text, None)
+    }
+
+    /// Whether there is this section.
+    pub fn has(&self, section: &str) -> bool {
         self.0.lines().any(|line| heading(line) == Some(section))
     }
 
+    /// The names of all sections.
+    pub fn sections(&self) -> impl Iterator<Item = &'a str> + use<'a> {
+        self.0.lines().filter_map(heading)
+    }
+
     /// What a setting says. The last one counts, as with Klipper.
-    fn get(&self, section: &str, key: &str) -> Option<&'a str> {
+    pub fn get(&self, section: &str, key: &str) -> Option<&'a str> {
         let mut inside = false;
         let mut found = None;
         for line in self.0.lines() {
@@ -120,7 +131,8 @@ impl<'a> Config<'a> {
         found.filter(|value| !value.is_empty())
     }
 
-    fn number_or(
+    /// A number, or what goes without.
+    pub fn number_or(
         &self,
         section: &'static str,
         key: &'static str,
@@ -132,7 +144,7 @@ impl<'a> Config<'a> {
 
     /// The same of a section that has a name that people give it. If it is wrong it is called
     /// `known`.
-    fn number_in(
+    pub fn number_in(
         &self,
         section: &str,
         known: &'static str,
@@ -150,7 +162,8 @@ impl<'a> Config<'a> {
         }
     }
 
-    fn number(
+    /// A number that has to be there.
+    pub fn number(
         &self,
         section: &'static str,
         key: &'static str,
@@ -163,7 +176,7 @@ impl<'a> Config<'a> {
     }
 
     /// Whether a setting is there and says yes.
-    fn is_yes(&self, section: &str, key: &str) -> bool {
+    pub fn is_yes(&self, section: &str, key: &str) -> bool {
         self.get(section, key).is_some_and(|value| {
             ["true", "yes", "1", "on"]
                 .iter()
@@ -227,7 +240,7 @@ impl Config<'_> {
 /// What a setting of a `printer.cfg` says, if it is there. Of a value of several lines only the
 /// first.
 pub fn setting<'a>(text: &'a str, section: &str, key: &str) -> Option<&'a str> {
-    Config(text).get(section, key)
+    Config::new(text).get(section, key)
 }
 
 fn heading(line: &str) -> Option<&str> {
@@ -279,13 +292,29 @@ impl Settings {
     /// The same, to where there is room for them: they are some kilobytes, and a chip's stack
     /// has no room for a copy at every step on the way.
     pub fn read_to<'o>(text: &str, out: &'o mut Option<Self>) -> Result<&'o mut Self, Wrong> {
-        let config = Config(text);
-        let tools = tools(&config);
+        Self::read_config(&Config::new(text), out)
+    }
+
+    /// The same, and `each` is told of every pin that is on a board of the machine's own, but
+    /// for those of the motors: [`Config::motor_pin`].
+    pub fn read_pins<'o>(
+        text: &str,
+        out: &'o mut Option<Self>,
+        each: &dyn Fn(Does, Pin<'_>),
+    ) -> Result<&'o mut Self, Wrong> {
+        Self::read_config(&Config(text, Some(each)), out)
+    }
+
+    fn read_config<'o>(
+        config: &Config<'_>,
+        out: &'o mut Option<Self>,
+    ) -> Result<&'o mut Self, Wrong> {
+        let tools = tools(config);
         let prints = tools.has(Kind::Printer);
         let kinematics = match config.get("printer", "kinematics") {
             Some("cartesian") => Kinematics::Cartesian,
             Some("corexy") => Kinematics::CoreXy,
-            Some("delta") if prints => return Self::delta(&config, out),
+            Some("delta") if prints => return Self::delta(config, out),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
@@ -293,21 +322,22 @@ impl Settings {
         // Many lasers have nothing that goes up or down.
         let flat = tools == Tools::only(Kind::Laser) && !config.has(z);
         let steppers = [
-            stepper(&config, x, 0)?,
-            stepper(&config, y, 1)?,
+            stepper(config, x, 0)?,
+            stepper(config, y, 1)?,
             match flat {
                 true => motor(2, 100.0, false),
-                false => stepper(&config, z, 2)?,
+                false => stepper(config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
             match prints {
-                true => stepper(&config, "extruder", 3)?,
+                true => stepper(config, "extruder", 3)?,
                 false => motor(3, 100.0, false),
             },
         ];
         let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
         let mut home = [HomeConfig {
             by_hand: false,
+            stalls: false,
             at_max: false,
             at: 0.0,
             fast: 5.0,
@@ -325,7 +355,7 @@ impl Settings {
         if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
-        let probe = probe(&config)?;
+        let probe = probe(config)?;
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
                 (min[2], max[2]) = (-50.0, BELT.0);
@@ -344,6 +374,7 @@ impl Settings {
                     let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
                     let home = HomeConfig {
                         by_hand: false,
+                        stalls: false,
                         at_max: false,
                         at: probe.height,
                         fast,
@@ -356,7 +387,7 @@ impl Settings {
                 _ if belt.is_some() && is_none(config.get(axis, "endstop_pin")) => {
                     return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
                 }
-                _ => switch(&config, axis, min[i], max[i])?,
+                _ => switch(config, axis, min[i], max[i])?,
             };
         }
         if let Some((probe, on)) = probe
@@ -365,7 +396,7 @@ impl Settings {
             closes[3] = on;
         }
 
-        let all = Self::others(&config, kinematics, steppers, [min, max], out)?;
+        let all = Self::others(config, kinematics, steppers, [min, max], out)?;
         let profile = &mut all.profile;
         profile.home = home;
         // A head that goes up to find its place does so before it goes across
@@ -373,7 +404,7 @@ impl Settings {
         if home[2].at_max {
             profile.home_order = [2, 0, 1];
         }
-        profile.home_z_over = match home_z_over(&config, min, max)? {
+        profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
             None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
                 [0, 1].map(|i| {
@@ -384,7 +415,7 @@ impl Settings {
             place => place,
         };
         if let Some((probe, _)) = probe {
-            profile.bed = bed(&config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max)?;
             profile.probe = Some(probe);
         }
         profile.belt = belt;
@@ -557,6 +588,7 @@ impl Settings {
             }
         }
         let extras = extras(config, laser.is_some(), &mut heaters, &mut sensors)?;
+        wired(config, &heaters, &sensors)?;
         Ok(out.insert(Self {
             profile: Profile {
                 tools,
@@ -565,6 +597,7 @@ impl Settings {
                 home_order: [0, 1, 2],
                 home: [HomeConfig {
                     by_hand: false,
+                    stalls: false,
                     at_max: false,
                     at: 0.0,
                     fast: 5.0,
@@ -613,10 +646,6 @@ impl Settings {
             unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
             unmeasured: is_unmeasured,
             names: Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?,
-            head: match prints {
-                true => head(config, steppers[3].steps_per_mm, &heaters[0], &sensors[0])?,
-                false => None,
-            },
         }))
     }
 
@@ -661,6 +690,7 @@ impl Settings {
             let fast = config.number_or(a, "homing_speed", 5.0, 0.1..=500.0)?;
             *home = Some(HomeConfig {
                 by_hand: false,
+                stalls: false,
                 at_max: true,
                 at: tops[i],
                 fast,
@@ -1017,233 +1047,234 @@ fn is_reversed(pin: Option<&str>) -> bool {
     pin.is_some_and(|pin| pin.trim_start_matches(['^', '~']).starts_with('!'))
 }
 
-/// The board that a pin is on, if that is on a CAN bus, and the pin's name there.
-fn on_board<'a>(config: &Config<'a>, pin: &'a str) -> Option<(&'a str, &'a str)> {
-    let (board, name) = pin
-        .trim_start_matches(['^', '~', '!', ' '])
-        .split_once(':')?;
-    let (board, name) = (board.trim(), name.trim());
-    boards(config).find(|it| *it == board)?;
-    Some((board, name))
+impl<'a> Config<'a> {
+    /// The boards that the machine has of its own and that this chip talks to: their names, and
+    /// what says how to reach them, if that is there already. One that is on some other
+    /// computer's `serial` is none.
+    pub fn boards(&self) -> impl Iterator<Item = (&'a str, Option<&'a str>)> {
+        self.sections().filter_map(|heading| {
+            let name = match heading {
+                "mcu" => "mcu",
+                other => other.strip_prefix("mcu ")?.trim(),
+            };
+            let wire = self.get(heading, "canbus_uuid").or_else(|| {
+                let serial = self.get(heading, "serial")?;
+                is_wire(serial).then_some(serial)
+            });
+            // One with neither is still to be said which it is.
+            let elsewhere = heading == "mcu" || self.get(heading, "serial").is_some();
+            (wire.is_some() || !elsewhere).then_some((name, wire))
+        })
+    }
+
+    /// Where a pin is, if that is on a board of the machine's own.
+    pub fn pin(&self, text: &'a str) -> Option<Pin<'a>> {
+        let name = text.trim_start_matches(['^', '~', '!', ' ']);
+        let marks = &text[..text.len() - name.len()];
+        let (board, name) = name.split_once(':').unwrap_or(("mcu", name));
+        let (board, name) = (board.trim(), name.trim());
+        self.boards().find(|(it, _)| *it == board)?;
+        Some(Pin {
+            board,
+            name: self.alias(board, name).unwrap_or(name),
+            pull: i8::from(marks.contains('^')) - i8::from(marks.contains('~')),
+            inverted: marks.contains('!'),
+        })
+    }
+
+    /// What `[board_pins]` calls this one.
+    fn alias(&self, board: &str, name: &str) -> Option<&'a str> {
+        let kinds = |section: &&str| section.split_ascii_whitespace().next() == Some("board_pins");
+        self.sections().filter(kinds).find_map(|section| {
+            let mut boards = self.get(section, "mcu").unwrap_or("mcu").split(',');
+            boards.find(|it| it.trim() == board)?;
+            let (mut inside, mut open) = (false, false);
+            self.0.lines().find_map(|line| {
+                if let Some(name) = heading(line) {
+                    (inside, open) = (name == section, false);
+                    return None;
+                }
+                let pairs = match line
+                    .split_once(':')
+                    .filter(|_| !line.starts_with([' ', '\t']))
+                {
+                    Some((key, pairs)) => {
+                        open = inside && key.trim().starts_with("aliases");
+                        pairs
+                    }
+                    None => line,
+                };
+                uncommented(pairs)
+                    .split(',')
+                    .filter(|_| open)
+                    .find_map(|pair| {
+                        let (known, pin) = pair.split_once('=')?;
+                        (known.trim() == name).then_some(pin.trim())
+                    })
+            })
+        })
+    }
+
+    /// The pins of a setting that are on boards of the machine's own: one, or all of a
+    /// `multi_pin:name`. None if it is wired to this chip.
+    fn pins(&self, section: &str, key: &str) -> impl Iterator<Item = Pin<'a>> {
+        let text = self.get(section, key).unwrap_or("");
+        let all = text.trim().strip_prefix("multi_pin:").map(|of| {
+            let many = self.sections().find(|section| {
+                let of_these = section.strip_prefix("multi_pin ");
+                of_these.map(str::trim) == Some(of.trim())
+            });
+            many.and_then(|many| self.get(many, "pins")).unwrap_or("")
+        });
+        let all = all.unwrap_or(text).split(',').map(str::trim);
+        all.filter(|pin| !pin.is_empty())
+            .filter_map(|pin| self.pin(pin))
+    }
+
+    /// Says what the pins of a setting are for, and whether there are any on such a board.
+    fn found(&self, does: Does, section: &str, key: &str) -> bool {
+        let mut any = false;
+        for pin in self.pins(section, key) {
+            any = true;
+            if let Some(each) = self.1 {
+                each(does, pin);
+            }
+        }
+        any
+    }
 }
 
-/// The names of the boards that are on a CAN bus.
-fn boards<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> {
-    config.0.lines().filter_map(heading).filter_map(|heading| {
-        let name = heading.strip_prefix("mcu ")?.trim();
-        // One with neither is still to be said which it is.
-        let wired = config.get(heading, "serial").is_some();
-        (config.get(heading, "canbus_uuid").is_some() || !wired).then_some(name)
-    })
+/// Whether Klipper's `serial` is a wire of this chip: `uart1`, `uart2`, or its `usb`, or a
+/// certain board there: `usb:36FFD8054255373740662057`.
+fn is_wire(serial: &str) -> bool {
+    matches!(serial, "uart1" | "uart2" | "usb") || serial.starts_with("usb:")
 }
 
-/// What is wired to a board on the print head, if there is one: that is where the extruder's
-/// motor is then.
+impl Config<'_> {
+    /// Whether a pin is on a board of the machine's own.
+    fn is_on_board(&self, pin: &str) -> bool {
+        let name = pin.trim_start_matches(['^', '~', '!', ' ']);
+        let board = name
+            .split_once(':')
+            .map_or("mcu", |(board, _)| board.trim());
+        self.boards().any(|(it, _)| it == board)
+    }
+}
+
+/// Says of everything that every printer has which pins of its own boards it is on.
 #[inline(never)]
-fn head(
+fn wired(
     config: &Config<'_>,
-    steps_per_mm: f32,
-    heater: &Option<HeaterConfig>,
-    sensor: &Thermistor,
-) -> Result<Option<HeadConfig>, Wrong> {
-    let e = "extruder";
-    let board = |section: &str, key: &str| on_board(config, config.get(section, key)?);
-    let filaments = config.0.lines().filter_map(heading).find(|name| {
+    heaters: &[Option<HeaterConfig>; HEATERS],
+    sensors: &[Thermistor; HEATERS],
+) -> Result<(), Wrong> {
+    for (i, section) in ["extruder", "heater_bed"].into_iter().enumerate() {
+        let Some(heater) = &heaters[i] else { continue };
+        let on = config.found(Does::Heats(i as u8), section, "heater_pin");
+        let shares = [heater.max_temp, heater.min_temp].map(|at| sensors[i].share_at(at));
+        let reads = config.found(Does::Reads(i as u8, shares), section, "sensor_pin");
+        // The board that heats has to see for itself when that is too much.
+        if on != reads {
+            return Err(wrong(section, "sensor_pin", Why::Clash));
+        }
+    }
+    config.found(Does::Fan, "fan", "pin");
+    if let Some(section) = nozzle_fan_section(config) {
+        config.found(Does::NozzleFan, section, "pin");
+    }
+    let ends = match config.has(TOWERS[0]) {
+        true => TOWERS,
+        false => AXES,
+    };
+    for (i, section) in ends.into_iter().enumerate() {
+        let does = Does::Feels(i as u8);
+        let pin = config.get(section, "endstop_pin").unwrap_or("");
+        if i < 2 && pin.starts_with("probe:") {
+            for section in ["probe", "smart_effector"] {
+                if config.found(does, section, "pin") {
+                    break;
+                }
+            }
+        } else if let Some((kind, motor)) = pin
+            .split_once(':')
+            .filter(|(_, pin)| pin.trim() == "virtual_endstop")
+            .and_then(|(chip, _)| chip.trim().split_once('_'))
+        {
+            if let Some((section, key)) = stall_pin(config, kind, motor) {
+                config.found(does, section, key);
+            }
+        } else if !pin.contains("virtual_endstop") {
+            config.found(does, section, "endstop_pin");
+        }
+    }
+    let probe = Does::Feels(3);
+    if config.has("bltouch") {
+        // Its pin is put out and in by a servo's signal, which is made here.
+        if config.pins("bltouch", "sensor_pin").next().is_some() {
+            return Err(wrong("bltouch", "sensor_pin", Why::Unsupported));
+        }
+    } else if !config.found(probe, "probe", "pin") {
+        config.found(probe, "smart_effector", "pin");
+    }
+    let filament = config.sections().find(|name| {
         let kind = name.split_ascii_whitespace().next();
         matches!(
             kind,
             Some("filament_switch_sensor" | "filament_motion_sensor")
         )
     });
-    let nozzle_fan = nozzle_fan_section(config);
-    // Whatever may be there, and how it is called if something is wrong with it.
-    let places = [
-        ("fan", "fan", "pin"),
-        (nozzle_fan.unwrap_or(""), "heater_fan", "pin"),
-        ("stepper_x", "stepper_x", "endstop_pin"),
-        ("stepper_y", "stepper_y", "endstop_pin"),
-        ("stepper_z", "stepper_z", "endstop_pin"),
-        ("probe", "probe", "pin"),
-        ("bltouch", "bltouch", "sensor_pin"),
-        (
-            filaments.unwrap_or(""),
-            "filament_switch_sensor",
-            "switch_pin",
-        ),
-    ];
-    let Some((name, _)) = board(e, "step_pin") else {
-        // Without the motor it is not a head that this knows how to drive.
-        for (section, known, key) in places {
-            if board(section, key).is_some() {
-                return Err(wrong(known, key, Why::Unsupported));
+    if let Some(section) = filament {
+        config.found(Does::Feels(4), section, "switch_pin");
+    }
+    for section in extra_sections(config.0) {
+        let Some((kind, _)) = is_extra(section) else {
+            continue;
+        };
+        if !has_sensor(config, section) {
+            continue;
+        }
+        let at = sense(config, section, kind)?;
+        let limit = |key, usual| config.number_in(section, kind, key, usual, -1000.0..=1e9);
+        let limits = [limit("min_temp", -273.15)?, limit("max_temp", 1e9)?];
+        if config.get(section, "sensor_pin").is_none() {
+            let board = config.get(section, "sensor_mcu").unwrap_or("mcu").trim();
+            if let (Some(each), Some((board, _))) =
+                (config.1, config.boards().find(|(it, _)| *it == board))
+            {
+                each(
+                    Does::Warms(at as u8, limits),
+                    Pin {
+                        board,
+                        name: "ADC_TEMPERATURE",
+                        pull: 0,
+                        inverted: false,
+                    },
+                );
             }
+            continue;
         }
-        return match board(e, "heater_pin").or(board(e, "sensor_pin")) {
-            Some(_) => Err(wrong(e, "step_pin", Why::Unsupported)),
-            None => Ok(None),
-        };
-    };
-    let pin = |text: &str, known: &'static str, key: &'static str| -> Result<HeadPin, Wrong> {
-        let (on, pin) = on_board(config, text).ok_or(wrong(known, key, Why::Clash))?;
-        let marks = &text[..text.len() - text.trim_start_matches(['^', '~', '!', ' ']).len()];
-        let pull = i8::from(marks.contains('^')) - i8::from(marks.contains('~'));
-        // One board is all there is room for.
-        if on != name {
-            return Err(wrong(known, key, Why::Unsupported));
-        }
-        HeadPin::new(pin, pull, marks.contains('!')).ok_or(wrong(known, key, Why::Unsupported))
-    };
-    let needed = |section: &str, known: &'static str, key: &'static str| {
-        let text = config.get(section, key);
-        pin(text.ok_or(wrong(known, key, Why::Missing))?, known, key)
-    };
-    // Of what may as well be wired to this chip.
-    let maybe = |section: &str, known: &'static str, key: &'static str| match board(section, key) {
-        Some(_) => needed(section, known, key).map(Some),
-        None => Ok(None),
-    };
-    // A fan may have several pins that go together.
-    let fan = |section: &str, known: &'static str| -> Result<[Option<HeadPin>; 2], Wrong> {
-        let text = config.get(section, "pin").unwrap_or("");
-        let Some(all) = text.trim().strip_prefix("multi_pin:") else {
-            return Ok([maybe(section, known, "pin")?, None]);
-        };
-        let of = config.0.lines().filter_map(heading).find(|name| {
-            let of = name.strip_prefix("multi_pin ");
-            of.map(str::trim) == Some(all.trim())
-        });
-        let pins = of.and_then(|of| config.get(of, "pins")).unwrap_or("");
-        let mut out = [None; 2];
-        for (i, one) in pins.split(',').enumerate() {
-            let one = pin(one.trim(), known, "pin")?;
-            *out.get_mut(i)
-                .ok_or(wrong(known, "pin", Why::Unsupported))? = Some(one);
-        }
-        Ok(out)
-    };
-    let text = config
-        .0
-        .lines()
-        .filter_map(heading)
-        .find(|heading| heading.strip_prefix("mcu ").map(str::trim) == Some(name))
-        .and_then(|section| config.get(section, "canbus_uuid"))
-        .ok_or(wrong("mcu", "canbus_uuid", Why::Missing))?;
-    let uuid = uuid(text).ok_or(wrong("mcu", "canbus_uuid", Why::Number))?;
-    let heater = match board(e, "heater_pin").or(board(e, "sensor_pin")) {
-        None => None,
-        Some(_) => {
-            let (min, max) = heater.map_or((0.0, 300.0), |h| (h.min_temp, h.max_temp));
-            Some(HeadHeater {
-                heater: needed(e, e, "heater_pin")?,
-                sensor: needed(e, e, "sensor_pin")?,
-                shares: [sensor.share_at(max), sensor.share_at(min)],
-            })
-        }
-    };
-    let mut switches = [None; 5];
-    for (to, section) in switches.iter_mut().zip(AXES) {
-        if let Some(text) = switch_pin(config, section).filter(|p| on_board(config, p).is_some()) {
-            *to = Some(pin(text, section, "endstop_pin")?);
+        let shares = [limits[1], limits[0]].map(|at_most| sensors[at].share_at(at_most));
+        config.found(Does::Reads(at as u8, shares), section, "sensor_pin");
+        let heats = config.get(section, "heater_pin");
+        if heats.is_some_and(|pin| !config.is_on_board(pin)) {
+            return Err(wrong(kind, "sensor_pin", Why::Clash));
         }
     }
-    switches[3] = match config.has("bltouch") {
-        // Its pin is put out and in by a servo's signal, which is made here.
-        true if board("bltouch", "sensor_pin").is_some() => {
-            return Err(wrong("bltouch", "sensor_pin", Why::Unsupported));
-        }
-        true => None,
-        false => match maybe("probe", "probe", "pin")? {
-            None => maybe("smart_effector", "smart_effector", "pin")?,
-            pin => pin,
-        },
-    };
-    if let Some(section) = filaments {
-        switches[4] = maybe(section, "filament_switch_sensor", "switch_pin")?;
-    }
-    Ok(Some(HeadConfig {
-        uuid,
-        step: needed(e, e, "step_pin")?,
-        dir: needed(e, e, "dir_pin")?,
-        enable: match config.get(e, "enable_pin") {
-            None => None,
-            Some(_) => Some(needed(e, e, "enable_pin")?),
-        },
-        driver: driver(config, steps_per_mm, &needed)?,
-        heater,
-        fan: fan("fan", "fan")?,
-        nozzle_fan: match nozzle_fan {
-            None => [None; 2],
-            Some(section) => fan(section, "heater_fan")?,
-        },
-        switches,
-    }))
+    Ok(())
 }
 
-/// Twelve digits, as Klipper writes them.
-fn uuid(text: &str) -> Option<[u8; 6]> {
-    let mut out = [0; 6];
-    if text.len() != 12 || !text.is_ascii() {
-        return None;
-    }
-    for (i, out) in out.iter_mut().enumerate() {
-        *out = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(out)
-}
-
-/// What drives the extruder's motor on the head, and how it is to be set.
-#[inline(never)]
-fn driver(
-    config: &Config<'_>,
-    steps_per_mm: f32,
-    needed: &dyn Fn(&str, &'static str, &'static str) -> Result<HeadPin, Wrong>,
-) -> Result<Option<DriverConfig>, Wrong> {
-    // These are told how by other wires.
-    for section in [
-        "tmc2130 extruder",
-        "tmc2240 extruder",
-        "tmc2660 extruder",
-        "tmc5160 extruder",
-    ] {
-        if config.has(section) {
-            return Err(wrong(section, "cs_pin", Why::Unsupported));
+/// Whether what has a sensor has one that is on a board of the machine's own.
+fn has_sensor(config: &Config<'_>, section: &str) -> bool {
+    match config.get(section, "sensor_type") {
+        Some("temperature_mcu") => {
+            let of = config.get(section, "sensor_mcu").unwrap_or("mcu").trim();
+            config.boards().any(|(board, _)| board == of)
         }
+        Some("temperature_host") => false,
+        _ => config
+            .get(section, "sensor_pin")
+            .is_some_and(|pin| config.is_on_board(pin)),
     }
-    let known = ["tmc2209 extruder", "tmc2208 extruder"];
-    let Some(section) = known.into_iter().find(|section| config.has(section)) else {
-        return Ok(None);
-    };
-    let is = |key: &str, usual: bool| match config.get(section, key) {
-        None => usual,
-        Some(text) => ["true", "yes", "on", "1"]
-            .iter()
-            .any(|yes| text.eq_ignore_ascii_case(yes)),
-    };
-    let microsteps = config.number("extruder", "microsteps", 1.0..=256.0)? as u16;
-    if !microsteps.is_power_of_two() {
-        return Err(wrong("extruder", "microsteps", Why::Number));
-    }
-    if config.get(section, "select_pins").is_some() {
-        return Err(wrong(section, "select_pins", Why::Unsupported));
-    }
-    Ok(Some(DriverConfig {
-        uart: needed(section, section, "uart_pin")?,
-        tx: match config.get(section, "tx_pin") {
-            None => None,
-            Some(_) => Some(needed(section, section, "tx_pin")?),
-        },
-        address: config.number_or(section, "uart_address", 0.0, 0.0..=3.0)? as u8,
-        run: config.number(section, "run_current", 0.01..=2.0)?,
-        hold: config.number_or(section, "hold_current", 2.0, 0.01..=2.0)?,
-        sense: config.number_or(section, "sense_resistor", 0.110, 0.001..=10.0)?,
-        microsteps,
-        interpolate: is("interpolate", true),
-        quiet_below: match config.get(section, "stealthchop_threshold") {
-            None => None,
-            Some(_) => Some(config.number(section, "stealthchop_threshold", 0.0..=1e9)?),
-        },
-        steps_per_mm,
-    }))
 }
 
 /// What a person still has to measure of X, Y, Z and the filament, by the motor's
@@ -1299,6 +1330,52 @@ fn steps_in_a_turn(config: &Config<'_>, section: &'static str) -> Result<f32, Wr
         gears *= ratio.ok_or(wrong(section, "gear_ratio", Why::Number))?;
     }
     Ok(steps * parts * gears)
+}
+
+/// How many steps the motor of this section makes for a millimetre. `known` is what it is called
+/// if that is wrong, and what counts for what it does not say.
+pub fn steps_per_mm(config: &Config<'_>, section: &str, known: &'static str) -> Result<f64, Wrong> {
+    let or = |key, usual, range: core::ops::RangeInclusive<f32>| {
+        let usual = config.number_or(known, key, usual, range.clone())?;
+        config.number_in(section, known, key, usual, range)
+    };
+    if config.is_unmeasured(measures(known)) {
+        let steps = steps_in_a_turn(config, known)?;
+        return Ok(f64::from(steps / turn(steps)));
+    }
+    let turn = or("rotation_distance", 0.0, 0.01..=1000.0)?;
+    let parts = or("microsteps", 16.0, 1.0..=256.0)?;
+    if turn <= 0.0 {
+        return Err(wrong(known, "rotation_distance", Why::Missing));
+    }
+    let steps = steps_in_a_turn(config, known)?;
+    let known_parts = config.number(known, "microsteps", 1.0..=256.0)?;
+    Ok(f64::from(steps / known_parts * parts) / f64::from(turn))
+}
+
+/// The motor that feels that it is at its end, if that is what this pin is: Klipper's
+/// `tmc2209_stepper_x:virtual_endstop`.
+pub fn feels_itself<'a>(config: &Config<'a>, pin: &'a str) -> Option<&'a str> {
+    let (chip, pin) = pin.split_once(':')?;
+    let (kind, motor) = chip.trim().split_once('_')?;
+    if pin.trim() != "virtual_endstop" || !kind.starts_with("tmc") {
+        return None;
+    }
+    let (section, _) = stall_pin(config, kind, motor)?;
+    section.split_once(' ').map(|(_, motor)| motor.trim())
+}
+
+/// The section of what drives such a motor, and the setting that has its pin.
+fn stall_pin<'a>(config: &Config<'a>, kind: &str, motor: &str) -> Option<(&'a str, &'static str)> {
+    let section = config.sections().find(|section| {
+        let is = section.split_once(' ');
+        is.is_some_and(|(is, of)| is == kind && of.trim() == motor)
+    })?;
+    let keys = ["diag_pin", "diag0_pin", "diag1_pin"];
+    let key = keys
+        .into_iter()
+        .find(|key| config.get(section, key).is_some())?;
+    Some((section, key))
 }
 
 fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<StepperConfig, Wrong> {
@@ -1365,9 +1442,19 @@ fn switch(
     let by_hand = is_none(pin);
     // How high a nozzle is a hand cannot say well enough, before every first layer.
     let vague = by_hand && axis == "stepper_z" && tools(config).has(Kind::Printer);
-    if pin.is_some_and(|pin| pin.contains("virtual_endstop")) || vague {
+    let stalls = pin.and_then(|pin| {
+        let (kind, motor) = pin.split_once(':')?.0.trim().split_once('_')?;
+        feels_itself(config, pin)?;
+        let (section, key) = stall_pin(config, kind, motor)?;
+        config
+            .get(section, key)
+            .filter(|pin| config.is_on_board(pin))
+    });
+    let is_none = stalls.is_none() && pin.is_some_and(|pin| pin.contains("virtual_endstop"));
+    if is_none || vague {
         return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
     }
+    let pin = stalls.or(pin);
     let end = config.get(axis, "homing_positive_dir");
     let what = if axis == "stepper_x" {
         "end-x"
@@ -1398,6 +1485,7 @@ fn switch(
     let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
     let home = HomeConfig {
         by_hand,
+        stalls: stalls.is_some(),
         at_max,
         at,
         fast,
@@ -1405,7 +1493,7 @@ fn switch(
         // It is always touched twice.
         back_off: config
             .number_or(axis, "homing_retract_dist", 5.0, 0.0..=50.0)?
-            .max(1.0),
+            .max(if stalls.is_some() { 0.0 } else { 1.0 }),
     };
     Ok((home, is_reversed(pin)))
 }
@@ -1419,7 +1507,7 @@ fn switch_pin<'a>(config: &Config<'a>, axis: &str) -> Option<&'a str> {
     }
     let probe = ["probe", "smart_effector"].iter().find_map(|section| {
         let pin = config.get(section, "pin")?;
-        on_board(config, pin).map(|_| pin)
+        config.is_on_board(pin).then_some(pin)
     });
     probe.or(pin)
 }
@@ -1616,6 +1704,8 @@ impl Pins {
         [section, known]: [&str; 2],
         key: &'static str,
         cycle: f32,
+        // Whether a board of the machine's own has it on if it stops by itself.
+        stays: bool,
     ) -> Result<u8, Wrong> {
         let known = KNOWN.into_iter().find(|name| *name == known).unwrap_or("");
         let no = |why| wrong(known, key, why);
@@ -1626,6 +1716,18 @@ impl Pins {
             cycle: (cycle * 1e6) as u32,
             servo: false,
         };
+        if config.pins(section, key).next().is_some() {
+            let at = self.slots.iter().position(Option::is_none);
+            let at = at.ok_or(no(Why::Unsupported))?;
+            self.slots[at] = Some(slot);
+            let does = Does::Slot {
+                at: at as u8,
+                stays,
+                heats: key == "heater_pin",
+            };
+            config.found(does, section, key);
+            return Ok(at as u8);
+        }
         let turned = key != "pins" && is_reversed(Some(name));
         let bare = |name: &str| -> Option<u8> {
             let name = name.trim().trim_start_matches(['^', '~', '!', ' ']);
@@ -1720,7 +1822,7 @@ fn extras(
         if config.get(section, "sensor_pin").is_none() {
             continue;
         }
-        if let at @ ..HEATERS = sense(config, section, kind)? {
+        if let at @ ..BOARD_SENSORS = sense(config, section, kind)? {
             let bit = 1 << SENSE_PINS[at - 2];
             if pins.taken & bit != 0 {
                 return Err(wrong(kind, "sensor_pin", Why::Clash));
@@ -1839,7 +1941,8 @@ fn extras(
                         })
                     }
                 };
-                let slot = pins.slot(config, here, "pin", cycle(0.01)?)?;
+                let stays = matches!(kind, "heater_fan" | "temperature_fan");
+                let slot = pins.slot(config, here, "pin", cycle(0.01)?, stays)?;
                 What::Fan(slot, fan(config, section, kind)?, speed(1.0)?, rule)
             }
             "output_pin" | "pwm_tool" | "pwm_cycle_time" => {
@@ -1850,7 +1953,7 @@ fn extras(
                 };
                 let start = or("value", 0.0, 0.0..=scale)? / scale;
                 let stopped = or("shutdown_value", 0.0, 0.0..=scale)? / scale;
-                let slot = pins.slot(config, here, "pin", cycle(0.1)?)?;
+                let slot = pins.slot(config, here, "pin", cycle(0.1)?, stopped > 0.5)?;
                 What::Pin(slot, scale, shares, [start, stopped])
             }
             "led" => {
@@ -1858,7 +1961,7 @@ fn extras(
                 let keys = ["red_pin", "green_pin", "blue_pin", "white_pin"];
                 for (slot, key) in slots.iter_mut().zip(keys) {
                     if config.get(section, key).is_some() {
-                        *slot = Some(pins.slot(config, here, key, cycle(0.01)?)?);
+                        *slot = Some(pins.slot(config, here, key, cycle(0.01)?, false)?);
                     }
                 }
                 if slots == [None; 4] {
@@ -1868,8 +1971,9 @@ fn extras(
             }
             "neopixel" => {
                 let pin = config.get(section, "pin").ok_or(no("pin", Why::Missing))?;
+                let is_on_board = config.is_on_board(pin);
                 let pin = pin.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok());
-                if pin != Some(CHAIN_PIN) {
+                if !is_on_board && pin != Some(CHAIN_PIN) {
                     return Err(no("pin", Why::Unsupported));
                 }
                 if out.chain().is_some() {
@@ -1882,6 +1986,7 @@ fn extras(
                 let name = names.next().unwrap_or("");
                 let order = order(name).filter(|_| names.all(|other| other == name));
                 let order = order.ok_or(no("color_order", Why::Unsupported))?;
+                config.found(Does::Chain(count, order), section, "pin");
                 What::Chain(count, order, colour()?)
             }
             "servo" => {
@@ -1904,7 +2009,7 @@ fn extras(
                 if pins.slots.iter().flatten().filter(|s| s.servo).count() >= SERVOS {
                     return Err(no("pin", Why::Unsupported));
                 }
-                let slot = pins.slot(config, here, "pin", SERVO)?;
+                let slot = pins.slot(config, here, "pin", SERVO, false)?;
                 if let Some(slot) = &mut pins.slots[slot as usize] {
                     slot.servo = true;
                 }
@@ -1916,7 +2021,7 @@ fn extras(
                     return Err(no("sensor_type", Why::Unsupported));
                 }
                 (heaters[at], sensors[at]) = heater(config, section, kind)?;
-                What::Heater(at as u8, pins.slot(config, here, "heater_pin", 0.1)?)
+                What::Heater(at as u8, pins.slot(config, here, "heater_pin", 0.1, false)?)
             }
             _ => {
                 let at = sees(kind)?;
@@ -1946,7 +2051,7 @@ fn extras(
         {
             continue;
         }
-        let slot = pins.slot(config, [section, known], "pins", 0.1);
+        let slot = pins.slot(config, [section, known], "pins", 0.1, true);
         let place = out.all.get_mut(first);
         let place = place.ok_or(wrong(known, "pins", Why::Unsupported))?;
         *place = Some(Extra {
@@ -1959,14 +2064,20 @@ fn extras(
     Ok(out)
 }
 
-/// Which sensor a section has: one of [`SENSE_PINS`], or the chip's own.
+/// Which sensor a section has: one of [`SENSE_PINS`], one on a board of the machine's own, or
+/// the chip's.
 fn sense(config: &Config<'_>, section: &str, known: &'static str) -> Result<usize, Wrong> {
+    if has_sensor(config, section) {
+        // They count in the order in which they are written down.
+        let mut all = extra_sections(config.0).filter(|section| has_sensor(config, section));
+        let at = all
+            .position(|it| it == section)
+            .map(|at| BOARD_SENSORS + at);
+        return at
+            .filter(|at| *at < HEATERS)
+            .ok_or(wrong(known, "sensor_pin", Why::Unsupported));
+    }
     if let Some("temperature_mcu" | "temperature_host") = config.get(section, "sensor_type") {
-        // That of the board on the print head is not asked for.
-        let of = config.get(section, "sensor_mcu").unwrap_or("mcu").trim();
-        if boards(config).any(|board| board == of) {
-            return Err(wrong(known, "sensor_mcu", Why::Unsupported));
-        }
         return Ok(CHIP);
     }
     let pin = config.get(section, "sensor_pin");

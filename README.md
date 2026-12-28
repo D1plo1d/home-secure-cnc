@@ -89,7 +89,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 |---|---|
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
-| `crates/hs-head` | what is said to a board on the print head |
+| `crates/hs-boards` | what is said to a board on the print head |
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
@@ -134,7 +134,7 @@ Some parts keep the licences they came with, and may be combined with the rest:
 
 - `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, `plan.rs`, `shaper.rs` and `delta.rs` in
   `crates/hs-motion/src`, and `clock.rs`, `driver.rs`, `line.rs`, `steps.rs` and `wire.rs` in
-  `crates/hs-head/src`, follow Klipper's code and are under
+  `crates/hs-boards/src`, follow Klipper's code and are under
   version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).

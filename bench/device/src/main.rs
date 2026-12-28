@@ -434,7 +434,7 @@ fn head(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
         switches: [None; 5],
     };
     for (name, gap) in [("35 mm/s", 24.0f32), ("flat out", 6.0)] {
-        let mut bench = hs_head::bench::Bench::new(&config, 1_000_000);
+        let mut bench = hs_boards::bench::Bench::new(&config, 1_000_000);
         let mut turn = Tally::default();
         let (mut at, mut words, mut blocks) = (0.0f32, [0u16; 1000], 0);
         for ms in 0..2000u32 {
@@ -550,7 +550,7 @@ mod bare_metal {
             size_of::<super::Planner<128>>(),
             size_of::<super::Segment>(),
             size_of::<super::Controller<128>>(),
-            size_of::<hs_head::Head>()
+            size_of::<hs_boards::Head>()
         );
         exit(false)
     }

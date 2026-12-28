@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! All boards that a printer has of its own, and the ways to them.
+
+use crate::board::{Board, Felt, Step, Way};
+use crate::program::Program;
+use crate::wiring::{At, BOARDS, Takes, Wiring};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use hs_cnc::{BoardFault, Colour, HEATERS, Inputs, Outputs, SWITCHES};
+
+/// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
+pub const RATES: [u32; 3] = [1_000_000, 500_000, 250_000];
+
+/// A frame of a CAN bus: whose it is, and up to eight bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// Its identifier, of 11 bits.
+    pub id: u16,
+    /// What it says.
+    pub data: [u8; 8],
+    /// How many of those bytes count.
+    pub len: u8,
+}
+
+/// The identifiers of what is said to all boards, and what they say to that.
+const ALL: u16 = 0x3f0;
+const FROM_ANY: u16 = 0x3f1;
+/// The number that the first board gets, and the identifier of what is said to it. What it says
+/// has the next, and then comes the next board.
+const NODE: u8 = 64;
+pub(crate) const TO: u16 = 0x100 + 2 * NODE as u16;
+/// How often boards are called before the bus may go another way.
+const CALLS: u32 = 5;
+
+/// All boards of a printer's own, for the core with the motors. It neither asks for memory nor
+/// gives any back: whoever made this has it.
+pub struct Boards {
+    wiring: Arc<Wiring>,
+    takes: Takes,
+    boards: Vec<Board>,
+    /// What is said to all: once in a while what has no number is asked who it is.
+    rate: usize,
+    asks_all: bool,
+    /// Which boards are still to be told their number.
+    numbers: [bool; BOARDS],
+    /// Some board that is not wanted has answered.
+    other: Option<[u8; 6]>,
+    /// Whose turn it is to say something on the bus.
+    turn: usize,
+    /// Which of the motors with Z's steps make them.
+    lifts: u8,
+    /// What [`Self::tend`] was told last.
+    arms: Option<u8>,
+}
+
+impl Boards {
+    /// The boards that are wired like this.
+    pub fn new(wiring: &Arc<Wiring>, now: u64) -> Self {
+        let boards = wiring.boards.iter().enumerate().map(|(i, board)| {
+            let way = match board.at {
+                At::Can(_) => Way::Can(0),
+                At::Serial(..) => Way::Serial,
+                At::Usb(_) => Way::Usb,
+            };
+            let mut motors = [false; 4];
+            for motor in &board.motors {
+                motors[usize::from(motor.axis)] = true;
+            }
+            Board::new(i as u8, way, motors, now)
+        });
+        let mut out = Self {
+            boards: boards.collect(),
+            takes: wiring.takes(),
+            wiring: wiring.clone(),
+            rate: 0,
+            asks_all: true,
+            numbers: [false; BOARDS],
+            other: None,
+            turn: 0,
+            lifts: !0,
+            arms: None,
+        };
+        for (i, board) in wiring.boards.iter().enumerate() {
+            out.numbers[i] = matches!(board.at, At::Can(_));
+        }
+        out
+    }
+
+    /// What is wired to them.
+    pub fn wiring(&self) -> &Arc<Wiring> {
+        &self.wiring
+    }
+
+    /// What is on them, and so nothing for this chip.
+    pub fn takes(&self) -> &Takes {
+        &self.takes
+    }
+
+    /// Whether any of them is on a CAN bus, and how fast that is to be, in bits a second.
+    pub fn rate(&self) -> Option<u32> {
+        let mut ways = self.wiring.boards.iter().map(|board| &board.at);
+        ways.any(|at| matches!(at, At::Can(_)))
+            .then(|| RATES[self.rate])
+    }
+
+    /// The one that is on this serial wire, 0 or 1, and its bits a second.
+    pub fn serial(&self, wire: u8) -> Option<(usize, u32)> {
+        let mut boards = self.wiring.boards.iter().enumerate();
+        boards.find_map(|(i, board)| match board.at {
+            At::Serial(at, baud) if at == wire => Some((i, baud)),
+            _ => None,
+        })
+    }
+
+    /// Those that are on USB, and what their serial number has in it.
+    pub fn usb(&self) -> impl Iterator<Item = (usize, Option<&str>)> {
+        let boards = self.wiring.boards.iter().enumerate();
+        boards.filter_map(|(i, board)| match &board.at {
+            At::Usb(which) => Some((i, which.as_deref())),
+            _ => None,
+        })
+    }
+
+    /// One of them.
+    pub fn board(&mut self, i: usize) -> Option<&mut Board> {
+        self.boards.get_mut(i)
+    }
+
+    /// How they are.
+    pub fn stands(&self) -> hs_cnc::Boards {
+        match self
+            .boards
+            .iter()
+            .position(|board| board.step != Step::Ready)
+        {
+            Some(i) => {
+                let is_can = matches!(self.boards[i].way, Way::Can(_));
+                hs_cnc::Boards::Missing(i as u8, self.other.filter(|_| is_can))
+            }
+            None => hs_cnc::Boards::Ready,
+        }
+    }
+
+    /// What has gone wrong with one of them since this was last asked.
+    pub fn fault(&mut self) -> Option<(u8, BoardFault)> {
+        let mut boards = self.boards.iter_mut();
+        boards.find_map(|board| Some((board.number(), board.fault()?)))
+    }
+
+    /// Whether what a board is told may be put in, for this one: [`Board::set_program`].
+    pub fn set_program(
+        &mut self,
+        now: u64,
+        i: usize,
+        program: Option<Box<Program>>,
+    ) -> Option<Box<Program>> {
+        match self.boards.get_mut(i) {
+            Some(board) => board.set_program(now, program),
+            None => program,
+        }
+    }
+
+    /// To be called every millisecond or so. `near` if the machine is looking for a switch, and
+    /// `arms` which of X, Y and Z it looks for by what its motor feels.
+    pub fn tend(&mut self, now: u64, near: bool, arms: Option<u8>) {
+        self.arms = arms;
+        for board in &mut self.boards {
+            board.set_near(now, near);
+            board.set_arms(arms);
+            let calls = matches!(board.step, Step::Call(_));
+            board.tend(now);
+            if matches!(board.way, Way::Can(_)) && matches!(board.step, Step::Call(_)) {
+                // It answers to that, and whoever has no number yet says who it is.
+                let again = board.called(now);
+                if !calls || again {
+                    self.asks_all = true;
+                    self.numbers[usize::from(board.number())] = true;
+                }
+            }
+        }
+        self.change_rate(now);
+    }
+
+    /// Goes another way at another speed if nobody answers at this one.
+    fn change_rate(&mut self, now: u64) {
+        let on_bus = |board: &&mut Board| matches!(board.way, Way::Can(_));
+        let silent = |board: &mut Board| {
+            matches!(board.step, Step::Call(times) if times >= CALLS) && !board.answered
+        };
+        let mut any = false;
+        for board in self.boards.iter_mut().filter(on_bus) {
+            any = true;
+            if !silent(board) {
+                return;
+            }
+        }
+        if !any {
+            return;
+        }
+        self.rate = (self.rate + 1) % RATES.len();
+        for board in self.boards.iter_mut().filter(on_bus) {
+            board.way = Way::Can(self.rate);
+            board.call(now, 0);
+        }
+    }
+
+    /// Says what is to be switched on, and whether the motors hold.
+    pub fn set(&mut self, now: u64, outputs: &Outputs, holds: bool) {
+        for board in &mut self.boards {
+            board.set(now, outputs, holds);
+        }
+    }
+
+    /// Tells the lights in a chain a colour, if there are any.
+    pub fn set_light(&mut self, colour: &Colour) {
+        for board in &mut self.boards {
+            board.set_light(colour);
+        }
+    }
+
+    /// Pulses, a word a microsecond, whose first leaves this chip `at`: [`Board::play`].
+    pub fn play(&mut self, now: u64, at: u64, words: &[u16], lifts: u8, counts: bool) {
+        let changes = core::mem::replace(&mut self.lifts, lifts) != lifts;
+        for board in &mut self.boards {
+            if changes {
+                board.change_lifts();
+            }
+            board.play(now, at, words, lifts, counts);
+        }
+    }
+
+    /// Puts what their sensors read in place of what this chip's own do, °C.
+    pub fn read(&self, now: u64, readings: &mut [Option<f32>]) {
+        for board in &self.boards {
+            for (at, reading) in board.readings(now) {
+                if let Some(to) = readings.get_mut(at).filter(|_| at < HEATERS) {
+                    *to = reading;
+                }
+            }
+        }
+    }
+
+    /// Takes away what is not for this chip, as they have it.
+    pub fn leave(&self, wanted: &mut Outputs) {
+        for (i, heat) in wanted.heat.iter_mut().enumerate() {
+            if self.takes.heats >> i & 1 != 0 {
+                *heat = 0.0;
+            }
+        }
+        if self.takes.fan {
+            wanted.fan = 0.0;
+        }
+        if self.takes.nozzle_fan {
+            wanted.nozzle_fan = 0.0;
+        }
+    }
+
+    /// The switches of X, Y and Z, the probe and the filament's, if they are on one of them and
+    /// known.
+    pub fn switches(&self, now: u64) -> [Option<Felt>; SWITCHES] {
+        let mut out = [None; SWITCHES];
+        for board in &self.boards {
+            for (to, felt) in out.iter_mut().zip(board.switches(now)) {
+                *to = to.or(felt);
+            }
+        }
+        out
+    }
+
+    /// Puts what the switches on them say in place of what this chip's own pins do.
+    /// `closes` is `Settings::closes`, and `probe_is_z` whether the probe is Z's switch.
+    pub fn look(&self, now: u64, closes: [bool; 5], probe_is_z: bool, inputs: &mut Inputs) {
+        let [x, y, z, probe, filament] = self.switches(now);
+        // A press from before anybody looked for it is not late.
+        let late = |felt: Felt| {
+            if felt.for_long < 0.1 {
+                felt.for_long
+            } else {
+                0.0
+            }
+        };
+        let ends = [x, y, if probe_is_z { probe } else { z }];
+        for (i, felt) in ends.iter().enumerate() {
+            if let Some(felt) = felt {
+                inputs.home[i] = felt.low == closes[i];
+                inputs.late[i] = late(*felt);
+            }
+        }
+        if let Some(probe) = probe {
+            inputs.probe = probe.low == closes[3];
+            inputs.late[3] = late(probe);
+        }
+        if let Some(filament) = filament {
+            inputs.no_filament = filament.low != closes[4];
+            inputs.wheel = filament.low;
+        }
+        // This chip's own pins have nothing to say of those, whether they are known or not.
+        for i in 0..3 {
+            let there = if i == 2 && probe_is_z { 3 } else { i };
+            if ends[i].is_none() && self.takes.feels >> there & 1 != 0 {
+                inputs.home[i] = false;
+            }
+        }
+        if filament.is_none() && self.takes.feels >> 4 & 1 != 0 {
+            inputs.no_filament = false;
+        }
+        inputs.armed = self.boards.iter().all(Board::is_armed).then_some(self.arms);
+    }
+
+    // ---- The bus ----
+
+    /// The next frame to send, if there is one.
+    pub fn say(&mut self, now: u64) -> Option<Frame> {
+        if core::mem::take(&mut self.asks_all) {
+            return Some(Frame {
+                id: ALL,
+                data: [0; 8],
+                len: 1,
+            });
+        }
+        if let Some(i) = self.numbers.iter().position(|is| *is) {
+            self.numbers[i] = false;
+            if let At::Can(uuid) = self.wiring.boards[i].at {
+                let mut data = [1, 0, 0, 0, 0, 0, 0, NODE + i as u8];
+                data[1..7].copy_from_slice(&uuid);
+                return Some(Frame {
+                    id: ALL,
+                    data,
+                    len: 8,
+                });
+            }
+        }
+        // One after the other, so that none has to wait for all of the others.
+        for _ in 0..self.boards.len() {
+            self.turn = (self.turn + 1) % self.boards.len();
+            let board = &mut self.boards[self.turn];
+            if !matches!(board.way, Way::Can(_)) {
+                continue;
+            }
+            if let Some((data, len)) = board.say(now) {
+                return Some(Frame {
+                    id: TO + 2 * self.turn as u16,
+                    data,
+                    len: len as u8,
+                });
+            }
+        }
+        None
+    }
+
+    /// A frame has come.
+    pub fn hear(&mut self, now: u64, frame: &Frame) {
+        let bytes = &frame.data[..usize::from(frame.len.min(8))];
+        if frame.id == FROM_ANY && bytes.len() >= 7 && bytes[0] == 0x20 {
+            let uuid: [u8; 6] = core::array::from_fn(|i| bytes[i + 1]);
+            let mut boards = self.wiring.boards.iter();
+            if !boards.any(|board| board.at == At::Can(uuid)) {
+                self.other = Some(uuid);
+            }
+            return;
+        }
+        let i = usize::from(frame.id.wrapping_sub(TO + 1) / 2);
+        if frame.id < TO || frame.id & 1 == 0 {
+            return;
+        }
+        if let Some(board) = self.boards.get_mut(i)
+            && matches!(board.way, Way::Can(_))
+        {
+            board.hear(now, bytes);
+        }
+    }
+}

@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Which boards a printer has of its own, and what is wired to them: read from its
+//! `printer.cfg`, by the core with the network.
+
+use crate::tmc::{self, Registers};
+use alloc::string::String;
+use alloc::vec::Vec;
+use hs_cnc::{Config, Does, Settings, Thermistor, Why, Wrong};
+
+/// The most boards. Each has a number on a CAN bus, and memory of its own.
+pub const BOARDS: usize = 4;
+/// The most that a chain of drivers for one wire has.
+const CHAIN: f32 = 8.0;
+
+/// How a board is reached.
+#[derive(Clone, Debug, PartialEq)]
+pub enum At {
+    /// Over a CAN bus, where this is its `canbus_uuid`.
+    Can([u8; 6]),
+    /// Over this one of two serial wires, 0 or 1, at so many bits a second.
+    Serial(u8, u32),
+    /// Over USB: one whose serial number has this in it, or the only one.
+    Usb(Option<String>),
+}
+
+/// A pin of a board.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pin {
+    /// Its name there: `PB3`.
+    pub name: String,
+    /// Klipper's `^` (1) and `~` (-1): a resistor to its supply, or to ground.
+    pub pull: i8,
+    /// Klipper's `!`.
+    pub inverted: bool,
+}
+
+/// How what drives a motor is spoken to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wires {
+    /// By one wire, on which it answers too, or on another, and by which address.
+    Uart {
+        /// Where it answers.
+        rx: Pin,
+        /// Where it is told.
+        tx: Pin,
+        /// Which of those on the wire it is.
+        address: u8,
+    },
+    /// By four.
+    Spi {
+        /// What picks it out.
+        cs: Pin,
+        /// What it answers on, what it is told on, and their clock, if the board has to do that
+        /// by itself, bit for bit.
+        soft: Option<[Pin; 3]>,
+        /// Otherwise the board's name for them, if it has several.
+        bus: Option<String>,
+        /// Bits a second.
+        speed: u32,
+        /// How many there are behind each other, and which of them it is, from 1.
+        chain: [u8; 2],
+    },
+}
+
+/// What drives a motor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Driver {
+    /// How it is spoken to.
+    pub wires: Wires,
+    /// What it is told.
+    pub registers: Registers,
+}
+
+/// A motor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Motor {
+    /// Whose steps it makes: those of X, Y, Z or the filament.
+    pub axis: u8,
+    /// Which of those with the same steps it is.
+    pub which: u8,
+    /// Its pins.
+    pub step: Pin,
+    /// See `step`.
+    pub dir: Pin,
+    /// What switches it on, if anything does.
+    pub enable: Option<Pin>,
+    /// What drives it, if it has to be told how.
+    pub driver: Option<Driver>,
+    /// How long a pulse is, in seconds.
+    pub pulse: f32,
+}
+
+/// What another pin is for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    /// That.
+    pub does: Does,
+    /// The pin.
+    pub pin: Pin,
+    /// How long one round takes in which it is on for a share of the time, in seconds.
+    pub cycle: f32,
+    /// What a sensor reads.
+    pub sensor: Thermistor,
+}
+
+/// A board, and all that is wired to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Board {
+    /// What the settings call it.
+    pub name: String,
+    /// How it is reached.
+    pub at: At,
+    /// Its motors.
+    pub motors: Vec<Motor>,
+    /// Everything else.
+    pub jobs: Vec<Job>,
+    /// Which of its motors feels that X, Y and Z are at their end, if there is no switch. If one
+    /// does, those that move it stop by themselves.
+    pub stalls: [Option<u8>; 3],
+}
+
+/// All boards that a printer has of its own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wiring {
+    /// In the order in which the settings have them.
+    pub boards: Vec<Board>,
+}
+
+impl From<hs_cnc::Pin<'_>> for Pin {
+    fn from(pin: hs_cnc::Pin<'_>) -> Self {
+        Self {
+            name: pin.name.into(),
+            pull: pin.pull,
+            inverted: pin.inverted,
+        }
+    }
+}
+
+fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
+    Wrong { section, key, why }
+}
+
+/// Sections of motors, whose steps they make, and which of those.
+fn motor(section: &str) -> Option<(&'static str, u8, u8)> {
+    const ALL: [(&str, u8); 7] = [
+        ("stepper_x", 0),
+        ("stepper_y", 1),
+        ("stepper_z", 2),
+        ("stepper_a", 0),
+        ("stepper_b", 1),
+        ("stepper_c", 2),
+        ("extruder", 3),
+    ];
+    let (known, axis) = ALL
+        .into_iter()
+        .find(|(name, _)| section.starts_with(name))?;
+    let which = match &section[known.len()..] {
+        "" => 0,
+        more => more.parse().ok().filter(|which| (1..8).contains(which))?,
+    };
+    // Another extruder is another tool.
+    (axis < 3 || which == 0).then_some((known, axis, which))
+}
+
+/// Twelve digits, as Klipper writes them.
+fn uuid(text: &str) -> Option<[u8; 6]> {
+    let mut out = [0; 6];
+    if text.len() != 12 || !text.is_ascii() {
+        return None;
+    }
+    for (i, out) in out.iter_mut().enumerate() {
+        *out = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// How a board is reached, from its `canbus_uuid` or its `serial`.
+fn at(config: &Config<'_>, name: &str, wire: Option<&str>) -> Result<At, Wrong> {
+    let wire = wire.ok_or(wrong("mcu", "canbus_uuid", Why::Missing))?;
+    let is_its = |section: &&str| section.strip_prefix("mcu").map(str::trim_start) == Some(name);
+    let section = match name {
+        "mcu" => Some("mcu"),
+        _ => config.sections().find(is_its),
+    };
+    let serial = |number| -> Result<At, Wrong> {
+        let section = section.unwrap_or("mcu");
+        let baud = config.number_in(section, "mcu", "baud", 250_000.0, 2400.0..=2_000_000.0)?;
+        Ok(At::Serial(number, baud as u32))
+    };
+    match wire {
+        "uart1" => serial(0),
+        "uart2" => serial(1),
+        "usb" => Ok(At::Usb(None)),
+        _ => match wire.strip_prefix("usb:") {
+            Some(which) => Ok(At::Usb(Some(which.into()))),
+            None => uuid(wire)
+                .map(At::Can)
+                .ok_or(wrong("mcu", "canbus_uuid", Why::Number)),
+        },
+    }
+}
+
+/// Reads what drives this motor, if it has to be told how.
+fn driver(
+    config: &Config<'_>,
+    (motor, known): (&str, &'static str),
+    board: &str,
+) -> Result<Option<Driver>, Wrong> {
+    if config.sections().any(|section| {
+        let kind = section.split_once(' ');
+        kind.is_some_and(|(kind, of)| matches!(kind, "tmc2660" | "tmc5262") && of.trim() == motor)
+    }) {
+        return Err(wrong("tmc2660", "cs_pin", Why::Unsupported));
+    }
+    let Some((section, at)) = tmc::section(config, motor) else {
+        return Ok(None);
+    };
+    let kind = tmc::KINDS[at];
+    let parts = config.number_in(motor, known, "microsteps", 16.0, 1.0..=256.0)? as u32;
+    if !parts.is_power_of_two() {
+        return Err(wrong(known, "microsteps", Why::Number));
+    }
+    // One with the same steps as another has what is not said from that.
+    let steps = match config.get(motor, "rotation_distance") {
+        Some(_) => hs_cnc::steps_per_mm(config, motor, known)?,
+        None => hs_cnc::steps_per_mm(config, known, known)?,
+    };
+    let registers = tmc::read(config, (section, at), parts, steps)?;
+    let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+        let Some(text) = config.get(section, key) else {
+            return Ok(None);
+        };
+        match config.pin(text).filter(|pin| pin.board == board) {
+            Some(pin) => Ok(Some(pin.into())),
+            None => Err(wrong(kind, key, Why::Clash)),
+        }
+    };
+    let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
+    let needs = |pin: Option<Pin>, key| pin.ok_or(wrong(kind, key, Why::Missing));
+    if config.get(section, "select_pins").is_some() {
+        return Err(wrong(kind, "select_pins", Why::Unsupported));
+    }
+    let wires = match (tmc::wire(at), pin("uart_pin")?) {
+        (tmc::Wire::Uart(most) | tmc::Wire::Either(most), Some(rx)) => Wires::Uart {
+            tx: pin("tx_pin")?.unwrap_or(rx.clone()),
+            rx,
+            address: or("uart_address", 0.0, 0.0..=f32::from(most))? as u8,
+        },
+        (tmc::Wire::Uart(_), None) => return Err(wrong(kind, "uart_pin", Why::Missing)),
+        _ => {
+            let soft = match pin("spi_software_sclk_pin")? {
+                None => None,
+                Some(clock) => Some([
+                    needs(pin("spi_software_miso_pin")?, "spi_software_miso_pin")?,
+                    needs(pin("spi_software_mosi_pin")?, "spi_software_mosi_pin")?,
+                    clock,
+                ]),
+            };
+            let long = or("chain_length", 1.0, 1.0..=CHAIN)?;
+            Wires::Spi {
+                cs: needs(pin("cs_pin")?, "cs_pin")?,
+                soft,
+                bus: config.get(section, "spi_bus").map(Into::into),
+                speed: or("spi_speed", 4e6, 1e5..=2e7)? as u32,
+                chain: [long as u8, or("chain_position", 1.0, 1.0..=long)? as u8],
+            }
+        }
+    };
+    Ok(Some(Driver { wires, registers }))
+}
+
+impl Wiring {
+    /// Reads a `printer.cfg`: the machine that it is, and what is wired to boards of its own.
+    /// [`Settings::read_to`] has more of how.
+    pub fn read<'o>(
+        text: &str,
+        out: &'o mut Option<Settings>,
+    ) -> Result<(&'o mut Settings, Self), Wrong> {
+        let found = core::cell::RefCell::new(Vec::new());
+        let settings = Settings::read_pins(text, out, &|does, pin| {
+            found
+                .borrow_mut()
+                .push((does, String::from(pin.board), Pin::from(pin)));
+        })?;
+        let config = Config::new(text);
+        let mut boards = Vec::new();
+        for (name, wire) in config.boards() {
+            if boards.len() >= BOARDS {
+                return Err(wrong("mcu", "canbus_uuid", Why::Unsupported));
+            }
+            boards.push(Board {
+                name: name.into(),
+                at: at(&config, name, wire)?,
+                motors: Vec::new(),
+                jobs: Vec::new(),
+                stalls: [None; 3],
+            });
+        }
+        let mut wiring = Self { boards };
+        // Two at one place are one too many.
+        for (i, board) in wiring.boards.iter().enumerate() {
+            if wiring.boards[..i].iter().any(|other| other.at == board.at) {
+                return Err(wrong("mcu", "serial", Why::Clash));
+            }
+        }
+        wiring.add_motors(&config)?;
+        for (does, board, pin) in found.into_inner() {
+            wiring.add(settings, does, &board, pin);
+        }
+        wiring.add_stalls(&config, settings)?;
+        // One with nothing on it needs no looking after.
+        wiring
+            .boards
+            .retain(|board| !board.motors.is_empty() || !board.jobs.is_empty());
+        Ok((settings, wiring))
+    }
+
+    fn add_motors(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for section in config.sections() {
+            let Some((known, axis, which)) = motor(section) else {
+                continue;
+            };
+            let Some(step) = config
+                .get(section, "step_pin")
+                .and_then(|pin| config.pin(pin))
+            else {
+                continue;
+            };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                let Some(text) = config.get(section, key) else {
+                    return Ok(None);
+                };
+                let pin = config.pin(text).filter(|pin| pin.board == step.board);
+                pin.map(|pin| Some(pin.into()))
+                    .ok_or(wrong(known, key, Why::Clash))
+            };
+            let dir = pin("dir_pin")?.ok_or(wrong(known, "dir_pin", Why::Missing))?;
+            let driver = driver(config, (section, known), step.board)?;
+            // Those that are told what to do take a short one, and others may not.
+            let usual = if driver.is_some() { 1e-7 } else { 2e-6 };
+            let new = Motor {
+                axis,
+                which,
+                step: step.into(),
+                dir,
+                enable: pin("enable_pin")?,
+                driver,
+                pulse: config.number_in(
+                    section,
+                    known,
+                    "step_pulse_duration",
+                    usual,
+                    0.0..=1e-3,
+                )?,
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == step.board) {
+                board.motors.push(new);
+            }
+        }
+        // All that make the same steps have to be there, or none.
+        for section in config.sections() {
+            let Some((known, axis, _)) = motor(section) else {
+                continue;
+            };
+            let mut motors = self.boards.iter().flat_map(|board| &board.motors);
+            let is_here = config
+                .get(section, "step_pin")
+                .is_some_and(|pin| config.pin(pin).is_some());
+            if motors.any(|motor| motor.axis == axis) && !is_here {
+                return Err(wrong(known, "step_pin", Why::Clash));
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, settings: &Settings, does: Does, board: &str, pin: Pin) {
+        let cycle = match does {
+            Does::Heats(_) => 0.1,
+            Does::Slot { at, .. } => {
+                let slot = settings.profile.extras.slots[usize::from(at)];
+                slot.map_or(0.01, |slot| slot.cycle as f32 * 1e-6)
+            }
+            _ => 0.01,
+        };
+        let sensor = match does {
+            Does::Reads(at, _) => settings.sensors[usize::from(at)],
+            _ => Thermistor::epcos(),
+        };
+        if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+            board.jobs.push(Job {
+                does,
+                pin,
+                cycle,
+                sensor,
+            });
+        }
+    }
+
+    /// Finds the motors that feel for themselves that they are at their end.
+    fn add_stalls(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
+        const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
+        for (i, section) in AXES.into_iter().enumerate() {
+            if !settings.profile.home[i].stalls {
+                continue;
+            }
+            let no = wrong(section, "endstop_pin", Why::NoSwitch);
+            let pin = config.get(section, "endstop_pin").ok_or(no)?;
+            let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
+            let (axis, which) = motor(of).map(|(_, axis, which)| (axis, which)).ok_or(no)?;
+            let feels = |motor: &Motor| (motor.axis, motor.which) == (axis, which);
+            let moves = |motor: &Motor| (motor.axis < 2) == (i < 2) && motor.axis < 3;
+            for board in &mut self.boards {
+                let Some(at) = board.motors.iter().position(feels) else {
+                    continue;
+                };
+                board.stalls[i] = Some(at as u8);
+            }
+            // Every motor that moves it has to be on the board that feels it.
+            let apart = self
+                .boards
+                .iter()
+                .any(|board| board.stalls[i].is_none() && board.motors.iter().any(moves));
+            let feels = self.boards.iter().any(|board| {
+                board.stalls[i].is_some()
+                    && board
+                        .jobs
+                        .iter()
+                        .any(|job| job.does == Does::Feels(i as u8))
+            });
+            if apart || !feels {
+                return Err(no);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether everything is wired to this chip.
+    pub fn is_empty(&self) -> bool {
+        self.boards.is_empty()
+    }
+
+    fn does(&self, what: impl Fn(&Does) -> bool) -> bool {
+        let mut jobs = self.boards.iter().flat_map(|board| &board.jobs);
+        jobs.any(|job| what(&job.does))
+    }
+
+    /// What is on boards of the printer's own, and so nothing for this chip.
+    pub fn takes(&self) -> Takes {
+        let heats = (0..16).filter(|i| self.does(|does| *does == Does::Heats(*i)));
+        let reads = (0..16).filter(|i| {
+            self.does(|does| matches!(does, Does::Reads(at, _) | Does::Warms(at, _) if at == i))
+        });
+        Takes {
+            motors: self.boards.iter().flat_map(|board| &board.motors).fold(
+                [false; 4],
+                |mut all, motor| {
+                    all[usize::from(motor.axis)] = true;
+                    all
+                },
+            ),
+            heats: heats.fold(0, |all, i| all | 1 << i),
+            reads: reads.fold(0, |all, i| all | 1 << i),
+            fan: self.does(|does| *does == Does::Fan),
+            nozzle_fan: self.does(|does| *does == Does::NozzleFan),
+            feels: (0..5)
+                .filter(|i| self.does(|does| *does == Does::Feels(*i)))
+                .fold(0, |all, i| all | 1 << i),
+            lights: self.does(|does| matches!(does, Does::Chain(..))),
+        }
+    }
+}
+
+/// What is on boards of the printer's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Takes {
+    /// The motors of X, Y, Z and the filament.
+    pub motors: [bool; 4],
+    /// The heaters and the sensors, as bits.
+    pub heats: u16,
+    /// See `heats`.
+    pub reads: u16,
+    /// The part's fan.
+    pub fan: bool,
+    /// The nozzle's own.
+    pub nozzle_fan: bool,
+    /// The lights in a chain.
+    pub lights: bool,
+    /// The switches, as bits.
+    pub feels: u8,
+}

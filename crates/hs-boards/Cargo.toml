@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
-name = "hs-head"
+name = "hs-boards"
 description = "Drives the board on a print head over a CAN bus, in Klipper's own words."
 version.workspace = true
 edition.workspace = true

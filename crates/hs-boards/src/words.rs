@@ -3,12 +3,10 @@
 //! What a board understands. Each says so itself: Klipper gives every one a list of what can be
 //! said to it and what it says, and the numbers for those, which differ from one to the next.
 //!
-//! The list takes memory to unpack, so this is for the core with the network. What comes out,
-//! [`Words`], needs none.
+//! The list takes memory to unpack, so this is for the core with the network.
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{HEAD_PINS, HeadConfig};
 
 /// What can be meant by a part of something that is said, by its name.
 macro_rules! parts {
@@ -31,7 +29,10 @@ parts! {
     Rx "rx_pin", Tx "tx_pin", Bit "bit_time", Write "write", Read "read",
     IsConfig "is_config", IsShutdown "is_shutdown", Moves "move_count", Next "next_clock",
     Values "values", Why "static_string_id", CanTrigger "can_trigger", Homing "homing",
-    Offset "offset", Data "data",
+    Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
+    Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
+    Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
+    Response "response", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -45,6 +46,10 @@ macro_rules! lists {
         pub enum $list { $($word,)* }
         const $all: &[&str] = &[$($name,)*];
         const $count: usize = $all.len();
+        impl $list {
+            #[allow(dead_code)]
+            pub(crate) const ALL: [Self; $count] = [$(Self::$word,)*];
+        }
     };
 }
 
@@ -57,7 +62,12 @@ lists! {
     Cycle "set_digital_out_pwm_cycle", Power "queue_digital_out", Set "update_digital_out",
     ConfigAnalog "config_analog_in", Analog "query_analog_in", ConfigSwitch "config_endstop",
     Watch "endstop_home", AskSwitch "endstop_query_state", ConfigSync "config_trsync",
-    Sync "trsync_start", ConfigUart "config_tmcuart", Uart "tmcuart_send",
+    Sync "trsync_start", StopOn "stepper_stop_on_trigger",
+    ConfigUart "config_tmcuart", Uart "tmcuart_send",
+    ConfigSpi "config_spi", SoftSpi "spi_set_sw_bus", OldSoftSpi "spi_set_software_bus",
+    HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
+    ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
+    Look "debug_read",
 }
 
 lists! {
@@ -65,7 +75,8 @@ lists! {
     Hear HEARS HEAR_COUNT:
     Config "config", Clock "clock", Shutdown "shutdown", IsShutdown "is_shutdown",
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
-    Uart "tmcuart_response",
+    Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
+    Looked "debug_result",
 }
 
 /// How one of them is written.
@@ -87,13 +98,17 @@ const WHYS: [&[&str]; 2] = [
     ],
 ];
 
-/// What one board understands, and where on it everything is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What one board understands, and what it calls everything on it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Words {
     pub(crate) says: [Option<Form>; SAY_COUNT],
     pub(crate) hears: [Option<Form>; HEAR_COUNT],
-    /// The numbers of [`HeadConfig::pins`].
-    pub(crate) pins: [Option<u32>; HEAD_PINS],
+    /// What it calls its pins, the number of the first of so many that follow each other.
+    pins: Vec<(String, u32, u32)>,
+    /// The same of what it has to speak by four wires.
+    buses: Vec<(String, u32, u32)>,
+    /// Which chip it is.
+    pub(crate) chip: String,
     /// Ticks a second.
     pub(crate) speed: f32,
     /// What its converter reads at most.
@@ -228,7 +243,7 @@ impl Json<'_> {
 }
 
 /// Reads `queue_step oid=%c interval=%u`.
-pub(crate) fn form(text: &str, id: f64) -> Option<(&str, Form)> {
+fn form(text: &str, id: f64) -> Option<(&str, Form)> {
     let mut words = text.split_ascii_whitespace();
     let name = words.next()?;
     let mut form = Form {
@@ -243,61 +258,53 @@ pub(crate) fn form(text: &str, id: f64) -> Option<(&str, Form)> {
     Some((name, form))
 }
 
-/// Whether a list that says `PA0` and that 16 follow each other has this name, and if so
-/// what its number is.
-fn numbered(entry: &str, is: &Is, name: &str) -> Option<u32> {
+/// An entry that says `PA0`, the number of that, and that 16 follow each other; or only one.
+fn entry(name: &str, is: &Is) -> Option<(String, u32, u32)> {
     match is {
-        Is::Number(number) => (entry == name).then_some(*number as u32),
-        Is::List(list) => {
-            let [start, count] = list[..] else {
-                return None;
-            };
-            let split = |text: &str| {
-                let root = text.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-                (root, text[root..].parse::<u32>().unwrap_or(0))
-            };
-            let ((root, from), (other, at)) = (split(entry), split(name));
-            let same = entry[..root] == name[..other];
-            let on = at.checked_sub(from).filter(|on| f64::from(*on) < count)?;
-            same.then_some(start as u32 + on)
-        }
+        Is::Number(number) => Some((name.into(), *number as u32, 1)),
+        Is::List(list) => match list[..] {
+            [start, count] => Some((name.into(), start as u32, count as u32)),
+            _ => None,
+        },
         _ => None,
     }
 }
 
+/// The number of what has this name.
+fn numbered(all: &[(String, u32, u32)], name: &str) -> Option<u32> {
+    let split = |text: &str| {
+        let root = text.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        (root, text[root..].parse::<u32>().unwrap_or(0))
+    };
+    all.iter().find_map(|(first, start, count)| {
+        if first == name {
+            return Some(*start);
+        }
+        let ((root, from), (other, at)) = (split(first), split(name));
+        let on = at.checked_sub(from).filter(|on| on < count)?;
+        (first[..root] == name[..other]).then_some(start + on)
+    })
+}
+
 impl Words {
-    /// Reads the list that a board has sent, packed as it was, for a head that is wired like
-    /// this. `None` if its Klipper does not understand what is needed, or it has not got one
-    /// of the pins.
-    pub fn read(packed: &[u8], config: &HeadConfig) -> Option<Self> {
+    /// Reads the list that a board has sent, packed as it was. `None` if that makes no sense.
+    pub fn read(packed: &[u8]) -> Option<Self> {
         let text = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 256 << 10);
-        Self::unpacked(&text.ok()?, config)
+        Self::unpacked(&text.ok()?)
     }
 
-    /// Of a board that understands nothing.
-    pub(crate) fn none() -> Self {
-        Self {
+    fn unpacked(text: &[u8]) -> Option<Self> {
+        let mut words = Self {
             says: [None; SAY_COUNT],
             hears: [None; HEAR_COUNT],
-            pins: [None; HEAD_PINS],
+            pins: Vec::new(),
+            buses: Vec::new(),
+            chip: String::new(),
             speed: 0.0,
             analog: 4095,
             window: 64,
             whys: [[None; 4]; 2],
-        }
-    }
-
-    #[cfg(feature = "bench")]
-    pub(crate) fn set(&mut self, name: &str, form: Form) {
-        self.speed = 64e6;
-        if let Some(i) = SAYS.iter().position(|known| *known == name) {
-            self.says[i] = Some(form);
-        }
-    }
-
-    fn unpacked(text: &[u8], config: &HeadConfig) -> Option<Self> {
-        let wanted = config.pins();
-        let mut words = Self::none();
+        };
         let mut json = Json {
             text,
             at: 0,
@@ -321,20 +328,22 @@ impl Words {
                 Some(())
             }),
             "enumerations" => json.object(&mut |json, of| match of {
-                "pin" => json.object(&mut |json, entry| {
+                "pin" | "spi_bus" | "bus" => json.object(&mut |json, name| {
                     let is = json.value()?;
-                    for (pin, to) in wanted.iter().zip(&mut words.pins) {
-                        if let Some(pin) = pin {
-                            *to = to.or(numbered(entry, &is, pin.name()));
-                        }
-                    }
+                    let to = match of {
+                        "pin" => &mut words.pins,
+                        _ => &mut words.buses,
+                    };
+                    to.extend(entry(name, &is));
                     Some(())
                 }),
-                "static_string_id" => json.object(&mut |json, entry| {
-                    let is = json.value()?;
+                "static_string_id" => json.object(&mut |json, name| {
+                    let Some(one) = entry(name, &json.value()?) else {
+                        return Some(());
+                    };
                     for (whys, to) in WHYS.iter().zip(&mut words.whys) {
                         for (why, to) in whys.iter().zip(to) {
-                            *to = to.or(numbered(entry, &is, why));
+                            *to = to.or(numbered(core::slice::from_ref(&one), why));
                         }
                     }
                     Some(())
@@ -342,41 +351,72 @@ impl Words {
                 _ => json.value().map(|_| ()),
             }),
             "config" => json.object(&mut |json, name| {
-                if let Is::Number(number) = json.value()? {
-                    match name {
+                match json.value()? {
+                    Is::Number(number) => match name {
                         "CLOCK_FREQ" => words.speed = number as f32,
                         "ADC_MAX" => words.analog = number as u32,
                         "RECEIVE_WINDOW" => words.window = number as u32,
                         _ => {}
-                    }
+                    },
+                    Is::Text(text) if name == "MCU" => words.chip = text,
+                    _ => {}
                 }
                 Some(())
             }),
             _ => json.value().map(|_| ()),
         })?;
-        let missing = |i: usize| match i {
-            // Only for those who have one.
-            _ if i == Say::ConfigUart as usize || i == Say::Uart as usize => {
-                config.driver.is_some()
+        (1e6..=1e9).contains(&words.speed).then_some(words)
+    }
+
+    /// The number of a pin.
+    pub(crate) fn pin(&self, name: &str) -> Option<u32> {
+        numbered(&self.pins, name)
+    }
+
+    /// The number of what speaks by four wires, or of the first if it has no name. A board that
+    /// has no list of them has a number for a name.
+    pub(crate) fn bus(&self, name: Option<&str>) -> Option<u32> {
+        match name {
+            Some(name) if self.buses.is_empty() => name.parse().ok(),
+            Some(name) => numbered(&self.buses, name),
+            None => Some(0),
+        }
+    }
+
+    /// Whether it knows how to do this. One that wants to know something that nobody here knows
+    /// does not count.
+    pub(crate) fn can(&self, say: Say) -> bool {
+        let knows = |form: &Form| form.parts.iter().flatten().all(|(part, _)| part.is_some());
+        self.says[say as usize].as_ref().is_some_and(knows)
+    }
+
+    /// Whether it says such things.
+    pub(crate) fn tells(&self, hear: Hear) -> bool {
+        self.hears[hear as usize].is_some()
+    }
+
+    /// Of a board that understands only this, and calls its pins `P0` and so on.
+    #[cfg(feature = "bench")]
+    pub(crate) fn only(says: &[&str]) -> Self {
+        let mut out = Self {
+            says: [None; SAY_COUNT],
+            hears: [None; HEAR_COUNT],
+            pins: [("P0".into(), 0, 64)].to_vec(),
+            buses: Vec::new(),
+            chip: String::new(),
+            speed: 64e6,
+            analog: 4095,
+            window: 192,
+            whys: [[None; 4]; 2],
+        };
+        for (id, text) in says.iter().enumerate() {
+            if let Some((name, form)) = form(text, id as f64)
+                && let Some(i) = SAYS.iter().position(|known| *known == name)
+            {
+                out.says[i] = Some(form);
             }
-            _ => true,
-        };
-        let says = |(i, form): (usize, &Option<Form>)| match form {
-            None => !missing(i),
-            // A part that nobody here knows cannot be left out.
-            Some(form) => form.parts.iter().flatten().all(|(part, _)| part.is_some()),
-        };
-        let pins = wanted.iter().zip(&words.pins);
-        let fits = words.says.iter().enumerate().all(says)
-            && words.hears[..Hear::Uart as usize]
-                .iter()
-                .all(Option::is_some)
-            && (config.driver.is_none() || words.hears[Hear::Uart as usize].is_some())
-            && pins
-                .clone()
-                .all(|(wanted, is)| wanted.is_none() || is.is_some())
-            && (1e6..=1e9).contains(&words.speed);
-        fits.then_some(words)
+        }
+        out
     }
 }
 
@@ -386,28 +426,17 @@ mod tests {
 
     #[test]
     fn pins_are_counted_on() {
-        let list = Is::List([16.0, 8.0].to_vec());
-        assert_eq!(numbered("PC0", &list, "PC7"), Some(23));
-        assert_eq!(numbered("PC0", &list, "PC8"), None);
-        assert_eq!(numbered("PC0", &list, "PB1"), None);
-        assert_eq!(numbered("gpio4", &list, "gpio11"), Some(23));
-        assert_eq!(numbered("ADC", &Is::Number(254.0), "ADC"), Some(254));
+        let all = [("PC0", 16, 8), ("gpio4", 16, 8), ("ADC", 254, 1)];
+        let all = all.map(|(name, from, count)| (String::from(name), from, count));
+        assert_eq!(numbered(&all, "PC7"), Some(23));
+        assert_eq!(numbered(&all, "PC8"), None);
+        assert_eq!(numbered(&all, "PB1"), None);
+        assert_eq!(numbered(&all, "gpio11"), Some(23));
+        assert_eq!(numbered(&all, "ADC"), Some(254));
     }
 
     #[test]
     fn what_makes_no_sense_is_no_list() {
-        let pin = hs_cnc::HeadPin::new("PA0", 0, false).unwrap();
-        let config = HeadConfig {
-            uuid: [0; 6],
-            step: pin,
-            dir: pin,
-            enable: None,
-            driver: None,
-            heater: None,
-            fan: [None; 2],
-            nozzle_fan: [None; 2],
-            switches: [None; 5],
-        };
         for text in [
             "",
             "{",
@@ -416,8 +445,8 @@ mod tests {
             "{\"commands\":{\"a\":",
             "{\"config\":{\"b\":\"\\",
         ] {
-            assert_eq!(Words::unpacked(text.as_bytes(), &config), None);
+            assert_eq!(Words::unpacked(text.as_bytes()), None);
         }
-        assert_eq!(Words::read(b"nothing", &config), None);
+        assert_eq!(Words::read(b"nothing"), None);
     }
 }

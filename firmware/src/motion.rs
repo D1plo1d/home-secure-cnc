@@ -37,7 +37,7 @@ use hs_cnc::{
     SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
     What,
 };
-use hs_head::{Frame, Head, Power};
+use hs_boards::{Frame, Head, Power};
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
 

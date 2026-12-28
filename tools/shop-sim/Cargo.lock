@@ -833,7 +833,7 @@ name = "hs-film"
 version = "0.0.0"
 
 [[package]]
-name = "hs-head"
+name = "hs-boards"
 version = "0.0.0"
 dependencies = [
  "hs-cnc",
@@ -1302,7 +1302,7 @@ name = "motion-sim"
 version = "0.0.0"
 dependencies = [
  "hs-cnc",
- "hs-head",
+ "hs-boards",
  "hs-macro",
  "hs-motion",
 ]

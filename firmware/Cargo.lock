@@ -1795,7 +1795,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hs-head"
+name = "hs-boards"
 version = "0.0.0"
 dependencies = [
  "hs-cnc",
@@ -1862,7 +1862,7 @@ dependencies = [
  "hs-device",
  "hs-film",
  "hs-firmware",
- "hs-head",
+ "hs-boards",
  "hs-motion",
  "hs-screen",
  "hs-shop",

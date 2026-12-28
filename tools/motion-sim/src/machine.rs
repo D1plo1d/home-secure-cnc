@@ -4,7 +4,7 @@
 //! that heat up, and a [`Controller`] that knows of them only what a real one
 //! would.
 
-use crate::board::Board;
+use crate::board::Sim;
 use crate::{Printer, printer_config};
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Extras, FanConfig, FilamentSensor, HEATERS,
@@ -24,6 +24,7 @@ const MS: usize = 10 * SLOTS_PER_SAMPLE;
 pub fn printer_profile() -> Profile {
     let home = |at, fast, slow| HomeConfig {
         by_hand: false,
+        stalls: false,
         at_max: false,
         at,
         fast,
@@ -77,6 +78,10 @@ pub fn printer_profile() -> Profile {
             }),
             None,
             None,
+            None,
+            None,
+            None,
+            None,
         ],
         extras: Extras::NONE,
         fan: FanConfig::USUAL,
@@ -105,6 +110,7 @@ pub fn mill_profile() -> Profile {
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;
     profile.home[2] = HomeConfig {
+        stalls: false,
         by_hand: false,
         at_max: true,
         at: 0.0,
@@ -324,9 +330,9 @@ pub struct Machine<const N: usize = 128> {
     pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
     buffer: VecDeque<([u16; MS], bool)>,
-    /// The board on its print head, if it has one. What is wired to that this chip knows only
-    /// from it.
-    pub board: Option<Board>,
+    /// The boards that it has of its own, if it has any. What is wired to those this chip knows
+    /// only from them.
+    pub boards: Option<Sim>,
     /// Milliseconds since it was switched on.
     pub ms: u32,
     /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
@@ -364,6 +370,11 @@ impl<const N: usize> Machine<N> {
                 // A chamber, and something that the bed warms.
                 Block::new(0.6, 0.008),
                 Block::new(0.6, 0.008),
+                // What boards of its own have a sensor for.
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
             ],
             colours: Vec::new(),
             heat_late: 0,
@@ -392,15 +403,15 @@ impl<const N: usize> Machine<N> {
             macros: Macros::default(),
             said: None,
             buffer: VecDeque::from([([0; MS], false); BEHIND]),
-            board: None,
+            boards: None,
             ms: 0,
             path: None,
         }
     }
 
-    /// Gives it a print head with a board of its own.
-    pub fn with_board(mut self, board: Board) -> Self {
-        self.board = Some(board);
+    /// Gives it boards of its own.
+    pub fn with_boards(mut self, boards: Sim) -> Self {
+        self.boards = Some(boards);
         self
     }
 
@@ -586,20 +597,20 @@ impl<const N: usize> Machine<N> {
             inputs.home[2] |= !(pin && homes);
             inputs.probe |= !pin;
         }
-        if let Some(board) = &mut self.board {
-            board.look(self.ms, &mut inputs, self.blocks[0].now);
-            self.controller.set_head(board.head.stands());
-            if let Some(fault) = board.head.fault() {
-                self.controller.head_fails(fault);
+        let near = self.controller.is_seeking();
+        if let Some(boards) = &mut self.boards {
+            let at_end = [0, 1, 2].map(|i| self.profile.home[i].stalls && inputs.home[i]);
+            let temps = core::array::from_fn(|i| self.blocks[i].now);
+            boards.look(self.ms, &mut inputs, temps, at_end);
+            self.controller.set_boards(boards.boards.stands());
+            if let Some((board, fault)) = boards.boards.fault() {
+                self.controller.board_fails(board, fault);
             }
-            board
-                .head
-                .set_near(u64::from(self.ms) * 1000, self.controller.is_seeking());
         }
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;
             // What nothing heats the bed warms.
-            let mut heat = [nozzle, bed, bed, bed];
+            let mut heat = [nozzle, bed, bed, bed, 0.0, 0.0, 0.0, 0.0];
             for extra in self.profile.extras.all.iter().flatten() {
                 if let What::Heater(at, slot) = extra.what {
                     heat[at as usize] = self.outputs.slots[slot as usize].share;
@@ -611,8 +622,10 @@ impl<const N: usize> Machine<N> {
                 true => self.powers.pop_front().unwrap_or_default(),
                 false => [0.0; HEATERS],
             };
-            if let Some(board) = &mut self.board {
-                powers[0] = board.heated();
+            if let Some(boards) = &mut self.boards {
+                for (power, heated) in powers.iter_mut().zip(boards.heated()) {
+                    *power = heated.unwrap_or(*power);
+                }
             }
             let mut readings = [Some(CHIP_TEMP); SENSORS];
             for (i, reading) in readings.iter_mut().enumerate().take(HEATERS) {
@@ -620,14 +633,17 @@ impl<const N: usize> Machine<N> {
                 *reading = (i != 0 || self.sensor && self.glitches == 0).then_some(seen);
             }
             self.glitches = self.glitches.saturating_sub(1);
-            if let Some(board) = &self.board {
-                readings[0] = board.nozzle(self.ms);
+            if let Some(boards) = &self.boards {
+                boards.read(self.ms, &mut readings);
             }
             self.outputs = self.controller.tick(self.ms, readings);
-            if let Some(board) = &mut self.board {
-                board.set(&self.outputs, self.controller.status().holds);
+            if let Some(boards) = &mut self.boards {
+                boards.set(self.ms, &self.outputs, self.controller.status().holds);
             }
             while let Some(colour) = self.controller.colour() {
+                if let Some(boards) = &mut self.boards {
+                    boards.set_light(&colour);
+                }
                 self.colours.push((self.ms, colour));
             }
         }
@@ -648,13 +664,16 @@ impl<const N: usize> Machine<N> {
         }
         let mut words = [0; MS];
         self.controller.render(&mut words, inputs);
-        if let Some(board) = &mut self.board {
-            board.play(self.ms, BEHIND as u32, &words);
+        let arms = self.controller.arms();
+        if let Some(boards) = &mut self.boards {
+            let (lifts, counts) = (self.controller.lifts(), self.controller.counts());
+            let behind = BEHIND as u32;
+            boards.play(self.ms, behind, &words, near, arms, lifts, counts);
         }
         self.buffer.push_back((words, self.controller.lights()));
         let (mut words, lights) = self.buffer.pop_front().expect("never empty");
-        if let Some(board) = &mut self.board {
-            board.run(self.ms, &mut words);
+        if let Some(boards) = &mut self.boards {
+            boards.run(self.ms, &mut words, near, arms);
         }
         self.play(&words, lights);
         self.ms += 1;

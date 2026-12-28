@@ -343,6 +343,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-boards"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "hs-cardfill"
 version = "0.0.0"
 dependencies = [
@@ -366,15 +375,6 @@ name = "hs-cut"
 version = "0.0.0"
 dependencies = [
  "libm",
-]
-
-[[package]]
-name = "hs-head"
-version = "0.0.0"
-dependencies = [
- "hs-cnc",
- "libm",
- "miniz_oxide 0.8.9",
 ]
 
 [[package]]
@@ -589,8 +589,8 @@ dependencies = [
 name = "motion-sim"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
- "hs-head",
  "hs-macro",
  "hs-motion",
  "serde_json",
