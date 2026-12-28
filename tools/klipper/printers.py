@@ -575,3 +575,81 @@ def made_up(seed):
         if dice.random() < 0.7:
             job.say(REST)
     return config, at, job.text()
+
+
+def bent(seed):
+    """The same, with what is done to a move between the G-code and the machine: objects that are
+    left out, axes that are not square, a bed that leans, and settings that change with the
+    height."""
+    config, at, text = made_up(seed)
+    dice = random.Random(f"bent {seed}")
+    r = lambda a, b, d=4: round(dice.uniform(a, b), d)
+    config += "[exclude_object]\n[skew_correction]\n"
+    config += f"[skew_correction mine]\nxy_skew: {r(-0.01, 0.01, 6)}\nxz_skew: {r(-0.01, 0.01, 6)}\nyz_skew: {r(-0.01, 0.01, 6)}\n"
+    if dice.random() < 0.3:
+        config += f"[bed_tilt]\nx_adjust: {r(-0.003, 0.003, 6)}\ny_adjust: {r(-0.003, 0.003, 6)}\nz_adjust: {r(-0.1, 0.1)}\n"
+    delta = "kinematics: delta" in config
+    job = Job(dice, at, (-60, 60) if delta else (15, 235))
+    fast, accel = (float(v) for v in (
+        config.split("max_velocity: ")[1].split()[0], config.split("max_accel: ")[1].split()[0]))
+    advance = "pressure_advance: 0\n" not in config
+    names = ["cube", "Benchy.stl_id_0_copy_0", '"a b"', "part-3"]
+    square = lambda: f"{r(139, 143, 2)},{r(139, 143, 2)},{r(99.5, 100.5, 2)}"
+
+    def skews():
+        job.say(dice.choice([
+            f"SET_SKEW XY={square()}",
+            f"SET_SKEW XY={square()} XZ={square()} YZ={square()}",
+            "SKEW_PROFILE LOAD=mine",
+            "SKEW_PROFILE LOAD=nobodys",
+            "SET_SKEW CLEAR=1",
+        ]))
+        # Klipper takes some of these to be about places that are said whole.
+        job.go(*(at[i] + r(-20, 20) for i in range(2)), z=job.at[2] + 0.5, f=3000)
+
+    def tower():
+        what = ["COMMAND=SET_VELOCITY_LIMIT PARAMETER=ACCEL", "COMMAND=M204 PARAMETER=S", "COMMAND=SET_VELOCITY_LIMIT PARAMETER=VELOCITY"]
+        if advance:
+            what.append("COMMAND=SET_PRESSURE_ADVANCE PARAMETER=ADVANCE")
+        what = dice.choice(what)
+        most = 0.05 if "ADVANCE" in what else fast if "PARAMETER=VELOCITY" in what else accel
+        # Never more than the machine's own: held to that here, and not by Klipper.
+        start = f"START={0.3 * most:.5f}"
+        job.say(f"TUNING_TOWER {what} {start} " + dice.choice([
+            f"FACTOR={0.005 * most:.5f}",
+            f"FACTOR={0.005 * most:.5f} BAND={dice.choice([0.5, 1, 2])}",
+            f"STEP_DELTA={0.004 * most:.5f} STEP_HEIGHT={dice.choice([0.4, 1])} SKIP=1",
+        ]))
+        for _ in range(dice.randint(2, 4)):
+            dice.choice([vase, slices, infill])(job, dice, fast)
+            job.go(z=min(job.at[2] + r(0.2, 1.5), 60), f=600)
+
+    # Klipper trips over it if the first object is left out while a tower is made.
+    towers = dice.random() < 0.6
+    if towers:
+        job.say("EXCLUDE_OBJECT NAME=nobody")
+    # So that it is known how far back the filament is.
+    for _ in range(6):
+        job.go(job.at[0] + r(1, 9), job.at[1] + r(-9, 9), e=0.5, f=3000)
+    for _ in range(dice.randint(4, 8)):
+        what = dice.random()
+        if what < 0.2:
+            skews()
+        elif what < 0.45 and towers:
+            tower()
+        for name in dice.sample(names, dice.randint(1, 3)):
+            job.say(f"EXCLUDE_OBJECT_START NAME={name}")
+            if dice.random() < 0.3:
+                job.say(dice.choice([f"EXCLUDE_OBJECT NAME={name}", "EXCLUDE_OBJECT CURRENT=1"]))
+            for _ in range(dice.choice([1, 1, 2])):
+                dice.choice(KINDS)(job, dice, fast)
+            job.say(dice.choice(["EXCLUDE_OBJECT_END", f"EXCLUDE_OBJECT_END NAME={name}"]))
+            if dice.random() < 0.6:
+                job.go(e=-0.8, f=1800)
+                job.go(job.at[0] + r(-30, 30), job.at[1] + r(-30, 30), f=60 * fast)
+                job.go(e=0.8, f=1800)
+        if dice.random() < 0.2:
+            job.say(dice.choice(["EXCLUDE_OBJECT RESET=1", f"EXCLUDE_OBJECT RESET=1 NAME={names[0]}"]))
+        if dice.random() < 0.5:
+            job.say(REST)
+    return config, at, job.text()

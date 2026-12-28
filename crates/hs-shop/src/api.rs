@@ -16,8 +16,8 @@ use crate::{
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source, State, Status, Trouble,
-    Why, Wrong,
+    BED, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source, State, Status, Told,
+    Trouble, Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
 
@@ -868,6 +868,13 @@ impl<F: Files> Shop<F> {
         if let Some(bed) = station.config.bed {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
         }
+        let (screws, turn) = &station.config.screws;
+        if !screws.is_empty() {
+            j.list("screws", |j| {
+                screws.iter().for_each(|name| j.text("", name))
+            });
+            j.number("screwTurn", *turn);
+        }
         if !station.config.things.is_empty() {
             j.list("things", |j| {
                 for thing in &station.config.things {
@@ -1266,6 +1273,33 @@ fn write_needs(j: &mut Json, needs: &Needs) {
     }
 }
 
+/// What came of the last command that asks something. Heights are in micrometres.
+fn told(j: &mut Json, status: &Status) {
+    let fine = |v: f32| (v * 1000.0).clamp(-1e9, 1e9) as i32;
+    let all = |j: &mut Json, name: &str, of: &[f32]| {
+        j.list(name, |j| of.iter().for_each(|v| j.whole("", fine(*v))));
+    };
+    if status.told == Told::Nothing {
+        return;
+    }
+    j.object("told", |j| {
+        j.count("count", status.tells);
+        match status.told {
+            Told::Nothing => {}
+            Told::Probe(at) => all(j, "probe", &at),
+            Told::Accuracy(of) => all(j, "accuracy", &of),
+            Told::Screws(heights, base) => {
+                j.whole("base", fine(base));
+                let known = heights.iter().map_while(|height| *height);
+                j.list("screws", |j| known.for_each(|h| j.whole("", fine(h))));
+            }
+            // Much less than a micrometre for each millimetre counts.
+            Told::Tilt([x, y, z]) => all(j, "tilt", &[1000.0 * x, 1000.0 * y, z]),
+            Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
+        }
+    });
+}
+
 fn write_ended(j: &mut Json, ended: Ended) {
     match ended {
         Ended::Done => j.text("ended", "done"),
@@ -1283,6 +1317,8 @@ fn write_ended(j: &mut Json, ended: Ended) {
                     Trouble::TooHot => "too hot",
                     Trouble::CannotDo => "cannot",
                     Trouble::NoTouch => "no touch",
+                    Trouble::Unsteady => "unsteady",
+                    Trouble::Uneven => "uneven",
                     Trouble::Macro => "macro",
                 },
             );
@@ -1388,6 +1424,16 @@ fn write_live(j: &mut Json, status: &Status, left: Option<f32>) {
             }
         });
     }
+    if let Some(object) = status.object {
+        j.count("object", object);
+    }
+    if status.left_out.iter().any(Option::is_some) {
+        j.list("leftOut", |j| {
+            let all = status.left_out.iter().flatten();
+            all.for_each(|object| j.count("", *object));
+        });
+    }
+    told(j, status);
     if status.glitches.iter().any(|count| *count > 0) {
         j.list("glitches", |j| {
             status
@@ -1490,6 +1536,7 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         // It takes the shop to know where.
         What::GoOn => return None,
         What::Find(by) => Command::Find(by.motor as usize, by.by, by.speed),
+        What::LeaveOut(it) => Command::LeaveOut(hs_cnc::object(it.name.as_bytes()), it.out),
         What::Set(set) => {
             let to = |i: usize| set.to.get(i).copied().unwrap_or(0.0);
             let to = [to(0), to(1), to(2), to(3)];

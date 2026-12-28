@@ -192,6 +192,7 @@ impl Printer {
             unchecked: false,
             unmeasured: false,
             things: Vec::new(),
+            screws: Default::default(),
         };
         let mut shop = Shop::new(
             vec![config],
