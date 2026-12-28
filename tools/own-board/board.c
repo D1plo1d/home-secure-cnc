@@ -46,6 +46,7 @@ DECL_ENUMERATION_RANGE("pin", "PF0", 80, 16);
 DECL_ENUMERATION("pin", "ADC_TEMPERATURE", 127);
 DECL_ENUMERATION_RANGE("spi_bus", "spi1", 0, 3);
 DECL_CONSTANT("ADC_MAX", 4095);
+DECL_CONSTANT_STR("MCU", "stm32f407xx");
 
 static char **arguments;
 static uint64_t now, until;
@@ -100,6 +101,7 @@ static struct driver {
     uint8_t is_spi, pin, clock, in, out, diag;
     // What comes in, and what goes out
     uint64_t shifts;
+    uint32_t last;
     uint8_t bits, asked, last_out;
 } drivers[8];
 static uint8_t driver_count;
@@ -240,7 +242,8 @@ static void
 picked(struct driver *d, uint8_t is)
 {
     if (is) {
-        uint32_t value = d->registers[d->asked & 0x7f];
+        // Of what it was told it says just that
+        uint32_t value = d->asked & 0x80 ? d->last : d->registers[d->asked];
         d->shifts = powered ? value : 0;
         d->bits = 0;
         return;
@@ -251,6 +254,7 @@ picked(struct driver *d, uint8_t is)
     if (reg & 0x80)
         is_told(d, reg & 0x7f, d->shifts);
     d->asked = reg;
+    d->last = d->shifts;
 }
 
 static void
@@ -559,7 +563,8 @@ DECL_COMMAND_FLAGS(command_reset, HF_IN_SHUTDOWN, "reset");
 static void
 note_temperatures(void)
 {
-    uint16_t *notes = mmap((void *)0x1fff7000, 4096, PROT_READ | PROT_WRITE
+    // Addresses that it is told are counted from there
+    uint16_t *notes = mmap(__executable_start + 0x1fff7000, 4096, PROT_READ | PROT_WRITE
                            , MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
     if (notes == MAP_FAILED)
         exit(2);

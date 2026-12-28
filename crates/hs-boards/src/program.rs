@@ -12,6 +12,7 @@ use crate::driver::Driver;
 use crate::wire::Text;
 use crate::wiring::{Board, Motor, Wires};
 use crate::words::{Form, Part as P, Say, Words};
+use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Colour, Does, Order, SWITCHES, Thermistor};
 
@@ -245,9 +246,14 @@ fn chip(name: &str) -> Option<(Reads, Option<Notes>)> {
 }
 
 impl Program {
-    /// Puts together what a board is told that is wired like this and understands that. `None` if
-    /// its Klipper does not know how to do what it has to, or it has not got one of the pins.
-    pub fn new(board: &Board, words: &Words) -> Option<Self> {
+    /// Puts together what a board is told that is wired like this and understands that. If its
+    /// Klipper does not know how to do what it has to, or it has not got one of the pins, what
+    /// that is.
+    pub fn new(board: &Board, words: &Words) -> Result<Self, String> {
+        Self::make(board, words).ok_or_else(|| words.lacked())
+    }
+
+    fn make(board: &Board, words: &Words) -> Option<Self> {
         for say in [
             Say::Oids,
             Say::GetConfig,
@@ -501,7 +507,9 @@ impl Program {
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
                 let (reads, notes) = match job.does {
-                    Does::Warms(..) => chip(&maker.words.chip)?,
+                    Does::Warms(..) => {
+                        chip(&maker.words.chip).or_else(|| maker.words.lacks("temperature_mcu"))?
+                    }
                     _ => (Reads::Curve(job.sensor), None),
                 };
                 if notes.is_some() {

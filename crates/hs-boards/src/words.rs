@@ -7,6 +7,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 /// What can be meant by a part of something that is said, by its name.
 macro_rules! parts {
@@ -117,6 +118,8 @@ pub struct Words {
     pub(crate) window: u32,
     /// The sensor read what it never should; something came too late.
     pub(crate) whys: [[Option<u32>; 4]; 2],
+    /// What it was asked for last that it has not got.
+    lacks: RefCell<String>,
 }
 
 /// Reads JSON as Klipper writes it. Whatever is not asked for is passed over.
@@ -304,6 +307,7 @@ impl Words {
             analog: 4095,
             window: 64,
             whys: [[None; 4]; 2],
+            lacks: RefCell::default(),
         };
         let mut json = Json {
             text,
@@ -370,7 +374,18 @@ impl Words {
 
     /// The number of a pin.
     pub(crate) fn pin(&self, name: &str) -> Option<u32> {
-        numbered(&self.pins, name)
+        numbered(&self.pins, name).or_else(|| self.lacks(name))
+    }
+
+    /// Writes down that it has not got this.
+    pub(crate) fn lacks<T>(&self, name: &str) -> Option<T> {
+        *self.lacks.borrow_mut() = name.into();
+        None
+    }
+
+    /// What it was asked for last that it has not got.
+    pub(crate) fn lacked(&self) -> String {
+        self.lacks.take()
     }
 
     /// The number of what speaks by four wires, or of the first if it has no name. A board that
@@ -381,18 +396,20 @@ impl Words {
             Some(name) => numbered(&self.buses, name),
             None => Some(0),
         }
+        .or_else(|| self.lacks(name.unwrap_or("spi")))
     }
 
     /// Whether it knows how to do this. One that wants to know something that nobody here knows
     /// does not count.
     pub(crate) fn can(&self, say: Say) -> bool {
         let knows = |form: &Form| form.parts.iter().flatten().all(|(part, _)| part.is_some());
-        self.says[say as usize].as_ref().is_some_and(knows)
+        let can = self.says[say as usize].as_ref().is_some_and(knows);
+        can || self.lacks::<()>(SAYS[say as usize]).is_some()
     }
 
     /// Whether it says such things.
     pub(crate) fn tells(&self, hear: Hear) -> bool {
-        self.hears[hear as usize].is_some()
+        self.hears[hear as usize].is_some() || self.lacks::<()>(HEARS[hear as usize]).is_some()
     }
 
     /// Of a board that understands only this, and calls its pins `P0` and so on.
@@ -408,6 +425,7 @@ impl Words {
             analog: 4095,
             window: 192,
             whys: [[None; 4]; 2],
+            lacks: RefCell::default(),
         };
         for (id, text) in says.iter().enumerate() {
             if let Some((name, form)) = form(text, id as f64)

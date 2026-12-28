@@ -17,7 +17,7 @@ const HERTZ: f64 = 64e6;
 /// What it is called, whose name is none: Klipper makes that out of the chip's own number.
 pub const UUID: &str = "ef8cf24c2b30";
 /// And the second, whose name is `mainboard`.
-pub const MAIN_UUID: &str = "6a1b9f0b8a63";
+pub const MAIN_UUID: &str = "d13b37b7eca8";
 /// Frames that the chip keeps to be sent.
 const SENDS: usize = 4;
 /// Bits of a frame but for its data, with some that have to be put in between.
@@ -125,6 +125,8 @@ pub struct Sim {
     pub waited: usize,
     /// How much of the time the bus has been busy, at most, in any tenth of a second.
     pub busiest: f64,
+    /// All of that, and how many tenths of a second.
+    pub busy: (f64, f64),
     used: f64,
 }
 
@@ -151,6 +153,7 @@ impl Sim {
             dirs: [[false; 4]; 4],
             waited: 0,
             busiest: 0.0,
+            busy: (0.0, 0.0),
             used: 0.0,
         }
     }
@@ -345,9 +348,11 @@ impl Sim {
                 board.took();
                 if is_all {
                     let words = Words::read(&own.list);
-                    let program = words.and_then(|words| {
-                        Program::new(&self.wiring.boards[i], &words).map(Box::new)
-                    });
+                    let program = words.map(|words| Program::new(&self.wiring.boards[i], &words));
+                    if let Some(Err(why)) = &program {
+                        println!("board {i} has no {why}");
+                    }
+                    let program = program.and_then(Result::ok).map(Box::new);
                     board.set_program(now, program);
                 }
             }
@@ -419,7 +424,7 @@ impl Sim {
             let bits = AROUND + 9 * frame.map_or(8, |(_, frame)| u32::from(frame.len));
             let mut takes = f64::from(bits) * 1e6 / f64::from(self.rate);
             if frame.is_some() {
-                self.used += takes;
+                self.used += takes.min(1000.0 - at);
             } else if quiet {
                 // Nobody says anything. It is looked at less often then, which is slower to
                 // answer than a real one is.
@@ -488,7 +493,10 @@ impl Sim {
             at = end;
         }
         if ms.is_multiple_of(100) {
-            self.busiest = self.busiest.max(core::mem::take(&mut self.used) / 1e5);
+            let used = core::mem::take(&mut self.used) / 1e5;
+            self.busiest = self.busiest.max(used);
+            self.busy.0 += used;
+            self.busy.1 += 1.0;
         }
         self.waited = self.waited.max(self.comes.len());
         for axis in (0..4).filter(|axis| takes.motors[*axis]) {

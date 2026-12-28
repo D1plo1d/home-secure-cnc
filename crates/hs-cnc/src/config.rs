@@ -1910,7 +1910,7 @@ fn extras(
                         if min_temp.is_nan() {
                             return Err(no("min_temp", Why::Missing));
                         }
-                        if at < HEATERS {
+                        if at < HEATERS && config.get(section, "sensor_pin").is_some() {
                             sensors[at] = sensor(config, section, kind)?;
                         }
                         let needs = |key| match config.get(section, key) {
@@ -2025,7 +2025,7 @@ fn extras(
             }
             _ => {
                 let at = sees(kind)?;
-                if at < HEATERS {
+                if at < HEATERS && config.get(section, "sensor_pin").is_some() {
                     sensors[at] = sensor(config, section, kind)?;
                 }
                 let min_temp = or("min_temp", -273.15, -273.15..=1e9)?;

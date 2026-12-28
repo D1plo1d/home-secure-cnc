@@ -39,8 +39,7 @@ MAKE
   else
     echo "src-y += generic/serial_irq.c" >> $chip/Makefile
   fi
-  # It says that it is a chip that there is, for what is different from one to the next.
-  sed -i 's/default 20000000/default 64000000/; s/^endif/config MCU\n    string\n    default "stm32f407xx"\n\nendif/' $chip/Kconfig
+  sed -i 's/default 20000000/default 64000000/' $chip/Kconfig
   echo CONFIG_MACH_SIMU=y > .config
   make olddefconfig > /dev/null
   make > make.log 2>&1 || { tail -30 make.log; exit 1; }

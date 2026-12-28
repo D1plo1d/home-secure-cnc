@@ -453,3 +453,206 @@ fn stop_is_at_once() {
     assert!(machine.finish(200), "{:?}", status(&machine));
     assert_eq!(status(&machine).ended, Some(Ended::Done));
 }
+
+/// A printer that is wired as IdeaFormer's IR3 V2 is, but with a bed: a board for the frame and
+/// one for the head on one bus, or, with other `ways`, each on a wire of its own. X and Y have
+/// one driver each on one wire, and Z's is told by four.
+fn all_on_boards(ways: [&str; 2]) -> String {
+    let [main, head] = ways;
+    format!(
+        "\
+[mcu]
+{main}
+[mcu IR3]
+{head}
+[printer]
+kinematics: corexy
+max_velocity: 400
+max_accel: 10000
+max_z_velocity: 20
+max_z_accel: 300
+[stepper_x]
+step_pin: PA15
+dir_pin: PA14
+enable_pin: !PB5
+rotation_distance: 40
+microsteps: 32
+endstop_pin: IR3:PA8
+position_endstop: 0
+position_max: 250
+homing_speed: 50
+[tmc2209 stepper_x]
+uart_pin: PC11
+run_current: 1.0
+stealthchop_threshold: 0
+[stepper_y]
+step_pin: PA8
+dir_pin: PC9
+enable_pin: !PB6
+rotation_distance: 40
+microsteps: 32
+endstop_pin: !PB9
+position_endstop: 0
+position_max: 250
+homing_speed: 50
+[tmc2209 stepper_y]
+uart_pin: PA10
+run_current: 1.0
+[stepper_z]
+step_pin: PC8
+dir_pin: !PC6
+enable_pin: !PC7
+rotation_distance: 8
+microsteps: 16
+endstop_pin: probe:z_virtual_endstop
+position_min: -2
+position_max: 200
+homing_speed: 8
+[tmc2240 stepper_z]
+cs_pin: PB12
+spi_software_sclk_pin: PB13
+spi_software_mosi_pin: PB15
+spi_software_miso_pin: PB14
+run_current: 0.6
+[probe]
+pin: ^!IR3:PB12
+z_offset: 0.5
+speed: 5
+[extruder]
+step_pin: IR3:PC15
+dir_pin: IR3:PC14
+enable_pin: !IR3:PA1
+microsteps: 16
+gear_ratio: 50:10
+rotation_distance: 22.6789511
+nozzle_diameter: 0.4
+heater_pin: IR3:PB10
+sensor_type: ATC Semitec 104GT-2
+sensor_pin: IR3:PA3
+control: pid
+pid_kp: 21.5
+pid_ki: 1.06
+pid_kd: 109
+min_temp: -200
+max_temp: 290
+pressure_advance: 0.04
+[tmc2209 extruder]
+uart_pin: IR3:PA0
+run_current: 0.65
+[heater_bed]
+heater_pin: PB3
+sensor_pin: PC5
+sensor_type: ATC Semitec 104GT-2
+control: pid
+pid_kp: 54
+pid_ki: 0.77
+pid_kd: 948
+min_temp: -200
+max_temp: 110
+[multi_pin my_fan]
+pins: IR3:PB4, IR3:PB5
+[fan]
+pin: multi_pin:my_fan
+[heater_fan own]
+pin: IR3:PB6
+[temperature_sensor board]
+sensor_type: temperature_mcu
+sensor_mcu: IR3
+[temperature_sensor frame]
+sensor_type: temperature_mcu
+max_temp: 90
+[filament_switch_sensor runout]
+switch_pin: !PA1
+[output_pin beeper]
+pin: PC4
+pwm: True
+cycle_time: 0.001
+[neopixel lights]
+pin: PB8
+chain_count: 12
+[input_shaper]
+shaper_freq_x: 45
+shaper_freq_y: 38
+[home_secure]
+filament_path: 60
+"
+    )
+}
+
+/// The same machine with everything wired to this chip.
+fn wired(text: &str) -> Machine {
+    let (settings, _) = read(text);
+    Machine::new(settings.profile, [80.0, 60.0, 20.0])
+}
+
+fn with_boards(text: &str) -> Option<Machine> {
+    let path = built()?;
+    let (settings, wiring) = read(text);
+    assert_eq!(wiring.takes().motors, [true; 4]);
+    let boards = Sim::new(&path, &settings, wiring, 0);
+    Some(Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards))
+}
+
+/// A bus and wires that the boards may be on, and how fast.
+const WAYS: [([&str; 2], u32); 4] = [
+    (
+        [
+            "canbus_uuid: d13b37b7eca8",
+            "canbus_uuid: ef8cf24c2b30",
+        ],
+        1_000_000,
+    ),
+    (["serial: uart1", "serial: uart2"], 1_000_000),
+    (["serial: usb:A", "serial: usb:B"], 1_000_000),
+    (["serial: uart1", "canbus_uuid: ef8cf24c2b30"], 500_000),
+];
+
+#[test]
+fn prints_with_everything_on_boards() {
+    if built().is_none() {
+        return;
+    }
+    let (job, wanted) = job(3);
+    for (ways, rate) in WAYS {
+        let text = all_on_boards(ways);
+        let Some(mut machine) = with_boards(&text) else { return };
+        board(&mut machine).rate = rate;
+        assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        let ms = machine.ms;
+        println!("{ways:?}: ready after {ms} ms");
+        machine.blocks[0].set(200.0);
+        machine.run(700);
+        machine.watch();
+        (board(&mut machine).busiest, board(&mut machine).busy) = (0.0, (0.0, 0.0));
+        let fed = print(&mut machine, &job);
+        assert!((fed - wanted).abs() < 0.005, "{fed} mm of {wanted}");
+        assert_eq!(machine.motors.bad_pulses, 0);
+        let (at, known) = (machine.position(), status(&machine).position);
+        for i in 0..3 {
+            let off = at[i] - f64::from(known[i]);
+            assert!(off.abs() < 0.03, "axis {i} is {off} mm off");
+        }
+        let mut wired = wired(&text);
+        wired.blocks[0].set(200.0);
+        wired.run(ms + 700);
+        wired.watch();
+        print(&mut wired, &job);
+        let paths = [&machine, &wired].map(|machine| machine.path.clone().unwrap());
+        let starts = [0, 1].map(|i| paths[i].iter().position(|at| at[3] > 0.05).unwrap());
+        let (mut off, mut across) = (0.0f64, 0.0f64);
+        for (a, b) in paths[0][starts[0]..].iter().zip(&paths[1][starts[1]..]) {
+            off = off.max((a[3] - b[3]).abs());
+            across = across.max((a[0] - b[0]).hypot(a[1] - b[1]).max((a[2] - b[2]).abs()));
+        }
+        let boards = board(&mut machine);
+        println!(
+            "filament {off:.4} mm off, the head {across:.4} mm; the bus is busy {:.0}% of the time, \
+             {:.0}% at most, {} frames at once",
+            100.0 * boards.busy.0 / boards.busy.1,
+            100.0 * boards.busiest,
+            boards.waited
+        );
+        assert!(off < 0.04, "{off} mm of filament");
+        assert!(across < 0.2, "{across} mm");
+    }
+}
