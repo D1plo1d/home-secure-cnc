@@ -70,7 +70,7 @@ to be formatted as FAT32 first.
 A device looks for a card only when it starts. What is loaded in each machine is
 always kept. After a restart, files that nothing in the queue uses are removed.
 
-What can be kept of a device's own queue is 16,000 bytes, about seventy files; past that
+What can be kept of a device's own queue is 64,000 bytes, with its settings: some two hundred files; past that
 the app says that the queue is full. Of one that is shared see
 [below](#printers-with-a-device-each).
 

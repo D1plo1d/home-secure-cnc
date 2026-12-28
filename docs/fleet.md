@@ -20,7 +20,8 @@ moves a job to the top, on any printer, has it made next.
 Every device has the whole list (`crates/hs-shop/src/line.rs`): of each job its place, how many are
 still to be begun, and what a machine needs to make it. It does not have the files. The group that a
 job was added in says how it stands (`Listed`), and that is passed on from device to device. What
-got lost is found by comparing sums with others about every 20 seconds (`Digest`). A change from
+got lost is found by comparing sums, every few seconds within the group and about every 20 seconds
+with others (`Digest`). The jobs are in 32 heaps with a sum each, so that only what differs is named. A change from
 another group goes to the job's own (`JobChange`), which agrees to it and tells everybody.
 
 A machine that is free **begins nothing while there is some of an earlier job that it could make and
@@ -31,6 +32,9 @@ that is nobody's yet**. This is how its group gets some (`crates/hs-shop/src/len
   of a job tells the job's own how many it has and how many of those are not begun (`Holds`). If the
   numbers do not add up, some are on their way between two groups, and whoever asks is told to wait
   a moment.
+- A machine also waits for some of an earlier job that is on its way to its group. And if it has
+  waited for more than a second or two, its device asks how that job stands, as it may have missed
+  that there is none left.
 - If all are spoken for, it is told which job is next, and to the one that asks after that, the one
   behind that. So a hundred printers that become free at once get a hundred jobs, in order.
 
@@ -42,8 +46,7 @@ What it means and what it does not:
   nothing else for it for 20 seconds.
 - **For some seconds two printers can begin in the other order.** The last copies of a job take a
   moment to get to their printers, and one that becomes free just then begins with the next job.
-  In 300 simulated runs with 80 to 120 printers the longest that this went on was 1.2 seconds in the
-  middle one, less than 6 in 99 of 100, and 7 at the most.
+  See "What gets lost" for how long.
 - **Whoever is cut off does not hear of a change**, and goes on with what its group has.
 - Two jobs that are added in different groups within a second or two can be in the list in
   either order.
@@ -84,11 +87,42 @@ the whole count.
 many need somebody, and which. Any of them can be found by its name, opened and seen to from there: paused,
 given filament, or told that its bed is empty.
 
+**Whoever does not answer is missed:** the app says how many there are that are known and did not
+answer. A group says how many devices it has, and others remember that for a day after they have
+heard of it last, so a whole group that is switched off is missed too.
+
 No device keeps that. The one that is asked asks those that it is linked with (`Survey`), they ask
 others, and every one answers once, to whoever asked it, with everything that came back to it
 (`Surveyed`, `crates/hs-shop/src/farm.rs`). Names come a dozen at a time. The app asks every 20
 seconds while the page is on the screen, and never otherwise. What is then said to one printer goes
 through any device of its group (`Relay`).
+
+## What gets lost
+
+Packets between devices can be lost. What somebody waits for goes with a number, and whoever hears
+it says so (`Got`); if nobody does, it is said again, six times within about seven seconds
+(`crates/hs-shop/src/sure.rs`). What goes to many at once is not, as they tell each other. That a
+print is made once does not depend on any of this.
+
+How much too early a later job was begun, while an earlier one still had a copy that was begun after
+that, in 150 simulated runs for each line, with 80 printers in 20 groups:
+
+| Packets lost | in the middle run | in 90 of 100 | at the most |
+|---|---|---|---|
+| none | 0.6 s | 2.5 s | 3.4 s |
+| 1 % | 0.6 s | 2.3 s | 10.8 s |
+| 2 % | 0.6 s | 2.7 s | 11.5 s |
+| 5 % | 0.9 s | 2.8 s | 8.8 s |
+
+Before there was `sure.rs`, 30 such runs with 5 % lost had 12 s in the middle one and 37 s at the
+most, and a count of 240 printers came to 220.
+
+- **A device that is off** changes nothing for the others, as long as more than half of its group are
+  there. What it was printing goes on.
+- **A group that is off** keeps what it was given. If it is the one that a job was added in, the others go
+  on with what they have of it; what was not given out yet waits for it to come back.
+- Home Secure's page puts printers into groups in the order of its list. It does not know which of them
+  hang on the same switch or fuse.
 
 ## What it costs
 
@@ -96,23 +130,23 @@ A simulation with the code that the printers have, and stand-ins for the printer
 (`crates/hs-shop/tests/fleet.rs`): 10,000 printers in 625 groups, and 12,000 copies of one part
 added on one of them.
 
-| After it was added | |
+| After it was added, with 2 % of all packets lost | |
 |---|---|
-| half of the printers are printing | 19 s |
-| 90 % | 22 s |
-| 99 % | 28 s |
-| all | 35 s |
+| half of the printers are printing | 17 s |
+| 90 % | 21 s |
+| 99 % | 27 s |
+| all | 34 s |
 
 Then 100 copies of something urgent are added on another printer, and moved to the top on a third
-while all are at work, with about eight becoming free every second. **All 100 are begun within 18
-seconds**, on the next printers that are free. The longest that another one began too early was 3
-seconds.
+while all are at work, with about eight becoming free every second. **All 100 are begun within 24
+seconds**, on the next printers that are free. The longest that another one began too early was 7
+seconds. Counting all printers takes 6 seconds, and 316 bytes from each; none was missed.
 
-Exactly 12,100 prints were begun. Until all were printing, each printer had sent 1 kB to other groups
-on average, and 1.1 bytes a second while there was nothing to do. Counting all printers takes 5
-seconds, and 84 bytes from each. The time to fetch the files is not in this.
+Until all were printing, each printer had sent 2 kB to other groups on average, and about a byte a second
+while there was nothing to do. With jobs in the list it is some 30 more a second for comparing it. The time to
+fetch the files is not in this.
 
-3,100 random histories of a few groups, with packets lost, late and said twice, restarts and
+2,500 random histories of a few groups, with packets lost, late and said twice, restarts and
 whole groups cut off, ended with exactly as many prints begun as were asked for, and none lost.
 
 ## Limits

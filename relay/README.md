@@ -11,7 +11,7 @@ holder files and queue last; without one there are 8 MB for files, and they are 
 ```sh
 rustup target add riscv32imafc-unknown-none-elf
 relay/build.sh
-espflash flash --monitor --flash-size 8mb --partition-table firmware/partitions/8mb.csv \
+espflash flash --monitor --flash-size 16mb --partition-table firmware/partitions/16mb.csv \
   relay/target/riscv32imafc-unknown-none-elf/release/printspool-relay
 ```
 

@@ -84,7 +84,7 @@ fn shop(files: Store<Card>) -> Shop<Store<Card>> {
         first: hs_slicer::RELEASES,
     });
     // What `hs_device::Machine::keep` has room for.
-    shop.set_most_kept(16_000);
+    shop.set_most_kept(64_000);
     shop
 }
 

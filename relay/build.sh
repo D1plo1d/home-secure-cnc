@@ -7,6 +7,8 @@
 set -eu
 cd "$(dirname "$0")"
 target=riscv32imafc-unknown-none-elf
+# As in the printer's firmware: 52 kB less.
+export RUSTFLAGS='--cfg sha2_backend_soft="compact"'
 if [ "${HS_BUILD_STD:-}" = 1 ]; then
   RUSTC_BOOTSTRAP=1 cargo build --release --locked -Zbuild-std=core,alloc --target "$target"
 else

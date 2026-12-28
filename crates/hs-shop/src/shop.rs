@@ -305,7 +305,7 @@ pub struct StationConfig {
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
-pub const LONGEST_SETTINGS: usize = 9000;
+pub const LONGEST_SETTINGS: usize = 40_000;
 /// A device that moves a machine itself cannot speak for another.
 const NO_RELAY: Wrong = Wrong {
     section: "relay",
@@ -1254,6 +1254,7 @@ impl<F: Files> Shop<F> {
         self.tend_line();
         self.tend_farm();
         self.answer_asked_far(drives);
+        self.group.tell_again();
         self.begin_with_all(drives);
     }
 
