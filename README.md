@@ -32,8 +32,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
 - **The boards that a printer has already**, over a CAN bus, serial wires or USB: they keep the Klipper that they have
   and everything that is wired to them ([`docs/boards.md`](docs/boards.md)).
-- **Printers that keep their maker's firmware**: a chip beside a Snapmaker U1, a Bambu Lab or anything
-  with Moonraker gives it your queue and app. On a U1's USB socket it is the only thing that the printer
+- **Printers that keep their maker's firmware**: a chip beside a Snapmaker U1, a Bambu Lab, a Prusa
+  CORE One (also with INDX) or anything with Moonraker gives it your queue and app. On a U1's USB socket it is the only thing that the printer
   is connected to ([`docs/relay.md`](docs/relay.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch

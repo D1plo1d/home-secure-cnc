@@ -1307,7 +1307,7 @@ impl Board {
                 let next = self.clock.widen(part(P::Next));
                 let rest = self.ticks(LOOKS);
                 // When it was first seen like that.
-                let when = self.clock.when(next - u64::from(rest)) * 1e6;
+                let when = self.clock.when(next.saturating_sub(rest.into())) * 1e6;
                 let Some(switch) = self.program.as_mut().map(|p| &mut p.switches[i]) else {
                     return;
                 };

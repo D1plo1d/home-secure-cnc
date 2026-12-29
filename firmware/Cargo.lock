@@ -1683,6 +1683,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-access"
+version = "0.0.0"
+dependencies = [
+ "hs-card",
+ "hs-crypto",
+ "hs-mldsa",
+ "hs-proto",
+ "sha2",
+]
+
+[[package]]
 name = "hs-boards"
 version = "0.0.0"
 dependencies = [
@@ -1753,6 +1764,7 @@ name = "hs-device"
 version = "0.0.0"
 dependencies = [
  "embedded-quic",
+ "hs-access",
  "hs-card",
  "hs-cert",
  "hs-chain",

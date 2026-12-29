@@ -5,8 +5,8 @@
 //! others do that, says when to print it, and says how that goes. Everything else is the
 //! printer's: how it moves, how it heats, and what it does when something is wrong.
 //!
-//! There are two languages: `moonraker`, and what Bambu Lab's printers let others say in
-//! Developer Mode (`bambu`). No I/O: whoever has a network gives it [`Wires`].
+//! There are three languages: `moonraker`, what Bambu Lab's printers let others say in
+//! Developer Mode (`bambu`), and what Prusa's say to a server of their owner's (`prusa`). No I/O: whoever has a network gives it [`Wires`].
 //! `docs/relay.md` says what this is for, and what it does not protect from.
 
 #![no_std]
@@ -21,9 +21,11 @@ mod link;
 mod moonraker;
 mod mqtt;
 mod pack;
+mod prusa;
 #[cfg(feature = "std")]
 pub mod sockets;
 pub mod tls;
+mod ws;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -40,6 +42,8 @@ pub const PIECE: usize = 4096;
 /// What has come of a connection.
 #[derive(Debug, PartialEq, Eq)]
 pub enum News {
+    /// It waits for somebody, at this address: also when that changes.
+    Listening([u8; 4]),
     /// It is there.
     Connected,
     /// This came.
@@ -52,6 +56,9 @@ pub enum News {
 pub trait Wires {
     /// Connects, giving up what there was by that number. `host`: an address or a name.
     fn open(&mut self, wire: usize, way: Way, host: &str, port: u16);
+    /// Waits for one connection that a printer makes, giving up what there was by that number.
+    /// Several may wait at the same port. Whoever is on the network can make it.
+    fn listen(&mut self, wire: usize, port: u16);
     /// Whether there is room for another piece to send.
     fn has_room(&self, wire: usize) -> bool;
     /// Sends up to [`PIECE`] bytes. `false` if there was no room.
@@ -149,6 +156,8 @@ struct Told {
     refused: Option<String>,
     /// It has said at least what it does.
     known: bool,
+    /// This device's address, where the printer has to come to it.
+    here: String,
 }
 
 /// One of the languages.
@@ -157,10 +166,15 @@ trait Language: Send {
     fn tick(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told);
     /// A file of that name and length is about to come. When it is there, it is to be printed.
     fn begin(&mut self, name: &str, len: u32);
-    /// How many bytes of it there is room for now.
+    /// Which bytes of it there is room for now: from where on, and how many. `sent`: how many
+    /// it has been given.
+    fn wants(&self, sent: u32) -> (u32, usize) {
+        (sent, self.room())
+    }
+    /// How many there is room for, if it takes them one after the other.
     fn room(&self) -> usize;
-    /// The next of it.
-    fn feed(&mut self, bytes: &[u8]);
+    /// Those bytes, or the first of them.
+    fn feed(&mut self, at: u32, bytes: &[u8]);
     /// It is not to come after all.
     fn abandon(&mut self);
     /// Something else: `false` if there is no way to say that.
@@ -265,6 +279,11 @@ impl Relay {
         };
         if self.beyond.says != *says {
             self.beyond.says.clone_from(says);
+        }
+        // Once the printer has found it, nobody needs that any more.
+        let here = if told.there { "" } else { &told.here };
+        if self.beyond.here != here {
+            self.beyond.here = here.into();
         }
     }
 
@@ -499,19 +518,21 @@ impl Drive for Relay {
     }
 
     fn wants(&self) -> Option<(u32, usize)> {
-        let Phase::Sending(at) = self.phase else {
+        let Phase::Sending(sent) = self.phase else {
             return None;
         };
-        let left = (self.len - at) as usize;
-        let room = self.language.as_ref()?.room().min(left);
+        let (at, room) = self.language.as_ref()?.wants(sent);
+        let room = room.min(self.len.saturating_sub(at) as usize);
         (room > 0).then_some((at, room))
     }
 
     fn feed(&mut self, at: u32, bytes: &[u8]) -> usize {
         match (self.phase, &mut self.language) {
-            (Phase::Sending(next), Some(language)) if next == at => {
-                language.feed(bytes);
-                self.phase = Phase::Sending(at + bytes.len() as u32);
+            (Phase::Sending(sent), Some(language)) if language.wants(sent).0 == at => {
+                language.feed(at, bytes);
+                // One that lost its place wants some of it twice.
+                let sent = sent + bytes.len() as u32;
+                self.phase = Phase::Sending(sent.min(self.len));
                 bytes.len()
             }
             _ => 0,
@@ -527,6 +548,7 @@ impl Drive for Relay {
             Speaks::Bambu => {
                 alloc::boxed::Box::new(bambu::Bambu::new(to, self.makers, self.random))
             }
+            Speaks::Prusa => alloc::boxed::Box::new(prusa::Prusa::new(to, self.random)),
         });
         self.reach = Some(to.clone());
         self.told = Told::default();

@@ -109,6 +109,9 @@ impl Wires for Three<'_> {
         };
         self.0.open(self.1 + wire, over, host, port);
     }
+    fn listen(&mut self, wire: usize, port: u16) {
+        self.0.listen(self.1 + wire, port);
+    }
     fn has_room(&self, wire: usize) -> bool {
         self.0.has_room(self.1 + wire)
     }
@@ -123,6 +126,7 @@ impl Wires for Three<'_> {
     }
     fn news(&mut self, wire: usize) -> Option<News> {
         Some(match self.0.news(self.1 + wire)? {
+            links::News::Listening(at) => News::Listening(at),
             links::News::Connected => News::Connected,
             links::News::Data(bytes) => News::Data(bytes),
             links::News::Closed => News::Closed,

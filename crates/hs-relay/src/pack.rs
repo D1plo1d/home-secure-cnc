@@ -69,8 +69,13 @@ impl Which {
         }
     }
 
+    /// What comes next does not go on where the last ended.
+    pub(crate) fn forget(&mut self) {
+        self.line.clear();
+    }
+
     /// The first of them, from 0.
-    fn first(&self) -> u8 {
+    pub(crate) fn first(&self) -> u8 {
         (self.found.trailing_zeros() % 16) as u8
     }
 

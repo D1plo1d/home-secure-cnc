@@ -606,7 +606,7 @@ function draw() {
   put("more", moreMachines());
   $("add").parentElement.hidden = !shop.stations.length;
   const cards_ = queueCards();
-  put("queue", (cards_ || shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasOne("laser") || hasOne("mill") ? `Add a drawing (SVG or DXF) for the ${hasOne("laser") ? "laser" : "mill"}. ` : ""}${shop.relays ? "Add the sliced file from the slicer for your printer, as G-code or .gcode.3mf." : `${shop.slicer ? "Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.`}</p>`)
+  put("queue", (cards_ || shop.packages.length || shop.stations.some((s) => s.work.is === "making") || !shop.stations.length ? "" : `<p class="empty">Nothing to make yet. ${hasOne("laser") || hasOne("mill") ? `Add a drawing (SVG or DXF) for the ${hasOne("laser") ? "laser" : "mill"}. ` : ""}${shop.relays ? "Add the sliced file from the slicer for your printer, as G-code, .bgcode or .gcode.3mf." : `${shop.slicer ? "Add a model (STL, OBJ, 3MF or STEP), an assembly, or G-code" : "Add G-code"} from your slicer or CAM, one file or a whole assembly.`}</p>`)
     + cards_
     + (shop.card === "none" && shop.packages.length ? `<p class="muted small">There is no SD card in the device, so this list is forgotten when it is switched off.</p>` : ""));
   if (sheet) sheet();
@@ -999,14 +999,14 @@ function behind(live) {
 /** A printer that keeps its own firmware: what it does itself has no buttons here. */
 function relaySheet(station, i, heat) {
   const { live } = station;
-  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model)} · ${sizeWords(station)} · ${station.nozzle / 1000} mm nozzle · ${station.relay.cable ? "on the USB cable" : "over the Wi-Fi"}</p>
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.model)} · ${sizeWords(station)} · ${station.nozzle / 1000} mm nozzle · ${station.relay.cable ? "on the USB cable" : "over the network"}</p>
     <div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div></div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${live.job || !live.beyond?.there ? "" : heat("Nozzle", 0) + heat("Bed", 1)}</div>
     ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div></div>
     ${station.own ? `<div class="group"><button style="width:100%;text-align:left" data-act="setup" data-i="${i}">Settings<p class="muted small">Its name, nozzle, and where it is</p></button><button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
-    ${live.state === "stopped" || !live.beyond?.there ? "" : `<button class="main stop" data-act="stop" data-i="${i}">${station.relay.speaks === "bambu" ? "Stop the print now" : "Stop everything now"}</button>`}`;
+    ${live.state === "stopped" || !live.beyond?.there ? "" : `<button class="main stop" data-act="stop" data-i="${i}">${station.relay.speaks !== "moonraker" ? "Stop the print now" : "Stop everything now"}</button>`}`;
 }
 
 function stationSheet(i) {
@@ -1974,6 +1974,13 @@ async function add(list) {
     const { plates } = await script("relay.js", "hsRelay");
     every = every.filter((f) => !packed.includes(f));
     for (const file of packed) try { every.push(...await plates(file)); } catch (error) { toast(`${file.name}: ${error.message}`); }
+  }
+  // PrusaSlicer writes its own kind, unless it is told not to.
+  const binary = every.filter((f) => /\.bgcode$/i.test(f.name));
+  if (binary.length) {
+    const { toText } = await script("bgcode.js", "hsBgcode");
+    every = every.filter((f) => !binary.includes(f));
+    for (const file of binary) try { every.push(new File(await toText(new Uint8Array(await file.arrayBuffer())), file.name.replace(/\.bgcode$/i, ".gcode"))); } catch (error) { toast(`${file.name}: ${error.message}`); }
   }
   const makes = hasOne("mill") || hasOne("needle"), boards = [], kits = [];
   for (const f of every) {

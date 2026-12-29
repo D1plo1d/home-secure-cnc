@@ -767,6 +767,8 @@ fn main() {
         app: hs_shop_app::APP,
         machine: Some(Box::new(Workshop(world, camera))),
         depot,
+        // Vaults are for devices that are more than a machine.
+        vaults: None,
         page: Some(Box::new(move |path| {
             pages.lock().expect("no panics").page(path)
         })),

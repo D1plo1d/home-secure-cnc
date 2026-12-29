@@ -926,6 +926,7 @@ impl<F: Files> Shop<F> {
                 let speaks = match reach.speaks {
                     Speaks::Moonraker => "moonraker",
                     Speaks::Bambu => "bambu",
+                    Speaks::Prusa => "prusa",
                 };
                 j.text("speaks", speaks);
                 j.yes("cable", reach.way == Way::Cable);
@@ -1606,6 +1607,9 @@ fn write_beyond(j: &mut Json, beyond: Option<&Beyond>) {
         j.yes("busy", beyond.busy);
         if !beyond.says.is_empty() {
             j.text("says", &beyond.says);
+        }
+        if !beyond.here.is_empty() {
+            j.text("here", &beyond.here);
         }
     });
 }

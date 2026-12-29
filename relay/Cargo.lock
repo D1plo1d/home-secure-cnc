@@ -648,6 +648,7 @@ dependencies = [
  "elliptic-curve",
  "rfc6979",
  "signature",
+ "spki",
  "zeroize",
 ]
 
@@ -665,6 +666,7 @@ dependencies = [
  "group",
  "hkdf",
  "hybrid-array",
+ "pkcs8",
  "rand_core 0.10.1",
  "sec1",
  "subtle",
@@ -1750,6 +1752,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-access"
+version = "0.0.0"
+dependencies = [
+ "hs-card",
+ "hs-crypto",
+ "hs-mldsa",
+ "hs-proto",
+ "sha2",
+]
+
+[[package]]
 name = "hs-boards"
 version = "0.0.0"
 dependencies = [
@@ -1820,6 +1833,7 @@ name = "hs-device"
 version = "0.0.0"
 dependencies = [
  "embedded-quic",
+ "hs-access",
  "hs-card",
  "hs-cert",
  "hs-chain",
@@ -1939,6 +1953,8 @@ name = "hs-relay"
 version = "0.0.0"
 dependencies = [
  "aes-gcm",
+ "base64ct",
+ "chacha20poly1305",
  "crc32fast",
  "hmac",
  "hs-chain",
@@ -1948,6 +1964,7 @@ dependencies = [
  "p256",
  "rustls",
  "serde_json",
+ "sha1",
  "sha2",
  "spin",
 ]
@@ -2514,6 +2531,7 @@ checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
 dependencies = [
  "elliptic-curve",
  "primefield",
+ "serdect",
  "wnaf",
 ]
 
@@ -2857,6 +2875,27 @@ dependencies = [
  "ryu",
  "serde",
  "unsafe-libyaml",
+]
+
+[[package]]
+name = "serdect"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
+dependencies = [
+ "base16ct",
+ "serde",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest 0.11.3",
 ]
 
 [[package]]

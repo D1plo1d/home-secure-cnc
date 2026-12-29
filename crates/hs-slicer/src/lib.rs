@@ -35,6 +35,7 @@ const PARTS: &[(&str, &[u8])] = &[
     part!("relay.js"),
     #[cfg(feature = "relay")]
     part!("relay.json"),
+    part!("bgcode.js"),
     part!("scan.js"),
     part!("drawing.js"),
     part!("assembly.js"),
