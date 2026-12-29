@@ -154,6 +154,24 @@ impl hs_device::Machine for Relays {
         })
     }
 
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        with(&mut self.relays, |drives| {
+            self.shop.request_from(asker, request, drives)
+        })
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.shop.may_hear(asker)
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.shop.set_people(people);
+    }
+
     /// Called at least every twenty milliseconds, so this is also where the
     /// queue goes on.
     fn event(&mut self) -> Option<Vec<u8>> {
