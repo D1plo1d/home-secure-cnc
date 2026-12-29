@@ -284,6 +284,7 @@ fn hear_places(ams: &Value, holder: &Value, places: &mut Vec<SpotPlace>) {
             name: String::new(),
             at: HOLDER,
             alone: true,
+            maps: true,
             holds: Holds::Unsaid,
         });
     }
@@ -311,6 +312,7 @@ fn hear_places(ams: &Value, holder: &Value, places: &mut Vec<SpotPlace>) {
                     let new = SpotPlace {
                         name,
                         at,
+                        maps: true,
                         ..SpotPlace::default()
                     };
                     places.insert(next, new);

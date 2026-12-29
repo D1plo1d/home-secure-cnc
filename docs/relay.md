@@ -107,6 +107,14 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
 - **A Bambu Lab's holder together with its AMS** goes if somebody agrees to it for that part, as Bambu
   Studio allows it on all of these: at each change to or from the holder the printer waits for a
   person to pull the one filament out, or to push the other in. The app passes on which.
+- **Another printer with Klipper** is asked what it has: print heads (`extruder1` and so on), or the
+  places of a changer, by its macros `T0`, `T1` and so on. What is in them it does not say, so somebody
+  says it in the app. Klipper has no word for where a filament comes from. So the relay changes the
+  numbers in the file's lines while that goes through (`T1`, `M104 T1`, `EXTRUDER=extruder1`), and the
+  file on the printer is another one than in the queue. Lines of macros are left as they are. **A file
+  that hands such a number to a macro** (`START_PRINT TOOL=1`, `T0_TEMP=215`) is not sent elsewhere:
+  each filament has to be where the slicer has it, and that is what is asked for. A file that names
+  none begins with the first.
 - What somebody starts at the printer's own screen is left alone, and the queue waits.
 - *Stop everything now* switches a printer with Klipper off. The U1's Moonraker does not take that
   over HTTP, so it is sent as `M112`, which Klipper hears between two lines. Bambu Lab's and
@@ -114,12 +122,11 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
 
 ## What it does not do
 
+- What Happy Hare and the like know of what is in a changer, on other printers with Klipper.
 - Of Prusa's: only the CORE One family was looked at. The MK4, the XL and the MINI speak the same, but
   nobody has checked their settings here. They say no layers, only how far they are. What the printer
   asks on its screen is shown in the app, and answered at the printer. Its chamber, its filament
   sensors and leaving out one of several parts are for its screen, too.
-- Several filaments on other printers with Moonraker: nothing says how many places those have, and
-  they are taken for one.
 - Several filaments one after the other on a Bambu Lab's holder, without an AMS, which newer firmware of
   theirs can do.
 - Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D), and the A2L: how to say which nozzle prints, or

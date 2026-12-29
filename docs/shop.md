@@ -147,6 +147,7 @@ A machine has one or more **places** that filament comes from, each with a roll 
 | with `[extruder1]` to `[extruder3]` | its print heads |
 | with a changer (an MMU, an ERCF and the like) | one for each of the macros `T0`, `T1` and so on that its settings have |
 | a Snapmaker U1, or a Bambu Lab, behind a relay | what the printer says: four heads, or the slots of its AMSs and the holder |
+| another with Klipper, behind a relay | its print heads, or one for each of its macros `T0`, `T1` and so on |
 
 A file says which filaments it prints with: their numbers behind `T`, what each is and its colour
 from the slicer's comments, and how much of each by what its moves push. Before it begins, each
@@ -157,8 +158,10 @@ is no second. What is missing is asked for one after the other: "Load red PLA, i
 
 Which number of the file is which place the machine hears before it begins (`hs_cnc::Feeds`), so
 nothing has to be sliced again. In the file's own lines `T1`, `M104 T1` and `EXTRUDER=extruder1`
-become those of that place. **Lines of macros are left as they are**, and so are numbers that a
-file hands to a macro of one's own, such as `START_PRINT TOOL=1`.
+become those of that place. **Lines of macros are left as they are.** A file that hands such a number
+to a macro of one's own, as in `START_PRINT TOOL=1`, therefore gets each filament from where the slicer
+has it, and nowhere else (`Needs::tied`), but for the U1 and Bambu Lab's, which see to that
+themselves. Where there is a choice, that place comes first for any file.
 
 **With one place, by hand.** A file with three filaments does not suit a printer with one print
 head, and the queue says so. "Change them by hand, 14 times" lets it print there all the same:

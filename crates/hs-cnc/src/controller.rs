@@ -548,6 +548,7 @@ pub struct Status {
     pub ended: Option<Ended>,
     /// Which print head, or which place in a changer, its filament comes from. In a job whose
     /// filaments a person changes, the number in the file of the one that is in.
+    /// [`Self::NOBODY_KNOWS`]: a printer with a firmware of its own does not say.
     pub feed: u8,
     /// The heater of the print head in use, how hot that is, how hot it should be, and how hot it
     /// will be again as in [`Self::heat_again`], °C.
@@ -662,6 +663,9 @@ pub struct Status {
 }
 
 impl Status {
+    /// See [`Self::feed`].
+    pub const NOBODY_KNOWS: u8 = u8::MAX;
+
     /// A machine that does nothing, and of which nothing is known.
     pub fn at_rest(tool: Kind) -> Self {
         Self {

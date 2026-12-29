@@ -238,11 +238,13 @@ pub struct Needs {
     pub filaments: Vec<Strand>,
     /// How often it goes from one to another.
     pub changes: u32,
+    /// It hands the number of a filament to a macro, so each has to be where the file has it.
+    pub tied: bool,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 20;
+    pub const LAST: u32 = 21;
 }
 
 impl Owned for Needs {
@@ -268,6 +270,7 @@ impl Owned for Needs {
             144 => To::U32(&mut self.eyes),
             154 => { self.filaments.push(Default::default()); To::Message(self.filaments.last_mut()?) }
             160 => To::U32(&mut self.changes),
+            168 => To::Bool(&mut self.tied),
             _ => return None,
         })
     }
@@ -293,6 +296,7 @@ impl Owned for Needs {
         some_u64(out, 18, u64::from(self.eyes));
         for v in &self.filaments { put_message(out, 19, v); }
         some_u64(out, 20, u64::from(self.changes));
+        some_u64(out, 21, u64::from(self.tied));
     }
 }
 

@@ -197,6 +197,47 @@ try {
   await tap(card("U1"), "It is safe again");
   await card("U1").getByText("The printer has stopped").waitFor({ state: "detached", timeout: 20000 });
   step("everything can be switched off, and on again");
+  // Another device, with a printer that nobody has heard of: Klipper with a changer.
+  await browser.close();
+  running.device.kill();
+  running = await start(0, [], "vera-", { ...env, SHOP_PORTS: "7125:17127" });
+  ({ browser, page, app } = await visit(running, () => { failed = true; }));
+  {
+    const sheet = app.locator("#sheet"), card = app.locator("#stations .card").first();
+    await tap(app.locator("#more"), "Set up a printer");
+    await sheet.getByText("It has Moonraker, as with Mainsail or Fluidd").click();
+    await tap(sheet, "Over your Wi-Fi", { exact: false });
+    for (const [key, value] of Object.entries({ host: "127.0.0.1", model: "Voron", wide: "250", deep: "250", high: "230", name: "Vera" })) await sheet.locator(`#re-${key}`).fill(value);
+    await tap(sheet, "0.4 mm");
+    await tap(sheet, "Add it");
+    await sheet.getByText("Vera is there").waitFor({ timeout: 20000 });
+    await tap(sheet, "Done", { exact: true });
+    await tap(card, "It is empty");
+    await card.getByRole("button", { name: /More about/ }).click();
+    await sheet.getByText("Slot 3").waitFor();
+    for (const [slot, colour] of [["Slot 1", "red"], ["Slot 3", "blue"]]) {
+      await tap(sheet, `Change ${slot}`);
+      await tap(sheet, "PLA");
+      await tap(sheet, colour);
+      await tap(sheet, `${colour} PLA is in it`);
+      await card.getByRole("button", { name: /More about/ }).click();
+    }
+    await picture("changer");
+    await tap(sheet, "Done");
+    const flag = (tied) => gcode("Voron", "PLA", 10, "T0").replace("ABS;PLA", "PLA;PLA").replace("#000000;#FFFFFF", "#C8372D;#3565B5").replace("T1\nG28", `${tied ? "START_PRINT TOOL=1\n" : ""}T1\nG28`);
+    await app.locator("#files").setInputFiles([file("Flag.gcode", flag(false))]);
+    await sheet.getByRole("button", { name: /^Make 1 part/ }).click();
+    await card.getByText("Flag is done").waitFor({ timeout: 60000 });
+    const sent = readFileSync(join(place, "changer/printed"), "utf8");
+    check(sent.includes("\nT2\n") && sent.includes("\nT0\n") && !sent.includes("\nT1\n"), "the blue comes from the third slot");
+    await tap(card, "It came out well");
+    step("a printer with a changer prints in two colours");
+    await app.locator("#files").setInputFiles([file("Tied.gcode", flag(true))]);
+    await sheet.getByRole("button", { name: /^Make 1 part/ }).click();
+    await card.getByText("in Slot 2").waitFor({ timeout: 20000 });
+    await picture("tied");
+    step("one that tells a macro the number is asked for where the slicer has it");
+  }
   check(!failed, "nothing went wrong in the page");
 } catch (error) {
   failed = true;

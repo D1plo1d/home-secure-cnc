@@ -3,7 +3,10 @@
 """Stands in for Klipper behind a real Moonraker: it answers on Klipper's socket, and what it
 prints it only reads.
 
-    klippy.py <socket> <folder with G-code>
+    klippy.py <socket> <folder with G-code> [u1|heads|changer]
+
+It is a Snapmaker U1, or a printer without its own words for filaments: with two print heads, or
+with one and a changer of three places.
 
 A line `;WAIT` in a file holds the print there until somebody pauses or cancels it. `;BREAK`
 makes the printer give the print up. What it read ends up in <folder>/../printed.
@@ -15,6 +18,9 @@ import re
 import sys
 
 SOCKET, FILES = sys.argv[1], sys.argv[2]
+KIND = (sys.argv[3:] or ["u1"])[0]
+HEADS = {"u1": 4, "heads": 2, "changer": 1}[KIND]
+PLACES = {"u1": 4, "heads": 2, "changer": 3}[KIND]
 HELP = {"PAUSE": "", "RESUME": "", "CANCEL_PRINT": "", "SDCARD_PRINT_FILE": "", "M220": ""}
 
 
@@ -39,12 +45,13 @@ class Printer:
         return {
             "webhooks": {"state": state, "state_message": message},
             "print_stats": self.stats, "virtual_sdcard": self.sd,
-            **{head: self.nozzle for head in ("extruder", "extruder1", "extruder2", "extruder3")}, "heater_bed": self.bed,
+            **{f"extruder{i or ''}": self.nozzle for i in range(HEADS)}, "heater_bed": self.bed,
+            **{f"gcode_macro T{i}": {} for i in range(PLACES)}, "gcode_macro START_PRINT": {},
             "gcode_move": {"speed_factor": self.speed}, "toolhead": {"extruder": self.head},
             # As the U1 has it: red, nothing, blue, and something that it does not know.
-            "print_task_config": {"filament_exist": [True, False, True, True],
-                                  "filament_type": ["PLA", "NONE", "PLA", "NONE"],
-                                  "filament_color_rgba": ["FF0000FF", "FFFFFFFF", "0000FFFF", "FFFFFFFF"]},
+            **({"print_task_config": {"filament_exist": [True, False, True, True],
+                                      "filament_type": ["PLA", "NONE", "PLA", "NONE"],
+                                      "filament_color_rgba": ["FF0000FF", "FFFFFFFF", "0000FFFF", "FFFFFFFF"]}} if KIND == "u1" else {}),
             "pause_resume": {"is_paused": self.stats["state"] == "paused"},
             "display_status": {"progress": self.sd["progress"], "message": None},
             "configfile": {"config": {}, "settings": {}}, "heaters": {"available_sensors": []},
@@ -67,7 +74,10 @@ class Printer:
                 read += line
                 if found := re.fullmatch(rb"T(\d\d?)\n", line):
                     head = self.heads.get(int(found[1]), int(found[1]))
-                    self.head = f"extruder{head or ''}"
+                    if head >= PLACES:
+                        return self.over("error", f"Unknown command: T{head}")
+                    if HEADS > 1:
+                        self.head = f"extruder{head or ''}"
                 self.sd.update(file_position=len(read), progress=len(read) / size)
                 if line.startswith(b";LAYER:"):
                     self.stats["info"]["current_layer"] = int(line[7:]) + 1

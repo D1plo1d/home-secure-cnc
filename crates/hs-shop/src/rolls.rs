@@ -172,6 +172,11 @@ impl<F: Files> Shop<F> {
     pub(crate) fn count(&mut self, i: usize, fed: f32, moving: bool, at: u8) {
         let station = &mut self.stations[i];
         let used = station.fed.map_or(0.0, |before| fed - before);
+        if at == hs_cnc::Status::NOBODY_KNOWS {
+            // Off which roll that came nobody can say.
+            station.fed = None;
+            return;
+        }
         let now = station.spot_at(at);
         // Not in crumbs, which would be rounded off, unless what comes next is from elsewhere.
         if used.abs() < 2.0 && moving && station.fed.is_some() && now == station.feeds {

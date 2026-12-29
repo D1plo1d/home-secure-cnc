@@ -68,6 +68,9 @@ pub struct Place {
     pub at: u8,
     /// See [`Spot::alone`].
     pub alone: bool,
+    /// The printer itself sends what the file calls by one number to a place with another, also
+    /// what a macro gets to hear.
+    pub maps: bool,
     /// What is in it.
     pub holds: Holds,
 }
@@ -110,6 +113,8 @@ pub struct On<'a> {
     pub left: Option<f32>,
     /// See [`Spot::alone`].
     pub alone: bool,
+    /// What the machine calls it, if that matters: see [`Needs::tied`].
+    pub at: Option<u8>,
 }
 
 /// What is in all of them. There is always a first.
@@ -235,12 +240,13 @@ pub(crate) fn pair(
     let by_hand = count > 1 && on.count() == 1 && wish.by_hand && !can.sees_to_itself();
     let count = if by_hand { 1 } else { count };
     // Without a person if that is possible.
-    let first = pair_with(needs, &wanted, near, count, on, goes_on, false);
+    let itself = can.sees_to_itself() && on.count() > 1;
+    let first = pair_with(needs, &wanted, near, count, on, goes_on, [itself, false]);
     let has_more = count > 1 && wish.by_hand && on.iter().any(|on| on.alone);
     if first.is_ok() || !has_more {
         return first;
     }
-    match pair_with(needs, &wanted, near, count, on, goes_on, true) {
+    match pair_with(needs, &wanted, near, count, on, goes_on, [itself, true]) {
         // Better to load something where nobody is needed later.
         Err(Unpaired::Lacks(_)) if matches!(first, Err(Unpaired::Lacks(_))) => first,
         other => other,
@@ -255,23 +261,34 @@ fn pair_with(
     count: usize,
     on: &Ons<'_>,
     goes_on: bool,
-    all: bool,
+    [sees_to_itself, all]: [bool; 2],
 ) -> Result<Pairs, Unpaired> {
     let mut lengths = [0.0; FEEDS];
     for (length, (.., needed)) in lengths.iter_mut().zip(needs.strands()) {
         *length = needed;
     }
     let may = |on: &On<'_>| count == 1 || all || !on.alone;
+    let mut numbers = [0; FEEDS];
+    for (number, (no, ..)) in numbers.iter_mut().zip(needs.strands()) {
+        *number = no;
+    }
+    // Where each has to be, if that cannot be said to the machine. One that keeps its firmware
+    // begins with its first, if the file does not say with which.
+    let tied = needs.tied || needs.filaments.is_empty() && sees_to_itself;
+    let is_right = |on: &On<'_>, i: usize| on.at.is_none_or(|at| at == numbers[i]);
+    let can_be = |on: &On<'_>, i: usize| may(on) && (!tied || is_right(on, i));
     let enough = |on: &On<'_>, length: f32| {
         on.left
             .is_none_or(|left| left > 0.0 && (goes_on || left >= length + END))
     };
     // How well something serves, the lower the better.
     let serves = |on: &On<'_>, i: usize| {
-        let loaded = on.loaded.filter(|_| may(on))?;
+        let loaded = on.loaded.filter(|_| can_be(on, i))?;
         let options = wanted[i].iter();
         let fits = options.filter(|m| loaded.serves(m, near));
-        fits.map(|m| loaded.apart(m)).min()
+        let apart = fits.map(|m| loaded.apart(m)).min()?;
+        // Rather where the slicer had it.
+        Some((apart, !is_right(on, i)))
     };
     if count == 1 {
         let places = on.iter().enumerate();
@@ -279,7 +296,10 @@ fn pair_with(
         // If any colour will do, the one that is most like the slicer's.
         let own = needs.strands().next().map(|(_, own, _)| own);
         let like = |on: &On<'_>| on.loaded.zip(own).map_or(0, |(on, own)| on.apart(own));
-        let best = good.filter_map(|(i, on)| Some((serves(on, 0)?, like(on), i)));
+        let best = good.filter_map(|(i, on)| {
+            let (apart, is_wrong) = serves(on, 0)?;
+            Some((apart, like(on), is_wrong, i))
+        });
         if let Some((.., i)) = best.min() {
             return Ok([i as u8; FEEDS]);
         }
@@ -287,7 +307,15 @@ fn pair_with(
             i: 0,
             length: lengths[0],
         };
-        return Err(lack(on, 1, &[group], wanted, &may, &serves, &enough));
+        return Err(lack(
+            on,
+            1,
+            &[group],
+            wanted,
+            [&can_be, &is_right],
+            &serves,
+            &enough,
+        ));
     }
     // A place for each, or else those that are the same may come from the same roll.
     let single = |i: usize| Group {
@@ -298,7 +326,7 @@ fn pair_with(
     let mut merged: Vec<Group> = Vec::new();
     let mut of = [0; FEEDS];
     for one in &singles {
-        let same = |known: &Group| is_same(&wanted[known.i], &wanted[one.i]);
+        let same = |known: &Group| !tied && is_same(&wanted[known.i], &wanted[one.i]);
         of[one.i] = match merged.iter().position(same) {
             Some(k) => {
                 merged[k].length += one.length;
@@ -318,10 +346,19 @@ fn pair_with(
     {
         return Ok(of.map(|k| places[k]));
     }
-    if merged.len() > on.iter().filter(|on| may(on)).count() {
+    let has_room = |group: &Group| on.iter().any(|on| can_be(on, group.i));
+    if merged.len() > on.iter().filter(|on| may(on)).count() || !merged.iter().all(has_room) {
         return Err(Unpaired::Never(Never::Filaments));
     }
-    Err(lack(on, count, &merged, wanted, &may, &serves, &enough))
+    Err(lack(
+        on,
+        count,
+        &merged,
+        wanted,
+        [&can_be, &is_right],
+        &serves,
+        &enough,
+    ))
 }
 
 /// Filaments that come from one place: one of them, and how much of all.
@@ -339,8 +376,9 @@ fn is_same(a: &[Material], b: &[Material]) -> bool {
     known(a) && a == b
 }
 
-type Serves<'f> = &'f dyn Fn(&On<'_>, usize) -> Option<u32>;
+type Serves<'f> = &'f dyn Fn(&On<'_>, usize) -> Option<(u32, bool)>;
 type Enough<'f> = &'f dyn Fn(&On<'_>, f32) -> bool;
+type Is<'f> = &'f dyn Fn(&On<'_>, usize) -> bool;
 
 /// A place of its own for each, if there is a way.
 fn match_up(
@@ -387,7 +425,7 @@ fn partners(
     let ways_of = |group: &Group| {
         let places = on.iter().enumerate();
         let good = places.filter(|(_, on)| enough(on, group.length));
-        let mut ways: Vec<(u32, bool, u8)> = good
+        let mut ways: Vec<((u32, bool), bool, u8)> = good
             .filter_map(|(k, on)| Some((serves(on, group.i)?, k != group.i, k as u8)))
             .collect();
         ways.sort_unstable();
@@ -407,7 +445,7 @@ fn lack(
     count: usize,
     groups: &[Group],
     wanted: &[Vec<Material>],
-    may: &dyn Fn(&On<'_>) -> bool,
+    [can_be, is_right]: [Is<'_>; 2],
     serves: Serves<'_>,
     enough: Enough<'_>,
 ) -> Unpaired {
@@ -423,11 +461,12 @@ fn lack(
         material.kind = "PLA".into();
     }
     let places = on.iter().enumerate();
-    let free = places.filter(|(k, on)| of[*k].is_none() && may(on));
+    let free = places.filter(|(k, on)| of[*k].is_none() && can_be(on, i));
     let spot = free.min_by_key(|(k, on)| {
         // One with too little of it comes first, and then an empty one.
         let other = count > 1 && *k != i;
-        (serves(on, i).is_none(), on.loaded.is_some(), other, *k)
+        let short = serves(on, i).is_none();
+        (short, on.loaded.is_some(), !is_right(on, i), other, *k)
     });
     match spot {
         Some((k, _)) => Unpaired::Lacks(Lack {
@@ -519,6 +558,7 @@ impl Spot {
             name: self.name.clone(),
             at: self.at,
             alone: self.alone,
+            maps: false,
             holds: Holds::Unsaid,
         }
     }
@@ -531,6 +571,7 @@ impl<F: Files> Shop<F> {
             loaded: station.spots[i].loaded.as_ref(),
             left: self.left_in(station, i),
             alone: station.spots[i].alone,
+            at: (!station.maps && station.spots.len() > 1).then_some(station.spots[i].at),
         };
         Ons {
             first: on(0),
@@ -560,6 +601,7 @@ impl<F: Files> Shop<F> {
         if places.is_empty() || station.guide.is_some() {
             return;
         }
+        station.maps = places.iter().all(|place| place.maps);
         if !is_known {
             let gone = station.have(places);
             gone.into_iter()
@@ -728,6 +770,7 @@ mod tests {
             loaded: Some(loaded),
             alone,
             left: None,
+            at: None,
         };
         let paired = |more: Vec<On<'_>>| {
             let first = on(&red, false);

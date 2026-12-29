@@ -153,6 +153,35 @@ pub(crate) fn renumber(line: &mut [u8], len: usize, feeds: &Feeds) -> Option<(us
     Some((end, says))
 }
 
+/// The same for a line without its end on its way to a machine that does not do that itself:
+/// `line` has to have some room behind the first `len` bytes. How long it is then, and which
+/// filament comes from now on, by the machine's number, if it says that. `None` if there is no
+/// room.
+pub fn renumbered(line: &mut [u8], len: usize, feeds: &Feeds) -> Option<(usize, Option<u8>)> {
+    let from = line[..len].len() - line[..len].trim_ascii_start().len();
+    let text = line[from..len].trim_ascii_end().len();
+    let rest = len - from - text;
+    // What is behind it has to stay there.
+    let end = from + text;
+    let (new, says) = {
+        let mut own = [0; 256];
+        let room = (text + 8).min(own.len());
+        own.get_mut(..text)?.copy_from_slice(&line[from..end]);
+        let (new, says) = renumber(&mut own[..room], text, feeds)?;
+        if from + new + rest > line.len() {
+            return None;
+        }
+        line.copy_within(end..len, from + new);
+        line[from..from + new].copy_from_slice(&own[..new]);
+        (new, says)
+    };
+    let takes = match says {
+        Says::Takes(which) => Some(feeds.from[usize::from(which)]),
+        _ => None,
+    };
+    Some((from + new + rest, takes))
+}
+
 trait Ends {
     fn ends_with_ignoring_case(&self, end: &[u8]) -> bool;
 }
@@ -214,6 +243,31 @@ mod tests {
         ] {
             assert_eq!(told(text, map), (new.to_string(), says), "{text}");
         }
+    }
+
+    #[test]
+    fn a_line_for_another_machine_keeps_what_is_around_it() {
+        let mut feeds = Feeds::default();
+        (feeds.from[0], feeds.from[1]) = (12, 0);
+        for (text, new, takes) in [
+            ("  T0 ; red\r", "  T12 ; red\r", Some(12)),
+            (
+                "ACTIVATE_EXTRUDER EXTRUDER=extruder1\r",
+                "ACTIVATE_EXTRUDER EXTRUDER=extruder\r",
+                Some(0),
+            ),
+            ("M104 T1 S200", "M104 T0 S200", None),
+            ("START_PRINT TOOL=1", "START_PRINT TOOL=1", None),
+            ("", "", None),
+            ("\r", "\r", None),
+        ] {
+            let mut line = [b'x'; 60];
+            line[..text.len()].copy_from_slice(text.as_bytes());
+            let (len, found) = renumbered(&mut line, text.len(), &feeds).unwrap();
+            assert_eq!(std::str::from_utf8(&line[..len]).unwrap(), new);
+            assert_eq!(found, takes, "{text}");
+        }
+        assert_eq!(renumbered(&mut b"T0".clone(), 2, &feeds), None);
     }
 
     #[test]

@@ -16,7 +16,7 @@ code=12345678
 [ "$(id -u)" = 0 ] || sudo=sudo
 PRINTERS=${PRINTERS:-$(mktemp -d)}
 export PRINTERS
-mkdir -p "$PRINTERS/moonraker/gcodes" "$PRINTERS/moonraker/config" "$PRINTERS/bambu/card" "$PRINTERS/empty"
+mkdir -p "$PRINTERS/bambu/card" "$PRINTERS/empty"
 chmod 755 "$PRINTERS" "$PRINTERS/bambu" "$PRINTERS/empty"
 pids=
 stop() {
@@ -24,12 +24,16 @@ stop() {
 }
 trap stop EXIT INT TERM
 
-# Moonraker, and Klipper behind it.
-cat > "$PRINTERS/moonraker/config/moonraker.conf" <<END
+# Moonraker, and Klipper behind it: Snapmaker's U1, a printer with two heads, and one with a
+# changer.
+klipper() {
+  dir=$PRINTERS/$1
+  mkdir -p "$dir/gcodes" "$dir/config"
+  cat > "$dir/config/moonraker.conf" <<END
 [server]
 host: 127.0.0.1
-port: 17125
-klippy_uds_address: $PRINTERS/moonraker/klippy.sock
+port: $2
+klippy_uds_address: $dir/klippy.sock
 [machine]
 provider: none
 validate_service: False
@@ -37,10 +41,14 @@ validate_service: False
 trusted_clients:
   127.0.0.0/8
 END
-python3 "$here/klippy.py" "$PRINTERS/moonraker/klippy.sock" "$PRINTERS/moonraker/gcodes" > "$PRINTERS/klippy.log" 2>&1 &
-pids="$pids $!"
-$moonraker -d "$PRINTERS/moonraker" > "$PRINTERS/moonraker.log" 2>&1 &
-pids="$pids $!"
+  python3 "$here/klippy.py" "$dir/klippy.sock" "$dir/gcodes" "$3" > "$PRINTERS/klippy-$1.log" 2>&1 &
+  pids="$pids $!"
+  $moonraker -d "$dir" > "$PRINTERS/$1.log" 2>&1 &
+  pids="$pids $!"
+}
+klipper moonraker 17125 u1
+klipper heads 17126 heads
+klipper changer 17127 changer
 
 # From a place of their own: where they are installed, newer Ubuntus let them read only their
 # usual files.
@@ -129,7 +137,8 @@ python3 "$here/bambu.py" 127.0.0.1 18884 "$serial" "$code" "$PRINTERS/bambu/card
 pids="$pids $!"
 
 for _ in $(seq 60); do
-  curl -s -f --noproxy 127.0.0.1 "http://127.0.0.1:17125/printer/info" > /dev/null && break
+  curl -s -f --noproxy 127.0.0.1 "http://127.0.0.1:17125/printer/info" "http://127.0.0.1:17126/printer/info" \
+    "http://127.0.0.1:17127/printer/info" > /dev/null && break
   sleep 0.5
 done
 if [ $# = 0 ]; then
