@@ -8,8 +8,8 @@ use crate::rolls::END;
 use crate::share::key_of;
 use crate::slicer::{Beside, Giving, Held, Role, Slicer};
 use crate::{
-    Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Package, Queue,
-    Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
+    Beyond, Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll,
+    Package, Queue, Reach, Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
 };
 use alloc::boxed::Box;
 use alloc::format;
@@ -56,6 +56,20 @@ pub trait Drive {
     /// Makes it another machine. False if it cannot be, or not now.
     fn set_up(&mut self, _settings: &Settings) -> bool {
         false
+    }
+    /// Makes it a printer that keeps its own firmware, or tells it that this one is to be
+    /// found elsewhere now. False if it can be no such thing.
+    fn reach(&mut self, _to: &Reach) -> bool {
+        false
+    }
+    /// What its next job is called, and how much filament that takes, in millimetres.
+    fn called(&mut self, _name: &str, _filament: f32) {}
+    /// This device was off and does not know what has become of the job of that name and
+    /// length, in bytes. The printer has gone on without it.
+    fn find_again(&mut self, _len: u32) {}
+    /// How it stands with one that keeps its own firmware, if it is.
+    fn beyond(&self) -> Option<&Beyond> {
+        None
     }
 }
 
@@ -280,6 +294,8 @@ pub struct StationConfig {
     /// What the screws of its bed are called, and how far one goes in a turn, in millimetres:
     /// down if it is less than nothing.
     pub screws: (Vec<String>, f32),
+    /// It keeps its own firmware, and is reached like this.
+    pub reach: Option<Reach>,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -292,6 +308,12 @@ pub struct StationConfig {
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
 pub const LONGEST_SETTINGS: usize = 40_000;
+/// A device that moves a machine itself cannot speak for another.
+const NO_RELAY: Wrong = Wrong {
+    section: "relay",
+    key: "speaks",
+    why: hs_cnc::Why::Unsupported,
+};
 /// The thinnest layer a printer is trusted with, in micrometres.
 const FINEST: u16 = 80;
 
@@ -311,6 +333,9 @@ impl StationConfig {
         slicing: String,
         settings: String,
     ) -> Result<Self, Wrong> {
+        if crate::reach::is(&settings) {
+            return crate::reach::read(name, model, cura, slicing, settings, FINEST);
+        }
         let mut room = Box::new(None);
         let read = Settings::read_to(&settings, &mut room)?;
         let limits = &read.profile.engine.limits;
@@ -345,6 +370,7 @@ impl StationConfig {
             unmeasured: read.unmeasured,
             things: things(&settings, &read.profile),
             screws: screws(&settings),
+            reach: None,
             slicing,
             settings,
         })
@@ -745,6 +771,8 @@ pub struct Shop<F> {
     pub(crate) next_no: u8,
     /// The most machines this device can drive.
     pub(crate) most_machines: usize,
+    /// It drives none itself, but speaks to printers that keep their own firmware.
+    pub relays: bool,
     /// Barcodes of spools that a person has said what they are, the oldest first.
     pub(crate) codes: Vec<(u64, Material, Size)>,
     /// Rolls of filament, the one not used for longest first.
@@ -790,6 +818,7 @@ impl<F: Files> Shop<F> {
         let count = stations.len();
         Self {
             most_machines: count,
+            relays: false,
             codes: Vec::new(),
             rolls: Vec::new(),
             label: None,
@@ -1244,7 +1273,10 @@ impl<F: Files> Shop<F> {
         for (i, drive) in drives.iter_mut().enumerate().take(self.stations.len()) {
             self.install(i, *drive);
             self.serve(i, *drive);
-            self.stations[i].how = self.how(i, &drive.status());
+            self.stations[i].how = {
+                let away = drive.beyond().is_some_and(|beyond| !beyond.there);
+                self.how(i, &drive.status(), away)
+            };
         }
         self.agree();
     }
@@ -1489,6 +1521,10 @@ impl<F: Files> Shop<F> {
             self.watch(i, &status);
             self.note_place(i, &job, &status, drive);
             if let Some(ended) = status.ended.filter(|_| !status.job) {
+                if let Some(beyond) = drive.beyond() {
+                    let why = &beyond.why;
+                    self.stations[i].said = (!why.is_empty()).then(|| why.clone());
+                }
                 self.ends_at(i, ended, &status);
                 self.stations[i].work = Work::Done(job, ended);
                 self.changed();
@@ -1562,6 +1598,9 @@ impl<F: Files> Shop<F> {
 
     /// Tells whatever drives a machine what it is, if it does not know yet.
     fn install(&mut self, i: usize, drive: &mut dyn Drive) {
+        if !self.stations[i].installed && self.stations[i].config.reach.is_some() {
+            return self.reach_again(i, drive);
+        }
         let station = &mut self.stations[i];
         let mut room = Box::new(None);
         if !station.installed
@@ -1572,6 +1611,47 @@ impl<F: Files> Shop<F> {
             // It counts from nothing again.
             station.fed = None;
         }
+    }
+
+    /// The same for a printer that keeps its own firmware. If something was being made there
+    /// when this device went off, most likely it still is.
+    fn reach_again(&mut self, i: usize, drive: &mut dyn Drive) {
+        let station = &self.stations[i];
+        let Some(reach) = &station.config.reach else {
+            return;
+        };
+        if !drive.reach(reach) {
+            return;
+        }
+        if let Work::Making(job) = station.work {
+            let len = self.queue.file(job.file).map_or(0, |file| file.len);
+            self.call(i, job, drive);
+            drive.find_again(len);
+        }
+        let station = &mut self.stations[i];
+        (station.installed, station.fed) = (true, None);
+    }
+
+    /// Tells a machine what a job is called: by that a printer that keeps its own firmware
+    /// knows it again, and so does whoever stands before its screen.
+    fn call(&self, i: usize, job: Job, drive: &mut dyn Drive) {
+        let names = self.stations[i].guest.clone();
+        let names = match self.queue.package_of(&job) {
+            Some(_) => self.names(&job),
+            None => names.unwrap_or_default(),
+        };
+        let filament = self.queue.file(job.file).map_or(0.0, |f| f.needs.filament);
+        let mut name: String = names
+            .part
+            .chars()
+            .map(|c| match c {
+                c if c.is_ascii_alphanumeric() => c,
+                _ => '-',
+            })
+            .take(40)
+            .collect();
+        name.push_str(&format!("-{:x}", job.file));
+        drive.called(&name, filament);
     }
 
     /// Adds a machine, or changes one if `i` is its number. Says its number.
@@ -1601,13 +1681,25 @@ impl<F: Files> Shop<F> {
         }
         // Its name and how things are sliced for it can change at any time.
         if new || self.stations[i].config.settings != config.settings {
-            if !new && self.is_at_work(i, &*drives[i]) {
+            // One that is only to be found elsewhere is not disturbed by that.
+            let was = (!new).then(|| self.stations[i].config.reach.as_ref());
+            let stays = match (was.flatten(), &config.reach) {
+                (Some(was), Some(now)) => (was.speaks, &was.serial) == (now.speaks, &now.serial),
+                _ => false,
+            };
+            if !new && !stays && self.is_at_work(i, &*drives[i]) {
                 return Err(NotSetUp::Busy);
             }
-            let mut room = Box::new(None);
-            let settings = Settings::read_to(&config.settings, &mut room);
-            if !drives[i].set_up(settings.map_err(NotSetUp::Wrong)?) {
-                return Err(NotSetUp::Busy);
+            if let Some(reach) = &config.reach {
+                if !drives[i].reach(reach) {
+                    return Err(NotSetUp::Wrong(NO_RELAY));
+                }
+            } else {
+                let mut room = Box::new(None);
+                let settings = Settings::read_to(&config.settings, &mut room);
+                if !drives[i].set_up(settings.map_err(NotSetUp::Wrong)?) {
+                    return Err(NotSetUp::Busy);
+                }
             }
         }
         if new {
@@ -1709,6 +1801,9 @@ impl<F: Files> Shop<F> {
             && station.guide.is_none()
             && status.state == State::Idle
             && !status.moving
+            && drive
+                .beyond()
+                .is_none_or(|beyond| beyond.there && !beyond.busy)
     }
 
     /// Whether nobody has to change the material of a machine for a part: another
@@ -1871,6 +1966,7 @@ impl<F: Files> Shop<F> {
     fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> Result<(), Refusal> {
         let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
         drive.command(Command::Take(file.needs.kind))?;
+        self.call(i, job, drive);
         drive.command(Command::Start(file.len))?;
         self.forget_place(i);
         self.stations[i].work = Work::Making(job);
@@ -1988,6 +2084,10 @@ impl<F: Files> Shop<F> {
         // Nobody can take off what is on and put it on.
         if to.is_some_and(|to| station.roll == Some(to) || !self.can_move(to)) {
             return false;
+        }
+        // How that goes, such a printer shows on a screen of its own.
+        if station.config.reach.is_some() {
+            return self.is_loaded(i, to);
         }
         let roll = to.and_then(|id| Some((self.roll(id)?.material.clone(), id)));
         let station = &mut self.stations[i];

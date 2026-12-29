@@ -225,15 +225,22 @@ impl<F: Files> Shop<F> {
             let Some((job, ended, guest)) = kept.on_bed else {
                 continue;
             };
+            // A printer that keeps its own firmware goes on while this device is off, and can
+            // be asked what has become of it.
+            let goes_on = station.config.reach.is_some() && ended == Ended::Cancelled;
+            let work = match goes_on {
+                true => Work::Making(job),
+                false => Work::Done(job, ended),
+            };
             if job.home != HERE {
-                (station.work, station.guest) = (Work::Done(job, ended), Some(guest));
+                (station.work, station.guest) = (work, Some(guest));
             } else if let Some(part) = self.queue.part(&job) {
                 part.take(job.set);
-                station.work = Work::Done(job, ended);
+                station.work = work;
             } else {
                 continue;
             }
-            if ended == Ended::Cancelled {
+            if ended == Ended::Cancelled && !goes_on {
                 self.restore_place(i, &job, &there);
             }
         }

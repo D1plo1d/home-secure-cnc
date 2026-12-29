@@ -33,6 +33,9 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
 - **A print head on a CAN bus**, such as with an EBB36: its board keeps the Klipper that it has
   ([`docs/head.md`](docs/head.md)).
+- **Printers that keep their maker's firmware**: a chip beside a Snapmaker U1, a Bambu Lab or anything
+  with Moonraker gives it your queue and app. On a U1's USB socket it is the only thing that the printer
+  is connected to ([`docs/relay.md`](docs/relay.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
   ([`docs/setup.md`](docs/setup.md)).
@@ -111,6 +114,8 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `tools/head-board` | a print head's board that is not there, with Klipper's own code on it |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
+| `relay`, `crates/hs-relay` | beside printers that keep their own firmware |
+| `tools/printers` | what listens in those, to try it with |
 | `bench/device` | what motion costs on the chip |
 | `home-safe` | Home Secure, as a submodule |
 

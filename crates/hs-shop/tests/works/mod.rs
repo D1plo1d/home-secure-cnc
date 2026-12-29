@@ -225,6 +225,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         things: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
+        reach: None,
         settings: String::new(),
     }
 }
