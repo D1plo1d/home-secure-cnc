@@ -132,6 +132,29 @@ pub struct Accelerometer {
     pub wires: Result<Wires, Pair>,
 }
 
+/// A load cell that the nozzle is on, read by an HX711 or HX717.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    /// What that says it on.
+    pub data: Pin,
+    /// What it is asked by.
+    pub clock: Pin,
+    /// Which of its inputs, and how much stronger it makes that: 1 to 4.
+    pub gain: u8,
+    /// Samples a second.
+    pub hertz: f32,
+    /// What it counts more for a gram.
+    pub per_gram: f32,
+    /// How hard the nozzle is pushed, in grams, for the board to stop.
+    pub force: f32,
+    /// And how hard is too hard.
+    pub limit: f32,
+    /// From what on that counts, or from what it says at rest each time.
+    pub rest: Option<i32>,
+    /// For how long that is made out, in seconds.
+    pub tare: f32,
+}
+
 /// What is told once how much motors get, on boards that have such a thing in place of a screw:
 /// an AD5206, or one of Microchip's.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,6 +202,10 @@ pub struct Board {
     pub stalls: [Option<u8>; 3],
     /// Its accelerometers.
     pub shakes: Vec<Accelerometer>,
+    /// Whether those of X and Y stop by themselves if one of them is held up in a print.
+    pub crash: bool,
+    /// What says how hard the nozzle is pushed.
+    pub cell: Option<Cell>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
 }
@@ -472,6 +499,8 @@ impl Wiring {
                 jobs: Vec::new(),
                 stalls: [None; 3],
                 shakes: Vec::new(),
+                crash: false,
+                cell: None,
                 pots: Vec::new(),
             });
         }
@@ -503,6 +532,7 @@ impl Wiring {
         for (does, board, pin, how) in found.into_inner() {
             wiring.add(settings, does, &board, pin, how);
         }
+        wiring.add_cell(&config, settings)?;
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
@@ -904,11 +934,93 @@ impl Wiring {
         Ok(())
     }
 
+    /// Finds what weighs, if the nozzle feels the bed by that.
+    fn add_cell(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
+        const S: &str = hs_cnc::LOAD_CELL;
+        if !settings.profile.probe.is_some_and(|probe| probe.weighs) {
+            return Ok(());
+        }
+        let pin = |key: &'static str| {
+            let text = config.get(S, key).ok_or(wrong(S, key, Why::Missing))?;
+            config.pin(text).ok_or(wrong(S, key, Why::Clash))
+        };
+        let (data, clock) = (pin("dout_pin")?, pin("sclk_pin")?);
+        if data.board != clock.board {
+            return Err(wrong(S, "sclk_pin", Why::Clash));
+        }
+        // Each has its own, the usual first.
+        let (rates, gains): (&[f32], &[&str]) = match config.get(S, "sensor_type") {
+            Some("hx717") => (
+                &[320.0, 80.0, 20.0, 10.0],
+                &["A-128", "B-64", "A-64", "B-8"],
+            ),
+            Some("hx711") => (&[80.0, 10.0], &["A-128", "B-32", "A-64"]),
+            Some(_) => return Err(wrong(S, "sensor_type", Why::Unsupported)),
+            None => return Err(wrong(S, "sensor_type", Why::Missing)),
+        };
+        let hertz = config.number_or(S, "sample_rate", rates[0], 10.0..=320.0)?;
+        if !rates.contains(&hertz) {
+            return Err(wrong(S, "sample_rate", Why::Number));
+        }
+        let gain = config.get(S, "gain").unwrap_or(gains[0]);
+        let gain = gains.iter().position(|known| *known == gain);
+        let gain = gain.ok_or(wrong(S, "gain", Why::Unsupported))? as u8 + 1;
+        // It would not stop when it should without what these take away.
+        for key in [
+            "drift_filter_cutoff_frequency",
+            "buzz_filter_cutoff_frequency",
+            "notch_filter_frequencies",
+        ] {
+            if config.get(S, key).is_some() {
+                return Err(wrong(S, key, Why::Unsupported));
+            }
+        }
+        // Nobody knows how hard it is pushed otherwise.
+        if config.get(S, "counts_per_gram").is_none() {
+            return Err(wrong(S, "counts_per_gram", Why::Missing));
+        }
+        let from_rest = matches!(
+            config.get(S, "force_safety_limit_from_tare"),
+            Some("True" | "true" | "1" | "yes" | "on")
+        );
+        let rest = match config.get(S, "reference_tare_counts") {
+            _ if from_rest => None,
+            None => return Err(wrong(S, "reference_tare_counts", Why::Missing)),
+            Some(_) => {
+                let most = 8_388_607.0;
+                Some(config.number_or(S, "reference_tare_counts", 0.0, -most..=most)? as i32)
+            }
+        };
+        let cell = Cell {
+            gain,
+            hertz,
+            per_gram: config.number_or(S, "counts_per_gram", 0.0, 1.0..=100_000.0)?,
+            force: config.number_or(S, "trigger_force", 75.0, 10.0..=250.0)?,
+            limit: config.number_or(S, "force_safety_limit", 2000.0, 100.0..=10_000.0)?,
+            rest,
+            tare: config.number_or(S, "tare_time", 4.0 / 60.0, 0.01..=1.0)?,
+            clock: clock.into(),
+            data: data.into(),
+        };
+        // The board can only stop what is on it.
+        let lifts = |board: &&Board| board.motors.iter().any(|motor| motor.axis == 2);
+        let mut lifting = self.boards.iter().filter(lifts);
+        let is_alone = lifting.next().map(|board| board.name.as_str()) == Some(data.board);
+        if !is_alone || lifting.next().is_some() {
+            return Err(wrong(S, "dout_pin", Why::Clash));
+        }
+        if let Some(board) = self.boards.iter_mut().find(|it| it.name == data.board) {
+            board.cell = Some(cell);
+        }
+        Ok(())
+    }
+
     /// Finds the motors that feel for themselves that they are at their end.
     fn add_stalls(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
         for (i, section) in AXES.into_iter().enumerate() {
-            if !settings.profile.home[i].stalls {
+            let weighs = i == 2 && self.boards.iter().any(|board| board.cell.is_some());
+            if !settings.profile.home[i].stalls || weighs {
                 continue;
             }
             let no = wrong(section, "endstop_pin", Why::NoSwitch);
@@ -938,6 +1050,20 @@ impl Wiring {
             });
             if apart || !feels {
                 return Err(no);
+            }
+        }
+        // Both have to be felt for one to be told from the other, and by one board to stop them.
+        if settings.profile.more.crashes {
+            for board in &mut self.boards {
+                let feels = |motor: &Option<u8>| {
+                    let motor = motor.and_then(|at| board.motors.get(usize::from(at)));
+                    let driver = motor.and_then(|motor| motor.driver.as_ref());
+                    driver.is_some_and(|driver| !driver.registers.crash.is_empty())
+                };
+                board.crash = board.stalls[..2].iter().all(feels);
+            }
+            if !self.boards.iter().any(|board| board.crash) {
+                return Err(wrong("crash_detect", "crash_sgt", Why::NoSwitch));
             }
         }
         // So do those that lift the nozzle, if it presses on something.
@@ -982,7 +1108,10 @@ impl Wiring {
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
             probe_pin: self.does(|does| *does == Does::ProbePin),
             feels: (0..SWITCHES as u8)
-                .filter(|i| self.does(|does| *does == Does::Feels(*i)))
+                .filter(|i| {
+                    let weighs = *i == 2 && self.does(|does| *does == Does::Weighs);
+                    weighs || self.does(|does| *does == Does::Feels(*i))
+                })
                 .fold(0, |all, i| all | 1 << i),
             lights: self.does(|does| matches!(does, Does::Chain(..))),
         }

@@ -36,7 +36,8 @@ pub struct Spot {
     pub name: String,
     /// What the machine calls it.
     pub at: u8,
-    /// Nothing from there goes into a print together with what is elsewhere.
+    /// A person has to put filament in and pull it out each time that a print changes to or from
+    /// what is there, so it goes together with what is elsewhere only if somebody said so.
     pub alone: bool,
     /// What is loaded, if anything.
     pub loaded: Option<Material>,
@@ -229,15 +230,38 @@ pub(crate) fn pair(
 ) -> Result<Pairs, Unpaired> {
     let (wanted, near) = wanted(needs, wish);
     let count = wanted.len();
-    let mut lengths = [0.0; FEEDS];
-    for (length, (.., needed)) in lengths.iter_mut().zip(needs.strands()) {
-        *length = needed;
-    }
     // One after the other in the same place. How much there has to be of the others nobody asks:
     // they are not on yet.
     let by_hand = count > 1 && on.count() == 1 && wish.by_hand && !can.sees_to_itself();
     let count = if by_hand { 1 } else { count };
-    let may = |on: &On<'_>| count == 1 || !on.alone;
+    // Without a person if that is possible.
+    let first = pair_with(needs, &wanted, near, count, on, goes_on, false);
+    let has_more = count > 1 && wish.by_hand && on.iter().any(|on| on.alone);
+    if first.is_ok() || !has_more {
+        return first;
+    }
+    match pair_with(needs, &wanted, near, count, on, goes_on, true) {
+        // Better to load something where nobody is needed later.
+        Err(Unpaired::Lacks(_)) if matches!(first, Err(Unpaired::Lacks(_))) => first,
+        other => other,
+    }
+}
+
+/// The same for the first `count` of them. `all`: also from where a person has to see to it.
+fn pair_with(
+    needs: &Needs,
+    wanted: &[Vec<Material>],
+    near: u16,
+    count: usize,
+    on: &Ons<'_>,
+    goes_on: bool,
+    all: bool,
+) -> Result<Pairs, Unpaired> {
+    let mut lengths = [0.0; FEEDS];
+    for (length, (.., needed)) in lengths.iter_mut().zip(needs.strands()) {
+        *length = needed;
+    }
+    let may = |on: &On<'_>| count == 1 || all || !on.alone;
     let enough = |on: &On<'_>, length: f32| {
         on.left
             .is_none_or(|left| left > 0.0 && (goes_on || left >= length + END))
@@ -263,7 +287,7 @@ pub(crate) fn pair(
             i: 0,
             length: lengths[0],
         };
-        return Err(lack(on, 1, &[group], &wanted, &serves, &enough));
+        return Err(lack(on, 1, &[group], wanted, &may, &serves, &enough));
     }
     // A place for each, or else those that are the same may come from the same roll.
     let single = |i: usize| Group {
@@ -297,7 +321,7 @@ pub(crate) fn pair(
     if merged.len() > on.iter().filter(|on| may(on)).count() {
         return Err(Unpaired::Never(Never::Filaments));
     }
-    Err(lack(on, count, &merged, &wanted, &serves, &enough))
+    Err(lack(on, count, &merged, wanted, &may, &serves, &enough))
 }
 
 /// Filaments that come from one place: one of them, and how much of all.
@@ -383,6 +407,7 @@ fn lack(
     count: usize,
     groups: &[Group],
     wanted: &[Vec<Material>],
+    may: &dyn Fn(&On<'_>) -> bool,
     serves: Serves<'_>,
     enough: Enough<'_>,
 ) -> Unpaired {
@@ -398,7 +423,7 @@ fn lack(
         material.kind = "PLA".into();
     }
     let places = on.iter().enumerate();
-    let free = places.filter(|(k, on)| of[*k].is_none() && (count == 1 || !on.alone));
+    let free = places.filter(|(k, on)| of[*k].is_none() && may(on));
     let spot = free.min_by_key(|(k, on)| {
         // One with too little of it comes first, and then an empty one.
         let other = count > 1 && *k != i;
@@ -647,5 +672,52 @@ impl<F: Files> Shop<F> {
         let part = part.and_then(|p| p.parts.get(job.part as usize));
         let other = part.and_then(|part| part.wish.each.get::<usize>(k));
         Some((no, other.filter(|m| !m.kind.is_empty()).unwrap_or(own)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn nobody_changes_what_need_not_be_changed() {
+        let of = |colour: &str| Material {
+            kind: "PLA".to_string(),
+            colour: colour.to_string(),
+            ..Material::default()
+        };
+        let mut scanner = crate::Scanner::new();
+        scanner.feed(
+            b"; filament_type = PLA;PLA\n; filament_colour = #ff0000;#0000ff\nM83\nT0\nG1 X9 E1\nT1\nG1 X1 E1\n",
+        );
+        let needs = scanner.finish();
+        assert_eq!(needs.filaments.len(), 2);
+        let settings =
+            "[relay]\nspeaks: moonraker\nway: cable\nsize: 270, 270, 270\nnozzle_diameter: 0.4\n";
+        let [name, model, cura, slicing] = [(); 4].map(|()| String::new());
+        let config = crate::StationConfig::read(name, model, cura, slicing, settings.into());
+        let can = config.unwrap().can;
+        let wish = Wish {
+            by_hand: true,
+            ..Wish::default()
+        };
+        let (red, blue, dark) = (of("#ff0000"), of("#0000ff"), of("#e01010"));
+        let on = |loaded, alone| On {
+            loaded: Some(loaded),
+            alone,
+            left: None,
+        };
+        let paired = |more: Vec<On<'_>>| {
+            let first = on(&red, false);
+            let paired = pair(&needs, &wish, &can, &Ons { first, more }, false);
+            paired.ok().map(|places| [places[0], places[1]])
+        };
+        let holder = on(&blue, true);
+        assert_eq!(paired(vec![holder, on(&blue, false)]), Some([0, 2]));
+        // Not even if the red has to come from elsewhere for that.
+        let either = [on(&dark, false), holder];
+        assert_eq!(paired(either.to_vec()), Some([0, 2]));
+        assert_eq!(paired(vec![holder]), Some([0, 1]));
     }
 }

@@ -761,6 +761,10 @@ pub type Random = fn(&mut [u8]);
 /// Machines, files and what there is to make.
 #[derive(Debug)]
 pub struct Shop<F> {
+    /// Who may do what, if admins have said so: see [`Self::set_people`].
+    /// What others can do something about, and have not been told.
+    pub(crate) happened: Vec<&'static str>,
+    pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
     /// The machines.
     pub stations: Vec<Station>,
     /// What there is to make.
@@ -857,6 +861,8 @@ impl<F: Files> Shop<F> {
     pub fn new(stations: Vec<StationConfig>, files: F) -> Self {
         let count = stations.len();
         Self {
+            people: None,
+            happened: Vec::new(),
             most_machines: count,
             relays: false,
             codes: Vec::new(),
@@ -1224,6 +1230,24 @@ impl<F: Files> Shop<F> {
         best
     }
 
+    /// Whether it could begin, or be made at all, if a person changed filaments during the print.
+    pub(crate) fn hands_help(&self, part: &crate::Part, fit: &Fit) -> bool {
+        let files = part.files.iter().filter_map(|id| self.queue.file(*id));
+        if *fit == Fit::Ready
+            || part.wish.by_hand
+            || !{ files }.any(|file| file.needs.has_several())
+        {
+            return false;
+        }
+        let mut other = part.clone();
+        other.wish.by_hand = true;
+        match self.best_fit(&other) {
+            Fit::Ready => true,
+            Fit::Load(_) => matches!(fit, Fit::Never(_)),
+            _ => false,
+        }
+    }
+
     /// What there is for a machine: the first part that it can make as it is, or else
     /// the first that it could with other material, unless another machine sees to
     /// that.
@@ -1387,6 +1411,7 @@ impl<F: Files> Shop<F> {
                     | Reason::Feed(_)
                     | Reason::Height
                     | Reason::Returned
+                    | Reason::Crashed
             ) || station.guide.is_some()
                 || self.has_none(i, drive);
             let rests = if for_filament { station.bed_rests } else { 0.0 };
@@ -1596,6 +1621,13 @@ impl<F: Files> Shop<F> {
                 }
                 self.ends_at(i, ended, &status);
                 self.stations[i].work = Work::Done(job, ended);
+                // Whoever gives something up knows.
+                if ended != Ended::Cancelled && self.happened.len() < 8 {
+                    self.happened.push(match ended {
+                        Ended::Done => crate::access::DONE,
+                        _ => crate::access::FAILED,
+                    });
+                }
                 self.changed();
                 // A belt carries away what it made and has room for the next.
                 // What went wrong a person has to look at.

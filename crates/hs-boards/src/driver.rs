@@ -87,6 +87,8 @@ pub enum List {
     Rest,
     /// What a job has said.
     Change,
+    /// That it feels being held up in the middle of a print.
+    Crash,
 }
 
 /// What it is doing.
@@ -119,7 +121,7 @@ pub struct Driver {
     pub select: Vec<(u32, bool)>,
     /// How many are behind each other, and which it is, from 1.
     pub chain: [u8; 2],
-    lists: [Vec<(u8, u32)>; 4],
+    lists: [Vec<(u8, u32)>; 5],
     list: List,
     /// What it was told before `List::Change`.
     over: List,
@@ -187,11 +189,19 @@ impl Driver {
         all.extend_from_slice(&self.registers.all);
         let [feel, rest] = self.registers.feels.clone();
         let change = core::mem::take(&mut self.lists[List::Change as usize]);
-        self.lists = [all, feel, rest, change];
+        self.lists = [all, feel, rest, change, self.registers.crash.clone()];
     }
 
     /// Does what a job says.
     pub fn change(&mut self, says: Drives) {
+        let list = match self.list {
+            List::Change => self.over,
+            list => list,
+        };
+        if list == List::Crash && self.then.is_none() {
+            // That comes behind what is new, and stands.
+            self.then = Some(List::Crash);
+        }
         if says == Drives::Again {
             // All that is another is among that.
             self.changes.clone_from(&self.registers.all);

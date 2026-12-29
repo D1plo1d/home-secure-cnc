@@ -70,6 +70,7 @@ impl Link {
     pub(crate) fn pump(&mut self, wires: &mut dyn Wires) -> Result<(), String> {
         while let Some(news) = wires.news(self.wire) {
             match news {
+                News::Listening(_) => {}
                 News::Connected => self.connected = true,
                 News::Closed => self.closed = true,
                 News::Data(bytes) => {

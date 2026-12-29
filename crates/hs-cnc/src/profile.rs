@@ -109,6 +109,10 @@ pub struct Probe {
     pub homes: bool,
     /// How often it feels each place.
     pub samples: Samples,
+    /// Whether it is the nozzle itself, and a load cell says how hard that is pushed. What lifts it
+    /// stops by itself then, and where it touched is made out from how that eases as it goes up again:
+    /// [`Inputs::weighs`](crate::Inputs).
+    pub weighs: bool,
 }
 
 /// How often to feel the bed at each place, and what that comes to.
@@ -191,6 +195,9 @@ pub struct More {
     pub across: [[f32; 2]; 2],
     /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
     pub gantry: Option<(Gantry, Places)>,
+    /// `[crash_detect]` for X and Y: their motors feel if the head is held up in a print, and stop
+    /// by themselves. Then it finds its place again, and goes on.
+    pub crashes: bool,
     /// Whether lines of G-code come before the probe feels something and after that, and whether
     /// they do for each sample and not for all of them.
     pub prepares: Option<bool>,
@@ -220,6 +227,7 @@ impl More {
         shakes: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
+        crashes: false,
         prepares: None,
         swelling: None,
         twists: [None; 2],
@@ -439,7 +447,9 @@ impl Profile {
 
     /// Whether Z homes by the probe, which then counts as its switch.
     pub fn probe_is_z(&self) -> bool {
-        self.belt.is_none() && self.probe.is_some_and(|probe| probe.homes)
+        // What weighs says so as a switch of Z's own does.
+        let homes = |probe: Probe| probe.homes && !probe.weighs;
+        self.belt.is_none() && self.probe.is_some_and(homes)
     }
 
     /// The axis that the head goes up along, away from what is made: over a belt that is Y.

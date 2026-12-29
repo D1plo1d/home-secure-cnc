@@ -109,6 +109,9 @@ impl Wires for Three<'_> {
         };
         self.0.open(self.1 + wire, over, host, port);
     }
+    fn listen(&mut self, wire: usize, port: u16) {
+        self.0.listen(self.1 + wire, port);
+    }
     fn has_room(&self, wire: usize) -> bool {
         self.0.has_room(self.1 + wire)
     }
@@ -123,6 +126,7 @@ impl Wires for Three<'_> {
     }
     fn news(&mut self, wire: usize) -> Option<News> {
         Some(match self.0.news(self.1 + wire)? {
+            links::News::Listening(at) => News::Listening(at),
             links::News::Connected => News::Connected,
             links::News::Data(bytes) => News::Data(bytes),
             links::News::Closed => News::Closed,
@@ -152,6 +156,44 @@ impl hs_device::Machine for Relays {
         with(&mut self.relays, |drives| {
             self.shop.request(owner, request, drives)
         })
+    }
+
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        with(&mut self.relays, |drives| {
+            self.shop.request_from(asker, request, drives)
+        })
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn events(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::events()
+    }
+
+    fn happened(&mut self) -> Option<&'static str> {
+        self.shop.happened()
+    }
+
+    fn actions(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::actions(&self.shop)
+    }
+
+    fn act(&mut self, what: &str, with: &[u8]) -> bool {
+        hs_shop_device::act(&mut self.shop, what, with)
+    }
+
+    fn may_watch(&self, asker: &hs_device::Asker<'_>) -> bool {
+        self.shop.may_watch(asker)
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.shop.may_hear(asker)
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.shop.set_people(people);
     }
 
     /// Called at least every twenty milliseconds, so this is also where the

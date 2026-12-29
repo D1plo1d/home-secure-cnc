@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Against the servers that are in such printers: a real Moonraker, and a real Mosquitto and
-//! vsftpd as Bambu Lab's have them. `tools/printers/run.sh` starts them and then this.
+//! vsftpd as Bambu Lab's have them. And against one of Prusa's that is made up after its
+//! firmware, since that is the one that connects. `tools/printers/run.sh` starts them and then this.
 
 use std::fs;
 use std::path::PathBuf;
@@ -99,6 +100,14 @@ impl Printer {
         self.until("there", |r| r.beyond().unwrap().there);
     }
 
+    /// Waits until it is in the third layer. One of Prusa's only says which part is done.
+    fn third_layer(&mut self) {
+        self.until("at the third layer", |r| {
+            let status = r.status();
+            status.layer == 3 || status.layer == 0 && status.at * 100 >= status.len * 24
+        });
+    }
+
     fn start(&mut self, name: &str, file: Vec<u8>) {
         let _ = fs::remove_file(&self.printed);
         self.relay.called(name, 1000.0);
@@ -129,7 +138,7 @@ impl Printer {
         let file = gcode(40, "");
         self.start("all-of-it", file.clone());
         self.until("sending", |r| r.beyond().unwrap().sent.unwrap_or(0) > 0);
-        self.until("printing", |r| r.status().layer > 0);
+        self.until("printing", |r| r.status().at > 0);
         assert_eq!(self.over(), Ended::Done);
         assert!(fs::read(&self.printed).unwrap() == file);
         assert_eq!(self.relay.status().at, file.len() as u32);
@@ -137,12 +146,12 @@ impl Printer {
 
         // The same once more: that it is done from the last time does not count.
         self.start("all-of-it", file);
-        self.until("printing", |r| r.status().layer > 0);
+        self.until("printing", |r| r.status().at > 0);
         assert_eq!(self.over(), Ended::Done);
 
         // Pausing, going on, and how fast.
         self.start("waits", gcode(8, ";WAIT\n"));
-        self.until("at the third layer", |r| r.status().layer == 3);
+        self.third_layer();
         self.relay.command(Command::Pause).unwrap();
         assert_eq!(self.relay.status().state, State::Pausing);
         let waits = State::Waiting(Reason::Asked);
@@ -154,13 +163,19 @@ impl Printer {
 
         // Giving it up, and what the printer itself gives up.
         self.start("given-up", gcode(8, ";WAIT\n"));
-        self.until("at the third layer", |r| r.status().layer == 3);
+        self.third_layer();
         assert!(self.relay.command(Command::Start(1)).is_err());
         self.relay.command(Command::Cancel).unwrap();
         assert_eq!(self.over(), Ended::Cancelled);
         self.start("breaks", gcode(8, ";BREAK\n"));
         assert_eq!(self.over(), Ended::Failed(Trouble::Itself, 0));
         assert!(!self.why().is_empty());
+        if let State::Stopped(_) = self.relay.status().state {
+            // One of Prusa's stays off after that until somebody has seen it.
+            assert!(self.relay.command(Command::Start(1)).is_err());
+            self.relay.command(Command::Clear).unwrap();
+            self.until("on again", |r| r.status().state == State::Idle);
+        }
 
         // Given up while the file is still on its way: nothing is printed.
         self.start("never", gcode(400, ""));
@@ -210,7 +225,7 @@ impl Printer {
     fn finds_it_again(&mut self, reach: &Reach) {
         let file = gcode(8, ";WAIT\n");
         self.start("goes-on", file.clone());
-        self.until("at the third layer", |r| r.status().layer == 3);
+        self.third_layer();
         let mut other = Self::new(reach, self.printed.clone());
         // To somebody who has not started it, it is busy with something else.
         other.there();
@@ -218,7 +233,8 @@ impl Printer {
         assert!(other.relay.command(Command::Start(1)).is_err());
         other.relay.called("goes-on", 1000.0);
         other.relay.find_again(file.len() as u32);
-        other.until("found", |r| r.status().layer == 3 && r.status().job);
+        other.third_layer();
+        assert!(other.relay.status().job);
         other.relay.command(Command::Pause).unwrap();
         other.until("paused", |r| {
             r.status().state == State::Waiting(Reason::Asked)
@@ -233,6 +249,33 @@ impl Printer {
     }
 }
 
+fn nothing() -> Reach {
+    Reach {
+        speaks: Speaks::Prusa,
+        way: Way::Network,
+        host: String::new(),
+        serial: String::new(),
+        code: String::new(),
+        on_card: false,
+        port: 0,
+        key: Vec::new(),
+        certificate: Vec::new(),
+    }
+}
+
+/// One of those that `run.sh` has started, as its files for the USB stick say.
+fn prusa(folder: &str, port: u16) -> Reach {
+    let file = |name: &str| fs::read(at(folder).join(name)).unwrap();
+    Reach {
+        host: "127.0.0.1".into(),
+        code: "Tq7ZfB2xKm9LpR4sVw6Y".into(),
+        port,
+        key: file("key"),
+        certificate: file("connect.der"),
+        ..nothing()
+    }
+}
+
 fn moonraker() -> Reach {
     Reach {
         speaks: Speaks::Moonraker,
@@ -241,6 +284,7 @@ fn moonraker() -> Reach {
         serial: String::new(),
         code: String::new(),
         on_card: false,
+        ..nothing()
     }
 }
 
@@ -252,6 +296,7 @@ fn bambu() -> Reach {
         serial: "01P00A000000001".into(),
         code: "12345678".into(),
         on_card: true,
+        ..nothing()
     }
 }
 
@@ -276,7 +321,7 @@ fn a_real_moonraker() {
     assert!(heads().contains(r#""used": "0,2""#));
     // Everything off, and on again.
     printer.start("stopped", gcode(8, ";WAIT\n"));
-    printer.until("at the third layer", |r| r.status().layer == 3);
+    printer.third_layer();
     printer.relay.command(Command::Stop).unwrap();
     assert_eq!(printer.over(), Ended::Failed(Trouble::Itself, 0));
     assert_eq!(printer.relay.status().state, State::Stopped(Fault::Pressed));
@@ -300,6 +345,7 @@ fn real_servers_as_bambu_labs_have_them() {
         ("AMS A2", 1, None),
         ("AMS A3", 2, Some(("PLA", "#ffffff"))),
         ("AMS A4", 3, Some(("", ""))),
+        ("AMS HT A", 128, Some(("PETG", "#00ff00"))),
         ("Holder", 254, Some(("TPU", ""))),
     ]);
     assert!(
@@ -307,7 +353,27 @@ fn real_servers_as_bambu_labs_have_them() {
         "{}",
         asked()
     );
-    // From the holder.
+    // The same as the newer ones have it.
+    let nothing = r#"{"ams_id": 255, "slot_id": 255}"#;
+    let both = format!(
+        r#""ams_mapping2": [{nothing}, {{"ams_id": 0, "slot_id": 2}}, {nothing}, {{"ams_id": 0, "slot_id": 0}}]"#
+    );
+    assert!(asked().contains(&both), "{}", asked());
+    // One from an AMS HT, and one from the holder, which a person puts in when it asks for that.
+    printer.feeds.from = [254; FEEDS];
+    printer.feeds.from[1] = 128;
+    printer.start("mixed", gcode(4, "T0\n"));
+    printer.until("somebody has to pull or push", |r| {
+        matches!(r.status().state, State::Waiting(_)) && r.beyond().unwrap().says.contains("Push")
+    });
+    printer.until("and look", |r| r.beyond().unwrap().says.contains("Look"));
+    printer.relay.command(Command::Resume).unwrap();
+    assert_eq!(printer.over(), Ended::Done);
+    assert!(asked().contains(r#""use_ams": true"#));
+    assert!(asked().contains(r#""ams_mapping": [-1, 128]"#));
+    let both = r#""ams_mapping2": [{"ams_id": 255, "slot_id": 0}, {"ams_id": 128, "slot_id": 0}]"#;
+    assert!(asked().contains(both), "{}", asked());
+    // From the holder alone.
     printer.feeds.from = [254; FEEDS];
     printer.start("held", gcode(3, ""));
     assert_eq!(printer.over(), Ended::Done);
@@ -356,4 +422,142 @@ fn whoever_is_not_that_printer_is_not_told_the_code() {
     printer.until("a stranger", |r| {
         r.beyond().unwrap().says.contains("Bambu Lab")
     });
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn one_of_prusas_comes_by_itself() {
+    let reach = prusa("prusa", 18080);
+    // Without a certificate it says what is missing, and where the printer has to look.
+    let bare = Reach {
+        certificate: Vec::new(),
+        ..reach.clone()
+    };
+    let mut printer = Printer::new(&bare, at("prusa/printed"));
+    printer.until("asking for a USB stick", |r| {
+        let beyond = r.beyond().unwrap();
+        beyond.says.contains("USB stick") && beyond.here == "127.0.0.1"
+    });
+    assert!(printer.relay.command(Command::Start(1)).is_err());
+    assert!(printer.relay.reach(&Reach {
+        host: "192.168.1.9".into(),
+        ..reach.clone()
+    }));
+    printer.until("found out that it has moved", |r| {
+        r.beyond().unwrap().says.contains("another address")
+    });
+    drop(printer);
+
+    let mut printer = Printer::new(&reach, at("prusa/printed"));
+    printer.does_everything();
+    printer.start("breaks", gcode(4, ";BREAK\n"));
+    assert_eq!(printer.over(), Ended::Failed(Trouble::Itself, 0));
+    assert!(printer.why().contains("HEATBED PREHEAT ERROR"));
+    printer.relay.command(Command::Clear).unwrap();
+    printer.until("on again", |r| r.status().state == State::Idle);
+    // More than it asks for at once, in the order that it wants: the end first.
+    let file = gcode(150, "T7\nT1\n");
+    assert!(file.len() > 400_000);
+    printer.start("large", file.clone());
+    assert_eq!(printer.over(), Ended::Done);
+    assert!(fs::read(&printer.printed).unwrap() == file);
+    // It says so only for a moment.
+    printer.start("quick", gcode(4, ";QUICK\n"));
+    assert_eq!(printer.over(), Ended::Done);
+
+    // The relay goes off in the middle of a print, and the printer goes on.
+    let file = gcode(8, ";WAIT\n");
+    printer.start("goes-on", file.clone());
+    printer.third_layer();
+    let printed = printer.printed.clone();
+    drop(printer);
+    let mut printer = Printer::new(&reach, printed);
+    printer.there();
+    assert!(printer.relay.beyond().unwrap().busy);
+    printer.relay.called("goes-on", 1000.0);
+    printer.relay.find_again(file.len() as u32);
+    printer.third_layer();
+    assert!(printer.relay.status().job);
+    printer.relay.command(Command::Pause).unwrap();
+    printer.until("paused", |r| {
+        r.status().state == State::Waiting(Reason::Asked)
+    });
+    printer.relay.command(Command::Resume).unwrap();
+    assert_eq!(printer.over(), Ended::Done);
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn one_of_prusas_with_many_tools() {
+    let printed = at("prusa-indx/printed");
+    let mapped = || fs::read_to_string(at("prusa-indx/printed.json")).unwrap();
+    let mut printer = Printer::new(&prusa("prusa-indx", 18081), printed);
+    printer.there();
+    // What it says is in its tools: something, nothing, and something that it has no name for.
+    let places = printer.relay.beyond().unwrap().places.clone();
+    let names: Vec<_> = places
+        .iter()
+        .map(|place| (&place.name[..], place.at))
+        .collect();
+    assert_eq!(
+        (names.len(), names[0], names[7]),
+        (8, ("Tool 1", 0), ("Tool 8", 7))
+    );
+    let is = |i: usize| match &places[i].holds {
+        Holds::This(m) => format!("{} {}", m.kind, m.colour),
+        Holds::Nothing => "nothing".into(),
+        Holds::Unsaid => "unsaid".into(),
+    };
+    assert_eq!(
+        [0, 1, 2, 3].map(is),
+        ["PLA #ff8000", "nothing", "PETG ", " "]
+    );
+    // The file was sliced for its second tool, and the eighth has that filament.
+    printer.feeds.from = [7; FEEDS];
+    printer.start("one", gcode(4, ""));
+    assert_eq!(printer.over(), Ended::Done);
+    assert_eq!(mapped(), r#"{"tool_mapping": {"2": [8]}}"#);
+    // And two in one print.
+    printer.feeds.from[3] = 2;
+    printer.start("several", gcode(8, "T3\n;WAIT\n"));
+    printer.until("with the other", |r| r.status().feed == 2);
+    printer.relay.command(Command::Pause).unwrap();
+    printer.until("paused", |r| {
+        r.status().state == State::Waiting(Reason::Asked)
+    });
+    printer.relay.command(Command::Resume).unwrap();
+    assert_eq!(printer.over(), Ended::Done);
+    assert_eq!(mapped(), r#"{"tool_mapping": {"2": [8], "4": [3]}}"#);
+}
+
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn whoever_is_not_that_printer_of_prusas_gets_nowhere() {
+    use std::io::{Read, Write};
+    let reach = Reach {
+        code: "something-else".into(),
+        ..prusa("prusa", 18080)
+    };
+    let mut printer = Printer::new(&reach, at("none"));
+    printer.until("a stranger", |r| {
+        r.beyond()
+            .unwrap()
+            .says
+            .contains("does not say what it should")
+    });
+    assert!(!printer.relay.beyond().unwrap().there);
+    drop(printer);
+    // Some sit there and say nothing, or nonsense, and the printer still gets in.
+    let mut printer = Printer::new(&prusa("prusa", 18080), at("none"));
+    printer.until("there", |r| r.beyond().unwrap().here == "127.0.0.1");
+    let mut idle = std::net::TcpStream::connect("127.0.0.1:18080").unwrap();
+    let mut rude = std::net::TcpStream::connect("127.0.0.1:18080").unwrap();
+    rude.write_all(b"GET /p/ws HTTP/1.1\r\n\r\n").unwrap();
+    printer.there();
+    rude.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    // Not a word of what it would want to know.
+    let mut said = Vec::new();
+    let _ = rude.read_to_end(&mut said);
+    assert!(said.len() < 16);
+    idle.write_all(b"x").unwrap();
 }

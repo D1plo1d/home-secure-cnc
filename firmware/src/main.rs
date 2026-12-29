@@ -24,6 +24,7 @@ mod usb;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use esp_hal::peripherals::USB_HS;
@@ -248,6 +249,44 @@ impl hs_device::Machine for Printer {
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.request(owner, request, drives)
+    }
+
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        self.drive.look();
+        let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
+        self.shop.request_from(asker, request, drives)
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn events(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::events()
+    }
+
+    fn happened(&mut self) -> Option<&'static str> {
+        self.shop.happened()
+    }
+
+    fn actions(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::actions(&self.shop)
+    }
+
+    fn act(&mut self, what: &str, with: &[u8]) -> bool {
+        hs_shop_device::act(&mut self.shop, what, with)
+    }
+
+    fn may_watch(&self, asker: &hs_device::Asker<'_>) -> bool {
+        self.shop.may_watch(asker)
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.shop.may_hear(asker)
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.shop.set_people(people);
     }
 
     /// Called at least every twenty milliseconds, so this is also where the

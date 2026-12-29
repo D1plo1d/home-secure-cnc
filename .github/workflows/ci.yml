@@ -49,6 +49,13 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Assemblies are read, and the example is what its directory says
         run: node --test tools/assembly/test.mjs
+      - name: Prusa's binary G-code, read as Prusa's own library reads it
+        run: |
+          git init --quiet libbgcode
+          git -C libbgcode fetch --quiet --depth 1 https://github.com/prusa3d/libbgcode d7353765dfc4b74d2503e4c86f081b5429ecec8b
+          git -C libbgcode checkout --quiet FETCH_HEAD
+          node tools/shop-sim/bgcode.mjs libbgcode
+          rm -r libbgcode
       - name: Three hundred drawings, read as ezdxf reads them
         run: |
           python3 -m venv venv
@@ -100,6 +107,8 @@ jobs:
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
+          # What Klipper has had only of late: a load cell for a probe.
+          OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test crash
       - name: Every known printer keeps its own mainboard and prints
         run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
       # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.
@@ -337,6 +346,7 @@ jobs:
           export MOONRAKER="$PWD/moonraker/bin/moonraker"
           timeout 600 tools/printers/run.sh
           timeout 400 tools/printers/run.sh node tools/shop-sim/relay.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+          timeout 300 node tools/shop-sim/prusa.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Set it up as a phone would, from the QR code and by sound
         run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: No printer has a value that is made up
@@ -361,6 +371,8 @@ jobs:
         run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: One queue over several groups of printers
         run: timeout 500 node tools/shop-sim/fleet.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Somebody else uses the printers, as their role says, in a real browser
+        run: timeout 300 node tools/shop-sim/people.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: More fans, lights, a chamber heater, and a loose thermistor

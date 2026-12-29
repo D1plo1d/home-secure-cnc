@@ -29,6 +29,7 @@ fn main() {
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
         ("relay.js", "shop-app/relay.js"),
+        ("bgcode.js", "shop-app/bgcode.js"),
         ("scan.js", "shop-app/scan.js"),
         ("drawing.js", "cutter/drawing.js"),
         ("assembly.js", "shop-app/assembly.js"),

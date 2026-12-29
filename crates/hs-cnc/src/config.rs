@@ -398,7 +398,7 @@ impl Settings {
                     let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
                     let home = HomeConfig {
                         by_hand: false,
-                        stalls: false,
+                        stalls: probe.weighs,
                         at_max: false,
                         at: probe.height,
                         fast,
@@ -431,6 +431,7 @@ impl Settings {
         let all = Self::others(config, kinematics, steppers, [min, max], out)?;
         let profile = &mut all.profile;
         profile.home = home;
+        profile.more.crashes = crashes(config, [home[0].stalls, home[1].stalls])?;
         // A head that goes up to find its place does so before it goes across
         // anything.
         if home[2].at_max {
@@ -971,6 +972,9 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
     Ok((beam, laser))
 }
 
+/// Klipper's section for a nozzle that feels the bed with a load cell.
+pub const LOAD_CELL: &str = "load_cell_probe";
+
 /// What feels the bed, if anything, and whether its pin is connected to ground when
 /// it does.
 fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
@@ -984,6 +988,13 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
     } else if config.has("smart_effector") {
         // Duet's, or whatever else feels the nozzle being pushed.
         ("smart_effector", false, "pin")
+    } else if config.has(LOAD_CELL) {
+        // Only a board that it is wired to can stop in time.
+        let pin = config.get(LOAD_CELL, "dout_pin");
+        match pin.is_some_and(|pin| config.is_on_board(pin)) {
+            true => (LOAD_CELL, false, "dout_pin"),
+            false => return Err(wrong(LOAD_CELL, "dout_pin", Why::Unsupported)),
+        }
     } else if homes {
         return Err(wrong("probe", "z_offset", Why::Missing));
     } else {
@@ -1001,7 +1012,11 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         pin,
         homes,
         samples: samples(config, section)?,
+        weighs: section == LOAD_CELL,
     };
+    if probe.weighs && !homes {
+        return Err(wrong("stepper_z", "endstop_pin", Why::Unsupported));
+    }
     Ok(Some((probe, is_reversed(config.get(section, key)))))
 }
 
@@ -1050,6 +1065,17 @@ pub(crate) fn places<const D: usize, const N: usize>(
     match count % D {
         0 => Ok(out),
         _ => Err(wrong(section, key, Why::Number)),
+    }
+}
+
+/// Whether X's and Y's motors feel if the head is held up in a print. Either of them moves the head
+/// both ways on many machines, so it takes both, and that they feel their ends like that as well.
+fn crashes(config: &Config<'_>, stalls: [bool; 2]) -> Result<bool, Wrong> {
+    let there = ["crash_detect stepper_x", "crash_detect stepper_y"].map(|name| config.has(name));
+    match there {
+        [false, false] => Ok(false),
+        [true, true] if stalls == [true; 2] => Ok(true),
+        _ => Err(wrong("crash_detect", "crash_sgt", Why::Clash)),
     }
 }
 
@@ -1627,6 +1653,9 @@ fn wired(
     }) && !config.found(probe, "probe", "pin")
     {
         config.found(probe, "smart_effector", "pin");
+    }
+    if config.has(LOAD_CELL) {
+        config.found(Does::Weighs, LOAD_CELL, "dout_pin");
     }
     if config.has("z_offset_calibration") {
         config.found(Does::Feels(PRESSED), "probe_pressure", "pin");

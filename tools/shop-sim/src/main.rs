@@ -401,6 +401,44 @@ impl hs_device::Machine for Workshop {
         world.with(|shop, drives| shop.request(owner, request, drives))
     }
 
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        let mut world = self.0.lock().expect("no panics");
+        world.with(|shop, drives| shop.request_from(asker, request, drives))
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.0.lock().expect("no panics").shop.set_people(people);
+    }
+
+    fn events(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::events()
+    }
+
+    fn happened(&mut self) -> Option<&'static str> {
+        self.0.lock().expect("no panics").shop.happened()
+    }
+
+    fn actions(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::actions(&self.0.lock().expect("no panics").shop)
+    }
+
+    fn act(&mut self, what: &str, with: &[u8]) -> bool {
+        let shop = &mut self.0.lock().expect("no panics").shop;
+        hs_shop_device::act(shop, what, with)
+    }
+
+    fn may_watch(&self, asker: &hs_device::Asker<'_>) -> bool {
+        self.0.lock().expect("no panics").shop.may_watch(asker)
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.0.lock().expect("no panics").shop.may_hear(asker)
+    }
+
     fn picture_room(&self) -> Option<u32> {
         self.1.as_ref().map(|_| 2_000_000)
     }
