@@ -3,6 +3,8 @@
 //! Which boards a printer has of its own, and what is wired to them: read from its
 //! `printer.cfg`, by the core with the network.
 
+use crate::cell::Is;
+use crate::eddy::{Drift, Eddy};
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -204,8 +206,8 @@ pub struct Board {
     pub shakes: Vec<Accelerometer>,
     /// Whether those of X and Y stop by themselves if one of them is held up in a print.
     pub crash: bool,
-    /// What says how hard the nozzle is pushed.
-    pub cell: Option<Cell>,
+    /// What says how hard the nozzle is pushed, or how near the bed is.
+    pub cell: Option<Is>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
 }
@@ -454,6 +456,32 @@ fn chip_31856(config: &Config<'_>, section: &str, kind: &'static str) -> Result<
     let (_, average) = average.ok_or(wrong(kind, "tc_averaging_count", Why::Number))?;
     let filter = u8::from(config.is_yes(section, "tc_use_50Hz_filter"));
     Ok(Vec::from([0x80, 0x80 | filter, average | is, 0x03]))
+}
+
+/// What becomes of how fast a coil swings as it gets warmer, if somebody has found that out:
+/// Klipper's `[temperature_probe]` of the same name.
+fn drift(config: &Config<'_>, coil: &str) -> Result<Option<Drift>, Wrong> {
+    const S: &str = "temperature_probe";
+    let own = coil.split_once(' ').map_or("", |(_, own)| own.trim());
+    let is_it = |name: &&str| hs_cnc::is_extra(name) == Some((S, own));
+    let Some(section) = config.sections().find(is_it) else {
+        return Ok(None);
+    };
+    let warm = config.number_in(section, S, "calibration_temp", 0.0, -50.0..=300.0)?;
+    let no = wrong(S, "drift_calibration", Why::Number);
+    let numbers = config.pieces(section, "drift_calibration");
+    let numbers: Result<Vec<f64>, _> = numbers.map(str::parse).collect();
+    let numbers = numbers.map_err(|_| no)?;
+    let (curves, rest) = numbers.as_chunks::<3>();
+    if !rest.is_empty() {
+        return Err(no);
+    }
+    // Without either of them nobody knows what to make of it.
+    if curves.is_empty() || warm < 1e-6 {
+        return Ok(None);
+    }
+    let sensor = hs_cnc::sensor_of(config, section, S)? as u8;
+    Ok(Some(Drift::new(sensor, warm.into(), curves.to_vec())))
 }
 
 impl Wiring {
@@ -937,8 +965,11 @@ impl Wiring {
     /// Finds what weighs, if the nozzle feels the bed by that.
     fn add_cell(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         const S: &str = hs_cnc::LOAD_CELL;
-        if !settings.profile.probe.is_some_and(|probe| probe.weighs) {
+        let Some(probe) = settings.profile.probe.filter(|probe| probe.weighs) else {
             return Ok(());
+        };
+        if probe.eddy.is_some() {
+            return self.add_coil(config, probe.height);
         }
         let pin = |key: &'static str| {
             let text = config.get(S, key).ok_or(wrong(S, key, Why::Missing))?;
@@ -1002,24 +1033,70 @@ impl Wiring {
             clock: clock.into(),
             data: data.into(),
         };
-        // The board can only stop what is on it.
+        let on = data.board;
+        self.has_cell(on, Is::Load(cell))
+            .ok_or(wrong(S, "dout_pin", Why::Clash))
+    }
+
+    /// A board has what feels the bed. `None` if it cannot stop what it has to: only what is on it.
+    fn has_cell(&mut self, name: &str, is: Is) -> Option<()> {
         let lifts = |board: &&Board| board.motors.iter().any(|motor| motor.axis == 2);
         let mut lifting = self.boards.iter().filter(lifts);
-        let is_alone = lifting.next().map(|board| board.name.as_str()) == Some(data.board);
-        if !is_alone || lifting.next().is_some() {
-            return Err(wrong(S, "dout_pin", Why::Clash));
+        let is_alone = lifting.next().map(|board| board.name.as_str()) == Some(name);
+        (is_alone && lifting.next().is_none()).then_some(())?;
+        let mut boards = self.boards.iter_mut();
+        boards.find(|it| it.name == name)?.cell = Some(is);
+        Some(())
+    }
+
+    /// Finds the coil that measures how near the bed is, and what is known of it.
+    fn add_coil(&mut self, config: &Config<'_>, low: f32) -> Result<(), Wrong> {
+        const S: &str = hs_cnc::EDDY;
+        let Some(section) = hs_cnc::eddy(config) else {
+            return Ok(());
+        };
+        let name = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+        let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            match config.get(section, key) {
+                None => Ok(None),
+                Some(_) => match on(key).filter(|pin| pin.board == name) {
+                    Some(pin) => Ok(Some(pin.into())),
+                    None => Err(wrong(S, key, Why::Clash)),
+                },
+            }
+        };
+        let or = |key, usual, range| config.number_in(section, S, key, usual, range);
+        let no = wrong(S, "calibrate", Why::Number);
+        // How high it was, and how fast it swung then.
+        let mut curve = Vec::new();
+        for pair in config.pieces(section, "calibrate") {
+            let (height, hertz) = pair.split_once(':').ok_or(no)?;
+            let number = |text: &str| text.trim().parse::<f64>().map_err(|_| no);
+            curve.push((number(hertz)?, number(height)?));
         }
-        if let Some(board) = self.boards.iter_mut().find(|it| it.name == data.board) {
-            board.cell = Some(cell);
-        }
-        Ok(())
+        curve.sort_by(|a: &(f64, f64), b| a.0.total_cmp(&b.0));
+        // Two at once would be no place at all.
+        curve.dedup_by(|a, b| a.0 == b.0);
+        let coil = Eddy {
+            pair: two(config, (section, S), &pin, (0x2a, 4e5))?,
+            ready: pin("intb_pin")?,
+            clock: or("frequency", 12e6, 2e6..=40e6)?,
+            fastest: or("max_sensor_hz", 5e6, 3e6..=2e7)?,
+            current: or("reg_drive_current", 15.0, 0.0..=31.0)? as u8,
+            curve,
+            low,
+            drift: drift(config, section)?,
+        };
+        self.has_cell(name, Is::Coil(coil))
+            .ok_or(wrong(S, "i2c_mcu", Why::Clash))
     }
 
     /// Finds the motors that feel for themselves that they are at their end.
     fn add_stalls(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
         for (i, section) in AXES.into_iter().enumerate() {
-            let weighs = i == 2 && self.boards.iter().any(|board| board.cell.is_some());
+            let weighs = i == 2 && settings.profile.probe.is_some_and(|probe| probe.weighs);
             if !settings.profile.home[i].stalls || weighs {
                 continue;
             }
@@ -1108,10 +1185,7 @@ impl Wiring {
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
             probe_pin: self.does(|does| *does == Does::ProbePin),
             feels: (0..SWITCHES as u8)
-                .filter(|i| {
-                    let weighs = *i == 2 && self.does(|does| *does == Does::Weighs);
-                    weighs || self.does(|does| *does == Does::Feels(*i))
-                })
+                .filter(|i| self.does(|does| [Does::Weighs(*i), Does::Feels(*i)].contains(does)))
                 .fold(0, |all, i| all | 1 << i),
             lights: self.does(|does| matches!(does, Does::Chain(..))),
         }

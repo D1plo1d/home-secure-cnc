@@ -1084,7 +1084,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             }
             link.programs(|i, program| boards.set_program(now, i, program));
-            boards.tend(now, controller.is_seeking(), controller.arms());
+            let near = controller.is_seeking();
+            boards.tend(now, near, controller.arms(), controller.coil());
             shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());

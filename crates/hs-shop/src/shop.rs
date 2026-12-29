@@ -1443,6 +1443,7 @@ impl<F: Files> Shop<F> {
         let station = &mut self.stations[i];
         station.macros.tick(self.now);
         station.macros.press(status.buttons);
+        station.macros.warms(&status);
         let was = core::mem::replace(
             &mut station.stood,
             (status.state, status.tired, status.filament),
