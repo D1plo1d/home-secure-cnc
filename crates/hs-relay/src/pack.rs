@@ -69,14 +69,10 @@ impl Which {
         }
     }
 
-    /// The first of them, from 0.
-    fn first(&self) -> u8 {
-        (self.found.trailing_zeros() % 16) as u8
-    }
-
-    /// Whether there is more than one.
-    pub(crate) fn are_several(&self) -> bool {
-        self.found.count_ones() > 1
+    /// All of them, from 0, the lowest first. Without a word about it, that is the first.
+    pub(crate) fn all(&self) -> impl Iterator<Item = u8> {
+        let found = self.found.max(1);
+        (0..16).filter(move |no| found & 1 << no != 0)
     }
 }
 
@@ -166,11 +162,6 @@ impl Pack {
         }
     }
 
-    /// Which of the file's filaments it prints with, from 0.
-    pub(crate) fn filament(&self) -> u8 {
-        self.which.first()
-    }
-
     fn finish(&mut self) {
         let (sum, len) = (self.crc.clone().finalize(), self.len);
         self.put(b"PK\x07\x08");
@@ -185,9 +176,12 @@ impl Pack {
             md5.push_str(&format!("{byte:02X}"));
         }
         self.add("Metadata/plate_1.gcode.md5", &md5);
+        let filaments = self.which.all();
+        let filaments: String = filaments
+            .map(|no| format!("<filament id=\"{}\"/>", no + 1))
+            .collect();
         let about = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config><header><header_item key=\"X-BBL-Client-Type\" value=\"slicer\"/></header><plate><metadata key=\"index\" value=\"1\"/><filament id=\"{}\"/></plate></config>\n",
-            self.filament() + 1
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config><header><header_item key=\"X-BBL-Client-Type\" value=\"slicer\"/></header><plate><metadata key=\"index\" value=\"1\"/>{filaments}</plate></config>\n"
         );
         self.add("Metadata/slice_info.config", &about);
         let start = self.at;
@@ -219,6 +213,7 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::process::{Command, Stdio};
+    use std::vec;
 
     /// What Python, which has a zip reader of its own, finds in it.
     const LOOK: &str = "
@@ -241,8 +236,7 @@ print(len(g), len(z.namelist()), 'filament id=\"3\"' in z.read('Metadata/slice_i
         for piece in gcode.as_bytes().chunks(777) {
             pack.feed(piece);
         }
-        assert_eq!((pack.filament(), pack.left), (2, 0));
-        assert!(!pack.which.are_several());
+        assert_eq!((pack.which.all().collect(), pack.left), (vec![2], 0));
         assert_eq!(pack.at as usize, pack.out.len());
         let mut python = Command::new("python3")
             .args(["-c", LOOK])
@@ -262,11 +256,11 @@ print(len(g), len(z.namelist()), 'filament id=\"3\"' in z.read('Metadata/slice_i
     #[test]
     fn several_filaments_are_noticed() {
         let mut which = Which::default();
-        which.look(b"T0\nG1 X1\n");
-        assert!(!which.are_several());
-        which.look(b"T3 ; the next\nT");
-        assert!(!which.are_several());
+        assert_eq!(which.all().collect::<Vec<_>>(), [0]);
+        which.look(b"T1\nG1 X1\n");
+        which.look(b"T5 ; the next\nT");
+        assert_eq!(which.all().collect::<Vec<_>>(), [1]);
         which.look(b"3\r\n");
-        assert!(which.are_several());
+        assert_eq!(which.all().collect::<Vec<_>>(), [1, 3]);
     }
 }

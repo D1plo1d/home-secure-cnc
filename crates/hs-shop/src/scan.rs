@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::{Material, Needs};
+use crate::{Material, Needs, Strand};
 use alloc::string::String;
+use alloc::vec::Vec;
 use hs_cnc::{Kind, Line};
 
 /// The longest line looked at. What slicers have to say is shorter.
@@ -91,6 +92,13 @@ pub struct Scanner {
     /// The filaments that a print changes to, by their number in the slicer's list, and what
     /// is said about each in there.
     fed: u16,
+    /// The one in use, once it has said so, and the one that something was laid down with last.
+    /// Those that anything was, in that order, how often it changed, and how much each took.
+    tool: Option<u8>,
+    laying: Option<u8>,
+    order: Vec<u8>,
+    changes: u32,
+    pushed: [f32; 16],
     kinds: String,
     colours: String,
 }
@@ -125,6 +133,8 @@ impl Scanner {
                 lit: None,
                 sheet: String::new(),
                 bits: String::new(),
+                filaments: Vec::new(),
+                changes: 0,
                 eyes: 0,
             },
             said_seconds: None,
@@ -148,6 +158,11 @@ impl Scanner {
             speed: 0.0,
             tools: [0; 16],
             fed: 0,
+            tool: None,
+            laying: None,
+            order: Vec::new(),
+            changes: 0,
+            pushed: [0.0; 16],
             kinds: String::new(),
             colours: String::new(),
         }
@@ -169,19 +184,26 @@ impl Scanner {
     pub fn finish(mut self) -> Needs {
         self.end_line();
         let mut needs = self.needs;
-        // Without a word about it, that is the first in the list.
-        let which = (self.fed.trailing_zeros() % 16) as usize;
-        let of = |list: &str| -> String {
-            let one = list.split([';', ',']).nth(which).unwrap_or("").trim();
-            one.trim_matches('"').into()
+        let material = |which: u8, mut material: Material| {
+            let of = |list: &str| -> String {
+                let one = list.split([';', ',']).nth(which.into()).unwrap_or("");
+                one.trim().trim_matches('"').into()
+            };
+            let (kind, colour) = (of(&self.kinds), of(&self.colours));
+            if !kind.is_empty() {
+                material.kind = kind.to_ascii_uppercase();
+            }
+            if colour.len() == 7 && colour.starts_with('#') {
+                material.colour = colour.to_ascii_lowercase();
+            }
+            material
         };
-        let (kind, colour) = (of(&self.kinds), of(&self.colours));
-        if !kind.is_empty() {
-            needs.material.kind = kind.to_ascii_uppercase();
+        if self.order.is_empty() && self.fed != 0 {
+            self.order.push(self.fed.trailing_zeros() as u8);
         }
-        if colour.len() == 7 && colour.starts_with('#') {
-            needs.material.colour = colour.to_ascii_lowercase();
-        }
+        // Without a word about it, that is the first in the list.
+        let first = self.order.first().copied().unwrap_or(0);
+        needs.material = material(first, needs.material);
         let mut room = self.laid;
         if self.spins || room.min[0] > room.max[0] {
             room = self.all;
@@ -193,8 +215,10 @@ impl Scanner {
             };
             needs.material = Material::default();
             needs.heat = [0.0; 2];
+            self.fed = 0;
         }
         if self.is_needle {
+            self.fed = 0;
             // Where it turns its needle it lays nothing down.
             room = self.all;
             (needs.kind, needs.version) = (Kind::Needle, 3);
@@ -214,6 +238,28 @@ impl Scanner {
         needs.reach = room.reach;
         needs.seconds = self.said_seconds.unwrap_or(self.travelled as u32);
         needs.filament = self.said_filament.unwrap_or(self.e_high as f32);
+        if self.fed != 0 {
+            // The slicer may count what is only wasted in a macro, or in its own way.
+            let all: f32 = self
+                .order
+                .iter()
+                .map(|no| self.pushed[usize::from(*no)])
+                .sum();
+            let share = |no: u8| match all > 0.0 {
+                true => self.pushed[usize::from(no)].max(0.0) / all,
+                false => 1.0,
+            };
+            let strand = |no: &u8| Strand {
+                no: *no,
+                material: material(*no, Material::default()),
+                length: share(*no) * needs.filament,
+            };
+            needs.filaments = self.order.iter().map(strand).collect();
+            if needs.has_several() {
+                needs.changes = self.changes;
+                needs.version = needs.version.max(5);
+            }
+        }
         needs.tools = self.tools.iter().map(|t| t.count_ones() as u8).sum();
         // The first is in the machine already when the file begins.
         needs.tools = needs.tools.max(needs.bits.lines().count() as u8);
@@ -371,7 +417,16 @@ impl Scanner {
                 }
                 (b'M', _) => return,
                 // Bambu Lab's use higher ones for something else.
-                (b'T', 0..160) if line.words().len() == 1 => self.fed |= 1 << value as u16,
+                (b'T', 0..160) if line.words().len() == 1 => {
+                    let tool = value as u8;
+                    self.fed |= 1 << tool;
+                    if self.tool.replace(tool).is_none() {
+                        // What came before was with this one, too.
+                        self.pushed[usize::from(tool)] = core::mem::take(&mut self.pushed[0]);
+                        self.laying = self.laying.map(|_| tool);
+                        self.order.iter_mut().for_each(|no| *no = tool);
+                    }
+                }
                 _ => {}
             }
         }
@@ -402,6 +457,8 @@ impl Scanner {
         };
         self.travelled += far.max(if far == 0.0 { pushed.abs() } else { 0.0 }) / self.feed;
         self.e_high += pushed;
+        let tool = self.tool.unwrap_or(0);
+        self.pushed[usize::from(tool)] += pushed as f32;
         let offset = |letter| line.number(letter).unwrap_or(0.0) * scale;
         let centre = [offset(b'I'), offset(b'J')];
         let arc = (motion >= 2 && centre != [0.0; 2]).then_some(centre);
@@ -419,6 +476,12 @@ impl Scanner {
             // Where material is laid matters for a printer: it goes no further than
             // it can on its way there. For a mill, everywhere.
             if pushed > 0.0 {
+                if self.laying != Some(tool) {
+                    self.changes += u32::from(self.laying.replace(tool).is_some());
+                    if !self.order.contains(&tool) {
+                        self.order.push(tool);
+                    }
+                }
                 self.laid.take(before);
                 self.laid.take(self.at);
             }

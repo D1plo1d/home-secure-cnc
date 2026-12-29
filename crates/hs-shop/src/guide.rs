@@ -2,7 +2,7 @@
 
 use crate::shop::Drive;
 use crate::{Material, RollId};
-use hs_cnc::{Command, NOZZLE, Reason, State};
+use hs_cnc::{Command, NOZZLE, Reason, State, Status};
 
 /// Where a change of material has got to. Some steps the machine takes, some a
 /// person does and says so.
@@ -31,6 +31,8 @@ pub struct Guide {
     pub step: Step,
     /// What to load; nothing to only unload.
     pub to: Option<Material>,
+    /// Where in the machine, counted from 0.
+    pub spot: usize,
     /// The roll that is on.
     pub roll: Option<RollId>,
     /// The roll that comes off, from when it is out until a person has taken it away.
@@ -50,8 +52,23 @@ pub struct Guide {
 /// How much to push through to get rid of the last colour, in millimetres.
 const PURGE: f32 = 60.0;
 
+/// The heater of the print head in use, how hot that is, how hot it should be, and how hot when the
+/// job goes on.
+fn nozzle(status: &Status) -> (usize, [f32; 3]) {
+    match status.nozzle {
+        (0, _) => {
+            let all = [status.heat, status.heat_target, status.heat_again];
+            (NOZZLE, all.map(|heat| heat[NOZZLE]))
+        }
+        (which, heat) => (which.into(), heat),
+    }
+}
+
 impl Guide {
+    /// `spot`: where in the machine. `head`: which print head that is, if it has several.
     pub(crate) fn new(
+        spot: usize,
+        head: Option<u8>,
         from: Option<&Material>,
         to: Option<(Material, RollId)>,
         way: f32,
@@ -60,22 +77,28 @@ impl Guide {
         if from.is_none() && to.is_none() {
             return None;
         }
-        let status = drive.status();
-        let state = status.state;
+        let state = drive.status().state;
         if !matches!(state, State::Idle | State::Waiting(_))
             || state == State::Waiting(Reason::Height)
         {
             return None;
         }
+        if let Some(head) = head.filter(|head| *head != drive.status().feed) {
+            // In the middle of a job the one in use has to stay that.
+            drive.command(Command::Head(head)).ok()?;
+        }
+        let status = drive.status();
+        let (heater, [_, target, again]) = nozzle(&status);
         let (to, roll) = to.unzip();
         let mut guide = Self {
             step: Step::HeatNew,
             hot: 0.0,
             before: match state {
                 // It may be off by now, as it has waited for long.
-                State::Waiting(_) => status.heat_target[NOZZLE].max(status.heat_again[NOZZLE]),
+                State::Waiting(_) => target.max(again),
                 _ => 0.0,
             },
+            spot,
             roll,
             old: None,
             spent: false,
@@ -90,7 +113,7 @@ impl Guide {
         } else {
             guide.hot = guide.new_heat();
         }
-        drive.command(Command::Heat(NOZZLE, guide.hot)).ok()?;
+        drive.command(Command::Heat(heater, guide.hot)).ok()?;
         Some(guide)
     }
 
@@ -107,7 +130,8 @@ impl Guide {
     /// come to a new step.
     pub(crate) fn go_on(&mut self, way: f32, drive: &mut dyn Drive) -> bool {
         let status = drive.status();
-        let hot = status.heat[NOZZLE] >= self.hot - 3.0;
+        let (heater, [now, target, _]) = nozzle(&status);
+        let hot = now >= self.hot - 3.0;
         let next = match self.step {
             Step::HeatOld if hot => Step::Unload,
             Step::HeatNew if hot => Step::PushIn,
@@ -119,8 +143,8 @@ impl Guide {
                 return false;
             }
             // It may have gone cold while nobody was there.
-            Step::Load | Step::Unload if status.heat_target[NOZZLE] < self.hot => {
-                let _ = drive.command(Command::Heat(NOZZLE, self.hot));
+            Step::Load | Step::Unload if target < self.hot => {
+                let _ = drive.command(Command::Heat(heater, self.hot));
                 return false;
             }
             Step::Load if !self.moving && !hot => return false,
@@ -152,7 +176,8 @@ impl Guide {
             Step::TakeAway if self.to.is_some() => {
                 self.step = Step::HeatNew;
                 self.hot = self.new_heat();
-                let _ = drive.command(Command::Heat(NOZZLE, self.hot));
+                let (heater, _) = nozzle(&drive.status());
+                let _ = drive.command(Command::Heat(heater, self.hot));
                 false
             }
             Step::TakeAway | Step::Look => {
@@ -177,7 +202,8 @@ impl Guide {
 
     /// Puts the heat back as it was.
     pub(crate) fn leave(&self, drive: &mut dyn Drive) {
-        let _ = drive.command(Command::Heat(NOZZLE, self.before));
+        let (heater, _) = nozzle(&drive.status());
+        let _ = drive.command(Command::Heat(heater, self.before));
     }
 
     /// Whether the old is out by now.

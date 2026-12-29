@@ -23,6 +23,61 @@ const BEHIND: usize = 8;
 /// Output words in a millisecond.
 const MS: usize = 10 * SLOTS_PER_SAMPLE;
 
+/// The settings of a printer with two print heads on one carriage.
+pub const HEADS: &str = "
+[printer]
+kinematics: cartesian
+max_velocity: 300
+max_accel: 3000
+max_z_velocity: 15
+max_z_accel: 350
+[stepper_x]
+rotation_distance: 40
+microsteps: 16
+endstop_pin: ^PA0
+position_endstop: 0
+position_max: 300
+homing_speed: 50
+[stepper_y]
+rotation_distance: 40
+microsteps: 16
+position_endstop: 0
+position_max: 300
+homing_speed: 50
+[stepper_z]
+rotation_distance: 8
+microsteps: 16
+position_endstop: 0
+position_max: 250
+homing_speed: 10
+[extruder]
+rotation_distance: 23.0
+microsteps: 16
+nozzle_diameter: 0.4
+sensor_type: EPCOS 100K B57560G104F
+control: pid
+pid_kp: 21.5
+pid_ki: 1.06
+pid_kd: 109
+max_temp: 280
+[home_secure]
+filament_path: 40
+[extruder1]
+step_pin: gpio55
+dir_pin: !gpio56
+rotation_distance: 23.0
+microsteps: 16
+nozzle_diameter: 0.4
+heater_pin: gpio57
+sensor_pin: gpio54
+sensor_type: EPCOS 100K B57560G104F
+control: pid
+pid_kp: 21.5
+pid_ki: 1.06
+pid_kd: 109
+max_temp: 280
+";
+
 /// A quick bed-slinger.
 pub fn printer_profile() -> Profile {
     let home = |at, fast, slow| HomeConfig {

@@ -234,11 +234,13 @@ fn is_among(heaps: u32, key: Key) -> bool {
 /// The same for all machines that can make the same now, but for how much filament they have.
 pub(crate) fn sort_of(view: &View<'_>) -> u32 {
     let sort = w::Station {
-        loaded: view.loaded.map(wire::from_material),
         swaps: view.swaps,
         ..wire::from_can(view.can)
     };
-    hash(&sort.to_bytes())
+    let mut on = view.on.clone();
+    let more = on.more.iter_mut();
+    more.chain([&mut on.first]).for_each(|on| on.left = None);
+    hash(&crate::group::from_ons(&on, sort).to_bytes())
 }
 
 fn is_due(at: u32, now: u32) -> bool {

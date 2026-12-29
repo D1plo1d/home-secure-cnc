@@ -55,7 +55,6 @@ try {
   await tap(sheet, "With a USB cable", { exact: false });
   check(await sheet.getByRole("button", { name: "Add it" }).isDisabled(), "nothing is made up about it");
   await tap(sheet, "0.4 mm");
-  await tap(sheet, "Head 2");
   await picture("cable");
   await tap(sheet, "Add it");
   await sheet.getByText("U1 is there").waitFor({ timeout: 20000 });
@@ -69,7 +68,6 @@ try {
   await sheet.locator("#re-code").fill("11112222");
   await sheet.locator("#re-serial").fill("01p00a000000001");
   await tap(sheet, "0.4 mm");
-  await tap(sheet, "AMS 3");
   await picture("wifi");
   await tap(sheet, "Add it");
   await sheet.getByText("It does not accept the access code.").waitFor({ timeout: 20000 });
@@ -91,15 +89,25 @@ try {
   // Each says once that its bed is empty, and what is in it.
   for (const name of ["U1", "P1S"]) {
     await tap(card(name), "It is empty");
-    await about(name);
-    await tap(sheet, "Change");
-    // The app offers what it was the last time.
-    const white = sheet.getByRole("button", { name: "white", exact: true });
-    if (await white.getAttribute("aria-pressed") !== "true") await white.click();
-    await tap(sheet, "It is in there already");
-    await card(name).getByText("white PLA").waitFor();
   }
+  // They say themselves what is in them, as far as they know.
+  await about("P1S");
+  await sheet.getByText("AMS A3").waitFor();
+  await sheet.getByText("white PLA").waitFor();
+  await picture("slots");
+  await tap(sheet, "Done");
+  await about("U1");
+  await sheet.getByText("Something nobody has said").waitFor();
+  await tap(sheet, "Change Head 4");
+  await sheet.getByText("What is in Head 4?").waitFor();
+  await tap(sheet, "green");
+  await picture("said");
+  await tap(sheet, "green PLA is in it");
+  await about("U1");
+  await sheet.getByText("green PLA").waitFor();
+  await tap(sheet, "Done");
   await picture("both");
+  step("what is in each of their places they say, and otherwise somebody does");
 
   const both = gcode("Bambu Lab P1S", "PLA");
   await app.locator("#files").setInputFiles([file("Hook.gcode", gcode("Snapmaker U1", "PLA")), { name: "Clip.gcode.3mf", mimeType: "model/3mf", buffer: packed(both) }]);
@@ -114,9 +122,22 @@ try {
   await picture("done");
   check(readFileSync(join(place, "bambu/printed"), "utf8") === both, "the printer got all of its file");
   const asked = JSON.parse(readFileSync(join(place, "bambu/printed.json"), "utf8"));
-  check(asked.use_ams && asked.ams_mapping[1] === 2, "and takes the filament that is in it");
+  check(asked.use_ams && asked.ams_mapping[1] === 2, `and takes the white that is in it (${asked.ams_mapping})`);
   for (const name of ["U1", "P1S"]) await tap(card(name), "It came out well");
   step("each gets the file that was sliced for it, and prints it");
+
+  // Two colours, each from where it is, whatever the slicer's order.
+  const two = gcode("Bambu Lab P1S", "PLA", 10, "T0").replace("ABS;PLA", "PLA;PLA").replace("#000000;#FFFFFF", "#FAFAFA;#1010F0");
+  await app.locator("#files").setInputFiles([{ name: "Flag.gcode.3mf", mimeType: "model/3mf", buffer: packed(two) }, file("Sign.gcode", two.replace("Bambu Lab P1S", "Snapmaker U1").replace("#FAFAFA", "#309048"))]);
+  await sheet.getByRole("button", { name: /^Make 2 parts/ }).click();
+  await card("P1S").getByText("Flag is done").waitFor({ timeout: 60000 });
+  await card("U1").getByText("Sign is done").waitFor({ timeout: 60000 });
+  const mapped = JSON.parse(readFileSync(join(place, "bambu/printed.json"), "utf8")).ams_mapping;
+  check(JSON.stringify(mapped) === "[2,0]", `the white from the third slot, the blue from the first (${mapped})`);
+  const heads = JSON.parse(readFileSync(join(place, "moonraker/heads.json"), "utf8"));
+  check(heads[0] === 3 && heads[1] === 2 && heads.used === "2,3", `the green from the fourth head, the blue from the third (${JSON.stringify(heads)})`);
+  for (const name of ["U1", "P1S"]) await tap(card(name), "It came out well");
+  step("and prints in two colours");
 
   // The device is off for a while, and the printer goes on by itself.
   await app.locator("#files").setInputFiles([{ name: "Long.gcode.3mf", mimeType: "model/3mf", buffer: packed(gcode("Bambu Lab P1S", "PLA", 30, ";WAIT")) }]);
