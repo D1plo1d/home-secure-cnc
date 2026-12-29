@@ -182,6 +182,7 @@ impl Printer {
                 scale: 0.0,
             },
             laser: None,
+            turns: false,
             corner: [None; 3],
             cura: String::new(),
             way: 80.0,

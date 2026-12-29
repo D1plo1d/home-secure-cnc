@@ -1425,6 +1425,54 @@ fn a_laser_waits_for_somebody_who_stays_with_it() {
 }
 
 #[test]
+fn a_needle_waits_for_boards_and_tapes() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100), mill(), needle()]);
+    works.load(0, "PLA", "#ffffff");
+    let job = |x: u32| {
+        format!(
+            "; for a needle\n; tool 1 = 1 × 10k\nG21\nG90\nM82\nG92 E0\nG1 Z20 F6000\nG1 X{x} Y10 F6000\n\
+             G1 Z2 F900\nG4 P100\nG1 Z20\nG1 X50 Y40 E90 F6000\nG1 Z3 F900\nG1 Z20\nM2\n"
+        )
+    };
+    let far = works.file("far", &job(290));
+    works
+        .shop
+        .add(package("far", 1, vec![part("far", 1, &[far])]))
+        .unwrap();
+    (0..3).for_each(|i| assert!(works.shop.clear(i, true)));
+    for _ in 0..200 {
+        works.step();
+    }
+    // Neither the printer nor the mill has anything to do with it.
+    assert!(matches!(works.shop.stations[0].work, Work::Clear));
+    assert!(matches!(works.shop.stations[1].work, Work::Clear));
+    assert!(matches!(works.shop.stations[2].work, Work::SetUp(_)));
+    let start = |works: &mut Works| works.with(|shop, drives| shop.set_up(2, drives[2]));
+    let ask = |works: &mut Works, command| works.with(|_, drives| drives[2].command(command));
+    let rests = |w: &Works| w.rigs[2].status().state == State::Idle && !w.rigs[2].status().moving;
+    assert_eq!(start(&mut works), Err(Refusal::NotHomed));
+    ask(&mut works, Command::Home([true; 3])).unwrap();
+    works.until(60, "it is home", |w| {
+        rests(w) && w.rigs[2].status().homed == [true; 3]
+    });
+    // With the zero here it would run out of room on the way to a tape.
+    ask(&mut works, Command::Jog([20.0, 20.0, 0.0], 60.0)).unwrap();
+    works.until(30, "it is there", rests);
+    ask(&mut works, Command::Jog([0.0, 0.0, -50.0], 20.0)).unwrap();
+    works.until(30, "it is down", rests);
+    ask(&mut works, Command::Zero([true; 3])).unwrap();
+    assert_eq!(start(&mut works), Err(Refusal::OutOfBounds));
+    ask(&mut works, Command::Jog([-15.0, 0.0, 0.0], 60.0)).unwrap();
+    works.until(30, "it is back", rests);
+    ask(&mut works, Command::Zero([true; 3])).unwrap();
+    start(&mut works).unwrap();
+    works.until(90, "it is done", |w| {
+        matches!(w.shop.stations[2].work, Work::Done(_, Ended::Done))
+    });
+    assert!((works.rigs[2].0.position()[3] - 90.0).abs() < 0.2);
+}
+
+#[test]
 fn one_machine_prints_and_cuts() {
     let mut works = Works::new(vec![mixed(), mill()]);
     works.load(0, "PLA", "#ffffff");

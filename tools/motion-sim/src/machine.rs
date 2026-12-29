@@ -40,7 +40,7 @@ pub fn printer_profile() -> Profile {
     engine.machine.pressure_smooth = 0.04;
     Profile {
         tools: Tools::only(Kind::Printer),
-        offset: [[0.0; 2]; 3],
+        offset: [[0.0; 2]; 4],
         engine,
         home_order: [0, 1, 2],
         home: [
@@ -87,6 +87,7 @@ pub fn printer_profile() -> Profile {
         retract: 2.0,
         spindle: 0.0,
         laser: None,
+        turns: false,
         sensor: FilamentSensor::Switch,
         shaping: None,
         retraction: None,
@@ -278,6 +279,9 @@ pub struct Machine<const N: usize = 128> {
     pub outputs: Outputs,
     /// How high what the probe touches is, in the machine.
     pub plate: f64,
+    /// How high the top of what is milled is at each place, in the machine, if the tool touches
+    /// it off by itself.
+    pub stock: Option<fn(f64, f64) -> f64>,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
@@ -371,6 +375,7 @@ impl<const N: usize> Machine<N> {
             powers: VecDeque::new(),
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
+            stock: None,
             bed: |_, _| 0.0,
             pin: (false, false, 0),
             dragged: 0,
@@ -567,7 +572,7 @@ impl<const N: usize> Machine<N> {
         }
         self.fed_before = at[3];
         let mut inputs = Inputs {
-            probe: at[2] <= self.plate,
+            probe: at[2] <= self.plate || self.stock.is_some_and(|top| at[2] <= top(at[0], at[1])),
             no_filament: self.no_filament,
             // The pin changes every 3 mm, as those that can be bought do.
             wheel: self.went_by % 6.0 >= 3.0,

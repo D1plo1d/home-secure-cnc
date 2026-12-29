@@ -19,4 +19,5 @@ hs-macro.workspace = true
 workspace = true
 
 [dev-dependencies]
+hs-board = { path = "../../crates/hs-board" }
 serde_json = "1"
