@@ -300,7 +300,7 @@ impl Settings {
     }
 
     /// The same, and `each` is told of every pin that is on a board of the machine's own, but
-    /// for those of the motors: [`Config::motor_pin`].
+    /// for those of the motors: [`Config::pin`].
     pub fn read_pins<'o>(
         text: &str,
         out: &'o mut Option<Self>,

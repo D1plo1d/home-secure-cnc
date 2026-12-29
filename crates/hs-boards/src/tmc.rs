@@ -42,7 +42,7 @@ pub const KINDS: [&str; 5] = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc51
 /// A chip that drives a motor, and what it is told.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registers {
-    /// Which of [`TABLES`] it is.
+    /// Which of `TABLES` it is.
     pub kind: u8,
     /// What it is told at first, in this order.
     pub all: Vec<(u8, u32)>,
