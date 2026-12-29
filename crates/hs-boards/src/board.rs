@@ -655,8 +655,7 @@ impl Board {
             program
                 .sensors
                 .iter()
-                // One that has not answered yet, or never does, keeps nobody waiting.
-                .all(|sensor| sensor.reading.is_some() || sensor.talk.is_some())
+                .all(|sensor| sensor.reading.is_some())
                 && program.switches.iter().all(known)
                 && program
                     .drivers

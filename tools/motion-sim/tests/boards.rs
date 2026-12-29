@@ -5,7 +5,7 @@
 //! everything; CI sets `OWN_BOARD`, and then they do not.
 
 use hs_boards::Wiring;
-use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, Settings, State, Status};
+use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, HeatFault, Settings, State, Status};
 use motion_sim::board::{Sim, UUID, built};
 use motion_sim::machine::Machine;
 
@@ -1137,19 +1137,18 @@ fn chips_say_how_warm_the_air_is() {
         all.any(|[reads, ..]| (reads - machine.blocks[5].now).abs() < 0.3 && reads > 26.0)
     };
     assert!(reads(&machine), "{:?}", status(&machine).extras);
-    // Nobody answers for a while, which stops nothing.
-    board(&mut machine).paired_in = false;
-    machine.run(12_000);
-    assert!(!reads(&machine), "{:?}", status(&machine).extras);
-    assert!(is_ready(&machine));
-    board(&mut machine).paired_in = true;
-    machine.blocks[5].set(40.0);
-    machine.run(4_000);
-    assert!(reads(&machine), "{:?}", status(&machine).extras);
     // It is warmer than it may be.
     machine.blocks[5].set(80.0);
-    let hot = State::Stopped(Fault::Heat(5, hs_cnc::HeatFault::TooHot));
+    let hot = State::Stopped(Fault::Heat(5, HeatFault::TooHot));
     assert!(machine.until(15, |machine| status(machine).state == hot));
+
+    // Or nobody answers any more.
+    let mut machine = with_boards(&text).unwrap();
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    board(&mut machine).paired_in = false;
+    let gone = |i| State::Stopped(Fault::Heat(i, HeatFault::Sensor));
+    let is_gone = |machine: &Machine| [gone(4), gone(5)].contains(&status(machine).state);
+    assert!(machine.until(20, is_gone), "{:?}", status(&machine));
 }
 
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
