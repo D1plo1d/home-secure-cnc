@@ -220,7 +220,7 @@ impl Engine {
     /// The numbers of the files for the copper in front and at the back, and for the edge, 0 for
     /// none ‖ how many drill files, and their numbers ‖ how thick, below it, above it, how near a
     /// drill has to be, copies along X and Y ‖ bridges: how high (0: none), wide, apart ‖ pins: how
-    /// wide (0: none), how deep ‖ places to feel along X and Y (0: none) ‖ whether there is a tool
+    /// wide (0: none), how deep, and whether a camera looks for their holes ‖ places to feel along X and Y (0: none) ‖ whether there is a tool
     /// for the copper, it, how wide it goes round, how far its lines are apart ‖ the same for one
     /// that cuts out ‖ how many drills, and each.
     fn mill(&mut self, of: &mut Numbers<'_>, said: &mut dyn FnMut(f64)) -> Asked<Vec<u8>> {
@@ -257,7 +257,8 @@ impl Engine {
         let bridges =
             (high > 0.0 && wide > 0.0 && apart > 0.0).then_some(Bridges { high, wide, apart });
         let (width, deep) = (of.within(0.0, 20.0)?, of.within(0.0, 50.0)?);
-        let pins = (width > 0.0).then_some(Pins { width, deep });
+        let seen = of.is()?;
+        let pins = (width > 0.0).then_some(Pins { width, deep, seen });
         let feels = [of.within(0.0, 9.0)? as usize, of.within(0.0, 9.0)? as usize];
         let feels = (feels[0] > 2 && feels[1] > 2).then_some(feels);
         let how = How {
@@ -321,9 +322,11 @@ impl Engine {
 /// How long the names are ‖ the names, one on each line: what it is all called, and each kind of
 /// part ‖ whether the needle turns, and is switched; how high it goes across, how fast across and
 /// down, how fast it speeds up, how long it waits to take and to let go, how far it presses, and
-/// whether it shows every place first ‖ how many kinds: how thick, whether they are even ‖ how many
-/// tapes: which kind, where, the way, how far apart, how they lie, how many ‖ how many boards:
-/// where, and turned by how much ‖ how many parts: which kind, where, and turned by how much.
+/// whether it shows every place first; whether a camera looks up, and one down; whether there is a
+/// place for waste, and where ‖ how many kinds: how thick, whether they are even ‖ how many
+/// tapes: which kind, where, the way, how far apart, how they lie, how many, whether there is a
+/// hole, and where and how wide ‖ how many boards: where, turned by how much, and how many marks:
+/// where and how wide ‖ how many parts: which kind, where, and turned by how much.
 ///
 /// Comes back: how long the numbers are ‖ how long it takes, how many are put on, the lowest and
 /// the highest X and Y ‖ for each tape how many are used ‖ for each that is left: which board, which
@@ -348,6 +351,9 @@ fn put_on(input: &[u8]) -> Asked<Vec<u8>> {
         waits: [of.within(0.0, 10_000.0)?, of.within(0.0, 10_000.0)?],
         press: of.within(0.0, 2.0)?,
         shows: of.is()?,
+        up: of.is()?,
+        down: of.is()?,
+        waste: if of.is()? { Some(of.some()?) } else { None },
     };
     let mut sorts = Vec::new();
     for _ in 0..of.count()? {
@@ -365,14 +371,17 @@ fn put_on(input: &[u8]) -> Asked<Vec<u8>> {
             apart: of.within(0.0, 1000.0)?,
             lies: of.next()?,
             count: of.within(0.0, 1e6)? as usize,
+            hole: if of.is()? { Some(of.some()?) } else { None },
         });
     }
     let mut bases = Vec::new();
     for _ in 0..of.count()? {
-        bases.push(Base {
-            at: of.some()?,
-            turn: of.next()?,
-        });
+        let (at, turn) = (of.some()?, of.next()?);
+        let mut marks = [None; 4];
+        for i in 0..of.count()? {
+            *marks.get_mut(i).ok_or_else(nonsense)? = Some(of.some()?);
+        }
+        bases.push(Base { at, turn, marks });
     }
     let mut parts = Vec::new();
     for _ in 0..of.count()? {

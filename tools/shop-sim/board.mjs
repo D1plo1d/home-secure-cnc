@@ -85,7 +85,7 @@ try {
     "drills.0.width": 1, "drills.0.reach": 5, "drills.0.depth": 0.8, "drills.0.plunge": 200, "drills.0.turns": 15000, "cutter.width": 2, "cutter.reach": 6, "cutter.depth": 0.8, "cutter.turns": 15000, "cutter.feed": 900, "cutter.plunge": 200 });
   await says("It cuts 0.154 mm wide");
   await see();
-  await says("“Width of the pins, mm” is from 0.5 to 10");
+  await says("“Width of the two holes, mm” is from 0.5 to 10");
   await fill({ "how.pin": 1 });
   await see();
   await says("The drill, 1 mm would go 5.6 mm deep, and is 5 mm long");

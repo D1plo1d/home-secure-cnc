@@ -19,6 +19,8 @@ pub struct Camera {
     /// How many lines that is, of which print.
     lines: usize,
     begun: Option<(u32, [f32; 3])>,
+    /// It looks down at the table of the first machine, beside the needle.
+    down: bool,
 }
 
 const WALL: Rgb<u8> = Rgb([38, 42, 50]);
@@ -95,6 +97,8 @@ fn plate(on: &mut RgbImage, [a, b, c, d]: [[f32; 2]; 4], colour: Rgb<u8>) {
 impl Camera {
     /// `of`: as in `SHOP_CAMERA`.
     pub fn new(of: &str) -> Self {
+        let down = of == "down";
+        let of = if down { "800x600x10xjpeg" } else { of };
         let (of, is_film) = match of.strip_suffix("xjpeg") {
             Some(of) => (of, false),
             None => (of, true),
@@ -112,6 +116,7 @@ impl Camera {
             drawn: RgbImage::new(width, height),
             lines: 0,
             begun: None,
+            down,
         }
     }
 
@@ -131,8 +136,15 @@ impl Camera {
             drawn,
             lines,
             begun,
+            down,
         } = self;
         encoder.take(gets, |_| {
+            if *down {
+                let world = &mut *world.lock().expect("no panics");
+                let at = world.rigs[0].machine.position();
+                let table = world.table.as_mut().expect("SHOP_TABLE");
+                return Sees::Drawn(table.look(false, at));
+            }
             // Only for as long as it takes to look: the machines go on meanwhile.
             let (room, new, now, head, print) = {
                 let world = world.lock().expect("no panics");

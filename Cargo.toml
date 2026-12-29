@@ -22,6 +22,7 @@ hs-shop = { path = "crates/hs-shop" }
 hs-wire = { path = "crates/hs-wire" }
 hs-shake = { path = "crates/hs-shake" }
 hs-screen = { path = "crates/hs-screen" }
+hs-see = { path = "home-safe/crates/hs-see" }
 hs-proto = { path = "home-safe/crates/hs-proto" }
 hs-proto-gen = { path = "home-safe/tools/proto-gen" }
 libm = "0.2"

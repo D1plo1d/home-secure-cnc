@@ -31,20 +31,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 
 [[package]]
-name = "hs-cnc"
-version = "0.0.0"
-dependencies = [
- "hs-motion",
- "libm",
-]
-
-[[package]]
 name = "hs-boards"
 version = "0.0.0"
 dependencies = [
  "hs-cnc",
  "libm",
  "miniz_oxide",
+]
+
+[[package]]
+name = "hs-cnc"
+version = "0.0.0"
+dependencies = [
+ "hs-motion",
+ "libm",
 ]
 
 [[package]]
@@ -59,12 +59,20 @@ name = "hs-motion-bench"
 version = "0.0.0"
 dependencies = [
  "embedded-alloc",
- "hs-cnc",
  "hs-boards",
+ "hs-cnc",
  "hs-motion",
+ "hs-see",
  "libm",
  "riscv",
  "riscv-rt",
+]
+
+[[package]]
+name = "hs-see"
+version = "0.0.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

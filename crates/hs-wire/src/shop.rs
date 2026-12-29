@@ -221,11 +221,14 @@ pub struct Needs {
     pub sheet: String,
     /// Of a mill: what its tools are called, in their order, each on a line.
     pub bits: String,
+    /// Which cameras it looks through: 1 for one that looks up at the needle, 2 for one that looks
+    /// down, or both added up.
+    pub eyes: u32,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 17;
+    pub const LAST: u32 = 18;
 }
 
 impl Owned for Needs {
@@ -248,6 +251,7 @@ impl Owned for Needs {
             125 | 122 => To::F32s(&mut self.lit),
             130 => To::Text(&mut self.sheet),
             138 => To::Text(&mut self.bits),
+            144 => To::U32(&mut self.eyes),
             _ => return None,
         })
     }
@@ -270,6 +274,7 @@ impl Owned for Needs {
         f32::put_all(out, 15, &self.lit);
         some_bytes(out, 16, self.sheet.as_bytes());
         some_bytes(out, 17, self.bits.as_bytes());
+        some_u64(out, 18, u64::from(self.eyes));
     }
 }
 
@@ -656,6 +661,7 @@ pub enum RequestWhat {
     Survey(Survey),
     /// Answered with JSON: what has come of that so far.
     Surveyed(u32),
+    Sight(Sight),
 }
 
 impl RequestWhat {
@@ -696,6 +702,7 @@ impl RequestWhat {
     pub const LINE: u32 = 35;
     pub const SURVEY: u32 = 36;
     pub const SURVEYED: u32 = 37;
+    pub const SIGHT: u32 = 38;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -706,7 +713,7 @@ pub struct Request {
 
 impl Request {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 37;
+    pub const LAST: u32 = 38;
 }
 
 impl Owned for Request {
@@ -881,6 +888,11 @@ impl Owned for Request {
                 let Some(RequestWhat::Surveyed(v)) = &mut self.what else { return None };
                 To::U32(v)
             }
+            306 => {
+                if !matches!(self.what, Some(RequestWhat::Sight(_))) { self.what = Some(RequestWhat::Sight(Default::default())); }
+                let Some(RequestWhat::Sight(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
             _ => return None,
         })
     }
@@ -925,6 +937,7 @@ impl Owned for Request {
             Some(RequestWhat::Line(v)) => { put_message(out, 35, v); }
             Some(RequestWhat::Survey(v)) => { put_message(out, 36, v); }
             Some(RequestWhat::Surveyed(v)) => { put_u64(out, 37, u64::from(*v)); }
+            Some(RequestWhat::Sight(v)) => { put_message(out, 38, v); }
         }
     }
 }
@@ -1834,6 +1847,87 @@ impl Owned for Set {
     fn write(&self, out: &mut Vec<u8>) {
         some_u64(out, 1, u64::from(self.which));
         f32::put_all(out, 2, &self.to);
+    }
+}
+
+/// What `Sight::what` is one of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SightWhat {
+    /// It is this one from now on. Without a device: the webcam that is plugged in here.
+    Is(Through),
+    None,
+    /// For the one that looks down: the needle or the tool touches the middle of a round mark now.
+    Touches,
+    /// Find out how it sees the machine, by a round mark that is so many mm wide. For the one that
+    /// looks up it hangs on the needle, on a piece of paper. For the other it is what the needle has
+    /// touched. It is about in the middle of the picture now, and sharp.
+    Learn(f32),
+    /// Once both have learned: the needle is on a part so many mm thick that lies on something flat.
+    /// It is looked at from below and, put down again, from above.
+    Exact(f32),
+}
+
+impl SightWhat {
+    pub const IS: u32 = 3;
+    pub const NONE: u32 = 4;
+    pub const TOUCHES: u32 = 5;
+    pub const LEARN: u32 = 6;
+    pub const EXACT: u32 = 7;
+}
+
+/// A camera that a machine finds its way by: `docs/camera.md`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sight {
+    pub machine: u32,
+    /// 0: it looks up at what hangs on the needle. 1: it hangs beside the needle or the spindle, and
+    /// looks down.
+    pub eye: u32,
+    /// `None`: nothing, or something that is not known.
+    pub what: Option<SightWhat>,
+}
+
+impl Sight {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 7;
+}
+
+impl Owned for Sight {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.machine),
+            16 => To::U32(&mut self.eye),
+            26 => {
+                if !matches!(self.what, Some(SightWhat::Is(_))) { self.what = Some(SightWhat::Is(Default::default())); }
+                let Some(SightWhat::Is(v)) = &mut self.what else { return None };
+                To::Message(v)
+            }
+            34 => { self.what = Some(SightWhat::None); return None }
+            42 => { self.what = Some(SightWhat::Touches); return None }
+            53 => {
+                if !matches!(self.what, Some(SightWhat::Learn(_))) { self.what = Some(SightWhat::Learn(Default::default())); }
+                let Some(SightWhat::Learn(v)) = &mut self.what else { return None };
+                To::F32(v)
+            }
+            61 => {
+                if !matches!(self.what, Some(SightWhat::Exact(_))) { self.what = Some(SightWhat::Exact(Default::default())); }
+                let Some(SightWhat::Exact(v)) = &mut self.what else { return None };
+                To::F32(v)
+            }
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.machine));
+        some_u64(out, 2, u64::from(self.eye));
+        match &self.what {
+            None => {}
+            Some(SightWhat::Is(v)) => { put_message(out, 3, v); }
+            Some(SightWhat::None) => put_length(out, 4, 0),
+            Some(SightWhat::Touches) => put_length(out, 5, 0),
+            Some(SightWhat::Learn(v)) => { put_fixed32(out, 6, v.to_bits()); }
+            Some(SightWhat::Exact(v)) => { put_fixed32(out, 7, v.to_bits()); }
+        }
     }
 }
 
@@ -2764,13 +2858,15 @@ pub struct Station {
     pub scale: f32,
     /// It has nothing to do, and there is nothing for it.
     pub idle: bool,
+    /// Which cameras know how they see it, as in `Needs`.
+    pub eyes: u32,
     /// `None`: nothing, or something that is not known.
     pub shape: Option<StationShape>,
 }
 
 impl Station {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 21;
+    pub const LAST: u32 = 22;
 }
 
 impl Owned for Station {
@@ -2795,6 +2891,7 @@ impl Owned for Station {
             152 | 154 => To::U32s(&mut self.tools),
             165 => To::F32(&mut self.scale),
             168 => To::Bool(&mut self.idle),
+            176 => To::U32(&mut self.eyes),
             61 => {
                 if !matches!(self.shape, Some(StationShape::Round(_))) { self.shape = Some(StationShape::Round(Default::default())); }
                 let Some(StationShape::Round(v)) = &mut self.shape else { return None };
@@ -2834,6 +2931,7 @@ impl Owned for Station {
         u32::put_all(out, 19, &self.tools);
         if self.scale.to_bits() != 0 { put_fixed32(out, 20, self.scale.to_bits()); }
         some_u64(out, 21, u64::from(self.idle));
+        some_u64(out, 22, u64::from(self.eyes));
     }
 }
 
@@ -4386,11 +4484,12 @@ pub struct KeptMachine {
     pub parks: Option<f32>,
     /// What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
     pub variables: String,
+    pub sights: Vec<KeptSight>,
 }
 
 impl KeptMachine {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 13;
+    pub const LAST: u32 = 14;
 }
 
 impl Owned for KeptMachine {
@@ -4409,6 +4508,7 @@ impl Owned for KeptMachine {
             88 => To::Bool(&mut self.films),
             101 => To::F32(self.parks.get_or_insert_with(Default::default)),
             106 => To::Text(&mut self.variables),
+            114 => { self.sights.push(Default::default()); To::Message(self.sights.last_mut()?) }
             _ => return None,
         })
     }
@@ -4427,6 +4527,84 @@ impl Owned for KeptMachine {
         some_u64(out, 11, u64::from(self.films));
         if let Some(v) = &self.parks { put_fixed32(out, 12, v.to_bits()); }
         some_bytes(out, 13, self.variables.as_bytes());
+        for v in &self.sights { put_message(out, 14, v); }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptSight {
+    /// As in `Sight`.
+    pub eye: u32,
+    pub is: Option<Through>,
+    pub learned: Option<Learned>,
+}
+
+impl KeptSight {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for KeptSight {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.eye),
+            18 => To::Message(self.is.get_or_insert_with(Default::default)),
+            26 => To::Message(self.learned.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.eye));
+        if let Some(v) = &self.is { put_message(out, 2, v); }
+        if let Some(v) = &self.learned { put_message(out, 3, v); }
+    }
+}
+
+/// How a camera sees a machine.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Learned {
+    /// Millimetres along X for a dot to the right and for one down, and along Y.
+    pub map: Vec<f32>,
+    /// How large its pictures were.
+    pub width: u32,
+    pub height: u32,
+    pub at: Vec<f32>,
+    pub dot: Vec<f32>,
+    pub off: f32,
+    pub turns: bool,
+    pub rough: bool,
+}
+
+impl Learned {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 8;
+}
+
+impl Owned for Learned {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            13 | 10 => To::F32s(&mut self.map),
+            16 => To::U32(&mut self.width),
+            24 => To::U32(&mut self.height),
+            37 | 34 => To::F32s(&mut self.at),
+            45 | 42 => To::F32s(&mut self.dot),
+            53 => To::F32(&mut self.off),
+            56 => To::Bool(&mut self.turns),
+            64 => To::Bool(&mut self.rough),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        f32::put_all(out, 1, &self.map);
+        some_u64(out, 2, u64::from(self.width));
+        some_u64(out, 3, u64::from(self.height));
+        f32::put_all(out, 4, &self.at);
+        f32::put_all(out, 5, &self.dot);
+        if self.off.to_bits() != 0 { put_fixed32(out, 6, self.off.to_bits()); }
+        some_u64(out, 7, u64::from(self.turns));
+        some_u64(out, 8, u64::from(self.rough));
     }
 }
 

@@ -69,6 +69,7 @@ fn main() {
         pins: Some(Pins {
             width: 1.0,
             deep: 4.0,
+            seen: false,
         }),
     };
     let copper = Copper {
