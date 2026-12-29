@@ -1269,6 +1269,9 @@ fn run(parts: MotionParts, link: &'static Link) {
             let mut readings = sensors.read();
             if let Some(boards) = &boards {
                 boards.read(micros(), &mut readings);
+                for (sensor, air) in boards.airs() {
+                    controller.hear_air(sensor, air);
+                }
             }
             let mut wanted = controller.tick(ms, readings);
             if let Some(boards) = &mut boards {

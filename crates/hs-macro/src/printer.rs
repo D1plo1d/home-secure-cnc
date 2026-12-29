@@ -8,7 +8,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use hs_cnc::{BED, Ended, NOZZLE, Stands, Told, Words};
+use hs_cnc::{Air, BED, Ended, NOZZLE, Stands, Told, Words};
 
 use crate::Macros;
 use crate::config::typed;
@@ -291,6 +291,62 @@ impl Printer<'_> {
         })
     }
 
+    /// A chip that says how the air is, as Klipper calls it: `bme280 chamber` for the one of the
+    /// `[temperature_sensor chamber]`.
+    fn air(&self, name: &str) -> Option<Value> {
+        let (kind, of) = name.split_once(' ')?;
+        let kinds: &[&str] = match kind {
+            "bme280" => &["BME280"],
+            "htu21d" => &["HTU21D", "SI7013", "SI7020", "SI7021", "SHT21"],
+            "sht3x" => &["SHT3X"],
+            "lm75" => &["LM75"],
+            "aht10" => &["AHT10", "AHT1X", "AHT2X", "AHT3X"],
+            "sgp40" => &["SGP40"],
+            _ => return None,
+        };
+        let mut things = self.macros.sections.iter();
+        let section = things.find(|section| {
+            let is = section.get("sensor_type");
+            section.name.split_ascii_whitespace().last() == Some(of)
+                && is.is_some_and(|is| kinds.contains(&is.trim()))
+        })?;
+        let mut all = self.macros.sections.iter();
+        let mut all = all
+            .by_ref()
+            .filter(|one| hs_cnc::is_extra(&one.name).is_some());
+        let at = all.position(|one| one.name == section.name)?;
+        let [now, ..] = *self.stands.extras.get(at)?;
+        let mut airs = self.stands.airs.iter().flatten();
+        let air = airs.find(|(which, _)| usize::from(*which) == at);
+        let air = air.map_or(Air::default(), |(_, air)| *air);
+        let known = |is: Option<f32>, digits: f64| {
+            let is = f64::from(is.unwrap_or(0.0));
+            float(libm::round(is * digits) / digits)
+        };
+        let mut out = vec![("temperature", known(Some(now), 100.0))];
+        match kind {
+            "lm75" => {}
+            "sgp40" => out.extend([
+                ("humidity", known(air.damp, 10.0)),
+                ("volatile_organic_compounds", known(air.quality, 1.0)),
+                ("raw_signal", known(air.gas, 1.0)),
+            ]),
+            _ => {
+                if kind == "bme280" {
+                    out.push(("pressure", known(air.press, 1e4)));
+                }
+                if kind != "bme280" || air.damp.is_some() {
+                    out.push(("humidity", known(air.damp, 1e4)));
+                }
+                out.extend(air.gas.map(|gas| ("gas", known(Some(gas), 1e2))));
+            }
+        }
+        let out = out
+            .into_iter()
+            .map(|(name, value)| (Value::text(name), value));
+        Some(Value::dict(out.collect()))
+    }
+
     /// A fan, a pin and the like: `hs_cnc::Extras`.
     fn thing(&self, name: &str) -> Option<Value> {
         let sections = self.macros.sections.iter().map(|section| &*section.name);
@@ -368,7 +424,7 @@ impl Printer<'_> {
         let named = name == "probe" && self.macros.probe().is_some()
             || name == "dual_carriage" && self.macros.carriages().is_some();
         if !has(name) && !named {
-            return None;
+            return self.air(name);
         }
         if name == "z_thermal_adjust" {
             let ([now, from, lifts], is_on) = self.stands.swells;

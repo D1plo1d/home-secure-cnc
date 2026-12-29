@@ -945,6 +945,9 @@ impl<const N: usize> Machine<N> {
             self.glitches = self.glitches.saturating_sub(1);
             if let Some(boards) = &self.boards {
                 boards.read(self.ms, &mut readings);
+                for (sensor, air) in boards.boards.airs() {
+                    self.controller.hear_air(sensor, air);
+                }
             }
             self.outputs = self.controller.tick(self.ms, readings);
             if let Some(boards) = &mut self.boards {

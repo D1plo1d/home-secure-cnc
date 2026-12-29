@@ -19,7 +19,7 @@ use crate::wiring::{Accelerometer, Board, Glow, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Does, Ohms, PRESSED, SWITCHES, Thermistor};
+use hs_cnc::{Air, Does, Ohms, PRESSED, SWITCHES, Thermistor};
 
 /// In seconds. A heater goes off by itself if it is not told for so long: Klipper's.
 const HEATS: f32 = 3.0;
@@ -106,6 +106,8 @@ pub(crate) struct Sensor {
     pub anew: bool,
     /// What it is about to be told if it speaks by two wires, which `oid` is then.
     pub talk: Option<Talk>,
+    /// What that says besides how warm it is.
+    pub air: Air,
 }
 
 /// What is known of a switch.
@@ -868,6 +870,7 @@ impl Program {
             first: Vec::new(),
             anew: false,
             talk: None,
+            air: Air::default(),
         });
         Some(at)
     }
@@ -894,6 +897,7 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::new(*kind, *how)),
+                air: Air::default(),
             });
             return Some(());
         }
@@ -916,6 +920,7 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::measures(converter.how)),
+                air: Air::default(),
             });
             return Some(());
         }
@@ -1024,6 +1029,7 @@ impl Program {
                     first: first.clone(),
                     anew: true,
                     talk: None,
+                    air: Air::default(),
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
@@ -1062,6 +1068,7 @@ impl Program {
                     first: Vec::new(),
                     anew: false,
                     talk: None,
+                    air: Air::default(),
                 });
             }
             Does::Chain(which, count, order) => {

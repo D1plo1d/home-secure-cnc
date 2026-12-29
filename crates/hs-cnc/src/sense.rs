@@ -98,10 +98,23 @@ impl Combined {
 }
 
 /// Chips that measure how warm it is themselves and say so by two wires, as Klipper calls them.
-pub const PAIRED: [&str; 12] = [
+pub const PAIRED: [&str; 13] = [
     "BME280", "HTU21D", "SI7013", "SI7020", "SI7021", "SHT21", "SHT3X", "LM75", "AHT10", "AHT1X",
-    "AHT2X", "AHT3X",
+    "AHT2X", "AHT3X", "SGP40",
 ];
+
+/// What some of them know of the air besides how warm it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Air {
+    /// How damp it is, in percent of what it can be.
+    pub damp: Option<f32>,
+    /// How high its pressure is, in hPa.
+    pub press: Option<f32>,
+    /// What is in it, as the sensor says it.
+    pub gas: Option<f32>,
+    /// How good it is, from 1 to 500: 100 is as usual, and less is better.
+    pub quality: Option<f32>,
+}
 
 /// Of each how many bits come before the temperature, how many are that, and how much one is, °C.
 const BITS: [(u32, u32, f32); 4] = [

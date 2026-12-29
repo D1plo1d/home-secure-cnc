@@ -17,7 +17,8 @@ use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, CRASHES, Colour, Does, Drive, Driven, Outputs, SWITCHES, TAPS, TOUCHES, Weighed,
+    Air, BoardFault, CRASHES, Colour, Does, Drive, Driven, Outputs, SWITCHES, TAPS, TOUCHES,
+    Weighed,
 };
 
 /// How a board is reached, as far as that matters for when to say something.
@@ -579,6 +580,24 @@ impl Board {
         let Some(program) = &mut self.program else {
             return;
         };
+        // One may have to be told what others say.
+        if let Some(which) = program.sensors[i]
+            .talk
+            .as_ref()
+            .and_then(|talk| talk.needs())
+        {
+            let of = |at: Option<u8>| {
+                let mut all = program.sensors.iter();
+                all.find(|sensor| Some(sensor.at) == at)
+            };
+            let recent = |at: &u64| now.saturating_sub(*at) < crate::talk::STALE;
+            let temp = of(which[0]).and_then(|sensor| sensor.reading);
+            let temp = temp.filter(|(_, at)| recent(at)).map(|(temp, _)| temp);
+            let damp = of(which[1]).and_then(|sensor| sensor.air.damp);
+            if let Some(talk) = &mut program.sensors[i].talk {
+                talk.is_around(temp, damp);
+            }
+        }
         let sensor = &mut program.sensors[i];
         if let Some(talk) = &mut sensor.talk {
             let oid = sensor.oid;
@@ -1368,6 +1387,11 @@ impl Board {
     /// stay on for as long as somebody is there, and no longer.
     pub fn set(&mut self, now: u64, outputs: &Outputs, holds: bool) {
         self.holds = holds;
+        // As Klipper has it: half a second after the last thing that somebody wanted.
+        let idles = !outputs.busy && now > self.moves_until + 500_000 && self.moves_until > 0;
+        for driver in self.program.iter_mut().flat_map(|p| &mut p.drivers) {
+            driver.idles(idles);
+        }
         if self.step == Step::Ready {
             self.see_to_power(now, Some(outputs));
         }
@@ -1617,6 +1641,13 @@ impl Board {
                 .filter(|(_, at)| ready && now.saturating_sub(*at) < stale);
             (usize::from(sensor.at), reading.map(|(reading, _)| reading))
         })
+    }
+
+    /// What those know of the air besides, by which of the machine's sensors they are.
+    pub fn airs(&self) -> impl Iterator<Item = (usize, Air)> {
+        let sensors = self.program.iter().flat_map(|p| &p.sensors);
+        let sensors = sensors.filter(|sensor| sensor.reading.is_some());
+        sensors.map(|sensor| (usize::from(sensor.at), sensor.air))
     }
 
     /// How its switches are, if that is known: by `hs_cnc::SWITCHES`.
@@ -1961,9 +1992,10 @@ impl Board {
                     let is_share = talk.as_ref().is_some_and(|talk| talk.is_share());
                     if let Some(says) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
                         let reading = if is_share {
-                            sensor.reads.at(says)
+                            sensor.reads.at(says.temp as f32)
                         } else {
-                            says
+                            sensor.air = says.air();
+                            says.temp as f32
                         };
                         // The controller sees to it that this is not too warm.
                         sensor.reading = Some((reading, now));

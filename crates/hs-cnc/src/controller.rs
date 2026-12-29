@@ -15,7 +15,7 @@ use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
-    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS,
+    Air, Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS,
     FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line,
     MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set,
     Shaping, Stands, TILTS, What, command,
@@ -551,6 +551,8 @@ pub struct Outputs {
     pub coolant: bool,
     /// Where the probe's pin should be, if there is one to move: out, or in.
     pub probe_out: Option<bool>,
+    /// Whether there is a job.
+    pub busy: bool,
 }
 
 /// How things stand.
@@ -1541,6 +1543,8 @@ pub struct Controller<const N: usize> {
     moments: u32,
     /// What it was when the last pause was over.
     paused: u32,
+    /// See [`Self::hear_air`].
+    airs: [Air; HEATERS],
     /// Whether the motors have been let go of since they moved last.
     loose: bool,
     changes: [(u32, Change); CHANGES],
@@ -1772,6 +1776,7 @@ impl<const N: usize> Controller<N> {
             fans: [Fan::new(profile.fan), Fan::new(profile.nozzle_fan.fan)],
             moments: 0,
             paused: 0,
+            airs: [Air::default(); HEATERS],
             loose: false,
             changes: [(0, Change::Fan(0.0)); CHANGES],
             changes_waiting: 0,
@@ -2748,6 +2753,32 @@ impl<const N: usize> Controller<N> {
             holds: self.holds(),
             stopped: matches!(self.state, State::Stopped(_)),
             looked,
+        }
+    }
+
+    /// For macros: see [`Stands::airs`](crate::Stands).
+    fn airs_known(&self) -> [Option<(u8, Air)>; 4] {
+        let mut out = [None; 4];
+        let all = self.profile.extras.all.iter().enumerate();
+        let known = all.filter_map(|(i, extra)| {
+            let at = match extra.as_ref()?.what {
+                What::Sensor(at, _) | What::Heater(at, _) => at,
+                What::Fan(.., crate::Rule::Cools(cooling)) => cooling.sensor,
+                _ => return None,
+            };
+            let air = *self.airs.get(usize::from(at))?;
+            (air != Air::default()).then_some((i as u8, air))
+        });
+        for (to, known) in out.iter_mut().zip(known) {
+            *to = Some(known);
+        }
+        out
+    }
+
+    /// What one of the sensors knows of the air besides how warm it is.
+    pub fn hear_air(&mut self, sensor: usize, air: Air) {
+        if let Some(known) = self.airs.get_mut(sensor) {
+            *known = air;
         }
     }
 
@@ -4205,6 +4236,7 @@ impl<const N: usize> Controller<N> {
         let limits = &self.profile.engine.limits;
         Stands {
             axes: self.gcode_axes(),
+            airs: self.airs_known(),
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
@@ -8316,6 +8348,7 @@ impl<const N: usize> Controller<N> {
             spindle: self.spindle,
             coolant: self.coolant,
             probe_out: self.pin.map(|(out, _)| out),
+            busy: self.job,
         }
     }
 

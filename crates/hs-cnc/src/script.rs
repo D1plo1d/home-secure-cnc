@@ -7,7 +7,7 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
+use crate::{Air, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -332,6 +332,9 @@ pub struct Stands {
     /// Motors that are axes of G-code besides: their letters, the marks of their sections as
     /// [`Motor::marks`](crate::Motor), and where they are to go.
     pub axes: [Option<(u8, u64, f64)>; hs_motion::LINES],
+    /// What some sensors know of the air besides how warm it is, by which of
+    /// [`Extras::all`](crate::Extras) they are.
+    pub airs: [Option<(u8, Air)>; 4],
 }
 
 impl Stands {
@@ -374,6 +377,7 @@ impl Stands {
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
             axes: [None; hs_motion::LINES],
+            airs: [None; 4],
             pressed: [false; 3],
             pressed_too: 0,
             felt: false,

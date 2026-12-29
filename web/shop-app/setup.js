@@ -177,7 +177,7 @@ globalThis.hsSetup = (() => {
   /** And what is no thermistor: amplifiers and platinum, and chips that only a board of the printer's own can have. */
   const OTHERS = ["PT1000", "PT100 INA826", "AD595", "AD597", "AD8494", "AD8495", "AD8496", "AD8497"], CHIPS = /^MAX(31855|31856|31865|6675)$/;
   /** Those that measure the air around them and say so by two wires. */
-  const PAIRED = /^(BME280|HTU21D|SI70(13|20|21)|SHT21|SHT3X|LM75|AHT(10|[123]X))$/;
+  const PAIRED = /^(BME280|HTU21D|SI70(13|20|21)|SHT21|SHT3X|LM75|SGP40|AHT(10|[123]X))$/;
   /** Whether the firmware can read it. */
   const reads = (config, boards, section) => { const { sensor_type: type, sensor_pin: pin = "" } = section; return SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || PAIRED.test(type) && isPaired(boards, section) || /^temperature_(mcu|host)$/.test(type) || type === "temperature_combined" && (section.sensor_list ?? "").split(",").every((one) => config[one.trim()]); };
   /** Lights that only a board of the printer's own can tell their colours, by two wires, and whether it does. */

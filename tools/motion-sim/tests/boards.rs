@@ -1172,10 +1172,13 @@ fn chips_say_how_warm_the_air_is() {
     let air = "[temperature_sensor air]\nsensor_type: LM75\ni2c_bus: i2c1\ni2c_address: 73\n\
                [temperature_sensor cabinet]\nsensor_type: HTU21D\ni2c_mcu: IR3\nmax_temp: 60\n\
                [heater_bed]";
-    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air);
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air)
+        + "[gcode_macro AIR]\ngcode:\n {% set it = printer['htu21d cabinet'] %}\n \
+           RESPOND MSG=\"{it.temperature} {it.humidity} {printer['lm75 air']}\"\n";
     let Some(mut machine) = with_boards(&text) else {
         return;
     };
+    machine.set_macros(&text).unwrap();
     assert!(machine.until(20, is_ready), "{:?}", status(&machine));
     // These two come first.
     let is = |machine: &Machine, wanted: f32| {
@@ -1191,6 +1194,24 @@ fn chips_say_how_warm_the_air_is() {
         all.any(|[reads, ..]| (reads - machine.blocks[5].now).abs() < 0.3 && reads > 26.0)
     };
     assert!(reads(&machine), "{:?}", status(&machine).extras);
+    // A macro is told the same, and how damp it is: these say the same bits for both.
+    machine.start("AIR\n");
+    machine.run(500);
+    let said = machine
+        .macros
+        .says()
+        .lines
+        .back()
+        .cloned()
+        .unwrap_or_default();
+    let mut parts = said
+        .split(' ')
+        .skip_while(|part| part.parse::<f32>().is_err());
+    let mut part = || parts.next().and_then(|n| n.parse::<f32>().ok());
+    let (temp, damp) = (part().expect(&said), part().expect(&said));
+    let raw = (temp + 46.85) / 175.72;
+    assert!((damp - (raw * 125.0 - 6.0)).abs() < 0.1, "{said}");
+    assert!(said.contains("{'temperature': 31"), "{said}");
     // It is warmer than it may be.
     machine.blocks[5].set(80.0);
     let hot = State::Stopped(Fault::Heat(5, HeatFault::TooHot));

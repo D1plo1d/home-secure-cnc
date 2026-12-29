@@ -68,7 +68,7 @@ pub use profile::{
     Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
-pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};
+pub use sense::{Air, CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};
 pub use shake::{ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
 pub use swell::{Swelling, Twist};
 

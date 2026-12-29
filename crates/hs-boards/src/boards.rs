@@ -9,8 +9,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Heeds, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Outputs, SWITCHES, Shaken, Shaking, Weighed,
+    Air, BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Weighed,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -257,6 +257,12 @@ impl Boards {
                 }
             }
         }
+    }
+
+    /// What some of them know of the air besides, by which of the machine's sensors they are.
+    pub fn airs(&self) -> impl Iterator<Item = (usize, Air)> {
+        let all = self.boards.iter().flat_map(Board::airs);
+        all.filter(|(_, air)| *air != Air::default())
     }
 
     /// Has one of their accelerometers measure what `Controller::shakes` wants to know, and hands

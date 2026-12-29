@@ -3,10 +3,11 @@
 //! Which boards a printer has of its own, and what is wired to them: read from its
 //! `printer.cfg`, by the core with the network.
 
+use crate::bosch::Bosch;
 use crate::cell::Is;
 use crate::eddy::{Drift, Eddy};
 use crate::lights::Shines;
-use crate::talk::Measures;
+use crate::talk::{How, Measures};
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -124,7 +125,7 @@ pub struct Job {
     pub scaled: Option<([Pin; 2], f32)>,
     /// Which of [`hs_cnc::PAIRED`] it is, if it is one, what it is told of how to measure, and how
     /// it is spoken to.
-    pub paired: Option<(u8, [u8; 2], Pair)>,
+    pub paired: Option<(u8, How, Pair)>,
     /// In which order each light of a chain wants its colours, if they are not all alike.
     pub orders: Vec<Order>,
     /// The chip that a sensor is on, if it is on one.
@@ -853,13 +854,57 @@ impl Wiring {
                 "SHT3X" => 0x44,
                 "LM75" => 0x48,
                 "AHT10" | "AHT1X" | "AHT2X" | "AHT3X" => 0x38,
+                "SGP40" => 0x59,
                 _ => 0x40,
             };
             let or = |key, usual, most| config.number_in(section, kind, key, usual, 0.0..=most);
-            let how = [
-                or("bme280_oversample_temp", 2.0, 5.0)? as u8,
-                or("bme280_iir_filter", 1.0, 7.0)? as u8,
-            ];
+            let how = match hs_cnc::PAIRED[which] {
+                "BME280" => How::Bosch(Bosch {
+                    temp: or("bme280_oversample_temp", 2.0, 5.0)? as u8,
+                    damp: or("bme280_oversample_hum", 2.0, 5.0)? as u8,
+                    press: or("bme280_oversample_pressure", 2.0, 5.0)? as u8,
+                    filter: or("bme280_iir_filter", 1.0, 7.0)? as u8,
+                    heats: [
+                        or("bme280_gas_target_temp", 320.0, 400.0)? as u16,
+                        or("bme280_gas_heat_duration", 150.0, 4032.0)? as u16,
+                    ],
+                }),
+                "SGP40" => {
+                    let mut which = [None; 2];
+                    let keys = ["sgp40_ref_temp_sensor", "sgp40_ref_humidity_sensor"];
+                    for (which, key) in which.iter_mut().zip(keys) {
+                        let Some(named) = config.get(section, key) else {
+                            continue;
+                        };
+                        // Such a chip can be called by its kind too.
+                        let is_it = |other: &&str| {
+                            let of =
+                                |name: &str| name.split_ascii_whitespace().last().map(str::len);
+                            *other == named
+                                || hs_cnc::is_extra(named).is_none()
+                                    && of(other).map(|n| &other[other.len() - n..])
+                                        == of(named).map(|n| &named[named.len() - n..])
+                                    && config.get(other, "sensor_type").is_some()
+                        };
+                        let other = config.extras().find(is_it);
+                        let other = other.ok_or(wrong(kind, key, Why::Missing))?;
+                        // The same board has to know what it says.
+                        let at = config
+                            .get(other, "sensor_pin")
+                            .and_then(|pin| config.pin(pin));
+                        let at = match at {
+                            Some(pin) => pin.board,
+                            None => config.get(other, "i2c_mcu").unwrap_or("mcu").trim(),
+                        };
+                        if at != name {
+                            return Err(wrong(kind, key, Why::Unsupported));
+                        }
+                        *which = Some(hs_cnc::sensor_of(config, other, kind)? as u8);
+                    }
+                    How::Air(which)
+                }
+                _ => How::Usual,
+            };
             let pair = two(config, (section, kind), &pin, (usual, 1e5))?;
             job.paired = Some((which as u8, how, pair));
         }

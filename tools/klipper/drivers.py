@@ -215,6 +215,14 @@ def compare(first, last):
         for one, what in (("tmc", tmc), ("tmc2130", tmc2130), ("tmc_uart", tmc_uart)):
             if hasattr(m, one):
                 setattr(m, one, what)
+    short = module("tmc2660").TMC2660CurrentHelper
+
+    class Short(short):
+        def __init__(self, config, chip):
+            super().__init__(config, chip)
+            held["power"], held["chip"] = self, chip
+
+    module("tmc2660").TMC2660CurrentHelper = Short
     binary = os.path.join(root, "target", "release", "examples", "drivers")
     bad = 0
     for seed in range(first, last + 1):
@@ -227,6 +235,8 @@ def compare(first, last):
             section["hold_current"] = "%.3f" % r.uniform(0.1, most or 2.0)
         if kind == "tmc2660" or kind != "tmc2240" and r.random() < 0.7:
             section["sense_resistor"] = r.choice(["0.110", "0.150", "0.075", "0.050"])
+        if kind == "tmc2660" and r.random() < 0.7:
+            section["idle_current_percent"] = str(r.randint(0, 100))
         if kind == "tmc2240" and r.random() < 0.5:
             section["rref"] = r.choice(["12000", "15000", "24000"])
         if "Uart" in wire or kind == "tmc2240" and r.random() < 0.5:
@@ -278,6 +288,16 @@ def compare(first, last):
             chip.said.clear()
             held["pin"].handle_homing_move_end(Homes())
             theirs.append(dict(chip.said))
+        if int(section.get("idle_current_percent", 100)) < 100:
+            chip, power = held["chip"], held["power"]
+            theirs += [{}, {}]
+            stands = dict(theirs[0])
+            for current in (power.current * float(power.idle_current_percentage) / 100.0, power.current):
+                chip.said.clear()
+                power._update_current(current, 0.0)
+                # Here what is there already is not written once more.
+                theirs.append({at: value for at, value in chip.said if stands.get(at) != value})
+                stands.update(theirs[-1])
         ours = []
         for line in said.stdout.splitlines():
             pairs = [pair.split("=") for pair in line.split()]

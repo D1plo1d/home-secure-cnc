@@ -20,6 +20,7 @@ extern crate std;
 pub mod bench;
 mod board;
 mod boards;
+mod bosch;
 mod cell;
 mod chips;
 mod clock;
@@ -33,17 +34,19 @@ mod shakes;
 mod steps;
 mod talk;
 mod tmc;
+mod voc;
 mod wire;
 mod wiring;
 mod words;
 
 pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
+pub use bosch::Bosch;
 pub use cell::Is;
 pub use eddy::{Drift, Eddy};
 pub use lights::Shines;
 pub use program::Program;
-pub use talk::Measures;
+pub use talk::{How, Measures};
 pub use tmc::{KINDS, Registers, read as driver_registers, section as driver_section};
 pub use wiring::Board as Wired;
 pub use wiring::{
