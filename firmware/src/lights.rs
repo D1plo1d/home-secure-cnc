@@ -33,13 +33,12 @@ const TRIES: usize = 8;
 pub async fn run(parts: LightParts, link: &'static Link) {
     let Some(wire) = parts.wire else { return };
     let mut wire = wire.with_pin(parts.pin);
-    let mut order = Order([1, 0, 2, 3], 3);
+    let mut orders: Vec<Order> = Vec::new();
     let mut colours: Vec<[u8; 4]> = Vec::new();
     let mut pulses = Vec::new();
     loop {
-        if let Some(chain) = link.chain() {
-            let (count, wants) = chain.unwrap_or((0, order));
-            (order, colours) = (wants, alloc::vec![[0; 4]; count.into()]);
+        if let Some((count, wants)) = link.chain() {
+            (orders, colours) = (wants, alloc::vec![[0; 4]; count.into()]);
         }
         let mut shows = false;
         while let Some(told) = link.colour() {
@@ -54,10 +53,11 @@ pub async fn run(parts: LightParts, link: &'static Link) {
             shows |= told.shows;
         }
         if shows && !colours.is_empty() {
-            let Order(order, len) = order;
             pulses.clear();
-            for colour in &colours {
-                for part in &order[..usize::from(len)] {
+            for (i, colour) in colours.iter().enumerate() {
+                let order = orders.get(i).or(orders.first());
+                let Order(order, len) = order.unwrap_or(&Order([1, 0, 2, 3], 3));
+                for part in &order[..usize::from(*len)] {
                     let part = colour[usize::from(*part)];
                     let bits = (0..8).rev().map(|bit| part & (1 << bit) != 0);
                     pulses.extend(bits.map(|bit| if bit { ONE } else { ZERO }));

@@ -32,7 +32,7 @@ use crate::{
     BED, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does, EXTRUDERS, Eddy,
     Extra, Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS,
     HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names,
-    NozzleFan, Order, PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
+    NozzleFan, Ohms, Order, PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
     SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
     Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
@@ -68,6 +68,8 @@ pub struct Settings {
     pub unmeasured: bool,
     /// The names of its macros.
     pub names: Names,
+    /// Those of its [buttons](Profile::buttons) that share a wire.
+    pub ohms: [Option<Ohms>; BUTTONS],
 }
 
 /// What is wrong with a machine's settings.
@@ -825,6 +827,7 @@ impl Settings {
             unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
             unmeasured: is_unmeasured,
             names: Names::NONE,
+            ohms: ohms(config)?,
         });
         all.add_rest(config, taken)?;
         Ok(all)
@@ -1618,6 +1621,16 @@ impl<'a> Config<'a> {
         let (board, name) = name.split_once(':').unwrap_or(("mcu", name));
         let (board, name) = (board.trim(), name.trim());
         let is_board = |name: &str| self.boards().any(|(it, _)| it == name);
+        // One of a chip that has more of them is told by what that is on.
+        let whole = &text[marks.len()..];
+        let chip = self.chip(board).filter(|_| !is_board(board));
+        let (board, name) = match chip {
+            Some(chip) => (
+                self.get(chip, "i2c_mcu").unwrap_or("mcu").trim(),
+                whole.trim(),
+            ),
+            None => (board, name),
+        };
         // One that is measured beside two others is on their board.
         let board = match is_board(board) {
             true => board,
@@ -1636,6 +1649,21 @@ impl<'a> Config<'a> {
             inverted: marks.contains('!'),
             cycle: None,
             hard: false,
+        })
+    }
+
+    /// The section of a chip that has pins of its own, by what comes before those: `[ads1x1x name]`
+    /// and `[sx1509 name]`. What [`Self::pin`] calls one of them has that before it.
+    pub fn chip(&self, name: &str) -> Option<&'a str> {
+        self.sections().find(|section| {
+            let Some((kind, of)) = section.split_once(' ') else {
+                return false;
+            };
+            match kind {
+                "ads1x1x" => of.trim() == name,
+                "sx1509" => name.strip_prefix("sx1509_") == Some(of.trim()),
+                _ => false,
+            }
         })
     }
 
@@ -1744,6 +1772,10 @@ impl Config<'_> {
         let board = name
             .split_once(':')
             .map_or("mcu", |(board, _)| board.trim());
+        let board = match self.chip(board) {
+            Some(chip) => self.get(chip, "i2c_mcu").unwrap_or("mcu").trim(),
+            None => board,
+        };
         self.boards().any(|(it, _)| it == board)
     }
 }
@@ -2136,6 +2168,46 @@ fn take_pin(text: &str, taken: &mut u64) -> Result<u8, Why> {
 /// The pin of a button, if it is on this chip, and whether that is low while somebody presses it.
 type Button = (Option<u8>, bool);
 
+/// Those of them that share a wire.
+fn ohms(config: &Config<'_>) -> Result<[Option<Ohms>; BUTTONS], Wrong> {
+    const SECTION: &str = "gcode_button";
+    let mut out = [None; BUTTONS];
+    let is_it = |section: &&str| section.split_ascii_whitespace().next() == Some(SECTION);
+    for (to, section) in out.iter_mut().zip(config.sections().filter(is_it)) {
+        if config.get(section, "analog_range").is_none() {
+            continue;
+        }
+        let no = |why| wrong(SECTION, "analog_range", why);
+        let mut all = config.pieces(section, "analog_range").map(str::parse);
+        let (Some(Ok(least)), Some(Ok(most)), None) = (all.next(), all.next(), all.next()) else {
+            return Err(no(Why::Number));
+        };
+        let pin = config.get(section, "pin").unwrap_or("");
+        let pin = match config.is_on_board(pin) {
+            true => None,
+            false => {
+                let bare = pin.trim_start_matches(['^', '~', '!', ' ']);
+                let number = bare.strip_prefix("gpio").and_then(|n| n.parse().ok());
+                let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
+                let at = at.ok_or(wrong(SECTION, "pin", Why::Unsupported))?;
+                // What says how warm something is needs it for itself.
+                let mut others = config.sections();
+                if others.any(|other| config.get(other, "sensor_pin") == Some(bare)) {
+                    return Err(wrong(SECTION, "pin", Why::Clash));
+                }
+                Some(at as u8)
+            }
+        };
+        let pullup = "analog_pullup_resistor";
+        *to = Some(Ohms {
+            pin,
+            is: [least, most],
+            pullup: config.number_in(section, SECTION, pullup, 4_700.0, 0.001..=1e9)?,
+        });
+    }
+    Ok(out)
+}
+
 /// `[gcode_button name]`: the pins, and whether they are low while somebody presses.
 fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTTONS], Wrong> {
     const SECTION: &str = "gcode_button";
@@ -2149,13 +2221,18 @@ fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTT
         let to = out
             .get_mut(i)
             .ok_or(wrong(SECTION, "pin", Why::Unsupported))?;
-        // Several on one wire, told apart by their resistors.
-        if config.get(section, "analog_range").is_some() {
-            return Err(wrong(SECTION, "analog_range", Why::Unsupported));
-        }
         let pin = config.get(section, "pin");
         let pin = pin.ok_or(wrong(SECTION, "pin", Why::Missing))?;
         let there = config.is_on_board(pin);
+        // Several on one wire are told apart by their resistors: [`ohms`].
+        if config.get(section, "analog_range").is_some() {
+            if there {
+                let does = Does::Feels((FIRST_SWITCHES + MORE_MOTORS + i) as u8);
+                config.found(does, section, "pin");
+            }
+            *to = Some((None, true));
+            continue;
+        }
         let number = match there {
             true => {
                 let does = Does::Feels((FIRST_SWITCHES + MORE_MOTORS + i) as u8);
@@ -2985,8 +3062,8 @@ impl Pins {
 const SERVOS: usize = 2;
 
 /// The sections of these, for what is said if something is wrong with one.
-const KNOWN: [&str; 14] = {
-    let mut all = ["static_digital_output"; 14];
+const KNOWN: [&str; crate::KINDS.len()] = {
+    let mut all = ["static_digital_output"; crate::KINDS.len()];
     let mut i = 0;
     while i < crate::KINDS.len() {
         all[i] = crate::KINDS[i];
@@ -3201,14 +3278,43 @@ fn extras(
                     return Err(no("pin", Why::Clash));
                 }
                 let count = or("chain_count", 1.0, 1.0..=300.0)? as u16;
-                // Klipper takes one for each light. Here they are all alike.
-                let name = config.get(section, "color_order").unwrap_or("GRB");
-                let mut names = name.split(',').map(str::trim);
-                let name = names.next().unwrap_or("");
-                let order = order(name).filter(|_| names.all(|other| other == name));
+                // One for all of them, or one for each.
+                let names = config.get(section, "color_order");
+                let names = names.map_or(1, |names| names.split(',').count());
+                if names != 1 && names != usize::from(count) {
+                    return Err(no("color_order", Why::Clash));
+                }
+                let orders = (0..count.into()).map(|k| config.order(section, k));
+                let mut orders = orders.enumerate();
+                let wrong = orders.find(|(_, order)| order.is_none());
+                let order = config.order(section, 0).filter(|_| wrong.is_none());
                 let order = order.ok_or(no("color_order", Why::Unsupported))?;
                 config.found(Does::Chain(i as u8, count, order), section, "pin");
                 What::Chain(count, order, colour()?, !is_on_board)
+            }
+            "dotstar" | "pca9533" | "pca9632" => {
+                // For `hs-boards` to read. This chip has nothing that they could be on.
+                let (key, is_there) = match kind {
+                    "dotstar" => {
+                        let pin = config.get(section, "data_pin");
+                        let pin = pin.ok_or(no("data_pin", Why::Missing))?;
+                        ("data_pin", config.is_on_board(pin))
+                    }
+                    _ => {
+                        let name = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+                        ("i2c_mcu", config.boards().any(|(board, _)| board == name))
+                    }
+                };
+                if !is_there {
+                    return Err(no(key, Why::Unsupported));
+                }
+                let count = match kind {
+                    "dotstar" => or("chain_count", 1.0, 1.0..=300.0)? as u16,
+                    _ => 1,
+                };
+                let order = config.order(section, 0);
+                let order = order.ok_or(no("color_order", Why::Unsupported))?;
+                What::Chain(count, order, colour()?, false)
             }
             "servo" => {
                 let least = or("minimum_pulse_width", 0.001, 0.0001..=0.019)?;
@@ -3307,6 +3413,30 @@ pub fn sensor_of(config: &Config<'_>, section: &str, known: &'static str) -> Res
     let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
     at.map(|at| at + 2)
         .ok_or(wrong(known, "sensor_pin", Why::Unsupported))
+}
+
+impl<'a> Config<'a> {
+    /// The sections of [`Extras::all`](crate::Extras), in their order.
+    pub fn extras(&self) -> impl Iterator<Item = &'a str> {
+        extra_sections(self.0)
+    }
+
+    /// In which order this one of the lights of a section wants its colours, counted from zero.
+    pub fn order(&self, section: &str, light: usize) -> Option<Order> {
+        let usual = match section.split_ascii_whitespace().next() {
+            Some("neopixel") => "GRB",
+            // Klipper asks nobody.
+            Some("dotstar" | "pca9533") => return order("RGBW"),
+            _ => "RGBW",
+        };
+        let names = self.get(section, "color_order").unwrap_or(usual);
+        let mut names = names.split(',').map(str::trim);
+        let first = names.next()?;
+        order(match light {
+            0 => first,
+            _ => names.nth(light - 1).unwrap_or(first),
+        })
+    }
 }
 
 /// In which order a light wants its colours: `GRB`, say.

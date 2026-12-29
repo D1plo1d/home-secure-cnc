@@ -174,7 +174,7 @@ impl Extras {
 
 /// The sections that are counted for the place of something in [`Extras::all`], by what comes
 /// before their names.
-pub const KINDS: [&str; 14] = [
+pub const KINDS: [&str; 17] = [
     "fan_generic",
     "heater_fan",
     "controller_fan",
@@ -184,6 +184,9 @@ pub const KINDS: [&str; 14] = [
     "pwm_cycle_time",
     "led",
     "neopixel",
+    "dotstar",
+    "pca9533",
+    "pca9632",
     "servo",
     "heater_generic",
     "temperature_sensor",

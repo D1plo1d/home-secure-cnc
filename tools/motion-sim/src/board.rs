@@ -97,6 +97,10 @@ struct Own {
     outs: Vec<Out>,
     /// Which sensors its converter reads.
     sensors: Vec<usize>,
+    /// And the wires that buttons share, by the names of their pins.
+    ladders: Vec<(String, usize)>,
+    /// What chips on two wires were told that only listen.
+    notes: Option<PathBuf>,
     inputs: [u64; 2],
     analog: [u16; 8],
     held: u16,
@@ -165,6 +169,15 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// What chips of a board that only listen were told by two wires: a line for each time, with
+    /// their address first.
+    pub fn told(&self, board: usize) -> String {
+        let notes = self.own[board].notes.as_ref();
+        notes.map_or(String::new(), |path| {
+            std::fs::read_to_string(path).expect("it writes that down")
+        })
+    }
+
     /// How much each driver on a board gives its motor, from 0 to 31, in the order of its
     /// motors.
     pub fn gives(&self, board: usize) -> [u8; 8] {
@@ -242,8 +255,35 @@ impl Sim {
         ];
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
             let mut sensors = own.sensors.iter().enumerate();
+            let mut known: Vec<&str> = Vec::new();
+            for (_, k) in &own.ladders {
+                // Nobody presses.
+                own.analog[*k] = 4095;
+            }
             for job in &board.jobs {
                 match job.does {
+                    Does::Feels(at) if let Some(ohms) = job.ohms => {
+                        if !known.contains(&&*job.pin.name) {
+                            known.push(&job.pin.name);
+                            sensors.next();
+                        }
+                        let button = usize::from(at) - FIRST_SWITCHES - MORE_MOTORS;
+                        if inputs.buttons[button] {
+                            let is = (ohms.is[0] + ohms.is[1]) / 2.0;
+                            let share = is / (is + ohms.pullup);
+                            let mut all = own.ladders.iter();
+                            let on = all.find(|(pin, _)| *pin == job.pin.name);
+                            own.analog[on.expect("it is there").1] = (share * 4095.0) as u16;
+                        }
+                    }
+                    Does::Reads(..) if let Some(converter) = &job.converter => {
+                        let Some((k, at)) = sensors.next() else {
+                            continue;
+                        };
+                        let share = job.sensor.share_at(temps[*at]);
+                        let is = (share / converter.how.share).round() as u16;
+                        own.analog[k] = if converter.how.is_short { is << 4 } else { is };
+                    }
                     Does::Feels(at) => {
                         let i = usize::from(at);
                         if board.stalls.get(i).is_some_and(Option::is_some) {
@@ -677,7 +717,22 @@ impl Own {
         };
         let mut arguments = vec![name.to_string()];
         let mut sensors = Vec::new();
+        let mut ladders: Vec<(String, usize)> = Vec::new();
         for job in &board.jobs {
+            if job.ohms.is_some() {
+                if ladders.iter().all(|(pin, _)| *pin != job.pin.name) {
+                    arguments.push(format!("adc={}", number(&job.pin.name)));
+                    ladders.push((job.pin.name.clone(), sensors.len()));
+                    sensors.push(usize::MAX);
+                }
+                continue;
+            }
+            if let (Does::Reads(at, _), Some(converter)) = (job.does, &job.converter) {
+                let which = converter.how.how >> 12 & 7;
+                arguments.push(format!("volts={},{which}", converter.pair.address));
+                sensors.push(usize::from(at));
+                continue;
+            }
             if let Some((pins, _)) = &job.scaled {
                 arguments.extend(pins.iter().map(|pin| format!("adc={}", number(&pin.name))));
                 // None of the machine's.
@@ -750,6 +805,18 @@ impl Own {
             }
             None => {}
         }
+        let glows = board.glows.iter().filter_map(|glow| glow.wires.as_ref().err());
+        let pairs = glows.chain(board.expanders.iter().map(|chip| &chip.pair));
+        let told: Vec<String> = pairs.map(|pair| format!("notes={}", pair.address)).collect();
+        let notes = (!told.is_empty()).then(|| {
+            static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let which = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let name = format!("notes-{}-{which}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            arguments.push(format!("log={}", path.display()));
+            arguments.extend(told);
+            path
+        });
         let kind = match board.at {
             At::Can(_) => "can",
             _ => "serial",
@@ -779,8 +846,8 @@ impl Own {
             }
         }
         for (i, job) in board.jobs.iter().enumerate() {
-            // A chip on two wires has none of its own.
-            if !job.pin.name.is_empty() {
+            // A chip on two wires has none of its own, nor have the pins of one.
+            if !job.pin.name.is_empty() && !job.pin.name.contains(':') {
                 add(&job.pin, On::Job(i));
             }
         }
@@ -795,6 +862,8 @@ impl Own {
             until: 0,
             outs,
             sensors,
+            ladders,
+            notes,
             inputs: [u64::MAX; 2],
             analog: [4095; 8],
             held: 0,
@@ -894,5 +963,8 @@ impl Drop for Own {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
+        if let Some(notes) = &self.notes {
+            let _ = std::fs::remove_file(notes);
+        }
     }
 }

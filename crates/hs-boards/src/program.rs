@@ -10,22 +10,22 @@
 
 use crate::cell::{Cell, Is};
 use crate::driver::Driver;
+use crate::expander::Expander;
+use crate::lights::{Lights, Shines};
 use crate::shakes::Shakes;
 use crate::talk::Talk;
 use crate::wire::Text;
-use crate::wiring::{Accelerometer, Board, Motor, Pair, Pot, Wires};
+use crate::wiring::{Accelerometer, Board, Glow, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Colour, Does, Order, PRESSED, SWITCHES, Thermistor};
+use hs_cnc::{Does, Ohms, PRESSED, SWITCHES, Thermistor};
 
 /// In seconds. A heater goes off by itself if it is not told for so long: Klipper's.
 const HEATS: f32 = 3.0;
 /// How long a sensor is read each time, and how often in a row: Klipper's.
 pub(crate) const SAMPLE: f32 = 0.001;
 pub(crate) const SAMPLES: u32 = 8;
-/// Bytes of lights' colours that are told at once.
-const COLOURS: usize = 20;
 
 /// A motor, or several that make the same steps.
 pub(crate) struct Motors {
@@ -58,6 +58,8 @@ pub(crate) struct Out {
     pub on: Option<u32>,
     pub at: u64,
     pub clock: u64,
+    /// It is not the board's own, but this one of a chip that has more: [`Program::expanders`].
+    pub via: Option<(u8, u8)>,
 }
 
 /// What a sensor's voltage says.
@@ -132,18 +134,35 @@ pub(crate) struct Switch {
     pub again: Option<(bool, u64)>,
 }
 
-/// Lights in a chain.
-pub(crate) struct Lights {
-    /// Which of the machine's things they are.
-    pub which: u8,
+/// Buttons that share a wire.
+pub(crate) struct Ladder {
     pub oid: u32,
-    pub order: Order,
-    /// What each is to be, in that order.
-    pub all: Vec<u8>,
-    /// Bytes from here on have not been told, and whether all have to be shown.
-    pub told: usize,
-    pub shown: bool,
-    pub asked: Option<u64>,
+    pin: u32,
+    /// Which of the machine's switches each is, and what it has to ground.
+    pub all: Vec<(u8, Ohms)>,
+    /// The board has been told to say what it reads.
+    pub begun: bool,
+    /// Which of them it was last, and since when; and which is pressed.
+    pub last: (Option<u8>, u64),
+    pub pressed: Option<(Option<u8>, u64)>,
+}
+
+/// How long it has to be the same one, in microseconds: Klipper's.
+const STAYS: u64 = 25_000;
+
+impl Ladder {
+    /// So much of the supply is on the wire.
+    pub fn hear(&mut self, now: u64, share: f32) {
+        let mut all = self.all.iter();
+        let is = all.find(|(_, ohms)| ohms.is_pressed(share)).map(|it| it.0);
+        if is != self.last.0 || self.pressed.is_none() && self.last.1 == 0 {
+            self.last = (is, now);
+        } else if now.saturating_sub(self.last.1) >= STAYS
+            && self.pressed.is_none_or(|(pressed, _)| pressed != is)
+        {
+            self.pressed = Some((is, now));
+        }
+    }
 }
 
 /// All that a board is told.
@@ -168,6 +187,8 @@ pub struct Program {
     scales: Vec<(u32, u8)>,
     pub(crate) switches: Vec<Switch>,
     pub(crate) lights: Vec<Lights>,
+    pub(crate) expanders: Vec<Expander>,
+    pub(crate) ladders: Vec<Ladder>,
     pub(crate) shakes: Vec<Shakes>,
     pub(crate) cell: Option<Cell>,
     /// [`Board::crash`].
@@ -262,6 +283,16 @@ impl Maker<'_> {
             false => Say::OldSoftSpi,
         };
         self.tell(say, &parts, &[])
+    }
+
+    /// Whether it can ask something by two wires.
+    fn talks(&self) -> Option<()> {
+        let words = self.words;
+        let now = words.can(Say::PairSend) && words.tells(Hear::Pair);
+        let before = words.can(Say::OldPairSend)
+            && words.can(Say::OldPairRead)
+            && words.tells(Hear::OldPair);
+        (now || before).then_some(())
     }
 
     /// Has something be spoken to by two wires.
@@ -443,16 +474,56 @@ impl Program {
             scales: Vec::new(),
             switches: Vec::new(),
             lights: Vec::new(),
+            expanders: Vec::new(),
+            ladders: Vec::new(),
             shakes: Vec::new(),
             cell: None,
             crash: board.crash,
         };
+        for (bus, pins) in &board.sercoms {
+            // As they are numbered there.
+            for (pin, is) in pins.iter().zip([0, 2, 1]) {
+                let Some(pin) = pin else { continue };
+                let parts = [
+                    (P::Bus3, words.bus(Some(bus))?),
+                    (P::PinIs, is),
+                    (P::Pin, words.pin(&pin.name)?),
+                ];
+                maker.tell(Say::Sercom, &parts, &[])?;
+            }
+        }
+        for (pin, hertz) in &board.clocks {
+            // It has to come out even, or it is another one.
+            let ticks = words.speed / hertz;
+            if (ticks - libm::roundf(ticks)).abs() > 1e-3 || ticks < 2.0 {
+                return words.lacks(&alloc::format!("{hertz} Hz"));
+            }
+            let half = words.pwm / 2;
+            let parts = [
+                (P::Oid, maker.oid()),
+                (P::Pin, words.pin(&pin.name)?),
+                (P::Cycle, ticks as u32),
+                (P::Value, half),
+                (P::Default, half),
+                (P::Longest, 0),
+            ];
+            maker.tell(Say::ConfigPwm, &parts, &[])?;
+        }
         out.add_motors(&mut maker, &board.motors)?;
+        for chip in &board.expanders {
+            let oid = maker.oid();
+            maker.pair(oid, &chip.pair)?;
+            (words.can(Say::PairSend) || words.can(Say::OldPairSend)).then_some(())?;
+            out.expanders.push(Expander::new(oid));
+        }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
         }
         for pot in &board.pots {
             maker.pot(pot)?;
+        }
+        for glow in &board.glows {
+            out.add_glow(&mut maker, glow)?;
         }
         for one in &board.shakes {
             out.add_shakes(&mut maker, one)?;
@@ -597,6 +668,28 @@ impl Program {
         for (wires, oid) in wires {
             maker.wires(oid, wires)?;
         }
+        Some(())
+    }
+
+    /// Lights that are told by two wires.
+    fn add_glow(&mut self, maker: &mut Maker<'_>, glow: &Glow) -> Option<()> {
+        let words = maker.words;
+        let oid = maker.oid();
+        match &glow.wires {
+            Ok(wires) => {
+                maker.tell(Say::ConfigSpiAlone, &[(P::Oid, oid)], &[])?;
+                maker.wires(oid, wires)?;
+                words.can(Say::SpiSend).then_some(())?;
+            }
+            Err(pair) => {
+                maker.pair(oid, pair)?;
+                (words.can(Say::PairSend) || words.can(Say::OldPairSend)).then_some(())?;
+            }
+        }
+        let count = glow.count.into();
+        let orders = glow.orders.clone();
+        let lights = Lights::new(glow.which, oid, glow.how, count, orders);
+        self.lights.push(lights);
         Some(())
     }
 
@@ -786,12 +879,7 @@ impl Program {
         job: &crate::wiring::Job,
     ) -> Option<()> {
         if let (Does::Speaks(at, limits), Some((kind, how, pair))) = (job.does, &job.paired) {
-            let words = maker.words;
-            let now = words.can(Say::PairSend) && words.tells(Hear::Pair);
-            let before = words.can(Say::OldPairSend)
-                && words.can(Say::OldPairRead)
-                && words.tells(Hear::OldPair);
-            (now || before).then_some(())?;
+            maker.talks()?;
             let oid = maker.oid();
             maker.pair(oid, pair)?;
             self.sensors.push(Sensor {
@@ -812,9 +900,70 @@ impl Program {
         if let Does::Weighs(at) = job.does {
             return self.add_cell(maker, at, board.cell.as_ref()?, &job.pin.name);
         }
-        let pin = maker.words.pin(&job.pin.name)?;
+        if let (Does::Reads(at, limits), Some(converter)) = (job.does, &job.converter) {
+            maker.talks()?;
+            let oid = maker.oid();
+            maker.pair(oid, &converter.pair)?;
+            self.sensors.push(Sensor {
+                at,
+                oid,
+                reads: Reads::Curve(job.sensor),
+                notes: None,
+                limits,
+                reading: None,
+                begun: false,
+                scaled: None,
+                first: Vec::new(),
+                anew: false,
+                talk: Some(Talk::measures(converter.how)),
+            });
+            return Some(());
+        }
         let inverted = job.pin.inverted;
+        let mut on = board.expanders.iter().enumerate();
+        let via = on.find_map(|(i, chip)| {
+            let pin = job.pin.name.strip_prefix(&chip.name)?;
+            Some((i, pin.strip_prefix("PIN_")?.parse::<u8>().ok()))
+        });
+        if let Some((which, pin)) = via {
+            let Some(pin) = pin.filter(|pin| *pin < 16) else {
+                return maker.words.lacks(&job.pin.name);
+            };
+            self.expanders[which].add(pin, job.hard, inverted);
+            self.outs.push(Out {
+                does: job.does,
+                oid: 0,
+                inverted,
+                hard: true,
+                cycle: 255,
+                usual: 255,
+                on: None,
+                at: 0,
+                clock: 0,
+                via: Some((which as u8, pin)),
+            });
+            return Some(());
+        }
+        let pin = maker.words.pin(&job.pin.name)?;
         match job.does {
+            Does::Feels(at) if let Some(ohms) = job.ohms => {
+                maker.words.can(Say::Analog).then_some(())?;
+                let known = self.ladders.iter_mut().find(|known| known.pin == pin);
+                if let Some(known) = known {
+                    known.all.push((at, ohms));
+                    return Some(());
+                }
+                let oid = maker.oid();
+                maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+                self.ladders.push(Ladder {
+                    oid,
+                    pin,
+                    all: Vec::from([(at, ohms)]),
+                    begun: false,
+                    last: (None, 0),
+                    pressed: None,
+                });
+            }
             Does::Feels(at) => {
                 (usize::from(at) < SWITCHES).then_some(())?;
                 let oids = [maker.oid(), maker.oid()];
@@ -916,27 +1065,23 @@ impl Program {
                 });
             }
             Does::Chain(which, count, order) => {
-                let size = u32::from(count) * u32::from(order.1);
                 let oid = maker.oid();
+                let orders = match job.orders.is_empty() {
+                    true => Vec::from([order]),
+                    false => job.orders.clone(),
+                };
+                let lights = Lights::new(which, oid, Shines::Wire, count.into(), orders);
                 let parts = [
                     (P::Oid, oid),
                     (P::Pin, pin),
-                    (P::Size, size),
+                    (P::Size, lights.size()),
                     (P::BitMost, maker.ticks(0.000_004)),
                     (P::ResetLeast, maker.ticks(0.000_050)),
                 ];
                 maker.tell(Say::ConfigLights, &parts, &[])?;
                 maker.words.can(Say::Lights).then_some(())?;
                 maker.words.can(Say::ShowLights).then_some(())?;
-                self.lights.push(Lights {
-                    which,
-                    oid,
-                    order,
-                    all: alloc::vec![0; size as usize],
-                    told: 0,
-                    shown: false,
-                    asked: None,
-                });
+                self.lights.push(lights);
             }
             does => {
                 let (longest, stays) = match does {
@@ -976,37 +1121,11 @@ impl Program {
                     on: None,
                     at: 0,
                     clock: 0,
+                    via: None,
                 });
             }
         }
         Some(())
-    }
-}
-
-impl Lights {
-    /// Takes what one of them is told, or all.
-    pub fn set(&mut self, told: &Colour) {
-        let Order(order, len) = self.order;
-        let order = &order[..usize::from(len)];
-        for (i, light) in self.all.chunks_mut(order.len()).enumerate() {
-            if told.light == 0 || usize::from(told.light) == i + 1 {
-                for (to, from) in light.iter_mut().zip(order) {
-                    *to = told.colour[usize::from(*from)];
-                }
-                self.told = self.told.min(i * order.len());
-            }
-        }
-        if told.shows {
-            self.shown = false;
-        }
-    }
-
-    /// The next of what they have not been told, and where that goes.
-    pub fn next(&mut self) -> Option<(usize, usize)> {
-        let from = self.told;
-        let to = (from + COLOURS).min(self.all.len());
-        self.told = to;
-        (from < to).then_some((from, to))
     }
 }
 

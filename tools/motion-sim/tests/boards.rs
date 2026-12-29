@@ -1214,6 +1214,106 @@ fn chips_say_how_warm_the_air_is() {
     assert!(machine.until(20, is_gone), "{:?}", status(&machine));
 }
 
+/// Lights that chips on two wires see to, one with more pins, one that measures voltages, and buttons
+/// that share a wire.
+#[test]
+fn chips_have_lights_pins_and_sensors() {
+    if built().is_none() {
+        return;
+    }
+    let more = "[pca9533 bar]\ni2c_bus: i2c1\ninitial_red: 1\n\
+        [pca9632 logo]\ni2c_mcu: IR3\ni2c_address: 99\ncolor_order: BGRW\n\
+        [dotstar dots]\ndata_pin: PE1\nclock_pin: PE2\nchain_count: 7\n\
+        [sx1509 more]\ni2c_address: 62\n\
+        [output_pin lamp]\npin: sx1509_more:PIN_3\n\
+        [output_pin dim]\npin: !sx1509_more:PIN_9\npwm: True\nhardware_pwm: True\nvalue: 0.2\n\
+        [ads1x1x volts]\nchip: ADS1115\npga: 6.144V\naddress_pin: SDA\n\
+        [temperature_sensor inlet]\nsensor_type: ATC Semitec 104GT-2\nsensor_pin: volts:AIN0\n\
+        [temperature_sensor outlet]\nsensor_type: Generic 3950\nsensor_pin: volts:AIN2\n\
+        [static_pwm_clock beat]\npin: PE5\nfrequency: 1000\n\
+        [gcode_button up]\npin: PA5\nanalog_range: 900, 1100\npress_gcode:\n  M117 a\n\
+        [gcode_button down]\npin: PA5\nanalog_range: 2100, 2300\nanalog_pullup_resistor: 4700\npress_gcode:\n  M117 b\n\
+        [heater_bed]";
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", more);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(
+        machine.until(20, is_ready),
+        "{:?} {:?}",
+        status(&machine),
+        board(&mut machine).lacks
+    );
+    machine.run(3000);
+    let told = |machine: &mut Machine, which: usize, address: u8| {
+        let all = board(machine).told(which);
+        let head = format!("{address}: ");
+        let all = all.lines().filter_map(|line| line.strip_prefix(&*head));
+        all.map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(told(&mut machine, 0, 98), ["2 85", "4 170", "5 1"]);
+    let logo = ["0 0", "1 21", "2 0", "3 0", "4 0", "5 0", "8 0"];
+    assert_eq!(told(&mut machine, 1, 99), logo);
+    let all = told(&mut machine, 0, 62);
+    assert_eq!(all[..4], ["125 18", "125 52", "30 64", "31 16"]);
+    let is = |all: &[String], number: &str| {
+        let mut all = all.iter().rev().filter_map(|line| line.strip_prefix(number));
+        all.next().unwrap().to_string()
+    };
+    // The one that is the other way round is on for four fifths then.
+    assert_eq!((is(&all, "16 "), is(&all, "77 ")), ("0 0".into(), "51".into()));
+    assert_eq!(is(&all, "14 "), "253 247");
+    // The two sensors have their turns.
+    let warm = |machine: &Machine| {
+        let all = status(machine).extras.map(|[reads, ..]| reads);
+        [4, 5].map(|block| {
+            let is = machine.blocks[block].now;
+            all.iter().any(|reads| (reads - is).abs() < 0.3)
+        })
+    };
+    machine.blocks[4].set(41.0);
+    machine.blocks[5].set(63.0);
+    machine.run(2500);
+    assert_eq!(warm(&machine), [true; 2], "{:?}", status(&machine).extras);
+
+    machine.start(
+        "SET_LED LED=logo RED=1 BLUE=0.5\nSET_LED LED=bar RED=0 GREEN=0.5\nSET_LED LED=dots INDEX=2 RED=1\n\
+         SET_PIN PIN=lamp VALUE=1\nSET_PIN PIN=dim VALUE=1\nG4 P500\n",
+    );
+    assert!(machine.finish(20));
+    machine.run(500);
+    assert_eq!(told(&mut machine, 0, 98).last().unwrap(), "5 12");
+    let logo = told(&mut machine, 1, 99);
+    assert_eq!(logo[7..], ["2 128", "4 255", "8 34"]);
+    let all = told(&mut machine, 0, 62);
+    assert_eq!((is(&all, "16 "), is(&all, "77 ")), ("0 8".into(), "255".into()));
+
+    let pressed = |machine: &Machine| status(machine).buttons;
+    assert_eq!(pressed(&machine), 0);
+    for (which, is) in [(0, 1), (1, 2)] {
+        machine.buttons[which] = true;
+        machine.run(150);
+        assert_eq!(pressed(&machine), is);
+        machine.buttons[which] = false;
+        machine.run(150);
+        assert_eq!(pressed(&machine), 0);
+    }
+
+    for (wrong, right) in [
+        ("sx1509_more:PIN_3", "sx1509_more:PIN_16"),
+        ("volts:AIN0", "volts:AIN7"),
+        ("hardware_pwm: True\n", ""),
+        ("chip: ADS1115", "chip: ADS1220"),
+        ("enable_pin: !PB5", "enable_pin: sx1509_more:PIN_1"),
+    ] {
+        assert!(text.contains(wrong), "{wrong}");
+        let text = text.replacen(wrong, right, 1);
+        let refused = Wiring::read(&text, &mut None).is_err();
+        // Which pins a chip has the board finds out.
+        assert!(refused || right.ends_with("16"), "{right}");
+    }
+}
+
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
 #[test]
 fn sensors_are_measured_by_their_own_supply() {

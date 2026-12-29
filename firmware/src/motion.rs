@@ -38,7 +38,7 @@ use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
     BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Motor, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
+    Motor, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
     Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
@@ -403,6 +403,11 @@ struct Sensors {
     half: AdcPin<GPIO53<'static>, ADC2<'static>>,
     chip: Option<TemperatureSensor<'static>>,
     thermistors: [Thermistor; HEATERS],
+    /// The buttons that share one of those wires, what that had of its supply last, and which were
+    /// pressed.
+    ohms: [Option<Ohms>; BUTTONS],
+    shares: [Option<f32>; HEATERS],
+    pressed: [bool; BUTTONS],
     /// Of the thermistors, ground and half. `None` once one has failed.
     sums: [Option<f32>; HEATERS + 2],
     taken: u16,
@@ -447,12 +452,28 @@ impl Sensors {
                     f32::from(FULL_SCALE),
                 )
             });
+        let before = self.shares;
+        self.shares = core::array::from_fn(|i| Some(scale?.share(read[i]?)));
+        for (pressed, ohms) in self.pressed.iter_mut().zip(&self.ohms) {
+            let Some(ohms) = ohms else { continue };
+            let is = |shares: &[Option<f32>; HEATERS]| {
+                // The nozzle's and the bed's come first.
+                let at = 2 + usize::from(ohms.pin?);
+                Some(ohms.is_pressed(shares[at]?))
+            };
+            // It has to be so twice.
+            if let (Some(was), Some(is)) = (is(&before), is(&self.shares))
+                && was == is
+            {
+                *pressed = is;
+            }
+        }
         core::array::from_fn(|i| match i {
             CHIP => {
                 let temp = self.chip.as_mut()?.get_temperature();
                 Some(temp.to_celsius().unwrap_or(temp.to_uncalibrated_celsius()))
             }
-            _ => Some(self.thermistors[i].read(scale?.share(read[i]?))),
+            _ => Some(self.thermistors[i].read(self.shares[i]?)),
         })
     }
 }
@@ -940,6 +961,9 @@ fn run(parts: MotionParts, link: &'static Link) {
         half: adc.enable_pin(parts.half, Attenuation::_11dB),
         chip: TemperatureSensor::new(parts.chip_sensor, Default::default()).ok(),
         thermistors: [Thermistor::epcos(); HEATERS],
+        ohms: [None; BUTTONS],
+        shares: [None; HEATERS],
+        pressed: [false; BUTTONS],
         sums: [Some(0.0); HEATERS + 2],
         taken: 0,
         last: Instant::now(),
@@ -1090,7 +1114,10 @@ fn run(parts: MotionParts, link: &'static Link) {
                 late: [0.0; 4],
                 more: powers.spare.pressed(),
                 more_late: [0.0; MORE_MOTORS],
-                buttons: powers.spare.buttons(),
+                buttons: {
+                    let own = powers.spare.buttons();
+                    core::array::from_fn(|i| own[i] || sensors.pressed[i])
+                },
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
@@ -1166,8 +1193,10 @@ fn run(parts: MotionParts, link: &'static Link) {
             let answer = if resting && !status.moving && !status.job {
                 match become_another(&mut controller, &settings) {
                     true => {
-                        link.say_chain(settings.profile.extras.chain());
+                        let chain = settings.profile.extras.chain();
+                        link.say_chain(chain.map_or(0, |(count, _)| count));
                         sensors.thermistors = settings.sensors;
+                        (sensors.ohms, sensors.pressed) = (settings.ohms, [false; BUTTONS]);
                         closes = settings.closes;
                         closes_more = settings.profile.closes_more();
                         probe_is_z = settings.profile.probe_is_z();

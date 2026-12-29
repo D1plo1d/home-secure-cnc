@@ -6,6 +6,7 @@ use crate::cell::{self, Is, Tells};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::eddy;
+use crate::lights::Tell;
 use crate::line::Line;
 use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
 use crate::shakes::Next;
@@ -87,6 +88,8 @@ const REST: [u64; 2] = [1_000_000, 10_000_000];
 const REMIND: u64 = 1_000_000;
 /// How often a sensor is read, in seconds: Klipper's. And how long after each other they begin.
 const READS: f32 = 0.3;
+/// The same of a wire that buttons share.
+const PRESSES: f32 = 0.025;
 const APART: u64 = 10_000;
 /// How often in a row a sensor may read what it never should.
 const CHECKS: u32 = 4;
@@ -193,6 +196,9 @@ pub struct Board {
     pub(crate) way: Way,
     pub(crate) program: Option<Box<Program>>,
     pub(crate) step: Step,
+    /// What lights were told before it was known which there are, and how much of that is taken.
+    early: [Colour; 8],
+    is_early: usize,
     since: u64,
     line: Line,
     blocks: Blocks,
@@ -262,6 +268,8 @@ impl Board {
             warm: None,
             taps: 0.0,
             piece: None,
+            early: [Colour::NONE; 8],
+            is_early: 0,
             groups: groups.collect(),
             driven: Driven::FIRST,
             goes_on: 0,
@@ -319,6 +327,10 @@ impl Board {
             return program;
         }
         let before = core::mem::replace(&mut self.program, program);
+        let early = core::mem::take(&mut self.is_early);
+        for i in 0..early {
+            self.set_light(&{ self.early[i] });
+        }
         match &self.program {
             Some(program) => {
                 self.line.set_window(program.window as usize);
@@ -434,7 +446,13 @@ impl Board {
             driver.forget();
         }
         for lights in &mut program.lights {
-            (lights.told, lights.shown, lights.asked) = (0, false, None);
+            lights.forget();
+        }
+        for chip in &mut program.expanders {
+            chip.forget();
+        }
+        for ladder in &mut program.ladders {
+            (ladder.begun, ladder.last, ladder.pressed) = (false, (None, 0), None);
         }
         for shakes in &mut program.shakes {
             shakes.forget();
@@ -527,6 +545,26 @@ impl Board {
         {
             switch.again = None;
             self.watch(now, i, high, |_| false);
+        }
+        let ladders = self.program.as_mut().map(|p| p.ladders.iter_mut());
+        let mut ladders = ladders.into_iter().flatten().filter(|one| !one.begun);
+        if self.line.room() > SPARE
+            && let Some(ladder) = ladders.next()
+        {
+            ladder.begun = true;
+            let oid = ladder.oid;
+            let parts = [
+                (P::Oid, oid),
+                (P::Clock, self.at(now + 2 * self.way.ahead()) as u32),
+                (P::Sample, self.ticks(SAMPLE)),
+                (P::Samples, SAMPLES),
+                (P::Rest, self.ticks(PRESSES)),
+                (P::Bytes, 2),
+                (P::Least, 0),
+                (P::Most, 65535),
+                (P::Checks, 0),
+            ];
+            self.tell(Say::Analog, &parts, &[]);
         }
         let count = self.program.as_ref().map_or(0, |p| p.sensors.len());
         for i in 0..count {
@@ -1023,28 +1061,61 @@ impl Board {
         if self.line.room() < SPARE {
             return;
         }
-        let waits = |lights: &crate::program::Lights| {
-            lights.asked.is_some_and(|at| now.saturating_sub(at) < CALL)
-        };
+        // Chips with more pins are told as little at a time.
+        let mut chips = self.program.iter_mut().flat_map(|p| &mut p.expanders);
+        let news = chips.find_map(|chip| Some((chip.oid, chip.next()?)));
+        if let Some((oid, (bytes, len))) = news {
+            let parts = [(P::Oid, oid), (P::ReadLen, 0)];
+            return self.tell(self.sends_pair(), &parts, &bytes[..len]);
+        }
         let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
-        let Some(lights) = all.find(|lights| !lights.shown && !waits(lights)) else {
+        let found = all.find_map(|lights| {
+            let tell = lights.next(now)?;
+            let mut bytes = [0; 20];
+            let mut take = |from: &[u8]| {
+                bytes[..from.len()].copy_from_slice(from);
+                from.len()
+            };
+            let len = match tell {
+                Tell::Show => 0,
+                Tell::Colours(from, to) | Tell::Dots(from, to) => take(&lights.all[from..to]),
+                Tell::Chip(says) => take(&says),
+            };
+            Some((lights.oid, tell, bytes, len))
+        });
+        let Some((oid, tell, bytes, len)) = found else {
             return;
         };
-        let oid = lights.oid;
-        if let Some((from, to)) = lights.next() {
-            let mut bytes = [0; 32];
-            let len = to - from;
-            bytes[..len].copy_from_slice(&lights.all[from..to]);
-            let parts = [(P::Oid, oid), (P::Position, from as u32)];
-            self.tell(Say::Lights, &parts, &bytes[..len]);
-        } else if !lights.shown {
-            lights.asked = Some(now);
-            self.tell(Say::ShowLights, &[(P::Oid, oid)], &[]);
+        let (say, position) = match tell {
+            Tell::Colours(from, _) => (Say::Lights, from as u32),
+            Tell::Show => (Say::ShowLights, 0),
+            Tell::Dots(..) => (Say::SpiSend, 0),
+            Tell::Chip(_) => (self.sends_pair(), 0),
+        };
+        let parts = [(P::Oid, oid), (P::Position, position), (P::ReadLen, 0)];
+        self.tell(say, &parts, &bytes[..len]);
+    }
+
+    /// How something is said by two wires.
+    fn sends_pair(&self) -> Say {
+        let program = self.program.as_ref();
+        match program.is_some_and(|p| p.says[Say::PairSend as usize].is_some()) {
+            true => Say::PairSend,
+            false => Say::OldPairSend,
         }
     }
 
     /// Tells the lights in one of its chains a colour.
     pub fn set_light(&mut self, colour: &Colour) {
+        if self.program.is_none() {
+            // What it was told first is the first to go.
+            if self.is_early == self.early.len() {
+                self.early.rotate_left(1);
+                self.is_early -= 1;
+            }
+            self.early[self.is_early] = *colour;
+            self.is_early += 1;
+        }
         let all = self.program.iter_mut().flat_map(|p| &mut p.lights);
         for lights in all.filter(|lights| lights.which == colour.thing) {
             lights.set(colour);
@@ -1371,6 +1442,15 @@ impl Board {
             if !(changed && !soon || remind) {
                 continue;
             }
+            if let Some((which, pin)) = out.via {
+                (out.on, out.at) = (Some(on), now);
+                let inverted = out.inverted;
+                let chips = self.program.as_mut().map(|p| &mut p.expanders);
+                if let Some(chip) = chips.and_then(|chips| chips.get_mut(usize::from(which))) {
+                    chip.set(pin, share, inverted);
+                }
+                continue;
+            }
             out.clock = earliest.max(out.clock + 1);
             (out.on, out.at) = (Some(on), now);
             let ticks = if out.inverted { out.cycle - on } else { on };
@@ -1555,6 +1635,17 @@ impl Board {
                 });
             }
         }
+        for ladder in self.program.iter().flat_map(|p| &p.ladders) {
+            let Some((pressed, since)) = ladder.pressed else {
+                continue;
+            };
+            for (at, _) in &ladder.all {
+                out[usize::from(*at)] = Some(Felt {
+                    low: pressed == Some(*at),
+                    for_long: now.saturating_sub(since) as f32 * 1e-6,
+                });
+            }
+        }
         out
     }
 
@@ -1674,6 +1765,11 @@ impl Board {
                     _ => part(P::Value),
                 };
                 let share = value as f32 / self.whole();
+                let ladders = self.program.as_mut().map(|p| p.ladders.iter_mut());
+                let mut ladders = ladders.into_iter().flatten();
+                if let Some(ladder) = ladders.find(|ladder| ladder.oid == oid) {
+                    return ladder.hear(now, share);
+                }
                 let Some(sensors) = self.program.as_mut().map(|p| &mut p.sensors) else {
                     return;
                 };
@@ -1862,7 +1958,13 @@ impl Board {
                     if is_there && bytes.is_empty() {
                         return;
                     }
-                    if let Some(reading) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
+                    let is_share = talk.as_ref().is_some_and(|talk| talk.is_share());
+                    if let Some(says) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
+                        let reading = if is_share {
+                            sensor.reads.at(says)
+                        } else {
+                            says
+                        };
                         // The controller sees to it that this is not too warm.
                         sensor.reading = Some((reading, now));
                     }
@@ -1879,10 +1981,8 @@ impl Board {
             }
             Hear::Shown => {
                 let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
-                if let Some(lights) = all.find(|lights| lights.oid == oid)
-                    && lights.asked.take().is_some()
-                {
-                    lights.shown = part(P::Success) != 0;
+                if let Some(lights) = all.find(|lights| lights.oid == oid) {
+                    lights.answers(part(P::Success) != 0);
                 }
             }
         }

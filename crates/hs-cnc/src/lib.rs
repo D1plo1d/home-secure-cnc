@@ -61,7 +61,7 @@ pub use motor::{
     Role, Rows,
 };
 pub use pin::{
-    BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES, MORE_SWITCHES, PRESSED, Pin, SWITCHES,
+    BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
     BedArea, Eddy, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile,

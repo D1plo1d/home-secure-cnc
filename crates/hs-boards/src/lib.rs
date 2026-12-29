@@ -25,6 +25,8 @@ mod chips;
 mod clock;
 mod driver;
 mod eddy;
+mod expander;
+mod lights;
 mod line;
 mod program;
 mod shakes;
@@ -39,10 +41,13 @@ pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
 pub use cell::Is;
 pub use eddy::{Drift, Eddy};
+pub use lights::Shines;
 pub use program::Program;
+pub use talk::Measures;
 pub use tmc::{KINDS, Registers, read as driver_registers, section as driver_section};
 pub use wiring::Board as Wired;
 pub use wiring::{
-    Accelerometer, At, BOARDS, Cell, Driver, Job, Motor, Pair, Pin, Pot, Takes, Wires, Wiring,
+    Accelerometer, At, BOARDS, Cell, Converter, Driver, Expands, Glow, Job, Motor, Pair, Pin, Pot,
+    Takes, Wires, Wiring,
 };
 pub use words::Words;

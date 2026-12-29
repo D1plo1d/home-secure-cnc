@@ -70,7 +70,27 @@ pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
 /// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
 pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
 /// The most buttons.
-pub const BUTTONS: usize = 4;
+pub const BUTTONS: usize = 8;
+
+/// Buttons that share a wire, each with a resistor of its own to ground: `analog_range`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ohms {
+    /// Which of [`SENSE_PINS`](crate::SENSE_PINS) that is, if it is one.
+    pub pin: Option<u8>,
+    /// Between which two it is pressed.
+    pub is: [f32; 2],
+    /// What there is to the supply.
+    pub pullup: f32,
+}
+
+impl Ohms {
+    /// Whether this one is pressed, by what share of its supply the wire has.
+    pub fn is_pressed(&self, share: f32) -> bool {
+        let share = share.clamp(0.00001, 0.99999);
+        let ohms = self.pullup * share / (1.0 - share);
+        self.is[0] < ohms && ohms < self.is[1]
+    }
+}
 /// See [`SWITCHES`].
 pub const FIRST_SWITCHES: usize = 6;
 /// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that

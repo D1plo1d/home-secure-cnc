@@ -44,6 +44,7 @@ parts! {
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
     Ready "intb_pin", SectionAt "section_idx", Sos0 "sos0", Sos1 "sos1", Sos2 "sos2", Sos3 "sos3",
+    Bus3 "bus", PinIs "sercom_pin_type",
     Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
@@ -77,7 +78,7 @@ lists! {
     Watch "endstop_home", AskSwitch "endstop_query_state", ConfigSync "config_trsync",
     Sync "trsync_start", StopOn "stepper_stop_on_trigger",
     ConfigUart "config_tmcuart", Uart "tmcuart_send",
-    ConfigSpi "config_spi", SoftSpi "spi_set_sw_bus", OldSoftSpi "spi_set_software_bus",
+    ConfigSpi "config_spi", ConfigSpiAlone "config_spi_without_cs", SoftSpi "spi_set_sw_bus", OldSoftSpi "spi_set_software_bus",
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
     Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
@@ -96,7 +97,7 @@ lists! {
     ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
-    OldPairRead "i2c_read",
+    OldPairRead "i2c_read", Sercom "set_sercom_pin",
 }
 
 lists! {

@@ -344,7 +344,7 @@ impl Printer<'_> {
                 let colour: Vec<Value> = colour.chain([short(to)]).collect();
                 Value::named([("color_data", Value::list(vec![Value::list(colour)]))])
             }
-            "neopixel" => return None,
+            "neopixel" | "dotstar" | "pca9533" | "pca9632" => return None,
             _ => Value::named([("speed", short(now)), ("rpm", Value::None)]),
         })
     }
