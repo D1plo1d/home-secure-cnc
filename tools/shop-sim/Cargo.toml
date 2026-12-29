@@ -17,6 +17,7 @@ hs-device = { path = "../../home-safe/crates/hs-device", features = ["access"] }
 hs-shelf = { path = "../../home-safe/crates/hs-shelf", features = ["card"] }
 hs-boards = { path = "../../crates/hs-boards" }
 hs-cnc = { path = "../../crates/hs-cnc" }
+hs-motion = { path = "../../crates/hs-motion" }
 hs-screen = { path = "../../crates/hs-screen" }
 hs-relay = { path = "../../crates/hs-relay", features = ["std"] }
 hs-shop = { path = "../../crates/hs-shop" }

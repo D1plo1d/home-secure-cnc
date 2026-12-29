@@ -85,7 +85,7 @@ fn pins_of_the_head_are_its_own() {
     let driver = motor.driver.as_ref().unwrap();
     assert!(matches!(&driver.wires, Wires::Uart { rx, tx, address: 0, .. } if rx == tx));
     let takes = wiring.takes();
-    assert_eq!(takes.motors, [false, false, false, true]);
+    assert_eq!(takes.motors[..4], [false, false, false, true]);
     assert_eq!((takes.heats, takes.reads, takes.feels), (1, 1, 1));
     assert!(takes.fan && !takes.nozzle_fan);
 }
@@ -117,7 +117,7 @@ fn a_mainboard_keeps_everything() {
         (main.name.as_str(), &main.at),
         ("mcu", &At::Serial(0, 250_000))
     );
-    assert_eq!(wiring.takes().motors, [true; 4]);
+    assert_eq!(wiring.takes().motors[..4], [true; 4]);
     assert_eq!(wiring.takes().heats, 0b11);
     let side = on(main, |does| matches!(does, Does::Slot { .. }));
     assert_eq!(side, [pin("PB10", 0, true)]);

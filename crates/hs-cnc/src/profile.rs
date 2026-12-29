@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::motor::Rows;
 use crate::{
     BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS,
     HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
@@ -370,6 +371,10 @@ pub struct Profile {
     pub engine: EngineConfig,
     /// The order in which to home the axes.
     pub home_order: [usize; 3],
+    /// What the first motors of X, Y, Z and the extruder are called: [`Motor::marks`].
+    pub firsts: [[u64; 2]; 4],
+    /// What the motors go by, if a job may change that.
+    pub rows: Option<Rows>,
     /// How each axis homes. With [`Kinematics::Delta`](hs_motion::Kinematics) these
     /// are the three carriages, and all of them home at once.
     pub home: [HomeConfig; 3],
@@ -436,7 +441,27 @@ pub struct Profile {
     pub carriages: Option<Carriages>,
 }
 
+/// What the first motors of most machines are called, as [`Profile::firsts`].
+pub fn usual_firsts() -> [[u64; 2]; 4] {
+    ["stepper_x", "stepper_y", "stepper_z", "extruder"]
+        .map(|name| [crate::Words::mark(name.as_bytes()); 2])
+}
+
 impl Profile {
+    /// The lines whose motors have to turn for an axis to move, whichever of two carriages is in
+    /// use, as bits.
+    pub fn pulls(&self, axis: usize) -> u8 {
+        let mut all = self.engine.machine.pulls(axis);
+        if let (Some(rows), Some(shared)) = (&self.rows, &self.carriages)
+            && usize::from(shared.axis) == axis
+        {
+            for (i, by) in rows.more.iter().enumerate() {
+                all |= u8::from(by.is_some_and(|by| by[3] != 0.0)) << (4 + i);
+            }
+        }
+        all
+    }
+
     /// Which of the switches of [`Self::motors`], and then of [`Self::buttons`], connect their
     /// pin to ground when they are pressed.
     pub fn closes_more(&self) -> [bool; MORE_SWITCHES] {

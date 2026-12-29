@@ -2,10 +2,10 @@
 
 use crate::plan::Queued;
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
-use crate::render::{Faults, MachineConfig, Renderer};
+use crate::render::{Faults, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
-use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, millimetres, units};
+use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, Share, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -276,6 +276,12 @@ impl<const N: usize> Engine<N> {
         self.renderer.owes()
     }
 
+    /// Where the motors of [`MachineConfig::more`] are meant to be, in millimetres, and how many
+    /// steps they still have to go there.
+    pub fn others(&self) -> [Option<[f32; 2]>; LINES] {
+        self.renderer.others()
+    }
+
     /// The mark of the move being made, or made last.
     pub fn mark(&self) -> u32 {
         self.renderer.mark()
@@ -404,6 +410,17 @@ impl<const N: usize> Engine<N> {
     /// with [`Self::set_position`]: where each motor is, or where the head is.
     pub fn set_apart(&mut self, apart: bool) {
         self.renderer.set_apart(apart);
+    }
+
+    /// Has the motors go by X, Y and Z in another way from now on, on a machine with
+    /// [`Kinematics::Mix`](crate::Kinematics), and those of
+    /// [`MachineConfig::more`](crate::MachineConfig). Nothing moves for that; it has to be done with
+    /// every move. `false` if the head could not go everywhere then.
+    pub fn set_shares(&mut self, first: [Share; 3], more: [Option<Share>; LINES]) -> bool {
+        let is_sound = self.renderer.set_shares(first, more);
+        let [x, y, z, _] = self.renderer.position();
+        self.set_position([x, y, z].map(millimetres));
+        is_sound
     }
 
     /// Where the motors are meant to be now, in millimetres.

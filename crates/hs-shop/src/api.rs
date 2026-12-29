@@ -963,6 +963,9 @@ impl<F: Files> Shop<F> {
             Shape::Round(reach) => j.number("round", reach),
             Shape::Belt(clear) => j.number("belt", clear),
         }
+        if !station.config.moves.is_empty() {
+            j.text("moves", &station.config.moves);
+        }
         if station.config.corner != [None; 3] {
             j.list("corner", |j| {
                 for end in station.config.corner {

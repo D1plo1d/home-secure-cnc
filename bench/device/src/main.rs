@@ -31,6 +31,7 @@ fn machine() -> MachineConfig {
             stepper(415.3, 3),
         ],
         shapers: [Shaper::ei(45.0, 0.1), Shaper::ei(38.0, 0.1), Shaper::NONE],
+        more: [None; hs_motion::LINES],
         pressure_advance: 0.04,
         pressure_smooth: 0.04,
         beam: None,
@@ -49,6 +50,7 @@ const LIMITS: Limits = Limits {
     min: [0.0; 3],
     max: [250.0; 3],
     round: None,
+    swing: None,
 };
 
 /// Says that a millisecond of work begins (N is odd) or ends, to `s31.c`: to the processor it
@@ -311,6 +313,8 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         back_off: 2.0,
     };
     let profile = Profile {
+        firsts: hs_cnc::usual_firsts(),
+        rows: None,
         hop: [0.0, 15.0, 50.0],
         tools: Tools::only(Kind::Printer),
         offset: [[0.0; 2]; 4],

@@ -228,6 +228,7 @@ pub(crate) fn read(
         way: 0.0,
         laser: None,
         corner: [None; 3],
+        moves: String::new(),
         levels: false,
         turns: false,
         bed: None,

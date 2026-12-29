@@ -11,6 +11,7 @@ use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
 use crate::shakes::Next;
 use crate::steps::{self, Steps};
 use crate::wire::{Blocks, CONTENT, Reader, Text};
+use crate::wiring::LINES;
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -54,7 +55,7 @@ pub struct Felt {
 }
 
 /// The steps of all lines in a word of pulses.
-const STEPS: u16 = 0b0101_0101;
+const STEPS: u16 = 0x5555;
 
 /// What boards know without a list.
 const IDENTIFY: u32 = 1;
@@ -231,8 +232,14 @@ pub struct Board {
 
 impl Board {
     /// One that is reached like this, with these of the machine's motors on it.
-    pub(crate) fn new(number: u8, way: Way, motors: [bool; 4], pulls: [u8; 3], now: u64) -> Self {
-        let groups = (0..4u8).filter(|axis| motors[usize::from(*axis)]);
+    pub(crate) fn new(
+        number: u8,
+        way: Way,
+        motors: [bool; LINES],
+        pulls: [u8; 3],
+        now: u64,
+    ) -> Self {
+        let groups = (0..LINES as u8).filter(|axis| motors[usize::from(*axis)]);
         let groups = groups.map(|axis| Group {
             axis,
             steps: Steps::new(way.error()),

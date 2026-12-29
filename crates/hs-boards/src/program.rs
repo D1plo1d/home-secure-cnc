@@ -497,6 +497,8 @@ impl Program {
             maker.tell(Say::ConfigStepper, &parts, &[])?;
             // The first of those with the same steps has its pins turned round here already.
             let first = motors.iter().find(|m| m.number == motor.axis);
+            // The pulses of a line of its own have nobody's direction.
+            let first = first.filter(|_| motor.axis < 4);
             let turned = first.is_some_and(|first| first.dir.inverted) != motor.dir.inverted;
             let group = match self.motors.iter_mut().find(|m| m.axis == motor.axis) {
                 Some(group) => group,

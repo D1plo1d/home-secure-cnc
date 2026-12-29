@@ -8,6 +8,81 @@ import random
 REST = "G4 P2000"
 
 
+def switch(pins, at, most, speed):
+    return f"endstop_pin: ^{next(pins)}\nposition_endstop: {at}\nposition_max: {most}\nhoming_speed: {speed}\n"
+
+
+def rotary_delta(motor, pins, turn, z_turn, microsteps, more):
+    text = "shoulder_radius: 33.9\nshoulder_height: 412.9\nminimum_z_position: -5\n"
+    for name, upper, lower in zip("abc", (170, 170.2, 169.9), (320, 320.1, 319.7)):
+        text += motor(f"stepper_{name}", None, microsteps)
+        text += (
+            f"gear_ratio: 107:16, 60:16\nendstop_pin: ^{next(pins)}\nposition_endstop: 252\n"
+            f"upper_arm_length: {upper}\nlower_arm_length: {lower}\nhoming_speed: 50\n"
+        )
+    return text
+
+
+def deltesian(motor, pins, turn, z_turn, microsteps, more):
+    text = "".join(f"{key}: {value}\n" for key, value in (more or {}).items())
+    for name in ("left", "right"):
+        text += motor(f"stepper_{name}", turn, microsteps)
+        text += f"endstop_pin: ^{next(pins)}\nposition_endstop: 268\nhoming_speed: 50\n"
+        text += "arm_length: 217\narm_x_length: 160\n"
+    return text + motor("stepper_y", turn, microsteps) + switch(pins, 0, 250, 60)
+
+
+def polar(motor, pins, turn, z_turn, microsteps, more):
+    text = f"max_angular_velocity: {more or 6}\n" + motor("stepper_bed", None, microsteps)
+    text += "gear_ratio: 80:16\n" + motor("stepper_arm", turn, microsteps)
+    text += switch(pins, 200, 200, 50)
+    return text + motor("stepper_z", z_turn, 16) + switch(pins, 0, 200, 8)
+
+
+def winch(motor, pins, turn, z_turn, microsteps, more):
+    text = ""
+    for name, at in (
+        ("a", (0, -900, -100)),
+        ("b", (950, 700, -100)),
+        ("c", (-900, 720, -110)),
+        ("d", (0, 0, 1200)),
+    ):
+        text += motor(f"stepper_{name}", turn, microsteps, name == "d")
+        text += "".join(f"anchor_{axis}: {at}\n" for axis, at in zip("xyz", at))
+    return text
+
+
+# What the motors of a machine may go by that says so of each.
+MIXED = (
+    ("x+y", "x-y", "z"),
+    ("x", "x-y", "z"),
+    ("x", "y", "z", "x-0.5*y"),
+    ("x+0.25*z", "y-0.25*z", "z"),
+    ("x+y", "x-y", "z", "x", "y"),
+)
+
+
+def generic_cartesian(motor, pins, turn, z_turn, microsteps, more):
+    text = ""
+    for name, most, speed in (("x", 250, 60), ("side", 250, 60), ("z", 200, 8)):
+        text += f"[carriage {name}]\n" + switch(pins, 0, most, speed)
+        text += "axis: y\n" if name == "side" else ""
+    for i, by in enumerate(more or MIXED[0]):
+        turns, fine = (z_turn, 16) if by == "z" else (turn, microsteps)
+        text += motor(f"stepper m{i}", turns, fine, i > 2)
+        text += f"carriages: {by.replace('y', 'side')}\n"
+    return text
+
+
+KINDS_OF = {
+    "rotary_delta": rotary_delta,
+    "deltesian": deltesian,
+    "polar": polar,
+    "winch": winch,
+    "generic_cartesian": generic_cartesian,
+}
+
+
 def printer(
     kinematics="cartesian",
     speed=300,
@@ -28,22 +103,32 @@ def printer(
     jump=1,
     nozzle=0.4,
     back=None,
+    more=None,
 ):
     """A printer.cfg that both read."""
-    pins = iter(f"gpio{n}" for n in range(64))
+    pins = iter(f"gpio{n}" for n in range(54))
 
-    def motor(name, turn, microsteps):
+    # Those that motors beyond the first of each axis may be on.
+    spare = iter(("gpio54", "gpio55", "gpio56", "gpio57"))
+
+    def motor(name, turn, microsteps, is_more=False):
+        own = spare if is_more else pins
         return (
-            f"[{name}]\nstep_pin: {next(pins)}\ndir_pin: {next(pins)}\n"
-            f"enable_pin: {next(pins)}\nrotation_distance: {turn}\nmicrosteps: {microsteps}\n"
+            f"[{name}]\nstep_pin: {next(own)}\ndir_pin: {next(own)}\n"
+            f"enable_pin: {next(pins)}\nmicrosteps: {microsteps}\n"
+            + (f"rotation_distance: {turn}\n" if turn else "")
         )
 
     text = (
         f"[printer]\nkinematics: {kinematics}\nmax_velocity: {speed}\nmax_accel: {accel}\n"
-        f"max_z_velocity: {z_speed}\nmax_z_accel: {z_accel}\n"
-        f"square_corner_velocity: {corner}\nminimum_cruise_ratio: {cruise}\n"
+        # Klipper has neither for a winch, and only the first for arms with elbows.
+        + (f"max_z_velocity: {z_speed}\n" if kinematics != "winch" else "")
+        + (f"max_z_accel: {z_accel}\n" if kinematics not in ("winch", "rotary_delta") else "")
+        + f"square_corner_velocity: {corner}\nminimum_cruise_ratio: {cruise}\n"
     )
-    if kinematics == "delta":
+    if kinematics in KINDS_OF:
+        text += KINDS_OF[kinematics](motor, pins, turn, z_turn, microsteps, more)
+    elif kinematics == "delta":
         text += "delta_radius: 124.4\nminimum_z_position: -5\n"
         for name, arm in zip("abc", (280, 280.3, 279.8)):
             text += motor(f"stepper_{name}", turn, microsteps)
@@ -155,6 +240,8 @@ class Job:
 
     def inside(self, x, y):
         low, high = self.reach
+        if isinstance(low, tuple):  # A side of the bed.
+            return min(max(x, low[0]), high[0]), min(max(y, low[1]), high[1])
         if low < 0:  # A round bed.
             far = math.hypot(x, y)
             return (x, y) if far <= high else (x * high / far, y * high / far)
@@ -172,6 +259,10 @@ class Job:
             still and abs(e or 0) > 0.01
         ):
             return
+        if e is not None and e > 0 and here != self.at[:2]:
+            # At the edge there may be next to nothing left of a line, and no motor pushes that
+            # much filament in that time.
+            e = min(e, 0.5 * math.dist(here, self.at[:2]))
         if x is not None or y is not None:
             x, y = self.inside(self.at[0] if x is None else x, self.at[1] if y is None else y)
         for i, (letter, to) in enumerate(zip("XYZ", (x, y, z))):
@@ -492,8 +583,10 @@ def said(job, dice, accel, advance, shaped, macros):
     elif what in (20, 21, 22, 23):
         # Where there is room for it.
         low, high = job.reach
-        middle = 0 if low < 0 else (low + high) / 2
-        job.go(*(middle + dice.uniform(-20, 20) for _ in "xy"), f=6000)
+        # On a side of the bed there is not as much.
+        lows, highs = (v if isinstance(v, tuple) else (v, v) for v in (low, high))
+        middle = [(a + b) / 2 for a, b in zip(lows, highs)]
+        job.go(*(at + dice.uniform(-20, 20) for at in middle), f=6000)
         if what > 21:
             how = ["SPIRAL", f"spiral R={dice.uniform(0.5, 5):.1f}", "SPIRAL N=40 R=4"]
             return job.say(dice.choice(how))
@@ -518,10 +611,13 @@ def made_up(seed):
     kinematics = dice.choice(["cartesian", "cartesian", "corexy", "corexy", "delta"])
     kinematics = os.environ.get("KINEMATICS", kinematics)
     speed, accel = round(spread(dice, 60, 600)), round(spread(dice, 500, 20000))
-    delta = kinematics == "delta"
+    delta = kinematics in ("delta", "rotary_delta")
+    # A carriage goes up to three times as fast as the head.
+    steep = delta or kinematics == "deltesian"
+    round_bed = delta or kinematics == "winch"
     if dice.random() < 0.3:
         # As fast as any there is, and faster. A delta's carriages go three times as fast.
-        speed = round(spread(dice, 600, 1500 if delta else 2000))
+        speed = round(spread(dice, 600, 1500 if steep else 2000))
         accel = round(spread(dice, 5000, 100000))
     advance = dice.choice([0, round(dice.uniform(0.01, 0.1), 4)])
     most = lambda value, limit: round(min(value, limit), 3)
@@ -531,10 +627,17 @@ def made_up(seed):
         low = 45 if "hump" in kind else 25
         shapers = (kind, *(round(dice.uniform(low, 120), 1) for _ in "xy"))
         shapers += (dice.choice([0.1, 0.1, round(dice.uniform(0.02, 0.2), 3)]),)
+    # Of machines that hardly any printer is.
+    more = {
+        "deltesian": {"slow_ratio": dice.choice([2, 2.5, 3])},
+        "polar": round(spread(dice, 2, 40), 2),
+        "generic_cartesian": MIXED[seed % len(MIXED)],
+    }.get(kinematics) if kinematics in KINDS_OF else None
     config = printer(
         kinematics,
         speed,
         accel,
+        more=more,
         z_speed=speed if delta else most(spread(dice, 5, 40), speed),
         z_accel=accel if delta else most(spread(dice, 50, 1000), accel),
         corner=dice.choice([5, 5, 0.1, round(dice.uniform(0.5, 20), 2)]),
@@ -543,7 +646,7 @@ def made_up(seed):
         # Print Secure rounds the window to a fifth of a millisecond.
         smooth=dice.choice([0.04, 0.04, round(dice.uniform(0.01, 0.05), 3)]),
         shapers=shapers,
-        microsteps=dice.choice([16, 16, 32, 64] if speed < 300 else [16] if delta and speed > 600 else [16, 32]),
+        microsteps=dice.choice([16, 16, 32, 64] if speed < 300 else [16] if steep and speed > 600 else [16, 32]),
         turn=dice.choice([32, 40, 40, 39.87] if speed <= 1600 else [40, 40, 39.87]),
         z_turn=dice.choice([2, 8, 4]),
         # A geared extruder would be asked for more steps than there are (docs/motion.md).
@@ -563,11 +666,20 @@ def made_up(seed):
             },
         ]),
     )
-    macros = dice.random() < 0.6
+    # The macros count on a bed that is a box, or nearly.
+    macros = dice.random() < 0.6 and kinematics not in ("polar", "winch")
     if macros:
         config += MACROS
-    at = (0, 0, 10) if delta else (120, 120, 10)
-    job = Job(dice, at, (-60, 60) if delta else (10, 240))
+    at, reach = (0, 0, 10) if round_bed else (120, 120, 10), (-60, 60) if round_bed else (10, 240)
+    if kinematics == "deltesian":
+        # Far enough out that it goes slower there.
+        at, reach = (10, 120, 10), ((-45, 10), (45, 240))
+    if kinematics == "polar":
+        # Never near the middle, where Klipper would have the bed turn round in no time.
+        side = dice.choice([-1, 1])
+        at, reach = (80 * side, 5, 10), (tuple(sorted([25 * side, 140 * side])), None)
+        reach = (reach[0][0], -70), (reach[0][1], 70)
+    job = Job(dice, at, reach)
     job.advance = advance
     for _ in range(dice.randint(3, 6)):
         dice.choice(KINDS)(job, dice, speed)

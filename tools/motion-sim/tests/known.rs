@@ -118,7 +118,7 @@ fn prints_with_its_own_board(share: usize) {
         let mut room = None;
         let read = Wiring::read(&text, &mut room);
         let (settings, wiring) = read.unwrap_or_else(|why| panic!("{name}: {why:?}"));
-        assert_eq!(wiring.takes().motors, [true; 4], "{name}");
+        assert_eq!(wiring.takes().motors[..4], [true; 4], "{name}");
         let limits = settings.profile.engine.limits;
         let [x, y] = match settings.profile.engine.machine.kinematics {
             Kinematics::Delta(_) => [0.0; 2],

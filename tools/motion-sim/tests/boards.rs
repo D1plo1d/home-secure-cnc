@@ -596,7 +596,7 @@ fn wired(text: &str) -> Machine {
 fn with_boards(text: &str) -> Option<Machine> {
     let path = built()?;
     let (settings, wiring) = read(text);
-    assert_eq!(wiring.takes().motors, [true; 4]);
+    assert_eq!(wiring.takes().motors[..4], [true; 4]);
     let boards = Sim::new(&path, &settings, wiring, 0);
     Some(Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards))
 }
@@ -873,6 +873,58 @@ endstop_pin: ^!PD15
     assert!((went[1] - 4 * 640).abs() <= 1, "{went:?}");
     let gate = went[2] as f64 / 320.0;
     assert!((12.0..13.0).contains(&gate), "{gate} mm");
+}
+
+/// Two carriages on the belts of a hybrid: the second one's motor goes by a line of its own.
+#[test]
+fn a_motor_with_a_line_of_its_own_is_on_a_board() {
+    let second = "
+[dual_carriage]
+axis: x
+step_pin: PD9
+dir_pin: !PD10
+enable_pin: !PD6
+endstop_pin: ^!PD15
+rotation_distance: 40
+microsteps: 32
+position_min: 10
+position_max: 290
+position_endstop: 290
+homing_speed: 60
+safe_distance: 40
+";
+    let text = all_on_boards(WAYS[0].0).replace("corexy", "hybrid_corexy") + second;
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.second = 200.0;
+    assert!(machine.until(30, is_ready), "{:?}", status(&machine));
+    let mut does = |job: &str, first: f64, second: f64, y: f64| {
+        machine.start(job);
+        assert!(machine.finish(600), "{:?}", status(&machine));
+        machine.run(150);
+        assert_eq!(status(&machine).ended, Some(Ended::Done), "{job}");
+        let at = machine.position();
+        let other = machine.second + machine.motors.gone()[3];
+        let right = [(at[0], first), (other, second), (at[1], y)];
+        assert!(
+            right.iter().all(|(is, should)| (is - should).abs() < 0.03),
+            "{right:?}"
+        );
+    };
+    does("G28 X Y\n", 5.0, 285.0, 5.0);
+    does(
+        "G28 Z\nG1 X100 Y50 F6000\nSET_DUAL_CARRIAGE CARRIAGE=1\nG1 X200 Y80\n",
+        100.0,
+        200.0,
+        80.0,
+    );
+    does(
+        "SET_DUAL_CARRIAGE CARRIAGE=0\nSET_DUAL_CARRIAGE CARRIAGE=1 MODE=MIRROR\nG1 X60 Y30\n",
+        60.0,
+        240.0,
+        30.0,
+    );
 }
 
 /// Sovol's way to find out how high the nozzle is over its probe: it presses on a pad beside the

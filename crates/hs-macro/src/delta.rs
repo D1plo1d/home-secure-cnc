@@ -2,8 +2,8 @@
 // Copyright (C) 2016-2026  Kevin O'Connor <kevin@koconnor.net>
 // Copyright (C) 2025-2026  Dmitry Butyugin <dmbutyugin@google.com>
 //
-// This is Klipper's, from klippy/extras/delta_calibrate.py, klippy/kinematics/delta.py and
-// klippy/mathutil.py (https://www.klipper3d.org), rewritten in Rust.
+// This is Klipper's, from klippy/extras/delta_calibrate.py, klippy/kinematics/delta.py,
+// klippy/kinematics/rotary_delta.py and klippy/mathutil.py (https://www.klipper3d.org), rewritten in Rust.
 
 //! `DELTA_CALIBRATE` and `DELTA_ANALYZE`: what a delta's settings have to be for the bed to be
 //! flat, and for what it prints to be as large as it should.
@@ -11,7 +11,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
-use libm::{cos, sin, sqrt};
+use libm::{atan2, cos, sin, sqrt};
 
 use hs_cnc::Stands;
 
@@ -38,11 +38,36 @@ pub(crate) struct Delta {
     angles: [f64; 3],
     ends: [f64; 3],
     arms: [f64; 3],
-    /// Millimetres for each step.
+    /// Millimetres for each step, or radians if the arms have elbows.
     steps: [f64; 3],
+    elbows: Option<Elbows>,
+}
+
+/// What a `rotary_delta` has instead of towers. The radius is that of the shoulders then, and the
+/// arms are those below the elbows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Elbows {
+    /// How high the shoulders are.
+    height: f64,
+    upper: [f64; 3],
 }
 
 impl Delta {
+    /// How far an arm has turned that holds the head there.
+    fn turned(&self, elbows: &Elbows, i: usize, [x, y, z]: [f64; 3]) -> f64 {
+        let angle = self.angles[i].to_radians();
+        let aside = y * cos(angle) - x * sin(angle);
+        let out = x * cos(angle) + y * sin(angle) - self.radius;
+        let up = z - elbows.height;
+        let upper2 = elbows.upper[i] * elbows.upper[i];
+        let lower2 = self.arms[i] * self.arms[i] - aside * aside;
+        let c1 = 0.5 / up * (out * out + up * up + upper2 - lower2);
+        let c2 = out / up;
+        let scale = c2 * c2 + 1.0;
+        let elbow = c1 * c2 + sqrt(scale * upper2 - c1 * c1);
+        atan2(c1 * scale - c2 * elbow, elbow)
+    }
+
     fn towers(&self) -> [[f64; 2]; 3] {
         self.angles.map(|angle| {
             let angle = angle.to_radians();
@@ -52,6 +77,9 @@ impl Delta {
 
     /// How high the carriages are at their switches, as the arms have them.
     fn tops(&self) -> [f64; 3] {
+        if let Some(elbows) = &self.elbows {
+            return [0, 1, 2].map(|i| self.turned(elbows, i, [0.0, 0.0, self.ends[i]]));
+        }
         [0, 1, 2]
             .map(|i| self.ends[i] + sqrt(self.arms[i] * self.arms[i] - self.radius * self.radius))
     }
@@ -60,6 +88,13 @@ impl Delta {
     fn at(&self, steps: Steps) -> [f64; 3] {
         let (towers, tops) = (self.towers(), self.tops());
         let ball = |i: usize| {
+            if let Some(elbows) = &self.elbows {
+                let turned = tops[i] - steps[i] * self.steps[i];
+                let angle = self.angles[i].to_radians();
+                let out = self.radius + elbows.upper[i] * cos(turned);
+                let up = elbows.height + elbows.upper[i] * sin(turned);
+                return [out * cos(angle), out * sin(angle), up];
+            }
             [
                 towers[i][0],
                 towers[i][1],
@@ -93,14 +128,35 @@ impl Delta {
     fn steps(&self, [x, y, z]: [f64; 3]) -> Steps {
         let (towers, tops) = (self.towers(), self.tops());
         [0, 1, 2].map(|i| {
+            if let Some(elbows) = &self.elbows {
+                return (tops[i] - self.turned(elbows, i, [x, y, z])) / self.steps[i];
+            }
             let (dx, dy, arm) = (towers[i][0] - x, towers[i][1] - y, self.arms[i]);
             (tops[i] - z - sqrt(arm * arm - dx * dx - dy * dy)) / self.steps[i]
         })
     }
 
-    /// What is looked for: all but the first six only if something was measured that the head
-    /// has made.
+    /// How many of its settings are looked for: more if something was measured that the head has
+    /// made.
+    fn dials(&self, extended: bool) -> usize {
+        match (&self.elbows, extended) {
+            (None, false) => 6,
+            (None, true) => 9,
+            (Some(_), false) => 4,
+            (Some(_), true) => 7,
+        }
+    }
+
+    /// One of these.
     fn dial(&mut self, i: usize) -> &mut f64 {
+        if let Some(elbows) = &mut self.elbows {
+            return match i {
+                0 => &mut elbows.height,
+                1..=3 => &mut self.ends[i - 1],
+                4 => &mut self.radius,
+                _ => &mut self.angles[(i - 5).min(2)],
+            };
+        }
         match i {
             0 => &mut self.radius,
             1 | 2 => &mut self.angles[i - 1],
@@ -134,7 +190,7 @@ impl Solve {
     ) -> Self {
         let mut new = Self {
             now: delta,
-            by: alloc::vec![1.0; if distances.is_empty() { 6 } else { 9 }],
+            by: alloc::vec![1.0; delta.dials(!distances.is_empty())],
             best: 0.0,
             rounds: 0,
             heights: [by_hand, felt].concat(),
@@ -230,18 +286,26 @@ impl Macros {
     /// The delta that this is, as its settings have it.
     pub(crate) fn delta(&self) -> Option<Delta> {
         let kinematics = self.sections.iter().find(|s| s.name == "printer")?;
-        if kinematics.get("kinematics")?.trim() != "delta" {
-            return None;
-        }
+        let bends = match kinematics.get("kinematics")?.trim() {
+            "delta" => false,
+            "rotary_delta" => true,
+            _ => return None,
+        };
         // The others are as the first, if they say nothing.
         let each = |key: &str| {
             let first = self.number(TOWERS[0], key)?;
             Some(TOWERS.map(|tower| self.number(tower, key).unwrap_or(first)))
         };
-        let usual = [210.0, 330.0, 90.0];
+        let usual = match bends {
+            false => [210.0, 330.0, 90.0],
+            true => [30.0, 150.0, 270.0],
+        };
         let mut steps = [0.0; 3];
         for (steps, tower) in steps.iter_mut().zip(TOWERS) {
-            let turn = self.number(tower, "rotation_distance")?;
+            let turn = match bends {
+                false => self.number(tower, "rotation_distance")?,
+                true => core::f64::consts::TAU,
+            };
             let micro = self.number(tower, "microsteps")?;
             let full = self
                 .number(tower, "full_steps_per_rotation")
@@ -249,11 +313,29 @@ impl Macros {
             *steps = turn / (full * micro * self.gears(tower));
         }
         Some(Delta {
-            radius: self.number("printer", "delta_radius")?,
+            radius: self.number(
+                "printer",
+                if bends {
+                    "shoulder_radius"
+                } else {
+                    "delta_radius"
+                },
+            )?,
             angles: [0, 1, 2].map(|i| self.number(TOWERS[i], "angle").unwrap_or(usual[i])),
             ends: each("position_endstop")?,
-            arms: each("arm_length")?,
+            arms: each(if bends {
+                "lower_arm_length"
+            } else {
+                "arm_length"
+            })?,
             steps,
+            elbows: match bends {
+                false => None,
+                true => Some(Elbows {
+                    height: self.number("printer", "shoulder_height")?,
+                    upper: each("upper_arm_length")?,
+                }),
+            },
         })
     }
 
@@ -346,17 +428,33 @@ impl Macros {
                 ("angle", delta.angles[i]),
                 ("arm_length", delta.arms[i]),
             ];
-            let text = all.map(|(key, value)| format!("{key}: {value:.6}"));
+            let all = &all[..if delta.elbows.is_some() { 2 } else { 3 }];
+            let text: Vec<_> = all
+                .iter()
+                .map(|(key, value)| format!("{key}: {value:.6}"))
+                .collect();
             self.says.say(&format!("{tower}: {}", text.join(" ")));
             for (key, value) in all {
                 self.finds(tower, key, format!("{value:.6}"));
             }
         }
-        self.says.say(&format!(
-            "delta_radius: {:.6}. SAVE_CONFIG writes that down",
-            delta.radius
-        ));
-        self.finds("printer", "delta_radius", format!("{:.6}", delta.radius));
+        let radius = delta.radius;
+        match &delta.elbows {
+            None => {
+                self.says.say(&format!(
+                    "delta_radius: {radius:.6}. SAVE_CONFIG writes that down"
+                ));
+                self.finds("printer", "delta_radius", format!("{radius:.6}"));
+            }
+            Some(Elbows { height, .. }) => {
+                self.says.say(&format!(
+                    "shoulder_radius: {radius:.6} shoulder_height: {height:.6}. SAVE_CONFIG \
+                     writes that down"
+                ));
+                self.finds("printer", "shoulder_radius", format!("{radius:.6}"));
+                self.finds("printer", "shoulder_height", format!("{height:.6}"));
+            }
+        }
         self.found.retain(|(section, ..)| section != SECTION);
         let place = |[a, b, c]: Steps| format!("{a:.3},{b:.3},{c:.3}");
         for (i, (z, at)) in solve.heights.iter().enumerate() {
@@ -458,25 +556,30 @@ mod tests {
     const HEIGHTS: [f64; 7] = [-0.1712, 0.5547, 0.2706, -0.1404, -0.3809, -0.544, -0.1447];
 
     fn finds(macros: &mut Macros) -> Vec<f64> {
+        solved(macros);
+        let mut out = Vec::from([number(macros, "printer", "delta_radius")]);
+        for key in ["angle", "position_endstop", "arm_length"] {
+            out.extend(TOWERS.map(|tower| number(macros, tower, key)));
+        }
+        out
+    }
+
+    fn number(macros: &Macros, section: &str, key: &str) -> f64 {
+        let mut all = macros.found.iter();
+        let it = all.find(|(s, k, _)| s == section && k == key).unwrap();
+        it.2.parse::<f64>().unwrap()
+    }
+
+    fn solved(macros: &mut Macros) {
         for _ in 0..10_000 {
             macros.solve_on();
             if macros.solves.is_none() {
                 break;
             }
         }
-        let found = |section: &str, key: &str| {
-            let mut all = macros.found.iter();
-            let it = all.find(|(s, k, _)| s == section && k == key).unwrap();
-            it.2.parse::<f64>().unwrap()
-        };
-        let mut out = Vec::from([found("printer", "delta_radius")]);
-        for key in ["angle", "position_endstop", "arm_length"] {
-            out.extend(TOWERS.map(|tower| found(tower, key)));
-        }
-        out
     }
 
-    fn are(found: &[f64], wanted: [f64; 10], close: f64) {
+    fn are<const N: usize>(found: &[f64], wanted: [f64; N], close: f64) {
         for (found, wanted) in found.iter().zip(wanted) {
             assert!((found - wanted).abs() < close, "{found}, not {wanted}");
         }
@@ -539,6 +642,59 @@ mod tests {
                 .found
                 .iter()
                 .any(|(_, key, _)| key == "distance11_pos2")
+        );
+    }
+    /// The same of arms with elbows. Klipper's own code comes to these too.
+    #[test]
+    fn finds_what_klipper_finds_with_elbows() {
+        let text = "[printer]\nkinematics: rotary_delta\nshoulder_radius: 33.9\n\
+            shoulder_height: 412.9\n[stepper_a]\ngear_ratio: 107:16, 60:16\nmicrosteps: 16\n\
+            position_endstop: 252\nupper_arm_length: 170\nlower_arm_length: 320\n\
+            [stepper_b]\ngear_ratio: 107:16, 60:16\nmicrosteps: 16\n\
+            [stepper_c]\ngear_ratio: 107:16, 60:16\nmicrosteps: 16\n\
+            [delta_calibrate]\nradius: 100\n";
+        let finds = |macros: &mut Macros| {
+            solved(macros);
+            let mut out = Vec::from(
+                ["shoulder_radius", "shoulder_height"].map(|key| number(macros, "printer", key)),
+            );
+            for key in ["angle", "position_endstop"] {
+                out.extend(TOWERS.map(|tower| number(macros, tower, key)));
+            }
+            out
+        };
+        let mut macros = Macros::read(text).unwrap();
+        let places = macros.delta_places().unwrap().into_iter().zip(HEIGHTS);
+        let felt: Vec<_> = places.map(|([x, y], z)| [x, y, z]).collect();
+        macros.found_delta(&felt, 0.0);
+        let found = finds(&mut macros);
+        are(
+            &found,
+            [
+                33.9, 412.000811, 30.0, 150.0, 270.0, 251.415505, 251.155815, 251.718016,
+            ],
+            2e-6,
+        );
+        let was = macros
+            .found
+            .iter()
+            .filter(|(section, ..)| section == SECTION);
+        let was: Vec<String> = was
+            .map(|(_, key, value)| format!("{key}: {value}\n"))
+            .collect();
+        let mut macros = Macros::read(&format!("{text}{}", was.concat())).unwrap();
+        let line = "DELTA_ANALYZE CENTER_DISTS=74.2,74.1,73.9,74.0,73.8,74.3 \
+            CENTER_PILLAR_WIDTHS=9,9.1,8.9 OUTER_DISTS=74.1,74,73.9,74.2,74,73.8 \
+            OUTER_PILLAR_WIDTHS=9,9,9.1,8.9,9,9 CALIBRATE=extended";
+        macros.analyze(line, &Stands::at_first()).unwrap();
+        let found = finds(&mut macros);
+        are(
+            &found,
+            [
+                33.210641, 411.174711, 29.893679, 149.817994, 270.0, 250.599251, 250.297061,
+                250.852017,
+            ],
+            1e-4,
         );
     }
 }

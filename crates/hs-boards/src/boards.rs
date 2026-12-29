@@ -4,7 +4,7 @@
 
 use crate::board::{Board, Felt, Moves, Step, Way};
 use crate::program::Program;
-use crate::wiring::{At, BOARDS, Takes, Wiring};
+use crate::wiring::{At, BOARDS, LINES, Takes, Wiring};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -68,7 +68,7 @@ impl Boards {
                 At::Serial(..) => Way::Serial,
                 At::Usb(_) => Way::Usb,
             };
-            let mut motors = [false; 4];
+            let mut motors = [false; LINES];
             for motor in &board.motors {
                 motors[usize::from(motor.axis)] = true;
             }

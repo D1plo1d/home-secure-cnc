@@ -13,7 +13,7 @@ pub mod machine;
 pub mod physics;
 pub mod rings;
 
-use hs_cnc::{Driven, MOTORS, Motor};
+use hs_cnc::{Driven, MOTORS, Motor, Rows};
 use hs_motion::{
     Engine, EngineConfig, Faults, Kinematics, Limits, MachineConfig, Move, SLOTS_PER_SAMPLE,
     Shaper, StepperConfig,
@@ -40,6 +40,7 @@ pub fn printer_config() -> EngineConfig {
                 stepper(415.3, 3),
             ],
             shapers: [Shaper::NONE; 3],
+            more: [None; hs_motion::LINES],
             pressure_advance: 0.0,
             pressure_smooth: 0.0,
             beam: None,
@@ -56,11 +57,15 @@ pub fn printer_config() -> EngineConfig {
             min: [0.0; 3],
             max: [250.0; 3],
             round: None,
+            swing: None,
         },
         start: 0.25,
         patience: 0.1,
     }
 }
+
+/// The lines that pulses have room for.
+const PULSED: usize = 8;
 
 /// Reads the pins and moves accordingly.
 #[derive(Clone, Debug)]
@@ -68,8 +73,8 @@ pub struct Printer {
     machine: MachineConfig,
     before: u16,
     /// Slots since each motor's direction pin last changed.
-    since_dir: [u32; 4],
-    since_step: [u32; 4],
+    since_dir: [u32; PULSED],
+    since_step: [u32; PULSED],
     steps: [i64; MOTORS],
     /// Its motors that are not the first of their line, and which of all go by the pulses.
     pub more: Vec<Motor>,
@@ -79,9 +84,11 @@ pub struct Printer {
     pub bad_pulses: u32,
     /// The shortest time between two steps of one motor, in slots.
     pub closest: u32,
-    /// A delta's head when it was switched on: where its carriages were depends on
-    /// that.
+    /// The head when it was switched on, of a machine where how far the motors go depends on
+    /// where that is.
     hung: [f64; 3],
+    /// What all motors go by on a machine that has more of them than X, Y and Z.
+    pub rows: Option<Rows>,
     /// Slots since it was switched on.
     slots: u64,
     /// Every step that a motor has taken, if somebody wants to know: when, in slots, which
@@ -95,8 +102,9 @@ impl Printer {
         Self {
             machine,
             before: 0,
-            since_dir: [u32::MAX; 4],
-            since_step: [u32::MAX; 4],
+            since_dir: [u32::MAX; PULSED],
+            since_step: [u32::MAX; PULSED],
+            rows: None,
             steps: [0; MOTORS],
             more: Vec::new(),
             driven: Driven::FIRST,
@@ -117,24 +125,75 @@ impl Printer {
         self.steps[i] as f64 / f64::from(self.machine.steppers[i].steps_per_mm)
     }
 
-    /// Where the first three motors are, for a delta: how high its carriages are.
+    /// Where the first three motors are, for a delta and its like: how high its carriages are.
     pub fn carriages(&self) -> [f64; 3] {
-        let [x, y, z] = self.hung;
-        let start = match self.machine.kinematics {
-            Kinematics::Delta(delta) => delta
-                .rise(x as f32, y as f32)
-                .map(|rise| f64::from(rise) + z),
-            _ => [0.0; 3],
+        let kinematics = &self.machine.kinematics;
+        let start = match kinematics.head([0.0; 3]) {
+            Some(_) => kinematics.motors(self.hung.map(|at| at as f32)),
+            None => [0.0; 3],
         };
-        [0, 1, 2].map(|i| start[i] + self.motor(i))
+        [0, 1, 2].map(|i| f64::from(start[i]) + self.motor(i))
+    }
+
+    /// How far X, Y, Z and the second carriage have gone by what every motor has, on a machine
+    /// with [`Self::rows`].
+    pub fn gone(&self) -> [f64; 4] {
+        let rows = self.rows.expect("it has some");
+        let first = |line: usize| {
+            let mut more = self.more.iter();
+            more.position(|motor| usize::from(motor.line) == line)
+                .map(|i| self.height(i + 4))
+        };
+        let more = rows.more.iter().enumerate();
+        let more = more.filter_map(|(i, by)| Some((by.as_ref()?, first(4 + i)?)));
+        let all = rows
+            .first
+            .iter()
+            .enumerate()
+            .map(|(i, by)| (by, self.motor(i)));
+        // The least that is wrong with all of them, which is nothing if they agree.
+        let mut sums = [[0.0_f64; 5]; 4];
+        for (by, at) in all.chain(more) {
+            for i in 0..4 {
+                for j in 0..4 {
+                    sums[i][j] += f64::from(by[i]) * f64::from(by[j]);
+                }
+                sums[i][4] += f64::from(by[i]) * at;
+            }
+        }
+        for i in 0..4 {
+            if sums[i][i].abs() < 1e-9 {
+                // Without a second carriage.
+                sums[i] = [0.0; 5];
+                sums[i][i] = 1.0;
+            }
+            let row = sums[i].map(|v| v / sums[i][i]);
+            sums[i] = row;
+            for (k, other) in sums.iter_mut().enumerate() {
+                if k != i {
+                    let by = other[i];
+                    other
+                        .iter_mut()
+                        .zip(row)
+                        .for_each(|(to, of)| *to -= by * of);
+                }
+            }
+        }
+        sums.map(|row| row[4])
     }
 
     /// Lets the pins do what `words` say.
     pub fn feed(&mut self, words: &[u16]) {
         for &word in words {
             let changed = word ^ self.before;
-            for i in 0..4 {
-                let pins = self.machine.steppers[i];
+            for i in 0..PULSED {
+                let pins = match i.checked_sub(4) {
+                    None => self.machine.steppers[i],
+                    Some(more) => match self.machine.more[more] {
+                        Some(line) => line.stepper,
+                        None => continue,
+                    },
+                };
                 let (step, dir) = (1 << pins.step_bit, 1 << pins.dir_bit);
                 self.since_dir[i] = self.since_dir[i].saturating_add(1);
                 self.since_step[i] = self.since_step[i].saturating_add(1);
@@ -151,7 +210,8 @@ impl Printer {
                     let more = self.more.iter().enumerate();
                     let more = more.filter(|(_, motor)| usize::from(motor.line) == i);
                     // Which way they turn is told by their own pins: here all are wired right.
-                    for motor in core::iter::once(i).chain(more.map(|(at, _)| at + 4)) {
+                    let first = Some(i).filter(|i| *i < 4).into_iter();
+                    for motor in first.chain(more.map(|(at, _)| at + 4)) {
                         if !self.driven.has(motor) {
                             continue;
                         }
@@ -197,17 +257,22 @@ impl Printer {
     /// Where the head and the filament are, in millimetres from the start.
     pub fn position(&self) -> [f64; 4] {
         let [a, b, z, e] = [0, 1, 2, 3].map(|i| self.motor(i));
+        if self.rows.is_some() {
+            let [x, y, z, _] = self.gone();
+            return [x, y, z, e];
+        }
+        let carriages = self.carriages().map(|at| at as f32);
+        if let Some(at) = self.machine.kinematics.head(carriages) {
+            let [x, y, z] = [0, 1, 2].map(|i| f64::from(at[i]) - self.hung[i]);
+            return [x, y, z, e];
+        }
         match self.machine.kinematics {
             Kinematics::Cartesian => [a, b, z, e],
             Kinematics::CoreXy => [(a + b) / 2.0, (a - b) / 2.0, z, e],
             Kinematics::CoreXz => [(a + z) / 2.0, b, (a - z) / 2.0, e],
             Kinematics::HybridCoreXy => [a + b, b, z, e],
             Kinematics::HybridCoreXz => [a + z, b, z, e],
-            Kinematics::Delta(delta) => {
-                let [x, y, z] = delta.head(self.carriages().map(|up| up as f32));
-                let [x0, y0, z0] = self.hung;
-                [f64::from(x) - x0, f64::from(y) - y0, f64::from(z) - z0, e]
-            }
+            _ => unreachable!("those are taken care of"),
         }
     }
 }

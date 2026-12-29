@@ -20,8 +20,7 @@
 //! a chain are, in `colours`, and which pins those are, in `slots`. With `HEAT_LATE=4` the heaters do
 //! what they are told that many tenths of a second later, as Klipper's do. It gives a job up that takes longer than `LONGEST=<seconds>`.
 
-use hs_cnc::{Block, Ended, Settings, State};
-use hs_motion::Kinematics;
+use hs_cnc::{Block, Command, Ended, Settings, State};
 use motion_sim::machine::Machine;
 use std::io::Write;
 use std::process::ExitCode;
@@ -113,17 +112,27 @@ fn run<const N: usize>() -> Result<(), String> {
         .profile;
     let job = read(job)?;
     let limits = &profile.engine.limits;
-    let round = matches!(profile.engine.machine.kinematics, Kinematics::Delta(_));
-    let middle = |i: usize| match round {
-        true => 0.0,
-        false => (limits.min[i] + limits.max[i]) / 2.0,
+    let middle = |i: usize| match limits.round {
+        Some(_) => 0.0,
+        None => (limits.min[i] + limits.max[i]) / 2.0,
     };
     let mut at = [middle(0), middle(1), limits.min[2].max(0.0) + 10.0];
     for (at, given) in at.iter_mut().zip(place) {
         *at = given.parse().map_err(|_| format!("not a place: {given}"))?;
     }
     let [x, y, z] = at;
-    let mut machine = Machine::<N>::with_room(profile, [x - 5.0, y + 5.0, z + 10.0].map(f64::from));
+    // Without switches somebody has put it where everything is zero.
+    let by_hand = profile.home.map(|home| home.by_hand) == [true; 3];
+    let start = match by_hand {
+        true => [0.0; 3],
+        false => [x - 5.0, y + 5.0, z + 10.0].map(f64::from),
+    };
+    let mut machine = Machine::<N>::with_room(profile, start);
+    if by_hand {
+        let here = machine.controller.command(Command::Here);
+        here.map_err(|why| format!("it is not there: {why:?}"))?;
+        machine.finish(5);
+    }
     // How fast the nozzle and the bed get hot, and how much they lose, if not as usual.
     if let Ok(blocks) = std::env::var("BLOCKS") {
         let of: Vec<f32> = blocks.split(',').filter_map(|v| v.parse().ok()).collect();
@@ -139,6 +148,7 @@ fn run<const N: usize>() -> Result<(), String> {
         ));
     }
     let stands = machine.controller.stands();
+    let others = machine.controller.others_stand();
     let before = machine.controller.steps();
     machine.set_macros(&config_text)?;
     machine.motors.taken = Some(Vec::new());
@@ -194,9 +204,20 @@ fn run<const N: usize>() -> Result<(), String> {
             )
         })
         .collect();
+    // What each motor is called in `printer.cfg`, as a number, and which line it goes by.
+    let known = |motor: &Option<hs_cnc::Motor>| motor.map_or((0, 0), |m| (m.marks[0], m.line));
+    let named = profile.motors.each_ref().map(known);
+    let firsts = profile.firsts.iter().enumerate();
+    let named: Vec<String> = firsts
+        .map(|(line, marks)| (marks[0], line as u8))
+        .chain(named)
+        .map(|(mark, line)| format!("[{mark},{line}]"))
+        .collect();
+    let others: Vec<f32> = others.iter().map(|at| at.unwrap_or(0.0)).collect();
     println!(
-        "{{\"done\":{},\"ended\":\"{:?}\",\"ends\":{},\"stands\":{stands:?},\"at\":{at:?},\"steps\":{steps:?},\
+        "{{\"named\":[{}],\"others\":{others:?},\"done\":{},\"ended\":\"{:?}\",\"ends\":{},\"stands\":{stands:?},\"at\":{at:?},\"steps\":{steps:?},\
          \"bad\":{},\"closest\":{},\"slots\":{slots:?},\"colours\":[{}]}}",
+        named.join(","),
         done && status.ended == Some(Ended::Done),
         status.ended,
         ended,

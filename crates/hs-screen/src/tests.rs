@@ -94,6 +94,7 @@ fn stage(name: &str) -> Stage {
         laser: None,
         turns: false,
         corner: [None; 3],
+        moves: String::new(),
         cura: String::new(),
         way: 120.0,
         levels: false,

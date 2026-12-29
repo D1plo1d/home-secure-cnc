@@ -346,36 +346,6 @@ impl Macros {
         }
     }
 
-    /// The motors but for the first of each line, in the order of `hs_cnc::Profile::motors`.
-    fn more_motors(&self) -> alloc::vec::Vec<String> {
-        let has = |name: &str| self.sections.iter().any(|s| s.name == name);
-        let mut out = alloc::vec::Vec::new();
-        for axis in ["x", "y", "z", "a", "b", "c"] {
-            let all = (1..).map(|i| format!("stepper_{axis}{i}"));
-            out.extend(all.take_while(|name| has(name)));
-        }
-        out.extend(
-            ["dual_carriage".to_string()]
-                .into_iter()
-                .filter(|name| has(name)),
-        );
-        for i in 1..hs_cnc::EXTRUDERS {
-            let name = format!("extruder{i}");
-            let head = self.sections.iter().find(|s| s.name == name);
-            if head.is_some_and(|head| head.get("step_pin").is_some()) {
-                out.push(name);
-            }
-        }
-        let named = self.sections.iter().map(|section| &section.name);
-        let named = named.filter(|name| {
-            ["extruder_stepper ", "manual_stepper "]
-                .iter()
-                .any(|kind| name.starts_with(kind))
-        });
-        out.extend(named.cloned());
-        out
-    }
-
     /// Says which switches are pressed, or whether the probe feels something.
     pub(crate) fn query(&mut self, what: &str, stands: &Stands) {
         let is = |pressed: bool| if pressed { "TRIGGERED" } else { "open" };
@@ -388,20 +358,22 @@ impl Macros {
             sections.find(|s| s.name == section)?.get("endstop_pin")
         };
         let mut all = alloc::vec::Vec::new();
-        for (at, names) in [["x", "a"], ["y", "b"], ["z", "c"]].into_iter().enumerate() {
-            let name = names
-                .into_iter()
-                .find(|name| pin(&format!("stepper_{name}")).is_some());
-            if let Some(name) = name {
-                all.push((name.to_string(), stands.pressed[at]));
+        // What comes after the kind, or `stepper_`, is what Klipper calls it.
+        let short = |section: &str| {
+            let bare = section.split_once(' ').map_or(section, |(_, name)| name.trim());
+            String::from(bare.strip_prefix("stepper_").unwrap_or(bare))
+        };
+        for (at, section) in self.ends.iter().enumerate() {
+            if pin(section).is_some() {
+                all.push((short(section), stands.pressed[at]));
             }
         }
-        for (at, name) in self.more_motors().into_iter().enumerate() {
+        for (at, [motor, ends]) in self.motors.iter().enumerate() {
             // Those that share a switch have one between them.
-            let first = pin(name.trim_end_matches(|c: char| c.is_ascii_digit()));
-            if pin(&name).is_some_and(|pin| Some(pin) != first || name == "dual_carriage") {
-                let short = name.strip_prefix("stepper_").unwrap_or(&name);
-                all.push((short.into(), stands.pressed_too >> at & 1 != 0));
+            let first = pin(motor.trim_end_matches(|c: char| c.is_ascii_digit()));
+            let own = ends != motor || *motor == "dual_carriage";
+            if pin(ends).is_some_and(|pin| Some(pin) != first || own) {
+                all.push((short(ends), stands.pressed_too >> at & 1 != 0));
             }
         }
         let text = all

@@ -221,7 +221,7 @@ pub struct Wiring {
     /// [`Controller::set_far`](hs_cnc::Controller::set_far).
     pub goes_far: bool,
     /// Which of the first three motors have to turn for X, Y and Z each, as bits:
-    /// `hs_motion::Kinematics::pulls`.
+    /// [`hs_cnc::Profile::pulls`].
     pub pulls: [u8; 3],
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
@@ -245,41 +245,45 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
 /// What a motor is called if something is wrong with it, whose steps it makes, and which of the
 /// machine's it is.
 fn motor(settings: &Settings, section: &str) -> Option<(&'static str, u8, u8)> {
-    const ALL: [(&str, u8); 7] = [
-        ("stepper_x", 0),
-        ("stepper_y", 1),
-        ("stepper_z", 2),
-        ("stepper_a", 0),
-        ("stepper_b", 1),
-        ("stepper_c", 2),
-        ("extruder", 3),
-    ];
-    if let Some((known, axis)) = ALL.into_iter().find(|(name, _)| *name == section) {
-        return Some((known, axis, axis));
-    }
-    let mark = Words::mark(section.as_bytes());
-    let motors = settings.profile.motors.iter().enumerate();
-    let (i, axis) = motors
-        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
-        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
-    const MORE: [&str; 5] = [
+    const ALL: [&str; 20] = [
         "extruder_stepper",
         "manual_stepper",
         "dual_carriage",
         "stepper_x",
         "stepper_y",
+        "stepper_z",
+        "stepper_a",
+        "stepper_bed",
+        "stepper_b",
+        "stepper_c",
+        "stepper_d",
+        "stepper_e",
+        "stepper_f",
+        "stepper_g",
+        "stepper_left",
+        "stepper_right",
+        "stepper_arm",
+        "stepper",
+        "extruder",
+        "",
     ];
-    let known = MORE.into_iter().find(|name| section.starts_with(name));
-    let known = known.or_else(|| {
-        ALL.into_iter()
-            .map(|(name, _)| name)
-            .find(|name| section.starts_with(name))
-    });
-    Some((known?, axis, (ALL_LINES + i) as u8))
+    let known = ALL.into_iter().find(|name| section.starts_with(name))?;
+    let mark = Words::mark(section.as_bytes());
+    let firsts = &settings.profile.firsts;
+    if let Some(axis) = firsts.iter().position(|marks| marks[0] == mark) {
+        return Some((known, axis as u8, axis as u8));
+    }
+    let motors = settings.profile.motors.iter().enumerate();
+    let (i, axis) = motors
+        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
+        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
+    Some((known, axis, (ALL_LINES + i) as u8))
 }
 
-/// How many lines there are, each with a first motor.
+/// How many lines every machine has, each with a first motor.
 const ALL_LINES: usize = 4;
+/// How many there are at most: what a word of pulses has room for.
+pub(crate) const LINES: usize = 8;
 
 /// Twelve digits, as Klipper writes them.
 fn uuid(text: &str) -> Option<[u8; 6]> {
@@ -535,7 +539,7 @@ impl Wiring {
         let mut wiring = Self {
             boards,
             goes_far: false,
-            pulls: [0, 1, 2].map(|i| settings.profile.engine.machine.kinematics.pulls(i)),
+            pulls: [0, 1, 2].map(|i| settings.profile.pulls(i)),
             is_bus_on_usb: match config.get("home_secure", "canbus") {
                 None | Some("pins") => false,
                 Some("usb") => true,
@@ -583,7 +587,11 @@ impl Wiring {
         }
         let tools = &settings.profile.tools;
         let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
-        wiring.goes_far = !tools.has(Kind::Laser) && motors[..lines].iter().all(|there| *there);
+        let more = settings.profile.engine.machine.more.iter();
+        let more = more.zip(&motors[ALL_LINES..]);
+        let far = more.fold(true, |all, (line, there)| all && (line.is_none() || *there));
+        wiring.goes_far =
+            !tools.has(Kind::Laser) && far && motors[..lines].iter().all(|there| *there);
         // One with nothing on it needs no looking after.
         wiring.boards.retain(|board| {
             !board.motors.is_empty() || !board.jobs.is_empty() || !board.shakes.is_empty()
@@ -1095,13 +1103,14 @@ impl Wiring {
     /// Finds the motors that feel for themselves that they are at their end.
     fn add_stalls(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
-        for (i, section) in AXES.into_iter().enumerate() {
+        let ends = hs_cnc::ends_of(config);
+        for (i, (section, own)) in AXES.into_iter().zip(ends).enumerate() {
             let weighs = i == 2 && settings.profile.probe.is_some_and(|probe| probe.weighs);
             if !settings.profile.home[i].stalls || weighs {
                 continue;
             }
             let no = wrong(section, "endstop_pin", Why::NoSwitch);
-            let pin = config.get(section, "endstop_pin").ok_or(no)?;
+            let pin = config.get(own, "endstop_pin").ok_or(no)?;
             let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
             let (_, _, number) = motor(settings, of).ok_or(no)?;
             let feels = |motor: &Motor| motor.number == number;
@@ -1173,7 +1182,7 @@ impl Wiring {
         });
         Takes {
             motors: self.boards.iter().flat_map(|board| &board.motors).fold(
-                [false; 4],
+                [false; LINES],
                 |mut all, motor| {
                     all[usize::from(motor.axis)] = true;
                     all
@@ -1195,8 +1204,8 @@ impl Wiring {
 /// What is on boards of the printer's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Takes {
-    /// The motors of X, Y, Z and the filament.
-    pub motors: [bool; 4],
+    /// The motors of X, Y, Z and the filament, and those of further lines.
+    pub motors: [bool; LINES],
     /// The heaters and the sensors, as bits.
     pub heats: u16,
     /// See `heats`.

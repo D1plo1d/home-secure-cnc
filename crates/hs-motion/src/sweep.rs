@@ -254,6 +254,7 @@ mod tests {
             min: [0.0; 3],
             max: [250.0; 3],
             round: None,
+            swing: None,
         };
         let middle = [units(125.0), 0, 0, 0];
         let mut sweeping = Sweeping::new(how, &limits, middle).unwrap();

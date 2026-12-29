@@ -83,6 +83,10 @@ struct Level {
 #[derive(Clone, Debug, Default)]
 pub struct Macros {
     sections: Vec<Section>,
+    /// The sections with the switches of X, Y and Z, and of all motors after the first of each
+    /// line that and the one with its switch: `hs_cnc::motors_of`.
+    ends: [String; 3],
+    motors: Vec<[String; 2]>,
     all: Vec<Macro>,
     /// What was called something before a macro took its name: the new name, and the old one.
     renamed: Vec<(String, String)>,
@@ -223,6 +227,10 @@ impl Macros {
     pub fn read(text: &str) -> Result<Self, Error> {
         let sections = config::read(text);
         let mut new = Self::default();
+        let settings = hs_cnc::Config::new(text);
+        new.ends = hs_cnc::ends_of(&settings).map(String::from);
+        let motors = hs_cnc::motors_of(&settings).into_iter().flatten();
+        new.motors = motors.map(|names| names.map(String::from)).collect();
         for section in &sections {
             let name = match section.name.strip_prefix("gcode_macro ") {
                 Some(name) => name.trim(),

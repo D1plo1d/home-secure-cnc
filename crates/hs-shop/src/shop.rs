@@ -292,6 +292,8 @@ pub struct StationConfig {
     pub turns: bool,
     /// For each axis that has no switch, whether a person pushes it to its high end.
     pub corner: [Option<bool>; 3],
+    /// Klipper's word for how it moves, if its bed is not simply a box for it.
+    pub moves: String,
     /// Whether it can measure how uneven its bed is.
     pub levels: bool,
     /// How wide and deep its bed is, in millimetres, if the machine gets further.
@@ -374,7 +376,7 @@ impl StationConfig {
             max: limits.max,
             shape: match (limits.round, read.profile.belt) {
                 (_, Some(clear)) => Shape::Belt(clear),
-                (Some(round), _) => Shape::Round(round.reach),
+                (Some(round), _) if round.is_round() => Shape::Round(round.reach),
                 _ => Shape::Square,
             },
             finest: FINEST,
@@ -392,6 +394,12 @@ impl StationConfig {
             laser: read.profile.laser,
             turns: read.profile.turns,
             corner: corner(&read.profile),
+            moves: match limits.round.is_some() {
+                true => setting(&settings, "printer", "kinematics")
+                    .unwrap_or_default()
+                    .into(),
+                false => String::new(),
+            },
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             bed: read.bed,
             unchecked: read.unchecked,

@@ -198,7 +198,8 @@ impl<const N: usize> Controller<N> {
         let more = self.profile.motors.iter().enumerate();
         let more = more
             .filter(move |(_, motor)| motor.is_some_and(|motor| usize::from(motor.line) == line));
-        core::iter::once(line).chain(more.map(|(i, _)| i + AXES))
+        let first = Some(line).filter(|line| *line < AXES);
+        first.into_iter().chain(more.map(|(i, _)| i + AXES))
     }
 
     /// All that go together now, unless some of them are let go of for a moment.
@@ -207,7 +208,18 @@ impl<const N: usize> Controller<N> {
             on: 0,
             turned: self.driven.turned,
         };
-        let shared = self.profile.carriages;
+        // Where each goes by its share of both, all go.
+        let shared = self
+            .profile
+            .carriages
+            .filter(|_| self.profile.rows.is_none());
+        for motor in self.profile.motors.iter().enumerate() {
+            if let (i, Some(motor)) = motor
+                && usize::from(motor.line) > E
+            {
+                all.on |= 1 << (i + AXES);
+            }
+        }
         for line in 0..E {
             for motor in self.motors_of(line) {
                 let goes = match shared.filter(|c| usize::from(c.axis) == line) {
@@ -391,11 +403,8 @@ impl<const N: usize> Controller<N> {
 
     /// The motor that has this name.
     pub(super) fn motor_named(&self, name: Value<'_>) -> Option<usize> {
-        let names = match self.is_delta() {
-            true => ["stepper_a", "stepper_b", "stepper_c", "extruder"],
-            false => ["stepper_x", "stepper_y", "stepper_z", "extruder"],
-        };
-        let first = names.iter().position(|known| name.is(known));
+        let mut firsts = self.profile.firsts.iter();
+        let first = firsts.position(|marks| marks.contains(&name.mark()));
         first.or_else(|| {
             let more = self.profile.motors.iter().flatten();
             let at = more
@@ -591,7 +600,7 @@ impl<const N: usize> Controller<N> {
     // ---- Two carriages on an axis ----
 
     /// The switch of an axis, if that is the second carriage's.
-    fn rides_second(&self, axis: usize) -> Option<usize> {
+    pub(super) fn rides_second(&self, axis: usize) -> Option<usize> {
         let shared = self.profile.carriages?;
         (usize::from(shared.axis) == axis && self.train.riders[1].rides == Rides::First)
             .then(|| usize::from(shared.motor) - AXES)
@@ -670,6 +679,20 @@ impl<const N: usize> Controller<N> {
         self.profile.engine.limits.max[axis] = high;
         self.engine.set_limits(&self.profile.engine.limits);
         self.driven = self.all_together();
+        if let Some(rows) = &self.profile.rows {
+            let goes = self.train.riders.map(|rider| match rider.rides {
+                Rides::Not => 0.0,
+                Rides::First | Rides::Copies => 1.0,
+                Rides::Mirrors => -1.0,
+            });
+            let share = |by: &[f32; 4]| rows.share(by, goes, axis);
+            let first = rows.first.each_ref().map(share);
+            let more = rows.more.each_ref().map(|by| by.as_ref().map(share));
+            // While a job is only read nothing goes anywhere.
+            if !self.is_reading() && !self.engine.set_shares(first, more) {
+                return Err(Trouble::CannotDo);
+            }
+        }
         self.bend.moved();
         Ok(())
     }

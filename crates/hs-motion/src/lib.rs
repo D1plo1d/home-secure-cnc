@@ -28,6 +28,7 @@ mod beam;
 mod delta;
 mod engine;
 mod filter;
+mod kinds;
 mod mesh;
 mod plan;
 mod render;
@@ -38,11 +39,12 @@ mod stepper;
 mod sweep;
 
 pub use beam::BeamConfig;
-pub use delta::{Delta, Round};
+pub use delta::{Delta, Narrows, Round};
 pub use engine::{Engine, EngineConfig};
+pub use kinds::{Elbows, Pair, Share, Swing};
 pub use mesh::{MESH, Mesh};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
-pub use render::{Faults, Kinematics, MachineConfig, Renderer};
+pub use render::{Faults, Goes, Kinematics, LINES, Line, MachineConfig, Renderer};
 #[cfg(feature = "lent")]
 pub use room::Space;
 pub use room::{Filters, Room, Rooms};

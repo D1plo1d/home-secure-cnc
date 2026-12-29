@@ -217,6 +217,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         laser: None,
         turns: false,
         corner: [None; 3],
+        moves: String::new(),
         cura: String::new(),
         way: 80.0,
         levels: false,

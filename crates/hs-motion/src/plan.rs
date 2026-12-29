@@ -7,8 +7,9 @@
 // precision and for settling one move at a time. `tools/klipper` checks that the steps
 // that come out are Klipper's.
 
+use crate::kinds::MIDDLE;
 use crate::room::Room;
-use crate::{AXES, E, Round, SAMPLE_HZ, Segment, TICK_HZ, UNITS_PER_MM, units};
+use crate::{AXES, E, Round, SAMPLE_HZ, Segment, Swing, TICK_HZ, UNITS_PER_MM, units};
 use libm::{fabsf, sqrtf};
 
 /// The longest piece a move is cut into, in seconds. It keeps time and
@@ -111,6 +112,8 @@ pub struct Limits {
     pub max: [f32; 3],
     /// A machine that gets less far than that in the corners.
     pub round: Option<Round>,
+    /// A bed that turns under the head.
+    pub swing: Option<Swing>,
 }
 
 impl Limits {
@@ -133,8 +136,8 @@ impl Limits {
             && (0.0..=MOST_CRUISE).contains(&self.cruise_ratio)
             && (0.0..=FASTEST).contains(&self.extruder_jump)
             && (0..3).all(|i| self.min[i] <= self.max[i])
-            && self.min.iter().all(|p| fabsf(*p) <= 1000.0)
-            && self.max[..2].iter().all(|p| fabsf(*p) <= 1000.0)
+            && self.min.iter().all(|p| fabsf(*p) <= 2000.0)
+            && self.max[..2].iter().all(|p| fabsf(*p) <= 2000.0)
             // A belt goes on and on.
             && fabsf(self.max[2]) <= LONGEST
     }
@@ -180,6 +183,13 @@ pub enum Refused {
     /// It ends outside the machine.
     OutOfBounds,
 }
+
+/// Nearer than this to the middle of a bed that turns no line goes, in millimetres.
+const CLOSE: f64 = 0.01;
+/// How near a line comes to it before it is cut, and where.
+const RINGS: [f64; 6] = [5.0, 1.7, 0.6, 0.2, 0.06, 0.02];
+/// How many cuts that may be.
+const CUTS: usize = 2 * RINGS.len() + 1;
 
 #[doc(hidden)]
 /// A queued move. Speeds are kept squared, as `v² = u² + 2as` wants them.
@@ -383,7 +393,9 @@ impl<const N: usize> Planner<N> {
     /// Whether [`Self::push`] would refuse a move for want of room.
     pub fn is_full(&self) -> bool {
         // One place is kept for what a hold leaves of a move.
-        self.len + 1 >= N
+        // A line past the middle of a bed that turns becomes several.
+        let more = if self.limits.swing.is_some() { CUTS } else { 0 };
+        self.len + 1 + more >= N
     }
 
     /// Whether there is more motion in the queue than that, in seconds. It only looks when there
@@ -460,15 +472,111 @@ impl<const N: usize> Planner<N> {
         }
         if self.is_tiny(to, wanted.extrude) {
             self.leftover = Some((wanted, to));
-        } else {
-            self.leftover = None;
-            self.queue(wanted, to);
+            return Ok(());
+        }
+        self.leftover = None;
+        match self.limits.swing {
+            Some(swing) if (0..2).any(|i| to[i] != self.end[i]) => self.pass(swing, wanted, to),
+            _ => self.queue(wanted, to, None),
         }
         Ok(())
     }
 
+    /// Queues a line on a bed that turns. Near its middle the bed has to turn fast for how little
+    /// the head moves, so a line that comes near it goes slower the nearer it is, piece by piece;
+    /// with Klipper all of it is as slow as where it is nearest. In the very middle the bed would
+    /// have to be somewhere else at once: a line never goes through that, but past it, by less
+    /// than anybody sees.
+    #[inline(never)]
+    fn pass(&mut self, swing: Swing, wanted: Move, to: [f64; 3]) {
+        let from = self.end;
+        let far = |at: [f64; 3]| libm::hypot(at[0], at[1]);
+        // It begins there only while it looks for its place.
+        if far(from) < f64::from(MIDDLE) {
+            return self.queue(wanted, to, None);
+        }
+        // What stands in the middle stops short of it.
+        let (mut end, mut rest) = (to, None);
+        if far(to) < CLOSE {
+            if far(from) < 1.5 * CLOSE {
+                self.leftover = Some((wanted, to));
+                return;
+            }
+            let back = CLOSE / far(from);
+            (end[0], end[1]) = (from[0] * back, from[1] * back);
+            rest = Some((
+                Move {
+                    extrude: 0.0,
+                    ..wanted
+                },
+                to,
+            ));
+        }
+        let way = [0, 1, 2].map(|i| end[i] - from[i]);
+        let flat = libm::hypot(way[0], way[1]);
+        let one = [way[0] / flat, way[1] / flat];
+        // How far along the line the middle is passed, and by how much.
+        let past = -(from[0] * one[0] + from[1] * one[1]);
+        let by = from[0] * one[1] - from[1] * one[0];
+        let least = libm::fabs(by);
+        let mut cuts = [flat; CUTS];
+        let mut count = 0;
+        let mut cut = |at: f64| {
+            if at > 1e-4 && at < flat - 1e-4 {
+                cuts[count] = at;
+                count += 1;
+            }
+        };
+        if least < RINGS[0] {
+            for ring in RINGS {
+                if ring > least {
+                    let half = libm::sqrt(ring * ring - least * least);
+                    cut(past - half);
+                    cut(past + half);
+                }
+            }
+            cut(past);
+        }
+        if count == 0 {
+            self.queue(wanted, end, None);
+            self.leftover = rest;
+            return;
+        }
+        cuts[..count].sort_unstable_by(f64::total_cmp);
+        let mut before = 0.0;
+        for i in 0..=count {
+            let at = if i == count { flat } else { cuts[i] };
+            let share = at / flat;
+            let mut piece = [0, 1, 2].map(|i| from[i] + way[i] * share);
+            let nearest = libm::hypot(least, (past - past.clamp(before, at)).abs());
+            let least = least.max(CLOSE);
+            if at == past && nearest < CLOSE {
+                // Beside it instead, on the side that it is on already.
+                let side = if by < 0.0 { -CLOSE } else { CLOSE };
+                (piece[0], piece[1]) = (side * one[1], -side * one[0]);
+            }
+            let nearest = nearest.max(CLOSE);
+            // The bed turns by so much for each millimetre there.
+            let top = f64::from(swing.0) * nearest * nearest / least;
+            let wanted = Move {
+                extrude: wanted.extrude * ((at - before) / flat) as f32,
+                ..wanted
+            };
+            self.queue(
+                Move {
+                    to: piece.map(|to| to as f32),
+                    ..wanted
+                },
+                if i == count { end } else { piece },
+                Some(top as f32),
+            );
+            before = at;
+        }
+        self.leftover = rest;
+    }
+
     fn is_sense(wanted: &Move) -> bool {
-        wanted.to[..2].iter().all(|&p| fabsf(p) <= 2_000.0)
+        wanted.to[..2].iter().all(|&p| fabsf(p) <= 4_000.0)
             && fabsf(wanted.to[2]) <= LONGEST + 1000.0
             && fabsf(wanted.extrude) <= 1000.0
             && wanted.speed > 0.0
@@ -481,7 +589,8 @@ impl<const N: usize> Planner<N> {
             && fabsf(extrude) < TINY / 2.0
     }
 
-    fn queue(&mut self, wanted: Move, to: [f64; 3]) {
+    /// `turns`: how fast it may go for the bed's sake, if that is known already.
+    fn queue(&mut self, wanted: Move, to: [f64; 3], turns: Option<f32>) {
         let mut travel = [0.0; AXES];
         for i in 0..3 {
             travel[i] = (to[i] - self.end[i]) as f32;
@@ -502,6 +611,7 @@ impl<const N: usize> Planner<N> {
 
         let limits = &self.limits;
         let mut top = wanted.speed.min(length / SHORTEST);
+        top = top.min(turns.unwrap_or(f32::MAX));
         let mut accel = f32::MAX;
         // The gentler plan knows nothing of what holds this move alone back, but that it
         // cannot be harder than the real one.
@@ -516,8 +626,28 @@ impl<const N: usize> Planner<N> {
                 top = top.min(limits.speed * pace);
                 accel = accel.min(limits.accel * pace);
             }
+            if travel[2] != 0.0 && limits.round.is_some_and(|r| r.is_slow_in_z()) {
+                top = top.min(limits.axis_speed[2]);
+            }
         }
         for i in 0..AXES {
+            if i == E
+                && turns.is_none()
+                && let Some(swing) = limits.swing
+                && (travel[0] != 0.0 || travel[1] != 0.0)
+            {
+                let from = [self.end[0] as f32, self.end[1] as f32];
+                // How short the move is has nothing to do with it.
+                let mut whole = wanted.speed.min(self.pace.speed);
+                if travel[2] != 0.0 {
+                    whole = whole.min(limits.axis_speed[2] / fabsf(direction[2]));
+                }
+                let pace = swing.pace(from, [wanted.to[0], wanted.to[1]], whole);
+                if pace < 1.0 {
+                    top = top.min(limits.speed * pace);
+                    accel = accel.min(limits.accel * pace);
+                }
+            }
             let share = fabsf(direction[i]);
             if share <= 1e-6 {
                 continue;
@@ -803,7 +933,7 @@ impl<const N: usize> Planner<N> {
         if self.len == 0
             && let Some((short, to)) = self.leftover.take()
         {
-            self.queue(short, to);
+            self.queue(short, to, None);
         }
         if self.len == 0 {
             return;
@@ -934,6 +1064,7 @@ mod tests {
         min: [0.0; 3],
         max: [250.0; 3],
         round: None,
+        swing: None,
     };
 
     fn to(x: f32, y: f32, speed: f32) -> Move {

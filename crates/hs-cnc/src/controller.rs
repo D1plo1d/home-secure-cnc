@@ -22,7 +22,7 @@ use crate::{
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
-    AXES, Beam, E, Engine, Kinematics, MESH, Mesh, Move, Pace, Refused, Room, SLOT_HZ,
+    AXES, Beam, E, Engine, Goes, Kinematics, MESH, Mesh, Move, Pace, Refused, Room, SLOT_HZ,
     SLOTS_PER_SAMPLE, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
@@ -1901,6 +1901,22 @@ impl<const N: usize> Controller<N> {
         [0, 1, 2, 3].map(|i| at[i] - owes[i] / motors[i].steps_per_mm)
     }
 
+    /// The same of the motors of [`Motor::line`](crate::Motor)s beyond the first four.
+    pub fn others_stand(&self) -> [Option<f32>; hs_motion::LINES] {
+        let machine = &self.profile.engine.machine;
+        let all = self.engine.others();
+        core::array::from_fn(|i| {
+            let ([at, owes], line) = (all[i]?, machine.more[i]?);
+            Some(at - owes / line.stepper.steps_per_mm)
+        })
+    }
+
+    /// The pulses are on the pins so many seconds after they are rendered from now on. The machine
+    /// rests.
+    pub fn set_delay(&mut self, delay: f32) {
+        self.delay = delay;
+    }
+
     // ---- Commands ----
 
     /// Does something a person or another part of the device asks for.
@@ -2072,6 +2088,7 @@ impl<const N: usize> Controller<N> {
                 }
                 self.turning = None;
                 self.unfollow();
+                self.as_a_whole();
                 let mut at = self.engine.end();
                 for i in (0..3).filter(|&i| by_hand[i]) {
                     at[i] = self.profile.home[i].at;
@@ -2120,8 +2137,8 @@ impl<const N: usize> Controller<N> {
                 if axis == 3 && self.profile.tools.has(Kind::Printer) {
                     self.take(Kind::Printer)?;
                 }
-                if axis < 3 && self.is_delta() {
-                    // One carriage alone. After that it has to home again.
+                if axis < 3 && self.is_curved() {
+                    // One motor alone. After that it has to home again.
                     self.part();
                 } else if axis < 3 && self.homed == [true; 3] {
                     let mut to = [0.0; 3];
@@ -2609,7 +2626,7 @@ impl<const N: usize> Controller<N> {
         if !speed.is_finite() || speed <= 0.0 {
             return Err(Refusal::CannotDo);
         }
-        if axis < 3 && self.is_delta() {
+        if axis < 3 && self.is_curved() {
             self.part();
         }
         let by = turns * turn;
@@ -3192,11 +3209,18 @@ impl<const N: usize> Controller<N> {
         }
         let [left, right] = ends(0);
         let [front, back] = ends(1);
-        let corners = match limits.round {
+        let corners = match limits.round.filter(|round| round.is_round()) {
             // As far along the edge from each other as a third of it.
             Some(round) => {
                 let (x, y) = (0.82 * round.reach, 0.47 * round.reach);
-                [[0.0, -0.95 * round.reach], [-x, y], [x, y], [0.0, 0.0]]
+                // A bed that turns would have to be the other way round at once in the middle.
+                let middle = if self.turns_bed() { 0.1 } else { 0.0 };
+                [
+                    [0.0, -0.95 * round.reach],
+                    [-x, y],
+                    [x, y],
+                    [middle * round.reach, 0.0],
+                ]
             }
             None => [[left, front], [right, front], [left, back], [right, back]],
         };
@@ -5097,11 +5121,7 @@ impl<const N: usize> Controller<N> {
                 (b'G', 210) => self.modes.inches = false,
                 (b'G', 280) => {
                     let axes = b"XYZ".map(|a| line.has(a));
-                    let axes = if axes == [false; 3] || self.is_delta() {
-                        [true; 3]
-                    } else {
-                        axes
-                    };
+                    let axes = self.home_with(axes);
                     self.zero_from_offset(axes);
                     self.after(Then::Home(axes));
                     return Ok(());
@@ -5310,10 +5330,10 @@ impl<const N: usize> Controller<N> {
         self.loose = true;
         self.limp = 0;
         self.straight = false;
-        match self.is_delta() {
-            true => self.part(),
-            false => self.homed = self.profile.known(),
+        if self.is_delta() {
+            self.part();
         }
+        self.homed = self.profile.known();
     }
 
     /// Whether its motors may be switched off by a job, or because nobody is there. Not if a
@@ -5803,6 +5823,8 @@ impl<const N: usize> Controller<N> {
         // Where the head is without a switch nobody can say with a print in the way.
         self.tool == Kind::Printer
             && self.profile.belt.is_none()
+            // Nor which way a bed was turned.
+            && !self.turns_bed()
             && self.profile.by_hand() == [false; 3]
     }
 
@@ -6063,8 +6085,9 @@ impl<const N: usize> Controller<N> {
         let Some(returning) = &mut self.returning else {
             return;
         };
-        if let Kinematics::Delta(delta) = &self.profile.engine.machine.kinematics {
-            returning.end = delta.head(rest);
+        let kinematics = &self.profile.engine.machine.kinematics;
+        if kinematics.hangs().is_some() {
+            returning.end = kinematics.head(rest).unwrap_or(returning.end);
             return;
         }
         for i in (0..3).filter(|&i| axes[i]) {
@@ -6447,10 +6470,13 @@ impl<const N: usize> Controller<N> {
     // ---- Homing and probing ----
 
     fn home(&mut self, mut axes: [bool; 3], job: bool) {
+        self.as_a_whole();
         let mut step = HomeStep::Next;
-        if self.is_delta() {
-            // All or nothing.
-            (axes, step) = ([true; 3], HomeStep::Together);
+        if let Some(hangs) = self.profile.engine.machine.kinematics.hangs() {
+            axes = self.home_with(axes);
+            if (0..3).any(|i| hangs[i] && axes[i]) {
+                step = HomeStep::Together;
+            }
         } else if self.profile.hop[0] > 0.0 && !self.profile.by_hand()[self.profile.up()] {
             step = HomeStep::Hop;
         }
@@ -6458,6 +6484,10 @@ impl<const N: usize> Controller<N> {
         if self.profile.known()[2] {
             // A belt begins wherever it is, and what does not move is there.
             axes[2] = false;
+        }
+        if self.turns_bed() {
+            // Only how far out it is says anything. Which way that is counts from where it is then.
+            axes = [axes[0] || axes[1], false, axes[2]];
         }
         for (axis, by_hand) in axes.iter_mut().zip(self.profile.by_hand()) {
             *axis &= !by_hand;
@@ -6476,20 +6506,59 @@ impl<const N: usize> Controller<N> {
         self.state = State::Homing;
     }
 
+    /// All axes that home if those are told to: of those that hang from each other all or none.
+    fn home_with(&self, axes: [bool; 3]) -> [bool; 3] {
+        let hangs = self.profile.engine.machine.kinematics.hangs();
+        let hangs = hangs.unwrap_or([false; 3]);
+        match axes == [false; 3] || (0..3).any(|i| hangs[i] && axes[i]) {
+            true => [0, 1, 2].map(|i| axes[i] || axes == [false; 3] || hangs[i]),
+            false => axes,
+        }
+    }
+
     fn is_delta(&self) -> bool {
-        matches!(self.profile.engine.machine.kinematics, Kinematics::Delta(_))
+        self.profile.engine.machine.kinematics.hangs().is_some()
+    }
+
+    /// Whether each motor by itself is another matter than X, Y and Z.
+    fn is_curved(&self) -> bool {
+        self.profile.engine.machine.kinematics.is_curved()
+    }
+
+    /// Whether the head only goes in and out, and the bed turns.
+    fn turns_bed(&self) -> bool {
+        matches!(self.profile.engine.machine.kinematics, Kinematics::Polar(_))
     }
 
     /// From here on X, Y and Z are a delta's carriages, until all of it has homed.
     /// The machine rests.
     fn part(&mut self) {
-        self.homed = [false; 3];
+        let hangs = self.profile.engine.machine.kinematics.hangs();
+        let hangs = hangs.unwrap_or([true; 3]);
+        self.homed = [0, 1, 2].map(|i| self.homed[i] && !hangs[i]);
         if !self.apart {
             self.unfollow();
             let [a, b, c, _] = self.engine.motors();
             self.engine.set_apart(true);
             self.engine.set_position([a, b, c]);
             self.apart = true;
+        }
+    }
+
+    /// X, Y and Z are those of the head again, on a machine that does not hang from its carriages:
+    /// where it is is said afterwards. The machine rests.
+    fn as_a_whole(&mut self) {
+        if self.apart && !self.is_delta() {
+            self.engine.set_apart(false);
+            self.apart = false;
+            // How high it is a bed that turns has nothing to do with.
+            let z = if self.turns_bed() {
+                self.engine.end()[2]
+            } else {
+                0.0
+            };
+            let x = if self.turns_bed() { 1.0 } else { 0.0 };
+            self.engine.set_position([x, 0.0, z]);
         }
     }
 
@@ -6637,13 +6706,15 @@ impl<const N: usize> Controller<N> {
             self.swells.homed();
             self.bend.set_lifts(0.0);
         }
+        let kinematics = &self.profile.engine.machine.kinematics;
+        let hangs = kinematics.hangs().unwrap_or([false; 3]);
         if self.apart
-            && let Kinematics::Delta(delta) = self.profile.engine.machine.kinematics
+            && (0..3).all(|i| self.homed[i] || !hangs[i])
+            && let Some(head) = kinematics.head(self.engine.end())
         {
-            let [a, b, c] = self.engine.end();
             self.engine.set_apart(false);
-            self.engine.set_position(delta.head([a, b, c]));
-            (self.apart, self.homed) = (false, [true; 3]);
+            self.engine.set_position(head);
+            self.apart = false;
         }
         if self.homed == [true; 3]
             && self.follows_bed()
@@ -6685,7 +6756,7 @@ impl<const N: usize> Controller<N> {
         let mut end = self.engine.end();
         if self.apart {
             // Of a delta it takes all three to know where any of it is.
-            if homed != [Some(true); 3] {
+            if self.is_delta() && homed != [Some(true); 3] {
                 return;
             }
             self.engine.set_apart(false);
@@ -6707,7 +6778,7 @@ impl<const N: usize> Controller<N> {
     fn force_on(&mut self) {
         let Some(mut now) = self.force else { return };
         let line = self.line_of(now.motor);
-        let towers = self.is_delta() && line < 3 && !self.apart;
+        let towers = self.is_curved() && line < 3 && !self.apart;
         if now.moves {
             self.driven = self.all_together();
             if towers {
@@ -6736,7 +6807,16 @@ impl<const N: usize> Controller<N> {
         }
         now.follows = self.engine.mesh().is_some();
         self.unfollow();
+        if line > E {
+            // Those hold still while the first ones go by themselves.
+            self.as_a_whole();
+        }
         self.drive_only(line, 1 << now.motor);
+        if line != E && self.profile.engine.machine.more.iter().any(Option::is_some) {
+            // Others that go by the same axes are not in the first lines.
+            let feeds = self.line_mask(E);
+            self.driven.on = self.driven.on & feeds | 1 << now.motor;
+        }
         now.from = self.engine.end();
         let mut to = now.from;
         if towers {
@@ -6752,7 +6832,23 @@ impl<const N: usize> Controller<N> {
             to[line] += now.by;
         } else {
             // One by itself may move the head along two axes at once.
-            let goes = self.profile.engine.machine.kinematics.alone(line);
+            let machine = &self.profile.engine.machine;
+            let own = line.checked_sub(AXES).and_then(|more| machine.more[more]);
+            let goes = match own.map(|line| line.goes) {
+                None => machine.kinematics.alone(line),
+                // The others are let go of, so any way that takes it as far is right.
+                Some(Goes::By(share)) => {
+                    let by = share.of();
+                    let square: f32 = by.iter().map(|by| by * by).sum();
+                    by.map(|by| if square > 0.0 { by / square } else { 0.0 })
+                }
+                // Straight away from its winch.
+                Some(Goes::Cable(anchor)) => {
+                    let out = [0, 1, 2].map(|i| now.from[i] - anchor[i]);
+                    let far = sqrtf(out.iter().map(|out| out * out).sum());
+                    out.map(|out| out / far.max(1.0))
+                }
+            };
             for (to, goes) in to.iter_mut().zip(goes) {
                 *to += goes * now.by;
             }
@@ -6922,12 +7018,16 @@ impl<const N: usize> Controller<N> {
                     // From wherever it hangs to past the top.
                     let limits = &self.profile.engine.limits;
                     let all = 1.2 * (limits.max[2] - limits.min[2]) + 50.0;
-                    let to = self.engine.end().map(|at| at + all);
+                    let hangs = self.profile.engine.machine.kinematics.hangs();
+                    let hangs = hangs.unwrap_or([true; 3]);
+                    let end = self.engine.end();
+                    let to = [0, 1, 2].map(|i| end[i] + if hangs[i] { all } else { 0.0 });
+                    let many = hangs.iter().filter(|hangs| **hangs).count() as f32;
                     let _ = self.engine.push_anywhere(Move {
                         to,
                         extrude: 0.0,
-                        // Along all three at once.
-                        speed: config.fast * 1.732,
+                        // Along all of them at once.
+                        speed: config.fast * sqrtf(many),
                         beam: Beam::Off,
                         mark: self.engine.mark(),
                     });
@@ -6965,6 +7065,13 @@ impl<const N: usize> Controller<N> {
                 }
                 homing.axis = axis;
                 self.homed[axis] = false;
+                if axis == 0 && self.turns_bed() {
+                    self.homed[1] = false;
+                    let [_, _, z] = self.engine.end();
+                    // Straight in and out. If its switch is pressed it is there.
+                    let at = self.profile.home[0].at;
+                    self.engine.set_position([at.max(1.0), 0.0, z]);
+                }
                 // Of two carriages each homes by itself, and it ends with the first.
                 let first = self.homes_first(axis);
                 let which = first.map(|first| match homing.riders {
@@ -7013,13 +7120,28 @@ impl<const N: usize> Controller<N> {
                 HomeStep::Seek
             }
             HomeStep::Seek => {
+                if axis == 0 && self.turns_bed() {
+                    // As far from there as it can be, which is never beyond the middle.
+                    let [x, _, z] = self.engine.end();
+                    let far = 1.1 * self.profile.engine.limits.max[0] + 10.0;
+                    let from = match (x == config.at.max(1.0), config.at_max) {
+                        // It has just gone away from its switch.
+                        (false, _) => x,
+                        (true, true) => 0.0,
+                        (true, false) => config.at + far,
+                    };
+                    self.engine.set_position([from, 0.0, z]);
+                }
                 // Still pressed after backing off: it is stuck.
                 fail = pressed;
                 let limits = &self.profile.engine.limits;
-                let all = match self.profile.engine.machine.kinematics {
+                let kinematics = &self.profile.engine.machine.kinematics;
+                let hangs = kinematics.hangs().is_some_and(|hangs| hangs[axis]);
+                let all = match kinematics {
                     // Alone, a carriage goes no further than it can have hung below
                     // the others, or a broken switch tears the arms off.
-                    Kinematics::Delta(delta) => 1.2 * delta.spread(limits.max[0]) + 10.0,
+                    _ if hangs => 1.2 * kinematics.spread(limits) + 10.0,
+                    Kinematics::Polar(_) if axis == 0 => 1.1 * limits.max[0] + 10.0,
                     _ => 1.1 * (limits.max[axis] - limits.min[axis]) + 10.0,
                 };
                 self.seek = Some(Seek {
@@ -7042,6 +7164,14 @@ impl<const N: usize> Controller<N> {
                 match hit.flatten() {
                     Some(hit) => {
                         let past = self.engine.end()[axis] - hit;
+                        if axis == 0 && self.turns_bed() {
+                            // Where it has begun from was a guess, and it may be nearer to that than
+                            // it goes back now. Beyond the middle is no place, so it counts from one
+                            // that is far enough from there.
+                            let [_, _, z] = self.engine.end();
+                            let from = config.at + if config.at_max { 0.0 } else { 50.0 };
+                            self.engine.set_position([from + past, 0.0, z]);
+                        }
                         self.home_move(axis, -towards * config.back_off - past, config.fast);
                     }
                     None => fail = true,
@@ -7094,6 +7224,9 @@ impl<const N: usize> Controller<N> {
                     at[axis] = config.at + (self.engine.position()[axis] - hit);
                     self.engine.set_position(at);
                     self.homed[axis] = true;
+                    if axis == 0 && self.turns_bed() {
+                        self.homed[1] = true;
+                    }
                     let away = config.back_off + towards * (at[axis] - config.at);
                     if away != 0.0 {
                         self.home_move(axis, -towards * away, config.fast);
@@ -7770,20 +7903,19 @@ impl<const N: usize> Controller<N> {
         if let Some(mut seek) = self.seek
             && seek.hit.is_none()
         {
+            // The second of two carriages has a switch of its own.
+            let own = match self.rides_second(seek.axis) {
+                Some(motor) if seek.axis < 2 => inputs.more_late[motor],
+                _ => inputs.late[seek.axis],
+            };
             let (pressed, late) = match seek.feels {
                 Feels::Probe => (inputs.probe, inputs.late[3]),
-                Feels::Switch => (
-                    self.is_pressed(seek.axis, Feels::Switch),
-                    inputs.late[seek.axis],
-                ),
+                Feels::Switch => (self.is_pressed(seek.axis, Feels::Switch), own),
                 Feels::Not(_) => (self.is_pressed(seek.axis, seek.feels), 0.0),
                 Feels::Pressed => inputs.presses,
                 Feels::Any => (inputs.home != [false; 3], 0.0),
                 // How late is no matter: it is touched again.
-                Feels::Line => (
-                    self.is_pressed(seek.axis, Feels::Line),
-                    inputs.late[seek.axis],
-                ),
+                Feels::Line => (self.is_pressed(seek.axis, Feels::Line), own),
                 Feels::Own(motor) => {
                     let motor = usize::from(motor);
                     (inputs.more[motor], inputs.more_late[motor])
@@ -7916,8 +8048,12 @@ impl<const N: usize> Controller<N> {
 
     /// Motors that have to move hold again.
     fn wake_up(&mut self, words: &[u16]) {
-        for line in 0..AXES {
-            let step = 1 << self.profile.engine.machine.steppers[line].step_bit;
+        let machine = &self.profile.engine.machine;
+        let more = machine.more.map(|line| line.map(|line| line.stepper));
+        let all = machine.steppers.into_iter().map(Some).chain(more);
+        for (line, stepper) in all.enumerate() {
+            let Some(stepper) = stepper else { continue };
+            let step = 1 << stepper.step_bit;
             let all = self.line_mask(line) & self.driven.on & self.limp;
             if all != 0 && words.iter().any(|word| word & step != 0) {
                 self.limp &= !all;
@@ -8080,7 +8216,7 @@ impl<const N: usize> Controller<N> {
         let (Some([heaters, motors]), Some(seek)) = (self.profile.more.hushes, &self.seek) else {
             return 0;
         };
-        let pulls = self.profile.engine.machine.kinematics.pulls(seek.axis);
+        let pulls = self.profile.pulls(seek.axis);
         if pulls & motors != 0 { heaters } else { 0 }
     }
 

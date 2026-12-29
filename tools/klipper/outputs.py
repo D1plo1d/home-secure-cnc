@@ -29,7 +29,8 @@ import tempfile
 import numpy as np
 
 import printers
-from compare import ROOT, STEPS, head, without
+from compare import ROOT, STEPS, without
+from ways import head, ways
 from heat import Live
 
 ROWS = ("ms", "fan", "nozzle_fan", "power", "bed_power", "heat", "bed", "to", "bed_to", "holds",
@@ -302,7 +303,7 @@ def compare(live, seed, place, tell=False):
     told = json.loads(done.stdout)
     if not told["done"]:
         return [f"Print Secure: {told}"], []
-    x, y, z = head(config, told["stands"][:3])
+    x, y, z = head(ways(config), told["stands"][:3], at)
     with open(name, "w") as file:
         # So many lines more: `PLACED`.
         file.write(f"SET_KINEMATIC_POSITION X={x:.9f} Y={y:.9f} Z={z:.9f}\nG90\n")
