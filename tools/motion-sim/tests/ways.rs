@@ -571,3 +571,56 @@ fn past_the_middle_of_a_bed_that_turns() {
     assert!(fastest < 5.0 * 1.25, "{fastest} radians a second");
     assert!(seconds < 400.0, "{seconds} s");
 }
+
+/// What macros and people call its motors, switches and carriages.
+#[test]
+fn everything_has_its_name() {
+    let second = GENERIC.replace(
+        "[stepper holds]\ncarriages: side",
+        "[stepper holds]\ncarriages: other-side",
+    ) + "[dual_carriage other]\nprimary_carriage: x\nsafe_distance: 40\n\
+         position_max: 290\nposition_endstop: 290\nendstop_pin: ^gpio7\nhoming_speed: 60\n\
+         [extruder_stepper belt]\nextruder: extruder\nrotation_distance: 33.5\nmicrosteps: 16\n\
+         step_pin: gpio56\ndir_pin: gpio57\n";
+    for (text, switches) in [
+        (ELBOWS, "a:open b:open c:open"),
+        (TWO_ARMS, "left:open y:open right:open"),
+        (TURNS, "arm:open z:open"),
+        (GENERIC, "x:open side:open z:open"),
+        (&second, "x:open side:open z:open other:open"),
+    ] {
+        let start = if text == TURNS {
+            [90.0, 0.0, 60.0]
+        } else {
+            [30.0, 40.0, 60.0]
+        };
+        let mut m = machine(text, start);
+        m.second = 200.0;
+        let text = format!("{text}{HOT}");
+        let sections = hs_cnc::motors_of(&hs_cnc::Config::new(&text));
+        let named =
+            sections.map(|names| names.map(|[motor, _]| hs_cnc::Words::mark(motor.as_bytes())));
+        let motors = Settings::read(&text)
+            .unwrap()
+            .profile
+            .motors
+            .map(|motor| motor.map(|motor| motor.marks[0]));
+        assert_eq!(named, motors);
+        m.set_macros(&text).unwrap();
+        assert_eq!(does(&mut m, "QUERY_ENDSTOPS\n"), Some(Ended::Done));
+        assert_eq!(
+            m.macros.says().lines.back().map(|line| &**line),
+            Some(switches)
+        );
+    }
+    let says = "[gcode_macro SAY]\ngcode:\n    RESPOND MSG=\"{printer.dual_carriage.carriages}\"\n";
+    let mut m = machine(&second, [30.0, 40.0, 60.0]);
+    m.second = 200.0;
+    m.set_macros(&format!("{second}{HOT}{says}")).unwrap();
+    let job = "G28\nG1 X20 F6000\nSET_DUAL_CARRIAGE CARRIAGE=other\nSAY\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    assert_eq!(
+        m.macros.says().lines.back().map(|line| &**line),
+        Some("{'x': 'INACTIVE', 'other': 'PRIMARY'}")
+    );
+}

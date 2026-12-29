@@ -150,9 +150,10 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 
 | Section | |
 |---|---|
-| `[printer]` | `kinematics` (`cartesian`, `corexy`, `corexz`, `hybrid_corexy`, `hybrid_corexz`, `delta`), speeds, accelerations, `delta_radius`, `print_radius` |
+| `[printer]` | `kinematics` (`cartesian`, `corexy`, `corexz`, `hybrid_corexy`, `hybrid_corexz`, `delta`, `rotary_delta`, `deltesian`, `polar`, `winch`, `generic_cartesian`), speeds, accelerations, `delta_radius`, `print_radius`, and what the last five have |
 | `[stepper_x]`, `_y`, `_z` | distances, steps, switches, homing |
-| `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too |
+| `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too. The arms of a `rotary_delta`, and the cables of a `winch` up to `_g` |
+| `[stepper_left]`, `[stepper_right]`; `[stepper_bed]`, `[stepper_arm]`; `[carriage name]`, `[extra_carriage name]`, `[stepper name]` | a `deltesian`'s, a `polar`'s, and those of a `generic_cartesian`: [machines that few have](machine.md#machines-that-move-in-ways-that-few-do) |
 | `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it, `activate_gcode`, `deactivate_gcode`. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed. On a belt a single row |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
@@ -208,6 +209,10 @@ there was no pin for. Where it finds `[mcu]`, all of the pins are another board'
 board does for itself (motor current, USB, its beeper) is left out.
 
 ## Other kinds of printers
+
+**Arms with elbows, turning beds, cables and the like.** They are set up with the `printer.cfg` that they have:
+[machines that move in ways that few do](machine.md#machines-that-move-in-ways-that-few-do). Nothing about them is asked,
+as nobody can say it by heart. Each motor is tried by itself, but on a `generic_cartesian`, where X, Y and Z are.
 
 **Deltas.** Their arms have to be measured: from joint to joint, and how far out the
 upper joints are from the lower ones with the head in the middle. They are filled in

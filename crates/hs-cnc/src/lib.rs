@@ -37,8 +37,8 @@ mod tables;
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, LOAD_CELL, Settings, Why, Wrong, eddy, ends_of, feels_itself, motors_of, sensor_of, setting,
-    steps_per_mm,
+    Config, EDDY, LOAD_CELL, Settings, Why, Wrong, eddy, ends_of, feels_itself, motors_of,
+    sensor_of, setting, steps_per_mm,
 };
 #[cfg(feature = "lent")]
 pub use controller::Space;

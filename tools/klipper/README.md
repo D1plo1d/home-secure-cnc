@@ -17,12 +17,16 @@ tools/klipper/compare.py job printer.cfg job.gcode 100 100 10
 - **`motion.py`** works out where Klipper has each motor at any moment from its plan, and is
   checked against Klipper's own steps every time. So for each step of ours it is known how far
   the motor is from where Klipper would have it step.
-- **`printers.py`** makes up printers (Cartesian, CoreXY and delta, with any limits, input
+- **`printers.py`** makes up printers (Cartesian, CoreXY and delta, or [others](#beside-klipper-step-by-step), with any limits, input
   shaping and pressure advance) and jobs: long lines, zigzags, curves in fine pieces, what
   slicers write around a layer, spirals, wipes, anything after anything, with `M204`,
   `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `SET_INPUT_SHAPER`, `M220`, `M221`, `G92`,
   `SET_GCODE_OFFSET`, `G10`, `G11`, `SET_RETRACTION`, states that are saved and restored,
   commands that nobody knows, macros (`MACROS`), and places and filament said from zero or from where it is.
+
+`compare.py ways 1 10` does the same with machines that few people have: CoreXZ, the hybrids, `rotary_delta`,
+`deltesian`, `polar`, `winch` and `generic_cartesian`. `ways.py` has how the motors of each go, written down once more. The
+polar one keeps away from the middle of its bed, where Klipper is slower on purpose here (`docs/machine.md`).
 
 `compare.py bends 1 30` does the same with what is done to a move between the G-code and the
 motors: objects that are left out, axes that are not square, a bed that leans, and towers to find a setting

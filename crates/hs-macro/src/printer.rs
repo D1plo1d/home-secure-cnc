@@ -339,7 +339,9 @@ impl Printer<'_> {
             return Some(Value::dict(one.names()));
         }
         // Every probe is that as well.
-        if !has(name) && !(name == "probe" && self.macros.probe().is_some()) {
+        let named = name == "probe" && self.macros.probe().is_some()
+            || name == "dual_carriage" && self.macros.carriages().is_some();
+        if !has(name) && !named {
             return None;
         }
         if name == "z_thermal_adjust" {
@@ -404,13 +406,10 @@ impl Printer<'_> {
             }
             "dual_carriage" => {
                 let [first, second] = self.stands.rides?.map(Value::text);
-                let mut sections = self.macros.sections.iter();
-                let axis = sections.find(|section| section.name == name)?;
-                let axis = axis.all.iter().find(|(key, _)| &**key == "axis");
-                let axis = format!("stepper_{}", axis.map_or("x", |(_, axis)| &**axis));
+                let [one, other] = self.macros.carriages()?;
                 let named = vec![
-                    (Value::text(axis), first.clone()),
-                    (Value::text("dual_carriage"), second.clone()),
+                    (Value::text(one), first.clone()),
+                    (Value::text(other), second.clone()),
                 ];
                 Value::named([
                     ("carriages", Value::dict(named)),

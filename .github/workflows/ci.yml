@@ -132,15 +132,17 @@ jobs:
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
       - name: The same with objects left out, skew, a bed that leans and towers
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py bends 1 30
+      - name: Every step on machines that few have
+        run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py ways 1 5
       - name: Eighty made-up heaters and sensors
         run: venv/bin/python tools/klipper/heat.py 1 80
       - name: What Klipper makes of chips on two wires is still what is written down
         run: venv/bin/python tools/klipper/paired.py 2> /dev/null | diff - crates/hs-boards/src/paired.txt
-      - name: Every printer that comes with Klipper is read, but for six
+      - name: Every printer that comes with Klipper is read, but for one
         run: |
           cargo build --release --locked -p hs-boards --example reads
           node tools/klipper/all.mjs target/release/examples/reads | tee all.txt
-          grep -q "printers, 7 refused" all.txt
+          grep -q "printers, 2 refused" all.txt
       - name: Sixty made-up prints with fans, heat and waits
         run: venv/bin/python tools/klipper/outputs.py 1 60
       - name: Sixty made-up printers with more fans, pins, lights and the like
@@ -377,6 +379,8 @@ jobs:
         run: timeout 300 node tools/shop-sim/people.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Arms with elbows, two arms, a turning bed, cables, and motors that say what they go by
+        run: timeout 600 node tools/shop-sim/ways.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: More fans, lights, a chamber heater, and a loose thermistor
         run: timeout 300 node tools/shop-sim/things.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Leave out one thing that has come off

@@ -68,6 +68,8 @@ pub struct Feeder {
 /// An axis with two carriages on it that go by themselves: `[dual_carriage]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Carriages {
+    /// What a line calls each: [`Words::mark`](crate::Words).
+    pub marks: [u64; 2],
     /// The axis: X or Y.
     pub axis: u8,
     /// The motor of the second, one of [`MOTORS`].

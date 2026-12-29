@@ -346,6 +346,28 @@ impl Macros {
         }
     }
 
+    /// What the two carriages of an axis are called, if there is one with two.
+    pub(crate) fn carriages(&self) -> Option<[String; 2]> {
+        let is = |section: &&Section| section.name.split(' ').next() == Some("dual_carriage");
+        let second = self.sections.iter().find(is)?;
+        let Some((_, name)) = second.name.split_once(' ') else {
+            let axis = second.get("axis").unwrap_or("x").trim();
+            return Some([format!("stepper_{axis}"), second.name.clone()]);
+        };
+        // Which one it is beside is said, or it is on an axis.
+        let axis = || {
+            ["x", "y"]
+                .iter()
+                .position(|axis| second.get("axis") == Some(axis))
+        };
+        let of = |section: &String| section.split_once(' ').map(|(_, name)| name.trim().into());
+        let first = match second.get("primary_carriage") {
+            Some(first) => first.trim().into(),
+            None => of(&self.ends[axis()?])?,
+        };
+        Some([first, name.trim().into()])
+    }
+
     /// Says which switches are pressed, or whether the probe feels something.
     pub(crate) fn query(&mut self, what: &str, stands: &Stands) {
         let is = |pressed: bool| if pressed { "TRIGGERED" } else { "open" };
@@ -360,8 +382,11 @@ impl Macros {
         let mut all = alloc::vec::Vec::new();
         // What comes after the kind, or `stepper_`, is what Klipper calls it.
         let short = |section: &str| {
-            let bare = section.split_once(' ').map_or(section, |(_, name)| name.trim());
-            String::from(bare.strip_prefix("stepper_").unwrap_or(bare))
+            let bare = match section.split_once(' ') {
+                Some(("carriage" | "extra_carriage" | "dual_carriage" | "stepper", name)) => name,
+                _ => section.strip_prefix("stepper_").unwrap_or(section),
+            };
+            String::from(bare.trim())
         };
         for (at, section) in self.ends.iter().enumerate() {
             if pin(section).is_some() {

@@ -51,8 +51,9 @@ end, and while a print that lost its power waits.
 
 ## More motors than four
 
-There are four lines of pulses: X, Y and Z, or what stands for them, and the filament. Any number of motors can go by
-one of them, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
+There are eight lines of pulses. The first four are those of X, Y and Z, or what stands for them, and of the filament.
+The others are for motors that go by neither of these: a fourth cable, or a second carriage whose belt goes by Y as well. Any number of motors can go by
+one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
 
 | Section | What it is for | Commands |
 |---|---|---|
@@ -71,7 +72,32 @@ They are on the printer's own mainboard, if it has one ([`boards.md`](boards.md)
 wired to two pins of this chip's board ([`setup.md`](setup.md#pins)). How the motors have to turn for a gantry to be straight is worked out as in
 Klipper. If they cannot make it straight, the job ends and the app says so.
 
+With a motor on a line beyond the first four that is wired to this chip's own pins the pulses take twice the room,
+so that 6 ms of them are ready instead of 12. On a board of the printer's own that makes no difference.
+
 Only one motor makes steps while another is let go of for a moment to put a gantry straight, or for a switch each. Klipper does the same.
+
+## Machines that move in ways that few do
+
+Klipper's other kinds of machines are the same here: which way each motor turns, how far the head gets, and where it
+has to go slower (`crates/hs-motion/src/kinds.rs`, `crates/hs-cnc/src/config/kinds.rs`). Their settings are Klipper's, and in
+the app they are pasted: it asks nothing about them but what the filament's way is.
+
+| `kinematics` | What it is | How it finds its place |
+|---|---|---|
+| `rotary_delta` | three arms with an elbow each, turned at the shoulder | all three go up to their switches |
+| `deltesian` | a head between two arms, and a bed that goes along Y | the two carriages like a delta's, and Y by itself |
+| `polar` | an arm that goes in and out over a bed that turns | the arm's switch. Which way the bed is turned counts from where it is then |
+| `winch` | a head that hangs from three to seven cables | nothing feels it: a person takes it to where all is zero, and says so in the app |
+| `generic_cartesian` | each `[stepper]` says which carriages it goes by, such as `x-0.5*y` | each `[carriage]` has a switch |
+
+- A **turning bed** cannot turn as fast as the head goes past its middle. With Klipper all of a line is as slow as it has to
+  be where it is nearest. Here a line that comes within 5 mm is cut, and only what is near goes slow. No line goes right
+  through the middle, where the bed would have to be the other way round at once: it goes past by 0.01 mm.
+- After the power was gone a print goes on by itself on arms, but not on a turning bed or on cables: nobody knows how
+  they were left.
+- `DELTA_CALIBRATE` finds a `rotary_delta`'s settings too. On the same heights it comes to the numbers that Klipper comes to.
+- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and on X or Y of `generic_cartesian`.
 
 ## What not every machine has
 
@@ -168,13 +194,12 @@ What was different by accident, and is as with Klipper now:
 
 ### What Klipper has and this does not
 
-Of the 205 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
-printer's own board. All are taken in but five examples of other ways to move and one board for a small computer. What is missing:
+Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
+printer's own board. All are taken in but one board for a small computer. What is missing:
 
-- **Other ways to move**: `polar`, `deltesian`, `rotary_delta`, `winch` and `generic_cartesian`. Of the settings that come with
-  Klipper only its examples have these.
+- Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
 - **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
-  (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
+  (`GCODE_AXIS`).
 - **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
 - A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own
@@ -195,6 +220,7 @@ The pins run some milliseconds behind the plan, so the place where the switch
 closed is worked out from how far behind they are. In simulation, homing from
 anywhere agrees to 0.04 mm.
 
+- On [machines that few have](#machines-that-move-in-ways-that-few-do) it is as the table there says.
 - With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
   only while it feels, never while the head goes across.
 - A **delta**'s three carriages go up together until the first closes its switch;

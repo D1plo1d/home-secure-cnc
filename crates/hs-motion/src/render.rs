@@ -364,6 +364,7 @@ pub struct Renderer {
     lights: bool,
     steppers: [Stepper; AXES],
     more: [Option<(Stepper, Goes)>; LINES],
+    has_more: bool,
     /// Samples by which the pulses run behind the plan, on average.
     lag: u32,
     /// Samples by which the pulses run behind the plan, at the latest.
@@ -472,6 +473,7 @@ impl Renderer {
                 let line = line?;
                 Some((Stepper::new(&line.stepper)?, line.goes))
             }),
+            has_more: config.more.iter().any(Option::is_some),
             lag: lag as u32,
             tail: tail(lag, longest),
             shapers: config.shapers,
@@ -793,11 +795,21 @@ impl Renderer {
         for (stepper, position) in self.steppers[..count].iter_mut().zip(motors) {
             overrun |= stepper.follow(position, out);
         }
+        if self.has_more {
+            overrun |= self.further(bent, out);
+        }
+        self.faults.overrun += u32::from(overrun);
+    }
+
+    /// The same for the motors that are none of the first four. Few machines have any.
+    #[inline(never)]
+    fn further(&mut self, bent: [i64; AXES], out: &mut [u16; SLOTS_PER_SAMPLE]) -> bool {
+        let mut overrun = false;
         for (stepper, goes) in self.more.iter_mut().flatten() {
             let to = if self.apart { 0 } else { goes.at(bent) };
             overrun |= stepper.follow(to, out);
         }
-        self.faults.overrun += u32::from(overrun);
+        overrun
     }
 
     /// Whether it is the laser that works.

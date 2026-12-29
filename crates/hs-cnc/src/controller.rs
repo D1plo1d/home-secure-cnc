@@ -4728,10 +4728,13 @@ impl<const N: usize> Controller<N> {
             b"SET_DUAL_CARRIAGE" if self.profile.carriages.is_some() => {
                 sound()?;
                 let which = words.value("CARRIAGE").ok_or(Trouble::CannotDo)?;
-                let which = match which {
-                    name if name.is("0") || name.is("x") || name.is("y") => 0,
-                    name if name.is("1") || name.is("dual_carriage") => 1,
-                    _ => return Err(Trouble::CannotDo),
+                let marks = self.profile.carriages.map(|shared| shared.marks);
+                let named = marks.and_then(|marks| marks.iter().position(|m| *m == which.mark()));
+                let which = match named {
+                    Some(named) => named,
+                    None if which.is("0") => 0,
+                    None if which.is("1") => 1,
+                    None => return Err(Trouble::CannotDo),
                 };
                 let mode = match words.value("MODE") {
                     None => Rides::First,
@@ -4748,7 +4751,7 @@ impl<const N: usize> Controller<N> {
                         known.iter().find(is).ok_or(Trouble::CannotDo)?.1
                     }
                 };
-                self.after(Then::Ride(which, mode));
+                self.after(Then::Ride(which as u8, mode));
             }
             b"SAVE_DUAL_CARRIAGE_STATE" | b"RESTORE_DUAL_CARRIAGE_STATE"
                 if self.profile.carriages.is_some() =>

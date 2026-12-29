@@ -31,7 +31,15 @@ impl Macros {
         let offset = stands.offset[2];
         let sections: &[&str] = match probe {
             true => &["probe", "bltouch", "smart_effector", hs_cnc::LOAD_CELL],
-            false => &["stepper_z", "stepper_a", "stepper_b", "stepper_c"],
+            false => &[
+                "stepper_z",
+                "stepper_a",
+                "stepper_b",
+                "stepper_c",
+                "stepper_left",
+                "stepper_right",
+                &self.ends[2],
+            ],
         };
         let key = if probe {
             "z_offset"

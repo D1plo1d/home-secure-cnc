@@ -1981,7 +1981,9 @@ pub fn motors_of<'a>(config: &Config<'a>) -> [Option<[&'a str; 2]>; MORE_MOTORS]
     let of = |section: &str| config.sections().find(|other| *other == section);
     let generic = config.get("printer", "kinematics") == Some("generic_cartesian");
     if let Some(generic) = generic.then(|| kinds::Generic::read(config).ok()).flatten() {
-        generic.others().for_each(|[section, ends]| add(section, ends));
+        generic
+            .others()
+            .for_each(|[section, ends]| add(section, ends));
     } else {
         for (_, section) in MORE {
             let first = section.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -1991,7 +1993,9 @@ pub fn motors_of<'a>(config: &Config<'a>) -> [Option<[&'a str; 2]>; MORE_MOTORS]
         let winch = config.get("printer", "kinematics") == Some("winch");
         let cables = kinds::CABLES.into_iter().filter(|_| winch).map_while(of);
         cables.for_each(|section| add(section, section));
-        of(OTHER).into_iter().for_each(|section| add(section, section));
+        of(OTHER)
+            .into_iter()
+            .for_each(|section| add(section, section));
     }
     for head in HEADS.into_iter().map_while(of) {
         let own = ["step_pin", "dir_pin", "rotation_distance"];
@@ -2394,10 +2398,19 @@ fn two_on(
             false => Ok((home, [low, high])),
         }
     };
+    let names = [first.0, second.0];
     let ((of_first, first), (home, own)) = (of(first)?, of(second)?);
     let (section, known) = second;
     let usual = fabsf(first[0] - own[0]).min(fabsf(first[1] - own[1]));
+    // As Klipper has it: without `stepper_`, or the name behind the kind.
+    let name = |section: &str| {
+        let bare = section
+            .split_once(' ')
+            .map_or(section, |(_, name)| name.trim());
+        Words::mark(bare.strip_prefix("stepper_").unwrap_or(bare).as_bytes())
+    };
     Ok(Carriages {
+        marks: [name(names[0]), name(names[1])],
         axis: axis as u8,
         motor,
         reach: [first, own],

@@ -138,7 +138,9 @@ Klipper of 22 December 2026.)
 **What came out.** 400 made-up printers and jobs, 7 hours of motion and 179 million steps: half
 of the steps come within 1 µs of Klipper's, 99% within 18 µs, and in 399 of the jobs every motor
 is where Klipper has it to within some 1 µm, but for what two clocks drift apart in a minute. The
-one that is left has a move that is 60 µs slower by a rounding. Prints of 15 minutes, sliced by
+one that is left has a move that is 60 µs slower by a rounding. Of the
+machines that few have (`corexz`, the hybrids, `rotary_delta`, `deltesian`, `polar`, `winch`,
+`generic_cartesian`) 460 more jobs with 150 million steps came out the same, but for two with such a rounding. Prints of 15 minutes, sliced by
 PrusaSlicer for Klipper, with input shaping and pressure advance on a CoreXY:
 
 | | Klipper | here, before | now |
@@ -175,6 +177,7 @@ That was by accident, and is as with Klipper now:
 | `M204` and `SET_VELOCITY_LIMIT` | may ask for more than `printer.cfg` has, and count until it is restarted | held to `printer.cfg`, and count for one job |
 | Speed | any | up to 2000 mm/s, and as many steps as a pin can make: [see below](#how-fast) |
 | `M220` | any | 10 to 300% |
+| A line within 5 mm of the middle of a `polar` bed | all of it as slow as where it is nearest | cut, and slow only there |
 | `pressure_advance_smooth_time` | up to 0.2 s | up to 0.05 s, in steps of 0.2 ms |
 | `G4`, `M400`, pressure advance on or off, `SET_INPUT_SHAPER` | go on at once | wait for the motors to rest first, some hundredths of a second |
 | `G2`, `G3` | pieces of 1 mm, by `I` and `J` | pieces that are at most 0.005 mm off, by `R` too |
