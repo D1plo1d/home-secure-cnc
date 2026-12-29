@@ -204,6 +204,10 @@ pub struct More {
     pub numbers: [Option<u8>; FAN_NUMBERS],
     /// The fans that say how fast they turn also if they only get some of their power, as bits of [`FANS`](crate::FANS).
     pub sure: u32,
+    /// It is noticed if the filament is stuck, by how hard the nozzle is pushed, and whether that is so without `M591`.
+    pub jumps: Option<bool>,
+    /// Files say some things as for Prusa's firmware: `prusa_gcode: True`.
+    pub prusa: bool,
     /// It has a door that says whether it is open. Then nothing moves.
     pub door: bool,
     /// Whether lines of G-code come before the probe feels something and after that, and whether
@@ -240,6 +244,8 @@ impl More {
         numbers: [None; FAN_NUMBERS],
         sure: 0,
         door: false,
+        prusa: false,
+        jumps: None,
         prepares: None,
         swelling: None,
         twists: [None; 2],

@@ -72,7 +72,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
 | `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
-| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | the one beside the spool. Not: the one in the extruder, which is read through the load cell's chip |
+| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
 | `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
 
@@ -84,7 +84,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `REMOTE_BED`, `AC_CONTROLLER` | ✓ | [the L's bed](boards.md#boards-of-prusas-behind-the-board) is told how hot to be, watched as any heater, and what its controller says is wrong stops everything |
 | `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
-| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. Not: its vents, and how many hours the filter has had |
+| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. Not: how many hours the filter has had |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
 | `COLDPULL` | – | |
@@ -107,7 +107,7 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `PAUSE` | ✓ | |
 | `CANCEL_OBJECT` | ✓ | [something has come off](machine.md#something-has-come-off) |
-| `GCODE_COMPATIBILITY`, `HUMAN_INTERACTIONS` | own | a file is only given to the machine that it was sliced for |
+| `GCODE_COMPATIBILITY`, `HUMAN_INTERACTIONS` | own | a file is only given to the machine that it was sliced for, and [one for Prusa's firmware is printed as it is](#files-as-prusaslicer-makes-them) |
 | `SERIAL_PRINT` | own | the app |
 | `E2EE_SUPPORT`, `ESP` | own | everything is end-to-end encrypted, and this chip has the Wi-Fi |
 
@@ -117,6 +117,24 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
 | `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | part | the light in the chamber and the strip can be set. Not: by themselves |
+
+### Files as PrusaSlicer makes them
+
+A file that PrusaSlicer has made for a CORE One prints as it is, with [`gcode.cfg`](../tools/printers/prusa/gcode.cfg)
+behind the settings, and `prusa_gcode: True` in `[home_secure]`. What such a file says before the print is done, and not only passed
+over:
+
+| | What it does here |
+|---|---|
+| By `G29 G` | waits until all of the bed is as warm as its sensor says, by Prusa's estimate. It can be skipped in the app |
+| By `G29 P9` | the nozzle touches the front of the bed again and again until nothing hangs on it any more. If that does not help, the app asks for a brush |
+| By `M555`, `G29 P1` | only where the print will be is measured, and where the nozzle is filled |
+| By `M302 S`, `M201 X Y`, `M572`, `M84 E`, `G27` | as Prusa's firmware does it |
+| By `M141` | also opens or closes the grille |
+| By `M591` | whether it looks for [filament that is stuck](boards.md#filament-on-the-load-cells-chip) |
+
+When a touch counts as a clean one is not Prusa's, which was learnt from many real ones, but made up here. It may ask for the brush too
+often, or not often enough.
 
 ## Settings
 

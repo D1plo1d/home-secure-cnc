@@ -158,6 +158,19 @@ pub struct Cell {
     pub rest: Option<i32>,
     /// For how long that is made out, in seconds.
     pub tare: f32,
+    /// What the other channel of an HX717 is for.
+    pub second: Option<Second>,
+}
+
+/// What Prusa's print heads have beside the load cell, on the same chip: how a magnet stands that filament moves
+/// out of the way. Both channels are measured in turn then, unless the nozzle feels something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Second {
+    /// What that says with no filament there, and with some, if somebody has found out.
+    pub knows: Option<[i32; 2]>,
+    /// By how much what the load cell says has to jump while filament is pushed for that to be stuck, and which
+    /// way. Zero if nobody is to look.
+    pub jump: f32,
 }
 
 /// What is told once how much motors get, on boards that have such a thing in place of a screw:
@@ -1013,7 +1026,31 @@ impl Wiring {
                 Some(config.number_or(S, "reference_tare_counts", 0.0, -most..=most)? as i32)
             }
         };
+        let sensor = config
+            .sections()
+            .find(|name| name.split_ascii_whitespace().next() == Some(hs_cnc::HALL));
+        let looks = config.has(hs_cnc::STUCK);
+        let second = match (sensor, looks) {
+            (None, false) => None,
+            _ if rates.len() < 4 => return Err(wrong(S, "sensor_type", Why::Unsupported)),
+            _ => {
+                let jump = match looks {
+                    true => {
+                        const KEY: &str = "detection_threshold";
+                        let jump = config.number_or(hs_cnc::STUCK, KEY, 700_000.0, 1000.0..=1e7)?;
+                        match config.get(hs_cnc::STUCK, "invert") {
+                            Some("True" | "true" | "1" | "yes" | "on") => -jump,
+                            _ => jump,
+                        }
+                    }
+                    false => 0.0,
+                };
+                let knows = sensor.and_then(|name| config.hall(name));
+                Some(Second { knows, jump })
+            }
+        };
         let cell = Cell {
+            second,
             gain,
             hertz,
             per_gram: config.number_or(S, "counts_per_gram", 0.0, 1.0..=100_000.0)?,

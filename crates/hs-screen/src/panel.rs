@@ -1081,6 +1081,14 @@ impl<F: Files> On<'_, F> {
                 let text = "Shut it, and it carries on by itself.";
                 self.say("The door is open", text, false, &choices);
             }
+            Reason::Dirty => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let text = "It could not get rid of what hangs on it. Wipe it with a brass brush. It is hot.";
+                self.say("The nozzle is not clean", text, false, &choices);
+            }
             Reason::Still(which) => {
                 let choices = [
                     (Look::Main, "Carry on", resume),

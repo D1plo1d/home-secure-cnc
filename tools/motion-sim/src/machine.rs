@@ -358,8 +358,13 @@ pub struct Machine<const N: usize = 128> {
     /// How many grams it takes to push the nozzle a millimetre into the bed, for a load cell, and
     /// the most that it was pushed.
     pub stiff: f64,
+    /// And how hard it is pushed besides, by filament that does not go.
+    pub leans: f64,
     /// See `stiff`.
     pub pushed: f64,
+    /// How much soft plastic hangs on the nozzle, in millimetres, how many grams it pulls with once the nozzle has
+    /// left the bed, and how much of it each touch leaves behind. And whether it touches.
+    pub ooze: ([f64; 3], bool),
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
     /// How much higher the nozzle is when its probe feels something than the settings say.
@@ -483,7 +488,9 @@ impl<const N: usize> Machine<N> {
             stock: None,
             held_up: 0,
             stiff: 2000.0,
+            leans: 0.0,
             pushed: 0.0,
+            ooze: ([0.0; 3], false),
             bed: |_, _| 0.0,
             probe_off: 0.0,
             pad: None,
@@ -868,10 +875,20 @@ impl<const N: usize> Machine<N> {
             boards.look(self.ms, &mut inputs, temps, at_end);
             // The nozzle goes into the bed, and the harder it does the further it bends.
             let below = (self.bed)(at[0], at[1]) + self.probe_off - at[2];
-            boards.pushed(self.stiff * below.max(0.0));
+            let ([hangs, pulls, leaves], touches) = &mut self.ooze;
+            if *touches && below < -*hangs - 0.2 {
+                *hangs = (*hangs - *leaves).max(0.0);
+            }
+            *touches = below > 0.0 || *touches && below >= -*hangs - 0.2;
+            let pull = match *touches && below < 0.0 && *hangs > 0.0 {
+                true => *pulls * (1.0 + below / *hangs).max(0.0),
+                false => 0.0,
+            };
+            boards.pushed(self.stiff * below.max(0.0) - pull + self.leans);
             self.pushed = self.pushed.max(self.stiff * below);
             let now = u64::from(self.ms) * 1000;
             inputs.weighs = boards.boards.weighs(now);
+            inputs.jumped = boards.boards.jumped(now);
             inputs.crash = boards.boards.crash(now);
             let shakes = self.controller.shakes();
             let now = u64::from(self.ms) * 1000;

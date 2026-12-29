@@ -134,6 +134,8 @@ pub struct Sim {
     pub plugged: bool,
     /// See `plugged`.
     pub powered: bool,
+    /// What the other channel of a load cell's chip says.
+    pub second: i32,
     /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
     /// Whether an accelerometer or a load cell that is wired to one is there, and says anything.
@@ -190,6 +192,7 @@ impl Sim {
             comes: VecDeque::new(),
             plugged: true,
             powered: true,
+            second: 0,
             sensor_in: true,
             has_accelerometer: true,
             paired_in: true,
@@ -636,7 +639,7 @@ impl Sim {
                 let there = (self.powered, self.has_accelerometer);
                 let comes = own.prusa.as_mut().and_then(|it| it.says(start + at));
                 let (frames, events, says) =
-                    own.exchange((from, until), &heard, there, weighs, comes);
+                    own.exchange((from, until), &heard, there, (weighs, self.second), comes);
                 if let Some(prusa) = own.prusa.as_mut().filter(|_| !says.is_empty()) {
                     prusa.hear(start + end, &says);
                 }
@@ -873,7 +876,7 @@ impl Own {
         (from, until): (u64, u64),
         heard: &[Frame],
         (powered, has_accelerometer): (bool, bool),
-        weighs: [i32; 2],
+        (weighs, second): ([i32; 2], i32),
         comes: Option<Vec<u8>>,
     ) -> Said {
         let mut out = Vec::new();
@@ -897,6 +900,7 @@ impl Own {
         let shook = shook.into_iter().flatten();
         shook.for_each(|is| out.extend(is.to_le_bytes()));
         weighs.iter().for_each(|is| out.extend(is.to_le_bytes()));
+        out.extend(second.to_le_bytes());
         out.push(comes.as_ref().map_or(255, |it| it.len() as u8));
         let mut comes = comes.unwrap_or_default();
         comes.resize(52, 0);

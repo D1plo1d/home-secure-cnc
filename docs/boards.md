@@ -204,6 +204,25 @@ seconds is named in the app. If that is the one for the print or the nozzle's ow
 case the nozzle goes off. One that only gets some of its power cannot be told by its pulses, but for those behind Prusa's
 board, which counts by itself.
 
+## Filament, on the load cell's chip
+
+Prusa's print heads have a magnet that filament moves out of the way, and what feels that is on the second channel of the
+chip that the nozzle weighs with. The Klipper for the xBuddy measures both in turn, twelve times the one and once the other.
+While the nozzle feels the bed there is only the one.
+
+```ini
+[hx71x_filament_sensor extruder]
+# fs_ref_nins and fs_ref_ins: what it says without filament, and with some. Each printer has its own
+[estall_detect]                   # filament that is stuck
+detection_threshold: 700000
+```
+
+- **What it says** has to be found out once: `FSENSOR_CALIBRATE STATE=NINS` with no filament in the head, `FSENSOR_CALIBRATE STATE=INS`
+  with some, then `SAVE_CONFIG`. `FSENSOR_READ` says what it says now. Before that it counts for nothing.
+- **Stuck filament.** The motor pushes, the filament does not go, and the head is pushed up until the motor slips. That is a jump
+  in what the load cell says. Three within a few seconds, while filament is pushed forward, pause the print. How big a jump that is, and what its shape is,
+  is as in Prusa's firmware.
+
 ## The head runs into something
 
 With `[crash_detect stepper_x]` and `[crash_detect stepper_y]` the drivers of X and Y feel it if the head is held up while

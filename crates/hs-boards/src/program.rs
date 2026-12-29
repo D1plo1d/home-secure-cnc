@@ -706,6 +706,9 @@ impl Program {
         for hear in [Hear::Shakes, Hear::Counted, Hear::Pushed] {
             words.tells(hear).then_some(())?;
         }
+        if cell.second.is_some() {
+            words.can(Say::Both).then_some(())?;
+        }
         let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
         let parts = [
             (P::Oid, reads),

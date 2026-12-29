@@ -1685,6 +1685,7 @@ fn write_live(
                     Reason::Returned => "returned",
                     Reason::Crashed => "crashed",
                     Reason::Door => "door",
+                    Reason::Dirty => "dirty",
                     Reason::Still(0) => "part fan",
                     Reason::Still(_) => "nozzle fan",
                 },

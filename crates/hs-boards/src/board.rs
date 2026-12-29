@@ -980,12 +980,29 @@ impl Board {
             return self.fails(now, BoardFault::Cell);
         }
         let (oid, hertz) = (cell.oids[0], cell.hertz());
-        if let Some(on) = cell.turns(now, wanted) {
+        let gain = cell.gain();
+        if let Some((on, both)) = cell.turns(now, wanted, self.step == Step::Ready) {
             let rest = match on {
                 true => self.ticks(1.0 / (cell::LOOKS * hertz)),
                 false => 0,
             };
-            self.tell(Say::Weigh, &[(P::Oid, oid), (P::Rest, rest)], &[]);
+            let parts = |enable: bool| {
+                [
+                    (P::Oid, oid),
+                    (P::Enable, enable.into()),
+                    (P::FirstGain, gain),
+                    (P::SecondGain, cell::SECOND),
+                    (P::Duty, cell::DUTY),
+                ]
+            };
+            if !both {
+                self.tell(Say::Both, &parts(false), &[]);
+            }
+            let weigh = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
+            self.tell(Say::Weigh, &weigh, &[]);
+            if both {
+                self.tell(Say::Both, &parts(true), &[]);
+            }
         } else if cell.asks(now) {
             self.tell(Say::AskCell, &[(P::Oid, oid)], &[]);
         }
@@ -998,6 +1015,17 @@ impl Board {
         let (clock, grams) = cell.next()?;
         let ago = now as f64 * 1e-6 - self.clock.when(clock as u64);
         Some((grams, ago as f32))
+    }
+
+    /// How many seconds ago what the load cell says has jumped, if it has, and what is on its other channel.
+    pub(crate) fn jumped(&mut self, now: u64) -> Option<f32> {
+        let clock = self.program.as_mut()?.cell.as_mut()?.jumped()?;
+        Some((now as f64 * 1e-6 - self.clock.when(clock as u64)) as f32)
+    }
+
+    /// What the other channel of its load cell's chip says, and whether that means that there is filament.
+    pub(crate) fn hall(&self) -> Option<(i32, Option<bool>)> {
+        program_cell(&self.program)?.hall()
     }
 
     /// Has an accelerometer begin to measure, or end.

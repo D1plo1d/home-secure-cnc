@@ -195,6 +195,20 @@ impl<'a> Config<'a> {
         })
     }
 
+    /// Whether a setting is not there, or says yes.
+    fn is_not_no(&self, section: &str, key: &str) -> bool {
+        self.get(section, key).is_none() || self.is_yes(section, key)
+    }
+
+    /// What a sensor for filament on a load cell's chip says without any there, and with some, if both are known
+    /// and can be told from each other.
+    pub fn hall(&self, section: &str) -> Option<[i32; 2]> {
+        let says = |key| self.get(section, key)?.parse::<i32>().ok();
+        let knows = [says("fs_ref_nins")?, says("fs_ref_ins")?];
+        let is_one = knows.iter().all(|says| HALL_SAYS.contains(says));
+        (is_one && knows[0].abs_diff(knows[1]) > 6).then_some(knows)
+    }
+
     /// Numbers with commas in between, or each on a line of its own that begins with a space.
     /// Nothing for what is none.
     fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
@@ -977,6 +991,13 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
 
 /// Klipper's section for a nozzle that feels the bed with a load cell.
 pub const LOAD_CELL: &str = "load_cell_probe";
+/// Which section says that filament is felt on the other channel of a load cell's chip, and which that it is
+/// noticed there if it is stuck: as in github.com/hyiger/coreone-indx-klipper.
+pub const HALL: &str = "hx71x_filament_sensor";
+/// What it can say if it is wired: Prusa's.
+pub const HALL_SAYS: core::ops::RangeInclusive<i32> = 2000..=2_000_000;
+/// See [`HALL`].
+pub const STUCK: &str = "estall_detect";
 
 /// What feels the bed, if anything, and whether its pin is connected to ground when
 /// it does.
@@ -1219,6 +1240,10 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         }),
         loops: config.has("sdcard_loop"),
         door: config.has("door_sensor"),
+        jumps: config
+            .has(STUCK)
+            .then(|| config.is_not_no(STUCK, "default_enabled")),
+        prusa: config.is_yes("home_secure", "prusa_gcode"),
         ..More::NONE
     };
     let skew = "skew_correction";
@@ -2533,7 +2558,9 @@ fn filament(config: &Config<'_>) -> Result<(FilamentSensor, bool), Wrong> {
         let mut names = config.0.lines().filter_map(heading);
         names.find(|name| name.split_ascii_whitespace().next() == Some(section))
     };
+    let hall = || find(HALL).is_some_and(|name| config.hall(name).is_some());
     let (name, section) = match (find(SWITCH), find(WHEEL)) {
+        (None, None) if hall() => return Ok((FilamentSensor::Switch, false)),
         (None, None) => return Ok((FilamentSensor::None, false)),
         (Some(name), None) => (name, SWITCH),
         (None, Some(name)) => (name, WHEEL),

@@ -325,6 +325,11 @@ impl Boards {
         self.boards.iter().find_map(|board| board.crash(now))
     }
 
+    /// For `Inputs::jumped`: how many seconds ago the filament has shown that it is stuck.
+    pub fn jumped(&mut self, now: u64) -> Option<f32> {
+        self.boards.iter_mut().find_map(|board| board.jumped(now))
+    }
+
     /// The next that a load cell on one of them has said, for `Inputs::weighs`.
     pub fn weighs(&mut self, now: u64) -> Option<(f32, f32)> {
         self.boards.iter_mut().find_map(|board| board.weighs(now))
@@ -416,6 +421,18 @@ impl Boards {
         inputs.presses = presses.map_or((false, 0.0), |felt| (felt.low == closes[5], late(felt)));
         if filament.is_none() && self.takes.feels >> 4 & 1 != 0 {
             inputs.no_filament = false;
+        }
+        let mut cells = self
+            .wiring
+            .boards
+            .iter()
+            .filter_map(|board| board.cell.as_ref());
+        if cells.any(|cell| cell.second.is_some()) {
+            // As well as a switch beside the spool, or in its place.
+            let hall = self.boards.iter().find_map(Board::hall);
+            inputs.hall = hall.map(|(says, _)| says);
+            let is_gone = hall.is_some_and(|(_, is_there)| is_there == Some(false));
+            inputs.no_filament = inputs.no_filament && filament.is_some() || is_gone;
         }
         inputs.armed = self.boards.iter().all(Board::is_armed).then_some(self.arms);
     }

@@ -194,6 +194,8 @@ pub enum Reason {
     Cooling,
     /// Somebody opened the machine's door: [`More::door`](crate::More). It goes on by itself once that is shut.
     Door,
+    /// The nozzle is not clean, however often it has touched the bed.
+    Dirty,
     /// The part's fan (0) or the nozzle's own (1) gets power and does not turn. In the second case the nozzle is off.
     Still(u8),
 }
@@ -515,6 +517,10 @@ pub struct Inputs {
     /// The next that a load cell has said while [`Controller::is_weighing`]: how hard the nozzle was
     /// pushed, in grams, and how long ago, in seconds.
     pub weighs: Option<(f32, f32)>,
+    /// What the nozzle is pushed with has jumped so many seconds ago, as it does if filament is stuck.
+    pub jumped: Option<f32>,
+    /// What says whether there is filament in the print head, if that is on the chip of a load cell.
+    pub hall: Option<i32>,
     /// The motors of X and Y have stopped by themselves so many seconds ago, as the head was held up
     /// while [`Controller::arms`] was [`CRASHES`].
     pub crash: Option<f32>,
@@ -796,6 +802,8 @@ enum Then {
     Probe(usize, f32, f32),
     /// Feels the bed for something.
     Feel(Purpose, Samples),
+    /// Until all of the bed is as warm as its sensor says.
+    Soak,
     /// A heater finds out its settings at this temperature.
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
@@ -873,6 +881,8 @@ enum Hold {
     Until(u32, u32, bool),
     Heat(usize),
     HeatWithin(usize, f32, f32),
+    /// See [`Then::Soak`].
+    Soak,
     /// The nozzle still drips.
     Cool,
     Probe,
@@ -1056,7 +1066,22 @@ enum Purpose {
     Gantry(Tries),
     /// How high the nozzle is over the probe, and by how much more it is to be off then.
     Offset(f32),
+    /// Nothing: touching it again and again leaves behind what hangs on the nozzle. From where, and how many places
+    /// across and along, [`WIPES`] apart, until it has been clean a few times in a row.
+    Clean([f32; 2], [u8; 2]),
 }
+
+/// How far apart that is, in millimetres, how high the nozzle goes in between, and how often in a row it has to be
+/// clean: Prusa's.
+const WIPES: f32 = 2.0;
+const WIPE_LIFT: f32 = 2.0;
+const WIPED: u8 = 3;
+/// It is clean if the push goes away along a line as good as straight, and at the same height as the last time. How
+/// good that has to be is made up.
+const CLEAR: f32 = 0.9;
+const LEVEL: f32 = 0.05;
+/// How often a place is felt again if the nozzle did not touch it clearly.
+const UNCLEAR: u8 = 3;
 
 /// The most times that a place is felt.
 pub(crate) const SAMPLES: usize = 32;
@@ -1196,9 +1221,18 @@ struct Modes {
     /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
     lights: Lights,
+    /// `M302 S155`: how hot the nozzle has to be, °C, and `M201 X4000`: the most that it may speed up, in mm/s².
+    /// For files as Prusa's firmware wants them.
+    coldest: f32,
+    swiftest: f32,
+    /// `M591`: whether it looks if filament is stuck.
+    jumps: Option<bool>,
     /// How many seconds nobody may use it before the heaters go off, in this job.
     idle: f32,
 }
+
+/// How warm a room is, °C: a bed that is no warmer needs no time.
+const ROOM: f32 = 25.0;
 
 const FRESH: Modes = Modes {
     relative: false,
@@ -1215,6 +1249,9 @@ const FRESH: Modes = Modes {
     is_back: false,
     spindle: 0.0,
     lights: Lights::No,
+    coldest: f32::INFINITY,
+    swiftest: f32::INFINITY,
+    jumps: None,
     idle: 0.0,
 };
 
@@ -1388,6 +1425,18 @@ pub struct Controller<const N: usize> {
     turning_fans: Fans,
     /// Somebody does not want to wait any longer: [`Command::Skip`].
     skips: bool,
+    hall: Option<i32>,
+    /// Since which of [`Self::moments`] filament has been pushed forward, if it is, and when the last two times were
+    /// that the nozzle showed that it does not go.
+    pushes: Option<u32>,
+    /// When it was looked last how far the filament is, and how far it was.
+    went: (u32, i64),
+    jumps: [Option<u32>; 2],
+    /// How warm all of the bed is, about, °C, by how long it has been that hot.
+    soaked: f32,
+    /// How clearly the nozzle touched the bed the last time, from 0 to 1, and how often in a row it was clean.
+    clear: f32,
+    wiped: u8,
     /// See [`Self::limp`].
     limp: u16,
     /// See [`Self::drive`].
@@ -1659,6 +1708,13 @@ impl<const N: usize> Controller<N> {
             turns: [UNKNOWN; FANS],
             turning_fans: Fans::NEW,
             skips: false,
+            hall: None,
+            pushes: None,
+            went: (0, 0),
+            jumps: [None; 2],
+            soaked: -1.0,
+            clear: 0.0,
+            wiped: 0,
             limp: 0,
             drives: [None; DRIVES],
             driven_anew: 0,
@@ -1826,7 +1882,7 @@ impl<const N: usize> Controller<N> {
             hot: self.climate.hot,
             chamber: self.climate.target,
             is_open: self.is_door_open(),
-            can_skip: matches!(self.hold, Some(Hold::HeatWithin(..))),
+            can_skip: matches!(self.hold, Some(Hold::HeatWithin(..) | Hold::Soak)),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
             boards: self.boards,
@@ -1946,7 +2002,7 @@ impl<const N: usize> Controller<N> {
                 Ok(())
             }
             Command::Skip => match self.hold {
-                Some(Hold::HeatWithin(..)) => {
+                Some(Hold::HeatWithin(..) | Hold::Soak) => {
                     self.skips = true;
                     Ok(())
                 }
@@ -2679,7 +2735,8 @@ impl<const N: usize> Controller<N> {
     }
 
     fn is_warm(&self) -> bool {
-        self.heaters[self.nozzle()].is_some_and(|h| h.now() >= self.profile.coldest)
+        let coldest = self.profile.coldest.min(self.modes.coldest);
+        self.heaters[self.nozzle()].is_some_and(|h| h.now() >= coldest)
     }
 
     fn is_hot(&self) -> bool {
@@ -3542,6 +3599,14 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
             }
+            Some(Hold::Soak) => {
+                let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
+                // Nobody waits for one that gets colder: that goes slowly, and everywhere.
+                if bed - self.soaked > 1.0 && bed > ROOM && !core::mem::take(&mut self.skips) {
+                    return false;
+                }
+                self.hold = None;
+            }
             Some(Hold::Probe) => return self.probed(),
             Some(Hold::Tune(which)) => {
                 if self.heaters[which].is_some_and(|h| h.is_tuning()) {
@@ -3749,6 +3814,11 @@ impl<const N: usize> Controller<N> {
             Then::Heat(which) => {
                 self.make_changes();
                 self.hold = Some(Hold::Heat(which));
+            }
+            Then::Soak => {
+                self.make_changes();
+                self.skips = false;
+                self.hold = Some(Hold::Soak);
             }
             Then::HeatWithin(which, low, high) => {
                 self.make_changes();
@@ -4177,6 +4247,7 @@ impl<const N: usize> Controller<N> {
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
             watched: self.watched,
+            hall: self.hall,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
             straight: self.straight,
@@ -4815,6 +4886,25 @@ impl<const N: usize> Controller<N> {
                 self.after(Then::Shake(axes, how));
             }
             // What feels the bed.
+            // `G29 G` of Prusa's: until all of the bed is as warm as its sensor says.
+            b"SOAK_BED" => self.after(Then::Soak),
+            // `G29 P9` of Prusa's.
+            b"TOUCH_CLEAN" if self.profile.probe.is_some_and(|probe| probe.weighs) => {
+                let of = |key| within(key, -1000.0..=1000.0);
+                let ([Some(x), Some(y)], [Some(w), Some(h)]) =
+                    ([of("X")?, of("Y")?], [of("W")?, of("H")?])
+                else {
+                    return Err(Trouble::Unreadable);
+                };
+                let count = |size: f32| (size / WIPES).clamp(1.0, 100.0) as u8;
+                let from = [x + w - WIPES / 2.0, y + WIPES / 2.0];
+                self.check_homed()?;
+                let how = self
+                    .profile
+                    .probe
+                    .map_or(Samples::USUAL, |probe| probe.samples);
+                self.after(Then::Feel(Purpose::Clean(from, [count(w), count(h)]), how));
+            }
             b"PROBE"
             | b"PROBE_ACCURACY"
             | b"SCREWS_TILT_CALCULATE"
@@ -5278,13 +5368,50 @@ impl<const N: usize> Controller<N> {
                     self.change(Change::Fan(to));
                     return Ok(());
                 }
+                (b'M', 2010) if self.profile.more.prusa => {
+                    let both = b"XY".map(|l| line.number(l).map(|to| to as f32));
+                    if let Some(most) = both[0].or(both[1]) {
+                        self.modes.swiftest = both[1].map_or(most, |y| y.min(most)).max(1.0);
+                        let pace = self.engine.pace();
+                        self.engine.set_pace(Pace {
+                            accel: pace.accel.min(self.modes.swiftest),
+                            ..pace
+                        });
+                    }
+                    return Ok(());
+                }
+                (b'M', 3020) if self.profile.more.prusa => {
+                    // Never colder than plastic of any kind is soft.
+                    if let Some(to) = line.number(b'S') {
+                        self.modes.coldest = (to as f32).max(140.0);
+                    }
+                    return Ok(());
+                }
+                (b'M', 5910) if self.profile.more.jumps.is_some() => {
+                    if let Some(on) = line.number(b'S') {
+                        self.modes.jumps = Some(on > 0.0);
+                    } else if line.has(b'R') {
+                        self.modes.jumps = None;
+                    }
+                    return Ok(());
+                }
+                // Only the filament's motor.
+                (b'M', 840 | 180)
+                    if self.profile.more.prusa
+                        && line.has(b'E')
+                        && !b"XYZ".iter().any(|letter| line.has(*letter)) =>
+                {
+                    self.after(Then::Limp(E as u8, true));
+                    return Ok(());
+                }
                 (b'M', 2040) => {
                     // As Klipper has it: the lower one if there are two.
                     let two = over(b'P')?.zip(over(b'T')?);
                     let accel = over(b'S')?.or(two.map(|(p, t)| p.min(t)));
                     let pace = self.engine.pace();
+                    let most = self.modes.swiftest;
                     self.engine.set_pace(Pace {
-                        accel: accel.map_or(pace.accel, |accel| accel as f32),
+                        accel: accel.map_or(pace.accel, |accel| (accel as f32).min(most)),
                         ..pace
                     });
                     return Ok(());
@@ -7225,6 +7352,7 @@ impl<const N: usize> Controller<N> {
             self.mesh = None;
         }
         self.prepared = false;
+        self.wiped = 0;
         self.leveling = Some(Leveling {
             purpose,
             how,
@@ -7271,6 +7399,14 @@ impl<const N: usize> Controller<N> {
                 let place = [x + probe.offset[0], y + probe.offset[1]];
                 (now.place == 0).then_some((place, [0; 2]))
             }
+            Purpose::Clean([x, y], [across, along]) => {
+                let (i, k) = (
+                    now.place % usize::from(*across),
+                    now.place / usize::from(*across),
+                );
+                let there = [x - WIPES * i as f32, y + WIPES * k as f32];
+                (k < usize::from(*along)).then_some((there, [0; 2]))
+            }
             Purpose::Screws(..) => of(&self.profile.more.screws),
             Purpose::Tilt => of(&self.profile.more.tilts),
             Purpose::Gantry(_) => of(&self.profile.more.gantry.as_ref()?.1),
@@ -7299,6 +7435,10 @@ impl<const N: usize> Controller<N> {
         let [height, across] = match now.purpose {
             Purpose::Mesh(bed) => bed.across,
             Purpose::Screws(..) => self.profile.more.across[0],
+            Purpose::Clean(..) => {
+                let across = self.profile.bed.map_or(50.0, |bed| bed.across[1]);
+                [WIPE_LIFT, across]
+            }
             Purpose::Tilt => self.profile.more.across[1],
             Purpose::Gantry(_) => {
                 let gantry = self.profile.more.gantry;
@@ -7394,6 +7534,8 @@ impl<const N: usize> Controller<N> {
                 if self.stops_itself() && self.armed != Some(None) {
                     return false;
                 }
+                let pushed = probe.weighs
+                    && (self.rise.is_on() || self.seek.is_some_and(|seek| seek.hit.is_some()));
                 let hit = match probe.weighs && !now.presses() {
                     true => match self.eased(up) {
                         None => return false,
@@ -7401,6 +7543,31 @@ impl<const N: usize> Controller<N> {
                     },
                     false => self.seek.take().and_then(|seek| seek.hit),
                 };
+                if let (Purpose::Clean(_, [across, along]), true) = (now.purpose, pushed) {
+                    let was = now.seen[0];
+                    let is_level = |hit: f32| self.wiped == 0 || fabsf(hit - was) < LEVEL;
+                    let is_clean = hit.is_some_and(is_level) && self.clear >= CLEAR;
+                    self.wiped = if is_clean { self.wiped + 1 } else { 0 };
+                    now.seen[0] = hit.unwrap_or(0.0);
+                    now.place += 1;
+                    if self.wiped >= WIPED {
+                        now.height[0][0] = 0.0;
+                        now.place = usize::from(across) * usize::from(along);
+                    }
+                    self.move_up(above, 10.0f32.max(now.how.lift[1]));
+                    now.step = LevelStep::Go;
+                    self.leveling = Some(now);
+                    return true;
+                }
+                if hit.is_none() && pushed && now.tries < now.how.retries.max(UNCLEAR) {
+                    // Something hangs on the nozzle, or it was shaken.
+                    now.tries += 1;
+                    now.step = LevelStep::Go;
+                    let from = self.engine.end()[up];
+                    self.move_up(from.max(above), 10.0f32.max(now.how.lift[1]));
+                    self.leveling = Some(now);
+                    return true;
+                }
                 let Some(hit) = hit else {
                     // The clip is off, or this is not where the stock is.
                     if self.tool == Kind::Mill {
@@ -7530,6 +7697,15 @@ impl<const N: usize> Controller<N> {
                 }
                 self.go_on(now.job);
                 return true;
+            }
+            Purpose::Clean(..) => {
+                if now.height[0][0].is_nan() {
+                    self.go_on(now.job);
+                    if now.job {
+                        self.pause(Reason::Dirty);
+                    }
+                    return false;
+                }
             }
             Purpose::Here([x, y, _]) => {
                 let at = [x + probe.offset[0], y + probe.offset[1], first];
@@ -7796,6 +7972,8 @@ impl<const N: usize> Controller<N> {
             }
         }
         self.seen |= !inputs.no_filament;
+        self.hall = inputs.hall;
+        self.see_to_jumps(inputs.jumped);
         if self.wheel.0 != inputs.wheel {
             let turns = self.wheel.1.wrapping_add(1);
             self.wheel = (inputs.wheel, turns, self.engine.place()[E]);
@@ -7820,6 +7998,48 @@ impl<const N: usize> Controller<N> {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
         };
+    }
+
+    /// Filament that does not go although it is pushed shows in how hard the nozzle is pushed: that jumps again and
+    /// again. As Prusa's `EMotorStallDetector` has it, two of those do not count, and each is forgotten after two seconds.
+    fn see_to_jumps(&mut self, jumped: Option<f32>) {
+        let Some(usual) = self.profile.more.jumps else {
+            return;
+        };
+        const FORGETS: u32 = 2000 * MOMENTS;
+        const EVERY: u32 = 20 * MOMENTS;
+        let took = self.moments.wrapping_sub(self.went.0);
+        if took >= EVERY {
+            let at = self.engine.place()[E];
+            let speed = millimetres(at - self.went.1) / took as f32 * (1000 * MOMENTS) as f32;
+            self.went = (self.moments, at);
+            let runs = self.state == State::Running && self.modes.jumps.unwrap_or(usual);
+            if !runs || self.leveling.is_some() || speed < 0.5 {
+                // What it says after this may still be from before.
+                (self.pushes, self.jumps) = (None, [None; 2]);
+            } else if self.pushes.is_none() {
+                self.pushes = Some(self.moments);
+            }
+        }
+        let (Some(since), Some(ago)) = (self.pushes, jumped) else {
+            return;
+        };
+        let when = self
+            .moments
+            .wrapping_sub((ago.clamp(0.0, 10.0) * 1000.0) as u32 * MOMENTS);
+        if when.wrapping_sub(since) as i32 <= 0 {
+            return;
+        }
+        for one in &mut self.jumps {
+            *one = one.filter(|one| when.wrapping_sub(*one) < FORGETS);
+        }
+        match self.jumps.iter_mut().find(|one| one.is_none()) {
+            Some(room) => *room = Some(when),
+            None => {
+                self.jumps = [None; 2];
+                self.pause(Reason::Stuck);
+            }
+        }
     }
 
     /// Whether its door is open, if it has one that says so.
@@ -8171,6 +8391,15 @@ impl<const N: usize> Controller<N> {
             && let Some(temp) = readings[usize::from(config.sensor)]
         {
             self.swells.read(config, temp, HEAT_STEP);
+        }
+        if let Some(bed) = readings[BED].filter(|bed| *bed > 0.0) {
+            // Prusa's: some 150 s for 60 °C, and ten minutes for 100.
+            let step = (0.06 + (100.0 - bed) * 0.0015).max(0.0) * HEAT_STEP;
+            self.soaked = match self.soaked < 0.0 {
+                true if bed < ROOM => bed,
+                true => ROOM + (bed - ROOM) * 0.7,
+                false => self.soaked + (bed - self.soaked).clamp(-step, step),
+            };
         }
         let ranges = self.extras.ranges();
         let hushed = self.hushed();

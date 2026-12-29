@@ -19,7 +19,7 @@
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), what an HX717 reads from when and until when that is (32 bits
-// each), what has come back on the wire for what hangs behind it (how long that is, or 255 for not yet, and 52
+// each), what it reads on its other channel (32 bits), what has come back on the wire for what hangs behind it (how long that is, or 255 for not yet, and 52
 // bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
@@ -392,6 +392,9 @@ static struct {
     int32_t reads[2];
     uint64_t from;
     uint32_t seed;
+    // The other channel, how often its clock went after the last bit, which says what is next, and what was
+    int32_t second;
+    uint8_t extra, is_second, was_second;
 } cell;
 
 static void cell_clock(uint8_t value);
@@ -683,6 +686,15 @@ cell_take(void)
     cell.seed = cell.seed * 1103515245 + 12345;
     int32_t noise = (int)(cell.seed >> 16 & 127) - 64;
     cell.value = cell.reads[0] + part * (cell.reads[1] - cell.reads[0]) + noise;
+    cell.is_second = cell.extra == 4;
+    cell.extra = 0;
+    if (cell.is_second) {
+        cell.value = cell.second + noise / 8;
+        cell.was_second = 2;
+    } else if (cell.was_second) {
+        // It takes some to be right again
+        cell.value -= 20000 * cell.was_second--;
+    }
     cell.is_ready = 1;
     cell.bits = 0;
 }
@@ -695,16 +707,20 @@ cell_clock(uint8_t value)
         if (now - cell.high_since > CONFIG_CLOCK_FREQ / 1000000 * 60) {
             cell.is_ready = 0;
             cell.ready_at = now + 4 * cell.period;
+            cell.extra = cell.was_second = 0;
         }
         return;
     }
     cell.high_since = now;
-    if (!cell.is_ready)
+    if (!cell.is_ready) {
+        cell.extra += !!cell.extra;
         return;
+    }
     cell.bits++;
     cell.last_out = cell.bits > 24 || cell.value >> (24 - cell.bits) & 1;
     if (cell.bits > 24) {
         cell.is_ready = 0;
+        cell.extra = 1;
         while (cell.ready_at <= now)
             cell.ready_at += cell.period;
     }
@@ -920,6 +936,7 @@ exchange(void)
         shakes_take(sample);
     }
     get(cell.reads, sizeof(cell.reads));
+    get(&cell.second, sizeof(cell.second));
     cell.from = from;
     uint8_t heard, bytes[BEHIND];
     get(&heard, 1);

@@ -128,8 +128,10 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 26] = [
+    const LOOK: [&str; 28] = [
         "QUERY_FILAMENT_SENSOR",
+        "FSENSOR_READ",
+        "FSENSOR_CALIBRATE",
         "GET_RETRACTION",
         "QUERY_ENDSTOPS",
         "M119",
@@ -525,6 +527,11 @@ impl Macros {
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
+            "FSENSOR_READ" => match stands.hall {
+                Some(now) => self.says.say(&format!("filament sensor: {now}")),
+                None => return fail("The filament sensor in the print head says nothing"),
+            },
+            "FSENSOR_CALIBRATE" => self.keep_hall(line, stands)?,
             "QUERY_ENDSTOPS" | "M119" | "QUERY_PROBE" => {
                 // Once it is where it goes.
                 if core::mem::replace(&mut self.rests, true) {
