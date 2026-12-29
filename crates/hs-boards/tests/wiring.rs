@@ -236,8 +236,8 @@ fn several_boards_share_the_work() {
 #[test]
 fn accelerometers_are_asked_by_their_boards() {
     let with = |more: &str| {
-        let text = format!("{more}\nprobe_points: 100, 100, 20\n[home_secure]");
-        read("[home_secure]", &text)
+        let text = format!("{more}\nprobe_points: 100, 100, 20\n[fan]");
+        read("[fan]", &text)
     };
     let one = with("[adxl345]\ncs_pin: EBB:PB12\n[resonance_tester]\naccel_chip: adxl345").unwrap();
     let [shakes] = &one.boards[0].shakes[..] else {
@@ -270,9 +270,8 @@ fn accelerometers_are_asked_by_their_boards() {
         let none = with(&format!("{other}\n[resonance_tester]\naccel_chip: {chip}")).unwrap();
         assert_eq!(none.boards[0].shakes, []);
     }
-    let text =
-        "[adxl345]\ncs_pin: EBB:PB12\n[resonance_tester]\naccel_chip: adxl345\n[home_secure]";
-    let missing = read("[home_secure]", text).unwrap_err();
+    let text = "[adxl345]\ncs_pin: EBB:PB12\n[resonance_tester]\naccel_chip: adxl345\n[fan]";
+    let missing = read("[fan]", text).unwrap_err();
     assert_eq!(
         (&*missing.0, &*missing.1),
         ("resonance_tester", "probe_points")

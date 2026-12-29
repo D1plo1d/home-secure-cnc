@@ -225,6 +225,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Uneven => "the bed's screws need a turn",
         Trouble::Macro => "a macro went wrong",
         Trouble::NoShake => "the accelerometer says nothing",
+        Trouble::Itself => "the printer gave it up",
     }
 }
 

@@ -208,6 +208,8 @@ pub enum Trouble {
     Macro,
     /// The accelerometer says nothing, or nothing that anything can be made of.
     NoShake,
+    /// The printer has a firmware of its own, which gave it up.
+    Itself,
 }
 
 /// How the last job ended.
@@ -589,6 +591,64 @@ pub struct Status {
     /// The fewest milliseconds of pulses that were ready since the job began. Not known here:
     /// whoever plays them can say.
     pub least: Option<u8>,
+}
+
+impl Status {
+    /// A machine that does nothing, and of which nothing is known.
+    pub fn at_rest(tool: Kind) -> Self {
+        Self {
+            state: State::Idle,
+            tool,
+            cools: false,
+            job: false,
+            ended: None,
+            at: 0,
+            len: 0,
+            layer: 0,
+            laying: 0,
+            minutes_left: None,
+            heat: [0.0; 2],
+            heat_target: [0.0; 2],
+            heat_again: [0.0; 2],
+            bed_rests: 0.0,
+            tired: false,
+            extras: [[0.0; 3]; EXTRAS],
+            object: None,
+            left_out: [None; OUT],
+            told: Told::Nothing,
+            tells: 0,
+            glitches: [0; SENSORS],
+            heating: false,
+            fan: 0.0,
+            spindle: 0.0,
+            speed: 1.0,
+            power: 1.0,
+            may_light: false,
+            open: false,
+            uncooled: false,
+            boards: Boards::None,
+            shakes: None,
+            homed: [true; 3],
+            lost: false,
+            position: [0.0; 3],
+            zero: [0.0; 3],
+            used: 0.0,
+            fed: 0.0,
+            filament: None,
+            wheel: None,
+            moving: false,
+            pressed: [false; 3],
+            felt: false,
+            bed: None,
+            turned: 0.0,
+            found: None,
+            holds: false,
+            tuning: [false; HEATERS],
+            tuned: [None; HEATERS],
+            waits: 0,
+            least: None,
+        }
+    }
 }
 
 /// It does not read further ahead than this, in seconds, however few moves that is: what

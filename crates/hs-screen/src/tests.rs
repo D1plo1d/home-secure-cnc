@@ -94,6 +94,7 @@ fn stage(name: &str) -> Stage {
         boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
+        reach: None,
         settings: String::new(),
     };
     let mut shop = Shop::new([config].into(), Memory::new(1 << 20));

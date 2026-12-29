@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "printspool-relay"
+description = "Firmware for an ESP32-S31 beside printers that keep their maker's firmware: PrintSpool's queue and app, over USB or the network."
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Standalone: it only builds for the chip.
+[workspace]
+
+[dependencies]
+hs-relay = { path = "../crates/hs-relay" }
+hs-shop = { path = "../crates/hs-shop" }
+hs-shop-app = { path = "../crates/hs-shop-app" }
+hs-shop-device = { path = "../crates/hs-shop-device" }
+hs-slicer = { path = "../crates/hs-slicer", default-features = false, features = ["relay"] }
+hs-device = { path = "../home-safe/crates/hs-device" }
+hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31", "psram", "sd-card", "files", "records", "usb-cable"] }
+
+esp-hal = { version = "1.3.0", features = ["esp32s31", "unstable"] }
+esp-rtos = { version = "0.5.0", features = ["esp32s31", "embassy", "esp-radio", "esp-alloc"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s31", "unstable-hal"] }
+embassy-executor = "0.10.0"
+
+# As in home-safe's firmware: `home-safe/vendor/README.md`.
+[patch.crates-io]
+embassy-usb-synopsys-otg = { path = "../home-safe/vendor/embassy-usb-synopsys-otg" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"
+
+# The cryptography is built for speed.
+[profile.release.package.esp-radio]
+opt-level = 3
+[profile.release.package.embedded-quic]
+opt-level = 3
+[profile.release.package.ml-kem]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+# What does little at a time, and whose code is what counts.
+[profile.release.package.hs-proto]
+opt-level = "z"
+[profile.release.package.hs-macro]
+opt-level = "z"
+[profile.release.package.hs-cnc]
+opt-level = "z"
+[profile.release.package.hs-shop]
+opt-level = "z"
+[profile.release.package.hs-relay]
+opt-level = "z"
+[profile.release.package.hs-wire]
+opt-level = "z"
+[profile.release.package.hs-device]
+opt-level = "z"
+[profile.release.package.hs-cluster]
+opt-level = "z"
+[profile.release.package.serde_json]
+opt-level = "z"

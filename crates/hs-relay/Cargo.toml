@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "hs-relay"
+description = "Printers that keep their maker's firmware, as machines of the queue: Moonraker's and Bambu Lab's ways of being told what to print."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Connections on a computer, for the simulator and the tests.
+std = []
+
+[dependencies]
+hs-cnc.workspace = true
+hs-shop.workspace = true
+hs-chain = { path = "../../home-safe/crates/hs-chain" }
+
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+# TLS 1.2 is what those printers speak.
+rustls = { version = "0.23.49", default-features = false, features = ["tls12"] }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+sha2 = { version = "0.11", default-features = false }
+hmac = { version = "0.13", default-features = false }
+md-5 = { version = "0.11", default-features = false }
+crc32fast = { version = "1", default-features = false }
+spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex", "once"] }
+
+[dev-dependencies]
+hs-relay = { path = ".", features = ["std"] }
+getrandom = "0.4"
+
+[lints]
+workspace = true
