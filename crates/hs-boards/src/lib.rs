@@ -20,6 +20,7 @@ extern crate std;
 pub mod bench;
 mod board;
 mod boards;
+mod cell;
 mod chips;
 mod clock;
 mod driver;
@@ -38,6 +39,6 @@ pub use program::Program;
 pub use tmc::{KINDS, Registers, read as driver_registers, section as driver_section};
 pub use wiring::Board as Wired;
 pub use wiring::{
-    Accelerometer, At, BOARDS, Driver, Job, Motor, Pair, Pin, Pot, Takes, Wires, Wiring,
+    Accelerometer, At, BOARDS, Cell, Driver, Job, Motor, Pair, Pin, Pot, Takes, Wires, Wiring,
 };
 pub use words::Words;

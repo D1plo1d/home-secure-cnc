@@ -1018,6 +1018,7 @@ impl<F: Files> Shop<F> {
                 let speaks = match reach.speaks {
                     Speaks::Moonraker => "moonraker",
                     Speaks::Bambu => "bambu",
+                    Speaks::Prusa => "prusa",
                 };
                 j.text("speaks", speaks);
                 j.yes("cable", reach.way == Way::Cable);
@@ -1658,6 +1659,7 @@ fn write_live(
                     Reason::Tool(_) => "tool",
                     Reason::Height => "height",
                     Reason::Returned => "returned",
+                    Reason::Crashed => "crashed",
                 },
             );
         }
@@ -1675,12 +1677,14 @@ fn write_live(
                     Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
+                    Fault::Crashed => "crashed",
                     Fault::Board(_, BoardFault::Lost) => "board lost",
                     Fault::Board(_, BoardFault::Sensor) => "board sensor",
                     Fault::Board(_, BoardFault::Late) => "board late",
                     Fault::Board(_, BoardFault::Stopped) => "board stopped",
                     Fault::Board(_, BoardFault::Program) => "board program",
                     Fault::Board(_, BoardFault::Driver) => "board driver",
+                    Fault::Board(_, BoardFault::Cell) => "board cell",
                 },
             );
         }
@@ -1776,6 +1780,9 @@ fn write_live(
         }
     }
     j.yes("homed", status.homed == [true; 3]);
+    if status.crashes > 0 {
+        j.count("crashes", status.crashes.into());
+    }
     if status.lost {
         j.yes("lost", true);
     }
@@ -1838,6 +1845,9 @@ fn write_beyond(j: &mut Json, beyond: Option<&Beyond>) {
         j.yes("busy", beyond.busy);
         if !beyond.says.is_empty() {
             j.text("says", &beyond.says);
+        }
+        if !beyond.here.is_empty() {
+            j.text("here", &beyond.here);
         }
     });
 }

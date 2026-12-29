@@ -9,13 +9,15 @@
 // to it while a pin is so,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
 // TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
-// gets the first 16 bits of what it says, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
+// gets the first 16 bits of what it says, `adxl=CS` for an ADXL345 on the chip's own four, and
+// `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, with pins by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an ADXL345 takes now, or 255 if its wires are off (8 bits each), those samples
-// (three times 16 bits each), how many frames follow (8 bits), and the frames: identifier (16
+// (three times 16 bits each), what an HX717 reads from when and until when that is (32 bits
+// each), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
 // much each of eight drivers gives its motor, from 0 to 31 (8 bits each). 255 frames
@@ -50,6 +52,8 @@ DECL_ENUMERATION_RANGE("pin", "PF0", 80, 16);
 DECL_ENUMERATION_RANGE("pin", "PG0", 96, 16);
 DECL_ENUMERATION("pin", "ADC_TEMPERATURE", 127);
 DECL_ENUMERATION_RANGE("spi_bus", "spi1", 0, 3);
+DECL_ENUMERATION("spi_bus", "spi2a", 3);
+DECL_ENUMERATION("spi_bus", "spi3a", 5);
 DECL_CONSTANT("ADC_MAX", 4095);
 DECL_CONSTANT_STR("MCU", "stm32f407xx");
 
@@ -331,6 +335,20 @@ spi_read(uint8_t pin)
  * Pins
  ****************************************************************/
 
+// An HX717, which has another sample at its own pace, and is asked for it bit by bit
+static struct {
+    uint8_t is_there, data, clock, is_ready, bits, last_out;
+    uint64_t period, ready_at, high_since;
+    int32_t value;
+    // What it reads, from when and until when
+    int32_t reads[2];
+    uint64_t from;
+    uint32_t seed;
+} cell;
+
+static void cell_clock(uint8_t value);
+static uint8_t cell_read(void);
+
 static void
 set(uint8_t pin, uint8_t value)
 {
@@ -343,7 +361,9 @@ set(uint8_t pin, uint8_t value)
         for (int i = 0; i < driver_count; i++)
             is_spi |= drivers[i].is_spi && (pin == drivers[i].pin
                       || pin == drivers[i].clock || pin == drivers[i].in);
-        if (is_spi)
+        if (cell.is_there && pin == cell.clock)
+            cell_clock(value);
+        else if (is_spi)
             spi_pin(pin, value);
         else if (event_count < EVENTS) {
             events[event_count].at = now;
@@ -374,6 +394,8 @@ uint8_t gpio_in_read(struct gpio_in g) {
     struct wire *w = wire_of(g.pin);
     if (w)
         return wire_read(w);
+    if (cell.is_there && g.pin == cell.data)
+        return cell_read();
     int spi = spi_read(g.pin);
     if (spi >= 0)
         return spi;
@@ -441,6 +463,55 @@ shakes_transfer(uint8_t receive_data, uint8_t len, uint8_t *data)
     shakes.registers[0x39] = shakes.count;
     for (int i = 1; receive_data && i < len; i++)
         data[i] = shakes.registers[(at + i - 1) & 0x3f];
+}
+
+static void
+cell_take(void)
+{
+    if (cell.is_ready && (cell.bits || now < cell.ready_at + cell.period))
+        return;
+    while (cell.is_ready && now >= cell.ready_at + cell.period)
+        cell.ready_at += cell.period;
+    if (now < cell.ready_at)
+        return;
+    double part = until > cell.from ? ((double)cell.ready_at - cell.from) / (until - cell.from) : 0;
+    cell.seed = cell.seed * 1103515245 + 12345;
+    int32_t noise = (int)(cell.seed >> 16 & 127) - 64;
+    cell.value = cell.reads[0] + part * (cell.reads[1] - cell.reads[0]) + noise;
+    cell.is_ready = 1;
+    cell.bits = 0;
+}
+
+static void
+cell_clock(uint8_t value)
+{
+    if (!value) {
+        // It rests if that was high for long, and takes some to be right again
+        if (now - cell.high_since > CONFIG_CLOCK_FREQ / 1000000 * 60) {
+            cell.is_ready = 0;
+            cell.ready_at = now + 4 * cell.period;
+        }
+        return;
+    }
+    cell.high_since = now;
+    if (!cell.is_ready)
+        return;
+    cell.bits++;
+    cell.last_out = cell.bits > 24 || cell.value >> (24 - cell.bits) & 1;
+    if (cell.bits > 24) {
+        cell.is_ready = 0;
+        while (cell.ready_at <= now)
+            cell.ready_at += cell.period;
+    }
+}
+
+static uint8_t
+cell_read(void)
+{
+    if (shakes.is_off || outputs[cell.clock])
+        return 1;
+    cell_take();
+    return cell.is_ready ? cell.bits && cell.last_out : 1;
 }
 
 static void
@@ -635,6 +706,8 @@ exchange(void)
         get(sample, 6);
         shakes_take(sample);
     }
+    get(cell.reads, sizeof(cell.reads));
+    cell.from = from;
     get(&count, 1);
     if (powered && !was) {
         for (int i = 0; i < driver_count; i++) {
@@ -709,7 +782,13 @@ main(int argc, char **argv)
         struct driver *d = &drivers[driver_count];
         if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
-        else if (sscanf(argv[i], "heat=%d,%d", &p[0], &p[1]) == 2) {
+        else if (sscanf(argv[i], "hx71=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
+            cell.is_there = 1;
+            cell.data = p[0];
+            cell.clock = p[1];
+            // Its own pace is not quite what it is said to be
+            cell.period = CONFIG_CLOCK_FREQ / (p[2] * 1.013);
+        } else if (sscanf(argv[i], "heat=%d,%d", &p[0], &p[1]) == 2) {
             chips[analog_count] = p[0] + 1;
             analog_pins[analog_count++] = p[1];
             outputs[p[1]] = 1;

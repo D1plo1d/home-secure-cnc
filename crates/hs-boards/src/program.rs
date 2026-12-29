@@ -8,6 +8,7 @@
 //! All that a board is told, put together by the core with the network from what is wired to it
 //! and from what it says that it understands. The core with the motors only has to say it.
 
+use crate::cell::Cell;
 use crate::driver::Driver;
 use crate::shakes::Shakes;
 use crate::wire::Text;
@@ -110,6 +111,8 @@ pub(crate) struct Switch {
     pub oids: [u32; 2],
     /// Which of the drivers feels it, if none is there.
     pub feels: Option<u8>,
+    /// It is no switch but [`Program::cell`], and what looks at it stops for a push.
+    pub weighs: bool,
     /// It is only looked at when the machine goes there, and motors stop by themselves then.
     pub stops: bool,
     /// Whether pressed is ground for that.
@@ -163,6 +166,9 @@ pub struct Program {
     pub(crate) switches: Vec<Switch>,
     pub(crate) lights: Vec<Lights>,
     pub(crate) shakes: Vec<Shakes>,
+    pub(crate) cell: Option<Cell>,
+    /// [`Board::crash`].
+    pub(crate) crash: bool,
 }
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {
@@ -428,6 +434,8 @@ impl Program {
             switches: Vec::new(),
             lights: Vec::new(),
             shakes: Vec::new(),
+            cell: None,
+            crash: board.crash,
         };
         out.add_motors(&mut maker, &board.motors)?;
         for job in &board.jobs {
@@ -605,6 +613,62 @@ impl Program {
         Some(())
     }
 
+    /// A load cell, and what stops the motors for it.
+    fn add_cell(
+        &mut self,
+        maker: &mut Maker<'_>,
+        data: u32,
+        cell: &crate::wiring::Cell,
+    ) -> Option<()> {
+        let words = maker.words;
+        for say in [
+            Say::Weigh,
+            Say::AskCell,
+            Say::Scale,
+            Say::Filter,
+            Say::Range,
+            Say::Trigger,
+            Say::WatchCell,
+            Say::AskTrigger,
+            Say::Sync,
+            Say::StopOn,
+        ] {
+            words.can(say).then_some(())?;
+        }
+        for hear in [Hear::Shakes, Hear::Counted, Hear::Pushed] {
+            words.tells(hear).then_some(())?;
+        }
+        let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
+        let parts = [
+            (P::Oid, reads),
+            (P::Gain, cell.gain.into()),
+            (P::Dout, data),
+            (P::Sclk, words.pin(&cell.clock.name)?),
+        ];
+        maker.tell(Say::ConfigCell, &parts, &[])?;
+        maker.tell(Say::ConfigFilter, &[(P::Oid, filter)], &[])?;
+        let parts = [(P::Oid, stops), (P::Filter, filter)];
+        maker.tell(Say::ConfigTrigger, &parts, &[])?;
+        let parts = [(P::Oid, reads), (P::Trigger, stops)];
+        maker.tell(Say::JoinCell, &parts, &[])?;
+        maker.tell(Say::ConfigSync, &[(P::Oid, sync)], &[])?;
+        self.cell = Some(Cell::new([reads, stops, filter], cell, words.speed));
+        self.switches.push(Switch {
+            at: 2,
+            oids: [stops, sync],
+            feels: None,
+            weighs: true,
+            stops: true,
+            inverted: false,
+            high: None,
+            since: 0,
+            turn: 0,
+            asked: None,
+            again: None,
+        });
+        Some(())
+    }
+
     fn add_driver(&mut self, oid: u32, motor: u8, driver: &crate::wiring::Driver) {
         let (address, chain) = match &driver.wires {
             Wires::Uart { address, .. } => (Some(*address), [1, 1]),
@@ -672,6 +736,7 @@ impl Program {
                     at,
                     oids,
                     feels,
+                    weighs: false,
                     stops: feels.is_some() || at == PRESSED,
                     inverted,
                     high: None,
@@ -746,6 +811,7 @@ impl Program {
                     anew: false,
                 });
             }
+            Does::Weighs => self.add_cell(maker, pin, board.cell.as_ref()?)?,
             Does::Chain(which, count, order) => {
                 let size = u32::from(count) * u32::from(order.1);
                 let oid = maker.oid();

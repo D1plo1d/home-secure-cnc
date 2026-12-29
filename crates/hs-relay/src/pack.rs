@@ -69,6 +69,11 @@ impl Which {
         }
     }
 
+    /// What comes next does not go on where the last ended.
+    pub(crate) fn forget(&mut self) {
+        self.line.clear();
+    }
+
     /// All of them, from 0, the lowest first. Without a word about it, that is the first.
     pub(crate) fn all(&self) -> impl Iterator<Item = u8> {
         let found = self.found.max(1);

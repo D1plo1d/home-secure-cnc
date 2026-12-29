@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025  Gareth Farrington <gareth@waves.ky>
+// Copyright (C) 2020-2026  Kevin O'Connor <kevin@koconnor.net>
+//
+// What a load cell's chip is told, when the board is to stop for it, and when it has taken which
+// sample are as Klipper's klippy/extras/hx71x.py, load_cell_probe.py, trigger_analog.py and
+// bulk_sensor.py have them (https://www.klipper3d.org), rewritten in Rust.
+
+//! A load cell on a board, which says how hard the nozzle is pushed.
+//!
+//! The board reads it by itself, and stops the motors that lower the nozzle as soon as it is
+//! pushed harder than it was at rest by so much. All of what it has read comes here as well, some
+//! samples at a time, and later: when each was taken is made out from how many there have been.
+
+use crate::wiring;
+use alloc::vec::Vec;
+
+/// Why the board says that it has stopped if the cell says what it never should: this, and a
+/// little more for each of the reasons.
+pub(crate) const WRONG: u32 = 240;
+/// How often the board looks for a sample in the time that one takes: Klipper's.
+pub(crate) const LOOKS: f32 = 10.0;
+/// So many may be missing until the board stops: Klipper's.
+pub(crate) const MISSES: u32 = 3;
+/// Bits behind the point of what the board makes of a sample, in grams: Klipper's.
+const GRAMS: f32 = 32_768.0;
+/// Bytes of a sample.
+const SAMPLE: usize = 4;
+/// Samples that wait here for whoever takes one every millisecond.
+const WAIT: usize = 64;
+/// How often it is asked how many there have been, in microseconds, and how many of its answers
+/// count. Between two there is no whole number of samples, so that they say more together.
+const ASKS: u64 = 51_000;
+const ANSWERS: usize = 8;
+/// How long it has been still before it counts how the cell stands at rest, in microseconds.
+const STILL: u64 = 20_000;
+/// How long it goes on measuring after nobody wanted it any more, in microseconds: how fast it
+/// does that shows the better the longer it goes.
+const LINGERS: u64 = 10_000_000;
+/// How often in a row its wires may go wrong.
+const FAILS: u8 = 3;
+
+/// One of them.
+pub(crate) struct Cell {
+    /// What reads it, what stops for it, and what makes grams of what that reads.
+    pub oids: [u32; 3],
+    is: wiring::Cell,
+    /// The board has been told to measure, and since when.
+    on: Option<u64>,
+    /// When somebody has wanted that last.
+    wanted: u64,
+    fails: u8,
+    /// Samples that have come, or got lost, and how many there are in a message.
+    count: u64,
+    each: u64,
+    heard: u64,
+    next: Option<u16>,
+    /// So many ticks are said to be between two.
+    usual: f64,
+    asked: u64,
+    /// What it has answered: its clock, and how many there were by then. Then the first of all.
+    answers: [(f64, f64); ANSWERS],
+    answered: usize,
+    first: (f64, f64),
+    /// Exactly when one was read.
+    exact: Option<f64>,
+    /// What it reads at rest is made out from what is taken from this time on.
+    rest: Option<f64>,
+    sum: (f64, u32),
+    /// What that was.
+    pub tare: f32,
+    /// Which one it was, and what it said.
+    samples: Vec<(u64, i32)>,
+}
+
+/// What a board is told so that it stops at the right moment.
+pub(crate) struct Stops {
+    pub offset: i32,
+    pub scale: i32,
+    pub bits: u32,
+    pub range: [i32; 2],
+    pub force: i32,
+}
+
+impl Cell {
+    pub fn new(oids: [u32; 3], is: &wiring::Cell, speed: f32) -> Self {
+        Self {
+            oids,
+            is: is.clone(),
+            on: None,
+            wanted: 0,
+            fails: 0,
+            count: 0,
+            each: 1,
+            heard: 0,
+            next: None,
+            usual: f64::from(speed) / f64::from(is.hertz),
+            asked: 0,
+            answers: [(0.0, 0.0); ANSWERS],
+            answered: 0,
+            first: (0.0, 0.0),
+            exact: None,
+            rest: None,
+            sum: (0.0, 0),
+            tare: 0.0,
+            samples: Vec::with_capacity(WAIT),
+        }
+    }
+
+    /// The board has started anew.
+    pub fn forget(&mut self) {
+        (self.on, self.wanted, self.fails, self.rest) = (None, 0, 0, None);
+    }
+
+    /// Whether the board is to be told to measure, or to end. `None` if it does what it should.
+    pub fn turns(&mut self, now: u64, wanted: bool) -> Option<bool> {
+        if wanted {
+            self.wanted = now;
+        }
+        let wants = self.wanted > 0 && now.saturating_sub(self.wanted) < LINGERS;
+        if wanted && self.on.is_none() && self.fails == 0 {
+            // It has all of the time that it takes to begin.
+            self.heard = now;
+        }
+        if wants == self.on.is_some() {
+            return None;
+        }
+        self.on = wants.then_some(now);
+        self.heard = now;
+        (self.count, self.next, self.answered, self.exact) = (0, None, 0, None);
+        self.sum = (0.0, 0);
+        self.samples.clear();
+        Some(wants)
+    }
+
+    /// Whether it says nothing any more, or only what it never should.
+    pub fn is_lost(&self, now: u64) -> bool {
+        // A message has twelve or so, and the slow ones take some to begin.
+        let patience = 300_000 + (32e6 / self.is.hertz) as u64;
+        self.fails >= FAILS || self.on.is_some() && now.saturating_sub(self.heard) > patience
+    }
+
+    /// Whether it is to be asked how many there have been.
+    pub fn asks(&mut self, now: u64) -> bool {
+        let asks = self.next.is_some() && now.saturating_sub(self.asked) >= ASKS;
+        if asks {
+            self.asked = now;
+        }
+        asks
+    }
+
+    /// It has read so many by now, in messages and bytes.
+    pub fn answers(&mut self, clock: u64, sequence: u16, buffered: u32) {
+        let Some(next) = self.next else { return };
+        let ahead = i64::from(sequence.wrapping_sub(next) as i16) * self.each as i64;
+        let count = self.count as i64 + ahead + i64::from(buffered) / SAMPLE as i64;
+        let answer = (clock as f64, count as f64);
+        if self.answered == 0 {
+            self.first = answer;
+        }
+        self.answers[self.answered % ANSWERS] = answer;
+        self.answered += 1;
+    }
+
+    /// The board says exactly when it has read one.
+    pub fn read_at(&mut self, clock: u64) {
+        self.exact = Some(clock as f64);
+    }
+
+    /// Ticks between two.
+    fn every(&self) -> f64 {
+        let Some(last) = self.answered.checked_sub(1) else {
+            return self.usual;
+        };
+        let (clock, count) = self.answers[last % ANSWERS];
+        let counted = count - self.first.1;
+        // It may be off by one.
+        match counted > 50.0 {
+            true => ((clock - self.first.0) / counted).clamp(0.8 * self.usual, 1.2 * self.usual),
+            false => self.usual,
+        }
+    }
+
+    /// When the first was read, or would have been at this pace, by the board's clock.
+    fn begins(&self) -> Option<f64> {
+        let known = self.answered.min(ANSWERS);
+        if known == 0 {
+            return None;
+        }
+        let every = self.every();
+        let all = self.answers[..known].iter();
+        // On average the last was read half of the way to the next ago.
+        let sum: f64 = all
+            .map(|(clock, count)| clock - (count - 0.5) * every)
+            .sum();
+        let begins = sum / known as f64;
+        let Some(exact) = self.exact else {
+            return Some(begins);
+        };
+        let which = libm::round((exact - begins) / every);
+        Some(exact - which * every)
+    }
+
+    /// Makes out anew how it stands at rest, with what is taken from a moment after `clock` on.
+    pub fn rests(&mut self, clock: u64, speed: f64) {
+        self.rest = Some(clock as f64 + STILL as f64 * 1e-6 * speed);
+        self.sum = (0.0, 0);
+    }
+
+    /// How it stands at rest, as soon as that is known.
+    pub fn stops(&mut self) -> Option<Stops> {
+        let wanted = libm::ceilf(self.is.tare * self.is.hertz).max(2.0);
+        if (self.sum.1 as f32) < wanted {
+            return None;
+        }
+        let tare = libm::round(self.sum.0 / f64::from(self.sum.1));
+        (self.rest, self.sum, self.tare) = (None, (0.0, 0), tare as f32);
+        let scale = f64::from(GRAMS / self.is.per_gram);
+        // As many bits behind the point as fit.
+        let bits = (0..31)
+            .rev()
+            .find(|bits| scale * f64::from(1_u32 << bits) < f64::from(i32::MAX));
+        let bits = bits.unwrap_or(0);
+        let middle = self.is.rest.map_or(tare, f64::from);
+        let most = f64::from(self.is.limit * self.is.per_gram);
+        let end = |at: f64| at.clamp(-8_388_607.0, 8_388_606.0) as i32;
+        Some(Stops {
+            offset: -tare as i32,
+            scale: libm::round(scale * f64::from(1_u32 << bits)) as i32,
+            bits,
+            range: [end(middle - most), end(middle + most)],
+            force: (self.is.force * GRAMS) as i32,
+        })
+    }
+
+    /// How often it takes a sample, in seconds.
+    pub fn hertz(&self) -> f32 {
+        self.is.hertz
+    }
+
+    /// The next sample: when it was taken, by the board's clock, and grams more than at rest.
+    pub fn next(&mut self) -> Option<(f64, f32)> {
+        let begins = self.begins()?;
+        if self.samples.is_empty() {
+            return None;
+        }
+        let (which, counts) = self.samples.remove(0);
+        let grams = (counts as f32 - self.tare) / self.is.per_gram;
+        Some((begins + which as f64 * self.every(), grams))
+    }
+
+    /// Samples have come from it. Whether its wires went wrong, and it has to begin anew.
+    pub fn hear(&mut self, now: u64, sequence: u16, bytes: &[u8]) -> bool {
+        // One that is still from before it began anew does not count.
+        if self.on.is_none() || self.next.is_none() && sequence > 3 {
+            return false;
+        }
+        let (samples, _) = bytes.as_chunks::<SAMPLE>();
+        let missing = sequence.wrapping_sub(self.next.unwrap_or(0));
+        self.each = samples.len().max(1) as u64;
+        self.count += u64::from(missing) * self.each;
+        self.next = Some(sequence.wrapping_add(1));
+        self.heard = now;
+        let begins = self.begins();
+        let every = self.every();
+        for sample in samples {
+            let counts = i32::from_le_bytes(*sample);
+            // What has 24 bits is never more than this.
+            if counts.unsigned_abs() > 0x0080_0000 {
+                self.fails += 1;
+                (self.on, self.next) = (None, None);
+                return true;
+            }
+            self.fails = 0;
+            if let (Some(begins), Some(rest)) = (begins, self.rest)
+                && begins + self.count as f64 * every > rest
+            {
+                self.sum = (self.sum.0 + f64::from(counts), self.sum.1 + 1);
+            }
+            if self.samples.len() == WAIT {
+                self.samples.remove(0);
+            }
+            self.samples.push((self.count, counts));
+            self.count += 1;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell() -> Cell {
+        let pin = |name: &str| wiring::Pin {
+            name: name.into(),
+            pull: 0,
+            inverted: false,
+        };
+        let is = wiring::Cell {
+            data: pin("P0"),
+            clock: pin("P1"),
+            gain: 1,
+            hertz: 320.0,
+            per_gram: 50.0,
+            force: 75.0,
+            limit: 2000.0,
+            rest: None,
+            tare: 0.02,
+        };
+        Cell::new([0, 1, 2], &is, 64e6)
+    }
+
+    #[test]
+    fn it_is_known_when_a_sample_was_taken() {
+        let mut cell = cell();
+        assert_eq!(cell.turns(1, true), Some(true));
+        // It takes 323.7 a second instead, from a certain moment on.
+        let (from, every) = (1.0e6, 64e6 / 323.7);
+        let taken = |i: u64| from + i as f64 * every;
+        let mut next = 0;
+        let mut worst = 0.0_f64;
+        cell.rests(0, 64e6);
+        for ms in 1..3000_u64 {
+            let (now, clock) = (ms * 1000, ms * 64_000);
+            // Twelve at a time.
+            while taken(next + 11) < clock as f64 {
+                let mut bytes = [0; 48];
+                for (i, to) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    *to = (100_000 + next as i32 + i as i32).to_le_bytes();
+                }
+                assert!(!cell.hear(now, (next / 12) as u16, &bytes));
+                next += 12;
+            }
+            if cell.asks(now) {
+                let count = libm::floor((clock as f64 - from) / every) as u64 + 1;
+                let (sequence, rest) = (count / 12, count % 12);
+                cell.answers(clock, sequence as u16, 4 * rest as u32);
+            }
+            // As the board stops, that is known to the tick.
+            if ms == 2000 {
+                cell.read_at(taken(640) as u64);
+            }
+            while let Some((when, grams)) = cell.next() {
+                let which = libm::roundf(grams * 50.0 + cell.tare) as u64 - 100_000;
+                if (2000..2400).contains(&ms) {
+                    worst = worst.max((when - taken(which)).abs() / 64e6);
+                }
+            }
+        }
+        assert!(worst < 0.000_3, "{worst}");
+        let stops = cell.stops().unwrap();
+        // A push of 75 g there is where it stops, as Klipper's board works that out.
+        let grams = |counts: i64| (counts * i64::from(stops.scale)) >> stops.bits;
+        assert!(grams(74 * 50) < stops.force.into() && grams(76 * 50) >= stops.force.into());
+        assert!((stops.range[1] + stops.offset - 100_000).abs() < 2);
+        assert!(cell.stops().is_none());
+    }
+
+    #[test]
+    fn what_goes_wrong_is_known() {
+        let mut cell = cell();
+        assert_eq!(cell.turns(5, true), Some(true));
+        assert!(!cell.is_lost(300_000) && cell.is_lost(500_000));
+        for _ in 0..3 {
+            assert!(!cell.is_lost(6));
+            // Whatever is from before is passed over.
+            assert!(!cell.hear(6, 77, &0x4000_0000_i32.to_le_bytes()));
+            assert!(cell.hear(6, 0, &i32::MIN.to_le_bytes()));
+            assert_eq!(cell.turns(6, true), Some(true));
+        }
+        assert!(cell.is_lost(6));
+    }
+}

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! TLS 1.2 to a Bambu Lab printer: `rustls`, with the cryptography that is in the firmware
-//! anyway, and without I/O.
+//! TLS 1.2 with printers: `rustls`, with the cryptography that is in the firmware anyway, and
+//! without I/O.
 //!
-//! The printer shows a certificate that Bambu Lab has given it for its serial number. That is
+//! **One of Prusa's** comes to this device ([`Shown`]), which shows a certificate that was made
+//! for that printer alone, and that the printer got on a USB stick. It takes nothing else for
+//! this device.
+//!
+//! **One of Bambu Lab's** is connected to ([`Trust`]). It shows a certificate that Bambu Lab has given it for its serial number. That is
 //! what is checked, and nothing goes to anything else: not even the access code, which is all
 //! that it takes to control the printer.
 //!
@@ -20,9 +24,11 @@ use core::time::Duration;
 
 use aes_gcm::aead::{AeadInOut, KeyInit, Tag};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
+use chacha20poly1305::ChaCha20Poly1305;
 use hmac::Mac;
 use hs_chain::{Anchors, Name, Scheme, leaf_key, verify_signed, verify_undated};
 use p256::ecdh::EphemeralSecret;
+use p256::ecdsa::signature::Signer as _;
 use p256::elliptic_curve::Generate as _;
 use p256::elliptic_curve::sec1::ToSec1Point as _;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -42,13 +48,14 @@ use rustls::crypto::{
     hmac as tls_hmac,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
-use rustls::sign::SigningKey;
+use rustls::server::{ClientHello, ResolvesServerCert, ServerConfig, UnbufferedServerConnection};
+use rustls::sign::{CertifiedKey, SigningKey};
 use rustls::time_provider::TimeProvider;
-use rustls::unbuffered::{ConnectionState, EncodeError, EncryptError};
+use rustls::unbuffered::{ConnectionState, EncodeError, EncryptError, UnbufferedStatus};
 use rustls::{
     CertificateError, CipherSuite, CipherSuiteCommon, ConnectionTrafficSecrets,
-    DigitallySignedStruct, DistinguishedName, Error, NamedGroup, SignatureScheme,
-    SupportedCipherSuite, Tls12CipherSuite,
+    DigitallySignedStruct, DistinguishedName, Error, NamedGroup, SignatureAlgorithm,
+    SignatureScheme, SupportedCipherSuite, Tls12CipherSuite,
 };
 use sha2::digest::Digest;
 use sha2::{Sha256, Sha384};
@@ -72,7 +79,7 @@ impl SecureRandom for FromDevice {
     }
 }
 
-/// It never shows a certificate itself.
+/// Those that it shows are not made from anything that `rustls` would have to read.
 #[derive(Debug)]
 struct NoKeys;
 
@@ -344,6 +351,100 @@ impl MessageDecrypter for Opens {
     }
 }
 
+/// ChaCha20-Poly1305 as TLS 1.2 has it: no part of a nonce goes along. Newer printers of
+/// Prusa's take nothing else.
+struct ChaCha;
+
+struct Poly {
+    cipher: Box<ChaCha20Poly1305>,
+    iv: Iv,
+}
+
+impl Poly {
+    fn new(key: &AeadKey, iv: &[u8]) -> Box<Self> {
+        let cipher = ChaCha20Poly1305::new_from_slice(key.as_ref()).expect("its length");
+        Box::new(Self {
+            cipher: Box::new(cipher),
+            iv: Iv::copy(iv),
+        })
+    }
+}
+
+impl Tls12AeadAlgorithm for ChaCha {
+    fn encrypter(&self, key: AeadKey, iv: &[u8], _: &[u8]) -> Box<dyn MessageEncrypter> {
+        Poly::new(&key, iv)
+    }
+    fn decrypter(&self, key: AeadKey, iv: &[u8]) -> Box<dyn MessageDecrypter> {
+        Poly::new(&key, iv)
+    }
+    fn key_block_shape(&self) -> KeyBlockShape {
+        KeyBlockShape {
+            enc_key_len: 32,
+            fixed_iv_len: 12,
+            explicit_nonce_len: 0,
+        }
+    }
+    fn extract_keys(
+        &self,
+        _: AeadKey,
+        _: &[u8],
+        _: &[u8],
+    ) -> Result<ConnectionTrafficSecrets, UnsupportedOperationError> {
+        Err(UnsupportedOperationError)
+    }
+}
+
+impl MessageEncrypter for Poly {
+    fn encrypt(
+        &mut self,
+        message: OutboundPlainMessage<'_>,
+        number: u64,
+    ) -> Result<OutboundOpaqueMessage, Error> {
+        let len = message.payload.len();
+        let mut out = PrefixedPayload::with_capacity(self.encrypted_payload_len(len));
+        let nonce = Nonce::new(&self.iv, number).0.into();
+        let aad = make_tls12_aad(number, message.typ, message.version, len);
+        out.extend_from_chunks(&message.payload);
+        let tag = self
+            .cipher
+            .encrypt_inout_detached(&nonce, &aad, out.as_mut().into())
+            .map_err(|_| Error::EncryptError)?;
+        out.extend_from_slice(&tag);
+        Ok(OutboundOpaqueMessage::new(
+            message.typ,
+            message.version,
+            out,
+        ))
+    }
+    fn encrypted_payload_len(&self, len: usize) -> usize {
+        len + TAG
+    }
+}
+
+impl MessageDecrypter for Poly {
+    fn decrypt<'a>(
+        &mut self,
+        mut message: InboundOpaqueMessage<'a>,
+        number: u64,
+    ) -> Result<InboundPlainMessage<'a>, Error> {
+        let (kind, version) = (message.typ, message.version);
+        let sealed = &mut message.payload;
+        let len = sealed.len().checked_sub(TAG).ok_or(Error::DecryptError)?;
+        let nonce = Nonce::new(&self.iv, number).0.into();
+        let aad = make_tls12_aad(number, kind, version, len);
+        let (text, tag) = sealed.split_at_mut(len);
+        let tag = Tag::<ChaCha20Poly1305>::try_from(&*tag).map_err(|_| Error::DecryptError)?;
+        self.cipher
+            .decrypt_inout_detached(&nonce, &aad, text.into(), &tag)
+            .map_err(|_| Error::DecryptError)?;
+        // The most that one record holds.
+        if len > 16_384 {
+            return Err(Error::PeerSentOversizedRecord);
+        }
+        Ok(message.into_plain_message_range(0..len))
+    }
+}
+
 static OF_RSA: &[SignatureScheme] = &[
     SignatureScheme::RSA_PSS_SHA512,
     SignatureScheme::RSA_PSS_SHA384,
@@ -358,7 +459,7 @@ static OF_CURVES: &[SignatureScheme] = &[
 ];
 
 macro_rules! suite {
-    ($suite:ident, $hash:ident, $sign:ident, $key:literal) => {
+    ($suite:ident, $hash:ident, $sign:ident, $aead:expr) => {
         SupportedCipherSuite::Tls12({
             static SUITE: Tls12CipherSuite = Tls12CipherSuite {
                 common: CipherSuiteCommon {
@@ -369,7 +470,7 @@ macro_rules! suite {
                 prf_provider: &PrfUsingHmac(&$hash),
                 kx: KeyExchangeAlgorithm::ECDHE,
                 sign: $sign,
-                aead_alg: &Gcm::<$key>,
+                aead_alg: &$aead,
             };
             &SUITE
         })
@@ -380,19 +481,29 @@ fn provider() -> CryptoProvider {
     CryptoProvider {
         // The shorter keys first: they are quicker, and as safe.
         cipher_suites: vec![
-            suite!(TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, With256, OF_RSA, 16),
+            suite!(
+                TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+                With256,
+                OF_RSA,
+                Gcm::<16>
+            ),
             suite!(
                 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
                 With256,
                 OF_CURVES,
-                16
+                Gcm::<16>
             ),
-            suite!(TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, With384, OF_RSA, 32),
+            suite!(
+                TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+                With384,
+                OF_RSA,
+                Gcm::<32>
+            ),
             suite!(
                 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
                 With384,
                 OF_CURVES,
-                32
+                Gcm::<32>
             ),
         ],
         kx_groups: vec![&P256],
@@ -403,6 +514,27 @@ fn provider() -> CryptoProvider {
         },
         secure_random: &FromDevice,
         key_provider: &NoKeys,
+    }
+}
+
+/// The same with what printers of Prusa's take.
+fn provider_for_prusa() -> CryptoProvider {
+    CryptoProvider {
+        cipher_suites: vec![
+            suite!(
+                TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                With256,
+                OF_CURVES,
+                ChaCha
+            ),
+            suite!(
+                TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+                With256,
+                OF_CURVES,
+                Gcm::<16>
+            ),
+        ],
+        ..provider()
     }
 }
 
@@ -557,10 +689,88 @@ impl Trust {
     }
 }
 
+/// What this device signs with, for one printer.
+#[derive(Clone)]
+struct Signs(p256::ecdsa::SigningKey);
+
+impl fmt::Debug for Signs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Signs")
+    }
+}
+
+const SIGNED: SignatureScheme = SignatureScheme::ECDSA_NISTP256_SHA256;
+
+impl SigningKey for Signs {
+    fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn rustls::sign::Signer>> {
+        let fits = offered.contains(&SIGNED);
+        fits.then(|| Box::new(self.clone()) as Box<dyn rustls::sign::Signer>)
+    }
+    fn algorithm(&self) -> SignatureAlgorithm {
+        SignatureAlgorithm::ECDSA
+    }
+}
+
+impl rustls::sign::Signer for Signs {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        let signature: p256::ecdsa::Signature = self.0.sign(message);
+        Ok(signature.to_der().as_bytes().to_vec())
+    }
+    fn scheme(&self) -> SignatureScheme {
+        SIGNED
+    }
+}
+
+#[derive(Debug)]
+struct Only(Arc<CertifiedKey>);
+
+impl ResolvesServerCert for Only {
+    fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        Some(self.0.clone())
+    }
+}
+
+/// What this device shows a printer that comes to it.
+#[derive(Clone, Debug)]
+pub struct Shown(Arc<ServerConfig>);
+
+/// As much as one of Prusa's takes in one record.
+const SMALL: usize = 1024;
+
+impl Shown {
+    /// `key`: what belongs to the certificate, which is DER. `None` if they make no sense.
+    pub fn new(key: &[u8], certificate: &[u8], random: Random) -> Option<Self> {
+        RANDOM.call_once(|| random);
+        let key = p256::ecdsa::SigningKey::from_slice(key).ok()?;
+        let certificate = CertificateDer::from(certificate.to_vec());
+        let own = key.verifying_key().to_sec1_point(false);
+        // It has the other half in it.
+        if !leaf_key(&certificate).is_ok_and(|found| found.ends_with(own.as_bytes())) {
+            return None;
+        }
+        let shown = CertifiedKey::new(vec![certificate], Arc::new(Signs(key)));
+        let provider = Arc::new(provider_for_prusa());
+        let mut config = ServerConfig::builder_with_details(provider, Arc::new(Always))
+            .with_protocol_versions(&[&rustls::version::TLS12])
+            .ok()?
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Only(Arc::new(shown))));
+        config.max_fragment_size = Some(SMALL);
+        Some(Self(Arc::new(config)))
+    }
+}
+
+enum Side {
+    /// To a printer.
+    There(UnbufferedClientConnection),
+    /// From one.
+    Here(UnbufferedServerConnection),
+}
+
 /// One connection. Bytes go in and out as a network has them ([`Tls::take`], [`Tls::out`]) and
 /// as they are meant ([`Tls::say`], [`Tls::heard`]).
 pub struct Tls {
-    connection: UnbufferedClientConnection,
+    side: Side,
     incoming: Vec<u8>,
     /// What waits until it can be sealed.
     plain: Vec<u8>,
@@ -585,11 +795,9 @@ impl fmt::Debug for Tls {
 const RECORD: usize = 4096;
 
 impl Tls {
-    /// Begins one. There is something for the network at once.
-    pub fn new(trust: &Trust) -> Result<Self, Fault> {
-        let connection = UnbufferedClientConnection::new(trust.0.clone(), trust.1.clone())?;
-        let mut tls = Self {
-            connection,
+    fn with(side: Side) -> Self {
+        Self {
+            side,
             incoming: Vec::new(),
             plain: Vec::new(),
             ends: false,
@@ -597,9 +805,21 @@ impl Tls {
             heard: Vec::new(),
             is_open: false,
             is_over: false,
-        };
+        }
+    }
+
+    /// Begins one. There is something for the network at once.
+    pub fn new(trust: &Trust) -> Result<Self, Fault> {
+        let connection = UnbufferedClientConnection::new(trust.0.clone(), trust.1.clone())?;
+        let mut tls = Self::with(Side::There(connection));
         tls.go_on()?;
         Ok(tls)
+    }
+
+    /// Takes one that somebody else begins.
+    pub fn taken(shown: &Shown) -> Result<Self, Fault> {
+        let connection = UnbufferedServerConnection::new(shown.0.clone())?;
+        Ok(Self::with(Side::Here(connection)))
     }
 
     /// Takes what came from the network.
@@ -621,60 +841,92 @@ impl Tls {
     }
 
     fn go_on(&mut self) -> Result<(), Fault> {
-        loop {
-            let status = self.connection.process_tls_records(&mut self.incoming);
-            let mut used = status.discard;
-            let mut waits = false;
-            match status.state? {
-                ConnectionState::ReadTraffic(mut traffic) => {
-                    while let Some(record) = traffic.next_record() {
-                        let record = record?;
-                        self.heard.extend_from_slice(record.payload);
-                        used += record.discard;
-                    }
+        let mut incoming = core::mem::take(&mut self.incoming);
+        let mut done = false;
+        while !done {
+            // The connection is not needed for what else changes.
+            let mut flow = Flow {
+                plain: &mut self.plain,
+                ends: &mut self.ends,
+                out: &mut self.out,
+                heard: &mut self.heard,
+                is_open: &mut self.is_open,
+                is_over: &mut self.is_over,
+            };
+            let (used, waits) = match &mut self.side {
+                Side::There(connection) => flow.step(connection.process_tls_records(&mut incoming)),
+                Side::Here(connection) => flow.step(connection.process_tls_records(&mut incoming)),
+            }?;
+            incoming.drain(..used);
+            done = waits;
+        }
+        self.incoming = incoming;
+        Ok(())
+    }
+}
+
+/// Everything of a [`Tls`] but the connection.
+struct Flow<'a> {
+    plain: &'a mut Vec<u8>,
+    ends: &'a mut bool,
+    out: &'a mut Vec<u8>,
+    heard: &'a mut Vec<u8>,
+    is_open: &'a mut bool,
+    is_over: &'a mut bool,
+}
+
+impl Flow<'_> {
+    /// Does the next thing. Says how much of what came is used up, and whether it waits for
+    /// more now.
+    fn step<D>(&mut self, status: UnbufferedStatus<'_, '_, D>) -> Result<(usize, bool), Fault> {
+        let mut used = status.discard;
+        let mut waits = false;
+        match status.state? {
+            ConnectionState::ReadTraffic(mut traffic) => {
+                while let Some(record) = traffic.next_record() {
+                    let record = record?;
+                    self.heard.extend_from_slice(record.payload);
+                    used += record.discard;
                 }
-                ConnectionState::EncodeTlsData(mut data) => {
+            }
+            ConnectionState::EncodeTlsData(mut data) => {
+                let at = self.out.len();
+                let more = match data.encode(&mut []) {
+                    Err(EncodeError::InsufficientSize(size)) => size.required_size,
+                    _ => return Err(Fault::Broken),
+                };
+                self.out.resize(at + more, 0);
+                let len = data.encode(&mut self.out[at..]);
+                self.out.truncate(at + len.map_err(|_| Fault::Broken)?);
+            }
+            ConnectionState::TransmitTlsData(data) => data.done(),
+            ConnectionState::WriteTraffic(mut traffic) => {
+                *self.is_open = true;
+                for piece in self.plain.chunks(RECORD) {
                     let at = self.out.len();
-                    let more = match data.encode(&mut []) {
-                        Err(EncodeError::InsufficientSize(size)) => size.required_size,
+                    let more = match traffic.encrypt(piece, &mut []) {
+                        Err(EncryptError::InsufficientSize(size)) => size.required_size,
                         _ => return Err(Fault::Broken),
                     };
                     self.out.resize(at + more, 0);
-                    let len = data.encode(&mut self.out[at..]);
+                    let len = traffic.encrypt(piece, &mut self.out[at..]);
                     self.out.truncate(at + len.map_err(|_| Fault::Broken)?);
                 }
-                ConnectionState::TransmitTlsData(data) => data.done(),
-                ConnectionState::WriteTraffic(mut traffic) => {
-                    self.is_open = true;
-                    for piece in self.plain.chunks(RECORD) {
-                        let at = self.out.len();
-                        let more = match traffic.encrypt(piece, &mut []) {
-                            Err(EncryptError::InsufficientSize(size)) => size.required_size,
-                            _ => return Err(Fault::Broken),
-                        };
-                        self.out.resize(at + more, 0);
-                        let len = traffic.encrypt(piece, &mut self.out[at..]);
-                        self.out.truncate(at + len.map_err(|_| Fault::Broken)?);
-                    }
-                    self.plain.clear();
-                    if core::mem::take(&mut self.ends) {
-                        let at = self.out.len();
-                        self.out.resize(at + 64, 0);
-                        let len = traffic.queue_close_notify(&mut self.out[at..]);
-                        self.out.truncate(at + len.map_err(|_| Fault::Broken)?);
-                    }
-                    waits = true;
+                self.plain.clear();
+                if core::mem::take(self.ends) {
+                    let at = self.out.len();
+                    self.out.resize(at + 64, 0);
+                    let len = traffic.queue_close_notify(&mut self.out[at..]);
+                    self.out.truncate(at + len.map_err(|_| Fault::Broken)?);
                 }
-                ConnectionState::BlockedHandshake => waits = true,
-                ConnectionState::PeerClosed | ConnectionState::Closed => {
-                    (self.is_over, waits) = (true, true);
-                }
-                _ => return Err(Fault::Broken),
+                waits = true;
             }
-            self.incoming.drain(..used);
-            if waits {
-                return Ok(());
+            ConnectionState::BlockedHandshake => waits = true,
+            ConnectionState::PeerClosed | ConnectionState::Closed => {
+                (*self.is_over, waits) = (true, true);
             }
+            _ => return Err(Fault::Broken),
         }
+        Ok((used, waits))
     }
 }

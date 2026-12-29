@@ -1,9 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs a command, or the relay's tests, next to what listens in printers that keep their own
-# firmware: a real Moonraker, and Mosquitto and vsftpd set up as Bambu Lab's have them.
+# firmware: a real Moonraker, and Mosquitto and vsftpd set up as Bambu Lab's have them. And two
+# made-up printers of Prusa's (prusa.py), one of them with eight tools, that look for the relay.
 #   tools/printers/run.sh [command...]
-# Needs mosquitto, vsftpd, python3-paho-mqtt, root for vsftpd (a user `bblp` is made), and
+# Needs mosquitto, vsftpd, openssl, python3-paho-mqtt, root for vsftpd (a user `bblp` is made), and
 # Moonraker: MOONRAKER says how to start it (`pip install moonraker` has `moonraker`).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -102,6 +103,28 @@ ${sudo:-} chown root "$PRINTERS/bambu/vsftpd.conf"
 ${sudo:-} "$PRINTERS/bin/vsftpd" "$PRINTERS/bambu/vsftpd.conf" > "$PRINTERS/vsftpd.log" 2>&1 &
 pids="$pids $!"
 sleep 1
+
+# What is on their USB sticks. `connect.der` is its own authority, as the app makes it.
+for one in "prusa 18080 1" "prusa-indx 18081 8"; do
+  set -- $one "$@"
+  folder=$PRINTERS/$1
+  mkdir -p "$folder"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=127.0.0.1 -days 3650 \
+    -keyout "$folder/key.pem" -outform DER -out "$folder/connect.der" 2> /dev/null
+  openssl ec -in "$folder/key.pem" -outform DER 2> /dev/null | dd bs=1 skip=7 count=32 of="$folder/key" 2> /dev/null
+  cat > "$folder/prusa_printer_settings.ini" <<END
+[service::connect]
+hostname = 127.0.0.1
+port = $2
+tls = 1
+custom_cert = 1
+token = Tq7ZfB2xKm9LpR4sVw6Y
+END
+  python3 "$here/prusa.py" "$folder" "$folder/printed" "$3" > "$PRINTERS/$1.log" 2>&1 &
+  pids="$pids $!"
+  shift 3
+done
+
 python3 "$here/bambu.py" 127.0.0.1 18884 "$serial" "$code" "$PRINTERS/bambu/card" "$PRINTERS/bambu/printed" > "$PRINTERS/bambu.log" 2>&1 &
 pids="$pids $!"
 
