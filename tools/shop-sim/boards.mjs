@@ -144,7 +144,7 @@ try {
     await app.locator("#su-name").click();
     console.log(`    asks for: ${await answer(app, answers)}`);
   };
-  await paste(CFG, { mains: "here", path: 60 });
+  await paste(CFG, { mains: "here", canbus: "pins", path: 60 });
   await picture("head-pasted");
   await button("Set it up").click();
   await setup().getByText("Check Voron").waitFor();
@@ -219,7 +219,7 @@ try {
   await browser.close(); running.device.kill();
   running = await start(0, [], "second-");
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
-  await paste(CFG.replace("0123456789ab", UUID), { mains: "own", "wire-mcu": "uart1", path: 60 });
+  await paste(CFG.replace("0123456789ab", UUID), { mains: "own", "wire-mcu": "uart1", canbus: "pins", path: 60 });
   await picture("boards-pasted");
   await button("Set it up").click();
   await setup().getByText("Check Voron").waitFor();

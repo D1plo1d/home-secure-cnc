@@ -517,6 +517,18 @@ fn a_nozzle_feels_the_belt() {
         assert!((line[0][0] - 190.0).abs() < 1.0, "{:?}", line[0]);
         sound(&m);
     }
+    // It is felt a little late, and somebody has found out how much with a sheet of paper.
+    let late = text.replace("z_offset: 0\n", "z_offset: -0.08\n");
+    let mut m = machine(&late, [70.0, 9.0, 0.0]);
+    m.bed = belt;
+    m.watch();
+    m.start(&job);
+    assert!(m.finish(900), "{:?}", m.controller.status().state);
+    for [x, y, _, _] in laid(&m) {
+        let gap = y - belt(x, 0.0);
+        let off = (gap - 0.2).abs().min((gap - 20.0).abs());
+        assert!(off < 0.02, "{gap} from the belt at {x}");
+    }
     // A bed on a belt has one row.
     let wrong = Settings::read(&text.replace("6,1", "6,4")).unwrap_err();
     assert_eq!((wrong.section, wrong.key), ("bed_mesh", "probe_count"));

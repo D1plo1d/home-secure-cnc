@@ -330,7 +330,9 @@ impl Wiring {
         }
         // There is one USB port, and nothing here to share it out.
         let on_usb = wiring.boards.iter();
-        let on_usb = on_usb.filter(|board| matches!(board.at, At::Usb(_))).count();
+        let on_usb = on_usb
+            .filter(|board| matches!(board.at, At::Usb(_)))
+            .count();
         if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
             return Err(wrong("mcu", "serial", Why::Unsupported));
         }

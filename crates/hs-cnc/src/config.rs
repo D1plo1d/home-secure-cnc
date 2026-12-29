@@ -400,6 +400,14 @@ impl Settings {
                 _ => switch(config, axis, min[i], max[i])?,
             };
         }
+        if let Some((probe, _)) = &mut probe
+            && belt.is_some()
+            && probe.homes
+        {
+            // Where Y is when it feels the belt, for homing and for measuring that.
+            home[1].at += probe.height;
+            probe.height = home[1].at;
+        }
         if let Some((probe, on)) = probe
             && !probe.homes
         {
