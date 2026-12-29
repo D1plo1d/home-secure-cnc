@@ -164,6 +164,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[quad_gantry_level]`, `[z_tilt]` | [a gantry that gets level](boards.md#a-gantry-that-gets-level) |
 | `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [a nozzle that finds out how high it is](boards.md#a-nozzle-that-finds-out-how-high-it-is) |
+| `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[needle]` | a needle that [puts parts on circuit boards](board.md#putting-parts-on). With `rotation_distance` (degrees that it goes in one turn of the motor), `microsteps`, and if you like `max_velocity` and `max_accel` in degrees, a motor turns it, on the pins of the extruder, so there can be no `[extruder]` then. Its vacuum is an `[output_pin vacuum]`. `x_offset` and `y_offset` as above |

@@ -10,6 +10,7 @@ pub mod board;
 pub mod gcode;
 pub mod machine;
 pub mod physics;
+pub mod rings;
 
 use hs_cnc::{Driven, MOTORS, Motor};
 use hs_motion::{

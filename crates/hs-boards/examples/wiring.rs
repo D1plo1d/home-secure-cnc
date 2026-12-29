@@ -22,6 +22,9 @@ fn main() {
                         motor.driver.map(|driver| driver.wires)
                     );
                 }
+                for one in board.shakes {
+                    println!("  accelerometer for {:?}: {:?}", one.axes, one.wires);
+                }
                 for job in board.jobs {
                     println!("  {:?} on {}", job.does, job.pin.name);
                 }

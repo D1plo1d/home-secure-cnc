@@ -2,7 +2,7 @@
 
 use crate::{
     Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS,
-    Motor, NozzleFan, SCREWS, SKEWS, Skew,
+    Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -183,6 +183,8 @@ pub struct More {
     pub tilts: [Option<[f32; 2]>; TILTS],
     /// How it is found out how high the nozzle is over its probe.
     pub presses: Option<Presses>,
+    /// How it is found out how the head shakes, if anything measures that.
+    pub shakes: Option<Shakes>,
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
@@ -202,6 +204,7 @@ impl More {
         tilt: None,
         tilts: [None; TILTS],
         presses: None,
+        shakes: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
     };

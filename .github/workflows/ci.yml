@@ -97,7 +97,7 @@ jobs:
           tools/own-board/build.sh 0d67d9c45d2dc39f8b4be7d1bb54b94b2698a2b6 target/own-board/v0.12
           tools/own-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/own-board/v0.13
           for board in . v0.12 v0.13; do
-            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards
+            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
       - name: Every known printer keeps its own mainboard and prints
@@ -111,6 +111,10 @@ jobs:
         run: |
           cargo build --release --locked -p hs-boards --example drivers
           venv/bin/python tools/klipper/drivers.py compare 1 1000
+      - name: Sixty made-up heads ring, and the same input shaper suits them as with Klipper
+        run: |
+          cargo build --release --locked -p hs-shake --example find
+          venv/bin/python tools/klipper/shapers.py target/klipper target/release/examples/find 60
       - run: cargo build --release --locked -p motion-sim
       - run: cargo build --release --locked -p hs-macro --example render
       - name: Twenty thousand made-up templates of macros
@@ -370,7 +374,7 @@ jobs:
       - name: A Sovol SV08 and an IdeaFormer IR3 V2, from the settings that are published for them
         run: |
           node tools/own-board/makers.mjs --fetch
-          timeout 300 node tools/shop-sim/makers.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+          timeout 500 node tools/shop-sim/makers.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

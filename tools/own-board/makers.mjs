@@ -25,6 +25,7 @@ const PRINTERS = [
     job: `_CALIBRATION_ZOFFSET\nM140 S65\nM104 S200\nSTART_PRINT\nM83\nG92 E0\n${print(15, (layer) => [
       `G0 X150 Y150 Z${(0.2 * (layer + 1)).toFixed(2)} F18000`, "G1 E0.8 F1800",
       ...[[210, 150], [210, 210], [150, 210], [150, 150]].map(([x, y]) => `G1 X${x} Y${y} E2 F9000`), "G1 E-0.8 F1800"])}\nEND_PRINT\n`,
+    shakes: "G28\nSHAPER_CALIBRATE\n",
   },
   {
     name: "IdeaFormer IR3 V2",
@@ -35,11 +36,12 @@ const PRINTERS = [
     job: `M140 S60\nM104 S200\nPRINT_START\nM109 S200\nM83\nG92 E0\n${print(20, (layer) => [
       `G1 Z${(0.283 * layer).toFixed(3)} F1200`, "G0 X40 Y0.2 F12000",
       ...[[200, 0.2], [200, 10], [40, 10]].map(([x, y]) => `G1 X${x} Y${y} E4 F6000`)])}\nPRINT_END\n`,
+    shakes: "RESONANCE_COMPENSATION\n",
   },
 ];
 
 let bad = 0;
-for (const { name, from: [url, commit], files, says, job } of PRINTERS) {
+for (const { name, from: [url, commit], files, says, job, shakes } of PRINTERS) {
   const at = join(kept, commit.slice(0, 12)), git = (...args) => execFileSync("git", ["-C", at, ...args], { stdio: ["ignore", "ignore", "inherit"] });
   if (!existsSync(join(at, files[0]))) {
     // Only these files: the rest is gigabytes.
@@ -52,10 +54,16 @@ for (const { name, from: [url, commit], files, says, job } of PRINTERS) {
   says(config);
   const text = write(config), again = parse(text); wire(again, false);
   if (write(again) !== text) { console.log(`${name}: what the app keeps is not what it reads`); bad += 1; }
-  writeFileSync(join(at, "kept.cfg"), text); writeFileSync(join(at, "job.gcode"), job);
+  writeFileSync(join(at, "kept.cfg"), text); writeFileSync(join(at, "job.gcode"), job); writeFileSync(join(at, "shakes.gcode"), shakes);
   const run = spawnSync("target/release/examples/own", [join(at, "kept.cfg"), join(at, "job.gcode")], { encoding: "utf8" });
   const said = run.stdout.trim().split("\n");
   console.log(`${run.status ? "FAILED" : "ok"}  ${name}${left.length ? `, without ${JSON.stringify(left)}` : ""}\n    ${said.slice(run.status ? -25 : -5).join("\n    ")}${run.stderr}`);
   bad += run.status ? 1 : 0;
+  // The simulated head rings at 52 Hz along X, and at 37 along Y.
+  const shook = spawnSync("target/release/examples/own", [join(at, "kept.cfg"), join(at, "shakes.gcode")], { encoding: "utf8" });
+  const found = [["X", 52], ["Y", 37]].map(([axis, hertz]) => { const at = new RegExp(`${axis}: (\\S+) at ([\\d.]+) Hz`).exec(shook.stdout); return at && Math.abs(at[2] / hertz - 1) < 0.1 ? at[0] : null; });
+  const right = !shook.status && !found.includes(null);
+  console.log(right ? `    ${found.join(", ")}` : `FAILED  ${name} does not find out how its head shakes\n${shook.stdout}`);
+  bad += right ? 0 : 1;
 }
 process.exit(bad ? 1 : 0);

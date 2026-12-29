@@ -180,6 +180,7 @@ impl Printer {
     }
 
     /// What is in each of its places, and a print that takes two of them.
+    #[allow(clippy::type_complexity)]
     fn takes_two_filaments(&mut self, has: &[(&str, u8, Option<(&str, &str)>)]) {
         let places = self.relay.beyond().unwrap().places.clone();
         let found: Vec<_> = places

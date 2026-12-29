@@ -252,8 +252,11 @@ pub(crate) fn pair(
     if count == 1 {
         let places = on.iter().enumerate();
         let good = places.filter(|(_, on)| enough(on, lengths[0]));
-        let best = good.filter_map(|(i, on)| Some((serves(on, 0)?, i))).min();
-        if let Some((_, i)) = best {
+        // If any colour will do, the one that is most like the slicer's.
+        let own = needs.strands().next().map(|(_, own, _)| own);
+        let like = |on: &On<'_>| on.loaded.zip(own).map_or(0, |(on, own)| on.apart(own));
+        let best = good.filter_map(|(i, on)| Some((serves(on, 0)?, like(on), i)));
+        if let Some((.., i)) = best.min() {
             return Ok([i as u8; FEEDS]);
         }
         let group = Group {

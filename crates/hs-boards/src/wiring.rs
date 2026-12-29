@@ -107,6 +107,15 @@ pub struct Job {
     pub sensor: Thermistor,
 }
 
+/// An accelerometer, an ADXL345, which says how the head shakes, or the bed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Accelerometer {
+    /// Whether it is asked about X, and about Y.
+    pub axes: [bool; 2],
+    /// How it is spoken to: by four wires.
+    pub wires: Wires,
+}
+
 /// A board, and all that is wired to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Board {
@@ -121,6 +130,8 @@ pub struct Board {
     /// Which of its motors feels that X, Y and Z are at their end, if there is no switch. If one
     /// does, those that move it stop by themselves.
     pub stalls: [Option<u8>; 3],
+    /// Its accelerometers.
+    pub shakes: Vec<Accelerometer>,
 }
 
 /// All boards that a printer has of its own.
@@ -263,7 +274,6 @@ fn driver(
         }
     };
     let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
-    let needs = |pin: Option<Pin>, key| pin.ok_or(wrong(kind, key, Why::Missing));
     if config.get(section, "select_pins").is_some() {
         return Err(wrong(kind, "select_pins", Why::Unsupported));
     }
@@ -275,25 +285,38 @@ fn driver(
         },
         (tmc::Wire::Uart(_), None) => return Err(wrong(kind, "uart_pin", Why::Missing)),
         _ => {
-            let soft = match pin("spi_software_sclk_pin")? {
-                None => None,
-                Some(clock) => Some([
-                    needs(pin("spi_software_miso_pin")?, "spi_software_miso_pin")?,
-                    needs(pin("spi_software_mosi_pin")?, "spi_software_mosi_pin")?,
-                    clock,
-                ]),
-            };
             let long = or("chain_length", 1.0, 1.0..=CHAIN)?;
-            Wires::Spi {
-                cs: needs(pin("cs_pin")?, "cs_pin")?,
-                soft,
-                bus: config.get(section, "spi_bus").map(Into::into),
-                speed: or("spi_speed", 4e6, 1e5..=2e7)? as u32,
-                chain: [long as u8, or("chain_position", 1.0, 1.0..=long)? as u8],
-            }
+            let chain = [long as u8, or("chain_position", 1.0, 1.0..=long)? as u8];
+            four(config, (section, kind), &pin, 4e6, chain)?
         }
     };
     Ok(Some(Driver { wires, registers }))
+}
+
+/// Reads how something is spoken to by four wires.
+fn four(
+    config: &Config<'_>,
+    (section, kind): (&str, &'static str),
+    pin: &dyn Fn(&'static str) -> Result<Option<Pin>, Wrong>,
+    speed: f32,
+    chain: [u8; 2],
+) -> Result<Wires, Wrong> {
+    let needs = |key| pin(key)?.ok_or(wrong(kind, key, Why::Missing));
+    let soft = match pin("spi_software_sclk_pin")? {
+        None => None,
+        Some(clock) => Some([
+            needs("spi_software_miso_pin")?,
+            needs("spi_software_mosi_pin")?,
+            clock,
+        ]),
+    };
+    Ok(Wires::Spi {
+        cs: needs("cs_pin")?,
+        soft,
+        bus: config.get(section, "spi_bus").map(Into::into),
+        speed: config.number_in(section, kind, "spi_speed", speed, 1e5..=2e7)? as u32,
+        chain,
+    })
 }
 
 impl Wiring {
@@ -338,6 +361,7 @@ impl Wiring {
                 motors: Vec::new(),
                 jobs: Vec::new(),
                 stalls: [None; 3],
+                shakes: Vec::new(),
             });
         }
         let mut wiring = Self {
@@ -368,6 +392,7 @@ impl Wiring {
             wiring.add(settings, does, &board, pin, how);
         }
         wiring.add_stalls(&config, settings)?;
+        wiring.add_shakes(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -386,9 +411,9 @@ impl Wiring {
         let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
         wiring.goes_far = !tools.has(Kind::Laser) && motors[..lines].iter().all(|there| *there);
         // One with nothing on it needs no looking after.
-        wiring
-            .boards
-            .retain(|board| !board.motors.is_empty() || !board.jobs.is_empty());
+        wiring.boards.retain(|board| {
+            !board.motors.is_empty() || !board.jobs.is_empty() || !board.shakes.is_empty()
+        });
         Ok((settings, wiring))
     }
 
@@ -481,6 +506,38 @@ impl Wiring {
                 sensor,
             });
         }
+    }
+
+    /// Finds the accelerometers that somebody is going to ask.
+    fn add_shakes(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        let sections = [0, 1].map(|axis| hs_cnc::accelerometer(config, axis));
+        for (axis, section) in sections.into_iter().enumerate() {
+            let Some(section) = section.filter(|_| axis == 0 || sections[1] != sections[0]) else {
+                continue;
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let Some(board) = on("cs_pin").map(|pin| pin.board) else {
+                continue;
+            };
+            let kind = hs_cnc::ACCELEROMETER;
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == board) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let new = Accelerometer {
+                axes: sections.map(|other| other == Some(section)),
+                wires: four(config, (section, kind), &pin, 5e6, [1, 1])?,
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+                board.shakes.push(new);
+            }
+        }
+        Ok(())
     }
 
     /// Finds the motors that feel for themselves that they are at their end.

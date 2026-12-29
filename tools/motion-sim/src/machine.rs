@@ -5,15 +5,17 @@
 //! would.
 
 use crate::board::Sim;
+use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
-    Refusal, Role, SENSORS, Settings, State, TICK_MS, Tools, Verify, What,
+    Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
 };
 use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
+use hs_shake::Finder;
 use std::collections::VecDeque;
 
 /// Milliseconds the pins are behind the controller, as with a DMA buffer.
@@ -410,6 +412,13 @@ pub struct Machine<const N: usize = 128> {
     /// The boards that it has of its own, if it has any. What is wired to those this chip knows
     /// only from them.
     pub boards: Option<Sim>,
+    /// How its head rings, if it does, for an accelerometer on it.
+    pub rings: Option<Rings>,
+    /// What that has measured, if somebody else makes something of it: with `is_shown_shaken`.
+    pub shaken: Vec<Shaken>,
+    /// See `shaken`.
+    pub is_shown_shaken: bool,
+    finder: Finder,
     /// Milliseconds since it was switched on.
     pub ms: u32,
     /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
@@ -489,6 +498,10 @@ impl<const N: usize> Machine<N> {
             second: 0.0,
             ends_of: |_| false,
             boards: None,
+            rings: None,
+            shaken: Vec::new(),
+            is_shown_shaken: false,
+            finder: Finder::new(),
             ms: 0,
             path: None,
         }
@@ -802,11 +815,28 @@ impl<const N: usize> Machine<N> {
             inputs.home[2] |= !(pin && homes);
             inputs.probe |= !pin;
         }
+        if !self.is_shown_shaken {
+            self.shaken.drain(..).for_each(|it| self.finder.hear(&it));
+        }
+        // On the chip that is the other core's, which takes a few seconds.
+        for _ in 0..4 {
+            if let Some((axis, shaped)) = self.finder.work() {
+                let done = self.controller.command(Command::Shaped(axis, shaped));
+                if let (Ok(()), Some(shaped)) = (done, shaped) {
+                    self.macros.keep_shaper(axis, &shaped);
+                }
+            }
+        }
         let near = self.controller.is_seeking();
         if let Some(boards) = &mut self.boards {
             let at_end = [0, 1, 2].map(|i| self.profile.home[i].stalls && inputs.home[i]);
             let temps = core::array::from_fn(|i| self.blocks[i].now);
             boards.look(self.ms, &mut inputs, temps, at_end);
+            let shakes = self.controller.shakes();
+            let now = u64::from(self.ms) * 1000;
+            inputs.shakes = boards.boards.shake(now, shakes, |shaken| {
+                self.shaken.push(shaken);
+            });
             self.controller.set_boards(boards.boards.stands());
             self.controller.set_far(boards.boards.far());
             if let Some((board, fault)) = boards.boards.fault() {
@@ -911,7 +941,19 @@ impl<const N: usize> Machine<N> {
         let Some(beam) = beam.filter(|_| lights) else {
             self.lit = false;
             self.let_out += u32::from(self.controller.may_light());
-            return self.motors.feed(words);
+            let Some(mut rings) = self.rings.take() else {
+                return self.motors.feed(words);
+            };
+            for words in words.chunks(RINGS_US) {
+                self.motors.feed(words);
+                rings.go(self.position());
+            }
+            if let Some(boards) = &mut self.boards {
+                boards.shook(&rings.samples);
+            }
+            rings.samples.clear();
+            self.rings = Some(rings);
+            return;
         };
         let pins = self.profile.engine.machine.steppers[3];
         let not = !(1 << pins.step_bit | 1 << pins.dir_bit);
