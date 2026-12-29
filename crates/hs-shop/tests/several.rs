@@ -107,13 +107,13 @@ fn each_filament_has_a_place_or_is_asked_for() {
     let never = Fit::Never(Never::Filaments);
     assert_eq!(fits(&[red.clone(), holder], &wish), never);
     // One place: only if somebody is there for it.
-    assert_eq!(fits(&[red.clone()], &wish), never);
+    assert_eq!(fits(std::slice::from_ref(&red), &wish), never);
     let by_hand = Wish {
         by_hand: true,
         ..Wish::default()
     };
-    assert_eq!(fits(&[red.clone()], &by_hand), Fit::Ready);
-    assert_eq!(fits(&[blue.clone()], &by_hand), lacks(RED));
+    assert_eq!(fits(std::slice::from_ref(&red), &by_hand), Fit::Ready);
+    assert_eq!(fits(std::slice::from_ref(&blue), &by_hand), lacks(RED));
     // In other colours than the slicer's.
     let other = Wish {
         each: vec![of("", ""), of("PLA", WHITE)],

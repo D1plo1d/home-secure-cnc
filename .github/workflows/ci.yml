@@ -337,6 +337,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/onboard.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Rolls of filament that are counted, known again, and run out
         run: timeout 400 node tools/shop-sim/rolls.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Prints in several colours, with two print heads and by hand
+        run: timeout 500 node tools/shop-sim/several.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The printer's own touch screen
         run: timeout 600 node tools/shop-sim/screen.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The power goes in the middle of a print, and it goes on
