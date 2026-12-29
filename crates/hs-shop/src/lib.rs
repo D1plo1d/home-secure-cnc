@@ -43,7 +43,7 @@ mod talk;
 mod trail;
 mod wire;
 
-pub use access::{By, PERMISSIONS, Permission};
+pub use access::{AGAIN, By, EVENTS, NEEDS, PERMISSIONS, Permission};
 pub use agree::{Change, Decision, Origin, Version, merge};
 pub use group::Names;
 pub use guide::{Guide, Step};

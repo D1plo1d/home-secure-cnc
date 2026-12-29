@@ -351,6 +351,27 @@ impl hs_device::Machine for Workshop {
         self.0.lock().expect("no panics").shop.set_people(people);
     }
 
+    fn events(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::events()
+    }
+
+    fn happened(&mut self) -> Option<&'static str> {
+        self.0.lock().expect("no panics").shop.happened()
+    }
+
+    fn actions(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::actions(&self.0.lock().expect("no panics").shop)
+    }
+
+    fn act(&mut self, what: &str, with: &[u8]) -> bool {
+        let shop = &mut self.0.lock().expect("no panics").shop;
+        hs_shop_device::act(shop, what, with)
+    }
+
+    fn may_watch(&self, asker: &hs_device::Asker<'_>) -> bool {
+        self.0.lock().expect("no panics").shop.may_watch(asker)
+    }
+
     fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
         self.0.lock().expect("no panics").shop.may_hear(asker)
     }

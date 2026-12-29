@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 
 use hs_device::film::Reel;
 use hs_device::{
-    Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Showing,
+    Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Offer, Outcome, Proposal, Showing,
     Standing, Version,
 };
 use hs_look::Looker;
@@ -46,6 +46,37 @@ impl Naming for Name {
     fn finish(self: Box<Self>) -> Shared {
         self.0.finish().to_bytes()
     }
+}
+
+/// For `Machine::events`.
+pub fn events() -> Vec<Offer> {
+    let of = |(what, title)| Offer {
+        what,
+        title,
+        needs: "",
+        choices: Vec::new(),
+    };
+    hs_shop::EVENTS.into_iter().map(of).collect()
+}
+
+/// For `Machine::actions`.
+pub fn actions<F: Files>(shop: &Shop<F>) -> Vec<Offer> {
+    let choices = shop.can_repeat();
+    let (what, title) = hs_shop::AGAIN;
+    let again = Offer {
+        what,
+        title,
+        needs: hs_shop::NEEDS,
+        choices,
+    };
+    // Without anything to make again it would be one that does nothing.
+    let all = Some(again).filter(|again| !again.choices.is_empty());
+    all.into_iter().collect()
+}
+
+/// For `Machine::act`.
+pub fn act<F: Files>(shop: &mut Shop<F>, what: &str, with: &[u8]) -> bool {
+    what == hs_shop::AGAIN.0 && shop.again(with)
 }
 
 /// For `Machine::random`: from now on, files that are added can be had by the other

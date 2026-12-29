@@ -203,6 +203,26 @@ impl hs_device::Machine for Printer {
         hs_shop_device::permissions()
     }
 
+    fn events(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::events()
+    }
+
+    fn happened(&mut self) -> Option<&'static str> {
+        self.shop.happened()
+    }
+
+    fn actions(&self) -> Vec<hs_device::Offer> {
+        hs_shop_device::actions(&self.shop)
+    }
+
+    fn act(&mut self, what: &str, with: &[u8]) -> bool {
+        hs_shop_device::act(&mut self.shop, what, with)
+    }
+
+    fn may_watch(&self, asker: &hs_device::Asker<'_>) -> bool {
+        self.shop.may_watch(asker)
+    }
+
     fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
         self.shop.may_hear(asker)
     }

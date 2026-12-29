@@ -127,7 +127,10 @@ impl<F: Files> Shop<F> {
             })
         };
         match what {
-            What::Look => Some(Ok(Said::Json(self.everything(by, drives)))),
+            What::Look => Some(Ok(Said::Json(match by.thing() {
+                Some(thing) => self.one_print(thing, drives),
+                None => self.everything(by, drives),
+            }))),
             What::BeginFile(file) => {
                 let name = wire::short(file.name)?;
                 let only = wire::all(file.only, |which| self.read_which(&which))?;
@@ -692,9 +695,67 @@ impl<F: Files> Shop<F> {
         None
     }
 
+    /// How one thing in the queue stands, for whoever may watch that and nothing else: they
+    /// learn nothing of what else there is.
+    fn one_print(&self, key: &[u8], drives: &mut [&mut dyn Drive]) -> String {
+        let mut json = Json::new();
+        json.object("", |j| {
+            j.yes("guest", true);
+            let Some(package) = self.package_by(key) else {
+                return;
+            };
+            j.object("print", |j| {
+                j.text("name", &package.name);
+                j.count("copies", package.copies.into());
+                j.count("whole", package.whole().into());
+                j.yes("made", package.is_made());
+                j.yes("held", package.held);
+            });
+            j.list("on", |j| {
+                for (i, station) in self.stations.iter().enumerate() {
+                    if !self.is_making(station, key) {
+                        continue;
+                    }
+                    let Some(status) = drives.get(i).map(|drive| drive.status()) else {
+                        continue;
+                    };
+                    j.object("", |j| {
+                        j.text("name", &station.config.name);
+                        j.yes("goes", status.state == State::Running);
+                        j.count("at", status.at);
+                        j.count("len", status.len);
+                        if let Some(minutes) = status.minutes_left {
+                            j.count("left", minutes.into());
+                        }
+                        // The only one that whoever watches can be shown from here.
+                        j.yes(
+                            "seen",
+                            i == 0 && self.camera.is_some() && self.through.is_none(),
+                        );
+                    });
+                }
+            });
+            j.list("elsewhere", |j| {
+                for (at, _) in package.parts.iter().enumerate() {
+                    for (claim, there) in self.elsewhere(package, at) {
+                        j.object("", |j| {
+                            j.text("name", &claim.name);
+                            j.text("device", &hex(&claim.by.device));
+                            j.yes("up", there);
+                        });
+                    }
+                }
+            });
+        });
+        json.end()
+    }
+
     fn everything(&mut self, by: &By<'_>, drives: &mut [&mut dyn Drive]) -> String {
         let mut json = Json::new();
         json.object("", |j| {
+            if by.shares() {
+                j.yes("shares", true);
+            }
             // Not there: everything.
             if let Some(may) = by.has() {
                 j.list("may", |j| may.for_each(|what| j.text("", what)));
@@ -1089,9 +1150,7 @@ impl<F: Files> Shop<F> {
             j.text("job", &alloc::format!("{home}-{:010}", job.no));
         }
         // Nobody but this device has it, or nobody knows, or the group has.
-        let (home, no) = package.called();
-        let home = hex(&self.group.absolute(home));
-        j.text("key", &alloc::format!("{home}-{no:010}"));
+        j.text("key", &self.key_of(package));
         j.text(
             "share",
             match package.share {

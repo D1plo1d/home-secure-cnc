@@ -5,19 +5,25 @@
 //! (`home-safe/docs/protocols/access.md`); the device works it out for each request.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use hs_access::{Asker, People, Who};
 use hs_wire::{ChangePartWhat, CommandWhat, RequestWhat as What};
 
-use crate::Shop;
+use crate::queue::Package;
+use crate::shop::{Station, Work};
+use crate::{Files, Shop};
 
 /// Something that can be allowed: what papers call it, what the app calls it, and whether
 /// members usually may. The names never change what they mean.
 pub type Permission = (&'static str, &'static str, bool);
 
+/// Permissions of every device (`hs_device`).
+const SHARE: &str = "device.share";
+const CAMERA: &str = "device.camera";
 const LOOK: &str = "printer.look";
-const ADD: &str = "printer.add";
+pub(crate) const ADD: &str = "printer.add";
 const QUEUE: &str = "printer.queue";
 const RUN: &str = "printer.run";
 const TAKE_BACK: &str = "printer.take-back";
@@ -32,6 +38,21 @@ pub const PERMISSIONS: [Permission; 6] = [
     (TAKE_BACK, "Take work back from other printers", false),
     (SETTINGS, "Change how printers are set up", false),
 ];
+
+/// The most things that a code can be made for, of those in the queue.
+const REPEATS: usize = 16;
+
+/// What can happen here, for others to do something about: what papers call it, and the app.
+pub const EVENTS: [(&str, &str); 2] = [
+    (DONE, "A print or another job is done"),
+    (FAILED, "A job went wrong"),
+];
+pub(crate) const DONE: &str = "printer.done";
+pub(crate) const FAILED: &str = "printer.failed";
+/// What somebody can be given a code for: make one more of something. It takes [`NEEDS`].
+pub const AGAIN: (&str, &str) = ("printer.again", "Make one more");
+/// The permission that whoever gives such a code needs.
+pub const NEEDS: &str = ADD;
 
 /// Who asks for something.
 #[derive(Clone, Copy, Debug)]
@@ -65,9 +86,28 @@ impl By<'_> {
         }
     }
 
-    /// Whether they may ask that.
+    /// Whether they may ask that. Whoever is to watch one print may look, and be given what
+    /// it takes to show them a film.
     pub(crate) fn may_ask(&self, what: &What) -> bool {
-        self.may(needs(what))
+        let looks = || match what {
+            What::Look => true,
+            What::ReadPart(part) => part.name == "film.js",
+            _ => false,
+        };
+        self.may(needs(what)) && (self.thing().is_none() || looks())
+    }
+
+    /// The one print that they may watch, if that is all: its key, as the app has it.
+    pub(crate) fn thing(&self) -> Option<&[u8]> {
+        match self {
+            Self::Asker(asker) => asker.thing(),
+            _ => None,
+        }
+    }
+
+    /// Whether they may let somebody else do some of what they may.
+    pub(crate) fn shares(&self) -> bool {
+        matches!(self, Self::Owner) || self.is_admin() || self.may(SHARE)
     }
 
     /// Which of all there is they may, for the app; `None`: all of it.
@@ -146,8 +186,71 @@ impl<F> Shop<F> {
         self.people = ruled.map(|people| Box::new(people.clone()));
     }
 
-    /// Whether somebody who is connected is to hear of what happens.
+    /// Whether somebody who is connected is to hear of what happens. Whoever may watch one
+    /// print asks for how that stands.
     pub fn may_hear(&self, asker: &Asker<'_>) -> bool {
-        asker.may(LOOK)
+        asker.may(LOOK) && asker.thing().is_none()
+    }
+
+    /// Whether somebody may see what the camera sees now: one who may watch one print, only
+    /// while that is what the first machine makes, which is the one it looks at.
+    pub fn may_watch(&self, asker: &Asker<'_>) -> bool {
+        let makes = |thing| {
+            self.stations
+                .first()
+                .is_some_and(|s| self.is_making(s, thing))
+        };
+        asker.may(CAMERA) && asker.thing().is_none_or(makes)
+    }
+
+    /// The package that the app knows by this key.
+    pub(crate) fn package_by(&self, key: &[u8]) -> Option<&Package> {
+        let mut all = self.queue.packages.iter();
+        all.find(|package| self.key_of(package).as_bytes() == key)
+    }
+
+    /// What the app knows a package by, the same on every device that has it.
+    pub(crate) fn key_of(&self, package: &Package) -> String {
+        let (home, no) = package.called();
+        let home = crate::group::hex(&self.group.absolute(home));
+        alloc::format!("{home}-{no:010}")
+    }
+
+    pub(crate) fn is_making(&self, station: &Station, key: &[u8]) -> bool {
+        let Work::Making(job) = station.work else {
+            return false;
+        };
+        let package = self.queue.package_of(&job);
+        package.is_some_and(|package| self.key_of(package).as_bytes() == key)
+    }
+
+    /// What has happened that other devices can be told to do something about
+    /// (`hs_device::Machine::happened`): one of [`EVENTS`].
+    pub fn happened(&mut self) -> Option<&'static str> {
+        (!self.happened.is_empty()).then(|| self.happened.remove(0))
+    }
+
+    /// What can be made once more, by name and by what [`Shop::again`] is told.
+    pub fn can_repeat(&self) -> Vec<(String, Vec<u8>)> {
+        let all = self.queue.packages.iter().filter(|p| p.origin.is_none());
+        let all = all.map(|p| (p.name.clone(), self.key_of(p).into_bytes()));
+        all.take(REPEATS).collect()
+    }
+}
+
+impl<F: Files> Shop<F> {
+    /// Has one more made of something ([`Shop::can_repeat`]). `false`: it is not in the queue
+    /// any more, or there is no room.
+    pub fn again(&mut self, key: &[u8]) -> bool {
+        let Some(package) = self.package_by(key).filter(|p| p.origin.is_none()) else {
+            return false;
+        };
+        let more = What::ChangePackage(hs_wire::ChangePackage {
+            package: package.id,
+            what: Some(hs_wire::ChangePackageWhat::Copies(
+                u32::from(package.copies) + 1,
+            )),
+        });
+        self.press(more, &mut []).is_ok()
     }
 }

@@ -692,6 +692,8 @@ pub type Random = fn(&mut [u8]);
 #[derive(Debug)]
 pub struct Shop<F> {
     /// Who may do what, if admins have said so: see [`Self::set_people`].
+    /// What others can do something about, and have not been told.
+    pub(crate) happened: Vec<&'static str>,
     pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
     /// The machines.
     pub stations: Vec<Station>,
@@ -786,6 +788,7 @@ impl<F: Files> Shop<F> {
         let count = stations.len();
         Self {
             people: None,
+            happened: Vec::new(),
             most_machines: count,
             codes: Vec::new(),
             rolls: Vec::new(),
@@ -1482,6 +1485,13 @@ impl<F: Files> Shop<F> {
             if let Some(ended) = status.ended.filter(|_| !status.job) {
                 self.ends_at(i, ended, &status);
                 self.stations[i].work = Work::Done(job, ended);
+                // Whoever gives something up knows.
+                if ended != Ended::Cancelled && self.happened.len() < 8 {
+                    self.happened.push(match ended {
+                        Ended::Done => crate::access::DONE,
+                        _ => crate::access::FAILED,
+                    });
+                }
                 self.changed();
                 // A belt carries away what it made and has room for the next.
                 // What went wrong a person has to look at.
