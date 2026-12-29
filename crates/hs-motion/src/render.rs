@@ -793,6 +793,14 @@ impl Renderer {
         self.own.first_mut()
     }
 
+    /// Has one of them come to rest from where it is.
+    pub(crate) fn brake_own(&mut self, line: usize, accel: f32) {
+        let behind = [self.lag, TICKS_PER_SAMPLE];
+        if let Some(own) = self.own.first_mut() {
+            own.brake(line, accel, behind);
+        }
+    }
+
     /// Whether one of them is where it was to go, with its last pulse out.
     pub(crate) fn is_there(&self, line: usize) -> bool {
         let is_there = |own: &Motors| own.is_there(line, self.lag);

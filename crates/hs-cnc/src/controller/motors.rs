@@ -8,8 +8,9 @@
 
 use super::{Controller, E, Feels, Hold, Pace, Purpose, Seek, Then, Trouble};
 use crate::motor::{LIFTS, Tries, straighten};
+use crate::gcode::Line;
 use crate::{Carriages, Driven, EXTRUDERS, Gantry, MORE_MOTORS, Profile, Role, Value, Words};
-use hs_motion::{AXES, Beam, Move};
+use hs_motion::{AXES, AxisLimits, Beam, Move};
 use libm::fabsf;
 
 /// The first extruder's motor and all of [`Profile::motors`], for what goes by the line of the
@@ -1033,10 +1034,11 @@ impl<const N: usize> Controller<N> {
                 let bit = 1 << (i + AXES);
                 self.limp = self.limp & !bit | if on == 0.0 { bit } else { 0 };
             }
-            let waits = now.goes && now.waits || until.is_some() || set.is_some();
+            let rests = now.goes && now.waits || until.is_some() || set.is_some();
+            let syncs = waits.is_some_and(|waits| waits != 0.0);
             if self.is_reading() {
                 self.was_moved(now);
-            } else if waits || !self.engine.is_there(line) {
+            } else if rests || (now.goes || syncs) && !self.engine.is_there(line) {
                 self.after(Then::Manual(now));
             } else if now.goes {
                 // It sets off when the next move does, and nothing waits for it.
@@ -1077,38 +1079,62 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// The line of its own that such a motor has, after the first four.
-    fn own_line(&self, motor: u8) -> Option<usize> {
-        let motor = self.profile.motors[usize::from(motor)]?;
-        usize::from(motor.line).checked_sub(AXES)
+    /// The line of its own that a `[manual_stepper]` has, after the first four, if this is one:
+    /// a bit of [`Driven`].
+    pub(super) fn own_line(&self, motor: usize) -> Option<usize> {
+        let motor = self.profile.motors.get(motor.checked_sub(AXES)?)?.as_ref()?;
+        let line = usize::from(motor.line).checked_sub(AXES);
+        line.filter(|_| matches!(motor.role, Role::Manual(..)))
     }
 
-    /// Whether a motor that goes by itself is there, or all of them are. If it is one that stops
-    /// at its switch it is told to.
-    pub(super) fn has_come(&mut self, now: &mut Option<Manual>) -> bool {
-        let Some(now) = now else {
-            return (0..hs_motion::LINES).all(|line| self.engine.is_there(line));
+    /// All that have one, as bits.
+    pub(super) fn own_mask(&self) -> u16 {
+        let all = AXES..AXES + self.profile.motors.len();
+        all.filter(|motor| self.own_line(*motor).is_some())
+            .fold(0, |all, motor| all | 1 << motor)
+    }
+
+    /// Whether every motor that goes by itself is there.
+    pub(super) fn all_there(&self) -> bool {
+        (0..hs_motion::LINES).all(|line| self.engine.is_there(line))
+    }
+
+    /// Whether the motor that goes by itself is there that this is about, or all of them.
+    pub(super) fn has_come(&self, then: Then) -> bool {
+        let line = match then {
+            Then::Manual(now) => self.own_line(usize::from(now.motor) + AXES),
+            Then::Axis(line, _) => Some(line.into()),
+            Then::Force(now) => self.own_line(now.motor),
+            _ => return self.all_there(),
         };
-        let Some(line) = self.own_line(now.motor) else {
-            return true;
+        line.is_none_or(|line| self.engine.is_there(line))
+    }
+
+    /// If one goes until its switch does something, and it has, it is told to stop.
+    pub(super) fn stop_at_switch(&mut self) {
+        let Some(Hold::Alone(Then::Manual(mut now))) = self.hold else {
+            return;
         };
+        let line = self.own_line(usize::from(now.motor) + AXES);
         if let (Some((closes, _)), false, true) = (now.until, now.hit, now.moves) {
             let feels = match closes {
                 true => Feels::Own(now.motor),
                 false => Feels::Not(now.motor),
             };
-            if self.is_pressed(E, feels) {
+            if self.is_pressed(E, feels)
+                && let Some(line) = line
+            {
                 now.hit = true;
                 self.engine.brake_alone(line, now.accel);
+                self.hold = Some(Hold::Alone(Then::Manual(now)));
             }
         }
-        self.engine.is_there(line)
     }
 
     /// Goes on with one that has a line of its own, and is there. All rests.
     fn own_on(&mut self, line: usize, mut now: Manual) -> Result<(), Trouble> {
         if !self.engine.is_there(line) {
-            self.hold = Some(Hold::Alone(Some(now)));
+            self.hold = Some(Hold::Alone(Then::Manual(now)));
             return Ok(());
         }
         let at = usize::from(now.motor) + 1;
@@ -1130,7 +1156,7 @@ impl<const N: usize> Controller<N> {
             if now.waits || now.until.is_some() {
                 self.engine.set_off();
                 now.moves = true;
-                self.hold = Some(Hold::Alone(Some(now)));
+                self.hold = Some(Hold::Alone(Then::Manual(now)));
             }
         }
         Ok(())
@@ -1200,10 +1226,7 @@ impl<const N: usize> Controller<N> {
     /// since the power was gone.
     pub(super) fn own_stand(&mut self) {
         for i in 0..self.profile.motors.len() {
-            let is_manual = |motor: &crate::Motor| matches!(motor.role, Role::Manual(..));
-            if self.profile.motors[i].as_ref().is_some_and(is_manual)
-                && let Some(line) = self.own_line(i as u8)
-            {
+            if let Some(line) = self.own_line(i + AXES) {
                 let axis = self.train.axes[line];
                 let at = axis.map_or(self.train.pushers[i + 1].at, |axis| axis.sent as f32);
                 self.engine.set_alone(line, at);
@@ -1215,7 +1238,7 @@ impl<const N: usize> Controller<N> {
     /// Goes on with that. The machine rests. It gets the line of the filament for as long as it
     /// takes, if it has none of its own.
     pub(super) fn manual_on(&mut self, mut now: Manual) -> Result<(), Trouble> {
-        if let Some(line) = self.own_line(now.motor) {
+        if let Some(line) = self.own_line(usize::from(now.motor) + AXES) {
             return self.own_on(line, now);
         }
         let at = usize::from(now.motor) + 1;

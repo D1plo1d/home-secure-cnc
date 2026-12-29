@@ -212,6 +212,9 @@ def run(klipper, config, job, out):
             kin = printer.lookup_object("toolhead").get_kinematics()
             for stepper in kin.get_steppers():
                 steps[stepper.get_name()] = expand(stepper)
+            for _, manual in printer.lookup_objects("manual_stepper"):
+                for stepper in manual.get_steppers():
+                    steps[stepper.get_name()] = expand(stepper)
             extruder = printer.lookup_object("extruder")
             steps["extruder"] = expand(extruder.extruder_stepper.stepper)
             for when, what, notes in (

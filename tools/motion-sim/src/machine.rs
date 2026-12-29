@@ -808,6 +808,10 @@ impl<const N: usize> Machine<N> {
                 continue;
             }
             let line = usize::from(motor.line);
+            if matches!(motor.role, Role::Manual(..)) || line == 3 {
+                inputs.more[i] = (self.ends_of)(self.motors.height(i + 4));
+                continue;
+            }
             if line > 3 && motor.role != Role::Carriage {
                 // Another carriage beside the first one of its axis.
                 let rows = self.profile.rows.expect("it has lines of its own");
@@ -821,10 +825,6 @@ impl<const N: usize> Machine<N> {
                     at[axis] <= end
                 };
                 inputs.more[i] = self.switches && there;
-                continue;
-            }
-            if line == 3 {
-                inputs.more[i] = (self.ends_of)(self.motors.height(i + 4));
                 continue;
             }
             if motor.role == Role::Carriage {

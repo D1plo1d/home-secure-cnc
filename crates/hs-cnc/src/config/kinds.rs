@@ -23,6 +23,8 @@ pub(super) struct Frame<'a> {
     /// The sections of the first motors of X, Y and Z, and what they are called if one is wrong.
     pub firsts: [(&'a str, &'static str); 3],
     pub generic: Option<Generic<'a>>,
+    /// Motors beyond the first three that move the head too.
+    pub more: [Option<Line>; LINES],
 }
 
 impl Frame<'_> {
@@ -41,6 +43,7 @@ impl Frame<'_> {
             swing: None,
             firsts: firsts.map(|name| (name, name)),
             generic: None,
+            more: [None; LINES],
         }
     }
 }
@@ -689,10 +692,10 @@ impl Settings {
             stepper(config, c, 2)?,
             stepper(config, "extruder", 3)?,
         ];
-        let frame = Frame::new(Kinematics::Winch(anchors), steppers, [low, high], TOWERS);
+        let mut frame = Frame::new(Kinematics::Winch(anchors), steppers, [low, high], TOWERS);
+        frame.more = more;
         let all = Self::others(config, frame, out)?;
         let profile = &mut all.profile;
-        profile.engine.machine.more = more;
         profile.home = [HomeConfig {
             by_hand: true,
             stalls: false,
@@ -755,6 +758,7 @@ impl Settings {
             round: None,
             swing: None,
             firsts,
+            more: [None; LINES],
             generic: Some(generic),
         };
         let all = Self::others(config, frame, out)?;

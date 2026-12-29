@@ -498,7 +498,7 @@ impl Settings {
         } = frame;
         let mut more = match &frame.generic {
             Some(generic) => generic.more(config)?,
-            None => [None; LINES],
+            None => frame.more,
         };
         let mut rows = frame.generic.as_ref().map(|generic| generic.rows);
         if config.has(OTHER)
@@ -742,7 +742,7 @@ impl Settings {
             true => feeders(config, &mut motors, first, [max_speed, accel])?,
             false => [Some(first), None, None, None],
         };
-        motors.add_named()?;
+        motors.add_named(&mut engine.machine.more)?;
         let motors = motors.all;
         let lifts = 1 + motors
             .iter()
@@ -2307,7 +2307,9 @@ impl Motors<'_, '_> {
     }
 
     /// Those with a name.
-    fn add_named(&mut self) -> Result<(), Wrong> {
+    /// Those that people give a name. One that nothing else takes along gets a line of its own as
+    /// long as there are any, and has to share that of the filament otherwise.
+    fn add_named(&mut self, more: &mut [Option<Line>; LINES]) -> Result<(), Wrong> {
         let config = self.config;
         for section in config.sections() {
             let Some((kind, _)) = section.split_once(' ') else {
@@ -2338,7 +2340,19 @@ impl Motors<'_, '_> {
                     ],
                 ),
             };
-            self.add(section, known, 3, role, (section, None))?;
+            let own = matches!(role, Role::Manual(..))
+                .then(|| more.iter().position(Option::is_none))
+                .flatten();
+            let line = own.map_or(3, |own| (self.steppers.len() + own) as u8);
+            self.add(section, known, line, role, (section, None))?;
+            if let Some(own) = own
+                && let Some(added) = self.all.iter().flatten().last()
+            {
+                more[own] = Some(Line {
+                    stepper: motor(line, added.steps, false),
+                    goes: Goes::Alone,
+                });
+            }
         }
         Ok(())
     }

@@ -142,9 +142,7 @@ impl<const N: usize> Engine<N> {
 
     /// Has one that is on its way come to rest, that hard, or at once if that is zero.
     pub fn brake_alone(&mut self, line: usize, accel: f32) {
-        if let Some(own) = self.renderer.own() {
-            own.brake(line, accel);
-        }
+        self.renderer.brake_own(line, accel);
     }
 
     /// Where all of those are meant to be now, in millimetres.

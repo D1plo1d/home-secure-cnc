@@ -862,9 +862,8 @@ enum Change {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hold {
     Moves(Then),
-    /// Until a motor that goes by itself is there. Without one until all are, and then the job is
-    /// over.
-    Alone(Option<Manual>),
+    /// Until the motor that goes by itself is there that this is about, or all of them.
+    Alone(Then),
     /// So many milliseconds after [`Controller::moments`] was this. The motors let go then,
     /// if that is what it is for.
     Until(u32, u32, bool),
@@ -1276,6 +1275,16 @@ pub struct Space<const N: usize> {
     at: [f32; weigh::PLACES],
     felt: [(f32, f32); weigh::SAMPLES],
     heard: [eddy::Heard; eddy::HEARD],
+}
+
+impl Rooms {
+    /// The same with room for motors that go by themselves.
+    pub fn and(self, owns: hs_motion::Owns) -> Self {
+        Self {
+            motion: self.motion.and(owns),
+            ..self
+        }
+    }
 }
 
 #[cfg(feature = "lent")]
@@ -3516,18 +3525,13 @@ impl<const N: usize> Controller<N> {
                 self.then(then);
                 return true;
             }
-            Some(Hold::Alone(mut manual)) => {
-                let is_there = self.has_come(&mut manual);
-                self.hold = Some(Hold::Alone(manual));
-                if !is_there {
-                    return false;
+            Some(Hold::Alone(then)) => {
+                let is_there = self.has_come(then);
+                if is_there {
+                    self.hold = None;
+                    self.then(then);
                 }
-                self.hold = None;
-                match manual {
-                    Some(manual) => self.then(Then::Manual(manual)),
-                    None => self.then(Then::Finish),
-                }
-                return true;
+                return is_there;
             }
             Some(Hold::Until(from, ms, lets)) => {
                 if self.moments.wrapping_sub(from) < ms.saturating_mul(MOMENTS) {
@@ -3831,7 +3835,7 @@ impl<const N: usize> Controller<N> {
                 if self.engine.is_there(line.into()) {
                     self.axis_on(line.into(), axis);
                 } else {
-                    self.hold = Some(Hold::Moves(then));
+                    self.hold = Some(Hold::Alone(then));
                 }
             }
             Then::Shape => self.shape(),
@@ -3860,7 +3864,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
-            Then::Finish if !self.has_come(&mut None) => self.hold = Some(Hold::Alone(None)),
+            Then::Finish if !self.all_there() => self.hold = Some(Hold::Alone(then)),
             Then::Finish => self.finish(Ended::Done),
         }
     }
@@ -6815,6 +6819,9 @@ impl<const N: usize> Controller<N> {
         let Some(mut now) = self.force else { return };
         let line = self.line_of(now.motor);
         let towers = self.is_curved() && line < 3 && !self.apart;
+        if let Some(own) = self.own_line(now.motor) {
+            return self.force_own(own, now);
+        }
         if now.moves {
             self.driven = self.all_together();
             if towers {
@@ -6850,7 +6857,7 @@ impl<const N: usize> Controller<N> {
         self.drive_only(line, 1 << now.motor);
         if line != E && self.profile.engine.machine.more.iter().any(Option::is_some) {
             // Others that go by the same axes are not in the first lines.
-            let feeds = self.line_mask(E);
+            let feeds = self.line_mask(E) | self.own_mask();
             self.driven.on = self.driven.on & feeds | 1 << now.motor;
         }
         now.from = self.engine.end();
@@ -6871,7 +6878,7 @@ impl<const N: usize> Controller<N> {
             let machine = &self.profile.engine.machine;
             let own = line.checked_sub(AXES).and_then(|more| machine.more[more]);
             let goes = match own.map(|line| line.goes) {
-                None => machine.kinematics.alone(line),
+                None | Some(Goes::Alone) => machine.kinematics.alone(line),
                 // The others are let go of, so any way that takes it as far is right.
                 Some(Goes::By(share)) => {
                     let by = share.of();
@@ -6912,6 +6919,32 @@ impl<const N: usize> Controller<N> {
         if pushed.is_err() {
             self.fail(Trouble::CannotDo);
         }
+    }
+
+    /// The same for a motor that has a line of its own.
+    fn force_own(&mut self, line: usize, mut now: Force) {
+        if now.moves {
+            // Nobody takes any notice.
+            self.engine.set_alone(line, now.from[0]);
+            now.moves = false;
+            self.force = (now.left > 0).then_some(Force {
+                by: -now.by,
+                left: now.left.saturating_sub(1),
+                ..now
+            });
+            if now.left > 0 {
+                self.hold = Some(self.waits(BUZZ.3[usize::from(now.left % 2 == 0)]));
+            }
+            return;
+        }
+        now.moves = self.engine.is_there(line);
+        self.force = None;
+        if now.moves {
+            now.from[0] = self.engine.alone()[line];
+            self.engine.go_alone(line, now.by, now.speed, now.accel);
+            self.engine.set_off();
+        }
+        self.hold = Some(Hold::Alone(Then::Force(now)));
     }
 
     /// Whether there is anything at which the boards stop its motors by themselves.
@@ -7981,6 +8014,7 @@ impl<const N: usize> Controller<N> {
                 self.engine.brake(accel);
             }
         }
+        self.stop_at_switch();
         self.seen |= !inputs.no_filament;
         if self.wheel.0 != inputs.wheel {
             let turns = self.wheel.1.wrapping_add(1);

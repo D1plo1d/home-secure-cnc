@@ -329,6 +329,8 @@ struct Motor {
     /// On its way by itself, or about to.
     free: Option<Free>,
     waits: Option<Free>,
+    /// It is to be where it is meant to be at once, and not as late as the rest.
+    hurries: bool,
     /// Samples since it has stood still.
     still: u32,
 }
@@ -353,6 +355,7 @@ impl Motors {
                 past,
                 free: None,
                 waits: None,
+                hurries: false,
                 still: u32::MAX,
             }),
             now: 0,
@@ -403,6 +406,9 @@ impl Motors {
                 motor.at = free.at();
                 if free.is_over() {
                     motor.free = None;
+                    if core::mem::take(&mut motor.hurries) {
+                        motor.past.fill(motor.at as i32);
+                    }
                 } else {
                     free.ticks += ticks;
                 }
@@ -414,6 +420,9 @@ impl Motors {
     /// Where one is to be now that everything is that many samples late.
     pub(crate) fn at(&self, line: usize, lag: u32) -> i64 {
         let motor = &self.all[line];
+        if motor.hurries {
+            return motor.at;
+        }
         let ago = (self.now + KEPT - lag as usize) % KEPT;
         // Only differences between them are used: none goes 2 m in 100 ms.
         let low = motor.past[ago];
@@ -430,6 +439,7 @@ impl Motors {
         let motor = &mut self.all[line];
         motor.at = at;
         (motor.free, motor.waits) = (None, None);
+        motor.hurries = false;
         motor.past.fill(at as i32);
     }
 
@@ -454,12 +464,18 @@ impl Motors {
         motor.free.is_none() && motor.waits.is_none() && motor.still > lag + 1
     }
 
-    /// Has one come to rest.
-    pub(crate) fn brake(&mut self, line: usize, accel: f32) {
+    /// Has one come to rest from where it really is, which is so many samples, of so many ticks,
+    /// behind.
+    pub(crate) fn brake(&mut self, line: usize, accel: f32, [lag, ticks]: [u32; 2]) {
         let motor = &mut self.all[line];
         motor.waits = None;
-        if let Some(free) = &mut motor.free {
+        if let Some(free) = &mut motor.free
+            && !motor.hurries
+        {
+            free.ticks = free.ticks.saturating_sub(lag * ticks);
             free.brake(accel);
+            motor.at = free.at();
+            motor.hurries = true;
         }
     }
 
