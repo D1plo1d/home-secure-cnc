@@ -72,8 +72,9 @@ machines that are not there, and none of it with a real camera, a real lens or r
   makes H.264 as well is asked for JPEGs meanwhile, until a minute after the last look. One that makes nothing but
   H.264 cannot do this, and the machine says so.
 
-There is one USB port, so of two cameras one is a device of its own at least. `bench/device` counts what a look
-takes: 1280 x 720 dots, read and searched, @@COUNT@@ instructions, which on the S31 should be a third to half a
+There is one USB port, so of two cameras one is a device of its own at least, and both are if a board of the
+printer's own has the port ([`boards.md`](boards.md)). `bench/device` counts what a look
+takes: 1280 x 720 dots, read and searched, about 100 million instructions for a part, which on the S31 should be a third to half a
 second. The job waits for that long, several times for each part.
 
 **What to buy.** It has to be sharp from a few centimetres, which most webcams are not: one whose lens can be
