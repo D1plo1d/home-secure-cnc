@@ -38,7 +38,7 @@ pub struct Table {
     pub usual: &'static [(&'static str, u32)],
 }
 
-/// Klipper's names for them, in the order of [`TABLES`].
+/// Klipper's names for them, in the order of its tables.
 pub const KINDS: [&str; 6] = [
     "tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660",
 ];

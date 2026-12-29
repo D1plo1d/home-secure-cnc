@@ -14,7 +14,7 @@ const KELVIN: f64 = 273.15;
 pub(crate) const POINTS: usize = 6;
 
 /// A sensor whose voltage a pin reads: a thermistor between the pin and ground, with a resistor
-/// to the supply, or what [`Curve`] has.
+/// to the supply, or what a table has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thermistor {
     curve: Curve,
