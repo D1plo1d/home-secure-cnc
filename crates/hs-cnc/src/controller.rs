@@ -1341,6 +1341,180 @@ impl Rooms {
     }
 }
 
+/// How a machine is that has just been switched on, for a new one, or for one that becomes another. The second gets one
+/// thing after the other: all at once it would take the stack twice.
+macro_rules! switched_on {
+    ($does:ident($to:expr), $rooms:ident, $profile:ident, $delay:expr) => {
+        $does! { $to;
+        profile: *$profile,
+        engine: Engine::with($rooms.motion, &$profile.engine, Self::start($profile)).expect("it is sound"),
+        heaters: $profile.heaters.map(|h| h.map(Heater::new)),
+        power: [0.0; HEATERS],
+        extras: Works::new(&$profile.extras),
+        temps: [0.0; SENSORS],
+        odd: [(0, 0); SENSORS],
+        look_in: 0,
+        state: State::Idle,
+        delay: $delay,
+        far: 0,
+        ahead: 0,
+        now: 0,
+        since: 0,
+        fresh: true,
+        fed: $rooms.fed,
+        fed_from: 0,
+        fed_to: 0,
+        line: [0; LINE],
+        line_len: 0,
+        line_no: 0,
+        names: Names::NONE,
+        script: Script::new($rooms.text),
+        ends: None,
+        called: 0,
+        began: 0,
+        jobs: 0,
+        job: false,
+        feeds: [None; 2],
+        opened: 0,
+        feed: 0,
+        soon: None,
+        len: 0,
+        ended: None,
+        trouble: None,
+        modes: FRESH,
+        saved: [None; SAVED],
+        hold: None,
+        arc: None,
+        homing: None,
+        leveling: None,
+        driven: Driven::FIRST,
+        adjust: None,
+        train: Train::new($profile),
+        how_felt: Samples::USUAL,
+        straight: false,
+        pressed_too: 0,
+        buttons: 0,
+        climate: Climate::NEW,
+        fumes: false,
+        turns: [UNKNOWN; FANS],
+        turning_fans: Fans::NEW,
+        skips: false,
+        hall: None,
+        pushes: None,
+        went: (0, 0),
+        jumps: [None; 2],
+        soaked: -1.0,
+        clear: 0.0,
+        wiped: 0,
+        limp: 0,
+        drives: [None; DRIVES],
+        driven_anew: 0,
+        swells: Swells::new($profile.more.swelling.as_ref()),
+        lifts_anew: false,
+        given: [[f32::NAN; MESH]; MESH],
+        prepared: false,
+        anew: false,
+        within: None,
+        shifted: false,
+        shaking: None,
+        measured: false,
+        returning: None,
+        bend: Bend::NONE,
+        calls: false,
+        calling: false,
+        kept: None,
+        before: ([0.0; 3], 0.0, [0.0; HEATERS]),
+        tired: false,
+        partial: false,
+        measures: false,
+        pending: None,
+        loops: [(0, 0); LOOPS],
+        looping: 0,
+        looped: false,
+        force: None,
+        tilt: tilt_of($profile),
+        skews: $profile.more.skews.unwrap_or([None; SKEWS]),
+        told: Told::Nothing,
+        tells: 0,
+        put: None,
+        marks: [0; 2],
+        zero_before: [0.0; 3],
+        tool: $profile.tools.first(),
+        // The same place of the bed for each of them.
+        zeros: $profile.offset.map(|[x, y]| [-x, -y, 0.0]),
+        cools: None,
+        connected: 0.0,
+        mesh: None,
+        apart: false,
+        pin: None,
+        seek: None,
+        rise: weigh::Rise::NONE,
+        crashes: crash::Crashes::NONE,
+        arms: None,
+        armed: None,
+        halted: false,
+        turning: None,
+        touch_off: None,
+        pressed: [false; 3],
+        felt: false,
+        homed: $profile.known(),
+        zero: [0.0; 3],
+        speed: 1.0,
+        layer: 0,
+        layers: [0; LAYERS],
+        laying: 0,
+        lines: [0; LAYERS],
+        opens: false,
+        height: 0.0,
+        minutes_left: None,
+        waits: (0, false),
+        used_before: 0.0,
+        seen: true,
+        gone: 0,
+        watched: true,
+        wheel: (false, 0, 0),
+        due: None,
+        was: [0; AXES],
+        across: false,
+        furthest: 0,
+        pull: 0.0,
+        back: [0.0; 2],
+        laid: None,
+        fan: 0.0,
+        fans: [Fan::new($profile.fan), Fan::new($profile.nozzle_fan.fan)],
+        moments: 0,
+        loose: false,
+        changes: [(0, Change::Fan(0.0)); CHANGES],
+        changes_waiting: 0,
+        spindle: 0.0,
+        coolant: false,
+        power_share: 1.0,
+        // Until the first look.
+        open: true,
+        uncooled: true,
+        kept_in: None,
+        burnt: None,
+        reason: Reason::Asked,
+        aside: None,
+        parked: false,
+        reheat: [0.0; HEATERS],
+        bed_rests: 0.0,
+        spindle_before: 0.0,
+        boards: Boards::None,
+        }
+    };
+}
+
+macro_rules! made {
+    ($to:expr; $($name:ident: $is:expr,)*) => { Self { $($name: $is,)* } };
+}
+
+macro_rules! remade {
+    ($to:expr; $($name:ident: $is:expr,)*) => {
+        $($to.$name = $is;)*
+    };
+}
+
 /// A 3D printer or CNC machine, with room for `N` queued moves.
 ///
 /// Call [`Self::render`] for pulses, [`Self::work`] again and again in between,
@@ -1603,7 +1777,11 @@ impl<const N: usize> Controller<N> {
     /// sense.
     #[cfg(not(feature = "lent"))]
     pub fn new(profile: &Profile, delay: f32) -> Option<Self> {
-        Self::is_sound(profile, delay).then(|| Self::with(Rooms::new(N), profile, delay))
+        Self::is_sound(profile, delay).then(|| {
+            let mut new = Self::with(Rooms::new(N), profile, delay);
+            new.wake();
+            new
+        })
     }
 
     fn start(profile: &Profile) -> [f32; 3] {
@@ -1633,187 +1811,36 @@ impl<const N: usize> Controller<N> {
             fed: core::mem::take(&mut self.fed),
             text: self.script.take_room(),
         };
-        *self = Self::fresh(rooms, profile, self.delay);
+        self.refresh(rooms, profile);
         self.wake();
         true
     }
 
-    /// The same as `new`, in this room, which has to be for `N` moves.
+    /// The same as `new`, in this room, which has to be for `N` moves. It is to be told to [`wake`](Self::wake)
+    /// where it stays: doing that here would take the stack twice.
     ///
     /// # Panics
     ///
     /// If the profile makes no [sense](Self::is_sound).
     #[inline(never)]
     pub fn with(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
-        let mut new = Self::fresh(rooms, profile, delay);
-        new.wake();
-        new
+        Self::fresh(rooms, profile, delay)
     }
 
     /// On its own, and straight to where it goes, for the stack that it takes.
     #[inline(never)]
     fn fresh(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
-        let engine = Engine::with(rooms.motion, &profile.engine, Self::start(profile));
-        Self {
-            profile: *profile,
-            engine: engine.expect("it is sound"),
-            heaters: profile.heaters.map(|h| h.map(Heater::new)),
-            power: [0.0; HEATERS],
-            extras: Works::new(&profile.extras),
-            temps: [0.0; SENSORS],
-            odd: [(0, 0); SENSORS],
-            look_in: 0,
-            state: State::Idle,
-            delay,
-            far: 0,
-            ahead: 0,
-            now: 0,
-            since: 0,
-            fresh: true,
-            fed: rooms.fed,
-            fed_from: 0,
-            fed_to: 0,
-            line: [0; LINE],
-            line_len: 0,
-            line_no: 0,
-            names: Names::NONE,
-            script: Script::new(rooms.text),
-            ends: None,
-            called: 0,
-            began: 0,
-            jobs: 0,
-            job: false,
-            feeds: [None; 2],
-            opened: 0,
-            feed: 0,
-            soon: None,
-            len: 0,
-            ended: None,
-            trouble: None,
-            modes: FRESH,
-            saved: [None; SAVED],
-            hold: None,
-            arc: None,
-            homing: None,
-            leveling: None,
-            driven: Driven::FIRST,
-            adjust: None,
-            train: Train::new(profile),
-            how_felt: Samples::USUAL,
-            straight: false,
-            pressed_too: 0,
-            buttons: 0,
-            climate: Climate::NEW,
-            fumes: false,
-            turns: [UNKNOWN; FANS],
-            turning_fans: Fans::NEW,
-            skips: false,
-            hall: None,
-            pushes: None,
-            went: (0, 0),
-            jumps: [None; 2],
-            soaked: -1.0,
-            clear: 0.0,
-            wiped: 0,
-            limp: 0,
-            drives: [None; DRIVES],
-            driven_anew: 0,
-            swells: Swells::new(profile.more.swelling.as_ref()),
-            lifts_anew: false,
-            given: [[f32::NAN; MESH]; MESH],
-            prepared: false,
-            anew: false,
-            within: None,
-            shifted: false,
-            shaking: None,
-            measured: false,
-            returning: None,
-            bend: Bend::NONE,
-            calls: false,
-            calling: false,
-            kept: None,
-            before: ([0.0; 3], 0.0, [0.0; HEATERS]),
-            tired: false,
-            partial: false,
-            measures: false,
-            pending: None,
-            loops: [(0, 0); LOOPS],
-            looping: 0,
-            looped: false,
-            force: None,
-            tilt: tilt_of(profile),
-            skews: profile.more.skews.unwrap_or([None; SKEWS]),
-            told: Told::Nothing,
-            tells: 0,
-            put: None,
-            marks: [0; 2],
-            zero_before: [0.0; 3],
-            tool: profile.tools.first(),
-            // The same place of the bed for each of them.
-            zeros: profile.offset.map(|[x, y]| [-x, -y, 0.0]),
-            cools: None,
-            connected: 0.0,
-            mesh: None,
-            apart: false,
-            pin: None,
-            seek: None,
-            rise: weigh::Rise::NONE,
-            crashes: crash::Crashes::NONE,
-            arms: None,
-            armed: None,
-            halted: false,
-            turning: None,
-            touch_off: None,
-            pressed: [false; 3],
-            felt: false,
-            homed: profile.known(),
-            zero: [0.0; 3],
-            speed: 1.0,
-            layer: 0,
-            layers: [0; LAYERS],
-            laying: 0,
-            lines: [0; LAYERS],
-            opens: false,
-            height: 0.0,
-            minutes_left: None,
-            waits: (0, false),
-            used_before: 0.0,
-            seen: true,
-            gone: 0,
-            watched: true,
-            wheel: (false, 0, 0),
-            due: None,
-            was: [0; AXES],
-            across: false,
-            furthest: 0,
-            pull: 0.0,
-            back: [0.0; 2],
-            laid: None,
-            fan: 0.0,
-            fans: [Fan::new(profile.fan), Fan::new(profile.nozzle_fan.fan)],
-            moments: 0,
-            loose: false,
-            changes: [(0, Change::Fan(0.0)); CHANGES],
-            changes_waiting: 0,
-            spindle: 0.0,
-            coolant: false,
-            power_share: 1.0,
-            // Until the first look.
-            open: true,
-            uncooled: true,
-            kept_in: None,
-            burnt: None,
-            reason: Reason::Asked,
-            aside: None,
-            parked: false,
-            reheat: [0.0; HEATERS],
-            bed_rests: 0.0,
-            spindle_before: 0.0,
-            boards: Boards::None,
-        }
+        switched_on!(made(()), rooms, profile, delay)
     }
 
-    fn wake(&mut self) {
+    /// The same for one that is there.
+    #[inline(never)]
+    fn refresh(&mut self, rooms: Rooms, profile: &Profile) {
+        switched_on!(remade(self), rooms, profile, self.delay);
+    }
+
+    /// The rest of being switched on.
+    pub fn wake(&mut self) {
         self.driven = self.all_together();
         self.engine.use_laser(self.tool == Kind::Laser);
         // Nothing may light before there is a job.

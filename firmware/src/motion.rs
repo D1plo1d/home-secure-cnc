@@ -926,6 +926,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     // No machine, and so no heat, until somebody has said what this drives.
     static SPACE: ConstStaticCell<Space<128>> = ConstStaticCell::new(Space::NEW);
     let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
+    controller.wake();
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; FIRST_SWITCHES];
