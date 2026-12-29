@@ -8,6 +8,7 @@
 //! job is read again up to a little before the place where it happened, and it goes on.
 
 use super::{Back, Controller, Fault, Kind, MOMENTS, Place, Returning, State};
+use crate::EXTRUDERS;
 
 /// What [`Controller::arms`] says while a print runs that is to notice this. No axis has that number.
 pub const CRASHES: u8 = 200;
@@ -112,6 +113,8 @@ impl<const N: usize> Controller<N> {
             laid: None,
             fed: 0.0,
             furthest: 0.0,
+            said: [0.0; EXTRUDERS],
+            riders: self.riders(),
         });
         self.state = State::Returning;
     }

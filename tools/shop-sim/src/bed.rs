@@ -45,6 +45,7 @@ impl Bed {
     /// belt.
     pub fn watch(&mut self, machine: &Machine, belt: bool) {
         let mut at = machine.position();
+        at[3] = machine.pushed();
         if belt {
             let up = at[1] * std::f64::consts::FRAC_1_SQRT_2;
             (at[1], at[2]) = (at[2] - up, up);

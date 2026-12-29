@@ -171,8 +171,11 @@ yes, and wherever a slot of the AMS will do, what is on the holder stays out of 
 Each metre comes off the roll that it came from. Printers of before this leave files with
 several filaments to others.
 
-**Not there:** slicing for several filaments in the app (add a file from another slicer); going
-on after a power cut in such a print; a sensor for each place, as the one there is feels what
+**After a power cut** such a print goes on as others do
+([how](machine.md#after-a-power-cut)). Where one nozzle serves for all, the app and the printer's
+screen say which filament has to come out of it before somebody has it carry on.
+
+**Not there:** slicing for several filaments in the app (add a file from another slicer); a sensor for each place, as the one there is feels what
 goes into the first print head, or behind a changer.
 
 ## A print that was cut short

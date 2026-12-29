@@ -1172,6 +1172,10 @@ impl<F: Files> Shop<F> {
             // It goes on with this, once a person has put that in.
             j.object("due", |j| write_material(j, material));
         }
+        if let Some(material) = self.has_in(station, &status) {
+            // It goes on with this, and nobody has seen to that since the power went.
+            j.object("in", |j| write_material(j, material));
+        }
     }
 
     fn write_spot(&self, j: &mut Json, station: &Station, k: usize, spot: &Spot) {

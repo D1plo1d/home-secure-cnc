@@ -616,6 +616,15 @@ impl<const N: usize> Machine<N> {
         }
     }
 
+    /// How much filament has gone in at all of its print heads.
+    pub fn pushed(&self) -> f64 {
+        let more = self.profile.feeders[1..].iter().flatten();
+        let more = more.filter_map(|feeder| feeder.motor);
+        more.fold(self.motors.position()[3], |all, motor| {
+            all + self.motors.height(motor.into())
+        })
+    }
+
     /// The axes that have no switch.
     pub fn by_hand(&self) -> [bool; 3] {
         self.profile.by_hand()

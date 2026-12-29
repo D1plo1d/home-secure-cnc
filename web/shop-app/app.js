@@ -410,7 +410,7 @@ function asks(station, i) {
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
       program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
       crashed: () => box("The head runs into something", "Again and again. Take away what is in its way, such as a corner that has come up, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
-      returned: () => box("Ready to go on", "It knows where it was, and the nozzle is full again. Wipe it clean, then carry on.", on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
+      returned: () => box("Ready to go on", `It knows where it was, and the nozzle is full again. ${live.in ? `${material(live.in)} has to come out of it.${spotsOf(station).length > 1 ? " If the changer was at work when the power went, bring it back first: Macros, under ⋯." : ""} ` : ""}Wipe it clean, then carry on.`, on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
       asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
   }

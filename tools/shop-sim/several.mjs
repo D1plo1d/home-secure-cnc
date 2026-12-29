@@ -13,21 +13,24 @@ process.env.SHOP_MACHINES = "ida,ada";
 const picture = (name) => shoot(page, `several-${name}`);
 const NAMES = { "#c8372d": "red", "#3565b5": "blue", "#f4f4f2": "white" };
 
-/** A few layers, each with a line in every colour. */
-function flag(colours, layers = 3) {
+/** A few layers, each with a line in every colour. `back`: filament goes back in between, or a little
+    comes out at the beginning of each way. */
+function flag(colours, layers = 3, back = 0) {
   const out = [`; filament_type = ${colours.map(() => "PLA").join(";")}`, `; filament_colour = ${colours.join(";")}`, "; layer_height = 0.2", "; nozzle_diameter = 0.4", "G28", "G90", "M83"];
   out.push(...colours.map((_, k) => `M104 T${k} S205`), "M109 T0 S205");
   for (let layer = 1; layer <= layers; layer += 1) {
     out.push(";LAYER_CHANGE", `G1 Z${(0.2 * layer).toFixed(2)} F600`);
     const order = colours.map((_, k) => k);
-    for (const k of layer % 2 ? order : order.reverse()) out.push(`T${k}`, `M109 T${k} S205`, `G1 X20 Y${40 + 20 * k} F9000`, `G1 X100 E${3 + k} F2400`);
+    for (const k of layer % 2 ? order : order.reverse()) out.push(`T${k}`, `M109 T${k} S205`, `G1 X20 Y${40 + 20 * k} F9000`, ...(back ? [`G1 E${back} F2100`] : []), `G1 X100 E${3 + k} F2400`, ...(back ? [`G1 E-${back} F2100`] : []));
   }
   return [...out, "G1 Z30 F600", ...colours.map((_, k) => `M104 T${k} S0`), ""].join("\n");
 }
 
 let running, browser, page, failed = false;
 try {
-  running = await start();
+  // One speed for all of it, slow enough to cut the power in the middle.
+  const env = { SHOP_SPEED: process.env.SHOP_SPEED || "8" };
+  running = await start(0, [], "", env);
   let app;
   ({ browser, page, app } = await visit(running, () => { failed = true; }));
   const sheet = app.locator("#sheet"), port = running.manifest.control_port;
@@ -97,8 +100,63 @@ try {
   await tap(card("Ida"), "It came out well");
   step("a colour can be another one than in the file");
 
+  /** The power goes in this layer, and somebody has it go on afterwards. */
+  const cutIn = async (name, layer) => {
+    const live = () => app.locator("body").evaluate((_, name) => shop.stations.find((s) => s.name === name).live, name);
+    const i = name === "Ida" ? 0 : 1;
+    for (let n = 0; !((await live()).layer >= layer); n += 1) { check(n < 2000, "it gets there"); await page.waitForTimeout(40); }
+    running.device.kill("SIGKILL");
+    await new Promise((r) => running.device.once("exit", r));
+    running = await start(port, [], "", env);
+    await page.goto(`http://localhost:${port}/?room=http://localhost:${port}`);
+    await page.click("#unlock");
+    await page.click("#device0");
+    await card(name).getByText(/^Go on with/).waitFor({ timeout: 30000 });
+    const there = (await bed(i)).lines;
+    await tap(card(name), "Go on");
+    await card(name).getByText("How high is it?").waitFor({ timeout: 120000 });
+    for (let n = 0; ; n += 1) {
+      check(n < 60, "it comes down");
+      const { at } = await bed(i);
+      let under = 0;
+      for (let k = 0; k < there.length; k += 5) {
+        const [a, b, c, d, z] = there.slice(k, k + 5);
+        if (at[0] > Math.min(a, c) - 0.6 && at[0] < Math.max(a, c) + 0.6 && at[1] > Math.min(b, d) - 0.6 && at[1] < Math.max(b, d) + 0.6) under = Math.max(under, z);
+      }
+      check(under > 0, "it is over the print");
+      const gap = at[2] - under - 0.1;
+      if (gap <= 0.015) break;
+      await card(name).getByRole("button", { name: `${gap > 1 ? 1 : gap > 0.1 ? 0.1 : 0.02} mm down`, exact: true }).click({ timeout: 20000 });
+      await page.waitForTimeout(250);
+    }
+    await tap(card(name), "It drags");
+    await card(name).getByText("Ready to go on").waitFor({ timeout: 120000 });
+  };
+  // In how many places of the file's there is something, and somewhere for the whole way.
+  const linesOf = async (i, colours) => {
+    const { lines } = await bed(i), all = new Map();
+    for (let k = 0; k < lines.length; k += 5) {
+      const [a, b, c, d, z] = lines.slice(k, k + 5), no = Math.round((b - 40) / 20), key = `${Math.round(z / 0.2)}/${no}`;
+      // What a nozzle was filled with lies elsewhere.
+      if (Math.abs(b - d) > 0.05 || Math.abs(b - 40 - 20 * no) > 0.1 || !colours.includes(no) || Math.min(a, c) < 19 || Math.max(a, c) > 101) continue;
+      const [from, to] = all.get(key) || [Infinity, -Infinity];
+      all.set(key, [Math.min(from, a, c), Math.max(to, a, c)]);
+    }
+    return [...all.values()].filter(([from, to]) => from < 21.5 && to > 98.5).length;
+  };
+
+  await add("Banner", flag(["#c8372d", "#3565b5"], 40, 1));
+  await cutIn("Ida", 9);
+  check(!await card("Ida").getByText("has to come out of it").count(), "each head has its own in it");
+  await tap(card("Ida"), "Carry on");
+  await card("Ida").getByText("Banner is done").waitFor({ timeout: 240000 });
+  const lines = await linesOf(0, [0, 1]);
+  check(lines === 80, `each layer has a line of both (${lines} of 80)`);
+  await tap(card("Ida"), "It came out well");
+  step("a print in two colours goes on after a power cut");
+
   // More than either printer has room for, unless somebody is there.
-  await add("Three", flag(["#c8372d", "#3565b5", "#f4f4f2"], 1));
+  await add("Three", flag(["#c8372d", "#3565b5", "#f4f4f2"], 1).replace("G1 X100 E4 F2400", Array.from({ length: 40 }, (_, k) => `G1 X${22 + 2 * k} E0.1 F300`).join("\n")));
   const three = app.locator(".package", { hasText: "Three" });
   await three.getByText("more filaments than a printer here has room for").waitFor({ timeout: 20000 });
   await picture("too-many");
@@ -113,6 +171,11 @@ try {
     await tap(card("Ada"), "Change it");
     await picture(`changing-to-${colour}`);
     await follow("Ada", /Printing|Three is done/);
+    if (colour !== "blue") continue;
+    await cutIn("Ada", 1);
+    await card("Ada").getByText("blue PLA has to come out of it.").waitFor();
+    await picture("has-to-come-out");
+    await tap(card("Ada"), "Carry on");
   }
   await card("Ada").getByText("Three is done").waitFor({ timeout: 120000 });
   await picture("three");

@@ -4,13 +4,13 @@
 
 mod works;
 
-use hs_cnc::{Ended, Reason, State};
+use hs_cnc::{Command, Ended, Reason, State};
 use hs_shop::{
     Can, Fit, Material, Needs, Never, NewRoll, On, Ons, RollId, Scanner, StationConfig, Step,
-    Strand, Which, Wish, Work, fit,
+    Store, Strand, Which, Wish, Work, fit,
 };
-use motion_sim::machine::HEADS;
-use works::{Works, package, part, printer};
+use motion_sim::machine::{HEADS, Machine, printer_profile};
+use works::{Card, Works, package, part, printer};
 
 fn of(kind: &str, colour: &str) -> Material {
     Material {
@@ -356,4 +356,108 @@ fn a_changer_is_told_which_of_its_places_it_is() {
     let blue = "; filament_type = PLA\n; filament_colour = #0000ff\nG28\nM83\nM109 S200\nG1 X10 Y10 Z0.2 F6000\nG1 X60 E3 F3000\n";
     let (feeds, _) = went(&mut works, "blue", blue);
     assert_eq!(feeds, [1]);
+}
+
+/// Four layers, each in both colours.
+fn tall() -> String {
+    let mut job = two_colours(RED, BLUE);
+    for layer in 2..=5 {
+        let up = 0.2 * f64::from(layer);
+        let lines = format!(
+            ";LAYER_CHANGE\nG1 Z{up:.1} F600\nT1\nG1 X60 E3 F1500\nG1 Y60 E3\nG1 X10 E3\nG1 Y10 E3\n\
+             T0\nG1 X60 E3\nG1 Y60 E3\nG1 X10 E3\nG1 Y10 E3\nG1 Z10\n"
+        );
+        job = job.replace("G1 Z10\n", &lines);
+    }
+    job.replace("mm] = 2.0, 6.0, 0", "mm] = 50.0, 54.0, 0")
+}
+
+#[test]
+fn after_a_power_cut_it_says_which_one_has_to_be_in() {
+    let card = Card::new(1 << 24);
+    let ada = || vec![printer("Ada", 250.0, 100)];
+    let mut works = Works::with_files(ada(), Store::Card(card.clone()));
+    let red = roll(&mut works, RED);
+    assert!(works.shop.is_loaded(0, 0, Some(red)));
+    let file = works.file("flag", &tall());
+    let mut flag = part("flag", 1, &[file]);
+    flag.wish.by_hand = true;
+    works.shop.add(package("Flag", 1, vec![flag])).unwrap();
+    works.shop.clear(0, true);
+    let waits = |w: &Works| {
+        let status = w.rigs[0].0.controller.status();
+        matches!(status.state, State::Waiting(Reason::Feed(_))) && !status.moving
+    };
+    let change = |works: &mut Works| {
+        works.step();
+        assert!(works.with(|shop, d| shop.change_to_next(0, d[0])));
+        follow(works);
+    };
+    // Those of the first layer, and into the third.
+    while works.rigs[0].0.controller.status().laying < 3 {
+        works.until(300, "it waits, or is there", |w| {
+            waits(w) || w.rigs[0].0.controller.status().laying == 3
+        });
+        if waits(&works) {
+            change(&mut works);
+        }
+    }
+    works.until(300, "it waits again", waits);
+    change(&mut works);
+    for _ in 0..200 {
+        works.step();
+    }
+    let in_it = works.shop.stations[0].spots[0].loaded.clone().unwrap();
+
+    // The power goes.
+    let kept = works.shop.to_bytes();
+    let [x, y, z, _] = works.rigs[0].0.position();
+    let mut works = Works::with_files(ada(), Store::Card(card.restart()));
+    works.rigs[0].0 = Machine::new(printer_profile(), [x, y, z]);
+    works.rigs[0].0.fed = true;
+    assert!(works.shop.restore_bytes(&kept));
+    assert!(works.shop.can_go_on(0));
+    works.with(|shop, d| shop.take_up(0, d[0])).unwrap();
+    works.until(600, "it is over the print", |w| {
+        let status = w.rigs[0].0.controller.status();
+        status.state == State::Waiting(Reason::Height) && !status.moving
+    });
+    while works.rigs[0].0.position()[2] > z + 0.13 {
+        let trim = Command::Trim(-0.05);
+        works.rigs[0].0.controller.command(trim).unwrap();
+        for _ in 0..20 {
+            works.step();
+        }
+    }
+    let touches = Command::Touches(0.1);
+    works.rigs[0].0.controller.command(touches).unwrap();
+    works.until(600, "it is ready", |w| {
+        w.rigs[0].0.controller.status().state == State::Waiting(Reason::Returned)
+    });
+    let status = works.rigs[0].0.controller.status();
+    let station = &works.shop.stations[0];
+    assert_eq!(works.shop.has_in(station, &status), Some(&in_it));
+    let resume = Command::Resume;
+    works.rigs[0].0.controller.command(resume).unwrap();
+    assert!(
+        works
+            .shop
+            .has_in(station_of(&works), &works.rigs[0].0.controller.status())
+            .is_none()
+    );
+    // And from there on it asks for each as before.
+    let mut changes = 0;
+    let done = |w: &Works| matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done));
+    while !done(&works) {
+        works.until(300, "it waits, or is done", |w| waits(w) || done(w));
+        if waits(&works) {
+            change(&mut works);
+            changes += 1;
+        }
+    }
+    assert!((4..=5).contains(&changes), "{changes}");
+}
+
+fn station_of(works: &Works) -> &hs_shop::Station {
+    &works.shop.stations[0]
 }

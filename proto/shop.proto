@@ -1337,6 +1337,24 @@ message Trail {
   // The objects that somebody has left out: which, and from what byte on, one after the
   // other.
   repeated uint32 left_out = 15;
+  // Which print head was in use, and how hot each of them was meant to be, °C. None: there was
+  // one.
+  uint32 head = 16;
+  repeated float heads = 17;
+  // Where the file's filaments came from, if somebody had said so.
+  Feeds feeds = 18;
+}
+
+// Where the filaments of a file come from.
+message Feeds {
+  // For each number that the file may have for one, the print head or the place in a changer.
+  repeated uint32 from = 1;
+  // The one that it begins with, by the file's number.
+  uint32 first = 2;
+  // The file never says so.
+  bool opens = 3;
+  // A person changes them, all in one place.
+  bool by_hand = 4;
 }
 
 // How uneven a bed is.

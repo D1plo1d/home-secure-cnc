@@ -4850,11 +4850,17 @@ pub struct Trail {
     /// The objects that somebody has left out: which, and from what byte on, one after the
     /// other.
     pub left_out: Vec<u32>,
+    /// Which print head was in use, and how hot each of them was meant to be, °C. None: there was
+    /// one.
+    pub head: u32,
+    pub heads: Vec<f32>,
+    /// Where the file's filaments came from, if somebody had said so.
+    pub feeds: Option<Feeds>,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 15;
+    pub const LAST: u32 = 18;
 }
 
 impl Owned for Trail {
@@ -4875,6 +4881,9 @@ impl Owned for Trail {
             109 => To::F32(&mut self.z),
             117 => To::F32(&mut self.raised),
             120 | 122 => To::U32s(&mut self.left_out),
+            128 => To::U32(&mut self.head),
+            141 | 138 => To::F32s(&mut self.heads),
+            146 => To::Message(self.feeds.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -4895,6 +4904,46 @@ impl Owned for Trail {
         if self.z.to_bits() != 0 { put_fixed32(out, 13, self.z.to_bits()); }
         if self.raised.to_bits() != 0 { put_fixed32(out, 14, self.raised.to_bits()); }
         u32::put_all(out, 15, &self.left_out);
+        some_u64(out, 16, u64::from(self.head));
+        f32::put_all(out, 17, &self.heads);
+        if let Some(v) = &self.feeds { put_message(out, 18, v); }
+    }
+}
+
+/// Where the filaments of a file come from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Feeds {
+    /// For each number that the file may have for one, the print head or the place in a changer.
+    pub from: Vec<u32>,
+    /// The one that it begins with, by the file's number.
+    pub first: u32,
+    /// The file never says so.
+    pub opens: bool,
+    /// A person changes them, all in one place.
+    pub by_hand: bool,
+}
+
+impl Feeds {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 4;
+}
+
+impl Owned for Feeds {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 | 10 => To::U32s(&mut self.from),
+            16 => To::U32(&mut self.first),
+            24 => To::Bool(&mut self.opens),
+            32 => To::Bool(&mut self.by_hand),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        u32::put_all(out, 1, &self.from);
+        some_u64(out, 2, u64::from(self.first));
+        some_u64(out, 3, u64::from(self.opens));
+        some_u64(out, 4, u64::from(self.by_hand));
     }
 }
 
