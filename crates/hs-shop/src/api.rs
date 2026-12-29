@@ -1687,6 +1687,7 @@ fn write_live(
                     Fault::Board(_, BoardFault::Program) => "board program",
                     Fault::Board(_, BoardFault::Driver) => "board driver",
                     Fault::Board(_, BoardFault::Cell) => "board cell",
+                    Fault::Board(_, BoardFault::Behind(_)) => "behind",
                 },
             );
         }
@@ -1695,6 +1696,9 @@ fn write_live(
     let board = |board: u8| boards.get(usize::from(board)).map_or("", String::as_str);
     if let State::Stopped(Fault::Board(which, fault)) = status.state {
         j.text("board", board(which));
+        if let BoardFault::Behind(what) = fault {
+            j.count("behind", u32::from(what));
+        }
         if fault == BoardFault::Program
             && let Some(what) = lacks
         {

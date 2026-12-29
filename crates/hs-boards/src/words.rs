@@ -42,6 +42,7 @@ parts! {
     Overflows "possible_overflows",
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
+    SpeaksOn "de_pin", Baud "baud", SpeaksAt "de_tx_level", Patient "read_timeout", Gap "gap",
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
@@ -92,6 +93,7 @@ lists! {
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
     OldPairRead "i2c_read",
+    ConfigBehind "config_puppybus_bus", Behind "puppybus_txrx",
 }
 
 lists! {
@@ -102,6 +104,7 @@ lists! {
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
     Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
+    Behind "puppybus_response",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
 }
 

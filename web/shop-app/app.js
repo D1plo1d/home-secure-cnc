@@ -331,9 +331,34 @@ function stopped(live, station) {
     "board program": [`${board}: its Klipper does not suit`, live.lacks ? `It has no ${esc(live.lacks)}. If that is a pin, check it in the settings. If not, flash the board with a current Klipper.` : "Flash the board with a current Klipper, and check that the pins in the settings are its own."],
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
+    behind: behindIs(live.behind),
     crashed: ["The head ran into something", "Everything is off. Take away what is in its way, and start the print again."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
+}
+
+/** What is wrong with a board of Prusa's behind the printer's own, by `BoardFault::Behind`. */
+function behindIs(what) {
+  const off = "Everything is off. Switch the printer off at the wall.";
+  return {
+    255: ["The chamber's board does not answer", `${off} Check the cable to it, and that it still has Prusa's firmware.`],
+    254: ["The bed's own board waits for its firmware's name", "It only listens to somebody who has the same Prusa firmware that this printer had last. Put that file on the card as PRUSA/FIRMWARE.BBF, and switch the printer off and on."],
+    0: ["The bed's board has switched the mains off", `${off} Some of the current went elsewhere: the residual-current protection has tripped. Do not use the printer before somebody who knows about mains voltage has looked at it.`],
+    1: ["The mains went away", "The bed's board says that the power failed."],
+    3: ["The fan of the power supply does not turn", `${off} Check that nothing is in its way.`],
+    6: ["The bed's sensor is not reading", `${off} Check its wire.`],
+    7: ["The bed's sensor is shorted", `${off} Check its wire.`],
+    10: ["A fan under the bed does not turn", `${off} Check that nothing is in its way.`],
+    11: ["The other fan under the bed does not turn", `${off} Check that nothing is in its way.`],
+    13: ["The mains are not right", "The bed's board says that their voltage or frequency is not what it should be."],
+    14: ["The bed does not draw what it should", `${off} Its heater or the wire to that may be broken.`],
+    16: ["The power supply is not right", off],
+    17: ["The bed is not getting hotter as it should", `${off} Its heater or its sensor may have come loose.`],
+    27: ["The bed's board is too hot", `${off} Let it cool down, and check its fan.`],
+    28: ["The bed's board is too hot", `${off} Let it cool down, and check its fan.`],
+    29: ["The bed's board was told nothing for too long", "It switched the bed off by itself, as it should."],
+    30: ["The bed's board was told nothing for too long", "It switched the bed off by itself, as it should."],
+  }[what] || ["The bed's board says that something is wrong", `${off} It says number ${what}.`];
 }
 
 // -------------------------------------------------------------- machines

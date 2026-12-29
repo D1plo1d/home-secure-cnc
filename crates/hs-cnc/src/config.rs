@@ -29,12 +29,12 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does, EXTRUDERS, Extra,
-    Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig,
-    HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order,
-    PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS,
-    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor,
-    Tools, Twist, Verify, What, Words,
+    BED, BEHIND, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does,
+    EXTRUDERS, Extra, Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS,
+    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names,
+    NozzleFan, Order, PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
+    SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
+    Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -1469,6 +1469,17 @@ impl<'a> Config<'a> {
         // One that is measured beside two others is on their board.
         let board = match is_board(board) {
             true => board,
+            // It is called by both names then: no board has a pin with a colon in it.
+            false if BEHIND.contains(&board) => {
+                return Some(Pin {
+                    board: self.behind(board)?,
+                    name: text[marks.len()..].trim(),
+                    pull: 0,
+                    inverted: marks.contains('!'),
+                    cycle: None,
+                    hard: false,
+                });
+            }
             false => {
                 let beside = self.get(self.scaled(board)?, "vref_pin")?;
                 let on = beside
@@ -1485,6 +1496,17 @@ impl<'a> Config<'a> {
             cycle: None,
             hard: false,
         })
+    }
+
+    /// The board that one of [`BEHIND`] hangs on, if the machine has that.
+    pub fn behind(&self, name: &str) -> Option<&'a str> {
+        let known = BEHIND.into_iter().find(|known| *known == name)?;
+        let bus = "puppybus";
+        if !self.has(known) || !self.has(bus) || !self.has(BEHIND[0]) {
+            return None;
+        }
+        let pin = self.get(bus, "de_pin").unwrap_or("PB7");
+        self.pin(pin).map(|pin| pin.board)
     }
 
     /// The section of an `[adc_scaled name]`, whose pins say what the most and the least are that
@@ -1592,7 +1614,7 @@ impl Config<'_> {
         let board = name
             .split_once(':')
             .map_or("mcu", |(board, _)| board.trim());
-        self.boards().any(|(it, _)| it == board)
+        self.boards().any(|(it, _)| it == board) || self.behind(board).is_some()
     }
 }
 
@@ -1607,7 +1629,18 @@ fn wired(
         let Some(heater) = &heaters[i] else { continue };
         let on = config.found(Does::Heats(i as u8), section, "heater_pin");
         let shares = window(&sensors[i], [heater.min_temp, heater.max_temp]);
-        let reads = config.found(Does::Reads(i as u8, shares), section, "sensor_pin");
+        let reads = match behind(config, section) {
+            Some(pin) => {
+                if let Some(each) = config.1 {
+                    each(
+                        Does::Speaks(i as u8, [heater.min_temp, heater.max_temp]),
+                        pin,
+                    );
+                }
+                true
+            }
+            None => config.found(Does::Reads(i as u8, shares), section, "sensor_pin"),
+        };
         // The board that heats has to see for itself when that is too much.
         if on != reads {
             return Err(wrong(section, "sensor_pin", Why::Clash));
@@ -1680,6 +1713,12 @@ fn wired(
         let at = sense(config, section, kind)?;
         let limit = |key, usual| config.number_in(section, kind, key, usual, -1000.0..=1e9);
         let limits = [limit("min_temp", -273.15)?, limit("max_temp", 1e9)?];
+        if let Some(pin) = behind(config, section) {
+            if let Some(each) = config.1 {
+                each(Does::Speaks(at as u8, limits), pin);
+            }
+            continue;
+        }
         let speaks = is_paired(config, section);
         if speaks || config.get(section, "sensor_pin").is_none() {
             let key = if speaks { "i2c_mcu" } else { "sensor_mcu" };
@@ -1726,6 +1765,24 @@ fn is_paired(config: &Config<'_>, section: &str) -> bool {
     kind.is_some_and(|kind| crate::PAIRED.contains(&kind))
 }
 
+/// What says how warm it is if that is one of [`BEHIND`]: as a pin.
+fn behind<'a>(config: &Config<'a>, section: &str) -> Option<Pin<'a>> {
+    let kind = config.get(section, "sensor_type")?;
+    let name = match (BEHIND.into_iter().position(|it| it == kind)?, section) {
+        (0, _) => "stock_extension:temperature",
+        (_, "heater_bed") => "stock_ac_controller:bed",
+        _ => "stock_ac_controller:mcu",
+    };
+    Some(Pin {
+        board: config.behind(kind)?,
+        name,
+        pull: 0,
+        inverted: false,
+        cycle: None,
+        hard: false,
+    })
+}
+
 /// Whether its sensor is made of others.
 fn is_combined(config: &Config<'_>, section: &str) -> bool {
     config.get(section, "sensor_type") == Some("temperature_combined")
@@ -1741,6 +1798,7 @@ fn has_sensor(config: &Config<'_>, section: &str) -> bool {
         Some("temperature_host") => false,
         // It counts as one of those.
         Some("temperature_combined") => true,
+        Some(kind) if BEHIND.contains(&kind) => behind(config, section).is_some(),
         _ if is_paired(config, section) => {
             let of = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
             config.boards().any(|(board, _)| board == of)
@@ -2468,7 +2526,11 @@ fn heater(
     let max_temp = needs("max_temp", 30.0..=500.0)?;
     let min_temp = or("min_temp", 0.0, -273.15..=50.0)?;
     let verify = verify(config, section)?;
+    // What hangs behind a board of the machine's own is only told how hot to be.
+    let pin = config.get(section, "heater_pin").unwrap_or("");
+    let is_told = section == "heater_bed" && pin == "stock_ac_controller:bed";
     let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
+        None if is_told => ([0.0; 3], None),
         Some("pid") => {
             let kp = needs("pid_kp", 0.0..=10_000.0)?;
             let ki = needs("pid_ki", 0.0..=10_000.0)?;
@@ -2487,6 +2549,7 @@ fn heater(
         pid_ki: ki,
         pid_kd: kd,
         max_delta,
+        is_told,
         smooth_time: or("smooth_time", SMOOTH_TIME, 0.01..=60.0)?,
         verify,
     };
@@ -2502,7 +2565,7 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
-    if is_paired(config, section) || is_combined(config, section) {
+    if is_paired(config, section) || is_combined(config, section) || BEHIND.contains(&name) {
         // What it says needs nothing made of it.
         return match has_sensor(config, section) {
             true => Ok(Thermistor::epcos()),

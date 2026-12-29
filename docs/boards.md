@@ -131,6 +131,44 @@ HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings 
 
 In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
 
+## Boards of Prusa's behind the board
+
+On a Prusa CORE One the fans, the lights and the sensor of the chamber hang on a second board, and the bed of a CORE One L on
+a third behind that. Both keep Prusa's firmware. PrintSpool speaks to them through the first, on their own wire
+(RS-485, Modbus), which takes the `puppybus_txrx` of
+[coreone-indx-klipper](https://github.com/hyiger/coreone-indx-klipper) on that. In the settings:
+
+```ini
+[puppybus]
+de_pin: PB7
+port_control: False      # the board has their power on from the start
+
+[stock_extension]        # as in coreone-indx-klipper
+[fan_generic chamber_fans]
+pin: stock_extension:fan1, stock_extension:fan2
+[temperature_sensor chamber]
+sensor_type: stock_extension
+
+[stock_ac_controller]    # a CORE One L: this one is PrintSpool's own
+[heater_bed]
+heater_pin: stock_ac_controller:bed
+sensor_type: stock_ac_controller
+min_temp: 5
+max_temp: 125
+```
+
+| | What there is |
+|---|---|
+| `stock_extension:` | `fan1`, `fan2`, `fan3`, `white_led`, `led_red`, `led_green`, `led_blue`, `led_white`, `usb_power`, and as switches `filament` and `filament1` to `filament8` |
+| `stock_ac_controller:` | `bed`, `bed_fan`, `psu_fan`, `led_red`, `led_green`, `led_blue`, `led_white`, `progress` |
+
+If the second is still in its bootloader it is started, as Prusa's firmware does it. It is asked how things are four times
+a second, and told what it is to do when that changes and three times a second besides, as the third takes that for a sign
+that somebody is there. While the first speaks with one of them it hears nothing for some five milliseconds, so everything
+that has a time is told it 20 ms earlier. While the nozzle feels for the bed they are only asked every second.
+
+A bed like that has no `control`: it is told how hot to be. It is watched as any other (`[verify_heater]`).
+
 ## The head runs into something
 
 With `[crash_detect stepper_x]` and `[crash_detect stepper_y]` the drivers of X and Y feel it if the head is held up while

@@ -4,6 +4,7 @@
 //! other end of a CAN bus or of serial wires that are not there either. Everything takes as long
 //! on them as on real ones, and on a bus one frame goes at a time.
 
+use crate::prusa::{Prusa, made_out};
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
     Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MORE_MOTORS, MOTORS, Outputs,
@@ -75,6 +76,9 @@ struct Out {
     since: Option<u64>,
 }
 
+/// What one has said in a while: frames, when which pin changed and to what, and what is for what hangs behind it.
+type Said = (Vec<Frame>, Vec<(u64, u8, bool)>, Vec<u8>);
+
 /// One board.
 struct Own {
     process: Child,
@@ -101,6 +105,8 @@ struct Own {
     shook: Option<Vec<[i16; 3]>>,
     /// What its load cell counts, if it has one: a millisecond ago, and now.
     weighs: Option<[f64; 2]>,
+    /// What hangs behind it, if anything does.
+    prusa: Option<Prusa>,
     /// What it has said, and is still to go over the bus or its wire.
     says: VecDeque<Frame>,
     /// When its wire is free again, there and back.
@@ -132,6 +138,8 @@ pub struct Sim {
     pub has_accelerometer: bool,
     /// Whether those are there that say by two wires how warm it is.
     pub paired_in: bool,
+    /// Whether somebody knows what firmware it has that heats the bed from the mains.
+    pub knows_firmware: bool,
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
@@ -180,6 +188,7 @@ impl Sim {
             sensor_in: true,
             has_accelerometer: true,
             paired_in: true,
+            knows_firmware: true,
             loses: None,
             frames: 0,
             lacks: None,
@@ -199,6 +208,16 @@ impl Sim {
         self.boards = Boards::new(&self.wiring, u64::from(now) * 1000);
         self.sends.clear();
         self.comes.clear();
+    }
+
+    /// See [`Self::prusa`].
+    pub fn behind(&self) -> Option<&Prusa> {
+        self.own.iter().find_map(|own| own.prusa.as_ref())
+    }
+
+    /// What hangs behind one of them.
+    pub fn prusa(&mut self) -> Option<&mut Prusa> {
+        self.own.iter_mut().find_map(|own| own.prusa.as_mut())
     }
 
     /// The switches and the sensors, as they are at the moment; and what is known of them here.
@@ -233,6 +252,9 @@ impl Sim {
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
             let mut sensors = own.sensors.iter().enumerate();
             for job in &board.jobs {
+                if job.pin.name.contains(':') {
+                    continue;
+                }
                 match job.does {
                     Does::Feels(at) => {
                         let i = usize::from(at);
@@ -463,6 +485,10 @@ impl Sim {
                 }
             }
         }
+        // Somebody knows what firmware it has.
+        if let Some(salt) = self.boards.wants().filter(|_| self.knows_firmware) {
+            self.boards.made_out(salt, Some(made_out(salt)));
+        }
         self.boards.tend(now, near, arms);
         // The chip sends those that wait in any order, so there are no more before all are gone.
         if self.sends.is_empty() {
@@ -508,6 +534,9 @@ impl Sim {
             }
         }
         self.took.clear();
+        if let Some(prusa) = self.prusa() {
+            prusa.run();
+        }
         let start = f64::from(ms) * 1000.0;
         let mut at = 0.0;
         let mut looked = false;
@@ -573,7 +602,12 @@ impl Sim {
                     [at, end].map(|at| (now + (now - before) * at / 1000.0) as i32)
                 });
                 let there = (self.powered, self.has_accelerometer);
-                let (frames, events) = own.exchange((from, until), &heard, there, weighs);
+                let comes = own.prusa.as_mut().and_then(|it| it.says(start + at));
+                let (frames, events, says) =
+                    own.exchange((from, until), &heard, there, weighs, comes);
+                if let Some(prusa) = own.prusa.as_mut().filter(|_| !says.is_empty()) {
+                    prusa.hear(start + end, &says);
+                }
                 if core::mem::take(&mut own.anew) {
                     own.begun = start + end;
                 }
@@ -663,6 +697,9 @@ impl Own {
         let mut arguments = vec![name.to_string()];
         let mut sensors = Vec::new();
         for job in &board.jobs {
+            if job.pin.name.contains(':') {
+                continue;
+            }
             if let Some((pins, _)) = &job.scaled {
                 arguments.extend(pins.iter().map(|pin| format!("adc={}", number(&pin.name))));
                 // None of the machine's.
@@ -756,7 +793,8 @@ impl Own {
                 add(enable, On::Enable(i));
             }
         }
-        for (i, job) in board.jobs.iter().enumerate() {
+        let jobs = board.jobs.iter().enumerate();
+        for (i, job) in jobs.filter(|(_, job)| !job.pin.name.contains(':')) {
             add(&job.pin, On::Job(i));
         }
         Self {
@@ -776,6 +814,7 @@ impl Own {
             gives: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             weighs: board.cell.as_ref().map(|_| [RESTS; 2]),
+            prusa: board.behind.as_ref().map(|it| Prusa::new(it.set.bed)),
             says: VecDeque::new(),
             busy: [0.0; 2],
             hears: VecDeque::new(),
@@ -794,7 +833,8 @@ impl Own {
         heard: &[Frame],
         (powered, has_accelerometer): (bool, bool),
         weighs: [i32; 2],
-    ) -> (Vec<Frame>, Vec<(u64, u8, bool)>) {
+        comes: Option<Vec<u8>>,
+    ) -> Said {
         let mut out = Vec::new();
         out.extend(from.to_le_bytes());
         out.extend(until.to_le_bytes());
@@ -816,6 +856,10 @@ impl Own {
         let shook = shook.into_iter().flatten();
         shook.for_each(|is| out.extend(is.to_le_bytes()));
         weighs.iter().for_each(|is| out.extend(is.to_le_bytes()));
+        out.push(comes.as_ref().map_or(255, |it| it.len() as u8));
+        let mut comes = comes.unwrap_or_default();
+        comes.resize(52, 0);
+        out.extend(comes);
         out.push(heard.len() as u8);
         for frame in heard {
             out.extend(frame.id.to_le_bytes());
@@ -852,12 +896,15 @@ impl Own {
         self.from.read_exact(&mut events).expect("its pins");
         let gives = &mut self.gives;
         self.from.read_exact(gives).expect("its drivers");
+        let mut says = [0; 53];
+        self.from.read_exact(&mut says).expect("what it says");
+        let says = says[1..][..usize::from(says[0])].to_vec();
         let events = events.as_chunks::<10>().0.iter().map(|bytes| {
             let mut when = [0; 8];
             when.copy_from_slice(&bytes[..8]);
             (u64::from_le_bytes(when), bytes[8], bytes[9] != 0)
         });
-        (frames, events.collect())
+        (frames, events.collect(), says)
     }
 }
 

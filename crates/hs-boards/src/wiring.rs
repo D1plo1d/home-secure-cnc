@@ -3,6 +3,7 @@
 //! Which boards a printer has of its own, and what is wired to them: read from its
 //! `printer.cfg`, by the core with the network.
 
+use crate::behind::{Behinds, Set};
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -208,6 +209,8 @@ pub struct Board {
     pub cell: Option<Cell>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
+    /// What hangs behind it.
+    pub behind: Option<Behinds>,
 }
 
 /// All boards that a printer has of its own.
@@ -502,6 +505,7 @@ impl Wiring {
                 crash: false,
                 cell: None,
                 pots: Vec::new(),
+                behind: None,
             });
         }
         let mut wiring = Self {
@@ -539,6 +543,7 @@ impl Wiring {
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
         wiring.add_scales(&config)?;
+        wiring.add_behind(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -703,8 +708,11 @@ impl Wiring {
             };
             // They come in the order in which they are written down.
             let mut jobs = board.jobs.iter_mut();
-            let is_it =
-                |job: &&mut Job| matches!(job.does, Does::Speaks(..)) && job.paired.is_none();
+            let is_it = |job: &&mut Job| {
+                matches!(job.does, Does::Speaks(..))
+                    && job.paired.is_none()
+                    && !job.pin.name.contains(':')
+            };
             let Some(job) = jobs.find(is_it) else {
                 continue;
             };
@@ -1011,6 +1019,52 @@ impl Wiring {
         }
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == data.board) {
             board.cell = Some(cell);
+        }
+        Ok(())
+    }
+
+    /// Finds the wire for what hangs behind one of the boards, and that everything that is wanted of that is
+    /// there.
+    fn add_behind(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const BUS: &str = "puppybus";
+        let [first, second] = hs_cnc::BEHIND;
+        let is_there = |name| config.behind(name).is_some();
+        for name in [first, second] {
+            if config.has(name) && !is_there(name) {
+                return Err(wrong(name, "puppybus", Why::Missing));
+            }
+        }
+        if let Some(name) = config.behind(first) {
+            // The board would switch off what they get their power through.
+            if config
+                .get(BUS, "port_control")
+                .is_none_or(|it| it != "False")
+            {
+                return Err(wrong(BUS, "port_control", Why::Unsupported));
+            }
+            let pin = config.get(BUS, "de_pin").and_then(|pin| config.pin(pin));
+            let pin = pin.ok_or(wrong(BUS, "de_pin", Why::Missing))?;
+            let level = config.number_or(BUS, "de_tx_level", 1.0, 0.0..=1.0)?;
+            let behind = Behinds {
+                speaks: (pin.into(), level > 0.5),
+                baud: config.number_or(BUS, "baud", 230_400.0, 9600.0..=1e6)? as u32,
+                set: Set {
+                    power: config
+                        .get(first, "head_power")
+                        .is_none_or(|it| it != "False"),
+                    bed: is_there(second),
+                },
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
+                board.behind = Some(behind);
+            }
+        }
+        for job in self.boards.iter().flat_map(|board| &board.jobs) {
+            let name = &job.pin.name;
+            if name.contains(':') && crate::behind::place(&job.does, name).is_none() {
+                let is = usize::from(name.starts_with(second));
+                return Err(wrong(hs_cnc::BEHIND[is], "pin", Why::Unsupported));
+            }
         }
         Ok(())
     }

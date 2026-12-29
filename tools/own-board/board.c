@@ -19,10 +19,12 @@
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), what an HX717 reads from when and until when that is (32 bits
-// each), how many frames follow (8 bits), and the frames: identifier (16
+// each), what has come back on the wire for what hangs behind it (how long that is, or 255 for not yet, and 52
+// bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
-// much each of eight drivers gives its motor, from 0 to 31 (8 bits each). 255 frames
+// much each of eight drivers gives its motor, from 0 to 31 (8 bits each), and what it says to what hangs behind it (how
+// long that is, or 0, and 52 bytes). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
@@ -77,6 +79,49 @@ static struct { uint64_t at; uint8_t pin, value; } events[EVENTS];
 static uint32_t event_count;
 static uint8_t outputs[128];
 
+// The wire for what hangs behind it, as the Klipper of github.com/hyiger/coreone-indx-klipper speaks on it. That
+// one waits until the answer is there and does nothing else meanwhile, which this does not
+#define BEHIND 52
+#define NONE 255
+static struct {
+    uint8_t is_there, says_len, says[BEHIND], heard_len, heard[BEHIND], waits;
+} behind;
+
+void
+command_config_puppybus_bus(uint32_t *args)
+{
+    if (behind.is_there)
+        shutdown("puppybus already configured");
+    behind.is_there = 1;
+}
+DECL_COMMAND(command_config_puppybus_bus, "config_puppybus_bus de_pin=%u baud=%u de_tx_level=%u");
+
+void
+command_puppybus_txrx(uint32_t *args)
+{
+    if (!behind.is_there)
+        shutdown("puppybus not configured");
+    // The other end is told one thing at a time
+    if (args[0] > BEHIND || behind.waits)
+        shutdown("puppybus write too large");
+    behind.says_len = args[0];
+    memcpy(behind.says, command_decode_ptr(args[1]), args[0]);
+    behind.waits = 1;
+    behind.heard_len = NONE;
+}
+DECL_COMMAND(command_puppybus_txrx, "puppybus_txrx write=%*s read_timeout=%u gap=%u");
+DECL_CONSTANT("PUPPYBUS_TXRX_MAX", BEHIND);
+
+void
+behind_task(void)
+{
+    if (!behind.waits || behind.heard_len == NONE)
+        return;
+    behind.waits = 0;
+    sendf("puppybus_response read=%*s", behind.heard_len, behind.heard);
+}
+DECL_TASK(behind_task);
+
 static struct canbus_msg outgoing[3];
 static uint32_t outgoing_count;
 
@@ -108,7 +153,6 @@ put(const void *from, size_t len)
  ****************************************************************/
 
 #define BIT (CONFIG_CLOCK_FREQ / 40000)
-#define NONE 255
 
 static struct driver {
     uint32_t registers[128];
@@ -847,6 +891,9 @@ exchange(void)
                 : d->registers[0x10] >> 8 & 0x1f;
             put(&gives, 1);
         }
+        put(&behind.says_len, 1);
+        put(behind.says, BEHIND);
+        behind.says_len = 0;
         for (size_t at = 0; at < answer_len;) {
             ssize_t ret = write(STDOUT_FILENO, &answer[at], answer_len - at);
             if (ret <= 0)
@@ -874,6 +921,13 @@ exchange(void)
     }
     get(cell.reads, sizeof(cell.reads));
     cell.from = from;
+    uint8_t heard, bytes[BEHIND];
+    get(&heard, 1);
+    get(bytes, BEHIND);
+    if (heard != NONE && behind.waits) {
+        behind.heard_len = heard;
+        memcpy(behind.heard, bytes, BEHIND);
+    }
     get(&count, 1);
     if (powered && !was) {
         for (int i = 0; i < driver_count; i++) {
@@ -918,8 +972,8 @@ void
 command_reset(uint32_t *args)
 {
     // It is gone at once, and says no more. What it had switched on goes off.
-    uint8_t nothing[13] = { 0xff };
-    if (write(STDOUT_FILENO, nothing, 13) == 13)
+    uint8_t nothing[13 + 1 + BEHIND] = { 0xff };
+    if (write(STDOUT_FILENO, nothing, sizeof(nothing)) == sizeof(nothing))
         execv("/proc/self/exe", arguments);
     exit(1);
 }

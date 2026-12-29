@@ -6,7 +6,9 @@ use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
-use hs_cnc::{BED, BoardFault, CHIP, Fault, HeatFault, NOZZLE, Status, Trouble};
+use hs_cnc::{
+    BED, BEHIND_LOST, BEHIND_UNKNOWN, BoardFault, CHIP, Fault, HeatFault, NOZZLE, Status, Trouble,
+};
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
 /// The colours that filament is said to have.
@@ -194,6 +196,19 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                 BoardFault::Driver => (
                     "A motor's driver does not answer".into(),
                     "Everything is off. Check the drivers on the printer's own boards.",
+                ),
+                BoardFault::Behind(BEHIND_UNKNOWN) => (
+                    "The bed's own board waits".into(),
+                    "Put the file of the Prusa firmware that this printer had last on the card, as PRUSA/FIRMWARE.BBF, \
+                     and switch the printer off and on.",
+                ),
+                BoardFault::Behind(BEHIND_LOST) => (
+                    "The chamber's board does not answer".into(),
+                    "Everything is off. Switch the printer off at the wall and check the cable to that board.",
+                ),
+                BoardFault::Behind(_) => (
+                    "The bed's own board says that something is wrong".into(),
+                    "Everything is off. Switch the printer off at the wall. The app says what it is.",
                 ),
                 BoardFault::Cell => (
                     "The nozzle's load cell is not right".into(),

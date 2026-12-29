@@ -1972,6 +1972,7 @@ dependencies = [
  "hs-shake",
  "hs-wire",
  "libm",
+ "sha2",
 ]
 
 [[package]]

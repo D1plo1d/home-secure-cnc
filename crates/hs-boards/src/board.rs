@@ -104,8 +104,24 @@ const EARLY: u64 = 1_000;
 const PUT_OFF: u64 = 50_000;
 /// Less room than this for what waits means that there is more to say than gets through.
 const MUCH: usize = 3500;
+/// For how long it may hear nothing if something hangs behind it, in microseconds.
+const DEAF: u64 = 20_000;
 /// Bytes that are left for what cannot wait.
 const SPARE: usize = 400;
+
+/// The share of the time that something is to be on.
+fn share_of(does: Does, wanted: &Outputs) -> f32 {
+    match does {
+        Does::Heats(which) => wanted.heat[usize::from(which)],
+        Does::Fan => wanted.fan,
+        Does::NozzleFan => wanted.nozzle_fan,
+        Does::ProbePin => wanted
+            .probe_out
+            .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
+        Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
+        _ => 0.0,
+    }
+}
 
 impl Way {
     /// Of how many milliseconds the steps are said together. Every time takes some three frames
@@ -345,6 +361,13 @@ impl Board {
         self.ask_list(0);
     }
 
+    /// How long before its time anything is said that happens at a certain one, in microseconds. While it speaks
+    /// with what hangs behind it, it hears nothing.
+    fn ahead(&self) -> u64 {
+        let behind = self.program.as_ref().is_some_and(|p| p.behind.is_some());
+        self.way.ahead() + if behind { DEAF } else { 0 }
+    }
+
     /// Whether it has just been called.
     pub(crate) fn called(&self, now: u64) -> bool {
         self.since == now
@@ -426,6 +449,9 @@ impl Board {
         }
         if let Some(cell) = &mut program.cell {
             cell.forget();
+        }
+        if let Some(behind) = &mut program.behind {
+            behind.forget();
         }
     }
 
@@ -575,7 +601,7 @@ impl Board {
         let is_chip = matches!(sensor.reads, Reads::Chip(..));
         let (oid, [low, high]) = (sensor.oid, sensor.shares());
         if is_chip {
-            let after = 2 * self.way.ahead() + i as u64 * APART;
+            let after = 2 * self.ahead() + i as u64 * APART;
             let parts = [
                 (P::Oid, oid),
                 (P::Clock, self.at(now + after) as u32),
@@ -587,7 +613,7 @@ impl Board {
             return self.tell(Say::AskHeat, &parts, &[]);
         }
         let share = |share: f32| (share * whole).clamp(0.0, 65535.0);
-        let after = 2 * self.way.ahead() + i as u64 * APART;
+        let after = 2 * self.ahead() + i as u64 * APART;
         let parts = [
             (P::Oid, oid),
             (P::Clock, self.at(now + after) as u32),
@@ -671,7 +697,7 @@ impl Board {
             (P::Sync, says),
             (P::Reason, turn),
             (P::Wrong, cell::WRONG),
-            (P::Clock, self.at(now + self.way.ahead()) as u32),
+            (P::Clock, self.at(now + self.ahead()) as u32),
             (P::Monitor, self.ticks(1.0 / hertz)),
             (P::Misses, cell::MISSES),
         ];
@@ -682,7 +708,7 @@ impl Board {
     fn look_at(&mut self, now: u64, [looks, says]: [u32; 2], turn: u32, high: bool) {
         let parts = [
             (P::Oid, looks),
-            (P::Clock, self.at(now + self.way.ahead()) as u32),
+            (P::Clock, self.at(now + self.ahead()) as u32),
             (P::Sample, self.ticks(SURE.1)),
             (P::Samples, SURE.0),
             (P::Rest, self.ticks(LOOKS)),
@@ -693,7 +719,7 @@ impl Board {
         self.tell(Say::Watch, &parts, &[]);
     }
 
-    fn is_all_known(&self) -> bool {
+    fn is_all_known(&self, now: u64) -> bool {
         self.program.as_ref().is_some_and(|program| {
             let known = |switch: &crate::program::Switch| switch.high.is_some() || switch.stops;
             program
@@ -701,6 +727,7 @@ impl Board {
                 .iter()
                 .all(|sensor| sensor.reading.is_some())
                 && program.switches.iter().all(known)
+                && (program.behind.as_ref()).is_none_or(|behind| behind.is_ready(now))
                 && program
                     .drivers
                     .iter()
@@ -745,11 +772,14 @@ impl Board {
                 let drivers = self.program.as_ref().map(|p| &p.drivers);
                 let is_driver =
                     drivers.is_some_and(|all| all.iter().any(|one| one.is_told().is_none()));
+                let behind = self.program.as_ref().and_then(|p| p.behind.as_ref());
+                let behind = behind.filter(|behind| !behind.is_ready(now));
                 self.fails(
                     now,
-                    match is_driver {
-                        true => BoardFault::Driver,
-                        false => BoardFault::Lost,
+                    match (is_driver, behind) {
+                        (true, _) => BoardFault::Driver,
+                        (false, Some(behind)) => BoardFault::Behind(behind.why()),
+                        (false, None) => BoardFault::Lost,
                     },
                 );
             }
@@ -787,13 +817,42 @@ impl Board {
         self.see_to_lights(now);
         if self.step == Step::Begin {
             self.see_to_power(now, None);
-            if self.is_all_known() {
+            if self.is_all_known(now) {
                 self.go(now, Step::Ready);
             }
         }
+        self.see_to_behind(now);
         self.see_to_cell(now);
         self.see_to_arms(now);
         self.see_to_shakes(now);
+    }
+
+    /// Asks what hangs behind it, one thing at a time.
+    fn see_to_behind(&mut self, now: u64) {
+        let hushes = self.near || self.arms.is_some();
+        let hurries = self.holds || now <= self.moves_until;
+        if self.line.room() <= SPARE {
+            return;
+        }
+        let behind = self.program.as_mut().and_then(|p| p.behind.as_mut());
+        let Some(behind) = behind else { return };
+        if let Some(fault) = behind.fault.take() {
+            return self.fails(now, BoardFault::Behind(fault));
+        }
+        if let Some(says) = behind.next(now, hurries, hushes) {
+            let parts = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
+            self.tell(Say::Behind, &parts, says.bytes());
+        }
+    }
+
+    /// What hangs behind it, if anything does.
+    pub(crate) fn behind(&self) -> Option<&crate::behind::Behind> {
+        self.program.as_ref()?.behind.as_ref()
+    }
+
+    /// See [`Self::behind`].
+    pub(crate) fn behind_mut(&mut self) -> Option<&mut crate::behind::Behind> {
+        self.program.as_mut()?.behind.as_mut()
     }
 
     /// Lets one driver after the other be told what it has to be.
@@ -920,7 +979,7 @@ impl Board {
             }
             Some(Next::Ask) => {
                 // What a Klipper of before 2024 wants to know as well.
-                let clock = self.at(now + self.way.ahead()) as u32;
+                let clock = self.at(now + self.ahead()) as u32;
                 let rest = if on { self.ticks(rest) } else { 0 };
                 let parts = [
                     (P::Oid, oid),
@@ -1228,7 +1287,24 @@ impl Board {
 
     fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
         self.see_to_motors(now, wanted.is_some());
-        let ahead = self.way.ahead();
+        if let Some(behind) = self.program.as_mut().and_then(|p| p.behind.as_mut()) {
+            for i in 0..behind.jobs.len() {
+                let (does, place, inverted) = behind.jobs[i];
+                let crate::behind::Place::Out(at) = place else {
+                    continue;
+                };
+                let value = match (does, wanted) {
+                    (_, None) => 0.0,
+                    (Does::Heats(_), Some(wanted)) => wanted.bed,
+                    (does, Some(wanted)) => {
+                        let share = share_of(does, wanted);
+                        if inverted { 1.0 - share } else { share }
+                    }
+                };
+                behind.set(at, value);
+            }
+        }
+        let ahead = self.ahead();
         let count = self.program.as_ref().map_or(0, |p| p.outs.len());
         for i in 0..count {
             let earliest = self.at(now + ahead);
@@ -1238,16 +1314,7 @@ impl Board {
             };
             let (mut share, mut heats) = (0.0f32, false);
             if let Some(wanted) = wanted {
-                share = match out.does {
-                    Does::Heats(which) => wanted.heat[usize::from(which)],
-                    Does::Fan => wanted.fan,
-                    Does::NozzleFan => wanted.nozzle_fan,
-                    Does::ProbePin => wanted
-                        .probe_out
-                        .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
-                    Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
-                    _ => 0.0,
-                };
+                share = share_of(out.does, wanted);
                 // Some may be asked for another tone.
                 if let Does::Slot { at, .. } = out.does {
                     let cycle = u64::from(wanted.slots[usize::from(at)].cycle);
@@ -1428,7 +1495,17 @@ impl Board {
     pub fn readings(&self, now: u64) -> impl Iterator<Item = (usize, Option<f32>)> {
         let sensors = self.program.iter().flat_map(|p| &p.sensors);
         let ready = self.step == Step::Ready || self.step == Step::Begin;
-        sensors.map(move |sensor| {
+        let behind = self.program.iter().filter_map(|p| p.behind.as_ref());
+        let behind = behind.flat_map(move |behind| {
+            behind.jobs.iter().filter_map(move |(does, place, _)| {
+                let (Does::Speaks(at, _), crate::behind::Place::Read(which)) = (does, place) else {
+                    return None;
+                };
+                let reading = behind.reads(now, *which).filter(|_| ready);
+                Some((usize::from(*at), reading))
+            })
+        });
+        let sensors = sensors.map(move |sensor| {
             let stale = if sensor.talk.is_some() {
                 crate::talk::STALE
             } else {
@@ -1438,7 +1515,8 @@ impl Board {
                 .reading
                 .filter(|(_, at)| ready && now.saturating_sub(*at) < stale);
             (usize::from(sensor.at), reading.map(|(reading, _)| reading))
-        })
+        });
+        sensors.chain(behind)
     }
 
     /// How its switches are, if that is known: by `hs_cnc::SWITCHES`.
@@ -1453,6 +1531,14 @@ impl Board {
                 out[usize::from(switch.at)] = Some(Felt {
                     low: !high,
                     for_long: now.saturating_sub(switch.since) as f32 * 1e-6,
+                });
+            }
+        }
+        for behind in self.program.iter().filter_map(|p| p.behind.as_ref()) {
+            for (at, pressed) in behind.switches(now) {
+                out[at] = Some(Felt {
+                    low: !pressed,
+                    for_long: f32::MAX,
                 });
             }
         }
@@ -1770,6 +1856,11 @@ impl Board {
                     Some(shakes) if part(P::WiresSay) != 0 => shakes.is_missing(),
                     Some(shakes) if !bytes.is_empty() => shakes.is_called(bytes.first().copied()),
                     _ => {}
+                }
+            }
+            Hear::Behind => {
+                if let Some(behind) = self.behind_mut() {
+                    behind.hear(now, bytes);
                 }
             }
             Hear::Shown => {

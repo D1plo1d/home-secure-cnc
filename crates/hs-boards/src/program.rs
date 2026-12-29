@@ -8,6 +8,7 @@
 //! All that a board is told, put together by the core with the network from what is wired to it
 //! and from what it says that it understands. The core with the motors only has to say it.
 
+use crate::behind::Behind;
 use crate::cell::Cell;
 use crate::driver::Driver;
 use crate::shakes::Shakes;
@@ -170,6 +171,8 @@ pub struct Program {
     pub(crate) lights: Vec<Lights>,
     pub(crate) shakes: Vec<Shakes>,
     pub(crate) cell: Option<Cell>,
+    /// What hangs behind it.
+    pub(crate) behind: Option<Behind>,
     /// [`Board::crash`].
     pub(crate) crash: bool,
 }
@@ -445,9 +448,22 @@ impl Program {
             lights: Vec::new(),
             shakes: Vec::new(),
             cell: None,
+            behind: None,
             crash: board.crash,
         };
         out.add_motors(&mut maker, &board.motors)?;
+        if let Some(behind) = &board.behind {
+            let (pin, level) = &behind.speaks;
+            let parts = [
+                (P::SpeaksOn, words.pin(&pin.name)?),
+                (P::Baud, behind.baud),
+                (P::SpeaksAt, u32::from(*level != pin.inverted)),
+            ];
+            maker.tell(Say::ConfigBehind, &parts, &[])?;
+            words.can(Say::Behind).then_some(())?;
+            words.tells(Hear::Behind).then_some(())?;
+            out.behind = Some(Behind::new(behind.set));
+        }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
         }
@@ -781,8 +797,13 @@ impl Program {
             });
             return Some(());
         }
-        let pin = maker.words.pin(&job.pin.name)?;
         let inverted = job.pin.inverted;
+        if let Some(place) = crate::behind::place(&job.does, &job.pin.name) {
+            let behind = self.behind.as_mut()?;
+            behind.jobs.push((job.does, place, inverted));
+            return Some(());
+        }
+        let pin = maker.words.pin(&job.pin.name)?;
         match job.does {
             Does::Feels(at) => {
                 (usize::from(at) < SWITCHES).then_some(())?;
