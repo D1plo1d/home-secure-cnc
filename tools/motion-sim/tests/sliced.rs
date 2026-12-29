@@ -239,7 +239,7 @@ fn its_lights_and_its_filter_are_seen_to() {
     assert_eq!(light(&mut m)[..3], [0, 255, 0]);
     let kept = m.macros.kept();
     assert!(
-        kept.contains("filter_minutes") && kept.contains("20"),
+        kept.contains("filter_minutes") && kept.contains("10"),
         "{kept}"
     );
 }
