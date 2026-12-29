@@ -2,7 +2,7 @@
 
 mod motors;
 
-use self::motors::{Adjust, Manual, Rides, Train};
+use self::motors::{Adjust, Manual, Riders, Rides, Train};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
@@ -11,10 +11,10 @@ use crate::motor::Tries;
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::{
-    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, FEEDS, Fan, Feeds,
-    FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
-    Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands,
-    TILTS, What, command,
+    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS, FEEDS, Fan,
+    Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS,
+    NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping,
+    Stands, TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -111,6 +111,9 @@ const STOCK: BedArea = BedArea {
 /// How much cooler than it prints a nozzle lets go of what it has stuck to, °C, if it is
 /// still hot enough to push filament: that drips less.
 const LETS_GO: f32 = 40.0;
+/// And how much hotter it is at least than what filament needs, °C: as a heater swings a little
+/// round what it is told, it would be too cold every other moment.
+const SURELY: f32 = 5.0;
 /// How long the motors have to come to rest where they are switched on, in milliseconds.
 const GRIPS: u32 = 500;
 /// How high above a print the nozzle comes back down before a person takes it to where it
@@ -248,8 +251,14 @@ pub struct Place {
     pub at: u32,
     /// How long the job is, in bytes.
     pub len: u32,
-    /// How hot the nozzle and the bed were meant to be, °C.
+    /// How hot the nozzle in use and the bed were meant to be, °C.
     pub heat: [f32; 2],
+    /// Which print head that was, and how hot each of them was meant to be.
+    pub head: u8,
+    /// See `head`.
+    pub heads: [f32; EXTRUDERS],
+    /// Where the job's filaments came from when it began, if somebody had said so.
+    pub feeds: Option<Feeds>,
     /// The part's fan, from 0 to 1.
     pub fan: f32,
     /// Share of the job's speed.
@@ -517,7 +526,8 @@ pub struct Status {
     pub job: bool,
     /// How the last job ended.
     pub ended: Option<Ended>,
-    /// Which print head, or which place in a changer, its filament comes from.
+    /// Which print head, or which place in a changer, its filament comes from. In a job whose
+    /// filaments a person changes, the number in the file of the one that is in.
     pub feed: u8,
     /// The heater of the print head in use, how hot that is, how hot it should be, and how hot it
     /// will be again as in [`Self::heat_again`], °C.
@@ -1040,6 +1050,11 @@ struct Returning {
     laid: Option<[f32; 3]>,
     fed: f64,
     furthest: f64,
+    /// How hot it last said that each print head is to be.
+    said: [f32; EXTRUDERS],
+    /// Where two carriages on an axis are now, while it is read. After that: what they did
+    /// then, and where.
+    riders: Riders,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1058,6 +1073,8 @@ enum Back {
     Up,
     /// The axes home that can with something on the bed.
     Home,
+    /// Two carriages on an axis go where they were.
+    Ride,
     /// It goes over what was laid down last, and a person takes it down to there.
     Height,
     /// It goes next to the print, and gets as hot as it was.
@@ -1257,6 +1274,7 @@ pub struct Controller<const N: usize> {
     /// Which place is in use of a machine with one print head and several of them. How hot the
     /// job wants a filament that is not in yet.
     feeds: [Option<Feeds>; 2],
+    opened: u8,
     feed: u8,
     soon: Option<(u8, f32)>,
     len: u32,
@@ -1502,6 +1520,7 @@ impl<const N: usize> Controller<N> {
             jobs: 0,
             job: false,
             feeds: [None; 2],
+            opened: 0,
             feed: 0,
             soon: None,
             len: 0,
@@ -1628,9 +1647,10 @@ impl<const N: usize> Controller<N> {
             cools: self.cools.is_some(),
             job: self.job,
             ended: self.ended,
-            feed: match self.nozzle_of(1) {
-                Some(_) => self.train.extruder,
-                None => self.feed,
+            feed: match (self.nozzle_of(1), self.feeds[0]) {
+                (Some(_), _) => self.train.extruder,
+                (None, Some(feeds)) if feeds.by_hand && self.job => feeds.first,
+                _ => self.feed,
             },
             nozzle: (
                 self.nozzle() as u8,
@@ -1846,9 +1866,14 @@ impl<const N: usize> Controller<N> {
                 Ok(())
             }
             Command::Resume => match self.state {
-                State::Waiting(_) if self.returning.is_none() => {
+                State::Waiting(reason) if self.returning.is_none() => {
                     self.is_shut()?;
                     self.warm_again();
+                    if matches!(reason, Reason::Feed(_)) {
+                        // All before the change is made, and the next filament is in.
+                        self.engine.set_mark(self.fed_from);
+                        self.marks = [self.fed_from; 2];
+                    }
                     if self.spindle_before != 0.0 {
                         self.spindle = self.spindle_before;
                         self.spindle_before = 0.0;
@@ -2093,11 +2118,7 @@ impl<const N: usize> Controller<N> {
                 if self.job {
                     return Err(Refusal::Busy);
                 }
-                let there = |feed: &u8| match self.nozzle_of(1) {
-                    Some(_) => self.nozzle_of((*feed).into()).is_some(),
-                    None => usize::from(*feed) < FEEDS,
-                };
-                if usize::from(feeds.first) >= FEEDS || !feeds.from.iter().all(there) {
+                if !self.has_feeds(&feeds) {
                     return Err(Refusal::CannotDo);
                 }
                 self.feeds[1] = Some(feeds);
@@ -2710,6 +2731,7 @@ impl<const N: usize> Controller<N> {
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.feeds = [self.feeds[1], None];
+        self.opened = self.feeds[0].map_or(0, |feeds| feeds.first);
         self.soon = None;
         self.len = len;
         self.marks = [0; 2];
@@ -2762,15 +2784,20 @@ impl<const N: usize> Controller<N> {
         self.engine.use_laser(self.tool == Kind::Laser);
         self.engine.set_dark(self.tool != Kind::Laser);
         self.state = State::Running;
+        self.open();
+        let drips = self.heaters[NOZZLE].is_some_and(|h| h.now() > DRIPS);
+        if self.tool != Kind::Printer && drips {
+            self.cool_aside();
+        }
+    }
+
+    /// The job begins with the filament that somebody has said it does.
+    fn open(&mut self) {
         if let Some(feeds) = self.feeds[0].filter(|feeds| !feeds.by_hand) {
             self.feed = feeds.from[usize::from(feeds.first)];
             if feeds.opens {
                 self.open_with(self.feed);
             }
-        }
-        let drips = self.heaters[NOZZLE].is_some_and(|h| h.now() > DRIPS);
-        if self.tool != Kind::Printer && drips {
-            self.cool_aside();
         }
     }
 
@@ -3236,6 +3263,28 @@ impl<const N: usize> Controller<N> {
         self.cancel();
     }
 
+    /// Every move that was read is made, and `then` is next: so it is known better than by the last
+    /// two moves how much of the job is done. That may take a while.
+    fn has_made_all(&mut self, then: &Then) {
+        if self.state != State::Running || !self.job || self.pending.is_some() {
+            return;
+        }
+        let made = self.engine.mark();
+        let is_over = match then {
+            // Not before the next filament is in, or the motor there.
+            Then::Wait(_) | Then::Manual(_) => false,
+            // Of a macro there may be more to come.
+            _ => !self.script.is_on,
+        };
+        if is_over {
+            self.engine.set_mark(self.fed_from);
+            self.marks = [self.fed_from; 2];
+        } else if made < self.fed_from {
+            // Those of a macro say that they are its whole line.
+            self.marks = [made; 2];
+        }
+    }
+
     fn run(&mut self) -> bool {
         match self.hold {
             Some(Hold::Moves(then)) => {
@@ -3244,6 +3293,7 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 self.hold = None;
+                self.has_made_all(&then);
                 self.then(then);
                 return true;
             }
@@ -3677,6 +3727,15 @@ impl<const N: usize> Controller<N> {
             true => self.call(text),
             false => self.obey_text(text),
         }
+    }
+
+    /// Whether this machine has all the places that those are in.
+    fn has_feeds(&self, feeds: &Feeds) -> bool {
+        let there = |feed: &u8| match self.nozzle_of(1) {
+            Some(_) => self.nozzle_of((*feed).into()).is_some(),
+            None => usize::from(*feed) < FEEDS,
+        };
+        usize::from(feeds.first) < FEEDS && feeds.from.iter().all(there)
     }
 
     /// Has a job begin with a filament that its file says nothing about.
@@ -4883,6 +4942,12 @@ impl<const N: usize> Controller<N> {
                         ends.for_each(|(end, at)| *end = at.unwrap_or(*end));
                     }
                 }
+                // Which print head is in use, and what goes by it.
+                Then::Activate(_) | Then::Sync(..) | Then::Ride(..) | Then::SaveRiders(_) => {
+                    self.then(then);
+                }
+                Then::RestoreRiders(mark, _) => self.then(Then::RestoreRiders(mark, None)),
+                Then::Manual(manual) => self.was_moved(manual),
                 _ => {}
             }
             return;
@@ -5229,8 +5294,19 @@ impl<const N: usize> Controller<N> {
             // is found out like this.
             match change {
                 Change::Extra(at, set) => self.extras.set(at.into(), set),
-                Change::Heat(which, to) if which > BED => {
-                    let _ = self.heat(which, to);
+                Change::Heat(which, to) => {
+                    match (0..EXTRUDERS).find(|i| self.nozzle_of(*i) == Some(which)) {
+                        // They get warm when it is their turn.
+                        Some(head) => {
+                            if let Some(returning) = &mut self.returning {
+                                returning.said[head] = to;
+                            }
+                        }
+                        None if which != BED => {
+                            let _ = self.heat(which, to);
+                        }
+                        None => {}
+                    }
                 }
                 _ => {}
             }
@@ -5275,21 +5351,15 @@ impl<const N: usize> Controller<N> {
         if self.state == State::Idle {
             return self.put;
         }
-        // Which print head was in use, and where the other one was, is not written down.
-        if self.feeds[0].is_some()
-            || self.profile.feeders[1].is_some()
-            || self.profile.carriages.is_some()
-        {
-            return None;
-        }
         let goes = matches!(
             self.state,
             State::Running | State::Pausing | State::Waiting(_) | State::Resuming | State::Errand
         );
-        let heat = [NOZZLE, BED].map(|i| match self.reheat[i] {
+        let wanted = |i: usize| match self.reheat[i] {
             0.0 => self.heaters[i].map_or(0.0, |heater| heater.target()),
             again => again,
-        });
+        };
+        let heat = [self.nozzle(), BED].map(wanted);
         let begun = self.laying > self.ahead(self.laying, &self.lines, 1);
         // Nobody can say how much of a job is done that goes round in circles.
         let can = self.job
@@ -5311,6 +5381,12 @@ impl<const N: usize> Controller<N> {
             at: self.marks[0].min(self.len),
             len: self.len,
             heat,
+            head: self.train.extruder,
+            heads: core::array::from_fn(|i| self.nozzle_of(i).map_or(0.0, wanted)),
+            feeds: self.feeds[0].map(|feeds| Feeds {
+                first: self.opened,
+                ..feeds
+            }),
             fan: self.fan,
             speed: self.speed,
             zero: self.zero_before,
@@ -5343,19 +5419,27 @@ impl<const N: usize> Controller<N> {
         }
         self.take(Kind::Printer)?;
         self.is_measured(Command::Start(place.len))?;
-        let hot = |i: usize| {
-            place.heat[i] == 0.0 || self.heaters[i].is_some_and(|h| h.can_be(place.heat[i]))
-        };
+        let can_be = |i: usize, to: f32| to == 0.0 || self.heaters[i].is_some_and(|h| h.can_be(to));
+        let mut heads = place.heads.iter().enumerate();
+        let hot = heads.all(|(i, to)| match self.nozzle_of(i) {
+            Some(heater) => can_be(heater, *to),
+            None => *to == 0.0,
+        });
         let sound = self.can_return()
+            && self
+                .head(place.head.into())
+                .is_some_and(|(_, coldest)| place.heat[NOZZLE] >= coldest)
+            && place.feeds.is_none_or(|feeds| self.has_feeds(&feeds))
             && (1..=place.len).contains(&place.at)
-            && place.heat[NOZZLE] >= self.profile.coldest
             && (0.0..=1.0).contains(&place.fan)
             && (0.1..=3.0).contains(&place.speed)
             && place.zero.iter().all(|z| z.is_finite());
         if !sound {
             return Err(Refusal::CannotDo);
         }
-        if !(hot(NOZZLE) && hot(BED)) {
+        let nozzle = self.nozzle_of(place.head.into());
+        let hot = hot && nozzle.is_none_or(|nozzle| can_be(nozzle, place.heat[NOZZLE]));
+        if !(hot && can_be(BED, place.heat[BED])) {
             return Err(Refusal::TooHot);
         }
         // It may have been put aside meanwhile, and still know where it is.
@@ -5368,8 +5452,16 @@ impl<const N: usize> Controller<N> {
             self.mesh = place.mesh;
         }
         self.zero = place.zero;
-        self.feeds[1] = None;
+        // That of the last job may have been another, and this one opens as if it were made.
+        let opens = place.feeds.is_some_and(|feeds| feeds.opens);
+        self.feeds[1] = place.feeds.map(|feeds| Feeds {
+            opens: false,
+            ..feeds
+        });
         self.begin(place.len);
+        if let Some(feeds) = &mut self.feeds[0] {
+            feeds.opens = opens;
+        }
         self.engine.set_mark(place.at);
         self.returning = Some(Returning {
             place: *place,
@@ -5380,9 +5472,12 @@ impl<const N: usize> Controller<N> {
             laid: None,
             fed: 0.0,
             furthest: 0.0,
+            said: [0.0; EXTRUDERS],
+            riders: self.riders(),
         });
         self.has_homed([true; 3]);
         self.state = State::Returning;
+        self.open();
         Ok(())
     }
 
@@ -5402,9 +5497,19 @@ impl<const N: usize> Controller<N> {
         if !self.can_return() || place.raised != 0.0 || !sound {
             return Err(Refusal::CannotDo);
         }
+        self.activate(place.head).map_err(|_| Refusal::CannotDo)?;
         // Less would tear at the print, whatever somebody wants.
-        let warm = warm.max(self.profile.coldest);
-        if !self.heaters[NOZZLE].is_some_and(|h| h.now() >= warm) {
+        let colder = place.heat[NOZZLE] - warm.max(self.profile.coldest);
+        // Another nozzle may be as low as that one. If it was too cold for its filament before, it
+        // cannot have stuck.
+        let is_warm = |(i, to): (usize, &f32)| {
+            let Some((heater, coldest)) = self.head(i).filter(|(_, coldest)| to >= coldest) else {
+                return i != usize::from(place.head);
+            };
+            let least = (to - colder).max(coldest);
+            self.heaters[heater].is_some_and(|h| h.now() >= least)
+        };
+        if !place.heads.iter().enumerate().all(is_warm) {
             return Err(Refusal::Cold);
         }
         let up = self.goes_up(place);
@@ -5423,6 +5528,8 @@ impl<const N: usize> Controller<N> {
             laid: None,
             fed: 0.0,
             furthest: 0.0,
+            said: [0.0; EXTRUDERS],
+            riders: self.riders(),
         });
         self.since = self.now;
         self.state = State::Returning;
@@ -5552,6 +5659,7 @@ impl<const N: usize> Controller<N> {
         for i in (0..3).filter(|&i| axes[i]) {
             returning.end[i] = rest[i];
         }
+        self.has_ridden_home(axes);
     }
 
     /// A move that was made before the power went.
@@ -5640,9 +5748,29 @@ impl<const N: usize> Controller<N> {
             now = self.returning.unwrap_or(now);
             self.used_before = self.engine.position()[E] - now.fed as f32;
             (self.speed, self.fan) = (now.place.speed, 0.0);
+            // If the power went while another print head took over, this one may have been told to
+            // cool already.
+            let head = usize::from(self.train.extruder);
+            let was = now.place.heads[head];
+            now.place.heat[NOZZLE] = match was >= self.profile.coldest {
+                true => was,
+                false => now.said[head],
+            };
+            now.place.heads[head] = now.place.heat[NOZZLE];
+            if now.place.heat[NOZZLE] < self.profile.coldest {
+                self.fail(Trouble::CannotDo);
+                return true;
+            }
+            now.riders = self.stand_as_they_are(now.riders);
             let _ = self.heat(BED, now.place.heat[BED]);
             now.step = Back::Bed;
             self.returning = Some(now);
+            return true;
+        }
+        if let (Some(Hold::Moves(then)), true) = (self.hold, self.engine.is_still()) {
+            // The carriages, one after the other.
+            self.hold = None;
+            self.then(then);
             return true;
         }
         let (Some(laid), true) = (now.laid, self.engine.is_still()) else {
@@ -5653,6 +5781,7 @@ impl<const N: usize> Controller<N> {
             return false;
         };
         let warm = |which: usize| self.heaters[which].is_none_or(|h| h.is_ready());
+        let all_warm = || (0..EXTRUDERS).filter_map(|i| self.nozzle_of(i)).all(warm);
         // Over everything that is there, also what was made before.
         let top = self.laid.map_or(laid[2], |all| all[1][2].max(laid[2]));
         let highest = self.profile.engine.limits.max[2];
@@ -5661,12 +5790,20 @@ impl<const N: usize> Controller<N> {
                 if !warm(BED) {
                     return false;
                 }
-                let print = now.place.heat[NOZZLE];
-                let _ = self.heat(NOZZLE, (print - LETS_GO).max(self.profile.coldest));
+                for (i, print) in now.place.heads.into_iter().enumerate() {
+                    if let Some((heater, coldest)) = self.head(i) {
+                        // What was that cold does not stick, and holds nothing.
+                        let to = match print >= coldest {
+                            true => (print - LETS_GO).max(coldest + SURELY).min(print),
+                            false => print,
+                        };
+                        let _ = self.heat(heater, to);
+                    }
+                }
                 Back::Free
             }
             Back::Free => {
-                if !warm(NOZZLE) {
+                if !all_warm() {
                     return false;
                 }
                 if let Some(raised) = now.put {
@@ -5733,8 +5870,15 @@ impl<const N: usize> Controller<N> {
                 self.home([true, true, self.profile.home[2].at_max], false);
                 return true;
             }
-            Back::Home if self.homed == [true; 3] => Back::Beside,
             Back::Home => {
+                if let Err(trouble) = self.ride_back(&now.riders) {
+                    self.fail(trouble);
+                    return true;
+                }
+                Back::Ride
+            }
+            Back::Ride if self.homed == [true; 3] => Back::Beside,
+            Back::Ride => {
                 let up = self.engine.end()[2];
                 let _ = self.push_quietly([laid[0], laid[1], up], 100.0);
                 self.move_up(laid[2] + NEAR, 10.0);
@@ -5748,7 +5892,7 @@ impl<const N: usize> Controller<N> {
             }
             Back::Beside => {
                 // It may have stuck again meanwhile.
-                if !warm(NOZZLE) {
+                if !all_warm() {
                     return false;
                 }
                 let [x, y, _] = self.engine.end();
@@ -5767,7 +5911,11 @@ impl<const N: usize> Controller<N> {
                 if let Some(side) = side {
                     self.step_aside(side, 0.0, 150.0);
                 }
-                let _ = self.heat(NOZZLE, now.place.heat[NOZZLE]);
+                for (i, to) in now.place.heads.into_iter().enumerate() {
+                    if let Some(heater) = self.nozzle_of(i) {
+                        let _ = self.heat(heater, to);
+                    }
+                }
                 // Over the print is no place for it to drip.
                 if side.is_some() {
                     Back::Fill
@@ -5815,7 +5963,7 @@ impl<const N: usize> Controller<N> {
     /// Heats again what went off as the machine waited for long.
     fn warm_again(&mut self) {
         self.bed_rests = 0.0;
-        for which in [NOZZLE, BED] {
+        for which in 0..HEATERS {
             let to = core::mem::take(&mut self.reheat[which]);
             if to > 0.0 {
                 let _ = self.heat(which, to);
@@ -7175,10 +7323,9 @@ impl<const N: usize> Controller<N> {
                     }
                 }
                 State::Waiting(_) => {
-                    let rests = [0.0, self.bed_rests, 0.0, 0.0];
-                    for ((heater, reheat), rest) in
-                        self.heaters.iter_mut().zip(&mut self.reheat).zip(rests)
-                    {
+                    let heaters = self.heaters.iter_mut().zip(&mut self.reheat);
+                    for (i, (heater, reheat)) in heaters.enumerate() {
+                        let rest = if i == BED { self.bed_rests } else { 0.0 };
                         // What rests already is no hotter than that.
                         if let Some(heater) = heater
                             && heater.target() > rest

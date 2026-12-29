@@ -16,7 +16,7 @@ use crate::Job;
 use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
-use hs_cnc::{BED, Command, Ended, Mesh, NOZZLE, Place, Refusal, State, Status};
+use hs_cnc::{BED, Command, Ended, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status};
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
@@ -133,6 +133,14 @@ fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
             let all = place.left_out.iter().flatten();
             all.flat_map(|(object, at)| [*object, *at]).collect()
         },
+        head: place.head.into(),
+        heads: place.heads.into(),
+        feeds: place.feeds.map(|feeds| w::Feeds {
+            from: feeds.from.iter().copied().map(u32::from).collect(),
+            first: feeds.first.into(),
+            opens: feeds.opens,
+            by_hand: feeds.by_hand,
+        }),
     };
     let mut bytes = trail.to_delimited();
     bytes.resize(RECORD, 0);
@@ -163,10 +171,32 @@ fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
             )?)
         }
     };
+    let heat: [f32; 2] = trail.heat[..].try_into().ok()?;
+    let feeds = match &trail.feeds {
+        None => None,
+        Some(feeds) => {
+            let from: Option<Vec<u8>> = { feeds.from.iter() }
+                .map(|at| u8::try_from(*at).ok())
+                .collect();
+            Some(Feeds {
+                from: from?.try_into().ok()?,
+                first: feeds.first.try_into().ok()?,
+                opens: feeds.opens,
+                by_hand: feeds.by_hand,
+            })
+        }
+    };
     let place = Place {
         at: trail.at,
         len: trail.len,
-        heat: trail.heat[..].try_into().ok()?,
+        heat,
+        head: trail.head.try_into().ok()?,
+        heads: match &trail.heads[..] {
+            // From before there were several.
+            [] => core::array::from_fn(|i| if i == 0 { heat[NOZZLE] } else { 0.0 }),
+            heads => heads.try_into().ok()?,
+        },
+        feeds,
         fan: trail.fan,
         speed: trail.speed,
         zero: trail.zero[..].try_into().ok()?,
@@ -466,6 +496,14 @@ mod tests {
                 at: 123_456,
                 len: 9_000_000,
                 heat: [215.0, 60.0],
+                head: 1,
+                heads: [180.0, 215.0, 0.0, 0.0],
+                feeds: mesh.map(|_| Feeds {
+                    from: core::array::from_fn(|i| 15 - i as u8),
+                    first: 3,
+                    opens: true,
+                    by_hand: true,
+                }),
                 fan: 0.5,
                 speed: 1.2,
                 zero: [0.0, 1.0, 0.2],
@@ -487,6 +525,8 @@ mod tests {
             assert_eq!((back.fan, back.speed, back.zero), (0.5, 1.2, place.zero));
             assert_eq!((back.made, back.z, back.raised), (place.made, 4.8, 10.0));
             assert_eq!(back.left_out, place.left_out);
+            assert_eq!((back.head, back.heads), (place.head, place.heads));
+            assert_eq!(back.feeds, place.feeds);
             assert_eq!(back.mesh.is_some(), mesh.is_some());
             if let (Some(a), Some(b)) = (back.mesh, mesh) {
                 for (x, y) in [(10.0, 12.0), (99.0, 150.0), (200.0, 210.0), (0.0, 300.0)] {

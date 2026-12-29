@@ -659,19 +659,40 @@ impl<F: Files> Shop<F> {
 
     /// What a print waits for that a person changes the filament of, by its number in the file.
     pub fn due(&self, station: &Station, status: &Status) -> Option<(u8, &Material)> {
-        let (State::Waiting(Reason::Feed(no)), Some(job)) = (status.state, station.work.job())
-        else {
+        let State::Waiting(Reason::Feed(no)) = status.state else {
             return None;
         };
+        Some((no, self.numbered(station, no)?))
+    }
+
+    /// What has to be in the nozzle of a print that is about to go on after the power was gone, if
+    /// that has one for several filaments.
+    pub fn has_in<'a>(&'a self, station: &'a Station, status: &Status) -> Option<&'a Material> {
+        let job = station.work.job()?;
+        if status.state != State::Waiting(Reason::Returned)
+            || !self.queue.file(job.file)?.needs.has_several()
+            || station.config.heads
+        {
+            return None;
+        }
+        if station.spots.len() == 1 {
+            return self.numbered(station, status.feed);
+        }
+        let spot = station.spots.get(station.spot_at(status.feed))?;
+        spot.loaded.as_ref()
+    }
+
+    /// The filament of this number in the file that a machine makes, or what somebody wants
+    /// in its place.
+    fn numbered(&self, station: &Station, no: u8) -> Option<&Material> {
+        let job = station.work.job()?;
         let needs = &self.queue.file(job.file)?.needs;
-        let mut strands = needs.strands();
-        let (k, (.., own, _)) = (0..)
-            .zip(strands.by_ref())
-            .find(|(_, (of, ..))| *of == no)?;
+        let mut strands = (0..).zip(needs.strands());
+        let (k, (.., own, _)) = strands.find(|(_, (of, ..))| *of == no)?;
         let part = self.queue.package_of(&job);
         let part = part.and_then(|p| p.parts.get(job.part as usize));
         let other = part.and_then(|part| part.wish.each.get::<usize>(k));
-        Some((no, other.filter(|m| !m.kind.is_empty()).unwrap_or(own)))
+        Some(other.filter(|m| !m.kind.is_empty()).unwrap_or(own))
     }
 }
 

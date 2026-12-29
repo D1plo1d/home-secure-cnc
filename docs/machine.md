@@ -251,8 +251,8 @@ the bed too, or it rests as while a print waits for filament, if that is set for
 1. It **reads the file** from the beginning up to the place, without doing any of it. So it
    knows where the head was, what the extruder counted, and what lies on the bed.
 2. The **bed** gets warm, before anything pulls at the print. Then the **nozzle**, to 40 °C
-   below what it prints at, but hot enough to push filament: it may have stuck, and this is
-   enough to let go. Only then are the motors switched on, as they jump a little when they are,
+   below what it prints at, but 5 °C hotter than filament needs at least: it may have stuck, and
+   this is enough to let go. Only then are the motors switched on, as they jump a little when they are,
    and the filament goes back as far as in a pause, so that nothing drips on the print.
 3. It goes **straight up**: slowly for the first millimetre, then as far as in a pause, over
    the highest thing on the bed. All three carriages of a delta go up together, to their
@@ -288,6 +288,25 @@ nozzle warms up in its corner, and steps 2 to 4 are done already.
 
 How long the power may be gone for that is up to the nozzle: one that cools by 1 °C a second,
 half a minute. How long the chip takes from the plug to the first look has not been measured.
+
+**With several filaments** the same goes on. Reading the file also tells which print head was in
+use, or which place of a changer, what its macros had done, and what two carriages on an axis did
+and where. The place says how hot each print head was, and where the filaments came from
+([`Feeds`](shop.md#several-filaments)).
+
+- All print heads that were hot enough to stick let go before anything lifts, as they may be on the
+  same carriage. Only the one in use is filled again; the others get their heat back, and a slicer's
+  prime tower or skirt does the rest.
+- Two carriages home, each at its end, and go back to what they did, a copy or a mirrored one too.
+- Where one nozzle serves for several filaments, by hand or with a changer, the machine cannot see
+  which one is in it. It says which one **has to come out** when it has filled the nozzle, and
+  waits. If the power went while a person was changing it, it asks for the same one again.
+- **A changer that was in the middle of a change** may have left the filament or its selector
+  anywhere. Somebody has to bring it back first, with its own macros. A motor of
+  `[manual_stepper]` is taken to be where the file had it last.
+
+`tools/motion-sim/tests/cut.rs` cuts such prints short at random moments: each filament has to lie
+where it would have without that.
 
 A **belt** cannot: finding its place would take the head through the print. Nor a mill, whose
 tool stands in the stock, nor a laser, whose stock may have moved. Nor a print of which nothing
@@ -361,4 +380,4 @@ still made.
 ## Not built yet
 
 Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
-resonance, pressure advance), a pause that goes on after a power cut with several print heads.
+resonance, pressure advance).

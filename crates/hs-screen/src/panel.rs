@@ -1083,8 +1083,15 @@ impl<F: Files> On<'_, F> {
                     (Look::Side, "Filament", Act::Show(Page::Filament)),
                     (Look::Side, "Give up", Act::Show(Page::GiveUp)),
                 ];
-                let text = "It knows where it was. Wipe the nozzle clean, then carry on.";
-                self.say("Ready to go on", text, false, &choices);
+                let has_in = self.shop.has_in(station, &status);
+                let text = match has_in {
+                    Some(material) => format!(
+                        "{} has to come out of the nozzle. Wipe it clean, then carry on.",
+                        crate::words::material(material)
+                    ),
+                    None => "It knows where it was. Wipe the nozzle clean, then carry on.".into(),
+                };
+                self.say("Ready to go on", &text, false, &choices);
             }
             Reason::Asked => {
                 let name = self.making();

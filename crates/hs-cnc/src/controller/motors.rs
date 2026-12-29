@@ -62,6 +62,9 @@ impl Rider {
     }
 }
 
+/// How both are, if there are two.
+pub(super) type Riders = Option<SavedRiders>;
+
 /// How both were, for `RESTORE_DUAL_CARRIAGE_STATE`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SavedRiders {
@@ -434,8 +437,16 @@ impl<const N: usize> Controller<N> {
 
     /// The heater of a print head by its number.
     pub(super) fn nozzle_of(&self, extruder: usize) -> Option<usize> {
-        let feeder = self.profile.feeders.get(extruder)?.as_ref()?;
-        Some(feeder.heater.into())
+        self.head(extruder).map(|(heater, _)| heater)
+    }
+
+    /// The same, and how cold it may be at most to push filament, °C.
+    pub(super) fn head(&self, extruder: usize) -> Option<(usize, f32)> {
+        match self.profile.feeders.get(extruder)? {
+            Some(feeder) => Some((feeder.heater.into(), feeder.coldest)),
+            // The first is always there.
+            None => (extruder == 0).then_some((super::NOZZLE, self.profile.coldest)),
+        }
     }
 
     /// Which extruder goes by this name.
@@ -505,11 +516,11 @@ impl<const N: usize> Controller<N> {
 
     /// `ACTIVATE_EXTRUDER`: filament is that of this print head from now on. The machine rests.
     pub(super) fn activate(&mut self, extruder: u8) -> Result<(), Trouble> {
-        let feeder = self.profile.feeders.get(usize::from(extruder));
-        let feeder = feeder.copied().flatten().ok_or(Trouble::CannotDo)?;
         if extruder == self.train.extruder {
             return Ok(());
         }
+        let feeder = self.profile.feeders.get(usize::from(extruder));
+        let feeder = feeder.copied().flatten().ok_or(Trouble::CannotDo)?;
         let before = core::mem::replace(&mut self.train.extruder, extruder);
         if let Err(trouble) = self.gear() {
             self.train.extruder = before;
@@ -614,7 +625,7 @@ impl<const N: usize> Controller<N> {
             return Ok(());
         };
         let axis = usize::from(shared.axis);
-        let mut end = self.engine.end();
+        let mut end = self.end();
         let at = end[axis];
         let other = 1 - which;
         let stands = |rider: &Rider| Rider {
@@ -627,7 +638,11 @@ impl<const N: usize> Controller<N> {
                 let place = self.train.riders[which].at(at);
                 self.train.riders[which] = Rider { rides, offset: 0.0 };
                 end[axis] = place;
-                self.engine.set_position(end);
+                match &mut self.returning {
+                    // Nothing has moved: that is where it was.
+                    Some(returning) if returning.step == super::Back::Read => returning.end = end,
+                    _ => self.engine.set_position(end),
+                }
             }
             Rides::Not => {
                 if self.train.riders[which].rides == Rides::First {
@@ -636,7 +651,8 @@ impl<const N: usize> Controller<N> {
                 self.train.riders[which] = stands(&self.train.riders[which]);
             }
             Rides::Copies | Rides::Mirrors => {
-                if self.train.riders[other].rides != Rides::First || !self.homed[axis] {
+                let known = self.homed[axis] || self.is_reading();
+                if self.train.riders[other].rides != Rides::First || !known {
                     return Err(Trouble::CannotDo);
                 }
                 let place = self.train.riders[which].at(at);
@@ -704,26 +720,93 @@ impl<const N: usize> Controller<N> {
         let Some(shared) = self.profile.carriages else {
             return Ok(());
         };
-        let axis = self.engine.end()[usize::from(shared.axis)];
+        let now = self.riders_at(mark, self.end()[usize::from(shared.axis)]);
         let saved = &mut self.train.saved;
         let there = saved.iter().position(|s| s.is_some_and(|s| s.mark == mark));
         let free = there.or(saved.iter().position(Option::is_none));
-        saved[free.ok_or(Trouble::CannotDo)?] = Some(SavedRiders {
+        saved[free.ok_or(Trouble::CannotDo)?] = Some(now);
+        Ok(())
+    }
+
+    fn riders_at(&self, mark: u64, axis: f32) -> SavedRiders {
+        SavedRiders {
             mark,
             rides: self.train.riders.map(|rider| rider.rides),
             at: self.train.riders.map(|rider| rider.at(axis)),
+        }
+    }
+
+    // ---- The same after the power was gone ----
+
+    /// What both do, and where they are.
+    pub(super) fn riders(&self) -> Riders {
+        let shared = self.profile.carriages?;
+        Some(self.riders_at(0, self.engine.end()[usize::from(shared.axis)]))
+    }
+
+    /// While a job is only read: both were at their ends then, and the first in use.
+    pub(super) fn has_ridden_home(&mut self, axes: [bool; 3]) {
+        let Some(shared) = self.profile.carriages else {
+            return;
+        };
+        let axis = usize::from(shared.axis);
+        let Some(returning) = self.returning.as_mut().filter(|_| axes[axis]) else {
+            return;
+        };
+        let [first, second] = shared.home.map(|home| match home.at_max {
+            true => home.at - home.back_off,
+            false => home.at + home.back_off,
         });
-        Ok(())
+        returning.end[axis] = first;
+        self.train.riders = [(Rides::First, 0.0), (Rides::Not, second)]
+            .map(|(rides, offset)| Rider { rides, offset });
+        let _ = self.ride(0, Rides::First);
+    }
+
+    /// The job has been read: from here on they are where they are, which was `now`. Returns what
+    /// they did, and where.
+    pub(super) fn stand_as_they_are(&mut self, now: Riders) -> Riders {
+        let (Some(shared), Some(now)) = (self.profile.carriages, now) else {
+            return None;
+        };
+        let were = self.riders_at(0, self.end()[usize::from(shared.axis)]);
+        if let Some(returning) = &mut self.returning {
+            returning.step = super::Back::Bed;
+        }
+        self.train.riders = [(Rides::First, 0.0), (Rides::Not, now.at[1])]
+            .map(|(rides, offset)| Rider { rides, offset });
+        let _ = self.ride(0, Rides::First);
+        Some(were)
+    }
+
+    /// Takes them back to that. The machine rests, and they have homed.
+    pub(super) fn ride_back(&mut self, were: &Riders) -> Result<(), Trouble> {
+        match were {
+            Some(were) => self.go_as(*were, Some(100.0)),
+            None => Ok(()),
+        }
+    }
+
+    /// While a job is only read: that is where the motor was after that.
+    pub(super) fn was_moved(&mut self, manual: Manual) {
+        self.train.pushers[usize::from(manual.motor) + 1].at = manual.to;
     }
 
     /// `RESTORE_DUAL_CARRIAGE_STATE`: takes both to where they were first, one after the other,
     /// unless it is to leave them where they are.
     pub(super) fn restore_riders(&mut self, mark: u64, moves: Option<f32>) -> Result<(), Trouble> {
+        if self.profile.carriages.is_none() {
+            return Ok(());
+        }
+        let mut saved = self.train.saved.iter().flatten();
+        let saved = *saved.find(|s| s.mark == mark).ok_or(Trouble::CannotDo)?;
+        self.go_as(saved, moves)
+    }
+
+    fn go_as(&mut self, saved: SavedRiders, moves: Option<f32>) -> Result<(), Trouble> {
         let Some(shared) = self.profile.carriages else {
             return Ok(());
         };
-        let mut saved = self.train.saved.iter().flatten();
-        let saved = *saved.find(|s| s.mark == mark).ok_or(Trouble::CannotDo)?;
         self.train.restores = Some(saved);
         let Some(speed) = moves else {
             return self.restored();
