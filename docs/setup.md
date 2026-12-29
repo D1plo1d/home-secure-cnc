@@ -6,7 +6,7 @@ The app asks.
 ## In the app
 
 1. **Which one.** 617 of Cura's printers by name ([where that list is](slicer.md#which-slicer-a-printer-has); without it the rest of this still works), any other printer, a CNC
-   mill, or a laser cutter. What it has can be changed right after, or at any later time: a print
+   mill, a laser cutter, or a pick and place machine. What it has can be changed right after, or at any later time: a print
    head, a laser, a spindle, or several of them. What is known of the rest stays, and only what the
    new tool brings is asked for and tried. If Cura has one name for several, which of them exactly.
 2. **What is not known about it.** Everything that nobody has written down for
@@ -163,6 +163,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
+| `[needle]` | a needle that [puts parts on circuit boards](board.md#putting-parts-on). With `rotation_distance` (degrees that it goes in one turn of the motor), `microsteps`, and if you like `max_velocity` and `max_accel` in degrees, a motor turns it, on the pins of the extruder, so there can be no `[extruder]` then. Its vacuum is an `[output_pin vacuum]`. `x_offset` and `y_offset` as above |
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |

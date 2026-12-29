@@ -545,6 +545,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             scale: profile.laser.map_or(0.0, |laser| laser.scale),
         },
         laser: profile.laser,
+        turns: false,
         corner: hs_shop::corner(&profile),
         cura: cura.into(),
         way: 120.0,

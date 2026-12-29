@@ -262,6 +262,12 @@ jobs:
           cargo clippy --release --locked --all-targets -- -D warnings
           cargo test --release --locked
           cargo build --release --locked --target wasm32-unknown-unknown
+      - name: The slicer for circuit boards builds from its source
+        working-directory: web/board/engine
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked --all-targets -- -D warnings
+          cargo build --release --locked --target wasm32-unknown-unknown
       - name: The script that flashes a printer and fills its card, without a board
         run: tools/flash-test.sh card.img
       - name: Set it up, send it files, and watch it make them
@@ -304,6 +310,8 @@ jobs:
         run: timeout 400 node tools/shop-sim/by-hand.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A router that cuts parts out of STEP and DXF files, and measure them
         run: timeout 600 node tools/shop-sim/mill.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Circuit boards, from Gerber files to a router, and a needle that puts parts on them
+        run: timeout 600 node tools/shop-sim/board.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A printer with a board on its head, on a CAN bus, and then with its own mainboard
         run: |
           tools/own-board/build.sh

@@ -82,6 +82,7 @@ fn stage(name: &str) -> Stage {
             scale: 0.0,
         },
         laser: None,
+        turns: false,
         corner: [None; 3],
         cura: String::new(),
         way: 120.0,

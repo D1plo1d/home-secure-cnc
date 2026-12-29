@@ -171,11 +171,18 @@ its first print.
 
 ## Its tools
 
-A machine has a print head, a spindle, a laser, or several of them. `Command::Take` says which one
+A machine has a print head, a spindle, a laser, a needle, or several of them. `Command::Take` says which one
 works, at rest and between jobs, and what needs one takes it by itself: heating the nozzle takes the
 print head. All that is said here of a printer, a mill or a laser goes by the one that works. The
 rest is put away: heaters and spindle off, and the laser's pin not even connected
 ([more](laser.md#beside-a-print-head-or-a-spindle)).
+
+With a needle, `E` is how far it is turned, in degrees against the clock, and `G4 P` waits as many
+milliseconds ([`board.md`](board.md#putting-parts-on)).
+
+`BED_MESH_CALIBRATE` on a mill has the tool feel how uneven what is clamped there is, by the wire of the touch plate and with
+the spindle at rest. `MESH_MIN` and `MESH_MAX` say where, from the job's zero, and from then on heights are from
+that surface until the job ends or it is felt again. If it touches nothing within a millimetre below zero, the job ends.
 
 ## Finding its place
 

@@ -34,7 +34,7 @@ mod solid;
 mod write;
 
 pub use engine::{Engine, Ops};
-pub use field::Grid;
+pub use field::{Grid, Ring, distances, patches, rings};
 pub use plan::{Bridges, Job, Kind, Move, Plan, Stock, Tool, Way, plan};
 pub use solid::{Area, Mark, Solid, Wall};
 pub use write::{Made, gcode};

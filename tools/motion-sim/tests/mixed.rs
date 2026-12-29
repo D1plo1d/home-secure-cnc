@@ -232,7 +232,10 @@ fn any_of_them_go_together() {
         .with(Kind::Mill)
         .with(Kind::Laser);
     assert_eq!(all.profile.tools, tools);
-    assert_eq!(all.profile.offset, [[0.0; 2], [0.0, 45.0], [32.0, -8.0]]);
+    assert_eq!(
+        all.profile.offset,
+        [[0.0; 2], [0.0, 45.0], [32.0, -8.0], [0.0; 2]]
+    );
     assert_eq!(all.profile.spindle, 12_000.0);
     let mut machine = Machine::new(all.profile, [50.0, 60.0, 30.0]);
     machine.controller.command(ALL).unwrap();

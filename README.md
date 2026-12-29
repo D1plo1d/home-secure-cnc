@@ -1,6 +1,6 @@
 # Home Secure CNC
 
-3D printers, CNC machines and laser cutters on [Home Secure](https://github.com/D1plo1d/home-safe):
+3D printers, CNC machines, laser cutters and pick and place machines on [Home Secure](https://github.com/D1plo1d/home-safe):
 one chip, no second computer, no cloud, and nothing but your own browser let in.
 
 - **Motion** planned and stepped on the chip: look-ahead, input shaping, pressure
@@ -17,6 +17,9 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 - **Mills and routers**: G-code from your CAM program, or a model (STL, OBJ, 3MF, STEP) or a drawing (SVG, DXF)
   that the app turns into it, with your tools and a picture of what comes out
   ([`docs/mill.md`](docs/mill.md)).
+- **Circuit boards**: the Gerber files of KiCad and others become G-code for a mill, one side or both, and
+  a machine with a needle on a vacuum puts the parts on, out of their tapes, as the RetroPopulator did
+  ([`docs/board.md`](docs/board.md)).
 - **Several tools on one machine**: a print head, a laser and a spindle in any combination, one at a
   time. Print a plate, then engrave it where it lies
   ([how](docs/laser.md#beside-a-print-head-or-a-spindle)).
@@ -97,11 +100,12 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `web/slicer`, `crates/hs-slicer` | from a model to G-code, in the app |
 | `web/cutter`, `crates/hs-cut` | from a drawing to G-code for a laser, in the app |
 | `web/mill`, `crates/hs-mill` | from a model or a drawing to G-code for a mill, in the app |
+| `web/board`, `crates/hs-board` | from Gerber files and lists of parts to G-code for a mill and for a needle, in the app |
 | `web/step` | reads STEP files, in the app |
 | `flash-it.sh`, `crates/hs-cardfill`, `firmware/card` | puts the firmware on a board, and all of these on its SD card |
 | `tools/assembly`, `examples` | packing an assembly, and one to try |
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
-| `tools/drawings`, `tools/step` | compares how DXF files are read, and makes STEP files for the tests |
+| `tools/drawings`, `tools/board`, `tools/step` | compares how DXF and Gerber files are read, and makes STEP files for the tests |
 | `tools/klipper` | compares every step with those of Klipper |
 | `tools/own-board` | a printer's own boards that are not there, with Klipper's own code on them |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |

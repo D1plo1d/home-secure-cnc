@@ -16,6 +16,8 @@ impl Kind {
     pub const PRINTER: Self = Self(0);
     pub const MILL: Self = Self(1);
     pub const LASER: Self = Self(2);
+    /// Picks parts up and puts them down. Since version 3.
+    pub const NEEDLE: Self = Self(3);
 }
 
 /// What a slicer is for.
@@ -33,6 +35,9 @@ impl Role {
     pub const ROLE_CUTS: Self = Self(3);
     /// No program: the printers and the filaments that the app knows.
     pub const ROLE_LISTS: Self = Self(4);
+    /// From the files of a circuit board to the G-code of a mill, and from its list of parts to that
+    /// of a machine with a needle.
+    pub const ROLE_BOARDS: Self = Self(5);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

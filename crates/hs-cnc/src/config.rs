@@ -8,8 +8,8 @@
 //! connects to ground when it is pressed, or while there is filament for a
 //! `[filament_switch_sensor]`; which way round a `[filament_motion_sensor]` is does not
 //! matter. Three sections are not Klipper's:
-//! `[spindle]` with `max_speed`, `[laser]` ([`laser`] has what is in it), which with
-//! `[extruder]` say what the machine makes things with: one of them or several; and
+//! `[spindle]` with `max_speed`, `[laser]` ([`laser`] has what is in it) and `[needle]`
+//! ([`NEEDLE`]), which with `[extruder]` say what the machine makes things with: one of them or several; and
 //! `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
 //! that Z moves, and goes on by so many millimetres when something is done. In
@@ -335,6 +335,7 @@ impl Settings {
             // The engine has four, whether or not there is a fourth.
             match prints {
                 true => stepper(config, "extruder", 3)?,
+                false if turns(config) => stepper(config, NEEDLE, 3)?,
                 false => motor(3, 100.0, false),
             },
         ];
@@ -356,7 +357,8 @@ impl Settings {
             _ => Some(config.number("home_secure", "belt_clear", 1.0..=5000.0)?),
         };
         // Where on a belt a beam or a cutter is to begin nobody can say.
-        if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
+        if belt.is_some() && tools != Tools::only(Kind::Printer) && tools != Tools::only(Kind::Mill)
+        {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
         let mut probe = probe(config)?;
@@ -469,8 +471,8 @@ impl Settings {
             true => Some(laser(config)?),
             false => None,
         };
-        let mut offset = [[0.0; 2]; 3];
-        for (kind, section) in [(Kind::Mill, "spindle"), (Kind::Laser, "laser")] {
+        let mut offset = [[0.0; 2]; 4];
+        for (kind, section) in OTHERS {
             if tools.has(kind) && tools.first() != kind {
                 for (to, key) in offset[kind as usize]
                     .iter_mut()
@@ -498,6 +500,7 @@ impl Settings {
         let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
         let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
         let e = "extruder";
+        let turns = turns(config);
         // What Klipper has an extruder do by itself unless it is told: as much as when the
         // head goes as fast as it can and lays down a line four nozzles wide and high.
         let alone = match prints {
@@ -545,22 +548,29 @@ impl Settings {
                     speed,
                     speed,
                     z_speed.min(speed),
-                    config
-                        .number_or(
-                            e,
-                            "max_extrude_only_velocity",
-                            max_speed * alone,
-                            0.1..=100_000.0,
-                        )?
-                        .min(FASTEST),
+                    match turns {
+                        // Once round in a second, unless it is said.
+                        true => config.number_or(NEEDLE, "max_velocity", 360.0, 1.0..=FASTEST)?,
+                        false => config
+                            .number_or(
+                                e,
+                                "max_extrude_only_velocity",
+                                max_speed * alone,
+                                0.1..=100_000.0,
+                            )?
+                            .min(FASTEST),
+                    },
                 ],
                 axis_accel: [
                     accel,
                     accel,
                     z_accel.min(accel),
-                    config
-                        .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
-                        .min(HARDEST),
+                    match turns {
+                        true => config.number_or(NEEDLE, "max_accel", 3600.0, 1.0..=HARDEST)?,
+                        false => config
+                            .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
+                            .min(HARDEST),
+                    },
                 ],
                 feed: FASTEST.min(MOST_FEED / steppers[3].steps_per_mm),
                 corner_speed: config.number_or(
@@ -647,6 +657,7 @@ impl Settings {
                     false => 0.0,
                 },
                 laser: laser.map(|(_, laser)| laser),
+                turns,
                 sensor: filament.0,
                 shaping: config.has("input_shaper").then_some(shaping),
                 retraction: retraction(config)?,
@@ -782,10 +793,29 @@ impl Settings {
     }
 }
 
-/// What a machine has, by its sections: `[extruder]`, `[spindle]` and `[laser]`, in any
+/// The sections of all tools but the print head.
+const OTHERS: [(Kind, &str); 3] = [
+    (Kind::Mill, "spindle"),
+    (Kind::Laser, "laser"),
+    (Kind::Needle, NEEDLE),
+];
+
+/// `[needle]`: a needle with a vacuum. Its settings are those of the motor that turns it, if one
+/// does: `microsteps`, `full_steps_per_rotation`, `gear_ratio`, `dir_pin`, and `rotation_distance`
+/// in degrees, which is 360 if the motor turns it itself; `max_velocity` and `max_accel` in degrees
+/// a second. It is wired to where a print head has its extruder, so there is one of the two. What
+/// switches the vacuum is an `[output_pin vacuum]`.
+const NEEDLE: &str = "needle";
+
+/// Whether a motor turns the needle.
+fn turns(config: &Config<'_>) -> bool {
+    config.get(NEEDLE, "rotation_distance").is_some() && !config.has("extruder")
+}
+
+/// What a machine has, by its sections: `[extruder]`, `[spindle]`, `[laser]` and `[needle]`, in any
 /// combination. One with none of them is a printer whose extruder has been forgotten.
 fn tools(config: &Config<'_>) -> Tools {
-    [(Kind::Mill, "spindle"), (Kind::Laser, "laser")]
+    OTHERS
         .into_iter()
         .filter(|(_, section)| config.has(section))
         .fold(None, |all: Option<Tools>, (kind, _)| {

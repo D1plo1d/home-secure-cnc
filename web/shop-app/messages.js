@@ -2,7 +2,7 @@
 
 // Made from proto/shop.proto by `cargo run -p hs-wire --example make`: change that, not this.
 // proto.js reads and writes messages with it.
-export const Role = { ROLE_PRINTS: 0, ROLE_MILLS: 1, ROLE_READS: 2, ROLE_CUTS: 3, ROLE_LISTS: 4 };
+export const Role = { ROLE_PRINTS: 0, ROLE_MILLS: 1, ROLE_READS: 2, ROLE_CUTS: 3, ROLE_LISTS: 4, ROLE_BOARDS: 5 };
 export const Release = { 1: ["major", "number"], 2: ["minor", "number"], 3: ["patch", "number"], 4: ["serial", "number"], 5: ["sha", "bytes"], 6: ["pack", "bytes"], 7: ["name", "text"], 8: ["version", "text"], 9: ["role", "number"] };
 export const Nothing = {};
 export const Machine = { 1: ["device", "bytes"], 2: ["number", "number"] };
