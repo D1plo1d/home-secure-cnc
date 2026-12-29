@@ -3409,24 +3409,13 @@ impl<const N: usize> Controller<N> {
         self.cancel();
     }
 
-    /// Every move that was read is made, and `then` is next: so it is known better than by the last
-    /// two moves how much of the job is done. That may take a while.
-    fn has_made_all(&mut self, then: &Then) {
-        if self.state != State::Running || !self.job || self.pending.is_some() {
-            return;
-        }
+    /// Every move that was read is made: so it is known better than by the last two moves how much
+    /// of the job is done. What comes next may take a while.
+    fn has_made_all(&mut self) {
         let made = self.engine.mark();
-        let is_over = match then {
-            // Not before the next filament is in, or the motor there.
-            Then::Wait(_) | Then::Manual(_) => false,
-            // Of a macro there may be more to come.
-            _ => !self.script.is_on,
-        };
-        if is_over {
-            self.engine.set_mark(self.fed_from);
-            self.marks = [self.fed_from; 2];
-        } else if made < self.fed_from {
-            // Those of a macro say that they are its whole line.
+        // Those of a macro say that they are its whole line, and there may be more to come of it.
+        let is_line = made < self.fed_from && self.pending.is_none();
+        if self.state == State::Running && self.job && is_line {
             self.marks = [made; 2];
         }
     }
@@ -3439,7 +3428,7 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 self.hold = None;
-                self.has_made_all(&then);
+                self.has_made_all();
                 self.then(then);
                 return true;
             }
