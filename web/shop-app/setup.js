@@ -159,7 +159,7 @@ globalThis.hsSetup = (() => {
     return all.filter(([key]) => section[key] !== undefined);
   };
   /** What is a printer board's own business, and not the machine's: how strong its motors are, and the like. */
-  const isBoards = (name) => /^(static_digital_output|output_pin)\s/.test(name) && /current|usb|pull_?up|vref|(^|[_ ])(ms|mode)\d*($|_)|micro_?step|driver|reset|stepper|enable_pin|beeper|_en$/i.test(name.replace(/^\S+\s+/, ""));
+  const isBoards = (name) => /^(static_digital_output|output_pin)\s/.test(name) && /current|usb|pull_?up|vref|(^|[_ ])(ms|mode)\d*($|_)|micro_?step|driver|reset|stepper|enable_pin|beeper|daughterboard|_en$/i.test(name.replace(/^\S+\s+/, ""));
   /**
    * Gives everything with a pin of another board one of this one's. `foreign`: they all are.
    * Says what there was no pin for, or nothing to do it with, and takes that out.
@@ -217,6 +217,8 @@ globalThis.hsSetup = (() => {
   const isDelta = (config) => config.printer?.kinematics === "delta";
   const isBelt = (config) => Number(config.stepper_z?.position_max) >= 10000 || known(config.home_secure?.belt_clear);
   const motorsOf = (config) => ["stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder"].filter((s) => config[s]);
+  /** And those that not every machine has. */
+  const allMotorsOf = (config) => [...motorsOf(config), ...Object.keys(config).filter((s) => MOTOR.test(s))];
   /** Whether an axis has no switch, so that a person pushes it to its end. */
   const isByHand = (config, s) => config[s]?.endstop_pin === "none";
   /** What feels the bed: a section's name, or nothing. */
@@ -490,7 +492,7 @@ globalThis.hsSetup = (() => {
       for (const [path, v] of Object.entries(set)) put(path, v);
       for (const path of ask) { put(path, ""); if (path.endsWith(".control")) for (const k of ["pid_kp", "pid_ki", "pid_kd"]) delete c[path.split(".")[0]][k]; }
       // How the drivers are set is not the printer's if its own board is gone.
-      if (!own) for (const s of motorsOf(c)) c[s].microsteps = "";
+      if (!own) for (const s of allMotorsOf(c)) c[s].microsteps = "";
       made.left = wire(c, true);
       // How high its probe is a person measures; until then it counts as touching with it.
       const feels = feeler(c); if (feels) c[feels].z_offset = 0;
@@ -644,7 +646,7 @@ globalThis.hsSetup = (() => {
         const same = (key) => new Set(motors.map((s) => c[s][key])).size === 1;
         // Of those that came with another tool, if the ones that were there have something else.
         const late = motors.filter((s) => made.late.has(s)), those = (key) => (same(key) ? motors : late), of = (key) => (same(key) ? "" : ` of ${late.map((s) => ({ extruder: "the extruder", stepper_z: "Z" }[s] || s)).join(" and ")}`);
-        if (those("microsteps").length) pick("The motors", "microsteps", `Microsteps${of("microsteps")}`, those("microsteps").map((s) => `${s}.microsteps`), few([1, 2, 4, 8, 16, 32, 64, 128, 256]), { help: "What your motor drivers are set to, by their jumpers or switches." });
+        if (those("microsteps").length) pick("The motors", "microsteps", `Microsteps${of("microsteps")}`, (same("microsteps") ? allMotorsOf(c) : late).map((s) => `${s}.microsteps`), few([1, 2, 4, 8, 16, 32, 64, 128, 256]), { help: "What your motor drivers are set to, by their jumpers or switches." });
         const turning = those("full_steps_per_rotation");
         if (turning.length) pick("The motors", "steps", `Steps in one turn${of("full_steps_per_rotation")}`, turning.map((s) => `${s}.full_steps_per_rotation`), [["200", "200 (1.8° each)"], ["400", "400 (0.9° each)"]], { help: "It is on the motors' labels.", set: (v) => { for (const s of turning) c[s].full_steps_per_rotation = v; turns(); } });
         // What Marlin counts says how far a turn goes only with how fine its board made the

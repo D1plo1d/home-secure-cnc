@@ -146,6 +146,8 @@ try {
   await setup().getByText("All settings, or a printer.cfg").click();
   await app.locator("#su-config").fill(CONFIG);
   await setup().locator("[data-save]").click();
+  await app.locator('#su-mains [data-v="here"]').click();
+  await setup().locator("[data-save]").click();
   await setup().getByText("Check Voron").waitFor({ timeout: 20000 }).catch(async (error) => { throw new Error(`${error.message}: ${await app.locator("#su-problem").innerText().catch(() => "")}`); });
   const wiring = await setup().locator("#su-wiring").innerText();
   await setup().locator("#su-wiring").scrollIntoViewIfNeeded();

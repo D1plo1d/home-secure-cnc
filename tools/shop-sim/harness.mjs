@@ -114,8 +114,11 @@ export const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buf
  */
 export async function answer(app, answers) {
   const asked = [];
+  // What drives its motors has an answer already. It says what else is asked.
+  const mains = app.locator(`#su-mains [data-v="${answers.mains}"][aria-pressed="false"]`);
   if (await app.locator("[data-typing]").count()) await app.locator("[data-typing]").click();
   for (let n = 0; n < 60; n += 1) {
+    if (await mains.count()) await mains.click();
     const next = await app.locator("#setup").evaluate((root, given) => {
       for (const at of root.querySelectorAll('#su-needs [id^="su-"], #su-later [id^="su-"]')) {
         const id = at.id.slice(3);

@@ -17,7 +17,7 @@ const web = join(dirname(fileURLToPath(import.meta.url)), "../../web");
 const klipper = JSON.parse(readFileSync(join(web, "printers/klipper.json"), "utf8"));
 const cura = JSON.parse(gunzipSync(readFileSync(join(web, "slicer/cura/printers.json.gz"))));
 const says = (id, key) => { const v = cura[id]?.overrides?.[key], n = v?.default_value ?? v?.value; return typeof n === "string" && /^-?[\d.]+$/.test(n) ? Number(n) : n; };
-const flat = (text) => { const out = {}; let s = ""; for (const line of text.split("\n")) { const head = /^\[(.+)\]/.exec(line), at = /^(\w+): (.*)$/.exec(line); if (head) s = head[1]; else if (at) out[`${s}.${at[1]}`] = at[2]; } return out; };
+const flat = (text) => { const out = {}; let s = ""; for (const line of text.split("\n")) { const head = /^\[(.+)\]/.exec(line), at = /^(\w+): (.*)$/.exec(line); if (head) s = head[1].replace(/^(filament_switch_sensor) .*/, "$1 filament"); else if (at) out[`${s}.${at[1]}`] = at[2].replace(/^(\w+)\s*:\s*(?=\w+_virtual)/, "$1:"); } return out; };
 
 let running, browser, page, app, failed = false;
 try {
@@ -42,6 +42,9 @@ try {
       for (const k of which.length ? which : [""]) {
         if (which.length) { await tap({ model: id }); await tap({ which: k }); }
         const how = [...root.querySelectorAll('[data-set="how"]')].map((b) => b.dataset.v);
+        // Its own board drives its motors, unless somebody says otherwise.
+        const own = !!root.querySelector('[data-set="mains"]');
+        if (own) { seen({ id, which: k, how: "", own }); await tap({ set: "mains", v: "here" }); }
         seen({ id, which: k, how: "" });
         for (const v of how) { await tap({ set: "how", v }); seen({ id, which: k, how: v }); }
         // What Marlin has makes less to say of it once the board that it is for is known.
@@ -58,8 +61,8 @@ try {
   }, klipper.of);
   check(all.length > 1500, `every printer was looked at (${all.length})`);
 
-  const wrong = [], known = new Set(), few = [], some = new Set(), left = [];
-  for (const { id, which, how, said, settings, asks, measures, problem } of all) {
+  const wrong = [], known = new Set(), few = [], owns = new Set(), some = new Set(), left = [];
+  for (const { id, which, how, own, said, settings, asks, measures, problem } of all) {
     const has = flat(settings), files = klipper.of[id] || [], entry = which === "none" ? undefined : files[Number(which) || 0], file = entry?.config && entry, marlin = entry?.marlin, bad = (what) => wrong.push(`${id} ${which} ${how}: ${what}`);
     const [w, d, h] = ["machine_width", "machine_depth", "machine_height"].map((k) => says(id, k));
     if (problem) bad(problem);
@@ -68,12 +71,15 @@ try {
     const turn = Object.fromEntries((said || marlin?.microsteps) && marlin.steps && (!how || how === marlin.moves) ? ["x", "y", "z"].map((a, k) => [`stepper_${a}.rotation_distance`, marlin.steps[k] && +((said ? 400 : 200) * (marlin.microsteps || (k < 2 ? 32 : 8)) / marlin.steps[k]).toFixed(4)]) : []);
     if (said) for (const [key, v] of Object.entries(turn)) if (v && Number(has[key]) !== v) bad(`${key} is ${has[key]} and not ${v}`);
     if (said && marlin.ends?.[2] && has["stepper_z.homing_positive_dir"] !== String(marlin.ends[2] > 0)) bad("Z does not look for the end that Marlin has");
-    const from = file ? { ...flat(klipper.configs[file.config].settings), ...(file.set || {}) } : {};
+    const from = file ? { ...flat(klipper.configs[file.config].settings + (own ? klipper.configs[file.config].wires : "")), ...(file.set || {}) } : {};
     for (const [key, v] of Object.entries(has)) {
       const [section, name] = key.split(".");
       // What was in doubt is not filled in, and how the drivers are set nobody knows.
-      if (file?.ask?.includes(key) || name === "microsteps") { bad(`${key} is filled in: ${v}`); continue; }
+      if (file?.ask?.includes(key) || (name === "microsteps" && !own)) { bad(`${key} is filled in: ${v}`); continue; }
       if (from[key] === v) continue;
+      // What only some have goes to pins of this board if its own does not stay, and moves as it did.
+      const extra = !own && file && klipper.configs[file.config].wires, wires = extra ? flat(extra) : {};
+      if (extra && name !== "microsteps" && (/^(filament_switch_sensor)/.test(section) ? /^\[filament_switch_sensor/m.test(extra) : wires[key] === v || (/pins?$/.test(name) && key in wires && /^[!^]*gpio\d+$/.test(v)))) continue;
       const sourced = {
         "extruder.nozzle_diameter": !file && Number(v) === says(id, "machine_nozzle_size"),
         "stepper_x.position_max": !file && Number(v) === w, "stepper_y.position_max": !file && Number(v) === d,
@@ -99,7 +105,9 @@ try {
     for (const s of delta ? ["stepper_a"] : ["stepper_x", "stepper_y", "stepper_z"]) there(`${s}.rotation_distance`, `turn-${s.at(-1)}`);
     there("extruder.rotation_distance", "turn-e"); there("extruder.nozzle_diameter", "nozzle"); there("extruder.sensor_type", "sensor-nozzle"); there("extruder.max_temp", "max-nozzle"); there("extruder.control", "control-nozzle");
     there("home_secure.filament_path", "path"); there("printer.max_velocity", "speed"); there("printer.max_accel", "accel");
-    if (!asks.includes("microsteps")) bad("does not ask for microsteps");
+    if (own) owns.add(file.config);
+    // How it is connected nobody but the person knows.
+    if (own ? !asks.includes("wire-mcu") : !asks.includes("microsteps")) bad(`does not ask ${own ? "how its board is connected" : "for microsteps"}`);
     if (delta) { there("stepper_a.arm_length", "arm"); there("printer.delta_radius", "radius"); there("printer.print_radius", "size0"); there("stepper_a.position_endstop", "size2"); } else {
       there("stepper_x.position_max", "size0"); there("stepper_y.position_max", "size1"); there("stepper_z.position_max", "size2"); there("printer.max_z_velocity", "speed-z");
       if (!asks.includes("size0")) there("stepper_x.position_endstop", "end-x");
@@ -113,6 +121,8 @@ try {
     if (file) { known.add(id); few.push(asks.length); }
     if (said) { some.add(id); left.push(asks.length); }
   }
+  const wired = Object.entries(klipper.configs).filter(([, of]) => of.wires).map(([name]) => name), without = wired.filter((name) => !owns.has(name));
+  check(!without.length, `every printer whose board Klipper knows may keep it (${without})`);
   for (const line of wrong.slice(0, 30)) console.log(`    ${line}`);
   check(!wrong.length, `${wrong.length} values without a source`);
   for (const list of [few, left]) list.sort((a, b) => a - b);
