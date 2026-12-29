@@ -23,15 +23,17 @@ mod controller;
 mod extra;
 mod fan;
 mod gcode;
-mod head;
 mod heat;
+mod lift;
+mod pin;
 mod profile;
 mod script;
 mod sense;
+mod shake;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
-pub use config::{Settings, Why, Wrong, setting};
+pub use config::{Config, Settings, Why, Wrong, feels_itself, setting, steps_per_mm};
 #[cfg(feature = "lent")]
 pub use controller::Space;
 pub use controller::{
@@ -39,23 +41,23 @@ pub use controller::{
     State, Status, TICK_MS, Told, Trouble,
 };
 pub use extra::{
-    BLTOUCH_PIN, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras, FILAMENT_PIN,
-    HEATERS, KINDS, LASER_PINS, Level, Order, PROBE_PIN, Rule, SENSE_PINS, SENSORS, SLOTS,
-    SPARE_PINS, Set, Slot, What, extra_sections, is_extra,
+    BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras,
+    FILAMENT_PIN, HEATERS, KINDS, LASER_PINS, Level, Order, PROBE_PIN, Rule, SENSE_PINS, SENSORS,
+    SLOTS, SPARE_PINS, Set, Slot, What, extra_sections, is_extra,
 };
 pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use gcode::{Line, Unreadable, Value, Words};
-pub use head::{
-    DriverConfig, HEAD_PINS, HEAD_SWITCHES, Head, HeadConfig, HeadFault, HeadHeater, HeadPin,
-};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
+pub use lift::{LIFTS, Lifts};
+pub use pin::{BoardFault, Boards, Does, PRESSED, Pin, SWITCHES};
 pub use profile::{
-    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Probe, Profile, Retraction, Samples,
-    Shaping, Source, TILTS, Tools,
+    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,
+    Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Scale, Thermistor};
+pub use shake::{ACCELEROMETER, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

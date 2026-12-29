@@ -10,6 +10,7 @@ pub mod board;
 pub mod gcode;
 pub mod machine;
 pub mod physics;
+pub mod rings;
 
 use hs_motion::{
     Engine, EngineConfig, Faults, Kinematics, Limits, MachineConfig, Move, SLOTS_PER_SAMPLE,

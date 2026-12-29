@@ -4,15 +4,18 @@
 //! that heat up, and a [`Controller`] that knows of them only what a real one
 //! would.
 
-use crate::board::Board;
+use crate::board::Sim;
+use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
+use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
-    Refusal, SENSORS, Settings, State, TICK_MS, Tools, Verify, What,
+    Refusal, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
 };
 use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
+use hs_shake::Finder;
 use std::collections::VecDeque;
 
 /// Milliseconds the pins are behind the controller, as with a DMA buffer.
@@ -24,6 +27,7 @@ const MS: usize = 10 * SLOTS_PER_SAMPLE;
 pub fn printer_profile() -> Profile {
     let home = |at, fast, slow| HomeConfig {
         by_hand: false,
+        stalls: false,
         at_max: false,
         at,
         fast,
@@ -49,6 +53,7 @@ pub fn printer_profile() -> Profile {
             home(0.0, 8.0, 2.0),
         ],
         home_z_over: Some([125.0, 125.0]),
+        hop: [0.0, 15.0, 50.0],
         probe: None,
         bed: None,
         belt: None,
@@ -75,6 +80,10 @@ pub fn printer_profile() -> Profile {
                 smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::BED,
             }),
+            None,
+            None,
+            None,
+            None,
             None,
             None,
         ],
@@ -106,6 +115,7 @@ pub fn mill_profile() -> Profile {
     profile.home_order = [2, 0, 1];
     profile.home_z_over = None;
     profile.home[2] = HomeConfig {
+        stalls: false,
         by_hand: false,
         at_max: true,
         at: 0.0,
@@ -284,6 +294,13 @@ pub struct Machine<const N: usize = 128> {
     pub stock: Option<fn(f64, f64) -> f64>,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
+    /// A gantry that hangs at four corners, each with a motor of its own on a board of its own: two
+    /// that are opposite to each other, and how much higher each really is than it should be.
+    pub gantry: Option<([[f64; 2]; 2], [f64; 4])>,
+    /// How much higher the nozzle is when its probe feels something than the settings say.
+    pub probe_off: f64,
+    /// Where something feels the nozzle pressing on it, and how high that is.
+    pub pad: Option<([f64; 2], f64)>,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
     /// touch it felt still shows.
     pin: (bool, bool, u32),
@@ -329,9 +346,16 @@ pub struct Machine<const N: usize = 128> {
     pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
     buffer: VecDeque<([u16; MS], bool)>,
-    /// The board on its print head, if it has one. What is wired to that this chip knows only
-    /// from it.
-    pub board: Option<Board>,
+    /// The boards that it has of its own, if it has any. What is wired to those this chip knows
+    /// only from them.
+    pub boards: Option<Sim>,
+    /// How its head rings, if it does, for an accelerometer on it.
+    pub rings: Option<Rings>,
+    /// What that has measured, if somebody else makes something of it: with `is_shown_shaken`.
+    pub shaken: Vec<Shaken>,
+    /// See `shaken`.
+    pub is_shown_shaken: bool,
+    finder: Finder,
     /// Milliseconds since it was switched on.
     pub ms: u32,
     /// Where the head was at every millisecond since [`Self::watch`]: X, Y, Z
@@ -369,6 +393,11 @@ impl<const N: usize> Machine<N> {
                 // A chamber, and something that the bed warms.
                 Block::new(0.6, 0.008),
                 Block::new(0.6, 0.008),
+                // What boards of its own have a sensor for.
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
+                Block::new(0.6, 0.008),
             ],
             colours: Vec::new(),
             heat_late: 0,
@@ -377,6 +406,9 @@ impl<const N: usize> Machine<N> {
             plate: f64::NEG_INFINITY,
             stock: None,
             bed: |_, _| 0.0,
+            gantry: None,
+            probe_off: 0.0,
+            pad: None,
             pin: (false, false, 0),
             dragged: 0,
             before: [start[0], start[1]],
@@ -399,15 +431,19 @@ impl<const N: usize> Machine<N> {
             has_macros: false,
             said: None,
             buffer: VecDeque::from([([0; MS], false); BEHIND]),
-            board: None,
+            boards: None,
+            rings: None,
+            shaken: Vec::new(),
+            is_shown_shaken: false,
+            finder: Finder::new(),
             ms: 0,
             path: None,
         }
     }
 
-    /// Gives it a print head with a board of its own.
-    pub fn with_board(mut self, board: Board) -> Self {
-        self.board = Some(board);
+    /// Gives it boards of its own.
+    pub fn with_boards(mut self, boards: Sim) -> Self {
+        self.boards = Some(boards);
         self
     }
 
@@ -536,10 +572,35 @@ impl<const N: usize> Machine<N> {
         self.controller.put_aside(place, warm)
     }
 
+    /// How high the head is over there, which depends on all four corners of a gantry.
+    pub fn height(&self, at: [f64; 2], z: f64) -> f64 {
+        let (Some(([low, high], off)), Some(boards)) = (&self.gantry, &self.boards) else {
+            return z;
+        };
+        let steps = f64::from(self.profile.engine.machine.steppers[2].steps_per_mm);
+        let went = |i: usize| boards.steps[2][i].0 as f64 / steps;
+        let up = |i: usize| z + off[i] + went(i) - went(0);
+        let share = [0, 1].map(|k| (at[k] - low[k]) / (high[k] - low[k]));
+        let left = up(0) + share[1] * (up(1) - up(0));
+        let right = up(3) + share[1] * (up(2) - up(3));
+        left + share[0] * (right - left)
+    }
+
+    /// The axis that the head goes away from the bed along.
+    fn up(&self) -> usize {
+        if self.profile.belt.is_some() { 1 } else { 2 }
+    }
+
     /// Whether the probe feels the bed, with the head at `at`.
     fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
         let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
-        let touches = at[2] - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
+        let up = match self.up() {
+            // How far the nozzle is from a belt.
+            1 => at[1],
+            _ => self.height([there[0], there[1]], at[2]),
+        };
+        let touches =
+            up - f64::from(probe.height) - self.probe_off <= (self.bed)(there[0], there[1]);
         if !probe.pin {
             return touches;
         }
@@ -592,10 +653,14 @@ impl<const N: usize> Machine<N> {
             };
             inputs.home[i] = self.switches && there && !home.by_hand;
         }
+        if let Some((place, height)) = self.pad {
+            let near = (0..2).all(|i| (at[i] - place[i]).abs() < 4.0);
+            inputs.presses.0 = near && self.height([at[0], at[1]], at[2]) <= height;
+        }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);
             if probe.homes {
-                inputs.home[2] = felt;
+                inputs.home[self.up()] = felt;
             } else {
                 inputs.probe |= felt;
             }
@@ -607,20 +672,37 @@ impl<const N: usize> Machine<N> {
             inputs.home[2] |= !(pin && homes);
             inputs.probe |= !pin;
         }
-        if let Some(board) = &mut self.board {
-            board.look(self.ms, &mut inputs, self.blocks[0].now);
-            self.controller.set_head(board.head.stands());
-            if let Some(fault) = board.head.fault() {
-                self.controller.head_fails(fault);
+        if !self.is_shown_shaken {
+            self.shaken.drain(..).for_each(|it| self.finder.hear(&it));
+        }
+        // On the chip that is the other core's, which takes a few seconds.
+        for _ in 0..4 {
+            if let Some((axis, shaped)) = self.finder.work() {
+                let done = self.controller.command(Command::Shaped(axis, shaped));
+                if let (Ok(()), Some(shaped)) = (done, shaped) {
+                    self.macros.keep_shaper(axis, &shaped);
+                }
             }
-            board
-                .head
-                .set_near(u64::from(self.ms) * 1000, self.controller.is_seeking());
+        }
+        let near = self.controller.is_seeking();
+        if let Some(boards) = &mut self.boards {
+            let at_end = [0, 1, 2].map(|i| self.profile.home[i].stalls && inputs.home[i]);
+            let temps = core::array::from_fn(|i| self.blocks[i].now);
+            boards.look(self.ms, &mut inputs, temps, at_end);
+            let shakes = self.controller.shakes();
+            let now = u64::from(self.ms) * 1000;
+            inputs.shakes = boards.boards.shake(now, shakes, |shaken| {
+                self.shaken.push(shaken);
+            });
+            self.controller.set_boards(boards.boards.stands());
+            if let Some((board, fault)) = boards.boards.fault() {
+                self.controller.board_fails(board, fault);
+            }
         }
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;
             // What nothing heats the bed warms.
-            let mut heat = [nozzle, bed, bed, bed];
+            let mut heat = [nozzle, bed, bed, bed, 0.0, 0.0, 0.0, 0.0];
             for extra in self.profile.extras.all.iter().flatten() {
                 if let What::Heater(at, slot) = extra.what {
                     heat[at as usize] = self.outputs.slots[slot as usize].share;
@@ -632,8 +714,10 @@ impl<const N: usize> Machine<N> {
                 true => self.powers.pop_front().unwrap_or_default(),
                 false => [0.0; HEATERS],
             };
-            if let Some(board) = &mut self.board {
-                powers[0] = board.heated();
+            if let Some(boards) = &mut self.boards {
+                for (power, heated) in powers.iter_mut().zip(boards.heated()) {
+                    *power = heated.unwrap_or(*power);
+                }
             }
             let mut readings = [Some(CHIP_TEMP); SENSORS];
             for (i, reading) in readings.iter_mut().enumerate().take(HEATERS) {
@@ -641,14 +725,17 @@ impl<const N: usize> Machine<N> {
                 *reading = (i != 0 || self.sensor && self.glitches == 0).then_some(seen);
             }
             self.glitches = self.glitches.saturating_sub(1);
-            if let Some(board) = &self.board {
-                readings[0] = board.nozzle(self.ms);
+            if let Some(boards) = &self.boards {
+                boards.read(self.ms, &mut readings);
             }
             self.outputs = self.controller.tick(self.ms, readings);
-            if let Some(board) = &mut self.board {
-                board.set(&self.outputs, self.controller.status().holds);
+            if let Some(boards) = &mut self.boards {
+                boards.set(self.ms, &self.outputs, self.controller.status().holds);
             }
             while let Some(colour) = self.controller.colour() {
+                if let Some(boards) = &mut self.boards {
+                    boards.set_light(&colour);
+                }
                 self.colours.push((self.ms, colour));
             }
         }
@@ -674,13 +761,19 @@ impl<const N: usize> Machine<N> {
         }
         let mut words = [0; MS];
         self.controller.render(&mut words, inputs);
-        if let Some(board) = &mut self.board {
-            board.play(self.ms, BEHIND as u32, &words);
+        let arms = self.controller.arms();
+        if let Some(boards) = &mut self.boards {
+            let moves = Moves {
+                lifts: self.controller.lifts(),
+                counts: self.controller.counts(),
+                lights: self.controller.lights(),
+            };
+            boards.play(self.ms, BEHIND as u32, &words, near, arms, moves);
         }
         self.buffer.push_back((words, self.controller.lights()));
         let (mut words, lights) = self.buffer.pop_front().expect("never empty");
-        if let Some(board) = &mut self.board {
-            board.run(self.ms, &mut words);
+        if let Some(boards) = &mut self.boards {
+            boards.run(self.ms, &mut words, near, arms);
         }
         self.play(&words, lights);
         self.ms += 1;
@@ -700,7 +793,19 @@ impl<const N: usize> Machine<N> {
         let Some(beam) = beam.filter(|_| lights) else {
             self.lit = false;
             self.let_out += u32::from(self.controller.may_light());
-            return self.motors.feed(words);
+            let Some(mut rings) = self.rings.take() else {
+                return self.motors.feed(words);
+            };
+            for words in words.chunks(RINGS_US) {
+                self.motors.feed(words);
+                rings.go(self.position());
+            }
+            if let Some(boards) = &mut self.boards {
+                boards.shook(&rings.samples);
+            }
+            rings.samples.clear();
+            self.rings = Some(rings);
+            return;
         };
         let pins = self.profile.engine.machine.steppers[3];
         let not = !(1 << pins.step_bit | 1 << pins.dir_bit);

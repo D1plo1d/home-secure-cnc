@@ -1694,6 +1694,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-boards"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "hs-card"
 version = "0.0.0"
 dependencies = [
@@ -1807,15 +1816,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hs-head"
-version = "0.0.0"
-dependencies = [
- "hs-cnc",
- "libm",
- "miniz_oxide 0.8.9",
-]
-
-[[package]]
 name = "hs-look"
 version = "0.0.0"
 dependencies = [
@@ -1865,22 +1865,25 @@ name = "hs-printer"
 version = "0.0.0"
 dependencies = [
  "embassy-executor",
+ "embassy-futures",
  "embassy-sync 0.9.0",
  "embassy-time",
+ "embassy-usb-driver",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
+ "hs-boards",
  "hs-cnc",
  "hs-device",
  "hs-film",
  "hs-firmware",
- "hs-head",
  "hs-motion",
  "hs-screen",
  "hs-shop",
  "hs-shop-app",
  "hs-shop-device",
  "hs-slicer",
+ "hs-usb",
  "hs-uvc",
  "static_cell",
 ]
@@ -1933,6 +1936,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-shake"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-shelf"
 version = "0.0.0"
 dependencies = [
@@ -1945,8 +1957,10 @@ name = "hs-shop"
 version = "0.0.0"
 dependencies = [
  "hs-access",
+ "hs-boards",
  "hs-cnc",
  "hs-macro",
+ "hs-shake",
  "hs-wire",
 ]
 
@@ -1980,6 +1994,13 @@ dependencies = [
 [[package]]
 name = "hs-softap"
 version = "0.0.0"
+
+[[package]]
+name = "hs-usb"
+version = "0.0.0"
+dependencies = [
+ "embassy-usb-driver",
+]
 
 [[package]]
 name = "hs-uvc"

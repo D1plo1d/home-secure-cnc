@@ -36,9 +36,12 @@ pub const CHAIN_PIN: u8 = 42;
 /// The most of these that a machine has.
 pub const EXTRAS: usize = 16;
 /// The most pins that they have: some are several pins that do the same.
-pub const SLOTS: usize = SPARE_PINS.len();
-/// The nozzle, the bed, and one for each of [`SENSE_PINS`], whose sensor is there.
-pub const HEATERS: usize = 2 + SENSE_PINS.len();
+pub const SLOTS: usize = 12;
+/// The nozzle, the bed, and one for each of [`SENSE_PINS`], whose sensor is there. From
+/// [`BOARD_SENSORS`] on it is on a board of the machine's own.
+pub const HEATERS: usize = BOARD_SENSORS + 4;
+/// See [`HEATERS`].
+pub const BOARD_SENSORS: usize = 2 + SENSE_PINS.len();
 /// All of those have a sensor, and the chip has one for itself, the last.
 pub const SENSORS: usize = HEATERS + 1;
 /// The chip's own.
