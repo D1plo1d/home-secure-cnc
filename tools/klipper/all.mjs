@@ -84,6 +84,29 @@ pin: PA5
 analog_range: 2100, 2300
 press_gcode: M117 down
 `],
+  "more-filament.cfg": ["printer-biqu-b1-se-plus-2022.cfg", [/^\[filament_[^[]*/gm], `
+[filament_switch_sensor spool]
+switch_pin: ^PE4
+event_delay: 1
+[filament_motion_sensor wheel]
+switch_pin: ^PE5
+detection_length: 7
+extruder: extruder
+runout_gcode:
+  RESPOND MSG="stuck"
+[filament_switch_sensor filament]
+switch_pin: !PE6
+pause_on_runout: False
+runout_gcode: M117 soon
+[hall_filament_width_sensor]
+adc1: PA5
+adc2: PA6
+Raw_dia1: 9400
+default_nominal_filament_diameter: 1.75
+max_difference: 0.2
+measurement_delay: 70
+enable: True
+`],
 };
 const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
 for (const [name, [base, gone, there]] of Object.entries(MORE)) {

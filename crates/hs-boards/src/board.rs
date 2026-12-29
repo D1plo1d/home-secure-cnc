@@ -854,6 +854,17 @@ impl Board {
         self.tell(Say::Watch, &parts, &[]);
     }
 
+    /// What its pins that measure how thick filament is have of their supply: which of the two, and
+    /// how much.
+    pub(crate) fn gauges(&self, now: u64) -> impl Iterator<Item = (usize, f32)> {
+        let all = self.program.iter().flat_map(|p| &p.levels);
+        all.filter_map(move |level| {
+            let which = usize::from(level.at).checked_sub(SWITCHES)?;
+            let (.., at) = level.is?;
+            (now.saturating_sub(at) < STALE).then_some((which, level.share))
+        })
+    }
+
     fn is_all_known(&self, now: u64) -> bool {
         self.program.as_ref().is_some_and(|program| {
             let known = |switch: &crate::program::Switch| switch.high.is_some() || switch.stops;
@@ -1930,8 +1941,10 @@ impl Board {
         }
         for level in self.program.iter().flat_map(|p| &p.levels) {
             let known = level.is.filter(|(.., at)| now.saturating_sub(*at) < STALE);
-            if let Some((pressed, since, _)) = known {
-                out[usize::from(level.at)] = Some(Felt {
+            if let Some((pressed, since, _)) = known
+                && let Some(to) = out.get_mut(usize::from(level.at))
+            {
+                *to = Some(Felt {
                     low: !pressed,
                     for_long: now.saturating_sub(since) as f32 * 1e-6,
                 });

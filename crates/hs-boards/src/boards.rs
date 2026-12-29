@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    BUTTONS, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
     MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weather, Weighed, Weight,
 };
 
@@ -347,6 +347,16 @@ impl Boards {
         self.boards.iter().flat_map(Board::weights)
     }
 
+    /// What the pins that measure how thick filament is have of their supply, for
+    /// `Controller::hear_thickness`.
+    pub fn gauges(&self, now: u64) -> [Option<f32>; 2] {
+        let mut out = [None; 2];
+        for (which, share) in self.boards.iter().flat_map(|board| board.gauges(now)) {
+            out[which] = Some(share);
+        }
+        out
+    }
+
     /// Finds out what `Controller::question`, for `Controller::gets`. To be called every millisecond
     /// or so.
     pub fn want(&mut self, wanted: Option<Want>) -> Option<Got> {
@@ -459,7 +469,8 @@ impl Boards {
             if let Some(felt) = felt {
                 let pressed = felt.low == closes_more[i];
                 match i.checked_sub(MORE_MOTORS) {
-                    Some(button) => inputs.buttons[button] = pressed,
+                    Some(button) if button < BUTTONS => inputs.buttons[button] = pressed,
+                    Some(feeler) => inputs.feels[feeler - BUTTONS] = pressed,
                     None => {
                         inputs.more[i] = pressed;
                         inputs.more_late[i] = late(*felt);

@@ -2,6 +2,7 @@
 
 mod crash;
 mod eddy;
+mod feel;
 mod motors;
 
 use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
@@ -17,10 +18,10 @@ use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CUT, Colour, DOOR, Driven, EXTRAS,
-    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, Fan, Feeds, FilamentSensor, Got, HEAT_STEP, HEATERS,
-    HeatFault, Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile,
-    Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN, Want,
-    Weather, Weight, What, command,
+    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got, HEAT_STEP,
+    HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe,
+    Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN,
+    Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -35,6 +36,7 @@ mod weigh;
 pub use crash::{CRASHES, TAPS, TOUCHES};
 pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
+pub use feel::Thickness;
 
 use shake::Shaky;
 
@@ -515,6 +517,8 @@ pub struct Inputs {
     pub no_filament: bool,
     /// The pin of a wheel that filament turns, whichever way round.
     pub wheel: bool,
+    /// The same of [`Profile::feelers`]: whether there is filament, or what a wheel's pin is at.
+    pub feels: [bool; FEELERS],
     /// Whether a laser's lid is open, as far as anybody knows.
     pub open: bool,
     /// Whether a laser is without cooling.
@@ -696,6 +700,13 @@ pub struct Status {
     pub filament: Option<bool>,
     /// How often a wheel that filament turns has said that it moves, if there is one.
     pub wheel: Option<u32>,
+    /// Which of all that feels filament does so, as bits: the first lowest, then
+    /// [`Profile::feelers`]. And which of them do not count: `SET_FILAMENT_SENSOR`.
+    pub feels: u8,
+    /// See [`Self::feels`].
+    pub unwatched: u8,
+    /// How thick it is, if anything measures that.
+    pub thick: Thickness,
     /// Whether anything moves.
     pub moving: bool,
     /// Whether the switches of X, Y and Z are pressed.
@@ -785,6 +796,9 @@ impl Status {
             cut: false,
             filament: None,
             wheel: None,
+            feels: u8::MAX,
+            unwatched: 0,
+            thick: Thickness::default(),
             moving: false,
             pressed: [false; 3],
             felt: false,
@@ -1598,7 +1612,9 @@ macro_rules! switched_on {
         used_before: 0.0,
         seen: true,
         gone: 0,
-        watched: true,
+        unwatched: 0,
+        felts: [feel::Felt::NEW; FEELERS],
+        thick: feel::Thick::new($profile.more.gauge.as_ref()),
         wheel: (false, 0, 0),
         due: None,
         was: [0; AXES],
@@ -1856,7 +1872,10 @@ pub struct Controller<const N: usize> {
     /// ticks it has not, and whether that matters to this job.
     seen: bool,
     gone: u8,
-    watched: bool,
+    /// Which of what feels filament does not count, as bits: [`Self::watches`].
+    unwatched: u8,
+    felts: [feel::Felt; FEELERS],
+    thick: feel::Thick,
     /// The wheel's pin, how often it has changed, and how far the filament was meant to be
     /// then.
     wheel: (bool, u32, i64),
@@ -2091,9 +2110,11 @@ impl<const N: usize> Controller<N> {
             used: e - self.used_before,
             fed: e,
             cut: self.is_cut(),
-            filament: (self.profile.sensor == FilamentSensor::Switch)
-                .then_some(self.gone < GONE_FOR),
+            filament: self.has_filament(),
             wheel: matches!(self.profile.sensor, FilamentSensor::Wheel(_)).then_some(self.wheel.1),
+            feels: self.feelers(),
+            unwatched: self.unwatched,
+            thick: self.thick.says(self.modes.flow),
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
@@ -2272,7 +2293,7 @@ impl<const N: usize> Controller<N> {
                 }
             }
             Command::NotWatched => {
-                self.watched = false;
+                self.unwatched = u8::MAX;
                 Ok(())
             }
             Command::BedRests(to) if self.state == State::Idle && !self.job => {
@@ -3176,10 +3197,10 @@ impl<const N: usize> Controller<N> {
         if back <= PULLS {
             self.pull = self.pull.max(back);
         }
-        if let FilamentSensor::Wheel(every) = self.profile.sensor
-            && self.watched
-            && millimetres(at[E] - self.wheel.2) > every
-        {
+        let is_stuck = matches!(self.profile.sensor, FilamentSensor::Wheel(every)
+            if self.watches(0) && self.profile.pauses
+                && millimetres(at[E] - self.wheel.2) > every);
+        if is_stuck || self.feels_stuck(at[E]) {
             // Nothing comes out any more, so there is nothing to wait for.
             return self.pause(Reason::Stuck);
         }
@@ -3240,13 +3261,14 @@ impl<const N: usize> Controller<N> {
             });
         }
         self.driven_anew = 0;
-        self.watched = true;
+        self.unwatched = 0;
         self.odd = self.odd.map(|(times, _)| (times, 0));
         let heaters = self.heaters.iter_mut().flatten();
         heaters.for_each(Heater::forget_glitches);
         self.was = self.engine.place();
         self.furthest = self.was[E];
         self.wheel.2 = self.was[E];
+        self.feels_from(self.was[E]);
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
         self.feeds = [self.feeds[1], None];
@@ -3771,6 +3793,7 @@ impl<const N: usize> Controller<N> {
         self.was = self.engine.place();
         self.furthest = self.was[E] + units(self.back[1]);
         self.wheel.2 = self.furthest;
+        self.feels_from(self.furthest);
         self.state = State::Running;
         true
     }
@@ -4720,9 +4743,10 @@ impl<const N: usize> Controller<N> {
             len: self.len,
             seconds: self.now.wrapping_sub(self.began) as f32 / 1000.0,
             used: used as f32,
-            filament: (self.profile.sensor == FilamentSensor::Switch)
-                .then_some(self.gone < GONE_FOR),
-            watched: self.watched,
+            filament: self.has_filament(),
+            feels: self.feelers(),
+            unwatched: self.unwatched,
+            thick: self.thick.says(self.modes.flow),
             hall: self.hall,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
@@ -4933,8 +4957,22 @@ impl<const N: usize> Controller<N> {
             }
             b"SET_FILAMENT_SENSOR" => {
                 sound()?;
-                self.watched = number("ENABLE")?.is_none_or(|is| is != 0.0);
+                let which = within("WHICH", 0.0..=FEELERS as f32)?.unwrap_or(0.0) as u8;
+                let is = number("ENABLE")?.is_none_or(|is| is != 0.0);
+                self.unwatched = self.unwatched & !(1 << which) | u8::from(!is) << which;
             }
+            b"ENABLE_FILAMENT_WIDTH_SENSOR" | b"DISABLE_FILAMENT_WIDTH_SENSOR"
+                if self.profile.more.gauge.is_some() =>
+            {
+                let is_on = name.starts_with(b"ENABLE");
+                let pushes = number("FLOW_COMPENSATION")?.filter(|_| is_on);
+                let pushes = pushes.map(|is| is != 0.0);
+                self.set_thickness([Some(is_on), pushes, None], false);
+            }
+            b"ENABLE_FILAMENT_WIDTH_LOG" | b"DISABLE_FILAMENT_WIDTH_LOG" => {
+                self.set_thickness([None, None, Some(name.starts_with(b"ENABLE"))], false);
+            }
+            b"RESET_FILAMENT_WIDTH_SENSOR" => self.set_thickness([None; 3], true),
             b"SET_RETRACTION" => {
                 let Some(now) = self.modes.retraction else {
                     return Ok(());
@@ -8752,6 +8790,7 @@ impl<const N: usize> Controller<N> {
         }
         self.stop_at_switch();
         self.seen |= !inputs.no_filament;
+        self.feels(inputs.feels, self.engine.place());
         self.hall = inputs.hall;
         self.see_to_jumps(inputs.jumped);
         if self.wheel.0 != inputs.wheel {
@@ -8976,14 +9015,11 @@ impl<const N: usize> Controller<N> {
             true => 0,
             false => self.gone.saturating_add(1),
         };
-        if self.gone >= GONE_FOR
-            && self.profile.sensor == FilamentSensor::Switch
-            && self.watched
-            && self.tool == Kind::Printer
-            && self.state == State::Running
-        {
+        let is_none = self.feels_none();
+        if is_none && self.tool == Kind::Printer && self.state == State::Running {
             self.pause_soon(Reason::RanOut);
         }
+        self.see_to_thickness();
         let looked = self.look_in == 0;
         if looked {
             self.look_in = LOOK_EVERY;

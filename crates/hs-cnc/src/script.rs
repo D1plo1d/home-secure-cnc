@@ -8,7 +8,8 @@
 //! ([`Answer`]).
 
 use crate::{
-    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Told, Weather, Weight,
+    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Thickness, Told,
+    Weather, Weight,
 };
 use hs_motion::{AXES, Pace, Room};
 
@@ -114,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 20] = [
+        let own: [(bool, &[&str]); 21] = [
             // What people are to see.
             (
                 true,
@@ -134,8 +135,21 @@ impl Names {
             (
                 has("filament_switch_sensor ")
                     || has("filament_motion_sensor ")
-                    || has("hx71x_filament_sensor "),
+                    || has("hx71x_filament_sensor ")
+                    || has("hall_filament_width_sensor]"),
                 &["QUERY_FILAMENT_SENSOR", "SET_FILAMENT_SENSOR"],
+            ),
+            (
+                has("hall_filament_width_sensor]") || has("tsl1401cl_filament_width_sensor]"),
+                &[
+                    "QUERY_FILAMENT_WIDTH",
+                    "QUERY_RAW_FILAMENT_WIDTH",
+                    "RESET_FILAMENT_WIDTH_SENSOR",
+                    "ENABLE_FILAMENT_WIDTH_SENSOR",
+                    "DISABLE_FILAMENT_WIDTH_SENSOR",
+                    "ENABLE_FILAMENT_WIDTH_LOG",
+                    "DISABLE_FILAMENT_WIDTH_LOG",
+                ],
             ),
             (
                 has("hx71x_filament_sensor "),
@@ -307,8 +321,12 @@ pub struct Stands {
     pub used: f32,
     /// Whether there is filament, if anything says so.
     pub filament: Option<bool>,
-    /// Whether that would stop the job: `SET_FILAMENT_SENSOR`.
-    pub watched: bool,
+    /// See [`Status::feels`](crate::Status).
+    pub feels: u8,
+    /// See [`Status::feels`](crate::Status).
+    pub unwatched: u8,
+    /// How thick filament is, if anything measures that.
+    pub thick: Thickness,
     /// Whether the job has said to pause.
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
@@ -408,7 +426,9 @@ impl Stands {
             pressed_too: 0,
             felt: false,
             limp: 0,
-            watched: true,
+            feels: u8::MAX,
+            unwatched: 0,
+            thick: Thickness::default(),
             swells: ([0.0; 3], false),
             object: None,
             left_out: [None; OUT],
@@ -433,6 +453,7 @@ impl Stands {
         (self.speed, self.extras, self.fan) = (now.speed, now.extras, now.fan);
         (self.homed, self.byte, self.len) = (now.homed, now.at, now.len);
         (self.used, self.filament) = (now.used, now.filament);
+        (self.feels, self.unwatched, self.thick) = (now.feels, now.unwatched, now.thick);
         self.paused = now.job
             && matches!(
                 now.state,

@@ -11,9 +11,9 @@ use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
-    Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
+    Reason, Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
 };
-use hs_macro::Macros;
+use hs_macro::{Macros, While};
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
 use hs_shake::Finder;
 use std::collections::VecDeque;
@@ -157,6 +157,8 @@ pub fn printer_profile() -> Profile {
         laser: None,
         turns: false,
         sensor: FilamentSensor::Switch,
+        pauses: true,
+        feelers: [None; hs_cnc::FEELERS],
         shaping: None,
         retraction: None,
         filament_turn: 0.0,
@@ -389,6 +391,12 @@ pub struct Machine<const N: usize = 128> {
     pub hand: bool,
     /// Whether the filament has run out, or does not move.
     pub no_filament: bool,
+    /// What the others of that kind feel: `hs_cnc::Profile::feelers`. And what measures how thick
+    /// it is has of the supply.
+    pub feels: [bool; hs_cnc::FEELERS],
+    /// See `feels`.
+    pub thick: [f32; 2],
+    was_out: bool,
     /// How much filament has gone by, for a wheel that it turns, in millimetres.
     pub went_by: f64,
     fed_before: f64,
@@ -507,6 +515,9 @@ impl<const N: usize> Machine<N> {
             switches: true,
             hand: false,
             no_filament: false,
+            feels: [true; hs_cnc::FEELERS],
+            thick: [0.5; 2],
+            was_out: false,
             went_by: 0.0,
             fed_before: 0.0,
             sensor: true,
@@ -787,6 +798,14 @@ impl<const N: usize> Machine<N> {
             no_filament: self.no_filament,
             // The pin changes every 3 mm, as those that can be bought do.
             wheel: self.went_by % 6.0 >= 3.0,
+            feels: core::array::from_fn(|i| {
+                let kind = self.profile.feelers[i].map(|feeler| feeler.kind);
+                match kind {
+                    Some(FilamentSensor::Wheel(_)) if self.feels[i] => at[3].rem_euclid(6.0) >= 3.0,
+                    Some(FilamentSensor::Wheel(_)) => false,
+                    _ => self.feels[i],
+                }
+            }),
             open: self.open,
             uncooled: self.uncooled,
             ..Inputs::default()
@@ -985,6 +1004,14 @@ impl<const N: usize> Machine<N> {
                 let turns = boards.boards.turns(u64::from(self.ms) * 1000);
                 self.controller.set_turns(&turns);
             }
+            let gauges = match &mut self.boards {
+                Some(boards) => {
+                    boards.thick = self.thick;
+                    boards.boards.gauges(u64::from(self.ms) * 1000)
+                }
+                None => self.thick.map(Some),
+            };
+            self.controller.hear_thickness(gauges);
             self.outputs = self.controller.tick(self.ms, readings);
             if let Some(boards) = &mut self.boards {
                 boards.set(self.ms, &self.outputs, self.controller.status().holds);
@@ -1018,6 +1045,16 @@ impl<const N: usize> Machine<N> {
             self.macros.tick(self.ms);
             self.macros.press(self.controller.status().buttons);
             self.macros.warms(&self.controller.status());
+            let status = self.controller.status();
+            let pauses = matches!(status.state, State::Waiting(Reason::RanOut | Reason::Stuck));
+            let now = match status.state {
+                _ if pauses && !self.was_out => While::Pauses,
+                State::Running => While::Prints,
+                State::Idle | State::Waiting(_) => While::Rests,
+                _ => While::Busy,
+            };
+            self.was_out = pauses;
+            self.macros.feels(&status, now);
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }

@@ -407,15 +407,11 @@ impl Printer<'_> {
 
     /// What is there if `printer.cfg` has a section of that name.
     fn section(&self, name: &str) -> Option<Value> {
-        // There is one sensor for the filament, and the app has a name of its own for that.
-        let watches = |name: &str| {
-            name.starts_with("filament_switch_sensor ")
-                || name.starts_with("filament_motion_sensor ")
-                || name.starts_with("hx71x_filament_sensor ")
-        };
+        // The app has a name of its own for the first sensor for filament.
+        let watches = |name: &str| self.macros.sensor_of(name).is_some();
         let has = |name: &str| {
             let mut sections = self.macros.sections.iter();
-            sections.any(|s| s.name == name || watches(name) && watches(&s.name))
+            sections.any(|s| s.name == name) || watches(name)
         };
         if let Some(of) = name.strip_prefix("gcode_macro ") {
             let one = self.macros.all.iter().find(|one| one.name == of)?;
@@ -540,17 +536,21 @@ impl Printer<'_> {
                     named.first().cloned().unwrap_or(Value::None)
                 }),
             ]),
-            _ if name.starts_with("filament_switch_sensor ")
-                || name.starts_with("filament_motion_sensor ")
-                || name.starts_with("hx71x_filament_sensor ") =>
-            {
-                Value::named([
-                    (
-                        "filament_detected",
-                        Value::Bool(self.stands.filament.unwrap_or(true)),
-                    ),
-                    ("enabled", Value::Bool(self.stands.watched)),
-                ])
+            _ if watches(name) => {
+                let which = self.macros.sensor_of(name)?;
+                let has = |bits: u8| Value::Bool(bits >> which & 1 != 0);
+                let mut all = Vec::from([
+                    ("filament_detected", has(self.stands.feels)),
+                    ("enabled", has(!self.stands.unwatched)),
+                ]);
+                if !name.contains(' ') {
+                    all.extend(self.macros.thickness(self.stands.thick));
+                }
+                Value::dict(
+                    all.into_iter()
+                        .map(|(key, is)| (Value::text(key), is))
+                        .collect(),
+                )
             }
             _ => return None,
         })

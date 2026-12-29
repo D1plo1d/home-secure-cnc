@@ -16,7 +16,7 @@ globalThis.hsSetup = (() => {
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
-  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|dotstar|pca9533|pca9632|servo|heater_generic|temperature_sensor|temperature_probe|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
+  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|dotstar|pca9533|pca9632|servo|heater_generic|temperature_sensor|temperature_probe|multi_pin|verify_heater|gcode_button)\s+\S|^filament_(switch|motion)_sensor\s+(?!filament$)\S|^(hall|tsl1401cl)_filament_width_sensor$|^z_thermal_adjust$/;
   /** Every motor but the first four: `hs_cnc::Profile::motors`. */
   const MOTOR = /^(stepper_[xyz][1-7]|stepper_[abc]1|stepper_[d-g]|extruder[1-3]|dual_carriage|(extruder_stepper|manual_stepper)\s+\S.*)$/;
   const isExtra = (name) => EXTRA.test(name) || MOTOR.test(name);
@@ -43,7 +43,7 @@ globalThis.hsSetup = (() => {
   const isMacro = (name) => /^(gcode_macro|delayed_gcode|display_template)\s/.test(name) || name === "homing_override";
   /** What else has lines of G-code in it, and which of its settings do. */
   const SAYS = { idle_timeout: /^gcode$/, probe: /^(de)?activate_gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
-  const saysOf = (name) => SAYS[name] ?? (name.startsWith("gcode_button ") ? /^(press|release)_gcode$/ : undefined);
+  const saysOf = (name) => SAYS[name] ?? (/^(filament_(switch|motion)_sensor\s|hall_filament_width_sensor$)/.test(name) ? SAYS[FILAMENT] : undefined) ?? (name.startsWith("gcode_button ") ? /^(press|release)_gcode$/ : undefined);
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
   const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
@@ -91,14 +91,14 @@ globalThis.hsSetup = (() => {
   }
   /** The settings that matter here, as sections of names and values. */
   function parse(text, own = false) {
-    const out = {}, ends = {}; let section = null, only = null, macro = null, name = "", many = "";
+    const out = {}, ends = {}; let section = null, only = null, macro = null, name = "", many = "", first;
     const all = text.replace(/^#\*# ?/gm, ""), boards = boardsOf(all, own), whole = boards.has("mcu");
     let pairs = null;
     // What Klipper found out itself it keeps at the end, behind a mark.
     for (const line of all.split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
-      // Klipper's people give it any name.
-      if (head) { name = head[1].trim().replace(/^(filament_(switch|motion)_sensor)\s.*/, "$1 filament"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isExtra(name) || GOES.test(name) || isSkew(name) || (boards.size && isOwn(name) && (!/^mcu(\s|$)/.test(name) || boards.has(boardName(name)))) ? (out[name] ||= {}) : null; only = /^mcu(\s|$)/.test(name) ? /^(canbus_uuid|serial|baud)$/ : ONLY(name); pairs = null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      // Klipper's people give what feels filament any name. The first of them has pins of its own.
+      if (head) { name = head[1].trim(); if (/^filament_(switch|motion)_sensor\s/.test(name)) name = (first ??= name) === name ? name.replace(/\s.*/, " filament") : name.replace(/\s+filament$/, " filament_2"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isExtra(name) || GOES.test(name) || isSkew(name) || (boards.size && isOwn(name) && (!/^mcu(\s|$)/.test(name) || boards.has(boardName(name)))) ? (out[name] ||= {}) : null; only = /^mcu(\s|$)/.test(name) ? /^(canbus_uuid|serial|baud)$/ : ONLY(name); pairs = null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
       if (macro) {
         // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
         const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();
@@ -130,6 +130,7 @@ globalThis.hsSetup = (() => {
       if (/_pins?$|^pins?$/.test(key) && (value.split(",").some((one) => isOn(boards, one)) || (boards.size && value.startsWith("multi_pin:")) || (key === "endstop_pin" && boards.size && (/^probe:[xy]_/.test(value) || (whole && /^tmc\w+\s*:\s*virtual_endstop/.test(value)))))) { section[key] = value.replace(/\s+/g, " ").replace(/\s*:\s*/g, ":"); continue; }
       if (boards.size && (section === out.extruder || section === out.heater_bed) && /^(pullup|inline)_resistor$/.test(key) && value) { section[key] = value; continue; }
       if (key === "step_pulse_duration" && boards.size) { section[key] = value; continue; }
+      if ((section === out[FILAMENT] || section === out[WHEEL]) && /^(pause_on_runout|event_delay)$/.test(key)) { section[key] = value; continue; }
       if (section === out[FILAMENT]) { if (key === "switch_pin") section.switch_pin = value.replace(/^[\^~]+/, "")[0] === "!" ? "^!" : "^"; continue; }
       if (section === out[WHEEL]) { if (key === "switch_pin") section.switch_pin = "^"; else if (key === "detection_length") section[key] = value; continue; }
       // Only shut or not counts, and shut is connected to ground.
@@ -158,8 +159,7 @@ globalThis.hsSetup = (() => {
     for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || /^load_cell(_probe$|\s|$)/.test(s) && !isWhole(out, boards, out[s].data_ready_pin ?? out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s]) || /^(ads1x1x|sx1509)\s/.test(s) && !isPaired(boards, out[s]) || s.startsWith("samd_sercom ") && !isWhole(out, boards, out[s].tx_pin) || s.startsWith("static_pwm_clock ") && !isWhole(out, boards, out[s].pin)) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => SHAKES.test(s))) delete out.resonance_tester;
-    // There is one pin for these, and a wheel notices more.
-    if (out[WHEEL]) { delete out[FILAMENT]; out[WHEEL].detection_length ??= "7"; }
+    if (out[WHEEL]) out[WHEEL].detection_length ??= "7";
     return out;
   }
   /** A pin the other way round. */
@@ -190,7 +190,7 @@ globalThis.hsSetup = (() => {
     // The first motors of the axes and the first switches have pins of their own.
     if (GOES.test(s)) return (kind === "stepper" ? firstsOf(config).includes(s) ? [] : [["step_pin", "spare"], ["dir_pin", "spare"]] : kind === "carriage" ? [] : [["endstop_pin", "hears"]]).filter(([key]) => section[key] !== undefined);
     if (isNozzleFan(config, s) || kind === "verify_heater" || LIGHTS.test(s)) return [];
-    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, { neopixel: "chain", gcode_button: section.analog_range ? "sense" : "hears" }[kind] ?? "spare"]);
+    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin" || key === "switch_pin" || /^adc[12]$/.test(key)).map((key) => [key, { neopixel: "chain", gcode_button: section.analog_range ? "sense" : "hears", filament_switch_sensor: "hears", filament_motion_sensor: "hears", hall_filament_width_sensor: "sense", tsl1401cl_filament_width_sensor: "sense" }[kind] ?? "spare"]);
     if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", "sense"]);
     if (MOTOR.test(s)) {
       all.push(["step_pin", "spare"], ["dir_pin", "spare"]);

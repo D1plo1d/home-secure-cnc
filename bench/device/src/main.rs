@@ -343,6 +343,8 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         spindle: 0.0,
         laser: None,
         sensor: hs_cnc::FilamentSensor::Switch,
+        pauses: true,
+        feelers: [None; hs_cnc::FEELERS],
         shaping: None,
         retraction: None,
         filament_turn: 0.0,

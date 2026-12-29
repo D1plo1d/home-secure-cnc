@@ -813,12 +813,12 @@ impl Wiring {
             Does::Reads(at, _) => settings.sensors[usize::from(at)],
             _ => Thermistor::epcos(),
         };
-        const FIRST: usize = SWITCHES - hs_cnc::BUTTONS;
+        const FIRST: usize = hs_cnc::FIRST_SWITCHES + hs_cnc::MORE_MOTORS;
         let ohms = match does {
             Does::Feels(at) => usize::from(at).checked_sub(FIRST),
             _ => None,
         };
-        let ohms = ohms.and_then(|button| settings.ohms[button]);
+        let ohms = ohms.and_then(|button| *settings.ohms.get(button)?);
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
             if let Does::Selects(fan) = does {
                 // It comes right after the pin that it is for.

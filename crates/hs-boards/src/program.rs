@@ -1091,6 +1091,20 @@ impl Program {
                     range: job.range?,
                     begun: false,
                     is: None,
+                    share: 0.0,
+                });
+            }
+            Does::Gauges(which) => {
+                maker.words.can(Say::Analog).then_some(())?;
+                let oid = maker.oid();
+                maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+                self.levels.push(Level {
+                    at: SWITCHES as u8 + which,
+                    oid,
+                    range: [0.0; 2],
+                    begun: false,
+                    is: None,
+                    share: 0.0,
                 });
             }
             Does::Turns(fan, pulses) => {

@@ -1346,6 +1346,43 @@ fn chips_have_lights_pins_and_sensors() {
     }
 }
 
+/// Several things feel filament, and one measures how thick it is.
+#[test]
+fn boards_feel_filament_in_many_places() {
+    let more = "[filament_switch_sensor spool]\nswitch_pin: ^PE4\n\
+        [filament_switch_sensor low]\nswitch_pin: !PE5\npause_on_runout: no\n\
+        [hall_filament_width_sensor]\nadc1: PA5\nadc2: PA6\nenable: True\n\
+        default_nominal_filament_diameter: 1.75\nmeasurement_delay: 70\n\
+        [heater_bed]";
+    let text = all_on_boards(WAYS[0].0);
+    let mut parts = text.split("[filament_");
+    let before = parts.next().unwrap().to_string();
+    let after = parts.next().and_then(|rest| rest.split_once("\n["));
+    let text = before + &after.map_or(String::new(), |(_, rest)| format!("[{rest}"));
+    let text = text.replace("[heater_bed]", more);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.thick = [0.49, 0.5];
+    machine.run(10_000);
+    let status = |machine: &Machine| machine.controller.status();
+    let thick = status(&machine).thick;
+    assert!(
+        thick.raw[0].abs_diff(4900) < 5 && thick.raw[1].abs_diff(5000) < 5,
+        "{thick:?}"
+    );
+    assert!((thick.is - 1.7).abs() < 0.006, "{thick:?}");
+    assert_eq!(status(&machine).feels, 0b111);
+    machine.no_filament = true;
+    machine.run(1000);
+    assert_eq!(status(&machine).feels, 0b110);
+    machine.feels[0] = false;
+    machine.thick = [0.2, 0.2];
+    machine.run(20_000);
+    assert_eq!(status(&machine).feels, 0);
+}
+
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
 #[test]
 fn sensors_are_measured_by_their_own_supply() {

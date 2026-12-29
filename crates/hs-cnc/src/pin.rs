@@ -79,13 +79,18 @@ pub enum Does {
     /// Says how hard the nozzle is pushed, or how near the bed is: what [`Probe::weighs`](crate::Probe),
     /// which stands for Z's switch (2) or the probe (3). The pin is what a load cell says that on.
     Weighs(u8),
+    /// Measures how thick filament is: the first pin for that, or the second.
+    Gauges(u8),
 }
 
 /// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of
 /// [`Profile::motors`](crate::Profile).
 pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
-/// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
-pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
+/// The last of those: what further motors have, then [`Profile::buttons`](crate::Profile), and
+/// [`Profile::feelers`](crate::Profile).
+pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS + FEELERS;
+/// The most things that feel filament, besides the first: [`Profile::feelers`](crate::Profile).
+pub const FEELERS: usize = 3;
 /// The most buttons. The last two are none: the door (`[door_sensor]`), and what says that the power goes
 /// (`[power_panic]`).
 pub const BUTTONS: usize = CUT + 1;

@@ -21,6 +21,7 @@ mod config;
 mod delta;
 mod errand;
 mod eval;
+mod feel;
 mod filters;
 mod hand;
 mod number;
@@ -40,8 +41,9 @@ use hs_cnc::{LINES, Stands, Words, command};
 
 use bed::Parts;
 use config::Section;
+pub use errand::Says;
 use errand::{Errand, Later};
-pub use errand::{Event, Says};
+pub use feel::While;
 use filters::Given;
 use hand::Guide;
 use printer::Printer;
@@ -143,12 +145,18 @@ pub struct Macros {
     weighing: Option<scale::Weighing>,
     /// What a board has been asked.
     asks: Option<ask::Asks>,
+    /// What feels filament.
+    felt: feel::Felt,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 34] = [
+    const LOOK: [&str; 38] = [
         "ASKED",
+        "QUERY_FILAMENT_WIDTH",
+        "QUERY_RAW_FILAMENT_WIDTH",
+        "ENABLE_FILAMENT_WIDTH_SENSOR",
+        "DISABLE_FILAMENT_WIDTH_SENSOR",
         "QUERY_FILAMENT_SENSOR",
         "FSENSOR_READ",
         "FSENSOR_CALIBRATE",
@@ -585,18 +593,30 @@ impl Macros {
             }
             "SET_FILAMENT_SENSOR" | "QUERY_FILAMENT_SENSOR" => {
                 let sensor = told(line, "SENSOR")?;
-                if !self.has_sensor(&sensor) {
+                let Some(which) = self.sensor(&sensor) else {
                     return fail(format!("The value '{sensor}' is not valid for SENSOR"));
-                }
+                };
                 if name.starts_with("SET") {
-                    return give(line);
+                    let is = told(line, "ENABLE").unwrap_or("1".into());
+                    return give(&format!("{name} WHICH={which} ENABLE={is}"));
                 }
-                let there = match stands.filament {
-                    Some(false) => "not detected",
+                let there = match stands.feels >> which & 1 {
+                    0 => "not detected",
                     _ => "detected",
                 };
                 self.says
                     .say(&format!("Filament Sensor {sensor}: filament {there}"));
+            }
+            "QUERY_FILAMENT_WIDTH"
+            | "QUERY_RAW_FILAMENT_WIDTH"
+            | "RESET_FILAMENT_WIDTH_SENSOR"
+            | "ENABLE_FILAMENT_WIDTH_SENSOR"
+            | "DISABLE_FILAMENT_WIDTH_SENSOR"
+            | "ENABLE_FILAMENT_WIDTH_LOG"
+            | "DISABLE_FILAMENT_WIDTH_LOG" => {
+                if let Some(line) = self.see_to_thickness(&name, line.trim(), stands)? {
+                    give(&line)?;
+                }
             }
             "SET_PRINT_STATS_INFO" => self.count_layers(line, stands.job)?,
             "QUERY_BUTTON" => {

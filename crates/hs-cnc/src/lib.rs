@@ -40,12 +40,13 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, ends_of,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, ends_of, feelers,
     feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
-    Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Told, Trouble, Weighed,
+    Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Thickness, Told, Trouble,
+    Weighed,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};
@@ -64,12 +65,12 @@ pub use motor::{
     Role, Rows,
 };
 pub use pin::{
-    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does,
+    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
     FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
-    BedArea, Eddy, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile,
-    Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
+    BedArea, Eddy, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses, Probe,
+    Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};

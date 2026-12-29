@@ -7,8 +7,8 @@
 use crate::prusa::{Prusa, made_out};
 use hs_boards::{At, Boards, Chip, Frame, Is, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
-    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS, MOTORS,
-    Outputs, Settings,
+    BUTTONS, Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MOTORS, Outputs, Settings,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -176,6 +176,8 @@ pub struct Sim {
     pub knows_firmware: bool,
     /// How fast fans turn that say so with pulses, in turns a minute: `hs_cnc::FANS`.
     pub turns: [f32; hs_cnc::FANS],
+    /// What the pins that measure how thick filament is have of their supply.
+    pub thick: [f32; 2],
     turned: [f32; hs_cnc::FANS],
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
@@ -247,6 +249,7 @@ impl Sim {
             paired_in: true,
             knows_firmware: true,
             turns: [3000.0; hs_cnc::FANS],
+            thick: [0.5; 2],
             turned: [0.0; hs_cnc::FANS],
             loses: None,
             frames: 0,
@@ -334,6 +337,11 @@ impl Sim {
                             own.analog[on.expect("it is there").1] = (share * 4095.0) as u16;
                         }
                     }
+                    Does::Gauges(which) => {
+                        if let Some((k, _)) = sensors.next() {
+                            own.analog[k] = (self.thick[usize::from(which)] * 4095.0) as u16;
+                        }
+                    }
                     Does::Reads(..) if let Some(converter) = &job.converter => {
                         let Some((k, at)) = sensors.next() else {
                             continue;
@@ -377,7 +385,8 @@ impl Sim {
                             None => (pressed[i], closes[i]),
                             Some(more_of) => (
                                 match more_of.checked_sub(MORE_MOTORS) {
-                                    Some(button) => inputs.buttons[button],
+                                    Some(button) if button < BUTTONS => inputs.buttons[button],
+                                    Some(feeler) => inputs.feels[feeler - BUTTONS],
                                     None => inputs.more[more_of],
                                 },
                                 more[more_of],
@@ -847,7 +856,7 @@ impl Own {
                 arguments.push(format!("warm={is_htu},{}", pair.address));
                 sensors.push(usize::from(at));
             }
-            if job.range.is_some() {
+            if job.range.is_some() || matches!(job.does, Does::Gauges(_)) {
                 arguments.push(format!("adc={}", number(&job.pin.name)));
                 sensors.push(usize::MAX);
             }

@@ -22,7 +22,7 @@ use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, FEEDS, Kind, NOZZLE, Place, Profile, Reason, Refusal,
     Rule, SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
 };
-use hs_macro::{Event, Finding, Macros};
+use hs_macro::{Finding, Macros, While};
 use hs_shake::Finder;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
@@ -630,9 +630,9 @@ pub struct Station {
     finder: Finder,
     /// What was wrong with one of them last.
     pub said: Option<String>,
-    /// How it stood last, for what is to happen when that changes: what it did, whether nobody
-    /// had used it for long, and whether there was filament.
-    stood: (State, bool, Option<bool>),
+    /// How it stood last, for what is to happen when that changes: what it did, and whether nobody
+    /// had used it for long.
+    stood: (State, bool),
     /// When it was last told that there is an errand.
     sent: u32,
 }
@@ -652,7 +652,7 @@ impl Station {
             sights: crate::sight::Sights::default(),
             finder: Finder::new(),
             said: None,
-            stood: (State::Idle, false, None),
+            stood: (State::Idle, false),
             sent: 0,
             maps: false,
             spots: match config.places.is_empty() {
@@ -1466,19 +1466,17 @@ impl<F: Files> Shop<F> {
         station.macros.tick(self.now);
         station.macros.press(status.buttons);
         station.macros.warms(&status);
-        let was = core::mem::replace(
-            &mut station.stood,
-            (status.state, status.tired, status.filament),
-        );
-        let ran_out = State::Waiting(Reason::RanOut);
-        if status.state == ran_out && was.0 != ran_out {
-            station.macros.happens(Event::RanOut);
-        }
-        if status.state == State::Idle && status.filament == Some(true) && was.2 == Some(false) {
-            station.macros.happens(Event::Inserted);
-        }
+        let was = core::mem::replace(&mut station.stood, (status.state, status.tired));
+        let ends = [Reason::RanOut, Reason::Stuck].map(State::Waiting);
+        let now = match status.state {
+            state if ends.contains(&state) && was.0 != state => While::Pauses,
+            State::Running if status.job => While::Prints,
+            State::Idle | State::Waiting(_) if !busy => While::Rests,
+            _ => While::Busy,
+        };
+        station.macros.feels(&status, now);
         if status.tired && !was.1 {
-            station.macros.happens(Event::Idle);
+            station.macros.tires();
         }
         let looks = self.stations[i].sights.is_at_it();
         let station = &mut self.stations[i];

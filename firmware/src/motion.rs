@@ -37,7 +37,7 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
+    BUTTONS, CHIP, Controller, Driven, FEELERS, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
     Motor, NOTES, Notes, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
     SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
@@ -419,6 +419,9 @@ struct Sensors {
     ohms: [Option<Ohms>; BUTTONS],
     shares: [Option<f32>; HEATERS],
     pressed: [bool; BUTTONS],
+    /// Which of those wires say how thick filament is, and what they had of their supply.
+    gauge: [Option<u8>; 2],
+    gauges: [Option<f32>; 2],
     /// Of the thermistors, ground and half. `None` once one has failed.
     sums: [Option<f32>; HEATERS + 2],
     taken: u16,
@@ -465,6 +468,8 @@ impl Sensors {
             });
         let before = self.shares;
         self.shares = core::array::from_fn(|i| Some(scale?.share(read[i]?)));
+        // The nozzle's and the bed's come first.
+        self.gauges = self.gauge.map(|pin| self.shares[2 + usize::from(pin?)]);
         for (pressed, ohms) in self.pressed.iter_mut().zip(&self.ohms) {
             let Some(ohms) = ohms else { continue };
             let is = |shares: &[Option<f32>; HEATERS]| {
@@ -539,6 +544,8 @@ struct Spare<'p> {
     motors: [Option<Motor>; MORE_MOTORS],
     /// [`Profile::buttons`].
     buttons: [Option<(Option<u8>, bool)>; BUTTONS],
+    /// [`Profile::feelers`].
+    feelers: [Option<(Option<u8>, bool)>; FEELERS],
     slots: [Option<Slot>; SLOTS],
     shares: [(Share, u32); SLOTS],
     is_laser: bool,
@@ -588,6 +595,7 @@ impl<'p> Spare<'p> {
                 .map(|pin| Pin::Any(Flex::new(pin.reborrow()))),
             motors: profile.motors,
             buttons: profile.buttons,
+            feelers: profile.feelers.map(|feeler| feeler.map(|it| it.pin)),
             slots: profile.extras.slots,
             shares: [(Share::new(SLOW), SLOW); SLOTS],
             is_laser: profile.laser.is_some(),
@@ -690,6 +698,7 @@ impl<'p> Spare<'p> {
                 || self
                     .buttons
                     .iter()
+                    .chain(&self.feelers)
                     .flatten()
                     .any(|(is, _)| *is == Some(pin))
         };
@@ -785,6 +794,12 @@ impl<'p> Spare<'p> {
     fn buttons(&mut self) -> [bool; BUTTONS] {
         let all = self.buttons;
         all.map(|button| self.is_pressed(button))
+    }
+
+    /// Whether what else feels filament does, of those that are here.
+    fn feels(&mut self) -> [bool; FEELERS] {
+        let all = self.feelers;
+        all.map(|feeler| self.is_pressed(feeler))
     }
 
     fn is_pressed(&mut self, switch: Option<(Option<u8>, bool)>) -> bool {
@@ -975,6 +990,8 @@ fn run(parts: MotionParts, link: &'static Link) {
         ohms: [None; BUTTONS],
         shares: [None; HEATERS],
         pressed: [false; BUTTONS],
+        gauge: [None; 2],
+        gauges: [None; 2],
         sums: [Some(0.0); HEATERS + 2],
         taken: 0,
         last: Instant::now(),
@@ -1131,6 +1148,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                     let own = powers.spare.buttons();
                     core::array::from_fn(|i| own[i] || sensors.pressed[i])
                 },
+                feels: powers.spare.feels(),
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
@@ -1221,6 +1239,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                         link.say_chain(chain.map_or(0, |(count, _)| count));
                         sensors.thermistors = settings.sensors;
                         (sensors.ohms, sensors.pressed) = (settings.ohms, [false; BUTTONS]);
+                        let gauge = settings.profile.more.gauge;
+                        sensors.gauge = gauge.map_or([None; 2], |gauge| gauge.pins);
                         closes = settings.closes;
                         closes_more = settings.profile.closes_more();
                         probe_is_z = settings.profile.probe_is_z();
@@ -1308,6 +1328,13 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
                 controller.set_turns(&boards.turns(micros()));
             }
+            controller.hear_thickness(match &boards {
+                Some(boards) => {
+                    let (far, own) = (boards.gauges(micros()), sensors.gauges);
+                    [0, 1].map(|i| far[i].or(own[i]))
+                }
+                None => sensors.gauges,
+            });
             let mut wanted = controller.tick(ms, readings);
             if let Some(boards) = &mut boards {
                 boards.set(micros(), &wanted, controller.status().holds);
