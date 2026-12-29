@@ -164,6 +164,8 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[quad_gantry_level]`, `[z_tilt]` | [a gantry that gets level](boards.md#a-gantry-that-gets-level) |
 | `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [a nozzle that finds out how high it is](boards.md#a-nozzle-that-finds-out-how-high-it-is) |
+| `[crash_detect stepper_x]`, `[crash_detect stepper_y]` | on boards of the printer's own: [the head runs into something](boards.md#the-head-runs-into-something) |
+| `[load_cell_probe]` | on boards of the printer's own: [a nozzle that weighs what it touches](boards.md#a-nozzle-that-weighs-what-it-touches) |
 | `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |

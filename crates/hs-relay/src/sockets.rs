@@ -7,9 +7,12 @@ extern crate std;
 
 use std::format;
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
 use std::string::String;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::Arc;
+use std::sync::mpsc::{
+    Receiver, Sender, SyncSender, TryRecvError, TrySendError, channel, sync_channel,
+};
 use std::thread;
 use std::time::Duration;
 use std::vec::Vec;
@@ -34,11 +37,36 @@ pub struct Sockets {
     cable: String,
     /// Where something listens that has another port there.
     ports: Vec<(u16, u16)>,
+    /// What waits at which port. Several connections share one.
+    waiting: Vec<(u16, Arc<TcpListener>)>,
 }
 
 fn run(to: &str, news: &Sender<News>, out: Receiver<Option<Vec<u8>>>) -> Option<()> {
     let to = to.to_socket_addrs().ok()?.next()?;
-    let mut stream = TcpStream::connect_timeout(&to, Duration::from_secs(5)).ok()?;
+    let stream = TcpStream::connect_timeout(&to, Duration::from_secs(5)).ok()?;
+    goes_on(stream, news, out)
+}
+
+/// Waits until somebody comes, or nobody wants that any more.
+fn wait(at: &TcpListener, news: &Sender<News>, out: Receiver<Option<Vec<u8>>>) -> Option<()> {
+    news.send(News::Listening([127, 0, 0, 1])).ok()?;
+    loop {
+        if let Ok((stream, _)) = at.accept() {
+            stream.set_nonblocking(false).ok()?;
+            return goes_on(stream, news, out);
+        }
+        if let Err(TryRecvError::Disconnected) = out.try_recv() {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn goes_on(
+    mut stream: TcpStream,
+    news: &Sender<News>,
+    out: Receiver<Option<Vec<u8>>>,
+) -> Option<()> {
     stream.set_nodelay(true).ok()?;
     news.send(News::Connected).ok()?;
     let mut writes = stream.try_clone().ok()?;
@@ -98,6 +126,29 @@ impl Wires for Sockets {
         let (out, takes) = sync_channel(WAITING);
         thread::spawn(move || {
             run(&to, &tell, takes);
+            let _ = tell.send(News::Closed);
+        });
+        self.all[wire] = Some(Socket { news, out });
+    }
+
+    fn listen(&mut self, wire: usize, port: u16) {
+        self.drop(wire);
+        let other = self.ports.iter().find(|(from, _)| *from == port);
+        let port = other.map_or(port, |(_, to)| *to);
+        let known = self.waiting.iter().find(|(of, _)| *of == port);
+        let at = known.map(|(_, at)| at.clone()).or_else(|| {
+            let at = TcpListener::bind(("127.0.0.1", port)).ok()?;
+            at.set_nonblocking(true).ok()?;
+            let at = Arc::new(at);
+            self.waiting.push((port, at.clone()));
+            Some(at)
+        });
+        let (tell, news) = channel();
+        let (out, takes) = sync_channel(WAITING);
+        thread::spawn(move || {
+            if let Some(at) = at {
+                wait(&at, &tell, takes);
+            }
             let _ = tell.send(News::Closed);
         });
         self.all[wire] = Some(Socket { news, out });

@@ -17,6 +17,9 @@ pub enum Speaks {
     Moonraker,
     /// What Bambu Lab's printers let others say in Developer Mode.
     Bambu,
+    /// What Prusa's say to a server that their owner has in place of Prusa Connect. They come
+    /// to it by themselves.
+    Prusa,
 }
 
 /// Which way there is to it.
@@ -32,25 +35,35 @@ pub enum Way {
 /// `[relay]` of its settings, which is all that there is of them but for how large it is.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Reach {
-    /// `speaks`: `moonraker` or `bambu`.
+    /// `speaks`: `moonraker`, `bambu` or `prusa`.
     pub speaks: Speaks,
     /// `way`: `cable` or `network`.
     pub way: Way,
-    /// `host`: its address, or its name on the network. Nothing on a cable.
+    /// `host`: its address, or its name on the network. Nothing on a cable. For one of Prusa's
+    /// it is this device's address, as the printer has been told it.
     pub host: String,
     /// `serial`: of Bambu Lab's, its serial number.
     pub serial: String,
     /// `code`: what it wants to hear before it obeys. The access code of Bambu Lab's; for
-    /// Moonraker its API key, if it asks for one.
+    /// Moonraker its API key, if it asks for one. What one of Prusa's says so that this device
+    /// knows it.
     pub code: String,
     /// `files`: whether one of Bambu Lab's knows a file that it was sent by where its card is
     /// (`card`), as the older ones want it, or by how it came (`ftp`).
     pub on_card: bool,
+    /// `port`: where one of Prusa's comes to this device.
+    pub port: u16,
+    /// `key` and `certificate`: how this device shows one of Prusa's that it is the right one.
+    /// The printer has the certificate too. Neither is there until this device's address is
+    /// known, which is in it.
+    pub key: Vec<u8>,
+    /// See `key`.
+    pub certificate: Vec<u8>,
 }
 
 impl fmt::Debug for Reach {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Not the code.
+        // Neither the code nor the key.
         f.debug_struct("Reach")
             .field("speaks", &self.speaks)
             .field("way", &self.way)
@@ -80,6 +93,18 @@ fn plain(word: &str, most: usize) -> bool {
     word.len() <= most && word.chars().all(fine)
 }
 
+/// The bytes that hexadecimal digits stand for.
+fn bytes(text: &str) -> Option<Vec<u8>> {
+    let digit = |b: &u8| (*b as char).to_digit(16).map(|d| d as u8);
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| match pair {
+            [high, low] => Some(digit(high)? << 4 | digit(low)?),
+            _ => None,
+        })
+        .collect()
+}
+
 /// How a printer of which only that is known stands, for whoever has to do with it. It has a
 /// firmware that sees to everything else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,6 +121,8 @@ pub struct Beyond {
     pub says: String,
     /// What was wrong with the last job from here, if it said so.
     pub why: String,
+    /// This device's address, as long as a printer that has to come to it has not found it.
+    pub here: String,
     /// Where its filament comes from, and what it says is there. Empty until it has said so.
     pub places: Vec<SpotPlace>,
 }
@@ -106,6 +133,7 @@ impl Reach {
         let speaks = match get("speaks") {
             "moonraker" => Speaks::Moonraker,
             "bambu" => Speaks::Bambu,
+            "prusa" => Speaks::Prusa,
             _ => return Err(wrong("speaks", Why::Unsupported)),
         };
         let way = match get("way") {
@@ -122,13 +150,32 @@ impl Reach {
                 word => Ok(String::from(word)),
             }
         };
-        let is_bambu = speaks == Speaks::Bambu;
+        let (is_bambu, is_prusa) = (speaks == Speaks::Bambu, speaks == Speaks::Prusa);
+        let secret = |key: &'static str, len: core::ops::RangeInclusive<usize>, needed: bool| {
+            let found = bytes(get(key)).ok_or(wrong(key, Why::Unsupported))?;
+            match found.len() {
+                0 if needed => Err(wrong(key, Why::Missing)),
+                0 => Ok(found),
+                n if len.contains(&n) => Ok(found),
+                _ => Err(wrong(key, Why::Unsupported)),
+            }
+        };
+        let port = match get("port") {
+            "" if is_prusa => return Err(wrong("port", Why::Missing)),
+            "" => 0,
+            port => port
+                .parse()
+                .ok()
+                // The lower ones are for what is known by them.
+                .filter(|port| *port >= 1024)
+                .ok_or(wrong("port", Why::Number))?,
+        };
         Ok(Self {
             speaks,
             way,
-            host: word("host", way == Way::Network, 253)?,
+            host: word("host", way == Way::Network && !is_prusa, 253)?,
             serial: word("serial", is_bambu, 32)?,
-            code: word("code", is_bambu, 64)?,
+            code: word("code", is_bambu || is_prusa, 64)?,
             on_card: match get("files") {
                 "card" => true,
                 "ftp" => false,
@@ -136,6 +183,9 @@ impl Reach {
                 "" => return Err(wrong("files", Why::Missing)),
                 _ => return Err(wrong("files", Why::Unsupported)),
             },
+            port,
+            key: secret("key", 32..=32, !get("certificate").is_empty())?,
+            certificate: secret("certificate", 64..=1000, false)?,
         })
     }
 }
@@ -203,6 +253,8 @@ mod tests {
         "[relay]\nspeaks: moonraker\nway: cable\nsize: 270, 270, 270\nnozzle_diameter: 0.4\n";
     const P1S: &str = "[relay]\nspeaks: bambu\nway: network\nhost: 192.168.1.40\nserial: 01P00A000000001\ncode: 12345678\nfiles: card\nsize: 256, 256, 256\nnozzle_diameter: 0.4\n";
 
+    const L: &str = "[relay]\nspeaks: prusa\nway: network\nport: 23456\ncode: Tq7ZfB2xKm9LpR4sVw6Y\nsize: 300, 275, 330\nnozzle_diameter: 0.4\n";
+
     fn config(settings: &str) -> Result<StationConfig, Wrong> {
         let text = |text: &str| text.to_string();
         StationConfig::read(text("It"), text("M"), text(""), text(""), text(settings))
@@ -221,6 +273,36 @@ mod tests {
         assert_eq!(reach.way, Way::Network);
         assert!(reach.on_card);
         assert!(!alloc::format!("{reach:?}").contains("12345678"));
+    }
+
+    #[test]
+    fn one_of_prusas_is_told_later_where_this_device_is() {
+        let reach = config(L).unwrap().reach.unwrap();
+        assert_eq!(reach.port, 23456);
+        assert!(reach.host.is_empty() && reach.certificate.is_empty());
+        let (key, certificate) = ("0a".repeat(32), "fF".repeat(300));
+        let all = alloc::format!("{L}host: 10.0.0.7\nkey: {key}\ncertificate: {certificate}\n");
+        let reach = config(&all).unwrap().reach.unwrap();
+        assert_eq!((reach.key.len(), reach.certificate[0]), (32, 255));
+        let said = alloc::format!("{reach:?}");
+        assert!(!said.contains("Tq7") && !said.contains("10, 10"));
+        for (was, now, key, why) in [
+            ("port: 23456\n", "", "port", Why::Missing),
+            ("port: 23456", "port: 443", "port", Why::Number),
+            ("network", "cable", "way", Why::Unsupported),
+            ("code: Tq7ZfB2xKm9LpR4sVw6Y\n", "", "code", Why::Missing),
+            (&*key, "0a", "key", Why::Unsupported),
+            ("key: 0a", "k: 0a", "key", Why::Missing),
+            (
+                "certificate: f",
+                "certificate: x",
+                "certificate",
+                Why::Unsupported,
+            ),
+        ] {
+            let found = config(&all.replace(was, now)).unwrap_err();
+            assert_eq!((found.key, found.why), (key, why), "{was}");
+        }
     }
 
     #[test]

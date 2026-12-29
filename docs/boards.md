@@ -116,6 +116,39 @@ Sovol's `[probe_pressure]` and `[z_offset_calibration]`: the nozzle presses on a
 probe feels the same place. The difference is how high the nozzle is over the probe. `Z_OFFSET_CALIBRATION` does it, and
 Sovol's own macros as they come.
 
+## A nozzle that weighs what it touches
+
+With `[load_cell_probe]` and `endstop_pin: probe:z_virtual_endstop` the nozzle finds the bed by itself, with an HX711 or
+HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings are Klipper's.
+
+- Before each touch it is made out how the cell stands at rest. The board stops Z by itself once it is pushed by
+  `trigger_force` more.
+- By then the nozzle has bent a little. So it goes up again (`sample_retract_dist`, `lift_speed`), and where the push has
+  just gone is where the bed is. The sums are Klipper's.
+- If the cell says nothing, or it is pushed by more than `force_safety_limit`, everything stops. That counts from
+  `reference_tare_counts`, or with `force_safety_limit_from_tare: True` from how it stands before each touch.
+- Klipper's filters (`drift_filter_cutoff_frequency` and the like) are not there: settings with them are refused.
+
+In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
+
+## The head runs into something
+
+With `[crash_detect stepper_x]` and `[crash_detect stepper_y]` the drivers of X and Y feel it if the head is held up while
+a print runs. It takes TMC drivers that have `driver_SGT`, and that X and Y home by them ([above](#without-a-switch)).
+`crash_sgt` (2 if nothing else is said, as with Prusa) says how hard it has to be held; slower than the driver's
+`coolstep_threshold` nothing is felt, as in Prusa's firmware.
+
+1. The board stops X and Y by itself, both at once.
+2. Where they are nobody knows any more, but how high the nozzle is, is still known. So it pulls the filament back, goes
+   up over everything on the bed, and homes X and Y there.
+3. The file is read again up to a little before the place where it happened, and the print goes on from there by itself. A
+   few millimetres may be laid down twice, and nothing is left out.
+4. If that happens three times, each within 45 seconds of the one before, it waits beside the print for a person.
+
+Before anything is on the bed it stops with everything off instead. So do a print with several filaments and a machine
+with several print heads or carriages: for these it is not known yet where to go on. In simulation, with Klipper's own code on the board, a small print was
+back after 9 seconds. The longer the file, the longer it takes to read again; that has not been measured on the chip.
+
 ## A belt that the nozzle feels
 
 IdeaFormer's IR3 V2 has a print head that goes away from its belt along Y, at 45°, and whose nozzle feels that it touches.

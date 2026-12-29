@@ -306,6 +306,7 @@ impl Moonraker {
     fn talk(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told) {
         while let Some(news) = wires.news(ASKS) {
             match news {
+                News::Listening(_) => {}
                 News::Connected => self.connected = true,
                 News::Data(bytes) => self.reader.feed(&bytes),
                 // Also after a while without a question; then it is there again at once.
@@ -531,6 +532,7 @@ impl Moonraker {
         while let Some(news) = wires.news(FILE) {
             sending.since = now;
             match news {
+                News::Listening(_) => {}
                 News::Connected => sending.connected = true,
                 News::Data(bytes) => sending.reader.feed(&bytes),
                 News::Closed => {
@@ -644,7 +646,7 @@ impl Language for Moonraker {
         })
     }
 
-    fn feed(&mut self, bytes: &[u8]) {
+    fn feed(&mut self, _: u32, bytes: &[u8]) {
         if let Some(sending) = &mut self.sending {
             sending.left -= bytes.len();
             sending.which.look(bytes);

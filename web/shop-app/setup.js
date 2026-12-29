@@ -45,7 +45,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -136,7 +136,7 @@ globalThis.hsSetup = (() => {
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin)) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => /^adxl345(\s|$)/.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.
@@ -248,7 +248,7 @@ globalThis.hsSetup = (() => {
   /** What feels the bed: a section's name, or nothing. */
   /** Whether an axis's motor feels that it cannot go on, and has no switch. */
   const stallsAt = (config, section) => /^tmc\d+_\S+\s*:\s*virtual_endstop/.test(String(config[section]?.endstop_pin).trim());
-  const feeler = (config) => ["bltouch", "probe", "smart_effector"].find((s) => config[s]);
+  const feeler = (config) => ["bltouch", "probe", "smart_effector", "load_cell_probe"].find((s) => config[s]);
 
   /** The motors and switches of a machine of which only the size is known, once it is known how it moves. */
   function frame(kinematics, endless, size, mill, flat, prints) {
@@ -329,7 +329,7 @@ globalThis.hsSetup = (() => {
   }
 
   // What the device says is wrong, in words.
-  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", smart_effector: "The probe", mcu: "A board of its own", heater_fan: "The nozzle's fan", fan: "The fan", filament_switch_sensor: "The filament's switch", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
+  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", smart_effector: "The probe", load_cell_probe: "The nozzle's load cell", mcu: "A board of its own", heater_fan: "The nozzle's fan", fan: "The fan", filament_switch_sensor: "The filament's switch", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
   function wrong({ section, key, why }) {
     const who = NAMES[section] || section;
     if (why === "no switch" && section === "stepper_z") return "Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.";

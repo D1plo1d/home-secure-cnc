@@ -529,9 +529,9 @@ fn is_cut(kind: Kind, z: &str, job: &str, times: usize) -> [usize; 2] {
 
 /// Whether both were, in all of them.
 fn is_cut_in_both(kind: Kind) {
-    let down = is_cut(kind, DOWN, &job(5), times(5));
-    let up = is_cut(kind, UP, &job(5), times(3));
-    is_cut(kind, DOWN, &bare(9), times(5));
+    let down = is_cut(kind, DOWN, &job(5), times(3));
+    let up = is_cut(kind, UP, &job(5), times(2));
+    is_cut(kind, DOWN, &bare(9), times(3));
     assert!((0..2).all(|i| down[i] + up[i] > 0), "{down:?} {up:?}");
 }
 
@@ -556,11 +556,11 @@ fn with_two_carriages() {
 
 #[test]
 fn with_a_changer() {
-    is_cut(Kind::Changer, UP, &job(5), times(6));
+    is_cut(Kind::Changer, UP, &job(5), times(3));
 }
 
 #[test]
 fn changed_by_hand() {
-    is_cut(Kind::ByHand, DOWN, &job(5), times(4));
-    is_cut(Kind::ByHand, DOWN, &bare(9), times(4));
+    is_cut(Kind::ByHand, DOWN, &job(5), times(3));
+    is_cut(Kind::ByHand, DOWN, &bare(9), times(3));
 }

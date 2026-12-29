@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod crash;
 mod motors;
 
 use self::motors::{Adjust, Manual, Riders, Rides, Train};
@@ -26,6 +27,9 @@ use hs_motion::{
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
 mod shake;
+mod weigh;
+
+pub use crash::CRASHES;
 
 use shake::Shaky;
 
@@ -180,6 +184,8 @@ pub enum Reason {
     Height,
     /// It knows again where it was when the power went, and can go on.
     Returned,
+    /// The head has been held up again and again in this print. It knows where it is.
+    Crashed,
     /// Somebody opened the lid of a laser. The beam went off at once, and the head came to
     /// rest a little further on.
     Lid,
@@ -199,6 +205,8 @@ pub enum Fault {
     Switch(usize),
     /// The motion went wrong: a bug.
     Motion,
+    /// The head was held up before anything was made that it could go on with.
+    Crashed,
     /// Something is wrong with this one of the boards that it has of its own.
     Board(u8, BoardFault),
 }
@@ -493,6 +501,12 @@ pub struct Inputs {
     pub buttons: [bool; BUTTONS],
     /// Whether an accelerometer measures what [`Controller::shakes`] says.
     pub shakes: bool,
+    /// The next that a load cell has said while [`Controller::is_weighing`]: how hard the nozzle was
+    /// pushed, in grams, and how long ago, in seconds.
+    pub weighs: Option<(f32, f32)>,
+    /// The motors of X and Y have stopped by themselves so many seconds ago, as the head was held up
+    /// while [`Controller::arms`] was [`CRASHES`].
+    pub crash: Option<f32>,
 }
 
 /// What to do with everything that is not a motor.
@@ -588,6 +602,8 @@ pub struct Status {
     pub power: f32,
     /// Whether its beam may be on at any moment: [`Controller::may_light`].
     pub may_light: bool,
+    /// How often the head was held up in this job, and has found its place again.
+    pub crashes: u16,
     /// Whether its lid is open, if it has one that says so.
     pub open: bool,
     /// Whether it is without cooling, if anything says so.
@@ -682,6 +698,7 @@ impl Status {
             speed: 1.0,
             power: 1.0,
             may_light: false,
+            crashes: 0,
             open: false,
             uncooled: false,
             boards: Boards::None,
@@ -1076,6 +1093,8 @@ struct Returning {
     parks: bool,
     /// It is out of the way already, this much higher than it was.
     put: Option<f32>,
+    /// It is not for want of power that it has to, but as the head was held up.
+    crashed: bool,
     /// As far as the job has been read: where the head is after that, where it last laid
     /// anything down, how much filament has gone in, and how much at most.
     end: [f32; 3],
@@ -1091,6 +1110,8 @@ struct Returning {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Back {
+    /// The motors of X and Y have stopped wherever they were, and those of the others do now.
+    Crash,
     /// The job is read up to there, without doing any of it.
     Read,
     /// The bed gets warm, before anything pulls at what is on it.
@@ -1399,6 +1420,10 @@ pub struct Controller<const N: usize> {
     /// Where the probe's pin was last told to be, and when.
     pin: Option<(bool, u32)>,
     seek: Option<Seek>,
+    /// The nozzle goes up again from where it was pushed.
+    rise: weigh::Rise,
+    /// How often the head was held up.
+    crashes: crash::Crashes,
     /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
     /// And whether it has, so that what is still to come is not made.
     arms: Option<u8>,
@@ -1633,6 +1658,8 @@ impl<const N: usize> Controller<N> {
             apart: false,
             pin: None,
             seek: None,
+            rise: weigh::Rise::NONE,
+            crashes: crash::Crashes::NONE,
             arms: None,
             armed: None,
             halted: false,
@@ -1751,6 +1778,7 @@ impl<const N: usize> Controller<N> {
             speed: self.speed,
             power: self.power_share,
             may_light: self.may_light(),
+            crashes: self.crash_count(),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
             boards: self.boards,
@@ -2648,6 +2676,7 @@ impl<const N: usize> Controller<N> {
         self.shaking = None;
         self.returning = None;
         self.seek = None;
+        self.rise.end();
         (self.arms, self.halted) = (None, false);
         self.turning = None;
         self.touch_off = None;
@@ -2703,6 +2732,7 @@ impl<const N: usize> Controller<N> {
         self.shaking = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
+        self.rise.end();
         (self.arms, self.halted) = (None, false);
         self.forget();
         self.spindle = 0.0;
@@ -2742,6 +2772,7 @@ impl<const N: usize> Controller<N> {
         if mark != self.marks[1] {
             self.marks = [self.marks[1], mark];
         }
+        self.crashes.note(self.moments, self.marks[0]);
         let at = self.engine.place();
         let before = core::mem::replace(&mut self.was, at);
         self.furthest = self.furthest.max(at[E]);
@@ -2833,6 +2864,7 @@ impl<const N: usize> Controller<N> {
         self.fed_to = 0;
         self.line_no = 0;
         self.began = self.now;
+        self.crashes = crash::Crashes::NONE;
         self.jobs = self.jobs.wrapping_add(1);
         self.ended = None;
         self.trouble = None;
@@ -3002,6 +3034,9 @@ impl<const N: usize> Controller<N> {
         if self.parked {
             self.state = State::Waiting(self.reason);
             self.since = self.now;
+            if core::mem::take(&mut self.crashes.goes_on) {
+                let _ = self.command(Command::Resume);
+            }
             return false;
         }
         self.parked = true;
@@ -5764,6 +5799,7 @@ impl<const N: usize> Controller<N> {
             step: Back::Read,
             parks: false,
             put: put.map(|put| put.raised),
+            crashed: false,
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -5820,6 +5856,7 @@ impl<const N: usize> Controller<N> {
             step: Back::Grip,
             parks: true,
             put: None,
+            crashed: false,
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -5857,6 +5894,14 @@ impl<const N: usize> Controller<N> {
         }
         let place = now.place;
         now.step = match now.step {
+            Back::Crash => match self.is_loose() {
+                None => return false,
+                Some(z) => {
+                    now.place.z = z;
+                    self.pull_here(self.profile.retract);
+                    Back::Pull
+                }
+            },
             Back::Grip => {
                 if self.now.wrapping_sub(self.since) < GRIPS {
                     return false;
@@ -5901,7 +5946,7 @@ impl<const N: usize> Controller<N> {
                 self.returning = None;
                 self.state = State::Idle;
                 self.since = self.now;
-                return false;
+                return now.crashed && self.reads_again(&place);
             }
         };
         self.returning = Some(now);
@@ -6082,15 +6127,17 @@ impl<const N: usize> Controller<N> {
         let top = self.laid.map_or(laid[2], |all| all[1][2].max(laid[2]));
         let highest = self.profile.engine.limits.max[2];
         now.step = match now.step {
-            Back::Read | Back::Bed => {
+            Back::Crash | Back::Read | Back::Bed => {
                 if !warm(BED) {
                     return false;
                 }
+                // It has not stuck to anything if it is still hot.
+                let less = if now.crashed { 0.0 } else { LETS_GO };
                 for (i, print) in now.place.heads.into_iter().enumerate() {
                     if let Some((heater, coldest)) = self.head(i) {
                         // What was that cold does not stick, and holds nothing.
                         let to = match print >= coldest {
-                            true => (print - LETS_GO).max(coldest + SURELY).min(print),
+                            true => (print - less).max(coldest + SURELY).min(print),
                             false => print,
                         };
                         let _ = self.heat(heater, to);
@@ -6224,7 +6271,8 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 let back = core::mem::take(&mut self.back[0]);
-                self.step_aside(self.engine.held_at(), back + FILLS.0, FILLS.1);
+                let fills = if now.crashed { 0.0 } else { FILLS.0 };
+                self.step_aside(self.engine.held_at(), back + fills, FILLS.1);
                 Back::Filled
             }
             Back::Filled => {
@@ -6235,7 +6283,11 @@ impl<const N: usize> Controller<N> {
                 self.fan = now.place.fan;
                 self.marks = [now.place.at; 2];
                 self.returning = None;
-                self.reason = Reason::Returned;
+                self.reason = match now.crashed {
+                    true => Reason::Crashed,
+                    false => Reason::Returned,
+                };
+                self.crashes.goes_on = now.crashed && self.crashes.count < crash::CRASHES_MOST;
                 // It waits once the filament is back.
                 (self.parked, self.state) = (true, State::Pausing);
                 return true;
@@ -6665,6 +6717,20 @@ impl<const N: usize> Controller<N> {
         self.profile.home.iter().any(|home| home.stalls) || self.profile.more.presses.is_some()
     }
 
+    /// Where a nozzle that has just been pushed let go as it went up again: see
+    /// [`Self::rises`]. Nothing in it if it was not pushed, or that does not show.
+    fn eased(&mut self, axis: usize) -> Option<Option<f32>> {
+        let pushed = self.seek.take().is_some_and(|seek| seek.hit.is_some());
+        if !pushed && !self.rise.is_on() {
+            return Some(None);
+        }
+        let lift = self
+            .profile
+            .probe
+            .map_or([2.0, 5.0], |probe| probe.samples.lift);
+        self.rises(axis, lift)
+    }
+
     /// If its motors have stopped by themselves, that is where they are, and not where they were
     /// to go.
     fn stopped_there(&mut self, axis: usize) {
@@ -6739,7 +6805,14 @@ impl<const N: usize> Controller<N> {
             config.back_off = config.back_off.max(1.0);
         }
         let pressed = self.is_pressed(axis, Feels::Line);
-        let hit = self.seek.take().map(|seek| seek.hit);
+        let weighs = feels && self.profile.probe.is_some_and(|probe| probe.weighs);
+        let hit = match weighs && homing.step == HomeStep::Off {
+            true => match self.eased(up) {
+                None => return false,
+                Some(hit) => Some(hit),
+            },
+            false => self.seek.take().map(|seek| seek.hit),
+        };
         let mut fail = false;
         let [hop, hop_speed, over_speed] = self.profile.hop;
         homing.step = match homing.step {
@@ -7001,6 +7074,7 @@ impl<const N: usize> Controller<N> {
                 pin: false,
                 homes: false,
                 samples: Samples::USUAL,
+                weighs: false,
             }),
             _ => self.profile.probe,
         }
@@ -7124,7 +7198,9 @@ impl<const N: usize> Controller<N> {
                     if !self.set_pin(false) {
                         return false;
                     }
-                    if again {
+                    if again && probe.weighs {
+                        // It is up already.
+                    } else if again {
                         let from = self.engine.end()[up];
                         self.move_up(from + now.how.lift[0], now.how.lift[1]);
                     } else if !here {
@@ -7150,7 +7226,10 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 // The board has to know first that it is to stop the motors.
-                self.arms = presses.map(|_| PRESSED);
+                self.arms = match probe.weighs {
+                    true => Some(up as u8),
+                    false => presses.map(|_| PRESSED),
+                };
                 if self.stops_itself() && self.armed != Some(self.arms) {
                     return false;
                 }
@@ -7181,7 +7260,14 @@ impl<const N: usize> Controller<N> {
                 if self.stops_itself() && self.armed != Some(None) {
                     return false;
                 }
-                let Some(hit) = self.seek.take().and_then(|seek| seek.hit) else {
+                let hit = match probe.weighs && !now.presses() {
+                    true => match self.eased(up) {
+                        None => return false,
+                        Some(hit) => hit,
+                    },
+                    false => self.seek.take().and_then(|seek| seek.hit),
+                };
+                let Some(hit) = hit else {
                     // The clip is off, or this is not where the stock is.
                     if self.tool == Kind::Mill {
                         self.leveling = None;
@@ -7507,6 +7593,10 @@ impl<const N: usize> Controller<N> {
         self.felt = inputs.probe;
         self.armed = inputs.armed;
         self.measured = inputs.shakes;
+        self.guard();
+        if let Some(late) = inputs.crash {
+            self.crashed(late);
+        }
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
         if self.tool == Kind::Laser {
             self.keep_in();
@@ -7584,6 +7674,13 @@ impl<const N: usize> Controller<N> {
         }
         let samples = out.len() / SLOTS_PER_SAMPLE;
         self.moments = self.moments.wrapping_add(samples as u32);
+        if let Some((grams, ago)) = inputs.weighs {
+            self.weighs(grams, ago);
+        }
+        if self.rise.is_on() {
+            let at = self.engine.position()[self.profile.up()];
+            self.rise.note(self.moments, at);
+        }
         self.connected = match self.engine.lights() {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
@@ -7683,12 +7780,18 @@ impl<const N: usize> Controller<N> {
 
     /// Whether what switches say matters now, or to what it does next.
     fn looks(&self) -> bool {
-        self.state == State::Homing || self.seek.is_some() || self.turning.is_some()
+        self.state == State::Homing
+            || self.seek.is_some()
+            || self.rise.is_on()
+            || self.turning.is_some()
+            || self.returning.is_some_and(|r| r.step == Back::Crash)
     }
 
     /// Whether it is looking for a switch, or stops if there is one.
     pub fn is_seeking(&self) -> bool {
-        self.seek.is_some() || (self.turning.is_some() && !self.engine.is_done())
+        self.seek.is_some()
+            || self.rise.is_on()
+            || (self.turning.is_some() && !self.engine.is_done())
     }
 
     /// To be called ten times a second ([`TICK_MS`]) with the time in
