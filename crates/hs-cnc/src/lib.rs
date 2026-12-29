@@ -22,6 +22,7 @@ mod config;
 mod controller;
 mod extra;
 mod fan;
+mod feeds;
 mod gcode;
 mod heat;
 mod motor;
@@ -48,6 +49,7 @@ pub use extra::{
     SLOTS, SPARE_PINS, Set, Slot, What, extra_sections, is_extra,
 };
 pub use fan::{Fan, FanConfig, NozzleFan, Share};
+pub use feeds::{FEEDS, Feeds};
 pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};

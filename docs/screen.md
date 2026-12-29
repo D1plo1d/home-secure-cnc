@@ -14,6 +14,8 @@ the simulator, with the same program that draws it on the chip.
 - Leads through changing the filament, one step at a time, with the roll's name to write on
   it. The next roll is picked from those that the printer knows, or by what it is and its
   colour. How much is on a new roll is not asked: say so in the app, or it is not counted.
+- With several places for filament ([which](shop.md#several-filaments)), shows a dot for each, and asks
+  which one before it leads through a change.
 - Asks what has to be asked: whether the bed is empty, how a print came out, whether the
   filament has really run out.
 - After a power cut, asks whether the print goes on, and if so leads through that.

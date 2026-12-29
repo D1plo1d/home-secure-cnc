@@ -104,7 +104,7 @@ impl Bed {
     ) -> String {
         let at = machine.position();
         let mut out = format!(
-            r#"{{"name":"{name}","mill":{},"laser":{},"open":{},"uncooled":{},"lit":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
+            r#"{{"name":"{name}","mill":{},"laser":{},"open":{},"uncooled":{},"lit":{},"count":{count},"state":"{}","min":[{},{}],"max":[{},{}],"at":[{:.3},{:.3},{:.3}],"fed":{:.3},"second":{:.3},"carriages":{:.3?},"steps":{:?},"bad":{},"filament":{},"sensor":{},"lines":["#,
             can.tools.has(Kind::Mill),
             can.tools.has(Kind::Laser),
             machine.open,
@@ -119,6 +119,11 @@ impl Bed {
             at[1],
             at[2],
             at[3],
+            // By the second print head, if it has one.
+            match machine.motors.more.is_empty() {
+                true => 0.0,
+                false => machine.motors.height(4),
+            },
             machine.motors.carriages(),
             machine.motors.steps(),
             machine.motors.bad_pulses,

@@ -73,7 +73,8 @@ try {
   await until("it knows where it is", async () => (await state()).live.homed);
   await until("the machine reaches it", async () => (await state()).up?.sees === "well");
   /** Brings the needle there, as fast as the app would: what the pad does was tried in other tests. */
-  const go = async (to) => { for (const axes of [[2], [0, 1], [2]].slice(to[2] > (await at())[2] ? 0 : 1)) { const now = await at(), by = [0, 1, 2].map((k) => (axes.includes(k) ? to[k] - now[k] : 0)); if (by.every((v) => Math.abs(v) < 0.02)) continue; await app.locator("body").evaluate((_, by) => command(0, { jog: { x: by[0], y: by[1], z: by[2], speed: by[2] ? 30 : 100 } }), by); await until("it is there", async () => { const now = await at(); return axes.every((k) => Math.abs(now[k] - to[k]) < 0.06) && !(await state()).live.moving; }); } };
+  // What it did before may take a moment to end.
+  const go = async (to) => { await until("it rests", async () => (await state()).live.state === "idle"); for (const axes of [[2], [0, 1], [2]].slice(to[2] > (await at())[2] ? 0 : 1)) { const now = await at(), by = [0, 1, 2].map((k) => (axes.includes(k) ? to[k] - now[k] : 0)); if (by.every((v) => Math.abs(v) < 0.02)) continue; await app.locator("body").evaluate((_, by) => command(0, { jog: { x: by[0], y: by[1], z: by[2], speed: by[2] ? 30 : 100 } }), by); await until("it is there", async () => { const now = await at(); return axes.every((k) => Math.abs(now[k] - to[k]) < 0.06) && !(await state()).live.moving; }); } };
   await go([242.2, 60.1, 21 - 60]);
   await sheet.getByRole("switch", { name: "Vacuum" }).click();
   await sheet.locator('[aria-label="Vacuum"][aria-checked="true"]').waitFor();

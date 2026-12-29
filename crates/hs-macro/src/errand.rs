@@ -209,14 +209,13 @@ impl Macros {
         self.says.say(&text);
     }
 
-    /// Whether something that feels filament is called that.
+    /// Whether something that feels filament is called that. The app calls the one that there is
+    /// `filament`, whatever it was called before, and macros go on with that name.
     pub(crate) fn has_sensor(&self, called: &str) -> bool {
         let mut all = self.sections.iter().map(|section| &*section.name);
         all.any(|name| {
-            is_sensor(name)
-                && name
-                    .split_once(' ')
-                    .is_some_and(|(_, is)| is.trim() == called)
+            let own = name.split_once(' ').map_or("", |(_, own)| own.trim());
+            is_sensor(name) && (own == called || own == "filament")
         })
     }
 

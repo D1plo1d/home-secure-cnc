@@ -189,6 +189,8 @@ impl Printer {
             way: 80.0,
             slicing: String::new(),
             reach: None,
+            places: Vec::new(),
+            heads: false,
             settings: String::new(),
             levels: false,
             bed: None,
@@ -206,7 +208,7 @@ impl Printer {
                 card,
             },
         );
-        shop.stations[0].loaded = Some(Material {
+        shop.stations[0].spots[0].loaded = Some(Material {
             kind: "PLA".into(),
             colour: "#ffffff".into(),
             finish: String::new(),

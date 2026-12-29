@@ -228,6 +228,8 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
         screws: Default::default(),
         slicing: String::new(),
         reach: None,
+        places: Vec::new(),
+        heads: false,
         settings: String::new(),
     }
 }
@@ -379,7 +381,7 @@ impl Works {
     }
 
     pub fn load(&mut self, i: usize, kind: &str, colour: &str) {
-        self.shop.stations[i].loaded = Some(Material {
+        self.shop.stations[i].spots[0].loaded = Some(Material {
             kind: kind.into(),
             colour: colour.into(),
             finish: String::new(),
