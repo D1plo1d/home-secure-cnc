@@ -15,7 +15,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 96;
+pub const NAMES: usize = 120;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -112,13 +112,31 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 9] = [
+        let own: [(bool, &[&str]); 12] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             // What asks how something stands.
             (
                 true,
                 &["QUERY_ENDSTOPS", "M119", "QUERY_PROBE", "QUERY_BUTTON"],
+            ),
+            // What somebody has a hand in.
+            (
+                true,
+                &[
+                    "MANUAL_PROBE",
+                    "TESTZ",
+                    "ACCEPT",
+                    "NEXT",
+                    "ABORT",
+                    "Z_ENDSTOP_CALIBRATE",
+                    "PROBE_CALIBRATE",
+                ],
+            ),
+            (has("bed_screws]"), &["BED_SCREWS_ADJUST", "ADJUSTED"]),
+            (
+                has("axis_twist_compensation]"),
+                &["AXIS_TWIST_COMPENSATION_CALIBRATE"],
             ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
@@ -195,6 +213,8 @@ pub struct Stands {
     pub at: [f64; AXES],
     /// The same as the job counts.
     pub said: [f64; AXES],
+    /// Where the head really is, with all that a bed that is not flat has it go up or down.
+    pub bare: [f64; 3],
     /// What `SET_GCODE_OFFSET` said.
     pub offset: [f32; AXES],
     /// The last `F`, in mm/s, and by what that is multiplied.
@@ -285,6 +305,7 @@ impl Stands {
             job: 0,
             at: [0.0; AXES],
             said: [0.0; AXES],
+            bare: [0.0; 3],
             offset: [0.0; AXES],
             feed: 25.0,
             speed: 1.0,

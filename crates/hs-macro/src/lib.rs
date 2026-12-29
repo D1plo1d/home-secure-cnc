@@ -19,6 +19,7 @@ mod config;
 mod errand;
 mod eval;
 mod filters;
+mod hand;
 mod number;
 mod parse;
 mod printer;
@@ -38,6 +39,7 @@ use config::Section;
 use errand::{Errand, Later};
 pub use errand::{Event, Says};
 use filters::Given;
+use hand::Guide;
 use printer::Printer;
 pub use save::{Finding, edited};
 use show::Shown;
@@ -107,6 +109,8 @@ pub struct Macros {
     touched: bool,
     /// Whether the machine stands still since something was asked of it.
     rests: bool,
+    /// What somebody is in the middle of.
+    guide: Option<Guide>,
     /// What was found out about the machine, and whether that is to be written down.
     found: Vec<Finding>,
     saves: bool,
@@ -116,7 +120,7 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 11] = [
+    const LOOK: [&str; 21] = [
         "QUERY_ENDSTOPS",
         "M119",
         "QUERY_PROBE",
@@ -128,6 +132,16 @@ fn looks(line: &str) -> bool {
         "M105",
         "M114",
         "GET_POSITION",
+        "MANUAL_PROBE",
+        "Z_ENDSTOP_CALIBRATE",
+        "PROBE_CALIBRATE",
+        "AXIS_TWIST_COMPENSATION_CALIBRATE",
+        "BED_SCREWS_ADJUST",
+        "TESTZ",
+        "ACCEPT",
+        "ADJUSTED",
+        "ABORT",
+        "GUIDE_ON",
     ];
     let name = command(line.as_bytes());
     LOOK.iter()
@@ -429,11 +443,7 @@ impl Macros {
                     self.rests = false;
                     self.query(&name, stands);
                 } else {
-                    self.levels.push(Level {
-                        which: ERRAND,
-                        lines: format!("M400\n{line}"),
-                        at: 0,
-                    });
+                    self.then(format!("M400\n{line}"));
                 }
             }
             "QUERY_BUTTON" => {
@@ -447,6 +457,22 @@ impl Macros {
                 Ok(name) => self.keep_skew(&name, stands),
                 Err(_) => give(line)?,
             },
+            "MANUAL_PROBE"
+            | "Z_ENDSTOP_CALIBRATE"
+            | "PROBE_CALIBRATE"
+            | "AXIS_TWIST_COMPENSATION_CALIBRATE"
+            | "BED_SCREWS_ADJUST"
+            | "TESTZ"
+            | "ACCEPT"
+            | "NEXT"
+            | "ADJUSTED"
+            | "ABORT"
+            | "GUIDE_ON" => {
+                let line = line.trim();
+                if !self.by_hand(&name, line, stands)? {
+                    return fail(format!("Unknown command:\"{name}\""));
+                }
+            }
             "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
                 self.answer(&name, stands);
             }
@@ -512,6 +538,15 @@ impl Macros {
             },
         }
         Ok(())
+    }
+
+    /// These lines come next.
+    fn then(&mut self, lines: String) {
+        self.levels.push(Level {
+            which: ERRAND,
+            lines,
+            at: 0,
+        });
     }
 
     /// Works a macro out. Its lines come next.

@@ -9,7 +9,7 @@ use crate::gcode::{Value, Words};
 use crate::motor::Tries;
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
-use crate::swell::Swells;
+use crate::swell::{Swells, Twist};
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, Fan,
     FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
@@ -746,6 +746,15 @@ enum Then {
     Manual(Manual),
     /// Go by how uneven the bed is, or no longer.
     Follow(bool),
+    /// Go there by the switches alone, whatever the job counts from and however uneven the bed
+    /// is, so fast.
+    Go([Option<f32>; 3], f32),
+    /// It is there. Whether it followed the bed before.
+    Gone(bool),
+    /// How twisted the gantry is along an axis: how many places, from where, and to where.
+    Twists(u8, u8, [f32; 2]),
+    /// And by how much it is at one of them.
+    Twisted(u8, u8, f32),
     /// Look that up for a nozzle that is somewhere else.
     Shift([Option<f32>; 3]),
     Cancel,
@@ -3330,6 +3339,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Level
                 | Then::Feel(..)
                 | Then::Force(_)
+                | Then::Go(..)
                 | Then::Stands(..)
                 | Then::Activate(_)
                 | Then::Sync(..)
@@ -3378,6 +3388,17 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
+            Then::Go(to, speed) => {
+                if let Err(trouble) = self.go_by_hand(to, speed) {
+                    self.fail(trouble);
+                }
+            }
+            Then::Gone(follows) => {
+                if follows {
+                    self.follow_as_before();
+                }
+                self.bend.moved();
+            }
             Then::Stands(at, homed) => self.stands_at(at, homed),
             Then::Limp(motor, limp) => {
                 self.limp &= !(1 << motor);
@@ -3455,6 +3476,19 @@ impl<const N: usize> Controller<N> {
             }
             Then::Follow(true) => self.follow_again(true),
             Then::Follow(false) => self.unfollow(),
+            Then::Twists(axis, count, [from, to]) => {
+                self.profile.more.twists[usize::from(axis)] = (count > 0).then_some(Twist {
+                    from,
+                    to,
+                    count,
+                    by: [0.0; MESH],
+                });
+            }
+            Then::Twisted(axis, at, by) => {
+                if let Some(twist) = &mut self.profile.more.twists[usize::from(axis)] {
+                    twist.by[usize::from(at)] = by;
+                }
+            }
             Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
             Then::Finish => self.finish(Ended::Done),
@@ -3690,6 +3724,7 @@ impl<const N: usize> Controller<N> {
                 E => self.modes.e,
                 _ => at[i] - f64::from(self.zero[i]),
             }),
+            bare: self.engine.bare_end(),
             offset: self.modes.offset,
             feed: self.modes.feed,
             speed: self.speed,
@@ -4110,6 +4145,32 @@ impl<const N: usize> Controller<N> {
                 let extruder = Self::extruder_named(name).ok_or(Trouble::CannotDo)?;
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
+            }
+            b"GO_BY_HAND" => {
+                sound()?;
+                let to = [number("X")?, number("Y")?, number("Z")?];
+                let speed = within("SPEED", f32::MIN_POSITIVE..=1e4)?;
+                self.after(Then::Go(to, speed.ok_or(Trouble::CannotDo)?));
+            }
+            b"SET_TWIST" => {
+                sound()?;
+                let whole = |key, most: usize| {
+                    let n = within(key, 0.0..=most as f32)?;
+                    Ok::<_, Trouble>(n.map(|n| n as u8))
+                };
+                let axis = whole("AXIS", 1)?.ok_or(Trouble::CannotDo)?;
+                match (whole("COUNT", MESH)?, whole("AT", MESH - 1)?) {
+                    (Some(count), _) => {
+                        let [from, to] = [number("FROM")?, number("TO")?];
+                        let ends = [from.unwrap_or(0.0), to.unwrap_or(0.0)];
+                        self.after(Then::Twists(axis, count, ends));
+                    }
+                    (None, Some(at)) => {
+                        let by = number("BY")?.ok_or(Trouble::CannotDo)?;
+                        self.after(Then::Twisted(axis, at, by));
+                    }
+                    _ => return Err(Trouble::CannotDo),
+                }
             }
             b"BED_MESH_OFFSET" => {
                 sound()?;
@@ -5836,6 +5897,39 @@ impl<const N: usize> Controller<N> {
         if let Some(mesh) = self.mesh.take_if(|_| follows) {
             self.engine.set_mesh(Some(mesh));
         }
+    }
+
+    /// Goes there as it would without a job: [`Then::Go`]. The machine rests.
+    fn go_by_hand(&mut self, by: [Option<f32>; 3], speed: f32) -> Result<(), Trouble> {
+        let limits = self.profile.engine.limits;
+        for (i, _) in by.iter().enumerate().filter(|(_, to)| to.is_some()) {
+            if !self.homed[i] || self.apart {
+                return Err(Trouble::NotHomed);
+            }
+        }
+        let follows = self.engine.mesh().is_some();
+        self.unfollow();
+        self.hold = Some(Hold::Moves(Then::Gone(follows)));
+        let end = self.engine.end();
+        let to = [0, 1, 2].map(|i| by[i].unwrap_or(end[i]));
+        // Down to where the nozzle touches the bed, wherever that is, as in the app.
+        let mut inside = to;
+        let up = self.profile.up();
+        if to[up] < limits.min[up] && to[up] >= limits.min[up] - BELOW {
+            inside[up] = limits.min[up];
+        }
+        if !self.engine.reaches(inside) {
+            return Err(Trouble::OutOfBounds);
+        }
+        let there = self.engine.push_anywhere(Move {
+            to,
+            extrude: 0.0,
+            speed,
+            beam: Beam::Off,
+            mark: self.engine.mark(),
+        });
+        self.engine.go();
+        there.map_err(|_| Trouble::OutOfBounds)
     }
 
     fn unfollow(&mut self) {

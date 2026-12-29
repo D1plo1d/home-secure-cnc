@@ -23,7 +23,8 @@ pub(crate) struct Printer<'a> {
 }
 
 /// Those that are always there.
-const ALWAYS: [&str; 16] = [
+const ALWAYS: [&str; 17] = [
+    "manual_probe",
     "query_endstops",
     "configfile",
     "extruder",
@@ -108,6 +109,7 @@ impl Printer<'_> {
         let now = self.stands;
         let made = f64::from(now.byte) / f64::from(now.len.max(1));
         Some(match name {
+            "manual_probe" => self.macros.probes_by_hand(),
             "toolhead" => {
                 let homed = "xyz".chars().zip(now.homed).filter(|(_, homed)| *homed);
                 let reach = |end: usize| {
@@ -350,12 +352,29 @@ impl Printer<'_> {
                     ("profiles", Value::dict(Vec::new())),
                 ])
             }
+            "bed_screws" => self.macros.screws_by_hand(),
             "probe" | "bltouch" => Value::named([
+                (
+                    "name",
+                    Value::text(self.macros.probe().map_or("probe", |(name, _)| name)),
+                ),
                 ("last_query", Value::Bool(self.macros.touched)),
+                (
+                    "last_probe_position",
+                    match self.stands.told {
+                        Told::Probe([x, y, z]) => {
+                            place([f64::from(x), f64::from(y), f64::from(z), 0.0])
+                        }
+                        _ => place([0.0; 4]),
+                    },
+                ),
                 (
                     "last_z_result",
                     match self.stands.told {
-                        Told::Probe([.., z]) => short(z),
+                        Told::Probe([.., z]) => {
+                            let off = self.macros.probe().map_or(0.0, |(_, [.., off])| off);
+                            short(z + off as f32)
+                        }
                         _ => Value::Float(0.0),
                     },
                 ),

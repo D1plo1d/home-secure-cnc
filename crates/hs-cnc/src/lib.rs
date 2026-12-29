@@ -31,6 +31,7 @@ mod script;
 mod sense;
 mod shake;
 mod swell;
+mod tables;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};

@@ -432,6 +432,16 @@ impl<const N: usize> Engine<N> {
         self.set_position(now);
     }
 
+    /// Where the last move ends really, with what the bed adds to it.
+    pub fn bare_end(&self) -> [f64; 3] {
+        let mut end = self.exact_end();
+        if let Some(mesh) = self.renderer.mesh() {
+            let [x, y, z] = end.map(|at| at as f32);
+            end[if mesh.is_belt() { 1 } else { 2 }] += f64::from(mesh.add(x, y, z));
+        }
+        end
+    }
+
     /// The bed that is being followed.
     pub fn mesh(&self) -> Option<&Mesh> {
         self.renderer.mesh()

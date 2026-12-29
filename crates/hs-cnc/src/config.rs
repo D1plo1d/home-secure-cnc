@@ -1416,7 +1416,7 @@ fn wired(
     for (i, section) in ["extruder", "heater_bed"].into_iter().enumerate() {
         let Some(heater) = &heaters[i] else { continue };
         let on = config.found(Does::Heats(i as u8), section, "heater_pin");
-        let shares = [heater.max_temp, heater.min_temp].map(|at| sensors[i].share_at(at));
+        let shares = window(&sensors[i], [heater.min_temp, heater.max_temp]);
         let reads = config.found(Does::Reads(i as u8, shares), section, "sensor_pin");
         // The board that heats has to see for itself when that is too much.
         if on != reads {
@@ -1506,7 +1506,7 @@ fn wired(
             }
             continue;
         }
-        let shares = [limits[1], limits[0]].map(|at_most| sensors[at].share_at(at_most));
+        let shares = window(&sensors[at], limits);
         config.found(Does::Reads(at as u8, shares), section, "sensor_pin");
         let heats = config.get(section, "heater_pin");
         if heats.is_some_and(|pin| !config.is_on_board(pin)) {
@@ -1514,6 +1514,12 @@ fn wired(
         }
     }
     Ok(())
+}
+
+/// Between which shares of its voltage a sensor is as cold and as hot as it may be.
+fn window(sensor: &Thermistor, [least, most]: [f32; 2]) -> [f32; 2] {
+    let [a, b] = [most, least].map(|temp| sensor.share_at(temp));
+    [a.min(b), a.max(b)]
 }
 
 /// Whether what has a sensor has one that is on a board of the machine's own.
@@ -2284,7 +2290,7 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
-    let sensor = thermistor(config, name, f64::from(pull_up)).ok_or(wrong(
+    let sensor = thermistor(config, section, name, f64::from(pull_up)).ok_or(wrong(
         known,
         "sensor_type",
         Why::Unsupported,
@@ -2784,16 +2790,62 @@ fn order(name: &str) -> Option<Order> {
     (seen[..3] == [true; 3]).then_some(Order(order, name.len() as u8))
 }
 
+/// What a section says of `kind` with a number behind it, up to 99.
+fn numbered(config: &Config<'_>, section: &str, kind: &str, i: usize) -> Option<f32> {
+    let mut key = [0; 16];
+    let digits = [i / 10, i % 10].map(|digit| b'0' + digit as u8);
+    let digits = if i < 10 { &digits[1..] } else { &digits[..] };
+    let len = kind.len() + digits.len();
+    let key = key.get_mut(..len).filter(|_| i < 100)?;
+    key[..kind.len()].copy_from_slice(kind.as_bytes());
+    key[kind.len()..].copy_from_slice(digits);
+    let value: f32 = config
+        .get(section, core::str::from_utf8(key).ok()?)?
+        .parse()
+        .ok()?;
+    value.is_finite().then_some(value)
+}
+
+/// What is no thermistor: one that everybody knows, or that has an `[adc_temperature name]`.
+/// `of`: the section that has it.
+fn amplified(config: &Config<'_>, of: &str, name: &str, pull_up: f64) -> Option<Thermistor> {
+    let or = |key: &str, usual: f32| match config.get(of, key) {
+        Some(value) => value.parse().ok().filter(|v: &f32| v.is_finite()),
+        None => Some(usual),
+    };
+    let volts = [or("adc_voltage", 5.0)?, or("voltage_offset", 0.0)?];
+    if volts[0] <= 0.0 {
+        return None;
+    }
+    let own = config.0.lines().filter_map(heading).find(|heading| {
+        heading
+            .strip_prefix("adc_temperature ")
+            .is_some_and(|its| its.trim() == name)
+    });
+    let Some(section) = own else {
+        return Thermistor::amplifier(name, pull_up, volts);
+    };
+    let ohms = config.get(section, "resistance1").is_some();
+    let kind = if ohms { "resistance" } else { "voltage" };
+    // One that there is no other for is wrong.
+    let all = (1..).map_while(|i| {
+        let t = numbered(config, section, "temperature", i)?;
+        let at = numbered(config, section, kind, i);
+        Some((t, at.unwrap_or(f32::NAN)))
+    });
+    Thermistor::own(all, pull_up, (!ohms).then_some(volts))
+}
+
 /// The thermistor of that name: one with a `[thermistor name]` of its own, or one
 /// that everybody knows.
-fn thermistor(config: &Config<'_>, name: &str, pull_up: f64) -> Option<Thermistor> {
+fn thermistor(config: &Config<'_>, of: &str, name: &str, pull_up: f64) -> Option<Thermistor> {
     let own = config.0.lines().filter_map(heading).find(|heading| {
         heading
             .strip_prefix("thermistor ")
             .is_some_and(|of| of.trim() == name)
     });
     let Some(section) = own else {
-        return Thermistor::named(name, pull_up);
+        return Thermistor::named(name, pull_up).or_else(|| amplified(config, of, name, pull_up));
     };
     let number = |key: &str| -> Option<f64> {
         let value: f64 = config.get(section, key)?.parse().ok()?;

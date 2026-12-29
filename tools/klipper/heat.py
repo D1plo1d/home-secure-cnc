@@ -41,6 +41,8 @@ SENSORS = {
     "Honeywell 100K 135-104LAG-J01": 100e3,
     "NTC 100K MGB18-104F39050L32": 100e3,
 }
+# What is no thermistor.
+AMPLIFIERS = ("AD595", "AD597", "AD8494", "AD8495", "AD8496", "AD8497", "PT100 INA826", "PT1000")
 WRONG = {0: None, 1: "sensor", 2: "sensor", 3: "slow", 4: "slow"}
 
 
@@ -91,19 +93,25 @@ class Made:
 
     def heater(self, dice, name, is_bed, count):
         r = lambda a, b, d=3: round(dice.uniform(a, b), d)
-        kind = dice.choice([*SENSORS, "mine"])
+        kind = dice.choice([*SENSORS, "mine", *AMPLIFIERS, "volts", "ohms"])
         low, high = dice.choice([0, 0, -10, 10]), 120 if is_bed else dice.choice([250, 300])
         text = "[heater_bed]\n" if is_bed else ""
         text += f"heater_pin: gpio{40 + is_bed}\nsensor_pin: analog{int(is_bed)}\n"
-        text += f"sensor_type: {kind if kind != 'mine' else 'mine ' + name}\n"
+        own = kind in ("mine", "volts", "ohms")
+        text += f"sensor_type: {kind + ' ' + name if own else kind}\n"
         self.range[name] = (low, high)
         text += f"min_temp: {low}\nmax_temp: {high}\n"
         pull_up = 4700
-        if dice.random() < 0.3:
+        volts = [5.0, 0.0]
+        amplifies = kind in (*AMPLIFIERS, "volts") and kind != "PT1000"
+        if amplifies and dice.random() < 0.5:
+            volts = [dice.choice([3.3, 5.0, 6.6]), dice.choice([0.0, 0.1, -0.2])]
+            text += f"adc_voltage: {volts[0]}\nvoltage_offset: {volts[1]}\n"
+        if not amplifies and dice.random() < 0.3:
             pull_up = dice.choice([1000, 2200, 4700, 10000])
             text += f"pullup_resistor: {pull_up}\n"
         inline = 0
-        if dice.random() < 0.15:
+        if kind in (*SENSORS, "mine") and dice.random() < 0.15:
             inline = r(0, 60, 1)
             text += f"inline_resistor: {inline}\n"
         if dice.random() < 0.3:
@@ -136,8 +144,18 @@ class Made:
                 a, b = r(1300, 2000, 1), r(180, 280, 2)
                 own += f"temperature2: 150\nresistance2: {a}\ntemperature3: 250\nresistance3: {b}\n"
             self.config = own + self.config
+        if kind in ("volts", "ohms"):
+            own = f"[adc_temperature {kind} {name}]\n"
+            count_of, up = dice.choice([2, 3, 5, 12]), kind == "volts" or dice.random() < 0.5
+            for i in range(count_of):
+                part = (i if up else count_of - 1 - i) / (count_of - 1)
+                bend = part + r(0.0, 0.3) * part * (1 - part)
+                at = 0.3 + 2.5 * bend if kind == "volts" else 500 + 9000 * bend
+                own += f"temperature{i + 1}: {round(-20 + 360 * i / (count_of - 1), 2)}\n"
+                own += f"{'voltage' if kind == 'volts' else 'resistance'}{i + 1}: {at:.4f}\n"
+            self.config = own + self.config
         self.config += text
-        share = pin(self.config, name, pull_up, inline)
+        share = pin(self.config, name, pull_up, inline, volts)
         temps, asks = self.day(dice, is_bed, high, low, count)
         self.asks += [(i, name, to) for i, to in enumerate(asks) if not math.isnan(to)]
         shares = np.array([share(t) for t in temps])
@@ -191,12 +209,44 @@ class Made:
         return temps, asks
 
 
-def pin(config, name, pull_up, inline):
+class Told:
+    """What Klipper's own classes ask of a section."""
+
+    def __init__(self, all):
+        self.all = all
+
+    def getfloat(self, key, *_, **__):
+        return self.all[key]
+
+    def get_name(self):
+        return "it"
+
+
+def pin(config, name, pull_up, inline, volts):
     """What a pin has at a temperature: Klipper's own sums, the other way round."""
     sys.path.insert(0, os.path.join(KLIPPER, "klippy"))
-    from extras import thermistor
+    from extras import adc_temperature, thermistor
+    from live import straight
+
+    adc_temperature.LinearInterpolate = straight(adc_temperature.LinearInterpolate)
 
     name = section(config, name)["sensor_type"]
+    kind = name.split()[0]
+    if name in AMPLIFIERS or kind in ("volts", "ohms"):
+        told = Told({"pullup_resistor": pull_up, "adc_voltage": volts[0], "voltage_offset": volts[1]})
+        of, own = section(config, f"adc_temperature {name}"), []
+        for i in range(1, 100):
+            if f"temperature{i}" in of:
+                at = of.get(f"voltage{i}", of.get(f"resistance{i}"))
+                own.append((float(of[f"temperature{i}"]), float(at)))
+        by_volts = {**dict(adc_temperature.DefaultVoltageSensors), **({name: own} if kind == "volts" else {})}
+        by_ohms = {**dict(adc_temperature.DefaultResistanceSensors), **({name: own} if kind == "ohms" else {})}
+        one = (
+            adc_temperature.LinearVoltage(told, by_volts[name])
+            if name in by_volts
+            else adc_temperature.LinearResistance(told, by_ohms[name])
+        )
+        return lambda temp: min(1.0, max(0.0, one.calc_adc(temp)))
     known = os.path.join(KLIPPER, "klippy", "extras", "temperature_sensors.cfg")
     with open(known) as file:
         of = section(config, f"thermistor {name}") or section(file.read(), f"thermistor {name}")

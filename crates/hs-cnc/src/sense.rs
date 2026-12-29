@@ -1,22 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2016-2019  Kevin O'Connor <kevin@koconnor.net>
 //
-// The thermistors are Klipper's, from klippy/extras/thermistor.py and
+// The thermistors are Klipper's, from klippy/extras/thermistor.py, adc_temperature.py and
 // temperature_sensors.cfg (https://www.klipper3d.org), rewritten in Rust.
 
+use crate::tables::{self, Table};
 use libm::log;
 
 const KELVIN: f64 = 273.15;
 
-/// A thermistor between the pin and ground, with a resistor to the supply.
+/// The most places of an `[adc_temperature]` of one's own.
+pub(crate) const POINTS: usize = 12;
+
+/// A sensor whose voltage a pin reads: a thermistor between the pin and ground, with a resistor
+/// to the supply, or what [`Curve`] has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thermistor {
+    curve: Curve,
     /// Klipper's `pullup_resistor`: to the supply, in ohms.
     pull_up: f64,
     /// Klipper's `inline_resistor`: between the pin and the thermistor, in ohms.
     inline: f64,
     /// Steinhart and Hart's.
     c: [f64; 3],
+}
+
+/// How a sensor's temperature goes with what the pin reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Curve {
+    /// A thermistor, by `c`.
+    Hart,
+    /// So many ohms at zero, of platinum, in the thermistor's place.
+    Platinum(f32),
+    /// 100 Ω of platinum behind an INA826, by its voltage.
+    Amplified(Volts),
+    /// By its voltage, as in a table.
+    Table(&'static Table, Volts),
+    /// Of one's own: so many temperatures, and at each its voltage.
+    Volts([(f32, f32); POINTS], u8, Volts),
+    /// Or its resistance.
+    Ohms([(f32, f32); POINTS], u8),
+}
+
+/// Klipper's `adc_voltage`, what the pin reads as all, and `voltage_offset`, what it reads as
+/// nothing.
+pub(crate) type Volts = [f32; 2];
+
+/// What platinum resists at so many times ten °C, if it is `at_zero` at zero.
+fn platinum(at_zero: f64, i: usize) -> Option<(f64, f64)> {
+    let t = 10.0 * i as f64;
+    (i < 50).then(|| (t, at_zero * (1.0 + 3.9083e-3 * t - 5.775e-7 * t * t)))
+}
+
+/// The temperature for `key`, straight between places, which are the lowest key first, and
+/// straight on beyond them.
+fn between(places: impl Iterator<Item = (f64, f64)>, key: f64) -> Option<f64> {
+    let mut last: Option<(f64, f64)> = None;
+    let mut line = None;
+    for (t, k) in places {
+        if let Some((t0, k0)) = last {
+            line = Some((t0, k0, (t - t0) / (k - k0)));
+            if key < k {
+                break;
+            }
+        }
+        last = Some((t, k));
+    }
+    line.map(|(t0, k0, gain)| t0 + (key - k0) * gain)
 }
 
 impl Thermistor {
@@ -65,6 +115,7 @@ impl Thermistor {
         let c2 = (inv12 - c3 * cube12) / ln12;
         let c1 = inv[0] - c2 * ln[0] - c3 * ln3[0];
         Self {
+            curve: Curve::Hart,
             pull_up,
             inline: 0.0,
             c: [c1, c2, c3],
@@ -74,10 +125,96 @@ impl Thermistor {
     /// From its resistance at one temperature, and its beta.
     pub fn beta(pull_up: f64, (t, r): (f64, f64), beta: f64) -> Self {
         Self {
+            curve: Curve::Hart,
             pull_up,
             inline: 0.0,
             c: [1.0 / (t + KELVIN) - log(r) / beta, 1.0 / beta, 0.0],
         }
+    }
+
+    fn of(curve: Curve, pull_up: f64) -> Self {
+        Self {
+            curve,
+            ..Self::beta(pull_up, (25.0, 100e3), 3950.0)
+        }
+    }
+
+    /// Not a thermistor, but what Klipper calls this. `volts`: what the pin reads as all, and as
+    /// nothing.
+    pub(crate) fn amplifier(name: &str, pull_up: f64, volts: Volts) -> Option<Self> {
+        let table = match name {
+            "AD595" => tables::AD595,
+            "AD597" => tables::AD597,
+            "AD8494" => tables::AD8494,
+            "AD8495" => tables::AD8495,
+            "AD8496" => tables::AD8496,
+            "AD8497" => tables::AD8497,
+            "PT100 INA826" => return Some(Self::of(Curve::Amplified(volts), pull_up)),
+            "PT1000" => return Some(Self::of(Curve::Platinum(1000.0), pull_up)),
+            _ => return None,
+        };
+        Some(Self::of(Curve::Table(table, volts), pull_up))
+    }
+
+    /// One of one's own, by what it gives, in volts, or resists, in ohms, at some temperatures.
+    /// `None` if two of them are the same, or there are too few.
+    pub(crate) fn own(
+        points: impl Iterator<Item = (f32, f32)>,
+        pull_up: f64,
+        volts: Option<Volts>,
+    ) -> Option<Self> {
+        let mut all = [(0.0, 0.0); POINTS];
+        let mut count = 0;
+        for point in points {
+            *all.get_mut(count)? = point;
+            count += 1;
+        }
+        let known = &mut all[..count];
+        known.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        if count < 2 || !known.windows(2).all(|two| two[0].1 < two[1].1) {
+            return None;
+        }
+        let curve = match volts {
+            Some(volts) => Curve::Volts(all, count as u8, volts),
+            None => Curve::Ohms(all, count as u8),
+        };
+        let new = Self::of(curve, pull_up);
+        // All of it can be out of what the pin reads.
+        new.read(0.5).is_finite().then_some(new)
+    }
+
+    /// The temperature by [`Self::curve`], if that is no thermistor's.
+    fn along(&self, share: f64) -> Option<f64> {
+        let part = share.clamp(1e-5, 1.0 - 1e-5);
+        let ohms = self.pull_up * part / (1.0 - part);
+        // Klipper leaves out what the pin cannot read.
+        let shares = |volts: Volts| {
+            let [all, nothing] = volts.map(f64::from);
+            move |(t, v): (f64, f64)| {
+                let share = (v - nothing) / all;
+                (0.0..=1.0).contains(&share).then_some((t, share))
+            }
+        };
+        let wide = |(t, k): &(f32, f32)| (f64::from(*t), f64::from(*k));
+        let resists = |at_zero| (0..).map_while(move |i| platinum(at_zero, i));
+        let found = match &self.curve {
+            Curve::Hart => return None,
+            Curve::Platinum(at_zero) => between(resists(f64::from(*at_zero)), ohms),
+            Curve::Amplified(volts) => {
+                let amplified = |(t, r)| (t, 50.0 * r / (4400.0 + r));
+                let all = resists(100.0).map(amplified);
+                between(all.filter_map(shares(*volts)), share)
+            }
+            Curve::Table(table, volts) => {
+                between(table.iter().map(wide).filter_map(shares(*volts)), share)
+            }
+            Curve::Volts(all, count, volts) => {
+                let all = all[..usize::from(*count)].iter().map(wide);
+                between(all.filter_map(shares(*volts)), share)
+            }
+            Curve::Ohms(all, count) => between(all[..usize::from(*count)].iter().map(wide), ohms),
+        };
+        Some(found.unwrap_or(f64::NAN))
     }
 
     /// The same with a resistor of so many ohms between it and the pin.
@@ -89,6 +226,9 @@ impl Thermistor {
     /// The temperature, °C, from the pin's share of the supply voltage, 0 to 1.
     /// Unplugged it is far below zero, and shorted far too hot.
     pub fn read(&self, share: f32) -> f32 {
+        if let Some(there) = self.along(f64::from(share)) {
+            return there as f32;
+        }
         let share = f64::from(share).clamp(1e-5, 1.0 - 1e-5);
         // As good as shorted if there is less than the resistor alone.
         let ohms = self.pull_up * share / (1.0 - share) - self.inline;
@@ -99,11 +239,12 @@ impl Thermistor {
 
     /// The pin's share of the supply voltage at a temperature, °C: the other way round.
     pub fn share_at(&self, temperature: f32) -> f32 {
-        // The hotter it is, the lower. Twenty halvings are finer than any converter.
+        // A thermistor is the lower the hotter it is, and others are not. Twenty halvings are finer than any converter.
+        let rises = self.read(0.75) > self.read(0.25);
         let (mut low, mut high) = (0.0f32, 1.0f32);
         for _ in 0..20 {
             let middle = (low + high) / 2.0;
-            match self.read(middle) > temperature {
+            match (self.read(middle) > temperature) != rises {
                 true => low = middle,
                 false => high = middle,
             }
@@ -162,6 +303,35 @@ mod tests {
         // Unplugged and shorted are out of any heater's range.
         assert!(epcos.read(1.0) < 0.0 && epcos.read(1.2) < 0.0);
         assert!(epcos.read(0.0) > 500.0 && epcos.read(-0.1) > 500.0);
+    }
+
+    #[test]
+    fn reads_what_is_no_thermistor() {
+        let usual = [5.0, 0.0];
+        let named = |name| Thermistor::amplifier(name, 4_700.0, usual).unwrap();
+        // As Klipper reads them: `tools/klipper/heat.py` compares more.
+        for (name, share, wanted) in [
+            ("AD595", 2.015 / 5.0, 200.0),
+            ("AD595", 1.0, 489.905),
+            ("AD8495", 2.01 / 5.0, 400.0),
+            ("AD8495", 0.0, -0.625),
+            ("PT100 INA826", 50.0 * 100.0 / 4500.0 / 5.0, 0.0),
+            ("PT1000", 1000.0 / 5700.0, 0.0),
+        ] {
+            let read = named(name).read(share);
+            assert!((read - wanted).abs() < 0.05, "{name}: {read}, not {wanted}");
+            let back = named(name).share_at(wanted);
+            assert!((back - share).abs() < 1e-3, "{name}: {back}, not {share}");
+        }
+        let own = [(20.0, 0.5), (200.0, 2.5), (100.0, 1.5)];
+        let own = Thermistor::own(own.into_iter(), 4_700.0, Some([5.0, 0.5])).unwrap();
+        assert!((own.read(0.1) - 60.0).abs() < 0.01 && (own.read(0.5) - 250.0).abs() < 0.01);
+        let falls = [(0.0, 10_000.0), (100.0, 1_000.0)];
+        let falls = Thermistor::own(falls.into_iter(), 1_000.0, None).unwrap();
+        assert!((falls.read(0.5) - 100.0).abs() < 0.01);
+        assert!((falls.share_at(100.0) - 0.5).abs() < 1e-4);
+        assert!(Thermistor::own([(1.0, 1.0)].into_iter(), 1.0, None).is_none());
+        assert!(Thermistor::own([(1.0, 1.0), (2.0, 1.0)].into_iter(), 1.0, None).is_none());
     }
 
     /// The ESP32-S31's converter reads about 2198 for ground and 4393 at most,
