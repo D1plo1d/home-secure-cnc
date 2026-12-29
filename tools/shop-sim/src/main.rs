@@ -338,6 +338,23 @@ impl hs_device::Machine for Workshop {
         world.with(|shop, drives| shop.request(owner, request, drives))
     }
 
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        let mut world = self.0.lock().expect("no panics");
+        world.with(|shop, drives| shop.request_from(asker, request, drives))
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.0.lock().expect("no panics").shop.set_people(people);
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.0.lock().expect("no panics").shop.may_hear(asker)
+    }
+
     fn picture_room(&self) -> Option<u32> {
         self.1.as_ref().map(|_| 2_000_000)
     }
@@ -699,6 +716,7 @@ fn main() {
         app: hs_shop_app::APP,
         machine: Some(Box::new(Workshop(world, camera))),
         depot,
+        vaults: None,
         page: Some(Box::new(move |path| {
             pages.lock().expect("no panics").page(path)
         })),

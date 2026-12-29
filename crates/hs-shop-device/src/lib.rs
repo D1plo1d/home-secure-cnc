@@ -97,6 +97,24 @@ pub fn cell<F: Files>(shop: &mut Shop<F>, cell: &hs_device::Cell, random: u64) {
     shop.set_number(cell.number);
 }
 
+/// For `Machine::permissions`: what there is to be allowed on a printer.
+pub fn permissions() -> &'static [hs_device::Permission] {
+    const fn of(one: hs_shop::Permission) -> hs_device::Permission {
+        let (what, title, usual) = one;
+        hs_device::Permission { what, title, usual }
+    }
+    const ALL: [hs_device::Permission; hs_shop::PERMISSIONS.len()] = {
+        let mut all = [of(hs_shop::PERMISSIONS[0]); hs_shop::PERMISSIONS.len()];
+        let mut i = 0;
+        while i < all.len() {
+            all[i] = of(hs_shop::PERMISSIONS[i]);
+            i += 1;
+        }
+        all
+    };
+    &ALL
+}
+
 /// For `Machine::say_far`.
 pub fn say_far<F: Files>(shop: &mut Shop<F>) -> Option<(hs_device::Far, Vec<u8>)> {
     let (to, message) = shop.say_far()?;

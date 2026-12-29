@@ -23,6 +23,7 @@ mod screen;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use esp_hal::time::Instant;
@@ -190,6 +191,24 @@ impl hs_device::Machine for Printer {
         self.drive.look();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
         self.shop.request(owner, request, drives)
+    }
+
+    fn request_from(&mut self, asker: &hs_device::Asker<'_>, request: &[u8]) -> Vec<u8> {
+        self.drive.look();
+        let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
+        self.shop.request_from(asker, request, drives)
+    }
+
+    fn permissions(&self) -> &'static [hs_device::Permission] {
+        hs_shop_device::permissions()
+    }
+
+    fn may_hear(&self, asker: &hs_device::Asker<'_>, _event: &[u8]) -> bool {
+        self.shop.may_hear(asker)
+    }
+
+    fn people(&mut self, people: Option<&hs_device::People>) {
+        self.shop.set_people(people);
     }
 
     /// Called at least every twenty milliseconds, so this is also where the

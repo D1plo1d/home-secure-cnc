@@ -10,6 +10,7 @@
 //! Devices talk through `hs_device`, which sees to who is of the group, seals what
 //! they say, and may lose it.
 
+use crate::access::By;
 use crate::agree::Board;
 use crate::api::not_understood;
 use crate::farm::Farm;
@@ -558,8 +559,10 @@ impl<F: Files> Shop<F> {
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
         use w::RequestWhat as What;
-        let question = w::Question::decode(question);
-        let Some(w::QuestionWhat::PassedOn(request)) = question.and_then(|q| q.what) else {
+        let Some(question) = w::Question::decode(question) else {
+            return not_understood();
+        };
+        let Some(w::QuestionWhat::PassedOn(request)) = question.what else {
             return not_understood();
         };
         let Some(what) = w::Request::decode(&request[..]).and_then(|r| r.what) else {
@@ -575,8 +578,22 @@ impl<F: Files> Shop<F> {
             }
             _ => {}
         }
-        // Who asks is not known here to be the owner.
-        self.answer(false, what, drives)
+        // The other device says for whom it asks, and not what they may: this one knows that
+        // itself.
+        match self.people.take() {
+            // Not known to be the owner of this one.
+            None => self.answer(&By::Someone, what, drives),
+            Some(people) => {
+                let who = hs_access::Who::from_bytes(&question.by);
+                let seconds = self.group.lending.today(self.group.now);
+                let unix_ms = (seconds > 0).then(|| u64::from(seconds) * 1000);
+                let asker = who.and_then(|who| people.asker(who, unix_ms));
+                let by = asker.as_ref().map_or(By::Nobody, By::Asker);
+                let answer = self.answer(&by, what, drives);
+                self.people = Some(people);
+                answer
+            }
+        }
     }
 
     pub(crate) fn answered(&mut self, ticket: u32, answer: Option<Vec<u8>>) {
@@ -595,6 +612,7 @@ impl<F: Files> Shop<F> {
         to: Member,
         group: Option<u16>,
         request: Vec<u8>,
+        by: Vec<u8>,
     ) -> Option<u32> {
         let near = self.group.is_there(to);
         if !near && group.is_none_or(|group| Some(group) == self.group.lending.number()) {
@@ -611,6 +629,7 @@ impl<F: Files> Shop<F> {
         self.group.tickets.push((ticket, now, None));
         let question = w::Question {
             what: Some(w::QuestionWhat::PassedOn(request)),
+            by,
         };
         let question = question.to_bytes();
         match group.filter(|_| !near) {

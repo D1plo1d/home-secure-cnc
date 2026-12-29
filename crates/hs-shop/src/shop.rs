@@ -688,6 +688,8 @@ pub type Random = fn(&mut [u8]);
 /// Machines, files and what there is to make.
 #[derive(Debug)]
 pub struct Shop<F> {
+    /// Who may do what, if admins have said so: see [`Self::set_people`].
+    pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
     /// The machines.
     pub stations: Vec<Station>,
     /// What there is to make.
@@ -780,6 +782,7 @@ impl<F: Files> Shop<F> {
     pub fn new(stations: Vec<StationConfig>, files: F) -> Self {
         let count = stations.len();
         Self {
+            people: None,
             most_machines: count,
             codes: Vec::new(),
             rolls: Vec::new(),

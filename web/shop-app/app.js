@@ -131,6 +131,28 @@ function together(own) {
   return all;
 }
 
+// ------------------------------------------------------------- who may what
+
+// What each button takes, by what is to be allowed (`crates/hs-shop/src/access.rs`). The
+// devices refuse whatever they are asked without it; here it is only not shown. What only
+// looks at something is in no list.
+const TAKES = {
+  "printer.add": ["add-done"],
+  "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "may-ask", "spoilt"],
+  "printer.take-back": ["take-back", "unlend"],
+  "printer.run": ["pause", "resume", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.settings": ["setup", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through"],
+};
+const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
+const may = (what) => !shop?.may || shop.may.includes(what);
+function onlyWhatTheyMay() {
+  const without = Object.entries(TAKES).flatMap(([what, acts]) => (may(what) ? [] : acts));
+  if (!may("printer.queue")) without.push(...COUNTS);
+  const rules = without.map((act) => `[data-act="${act}"]`);
+  if (!may("printer.add")) rules.push(".dock");
+  $("may").textContent = rules.length ? `${rules.join()}{display:none!important}` : "";
+}
+
 // ------------------------------------------------------------- the state
 
 let shop = null;       // Everything, as the devices last told it.
@@ -149,7 +171,7 @@ async function lookNow() {
       try { states.set(id, { state: await askOther(id, "look"), fresh: Date.now() }); } catch (e) { if (!(e instanceof Refused || e instanceof NotUnderstood)) throw e; }
     }));
     await getLine(own.line);
-    shop = together(own); lost = 0;
+    shop = together(own); lost = 0; onlyWhatTheyMay();
   } catch (e) {
     // It may only be busy, or the network slow. Whoever has a list on the screen is told after a while.
     lost += 1;
@@ -234,6 +256,7 @@ const TROUBLE = {
   "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", macro: "a macro of the machine could not be worked out",
 };
 const REFUSAL = {
+  "may not": "That is up to an admin",
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
   "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no head": "The board on the print head does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump",
@@ -1333,7 +1356,7 @@ function packageSheet(id) {
   return `${heading(esc(pack.name))}${pack.guest ? `<p class="muted">Somebody added this on a printer further away, and that one keeps count of it. If you remove it here, others make it.</p>` : ""}<div class="group"><div class="row"><div class="grow">How many</div>${pack.guest ? pack.copies : stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
       ${pack.parts.length > 1 ? pack.parts.map((p) => `<div class="row"><div class="grow">${esc(p.name)}<p class="muted small">in each</p></div>${stepper(p.copies, "part-copies", `data-id="${id}" data-part="${p.id}"`)}</div>`).join("") : ""}</div>
     <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div>${file.needs.kind === "printer" ? `<button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.any?.[0].colour || p.wish.colour || p.wish.kind ? material({ kind: file.needs.material.kind, ...(p.wish.any?.[0] || { kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) }) : "Any colour"}</button>` : ""}</div>` : ""; }).join("")}</div>
-    ${away.map((p) => `<div class="group"><div class="row"><div class="grow"><p>${many(p.away, "print")}${lone ? "" : ` of ${esc(p.name)}`} given to other printers</p><p class="muted small">Take them back only if those printers are gone for good. What they have begun would be made twice.</p></div><button class="side" data-act="take-back" data-id="${id}" data-part="${p.id}">Take back</button></div></div>`).join("")}
+    ${away.map((p) => `<div class="group"><div class="row"><div class="grow"><p>${many(p.away, "print")}${lone ? "" : ` of ${esc(p.name)}`} given to other printers</p><p class="muted small">${may("printer.take-back") ? "Take them back only if those printers are gone for good. What they have begun would be made twice." : "If those printers are gone for good, an admin can take them back."}</p></div><button class="side" data-act="take-back" data-id="${id}" data-part="${p.id}">Take back</button></div></div>`).join("")}
     <div class="actions">${place > 0 ? `<button class="side" data-act="first" data-id="${id}">Make it first</button>` : ""}<button class="side" data-act="hold" data-id="${id}">${pack.held ? "Let it go ahead" : "Hold it back"}</button>
     <button class="side danger" data-act="remove" data-id="${id}" ${making ? "disabled" : ""}>Remove</button></div>`;
 }
@@ -2173,6 +2196,6 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches("label[tabindex]")) { e.preventDefault(); e.target.querySelector("input").click(); }
 });
 for (const [name, on] of [["dragover", true], ["dragleave", false], ["drop", false]]) {
-  document.addEventListener(name, (e) => { e.preventDefault(); document.body.classList.toggle("dropping", on); if (name === "drop") add(e.dataTransfer.files); });
+  document.addEventListener(name, (e) => { e.preventDefault(); if (!may("printer.add")) return; document.body.classList.toggle("dropping", on); if (name === "drop") add(e.dataTransfer.files); });
 }
 look();

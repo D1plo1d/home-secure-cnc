@@ -2,6 +2,7 @@
 
 //! What the web app asks of the shop: `Request` in `proto/shop.proto`.
 
+use crate::access::By;
 use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
@@ -57,8 +58,27 @@ impl<F: Files> Shop<F> {
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
+        self.request_by(&if owner { By::Owner } else { By::Someone }, request, drives)
+    }
+
+    /// The same, for whoever the fleet's admins have said something about.
+    pub fn request_from(
+        &mut self,
+        asker: &hs_access::Asker<'_>,
+        request: &[u8],
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
+        self.request_by(&By::Asker(asker), request, drives)
+    }
+
+    fn request_by(
+        &mut self,
+        by: &By<'_>,
+        request: &[u8],
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
         match w::Request::decode(request).and_then(|r| r.what) {
-            Some(what) => self.answer(owner, what, drives),
+            Some(what) => self.answer(by, what, drives),
             None => not_understood(),
         }
     }
@@ -66,7 +86,7 @@ impl<F: Files> Shop<F> {
     /// Does what somebody at the machine itself has pressed on its screen. What can only be
     /// answered with something to look at is of no use there.
     pub fn press(&mut self, what: What, drives: &mut [&mut dyn Drive]) -> Result<(), &'static str> {
-        match self.answer_to(false, what, drives) {
+        match self.answer_to(&By::Someone, what, drives) {
             Some(answer) => answer.map(|_| ()),
             None => Err("not now"),
         }
@@ -74,11 +94,11 @@ impl<F: Files> Shop<F> {
 
     pub(crate) fn answer(
         &mut self,
-        owner: bool,
+        by: &By<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        let what = match self.answer_to(owner, what, drives) {
+        let what = match self.answer_to(by, what, drives) {
             Some(Ok(said)) => said,
             Some(Err(why)) => Said::Refused(why.into()),
             None => return not_understood(),
@@ -89,10 +109,13 @@ impl<F: Files> Shop<F> {
     /// `None`: it makes no sense.
     fn answer_to(
         &mut self,
-        owner: bool,
+        by: &By<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Option<Answer> {
+        if !by.may_ask(&what) {
+            return Some(Err("may not"));
+        }
         let no = |done: bool, why| {
             Some(match done {
                 true => Ok(DONE),
@@ -100,7 +123,7 @@ impl<F: Files> Shop<F> {
             })
         };
         match what {
-            What::Look => Some(Ok(Said::Json(self.everything(drives)))),
+            What::Look => Some(Ok(Said::Json(self.everything(by, drives)))),
             What::BeginFile(file) => {
                 let name = wire::short(file.name)?;
                 let only = wire::all(file.only, |which| self.read_which(&which))?;
@@ -358,7 +381,7 @@ impl<F: Files> Shop<F> {
             // For another device of the group: a number to ask for the answer with.
             What::PassOn(on) => {
                 let group = on.group.map(wire::u16_of);
-                let ticket = self.pass_on(wire::member(&on.device)?, group, on.request);
+                let ticket = self.pass_on(wire::member(&on.device)?, group, on.request, by.who());
                 Some(ticket.map(number).ok_or("away"))
             }
             What::AnswerOf(ticket) => Some(match self.passed_on(ticket.number) {
@@ -369,7 +392,7 @@ impl<F: Files> Shop<F> {
             }),
             What::OfferSlicer(offer) => {
                 // Only the owner may have one that nobody has signed: `docs/slicer.md`.
-                if offer.approved && !owner {
+                if offer.approved && !by.is_admin() {
                     return Some(Err("owner"));
                 }
                 if self.is_copying() {
@@ -665,9 +688,13 @@ impl<F: Files> Shop<F> {
         None
     }
 
-    fn everything(&mut self, drives: &mut [&mut dyn Drive]) -> String {
+    fn everything(&mut self, by: &By<'_>, drives: &mut [&mut dyn Drive]) -> String {
         let mut json = Json::new();
         json.object("", |j| {
+            // Not there: everything.
+            if let Some(may) = by.has() {
+                j.list("may", |j| may.for_each(|what| j.text("", what)));
+            }
             j.count("rev", self.seen());
             self.write_group(j);
             // There are more printers than those of this group.
