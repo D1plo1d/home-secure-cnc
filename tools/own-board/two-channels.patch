@@ -1,0 +1,90 @@
+SPDX-License-Identifier: GPL-3.0-only
+What the Klipper for Prusa's xBuddy (github.com/hyiger/coreone-indx-klipper) is told and says that Klipper is not: the
+load cell's chip measures both of its channels in turn. Only as far as a board that is not there needs it.
+--- a/src/sensor_hx71x.c
++++ b/src/sensor_hx71x.c
+@@ -22,6 +22,8 @@
+     uint8_t flags;
+     uint32_t rest_ticks;
+     uint32_t last_error;
++    // Both channels in turn: which they are, how often the second, and what comes next
++    uint8_t both, first, second, duty, turn, is_second, settles;
+     struct gpio_in dout; // pin used to receive data from the hx71x
+     struct gpio_out sclk; // pin used to generate clock for the hx71x
+     struct sensor_bulk sb;
+@@ -147,6 +149,21 @@
+ static void
+ hx71x_read_adc(struct hx71x_adc *hx71x, uint8_t oid)
+ {
++    uint32_t marks = 0;
++    if (hx71x->both) {
++        // The clock says which is measured next, so this one is what was said before
++        if (hx71x->is_second) {
++            marks = 1 << 24;
++            hx71x->settles = 2;
++        } else if (hx71x->settles) {
++            marks = 1 << 25;
++            hx71x->settles--;
++        }
++        hx71x->is_second = ++hx71x->turn >= hx71x->duty;
++        if (hx71x->is_second)
++            hx71x->turn = 0;
++        hx71x->gain_channel = hx71x->is_second ? hx71x->second : hx71x->first;
++    }
+     // Read from sensor
+     uint_fast8_t gain_channel = hx71x->gain_channel;
+     uint32_t adc = hx71x_raw_read(hx71x->dout, hx71x->sclk, 24 + gain_channel);
+@@ -179,7 +196,10 @@
+ 
+     // probe is optional, report if enabled
+     if (hx71x->last_error == 0) {
+-        trigger_analog_update(hx71x->ta, counts);
++        if (!(marks & 1 << 24))
++            trigger_analog_update(hx71x->ta, counts);
++        if (hx71x->both)
++            counts = (counts & 0xffffff) | marks;
+     }
+ 
+     // Add measurement to buffer
+@@ -226,6 +246,9 @@
+     hx71x->flags = 0;
+     hx71x->last_error = 0;
+     hx71x->rest_ticks = args[1];
++    if (args[2] < 1 || args[2] > 4)
++        shutdown("HX71x gain/channel out of range 1-4");
++    hx71x->gain_channel = args[2];
+     if (!hx71x->rest_ticks) {
+         // End measurements
+         gpio_out_write(hx71x->sclk, 1); // put chip in power down state
+@@ -239,7 +262,30 @@
+     sched_add_timer(&hx71x->timer);
+     irq_enable();
+ }
+-DECL_COMMAND(command_query_hx71x, "query_hx71x oid=%c rest_ticks=%u");
++DECL_COMMAND(command_query_hx71x, "query_hx71x oid=%c rest_ticks=%u"
++             " gain_channel=%c");
++
++// Both channels in turn from now on, or only the one
++void
++command_hx71x_interleave(uint32_t *args)
++{
++    struct hx71x_adc *hx71x = oid_lookup(args[0], command_config_hx71x);
++    hx71x->both = args[1];
++    if (!hx71x->both)
++        return;
++    for (int i = 2; i < 4; i++)
++        if (args[i] < 1 || args[i] > 4)
++            shutdown("HX71x interleave params out of range");
++    if (args[4] < 2)
++        shutdown("HX71x interleave params out of range");
++    hx71x->first = args[2];
++    hx71x->second = args[3];
++    hx71x->duty = args[4];
++    hx71x->turn = hx71x->is_second = 0;
++    hx71x->settles = 2;
++}
++DECL_COMMAND(command_hx71x_interleave, "hx71x_interleave oid=%c enable=%c"
++             " chA_gc=%c chB_gc=%c duty=%c");
+ 
+ void
+ command_query_hx71x_status(const uint32_t *args)

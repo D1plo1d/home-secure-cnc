@@ -33,7 +33,7 @@ parts! {
     Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
-    Gain "gain_channel", Dout "dout_pin", Trigger "trigger_analog_oid", Filter "sos_filter_oid",
+    Gain "gain_channel", Enable "enable", FirstGain "chA_gc", SecondGain "chB_gc", Duty "duty", Dout "dout_pin", Trigger "trigger_analog_oid", Filter "sos_filter_oid",
     Sections "max_sections", Scale "scale", ScaleBits "scale_frac_bits", Auto "auto_offset",
     Uses "n_sections", UsesBits "coeff_frac_bits", RawLeast "raw_min", RawMost "raw_max",
     Rule "trigger_analog_type", Force "trigger_value", Wrong "error_reason",
@@ -42,6 +42,7 @@ parts! {
     Overflows "possible_overflows",
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
+    Poll "poll_ticks", CountClock "count_clock", SpeaksOn "de_pin", Baud "baud", SpeaksAt "de_tx_level", Patient "read_timeout", Gap "gap",
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
     Ready "intb_pin", SectionAt "section_idx", Sos0 "sos0", Sos1 "sos1", Sos2 "sos2", Sos3 "sos3",
     Sos4 "sos4", State0 "state0", State1 "state1",
@@ -85,7 +86,7 @@ lists! {
     ConfigMpu "config_mpu9250", Mpu "query_mpu9250",
     ConfigIcm "config_icm20948", Icm "query_icm20948",
     ConfigCell "config_hx71x", JoinCell "hx71x_attach_trigger_analog", Weigh "query_hx71x",
-    AskCell "query_hx71x_status", ConfigFilter "config_sos_filter",
+    AskCell "query_hx71x_status", Both "hx71x_interleave", ConfigFilter "config_sos_filter",
     Scale "sos_filter_set_offset_scale", Filter "sos_filter_set_active",
     ConfigTrigger "config_trigger_analog", Range "trigger_analog_set_raw_range",
     Trigger "trigger_analog_set_trigger", WatchCell "trigger_analog_home",
@@ -97,6 +98,8 @@ lists! {
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
     OldPairRead "i2c_read",
+    ConfigCounter "config_counter", Counts "query_counter",
+    ConfigBehind "config_puppybus_bus", Behind "puppybus_txrx",
 }
 
 lists! {
@@ -107,6 +110,7 @@ lists! {
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
     Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
+    Behind "puppybus_response", Counter "counter_state",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
 }
 

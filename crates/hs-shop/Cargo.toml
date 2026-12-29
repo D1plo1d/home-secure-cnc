@@ -18,6 +18,7 @@ hs-see.workspace = true
 hs-shake.workspace = true
 hs-wire.workspace = true
 libm.workspace = true
+sha2 = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true

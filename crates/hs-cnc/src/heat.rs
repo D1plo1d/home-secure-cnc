@@ -42,6 +42,9 @@ pub struct HeaterConfig {
     /// Instead of all that, all of the power until it is this much above its target,
     /// °C, and none until it is as much below: Klipper's `control: watermark`.
     pub max_delta: Option<f32>,
+    /// Instead of all that, something else sees to it that it gets as hot as it is told to:
+    /// [`Outputs::bed`](crate::Outputs::bed). Here it is only watched.
+    pub is_told: bool,
     /// Over how long its readings are smoothed, in seconds: [`SMOOTH_TIME`].
     pub smooth_time: f32,
     /// How it is watched.
@@ -269,7 +272,7 @@ impl Heater {
     /// Finds out its PID settings at a temperature: Klipper's `PID_CALIBRATE`. It has
     /// to be somewhat below the hottest allowed, as it is gone past. Refused if not.
     pub fn tune(&mut self, target: f32) -> bool {
-        let can = target >= TUNE_LOWEST && self.can_be(target + TUNE_ABOVE);
+        let can = target >= TUNE_LOWEST && !self.config.is_told && self.can_be(target + TUNE_ABOVE);
         if can {
             self.target = target;
             self.tuner = Some(Tuner::new(target));
@@ -347,6 +350,7 @@ impl Heater {
             self.prev_temp = temp;
         }
         let power = match (&mut self.tuner, self.config.max_delta) {
+            _ if self.config.is_told => f32::from(u8::from(self.target > 0.0)),
             (Some(tuner), _) => {
                 self.target = tuner.step(temp, self.target);
                 let power = if tuner.heating {
@@ -516,6 +520,7 @@ mod tests {
         pid_ki: 1.063,
         pid_kd: 108.982,
         max_delta: None,
+        is_told: false,
         smooth_time: SMOOTH_TIME,
         verify: Verify::NOZZLE,
     };

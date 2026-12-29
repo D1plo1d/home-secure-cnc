@@ -640,7 +640,8 @@ fn prints_with_everything_on_boards() {
         let (at, known) = (machine.position(), status(&machine).position);
         for i in 0..3 {
             let off = at[i] - f64::from(known[i]);
-            assert!(off.abs() < 0.03, "axis {i} is {off} mm off");
+            // A switch is looked at once in a while: how late that is depends on when.
+            assert!(off.abs() < 0.04, "axis {i} is {off} mm off");
         }
         let mut wired = wired(&text);
         wired.blocks[0].set(200.0);

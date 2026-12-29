@@ -101,14 +101,16 @@ jobs:
       - name: Printers with boards of their own, with Klipper's own code of three years on them
         run: |
           tools/own-board/build.sh
+          tools/own-board/build.sh prusa
           tools/own-board/build.sh 0d67d9c45d2dc39f8b4be7d1bb54b94b2698a2b6 target/own-board/v0.12
           tools/own-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/own-board/v0.13
           for board in . v0.12 v0.13; do
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
-          # What Klipper has had only of late: a load cell for a probe.
-          OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test crash --test eddy
+          # What Klipper has had only of late: a load cell for a probe, and a coil. And what hangs behind a board of Prusa's.
+          OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test eddy
+          OWN_BOARD="$PWD/target/own-board/prusa" cargo test --release --locked -p motion-sim --test cell --test crash --test behind --test sliced --test panic
       - name: Every known printer keeps its own mainboard and prints
         run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
       # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.

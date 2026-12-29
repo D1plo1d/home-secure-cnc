@@ -3,6 +3,7 @@
 //! Which boards a printer has of its own, and what is wired to them: read from its
 //! `printer.cfg`, by the core with the network.
 
+use crate::behind::{Behinds, Set};
 use crate::cell::Is;
 use crate::eddy::{Drift, Eddy};
 use crate::tmc::{self, Registers};
@@ -112,6 +113,10 @@ pub struct Job {
     pub hard: bool,
     /// What a sensor reads.
     pub sensor: Thermistor,
+    /// It is a switch that says by its voltage whether it is pressed: between these shares of the supply.
+    pub range: Option<[f32; 2]>,
+    /// The pin that has to be on for this one to say how fast this fan turns, and off for the other that it says it of.
+    pub select: Option<Pin>,
     /// How it is spoken to if that is a chip, which says it in numbers, and what that is told
     /// first.
     pub chip: Option<(Wires, Vec<u8>)>,
@@ -155,6 +160,19 @@ pub struct Cell {
     pub rest: Option<i32>,
     /// For how long that is made out, in seconds.
     pub tare: f32,
+    /// What the other channel of an HX717 is for.
+    pub second: Option<Second>,
+}
+
+/// What Prusa's print heads have beside the load cell, on the same chip: how a magnet stands that filament moves
+/// out of the way. Both channels are measured in turn then, unless the nozzle feels something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Second {
+    /// What that says with no filament there, and with some, if somebody has found out.
+    pub knows: Option<[i32; 2]>,
+    /// By how much what the load cell says has to jump while filament is pushed for that to be stuck, and which
+    /// way. Zero if nobody is to look.
+    pub jump: f32,
 }
 
 /// What is told once how much motors get, on boards that have such a thing in place of a screw:
@@ -210,6 +228,8 @@ pub struct Board {
     pub cell: Option<Is>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
+    /// What hangs behind it.
+    pub behind: Option<Behinds>,
 }
 
 /// All boards that a printer has of its own.
@@ -511,7 +531,7 @@ impl Wiring {
                 does,
                 String::from(pin.board),
                 Pin::from(pin),
-                (pin.cycle, pin.hard),
+                (pin.cycle, pin.hard, pin.range),
             ));
         })?;
         let config = Config::new(text);
@@ -530,6 +550,7 @@ impl Wiring {
                 crash: false,
                 cell: None,
                 pots: Vec::new(),
+                behind: None,
             });
         }
         let mut wiring = Self {
@@ -567,6 +588,7 @@ impl Wiring {
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
         wiring.add_scales(&config)?;
+        wiring.add_behind(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -655,7 +677,7 @@ impl Wiring {
         does: Does,
         board: &str,
         pin: Pin,
-        (cycle, hard): (Option<f32>, bool),
+        (cycle, hard, range): (Option<f32>, bool, Option<[f32; 2]>),
     ) {
         let usual = match does {
             Does::Heats(_) => 0.1,
@@ -672,7 +694,17 @@ impl Wiring {
             _ => Thermistor::epcos(),
         };
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+            if let Does::Selects(fan) = does {
+                // It comes right after the pin that it is for.
+                let is_it = |job: &&mut Job| matches!(job.does, Does::Turns(of, _) if of == fan);
+                if let Some(job) = board.jobs.iter_mut().find(is_it) {
+                    job.select = Some(pin);
+                }
+                return;
+            }
             board.jobs.push(Job {
+                range: range.filter(|_| matches!(does, Does::Feels(_))),
+                select: None,
                 does,
                 pin,
                 cycle: cycle.unwrap_or(usual),
@@ -731,8 +763,11 @@ impl Wiring {
             };
             // They come in the order in which they are written down.
             let mut jobs = board.jobs.iter_mut();
-            let is_it =
-                |job: &&mut Job| matches!(job.does, Does::Speaks(..)) && job.paired.is_none();
+            let is_it = |job: &&mut Job| {
+                matches!(job.does, Does::Speaks(..))
+                    && job.paired.is_none()
+                    && !job.pin.name.contains(':')
+            };
             let Some(job) = jobs.find(is_it) else {
                 continue;
             };
@@ -1022,7 +1057,31 @@ impl Wiring {
                 Some(config.number_or(S, "reference_tare_counts", 0.0, -most..=most)? as i32)
             }
         };
+        let sensor = config
+            .sections()
+            .find(|name| name.split_ascii_whitespace().next() == Some(hs_cnc::HALL));
+        let looks = config.has(hs_cnc::STUCK);
+        let second = match (sensor, looks) {
+            (None, false) => None,
+            _ if rates.len() < 4 => return Err(wrong(S, "sensor_type", Why::Unsupported)),
+            _ => {
+                let jump = match looks {
+                    true => {
+                        const KEY: &str = "detection_threshold";
+                        let jump = config.number_or(hs_cnc::STUCK, KEY, 700_000.0, 1000.0..=1e7)?;
+                        match config.get(hs_cnc::STUCK, "invert") {
+                            Some("True" | "true" | "1" | "yes" | "on") => -jump,
+                            _ => jump,
+                        }
+                    }
+                    false => 0.0,
+                };
+                let knows = sensor.and_then(|name| config.hall(name));
+                Some(Second { knows, jump })
+            }
+        };
         let cell = Cell {
+            second,
             gain,
             hertz,
             per_gram: config.number_or(S, "counts_per_gram", 0.0, 1.0..=100_000.0)?,
@@ -1090,6 +1149,52 @@ impl Wiring {
         };
         self.has_cell(name, Is::Coil(coil))
             .ok_or(wrong(S, "i2c_mcu", Why::Clash))
+    }
+
+    /// Finds the wire for what hangs behind one of the boards, and that everything that is wanted of that is
+    /// there.
+    fn add_behind(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const BUS: &str = "puppybus";
+        let [first, second] = hs_cnc::BEHIND;
+        let is_there = |name| config.behind(name).is_some();
+        for name in [first, second] {
+            if config.has(name) && !is_there(name) {
+                return Err(wrong(name, "puppybus", Why::Missing));
+            }
+        }
+        if let Some(name) = config.behind(first) {
+            // The board would switch off what they get their power through.
+            if config
+                .get(BUS, "port_control")
+                .is_none_or(|it| it != "False")
+            {
+                return Err(wrong(BUS, "port_control", Why::Unsupported));
+            }
+            let pin = config.get(BUS, "de_pin").and_then(|pin| config.pin(pin));
+            let pin = pin.ok_or(wrong(BUS, "de_pin", Why::Missing))?;
+            let level = config.number_or(BUS, "de_tx_level", 1.0, 0.0..=1.0)?;
+            let behind = Behinds {
+                speaks: (pin.into(), level > 0.5),
+                baud: config.number_or(BUS, "baud", 230_400.0, 9600.0..=1e6)? as u32,
+                set: Set {
+                    power: config
+                        .get(first, "head_power")
+                        .is_none_or(|it| it != "False"),
+                    bed: is_there(second),
+                },
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
+                board.behind = Some(behind);
+            }
+        }
+        for job in self.boards.iter().flat_map(|board| &board.jobs) {
+            let name = &job.pin.name;
+            if name.contains(':') && crate::behind::place(&job.does, name).is_none() {
+                let is = usize::from(name.starts_with(second));
+                return Err(wrong(hs_cnc::BEHIND[is], "pin", Why::Unsupported));
+            }
+        }
+        Ok(())
     }
 
     /// Finds the motors that feel for themselves that they are at their end.

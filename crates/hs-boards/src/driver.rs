@@ -102,6 +102,8 @@ enum Step {
     Wrote(usize),
     /// Looking whether it is well.
     Look,
+    /// Finding out where in a round of its magnets it has the motor.
+    Round,
 }
 
 /// A driver, and how far it is set up.
@@ -136,7 +138,15 @@ pub struct Driver {
     looked: u64,
     /// What it says for the first time of how it is, is of before.
     fresh: bool,
+    /// Where in a round it has its motor, of 1024, and whether that is to be found out.
+    round: Option<u16>,
+    measures: bool,
+    /// Whether the pin that says which way it goes is the other way round.
+    pub backwards: bool,
 }
+
+/// What says that: four whole steps are a round, and it begins there when it is switched on.
+const ROUND: u8 = 0x6a;
 
 /// How long an answer may take, in microseconds, and how often to look whether it is well.
 const ANSWER: u64 = 100_000;
@@ -169,6 +179,9 @@ impl Driver {
             asked: None,
             looked: 0,
             fresh: true,
+            round: None,
+            measures: false,
+            backwards: false,
         };
         new.list();
         new
@@ -231,6 +244,32 @@ impl Driver {
         self.changes.clear();
         (self.count, self.tries, self.asked) = (None, 0, None);
         (self.looked, self.fresh) = (0, true);
+        (self.round, self.measures) = (None, false);
+    }
+
+    /// Finds out where in a round of its magnets it has its motor, which has to stand still.
+    pub fn measure(&mut self) {
+        (self.round, self.measures) = (None, !self.is_short());
+    }
+
+    /// That, once it is known, as steps go forwards, and how many steps such a round has. An error while it is
+    /// not known yet.
+    pub fn round(&self) -> Result<Option<(u16, u16)>, ()> {
+        if self.measures {
+            return Err(());
+        }
+        let steps = 1024 >> self.registers.parts();
+        let round = self.round.map(|at| match self.backwards {
+            // Klipper's `TMCCommandHelper` has it so: a pin that is high goes down.
+            true => at,
+            false => 1023 - at,
+        });
+        Ok(round.map(|at| {
+            (
+                ((u32::from(at) * steps + 512) / 1024 % steps) as u16,
+                steps as u16,
+            )
+        }))
     }
 
     /// Has it be told this, once it has been told what comes before that.
@@ -272,13 +311,16 @@ impl Driver {
         {
             (self.list, self.step) = (list, Step::Write(0));
         }
+        if self.step == Step::Look && self.measures {
+            self.step = Step::Round;
+        }
         if self.step == Step::Look && now.saturating_sub(self.looked) < LOOK {
             return Ok(None);
         }
         let Some(address) = self.address else {
             // What it is asked for it says while it is told the next, whatever that is.
             let (register, value) = match self.step {
-                Step::Look => (TROUBLE, 0),
+                Step::Look | Step::Round => (TROUBLE, 0),
                 Step::Count => {
                     self.step = Step::Write(0);
                     self.write(0)
@@ -298,6 +340,7 @@ impl Driver {
             let [a, b, c, d] = value.to_be_bytes();
             return Ok(Some(match self.step {
                 Step::Look => Ask::Spi([register, 0, 0, 0, 0], [register, 0, 0, 0, 0]),
+                Step::Round => Ask::Spi([ROUND, 0, 0, 0, 0], [ROUND, 0, 0, 0, 0]),
                 _ => Ask::Spi([register | 0x80, a, b, c, d], [0; 5]),
             }));
         };
@@ -305,6 +348,7 @@ impl Driver {
         let ((bytes, len), back) = match self.step {
             Step::Count | Step::Wrote(_) => (reads(address, COUNT), 10),
             Step::Look => (reads(address, TROUBLE), 10),
+            Step::Round => (reads(address, ROUND), 10),
             Step::Write(i) => {
                 let (register, value) = self.write(i);
                 (writes(0xf5, address, register | 0x80, value), 0)
@@ -357,6 +401,12 @@ impl Driver {
         Ok(())
     }
 
+    fn is_at(&mut self, round: u32) -> Result<(), ()> {
+        self.round = Some(round as u16 & 1023);
+        (self.measures, self.step, self.tries) = (false, Step::Look, 0);
+        Ok(())
+    }
+
     /// How it is, as it says.
     fn is_well(&mut self, now: u64, trouble: u32) -> Result<(), ()> {
         (self.looked, self.tries) = (now, 0);
@@ -389,6 +439,7 @@ impl Driver {
                     Ok(())
                 }
                 Step::Look => self.is_well(now, value),
+                Step::Round => self.is_at(value),
                 _ => self.fails(),
             };
         }
@@ -396,12 +447,17 @@ impl Driver {
             self.step = Step::Wrote(i);
             return Ok(());
         }
-        let register = if step == Step::Look { TROUBLE } else { COUNT };
+        let register = match step {
+            Step::Look => TROUBLE,
+            Step::Round => ROUND,
+            _ => COUNT,
+        };
         let Some(value) = answer(register, bytes) else {
             return self.fails();
         };
         match step {
             Step::Look => return self.is_well(now, value),
+            Step::Round => return self.is_at(value),
             Step::Wrote(i) => {
                 let wanted = self.count.map(|count| count.wrapping_add(1));
                 self.count = Some(value as u8);

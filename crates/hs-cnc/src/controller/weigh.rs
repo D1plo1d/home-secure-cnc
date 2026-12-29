@@ -134,7 +134,9 @@ impl Rise {
 
 /// Where a line that goes up or down until there and is level from there on fits best what was
 /// felt on the way up. `None` if there is too little on one side to say.
-fn eases(felt: &[(f32, f32)]) -> Option<f32> {
+/// What it says with that is which share of all that was felt that line is: nearly all if the nozzle and
+/// the bed touch and nothing else.
+fn eases(felt: &[(f32, f32)]) -> Option<(f32, f32)> {
     let (first, last) = (felt.first()?, felt.last()?);
     let base = ((first.0 + last.0) / 2.0, (first.1 + last.1) / 2.0);
     let all = || felt.iter().map(|(z, g)| (z - base.0, g - base.1));
@@ -179,8 +181,8 @@ fn eases(felt: &[(f32, f32)]) -> Option<f32> {
     let enough = below >= LEAST && felt.len() - below >= LEAST;
     // Nor is it one if it says no more than that what was felt goes up and down a little.
     let level: f32 = all().map(|(_, g)| g * g).sum::<f32>() - sum * sum / count;
-    let shows = -least - sum * sum / count > level * SHOWS;
-    (enough && shows).then_some(base.0 + best)
+    let share = (-least - sum * sum / count) / level.max(1e-9);
+    (enough && share > SHOWS).then_some((base.0 + best, share))
 }
 
 impl<const N: usize> Controller<N> {
@@ -250,12 +252,13 @@ impl<const N: usize> Controller<N> {
                     return None;
                 }
                 self.tapped = fit.is(felt, most, rise.first);
-                self.tapped.is_right.then_some(self.tapped.at)
+                self.tapped.is_right.then_some((self.tapped.at, 1.0))
             }
             Some(_) => None,
         };
         self.rise.end();
-        Some(found)
+        self.clear = found.map_or(0.0, |(_, share)| share);
+        Some(found.map(|(at, _)| at))
     }
 }
 
@@ -295,7 +298,8 @@ mod tests {
             // Whichever way round the cell is.
             (0.05, -1500.0, 2.0, 0.003),
         ] {
-            let found = eases(&felt(from, stiff, noise)).unwrap();
+            let (found, share) = eases(&felt(from, stiff, noise)).unwrap();
+            assert!(share > 0.97, "{share}");
             assert!((found - 7.0).abs() < within, "{found} for {from}, {stiff}");
         }
     }

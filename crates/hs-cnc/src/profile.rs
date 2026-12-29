@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{
-    BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS,
-    HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
-    Swelling, Twist,
+    Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FanConfig, Feeder,
+    Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS,
+    Shakes, Skew, Swelling, Twist,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -213,6 +213,20 @@ pub struct More {
     /// `[crash_detect]` for X and Y: their motors feel if the head is held up in a print, and stop
     /// by themselves. Then it finds its place again, and goes on.
     pub crashes: bool,
+    /// How the air in it is looked after.
+    pub air: Option<Air>,
+    /// Which of its fans `M106 P3` and the like mean: [`Extras::all`].
+    pub numbers: [Option<u8>; FAN_NUMBERS],
+    /// The fans that say how fast they turn also if they only get some of their power, as bits of [`FANS`](crate::FANS).
+    pub sure: u32,
+    /// Something says when the power goes: [`CUT`](crate::CUT).
+    pub cut: bool,
+    /// It is noticed if the filament is stuck, by how hard the nozzle is pushed, and whether that is so without `M591`.
+    pub jumps: Option<bool>,
+    /// Files say some things as for Prusa's firmware: `prusa_gcode: True`.
+    pub prusa: bool,
+    /// It has a door that says whether it is open. Then nothing moves.
+    pub door: bool,
     /// Whether lines of G-code come before the probe feels something and after that, and whether
     /// they do for each sample and not for all of them.
     pub prepares: Option<bool>,
@@ -243,6 +257,13 @@ impl More {
         across: [[5.0, 50.0]; 2],
         gantry: None,
         crashes: false,
+        air: None,
+        numbers: [None; FAN_NUMBERS],
+        sure: 0,
+        door: false,
+        prusa: false,
+        cut: false,
+        jumps: None,
         prepares: None,
         swelling: None,
         twists: [None; 2],

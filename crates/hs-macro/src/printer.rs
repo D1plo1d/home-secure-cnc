@@ -329,6 +329,7 @@ impl Printer<'_> {
         let watches = |name: &str| {
             name.starts_with("filament_switch_sensor ")
                 || name.starts_with("filament_motion_sensor ")
+                || name.starts_with("hx71x_filament_sensor ")
         };
         let has = |name: &str| {
             let mut sections = self.macros.sections.iter();
@@ -445,7 +446,8 @@ impl Printer<'_> {
                 }),
             ]),
             _ if name.starts_with("filament_switch_sensor ")
-                || name.starts_with("filament_motion_sensor ") =>
+                || name.starts_with("filament_motion_sensor ")
+                || name.starts_with("hx71x_filament_sensor ") =>
             {
                 Value::named([
                     (

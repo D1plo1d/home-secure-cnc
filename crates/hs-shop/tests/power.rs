@@ -32,10 +32,14 @@ fn ada() -> Vec<hs_shop::StationConfig> {
 
 /// A printer in the middle of the second of two.
 fn printing(card: &Card) -> (Works, u32) {
+    printing_of(card, &tall())
+}
+
+fn printing_of(card: &Card, text: &str) -> (Works, u32) {
     let mut works = Works::with_files(ada(), Store::Card(card.clone()));
     works.load(0, "PLA", "#ffffff");
     works.shop.clear(0, true);
-    let file = works.file("ring.gcode", &tall());
+    let file = works.file("ring.gcode", text);
     let ring = package("Ring", 2, vec![part("ring", 1, &[file])]);
     works.shop.add(ring).unwrap();
     works.until(300, "the first is done", |w| {
@@ -253,6 +257,42 @@ fn it_goes_on_after_a_stop_but_not_when_a_person_gives_up() {
             assert_eq!(tell(&mut works, Do::Clear), DONE);
             assert_eq!(tell(&mut works, Do::GoOn), DONE);
         }
+    }
+}
+
+#[test]
+fn it_goes_on_by_itself_if_it_knows_how_high_it_is() {
+    for is_warm in [true, false] {
+        let card = Card::new(1 << 24);
+        let (mut before, _) = printing_of(&card, &format!("M190 S60\n{}", tall()));
+        // The power goes, and it says so.
+        let height = before.rigs[0].0.position()[2];
+        before.rigs[0].1 = Some(height as f32);
+        before.step();
+        before.step();
+        let wanted = before.rigs[0].status().heat_target[1];
+        assert!(wanted > 40.0);
+        let kept = before.shop.to_bytes();
+        let mut works = again(&before, &card, &kept);
+        works.rigs[0].0.blocks[1].now = if is_warm { wanted - 5.0 } else { wanted - 15.0 };
+        assert!(works.shop.can_go_on(0));
+        for _ in 0..2000 {
+            works.step();
+        }
+        let goes = matches!(works.shop.stations[0].work, Work::Making(_));
+        assert_eq!(goes, is_warm);
+        if !is_warm {
+            // What is on it may have come off, so somebody has to have a look.
+            assert_eq!(tell(&mut works, Do::GoOn), DONE);
+        }
+        // Nobody shows it how high the print is.
+        let asked = std::cell::Cell::new(false);
+        works.until(900, "it is done", |w| {
+            let status = w.rigs[0].status();
+            asked.set(asked.get() | (status.state == State::Waiting(Reason::Height)));
+            matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+        });
+        assert!(!asked.get());
     }
 }
 
