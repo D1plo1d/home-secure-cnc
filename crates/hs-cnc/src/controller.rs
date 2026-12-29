@@ -7417,9 +7417,12 @@ impl<const N: usize> Controller<N> {
         if matches!(self.state, State::Stopped(_)) {
             self.power = [0.0; HEATERS];
         }
-        for (power, heater) in self.power.iter_mut().zip(&self.heaters) {
+        let hushed = self.hushed();
+        for (i, (power, heater)) in self.power.iter_mut().zip(&self.heaters).enumerate() {
             // Off is at once, not at the next look.
-            if heater.is_none_or(|h| h.target() == 0.0) {
+            if hushed >> i & 1 != 0 && heater.as_ref().is_some_and(|h| !h.is_tuning())
+                || heater.is_none_or(|h| h.target() == 0.0)
+            {
                 *power = 0.0;
             }
         }
@@ -7511,6 +7514,15 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// The heaters that are to be off now, as bits: `[homing_heaters]`.
+    fn hushed(&self) -> u8 {
+        let (Some([heaters, motors]), Some(seek)) = (self.profile.more.hushes, &self.seek) else {
+            return 0;
+        };
+        let pulls = self.profile.engine.machine.kinematics.pulls(seek.axis);
+        if pulls & motors != 0 { heaters } else { 0 }
+    }
+
     /// Looks at the heaters, every [`HEAT_STEP`].
     fn look(&mut self, readings: [Option<f32>; SENSORS]) {
         if let Some(config) = &self.profile.more.swelling
@@ -7519,6 +7531,7 @@ impl<const N: usize> Controller<N> {
             self.swells.read(config, temp, HEAT_STEP);
         }
         let ranges = self.extras.ranges();
+        let hushed = self.hushed();
         for i in 0..SENSORS {
             let Some(Some(heater)) = self.heaters.get_mut(i) else {
                 let Some([low, high]) = ranges[i] else {
@@ -7550,7 +7563,12 @@ impl<const N: usize> Controller<N> {
                 self.power[i] = 0.0;
                 continue;
             }
-            match heater.step(readings[i]) {
+            let is_off = hushed >> i & 1 != 0 && !heater.is_tuning();
+            match if is_off {
+                heater.step_off(readings[i])
+            } else {
+                heater.step(readings[i])
+            } {
                 Ok(power) => self.power[i] = power,
                 Err(fault) => {
                     self.power[i] = 0.0;

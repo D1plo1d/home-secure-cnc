@@ -421,3 +421,35 @@ gcode:
     assert!(said[3].starts_with("RETRACT_LENGTH=0.00000 RETRACT_SPEED=20.00000"));
     assert!(matches!(run("1").0, State::Waiting(_)));
 }
+
+/// `[homing_heaters]`: what is said to be is off while it looks for its switches, and on again.
+#[test]
+fn heaters_are_off_while_it_homes() {
+    let run = |more: &str| {
+        let mut m = Machine::new(settings(more).profile, [100.0, 100.0, 20.0]);
+        m.start("M104 S200\nM140 S60\nG4 P3000\nG28\nG4 P3000\n");
+        let mut with = [[0; 2]; 2];
+        while m.controller.status().job {
+            m.step();
+            let seeks = usize::from(m.controller.is_seeking());
+            for i in 0..2 {
+                with[seeks][i] += usize::from(m.outputs.heat[i] > 0.0);
+            }
+        }
+        assert_eq!(m.controller.status().ended, Some(Ended::Done));
+        assert_eq!(m.controller.status().heat_target, [200.0, 60.0]);
+        with
+    };
+    let [before, seeks] = run("");
+    assert!(before.iter().chain(&seeks).all(|times| *times > 2000));
+    let [after, seeks] = run("[homing_heaters]\n");
+    // Up to a tick late.
+    assert!(seeks.iter().all(|times| *times < 1000) && after.iter().all(|times| *times > 2000));
+    let [_, seeks] =
+        run("[homing_heaters]\nheaters: heater_bed\nsteppers: stepper_x, stepper_y, stepper_z\n");
+    assert!(seeks[0] > 2000 && seeks[1] < 1000);
+    let [_, only_x] = run("[homing_heaters]\nsteppers: stepper_x\n");
+    assert!(only_x[0] > 1000);
+    let wrong = format!("{PLAIN}[homing_heaters]\nheaters: heater_generic none\n");
+    assert!(Settings::read(&wrong).is_err());
+}

@@ -197,6 +197,9 @@ pub struct More {
     pub swelling: Option<Swelling>,
     /// `[axis_twist_compensation]`, along X and along Y.
     pub twists: [Option<Twist>; 2],
+    /// `[homing_heaters]`: which heaters are off while it looks for a switch or for what a probe
+    /// feels, and for which of X, Y and Z, both as bits.
+    pub hushes: Option<[u8; 2]>,
 }
 
 impl More {
@@ -217,6 +220,7 @@ impl More {
         prepares: None,
         swelling: None,
         twists: [None; 2],
+        hushes: None,
     };
 }
 

@@ -1120,7 +1120,45 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
     more.shakes = crate::shake::shakes(config)?;
     more.twists = twists(config)?;
     more.prepares = prepares(config);
+    more.hushes = hushes(config)?;
     Ok(more)
+}
+
+/// `[homing_heaters]`: see [`More::hushes`]. All, if it does not say which.
+fn hushes(config: &Config<'_>) -> Result<Option<[u8; 2]>, Wrong> {
+    const SECTION: &str = "homing_heaters";
+    if !config.has(SECTION) {
+        return Ok(None);
+    }
+    let all = |key, bit: &dyn Fn(&str) -> Option<usize>| {
+        let Some(names) = config.get(SECTION, key) else {
+            return Ok(u8::MAX);
+        };
+        let mut names = names.split(',').map(|name| bit(name.trim()));
+        names
+            .try_fold(0, |all, bit| Some(all | 1 << bit?))
+            .ok_or(wrong(SECTION, key, Why::Unsupported))
+    };
+    let heater = |name: &str| match name {
+        "extruder" => Some(NOZZLE),
+        "heater_bed" => Some(BED),
+        _ => {
+            let is_it = |section: &str| {
+                let kind = is_extra(section);
+                section == name && matches!(kind, Some(("heater_generic" | "extruder", _)))
+            };
+            let own = extra_sections(config.0).find(|section| is_it(section))?;
+            sense(config, own, "heater_generic").ok()
+        }
+    };
+    let motor = |name: &str| {
+        let axis = name.strip_prefix("stepper_")?.bytes().next()?;
+        let at = |of: &[u8; 3]| of.iter().position(|it| *it == axis);
+        at(b"xyz")
+            .or_else(|| at(b"abc"))
+            .filter(|_| config.has(name))
+    };
+    Ok(Some([all("heaters", &heater)?, all("steppers", &motor)?]))
 }
 
 /// Whether a probe has lines of G-code that come before it feels something, or after: see
