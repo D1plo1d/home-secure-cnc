@@ -5,14 +5,15 @@ mod motors;
 use self::motors::{Adjust, Manual, Rides, Train};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
+use crate::feeds::{Says, renumber};
 use crate::gcode::{Value, Words};
 use crate::motor::Tries;
 use crate::script::{LINE, LINES, Script};
 use crate::{
-    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, Fan, FilamentSensor,
-    HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED,
-    Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, What,
-    command,
+    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, FEEDS, Fan, Feeds,
+    FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
+    Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands,
+    TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -149,6 +150,9 @@ pub enum Reason {
     Program,
     /// The job wants other filament.
     Filament,
+    /// The job goes on with this one of its filaments, by the file's number: see
+    /// [`Feeds::by_hand`].
+    Feed(u8),
     /// The filament has run out.
     RanOut,
     /// The filament does not move although the motor pushes it: it has run out, is held by
@@ -343,6 +347,12 @@ pub enum Command {
     /// what [`Command::Zero`] says is remembered for each. The others are put away. What
     /// takes one of them does this by itself, as [`Command::Extrude`].
     Take(Kind),
+    /// Where the filaments of the next job come from. Without it the numbers in the file are
+    /// the machine's.
+    Feeds(Feeds),
+    /// Have filament be that of this print head, from 0: only at rest, for a person to put some
+    /// in or take it out.
+    Head(u8),
     /// Heat a heater to this, °C; zero for off.
     Heat(usize, f32),
     /// Turn the part's fan, from 0 to 1.
@@ -490,6 +500,10 @@ pub struct Status {
     pub job: bool,
     /// How the last job ended.
     pub ended: Option<Ended>,
+    /// Which print head, or which place in a changer, its filament comes from.
+    pub feed: u8,
+    /// The heater of the print head in use, how hot that is, and how hot it should be, °C.
+    pub nozzle: (u8, [f32; 2]),
     /// How far into the job it is, in bytes.
     pub at: u32,
     /// How long the job is, in bytes.
@@ -601,6 +615,8 @@ impl Status {
             cools: false,
             job: false,
             ended: None,
+            feed: 0,
+            nozzle: (NOZZLE as u8, [0.0; 2]),
             at: 0,
             len: 0,
             layer: 0,
@@ -1213,6 +1229,12 @@ pub struct Controller<const N: usize> {
     jobs: u32,
 
     job: bool,
+    /// Where the job's filaments come from, if somebody has said so, and those of the next.
+    /// Which place is in use of a machine with one print head and several of them. How hot the
+    /// job wants a filament that is not in yet.
+    feeds: [Option<Feeds>; 2],
+    feed: u8,
+    soon: Option<(u8, f32)>,
     len: u32,
     ended: Option<Ended>,
     trouble: Option<Trouble>,
@@ -1452,6 +1474,9 @@ impl<const N: usize> Controller<N> {
             began: 0,
             jobs: 0,
             job: false,
+            feeds: [None; 2],
+            feed: 0,
+            soon: None,
             len: 0,
             ended: None,
             trouble: None,
@@ -1574,6 +1599,14 @@ impl<const N: usize> Controller<N> {
             cools: self.cools.is_some(),
             job: self.job,
             ended: self.ended,
+            feed: match self.nozzle_of(1) {
+                Some(_) => self.train.extruder,
+                None => self.feed,
+            },
+            nozzle: (
+                self.nozzle() as u8,
+                self.heaters[self.nozzle()].map_or([0.0; 2], |h| [h.now(), h.target()]),
+            ),
             at: if self.job {
                 self.engine.mark().min(self.len)
             } else {
@@ -1702,12 +1735,15 @@ impl<const N: usize> Controller<N> {
         self.has_boards(command)?;
         match command {
             Command::Start(len) => {
+                // They are for this one, whether it begins or not.
+                let feeds = self.feeds[1].take();
                 if self.state != State::Idle || !self.engine.is_done() {
                     return Err(Refusal::Busy);
                 }
                 self.is_placed()?;
                 self.is_shut()?;
                 self.belt_starts_here();
+                self.feeds[1] = feeds;
                 self.begin(len);
                 Ok(())
             }
@@ -2011,6 +2047,30 @@ impl<const N: usize> Controller<N> {
                 };
                 self.since = self.now;
                 done.map_err(|_| Refusal::Busy)
+            }
+            Command::Feeds(feeds) => {
+                if self.job {
+                    return Err(Refusal::Busy);
+                }
+                let there = |feed: &u8| match self.nozzle_of(1) {
+                    Some(_) => self.nozzle_of((*feed).into()).is_some(),
+                    None => usize::from(*feed) < FEEDS,
+                };
+                if !feeds.from.iter().all(there) || !feeds.opens.iter().all(there) {
+                    return Err(Refusal::CannotDo);
+                }
+                self.feeds[1] = Some(feeds);
+                Ok(())
+            }
+            Command::Head(head) => {
+                if self.state != State::Idle || self.job || !self.engine.is_done() {
+                    return Err(Refusal::Busy);
+                }
+                match self.nozzle_of(1) {
+                    Some(_) => self.activate(head).map_err(|_| Refusal::CannotDo),
+                    None if head == 0 => Ok(()),
+                    None => Err(Refusal::CannotDo),
+                }
             }
             Command::Heat(which, to) => {
                 if to > 0.0 {
@@ -2605,6 +2665,8 @@ impl<const N: usize> Controller<N> {
         self.wheel.2 = self.was[E];
         (self.pull, self.laid) = (0.0, None);
         self.job = true;
+        self.feeds = [self.feeds[1], None];
+        self.soon = None;
         self.len = len;
         self.marks = [0; 2];
         self.bed_rests = 0.0;
@@ -2656,6 +2718,9 @@ impl<const N: usize> Controller<N> {
         self.engine.use_laser(self.tool == Kind::Laser);
         self.engine.set_dark(self.tool != Kind::Laser);
         self.state = State::Running;
+        if let Some(feed) = self.feeds[0].and_then(|feeds| feeds.opens) {
+            self.open_with(feed);
+        }
         let drips = self.heaters[NOZZLE].is_some_and(|h| h.now() > DRIPS);
         if self.tool != Kind::Printer && drips {
             self.cool_aside();
@@ -3481,7 +3546,7 @@ impl<const N: usize> Controller<N> {
 
     fn read_line(&mut self) {
         self.line_no += 1;
-        let line = self.line;
+        let mut line = self.line;
         let text = line[..self.line_len].trim_ascii();
         let is_whole = self.line_len < LINE;
         self.line_len = 0;
@@ -3491,6 +3556,13 @@ impl<const N: usize> Controller<N> {
             self.layer += 1;
             self.opens = true;
         }
+        if let Some(feeds) = self.feeds[0]
+            && is_whole
+        {
+            let len = text.len();
+            let from = line.len() - line.trim_ascii_start().len();
+            return self.read_for(&mut line[from..], len, &feeds);
+        }
         if self.names.has(command(text)) {
             match is_whole {
                 true => self.call(text),
@@ -3499,6 +3571,71 @@ impl<const N: usize> Controller<N> {
             return;
         }
         self.obey_text(text);
+    }
+
+    /// Reads a line of a job whose filaments are somewhere else than the file says.
+    fn read_for(&mut self, line: &mut [u8], len: usize, feeds: &Feeds) {
+        let Some(now) = feeds.by_hand else {
+            let Some((len, says)) = renumber(line, len, feeds) else {
+                return self.fail(Trouble::Unreadable);
+            };
+            if let Says::Takes(which) = says {
+                self.feed = feeds.from[usize::from(which)];
+            }
+            let text = &line[..len];
+            return match self.names.has(command(text)) {
+                true => self.call(text),
+                false => self.obey_text(text),
+            };
+        };
+        match renumber(line, len, &Feeds::default()) {
+            Some((_, Says::Takes(which))) => {
+                if which == now {
+                    return;
+                }
+                if let Some((of, to)) = self.soon.take()
+                    && of == which
+                    && let Err(trouble) = self.heat_later(NOZZLE, to)
+                {
+                    return self.fail(trouble);
+                }
+                if let Some(feeds) = &mut self.feeds[0] {
+                    feeds.by_hand = Some(which);
+                }
+                self.after(Then::Wait(Reason::Feed(which)));
+            }
+            Some((_, Says::Heats(which, from, to))) => {
+                line[from..to].fill(b' ');
+                if which == now {
+                    return self.obey_text(line[..len].trim_ascii());
+                }
+                // For the one that is not in yet, or out again.
+                let said = Line::read(line[..len].trim_ascii()).ok();
+                let heat = said.and_then(|line| line.number(b'S').or(line.number(b'R')));
+                if let Some(to) = heat.filter(|to| *to > 0.0) {
+                    self.soon = Some((which, to as f32));
+                }
+            }
+            _ => match self.names.has(command(&line[..len])) {
+                true => self.call(&line[..len]),
+                false => self.obey_text(&line[..len]),
+            },
+        }
+    }
+
+    /// Has a job begin with a filament that its file says nothing about.
+    fn open_with(&mut self, feed: u8) {
+        self.feed = feed;
+        let text = [b'T', b'0' + feed / 10 % 10, b'0' + feed % 10];
+        let (text, len) = match feed {
+            10.. => (text, 3),
+            _ => ([b'T', text[2], 0], 2),
+        };
+        let text = &text[..len];
+        match self.names.has(text) {
+            true => self.call(text),
+            false => self.obey_text(text),
+        }
     }
 
     fn obey_text(&mut self, text: &[u8]) {
@@ -5043,7 +5180,10 @@ impl<const N: usize> Controller<N> {
             return self.put;
         }
         // Which print head was in use, and where the other one was, is not written down.
-        if self.profile.feeders[1].is_some() || self.profile.carriages.is_some() {
+        if self.feeds[0].is_some()
+            || self.profile.feeders[1].is_some()
+            || self.profile.carriages.is_some()
+        {
             return None;
         }
         let goes = matches!(
@@ -5132,6 +5272,7 @@ impl<const N: usize> Controller<N> {
             self.mesh = place.mesh;
         }
         self.zero = place.zero;
+        self.feeds[1] = None;
         self.begin(place.len);
         self.engine.set_mark(place.at);
         self.returning = Some(Returning {
