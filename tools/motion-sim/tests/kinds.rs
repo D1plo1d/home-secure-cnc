@@ -467,7 +467,7 @@ fn a_nozzle_feels_the_belt() {
     );
     let text = text.replace(
         "position_endstop: 0\nposition_max: 240\nhoming_speed: 50\n",
-        { "position_endstop: 0\nposition_max: 240\n" },
+        "position_endstop: 0\nposition_max: 240\n",
     );
     let text = format!(
         "{text}[smart_effector]\npin: ^PC2\nspeed: 1\nz_offset: 0\nsamples: 2\n\

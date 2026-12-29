@@ -197,7 +197,11 @@ pub async fn greet<'d, A: UsbHostAllocator<'d>>(
         );
         // One without can still be used.
         if let Ok(got) = pipe.control_in(&ask, &mut text).await {
-            let letters = text[..got.min(text.len())].chunks_exact(2).skip(1);
+            let letters = text[..got.min(text.len())]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(1);
             for (to, letter) in number.0.iter_mut().zip(letters) {
                 *to = if letter[1] == 0 && letter[0].is_ascii_graphic() {
                     letter[0]
@@ -278,8 +282,8 @@ impl<P: UsbPipe<Control, InOut>> Device<P> {
         // Off first, in case it was on. Klipper's take no notice of either.
         self.tell(0x41, 2, 0, &[0; 8]).await?;
         let mut bytes = [0; 20];
-        for (to, part) in bytes.chunks_exact_mut(4).zip(timing) {
-            to.copy_from_slice(&part.to_le_bytes());
+        for (to, part) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(timing) {
+            *to = part.to_le_bytes();
         }
         self.tell(0x41, 1, 0, &bytes).await?;
         self.tell(0x41, 2, 0, &[1, 0, 0, 0, 0, 0, 0, 0]).await

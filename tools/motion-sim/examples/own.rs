@@ -13,7 +13,7 @@
 use std::sync::OnceLock;
 
 use hs_boards::Wiring;
-use hs_cnc::{Boards, State};
+use hs_cnc::{Boards, Command, Ended, State};
 use motion_sim::board::{MAIN_UUID, Sim, UUID, built};
 use motion_sim::machine::Machine;
 
@@ -104,6 +104,7 @@ fn main() {
     let mut last = machine.position();
     let (mut off, mut laid) = ([f64::INFINITY, f64::NEG_INFINITY], 0);
     let mut heard = 0;
+    let mut goes_on = 0;
     while machine.controller.status().job {
         machine.step();
         if std::env::var("AT").is_ok_and(|at| at.parse::<u32>().unwrap() / 200 == machine.ms / 200)
@@ -128,7 +129,7 @@ fn main() {
         let across = (at[0] - last[0]).hypot(at[1] - last[1]);
         if at[3] > last[3]
             && at[3] > 0.5
-            && across > 0.001
+            && across > 0.06
             && (at[up_is] - last[up_is]).abs() < 0.0005
         {
             let up = match belt {
@@ -153,7 +154,14 @@ fn main() {
                 status.told
             );
         }
-        if matches!(status.state, State::Stopped(_) | State::Waiting(_)) || machine.ms > 3_600_000 {
+        // Somebody who has seen to it says so.
+        if matches!(status.state, State::Waiting(_)) && machine.ms > goes_on {
+            goes_on = machine.ms + 60_000;
+            machine.run(3000);
+            let said = machine.controller.command(Command::Resume);
+            println!("goes on: {said:?}");
+        }
+        if matches!(status.state, State::Stopped(_)) || machine.ms > 3_600_000 {
             break;
         }
     }
@@ -174,10 +182,14 @@ fn main() {
             off[0], off[1]
         );
     }
+    // For whoever has this checked.
+    let is_done = status.ended == Some(Ended::Done);
+    let is_flat = laid == 0 || off.iter().all(|by| by.abs() < 0.05);
     println!(
         "the bus is busy {:.0}% on average, {:.0}% at most, a serial wire {:.1} ms behind",
         100.0 * boards.busy.0 / boards.busy.1,
         100.0 * boards.busiest,
         boards.backlog
     );
+    std::process::exit(i32::from(!(ready && is_done && is_flat)));
 }

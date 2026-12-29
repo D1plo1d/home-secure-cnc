@@ -391,7 +391,7 @@ impl Profile {
     }
 
     /// The axis that the head goes up along, away from what is made: over a belt that is Y.
-    pub(crate) fn up(&self) -> usize {
+    pub fn up(&self) -> usize {
         match self.belt {
             Some(_) => 1,
             None => 2,

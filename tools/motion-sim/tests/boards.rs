@@ -607,7 +607,10 @@ const WAYS: [([&str; 2], u32); 4] = [
         1_000_000,
     ),
     (["serial: uart1", "serial: uart2"], 1_000_000),
-    (["serial: usb:A", "serial: usb:B"], 1_000_000),
+    (
+        ["serial: uart1\nbaud: 1000000", "serial: usb:30FF"],
+        1_000_000,
+    ),
     (["serial: uart1", "canbus_uuid: ef8cf24c2b30"], 500_000),
 ];
 
@@ -748,7 +751,10 @@ fn finds_its_end_without_switches() {
             assert!(machine.finish(60), "{:?}", status(&machine));
             assert_eq!(status(&machine).ended, Some(Ended::Done));
         }
-        // And it goes where it is told after that, and prints.
+        // And it goes where it is told after that, and prints. No frame lets it stand where it is
+        // now, a little beyond its end.
+        machine.start("G90\nG1 X240 Y240 F9000\n");
+        assert!(machine.finish(60), "{:?}", status(&machine));
         machine.blocks[0].set(200.0);
         machine.run(400);
         let (job, wanted) = job(1);

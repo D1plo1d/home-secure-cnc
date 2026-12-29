@@ -98,7 +98,13 @@ jobs:
           tools/own-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/own-board/v0.13
           for board in . v0.12 v0.13; do
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards
+            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
+      # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.
+      - name: Two printers that can be bought print as they come
+        run: |
+          cargo build --release --locked -p motion-sim --example own
+          OWN_BOARD="$PWD/target/own-board" node tools/own-board/makers.mjs
       - name: What drives motors is told the same as by Klipper
         run: |
           cargo build --release --locked -p hs-boards --example drivers
