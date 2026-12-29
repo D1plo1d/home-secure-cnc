@@ -2,7 +2,7 @@
 
 use crate::{
     BUTTONS, Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig,
-    MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
+    MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew, Swelling, Twist,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -190,6 +190,10 @@ pub struct More {
     pub across: [[f32; 2]; 2],
     /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
     pub gantry: Option<(Gantry, Places)>,
+    /// `[z_thermal_adjust]`.
+    pub swelling: Option<Swelling>,
+    /// `[axis_twist_compensation]`, along X and along Y.
+    pub twists: [Option<Twist>; 2],
 }
 
 impl More {
@@ -207,6 +211,8 @@ impl More {
         shakes: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
+        swelling: None,
+        twists: [None; 2],
     };
 }
 

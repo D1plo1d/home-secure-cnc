@@ -9,6 +9,7 @@ use crate::gcode::{Value, Words};
 use crate::motor::Tries;
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
+use crate::swell::Swells;
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, Fan,
     FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
@@ -745,6 +746,8 @@ enum Then {
     Manual(Manual),
     /// Go by how uneven the bed is, or no longer.
     Follow(bool),
+    /// Look that up for a nozzle that is somewhere else.
+    Shift([Option<f32>; 3]),
     Cancel,
     Finish,
     /// An errand is over.
@@ -1262,6 +1265,10 @@ pub struct Controller<const N: usize> {
     buttons: u8,
     /// See [`Self::limp`].
     limp: u16,
+    swells: Swells,
+    lifts_anew: bool,
+    /// Whether a job has the mesh looked up for another nozzle.
+    shifted: bool,
     /// The head is being shaken, and whether something measures that.
     shaking: Option<Shaky>,
     measured: bool,
@@ -1502,6 +1509,9 @@ impl<const N: usize> Controller<N> {
             pressed_too: 0,
             buttons: 0,
             limp: 0,
+            swells: Swells::new(profile.more.swelling.as_ref()),
+            lifts_anew: false,
+            shifted: false,
             shaking: None,
             measured: false,
             returning: None,
@@ -2668,6 +2678,10 @@ impl<const N: usize> Controller<N> {
         self.saved = [None; SAVED];
         self.bend = Bend::NONE;
         self.bend.set_tilt(self.tilt);
+        self.bend.set_lifts(self.swells.lifts);
+        if core::mem::take(&mut self.shifted) {
+            self.shift_mesh([Some(0.0); 3]);
+        }
         (self.looping, self.looped) = (0, false);
         // What the job before this one asked for was for that one.
         let engine = &self.profile.engine;
@@ -3333,6 +3347,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Filament(..)
                 | Then::SaveRiders(_)
                 | Then::Follow(_)
+                | Then::Shift(_)
                     if self.job =>
                 {
                     return;
@@ -3440,6 +3455,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Follow(true) => self.follow_again(true),
             Then::Follow(false) => self.unfollow(),
+            Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
             Then::Finish => self.finish(Ended::Done),
         }
@@ -3711,6 +3727,10 @@ impl<const N: usize> Controller<N> {
                 false => self.felt,
             },
             limp: self.limp,
+            swells: (
+                [self.swells.now, self.swells.from, self.swells.lifts as f32],
+                self.swells.is_on,
+            ),
         }
     }
 
@@ -4090,6 +4110,22 @@ impl<const N: usize> Controller<N> {
                 let extruder = Self::extruder_named(name).ok_or(Trouble::CannotDo)?;
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
+            }
+            b"BED_MESH_OFFSET" => {
+                sound()?;
+                self.after(Then::Shift([number("X")?, number("Y")?, number("ZFADE")?]));
+            }
+            b"SET_Z_THERMAL_ADJUST" if self.profile.more.swelling.is_some() => {
+                sound()?;
+                if let Some(from) = number("REF_TEMP")? {
+                    self.swells.from = from;
+                }
+                if let Some(by) = within("TEMP_COEFF", -1.0..=1.0)? {
+                    self.swells.by = by;
+                }
+                if let Some(is_on) = within("ENABLE", 0.0..=1.0)? {
+                    self.swells.is_on = is_on != 0.0;
+                }
             }
             b"SET_STEPPER_ENABLE" => {
                 sound()?;
@@ -4878,6 +4914,13 @@ impl<const N: usize> Controller<N> {
                 });
                 return Ok(());
             }
+        }
+        if let Some(config) = &self.profile.more.swelling
+            && self.swells.is_on
+            && from[..2] != to[..2]
+        {
+            let step = 1.0 / self.profile.engine.machine.steppers[2].steps_per_mm;
+            self.bend.set_lifts(self.swells.lift(config, to[2], step));
         }
         match self.bend.take(to, f64::from(extrude)) {
             Some((to, extrude)) => {
@@ -5750,6 +5793,7 @@ impl<const N: usize> Controller<N> {
         for (axis, by_hand) in axes.iter_mut().zip(self.profile.by_hand()) {
             *axis &= !by_hand;
         }
+        self.lifts_anew = axes[2];
         self.homing = Some(Homing {
             axes,
             z,
@@ -5781,6 +5825,19 @@ impl<const N: usize> Controller<N> {
 
     /// Goes on without regard to the bed being uneven, and remembers it. The machine
     /// rests.
+    /// `BED_MESH_OFFSET`. The machine rests.
+    fn shift_mesh(&mut self, by: [Option<f32>; 3]) {
+        self.shifted = by != [Some(0.0); 3];
+        let follows = self.engine.mesh().is_some();
+        self.unfollow();
+        if let Some(mesh) = &mut self.mesh {
+            mesh.shift(by);
+        }
+        if let Some(mesh) = self.mesh.take_if(|_| follows) {
+            self.engine.set_mesh(Some(mesh));
+        }
+    }
+
     fn unfollow(&mut self) {
         if let Some(mesh) = self.engine.mesh() {
             self.mesh = Some(*mesh);
@@ -5828,6 +5885,10 @@ impl<const N: usize> Controller<N> {
     /// Everything has homed: goes on with the job, or rests.
     fn homed_all(&mut self, job: bool) {
         self.homing = None;
+        if core::mem::take(&mut self.lifts_anew) {
+            self.swells.homed();
+            self.bend.set_lifts(0.0);
+        }
         if self.apart
             && let Kinematics::Delta(delta) = self.profile.engine.machine.kinematics
         {
@@ -6517,6 +6578,11 @@ impl<const N: usize> Controller<N> {
                         true => (seen[len / 2 - 1] + seen[len / 2]) / 2.0,
                         false => seen.iter().sum::<f32>() / len as f32,
                     };
+                    // The nozzle itself feels what the pad does.
+                    if !matches!(now.purpose, Purpose::Offset(_)) {
+                        let [x, y, _] = self.engine.end();
+                        now.height[k][i] += self.twists([x + probe.offset[0], y + probe.offset[1]]);
+                    }
                     match now.purpose {
                         // It stays where it touches.
                         Purpose::Here(_) => {}
@@ -6539,6 +6605,14 @@ impl<const N: usize> Controller<N> {
     fn set_off(&mut self, to: f32) {
         let by = to - core::mem::replace(&mut self.modes.offset[2], to);
         self.zero[2] += by;
+    }
+
+    /// How much higher the bed is there than the probe says, as the gantry is twisted.
+    fn twists(&self, at: [f32; 2]) -> f32 {
+        let twists = self.profile.more.twists.iter().zip(at);
+        twists
+            .map(|(twist, at)| twist.map_or(0.0, |twist| twist.at(at)))
+            .sum()
     }
 
     /// Goes by how uneven the bed is, if it did until it was looked at for something else.
@@ -7095,6 +7169,11 @@ impl<const N: usize> Controller<N> {
 
     /// Looks at the heaters, every [`HEAT_STEP`].
     fn look(&mut self, readings: [Option<f32>; SENSORS]) {
+        if let Some(config) = &self.profile.more.swelling
+            && let Some(temp) = readings[usize::from(config.sensor)]
+        {
+            self.swells.read(config, temp, HEAT_STEP);
+        }
         let ranges = self.extras.ranges();
         for i in 0..SENSORS {
             let Some(Some(heater)) = self.heaters.get_mut(i) else {

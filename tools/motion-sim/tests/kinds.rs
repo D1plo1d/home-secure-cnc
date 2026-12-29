@@ -691,3 +691,118 @@ fn belts_go_by_two_axes() {
         assert_eq!(m.motors.bad_pulses, 0);
     }
 }
+
+#[test]
+fn a_mesh_is_looked_up_for_another_nozzle() {
+    let text = format!(
+        "{SLINGER}[probe]\nx_offset: -30\ny_offset: 5\nz_offset: 0.8\n\
+         [bed_mesh]\nmesh_min: 10, 10\nmesh_max: 200, 225\nprobe_count: 7,6\n{HOT}"
+    );
+    let mut m = machine(&text, [80.0, 30.0, 12.0]);
+    m.bed = warped;
+    m.start("G28\nBED_MESH_CALIBRATE\n");
+    assert!(m.finish(900), "{:?}", m.controller.status().state);
+    let plain = square(90.0, 60.0, 0.4).replace("G28\n", "");
+    let gaps = |m: &mut Machine, job: &str, by: [f64; 2]| {
+        m.watch();
+        m.start(job);
+        assert!(m.finish(900));
+        let line = laid(m);
+        let gap = line[0][2] - warped(line[0][0] + by[0], line[0][1] + by[1]);
+        line.iter()
+            .map(|[x, y, z, _]| (z - warped(*x + by[0], *y + by[1]) - gap).abs())
+            .fold(0.0, f64::max)
+    };
+    let offset = plain.replacen("G90\n", "G90\nBED_MESH_OFFSET X=45 Y=-40\n", 1);
+    assert!(gaps(&mut m, &offset, [45.0, -40.0]) < 0.03);
+    assert!(gaps(&mut m, &offset, [0.0; 2]) > 0.04);
+    // The next job goes without it.
+    assert!(gaps(&mut m, &plain, [0.0; 2]) < 0.03);
+    sound(&m);
+}
+
+#[test]
+fn a_twisted_gantry_is_reckoned_with() {
+    let text = format!(
+        "{SLINGER}[probe]\nz_offset: 1.0\n\
+         [bed_mesh]\nmesh_min: 10, 10\nmesh_max: 220, 225\nprobe_count: 7,7\n\
+         [axis_twist_compensation]\nz_compensations: 0.3, 0.0, -0.3\n\
+         compensation_start_x: 10\ncompensation_end_x: 220\n\
+         zy_compensations: 0.0, 0.1\ncompensation_start_y: 0\ncompensation_end_y: 200\n{HOT}"
+    );
+    let mut m = machine(&text, [80.0, 30.0, 12.0]);
+    m.watch();
+    m.start(&square(110.0, 80.0, 0.5));
+    assert!(m.finish(900), "{:?}", m.controller.status().state);
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+    let line = laid(&m);
+    let twist = |[x, y, ..]: [f64; 4]| 0.3 - 0.6 * (x - 10.0) / 210.0 + 0.1 * y / 200.0;
+    let gap = line[0][2] - twist(line[0]);
+    for at in line {
+        assert!((at[2] - twist(at) - gap).abs() < 0.03, "{at:?}, {gap}");
+    }
+    let clash = |all: &str| {
+        let text = format!("{SLINGER}{HOT}[axis_twist_compensation]\n{all}\n");
+        Settings::read(&text).unwrap_err()
+    };
+    clash("z_compensations: 0.3, 0.0");
+    clash("z_compensations: 0.3\ncompensation_start_x: 10\ncompensation_end_x: 220");
+    clash("z_compensations: 0.3, 0\ncompensation_start_x: 10\ncompensation_end_x: 10");
+}
+
+#[test]
+fn a_frame_gets_longer_as_it_gets_warm() {
+    let text = format!(
+        "{SLINGER}[probe]\nz_offset: 1.0\n{HOT}\
+         [z_thermal_adjust]\nsensor_type: EPCOS 100K B57560G104F\nsensor_pin: gpio54\n\
+         temp_coeff: 0.01\nz_adjust_off_above: 50\nmax_z_adjustment: 0.25\n\
+         [gcode_macro SAY]\ngcode:\n  RESPOND MSG=\"{{printer.z_thermal_adjust.current_z_adjust\
+         |round(2)}} {{printer.z_thermal_adjust.enabled}}\"\n"
+    );
+    let mut m = machine(&text, [80.0, 30.0, 12.0]);
+    m.set_macros(&text).unwrap();
+    // Its sensor is the first after the nozzle's and the bed's.
+    m.blocks[2] = hs_cnc::Block::new(0.0, 0.0);
+    let warm = |m: &mut Machine, temp| m.blocks[2].set(temp);
+    warm(&mut m, 25.0);
+    m.run(30_000);
+    let go = |m: &mut Machine, job: &str| {
+        m.start(job);
+        assert!(m.finish(900), "{:?}", m.controller.status().state);
+        m.position()[2]
+    };
+    let at = go(&mut m, "G28\nG90\nG1 Z5 F600\nG1 X50 F3000\n");
+    assert!((at - 5.0).abs() < 0.005, "{at}");
+    warm(&mut m, 35.0);
+    m.run(60_000);
+    // Not for a move that goes only up.
+    let at = go(&mut m, "G90\nG1 Z6 F600\n");
+    assert!((at - 6.0).abs() < 0.005, "{at}");
+    let at = go(&mut m, "G90\nG1 X60 F3000\nSAY\n");
+    assert!((at - 5.9).abs() < 0.005, "{at}");
+    assert!(
+        m.macros
+            .says()
+            .lines
+            .iter()
+            .any(|line| line.contains("-0.1 True"))
+    );
+    // It lasts from job to job, but not above so high, and never by more than so much.
+    let at = go(&mut m, "G90\nG1 Z6.5 F600\nG1 X70 F3000\n");
+    assert!((at - 6.4).abs() < 0.005, "{at}");
+    warm(&mut m, 95.0);
+    m.run(60_000);
+    let at = go(&mut m, "G90\nG1 Z60 F600\nG1 X50 F3000\n");
+    assert!((at - 59.9).abs() < 0.005, "{at}");
+    let at = go(&mut m, "G90\nG1 Z6 F600\nG1 X70 F3000\n");
+    assert!((at - 5.75).abs() < 0.005, "{at}");
+    let off = "G90\nSET_Z_THERMAL_ADJUST ENABLE=0\nG1 X50 F3000\n";
+    assert!((go(&mut m, off) - 5.75).abs() < 0.005);
+    let on = "G90\nSET_Z_THERMAL_ADJUST ENABLE=1 REF_TEMP=90\nG1 X60 F3000\n";
+    let at = go(&mut m, on);
+    assert!((at - 5.95).abs() < 0.005, "{at}");
+    // Homing begins anew.
+    let at = go(&mut m, "G28\nG90\nG1 Z5 F600\nG1 X50 F3000\n");
+    assert!((at - 5.0).abs() < 0.005, "{at}");
+    sound(&m);
+}

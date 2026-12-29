@@ -30,6 +30,7 @@ mod profile;
 mod script;
 mod sense;
 mod shake;
+mod swell;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
@@ -62,6 +63,7 @@ pub use profile::{
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Scale, Thermistor};
 pub use shake::{ACCELEROMETER, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
+pub use swell::{Swelling, Twist};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

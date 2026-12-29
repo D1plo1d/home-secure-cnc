@@ -258,6 +258,9 @@ pub struct Stands {
     pub felt: bool,
     /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
     pub limp: u16,
+    /// `[z_thermal_adjust]`: how warm the frame is, and was when Z homed, by how much the head
+    /// goes higher for that, and whether it does so.
+    pub swells: ([f32; 3], bool),
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -317,6 +320,7 @@ impl Stands {
             pressed_too: 0,
             felt: false,
             limp: 0,
+            swells: ([0.0; 3], false),
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,

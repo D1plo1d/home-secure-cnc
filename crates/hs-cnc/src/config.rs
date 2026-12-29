@@ -33,7 +33,8 @@ use crate::{
     FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig,
     Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin,
     Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME,
-    SPARE_PINS, Samples, Shaping, Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
+    SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Thermistor, Tools, Twist, Verify,
+    What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -714,6 +715,7 @@ impl Settings {
                 },
                 unmeasured,
                 more: More {
+                    swelling: swelling(config, &extras)?,
                     gantry: gantry(config, lifts)?,
                     ..more(config)?
                 },
@@ -1090,7 +1092,64 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
     }
     more.presses = presses(config)?;
     more.shakes = crate::shake::shakes(config)?;
+    more.twists = twists(config)?;
     Ok(more)
+}
+
+/// `[axis_twist_compensation]`: how much the bed is higher than the probe says.
+fn twists(config: &Config<'_>) -> Result<[Option<Twist>; 2], Wrong> {
+    const SECTION: &str = "axis_twist_compensation";
+    let mut out = [None; 2];
+    let keys = [
+        [
+            "z_compensations",
+            "compensation_start_x",
+            "compensation_end_x",
+        ],
+        [
+            "zy_compensations",
+            "compensation_start_y",
+            "compensation_end_y",
+        ],
+    ];
+    for (to, [all, from, till]) in out.iter_mut().zip(keys) {
+        let found: [Option<[f32; 1]>; MESH] = places(config, SECTION, all)?;
+        let count = found.iter().flatten().count();
+        if count == 0 {
+            continue;
+        }
+        let twist = Twist {
+            from: config.number(SECTION, from, -FAR..=FAR)?,
+            to: config.number(SECTION, till, -FAR..=FAR)?,
+            count: count as u8,
+            by: found.map(|by| by.map_or(0.0, |[by]| by)),
+        };
+        if count == 1 || fabsf(twist.to - twist.from) < 1.0 {
+            return Err(wrong(SECTION, all, Why::Clash));
+        }
+        *to = Some(twist);
+    }
+    Ok(out)
+}
+
+/// `[z_thermal_adjust]`, whose sensor is one of `extras`.
+fn swelling(config: &Config<'_>, extras: &Extras) -> Result<Option<Swelling>, Wrong> {
+    const SECTION: &str = "z_thermal_adjust";
+    let at = extra_sections(config.0).position(|section| section == SECTION);
+    let Some(what) = at.and_then(|at| extras.all.get(at)?.as_ref()) else {
+        return Ok(None);
+    };
+    let What::Sensor(sensor, _) = what.what else {
+        return Ok(None);
+    };
+    let or = |key, usual, range| config.number_or(SECTION, key, usual, range);
+    Ok(Some(Swelling {
+        sensor,
+        by: or("temp_coeff", 0.0, -1.0..=1.0)?,
+        smooth: or("smooth_time", 2.0, 0.01..=1e6)?,
+        below: or("z_adjust_off_above", 1e8, -1e8..=1e8)?,
+        most: or("max_z_adjustment", 1e8, 0.0..=1e8)?,
+    }))
 }
 
 /// How it is found out how high the nozzle is over its probe: Sovol's `[z_offset_calibration]`, with

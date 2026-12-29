@@ -327,6 +327,17 @@ impl Printer<'_> {
         if !has(name) {
             return None;
         }
+        if name == "z_thermal_adjust" {
+            let ([now, from, lifts], is_on) = self.stands.swells;
+            return Some(Value::named([
+                ("temperature", short(now)),
+                ("measured_min_temp", short(now)),
+                ("measured_max_temp", short(now)),
+                ("current_z_adjust", short(lifts)),
+                ("z_adjust_ref_temperature", short(from)),
+                ("enabled", Value::Bool(is_on)),
+            ]));
+        }
         if let Some(thing) = self.thing(name) {
             return Some(thing);
         }

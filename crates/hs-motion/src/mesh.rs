@@ -21,6 +21,9 @@ pub struct Mesh {
     height: [[f32; MESH]; MESH],
     /// Up to where it is followed whole, and from where on not at all.
     fade: [f32; 2],
+    /// How much further along it is looked up than the nozzle is, and higher:
+    /// [`Self::shift`].
+    shift: [f32; 3],
 }
 
 impl Mesh {
@@ -51,7 +54,17 @@ impl Mesh {
             count,
             height,
             fade,
+            shift: [0.0; 3],
         })
+    }
+
+    /// Has it looked up for a nozzle that is somewhere else than the one that it was measured
+    /// for: so much further along X and Y, and so much higher, which counts for how far
+    /// up it is followed.
+    pub fn shift(&mut self, by: [Option<f32>; 3]) {
+        for (shift, by) in self.shift.iter_mut().zip(by) {
+            *shift = by.unwrap_or(*shift);
+        }
     }
 
     /// The first and the last place, how many there are each way, how high they are, and how
@@ -91,7 +104,8 @@ impl Mesh {
     /// How much to add there to the height, which is Z, or Y over a belt.
     pub(crate) fn add(&self, x: f32, y: f32, z: f32) -> f32 {
         let [whole, none] = self.fade;
-        let z = if self.is_belt() { y } else { z };
+        let z = if self.is_belt() { y } else { z } + self.shift[2];
+        let [x, y] = [x + self.shift[0], y + self.shift[1]];
         let share = if whole == none || z <= whole {
             1.0
         } else if z >= none {

@@ -199,6 +199,10 @@ pub fn is_extra(section: &str) -> Option<(&'static str, &str)> {
     {
         return Some(("extruder", section));
     }
+    // There is one, and it needs no name.
+    if section == "z_thermal_adjust" {
+        return Some(("temperature_sensor", section));
+    }
     let (kind, name) = section.split_once(char::is_whitespace)?;
     let kind = KINDS.into_iter().find(|known| *known == kind)?;
     Some((kind, name.trim()))
