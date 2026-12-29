@@ -211,3 +211,35 @@ fn what_is_made_already_may_be_too_high() {
     assert!(m.finish(200));
     assert_eq!(m.controller.status().ended, Some(Ended::Done));
 }
+
+#[test]
+fn its_lights_and_its_filter_are_seen_to() {
+    let Some(mut m) = printer(ONE) else { return };
+    let light = |m: &mut Machine| {
+        let there = m.boards.as_mut().unwrap().prusa().unwrap();
+        [
+            there.config[4],
+            there.config[5],
+            there.config[6],
+            there.config[7],
+        ]
+    };
+    m.run(6000);
+    assert_eq!(light(&mut m), [0; 4]);
+    // It prints with something that gives off fumes, for a while.
+    let waits = "G4 S10\n".repeat(75);
+    m.start(&format!(
+        "M104 S200\nG28\nSET_FAN_SPEED FAN=filtration_fan SPEED=0.5\n{waits}G1 X100 F6000\n"
+    ));
+    m.run(120_000);
+    let is = light(&mut m);
+    assert!(is[1] > 100 && is[2] == 255 && is[0] == 0, "{is:?}");
+    assert!(m.finish(1000));
+    m.run(3000);
+    assert_eq!(light(&mut m)[..3], [0, 255, 0]);
+    let kept = m.macros.kept();
+    assert!(
+        kept.contains("filter_minutes") && kept.contains("20"),
+        "{kept}"
+    );
+}

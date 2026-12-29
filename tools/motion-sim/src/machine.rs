@@ -988,6 +988,11 @@ impl<const N: usize> Machine<N> {
             self.macros.tick(self.ms);
             self.macros.press(self.controller.status().buttons);
             self.macros.warms(&self.controller.status());
+            if self.ms.is_multiple_of(100) {
+                for command in self.macros.shows(&self.controller.status()) {
+                    let _ = self.controller.command(command);
+                }
+            }
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }
