@@ -97,6 +97,8 @@ message Needs {
   repeated Strand filaments = 19;
   // How often it goes from one to another.
   uint32 changes = 20;
+  // It hands the number of a filament to a macro, so each has to be where the file has it.
+  bool tied = 21;
 }
 
 // One of the filaments of a file.

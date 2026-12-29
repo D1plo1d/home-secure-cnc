@@ -68,6 +68,7 @@ fn on<'a>(all: &'a [(Option<Material>, Option<f32>, bool)]) -> Ons<'a> {
         loaded: loaded.as_ref(),
         left: *left,
         alone: *alone,
+        at: None,
     };
     Ons {
         first: one(&all[0]),
@@ -212,7 +213,8 @@ fn a_printer_with_two_heads_prints_in_two_colours() {
     works.step();
     // One after the other.
     let (red, blue) = (roll(&mut works, RED), roll(&mut works, BLUE));
-    for (spot, colour, id) in [(0, RED, red), (1, BLUE, blue)] {
+    // Each where the slicer has it, by its number.
+    for (spot, colour, id) in [(1, RED, red), (0, BLUE, blue)] {
         let want = works.shop.stations[0].wants.clone().unwrap();
         assert_eq!((want.spot, &want.material.colour[..]), (spot, colour));
         assert!(works.with(|shop, d| shop.change_roll(0, spot.into(), Some(id), d[0])));
@@ -234,10 +236,10 @@ fn a_printer_with_two_heads_prints_in_two_colours() {
     works.until(300, "it is done", |w| {
         matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
     });
-    // The file's number 1 is in the first.
+    // The file's number 1 is in the second.
     let (one, two) = (pushed(&works, 3) - one, pushed(&works, 4) - two);
     assert!(
-        (one - 6.0).abs() < 0.1 && (two - 2.0).abs() < 0.1,
+        (one - 2.0).abs() < 0.1 && (two - 6.0).abs() < 0.1,
         "{one} {two}"
     );
     assert!((left(&works, red) - (100_000.0 - 106.0)).abs() < 1.0);
@@ -356,6 +358,68 @@ fn a_changer_is_told_which_of_its_places_it_is() {
     let blue = "; filament_type = PLA\n; filament_colour = #0000ff\nG28\nM83\nM109 S200\nG1 X10 Y10 Z0.2 F6000\nG1 X60 E3 F3000\n";
     let (feeds, _) = went(&mut works, "blue", blue);
     assert_eq!(feeds, [1]);
+}
+
+/// Places by which number the machine calls them.
+fn numbered<'a>(all: &'a [(Option<Material>, u8)]) -> Ons<'a> {
+    let one = |(loaded, at): &'a (Option<Material>, u8)| On {
+        loaded: loaded.as_ref(),
+        at: Some(*at),
+        ..On::default()
+    };
+    Ons {
+        first: one(&all[0]),
+        more: all[1..].iter().map(one).collect(),
+    }
+}
+
+#[test]
+fn a_file_that_tells_a_macro_its_number_is_not_sent_elsewhere() {
+    let own: Can = printer("Ada", 250.0, 100).can;
+    let settings =
+        "[relay]\nspeaks: moonraker\nway: cable\nsize: 250, 250, 250\nnozzle_diameter: 0.4\n";
+    let other: Can = config(settings).can;
+    let wish = Wish::default();
+    let (red, blue) = (Some(of("PLA", RED)), Some(of("PLA", BLUE)));
+    let fits = |text: &str, can: &Can, all: &[(Option<Material>, u8)]| {
+        let needs = scan(text);
+        fit(&needs, &wish, Which::here(0), can, &numbered(all), false)
+    };
+    let free = two_colours(RED, BLUE);
+    let tied = format!("START_PRINT BED=60 TOOL=1\n{free}");
+    // Number 0 is blue, and number 1 red.
+    let (straight, crossed) = (
+        [(blue.clone(), 0), (red.clone(), 1)],
+        [(red.clone(), 0), (blue.clone(), 1)],
+    );
+    for can in [&own, &other] {
+        assert_eq!(fits(&free, can, &straight), Fit::Ready);
+        assert_eq!(fits(&free, can, &crossed), Fit::Ready);
+        assert_eq!(fits(&tied, can, &straight), Fit::Ready);
+        assert_eq!(fits(&tied, can, &crossed), Fit::Load(of("PLA", RED)));
+        // There is no number 1.
+        let without = [(blue.clone(), 0), (red.clone(), 2)];
+        assert_eq!(fits(&tied, can, &without), Fit::Never(Never::Filaments));
+    }
+    // One that says nothing begins with the first, unless the machine can be told otherwise.
+    let silent = "; filament_type = PLA\n; filament_colour = #0000ff\nM83\nG1 X20 E1 F1200\n";
+    let blue_wish = Wish {
+        colour: BLUE.into(),
+        ..Wish::default()
+    };
+    let fits = |can: &Can| {
+        let needs = scan(silent);
+        fit(
+            &needs,
+            &blue_wish,
+            Which::here(0),
+            can,
+            &numbered(&crossed),
+            false,
+        )
+    };
+    assert_eq!(fits(&own), Fit::Ready);
+    assert_eq!(fits(&other), Fit::Load(of("PLA", BLUE)));
 }
 
 /// Four layers, each in both colours.

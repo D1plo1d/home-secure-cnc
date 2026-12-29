@@ -50,10 +50,15 @@ fn gcode(layers: usize, special: &str) -> Vec<u8> {
 
 impl Printer {
     fn new(reach: &Reach, printed: PathBuf) -> Self {
+        Self::behind(reach, printed, 17125)
+    }
+
+    /// `port`: which Moonraker it is.
+    fn behind(reach: &Reach, printed: PathBuf, port: u16) -> Self {
         let mut relay = Relay::new(random).believing(MAKER);
         assert!(relay.beyond().is_none());
         assert!(relay.reach(reach));
-        let ports = [(8883, 18883), (990, 10990), (7125, 17125)];
+        let ports = [(8883, 18883), (990, 10990), (7125, port)];
         let wires = Sockets::new("127.0.0.1", &ports);
         Self {
             relay,
@@ -116,6 +121,12 @@ impl Printer {
 
     fn why(&self) -> &str {
         &self.relay.beyond().unwrap().why
+    }
+
+    /// The same, with a file whose numbers are those of the printer.
+    fn does_nearly_everything(&mut self) {
+        self.feeds.from = std::array::from_fn(|i| i as u8);
+        self.does_everything();
     }
 
     /// Everything that is the same whatever it speaks.
@@ -282,6 +293,42 @@ fn a_real_moonraker() {
     assert_eq!(printer.relay.status().state, State::Stopped(Fault::Pressed));
     printer.relay.command(Command::Clear).unwrap();
     printer.until("on again", |r| r.status().state == State::Idle);
+}
+
+/// Klipper has no word for where a filament comes from, so the file's numbers are changed.
+#[test]
+#[ignore = "needs tools/printers/run.sh"]
+fn other_printers_with_klipper() {
+    for (name, port, places) in [
+        ("heads", 17126, &["Head 1", "Head 2"][..]),
+        ("changer", 17127, &["Slot 1", "Slot 2", "Slot 3"]),
+    ] {
+        let printed = at(&format!("{name}/printed"));
+        let mut printer = Printer::behind(&moonraker(), printed.clone(), port);
+        printer.there();
+        let found = printer.relay.beyond().unwrap().places.clone();
+        assert!(found.iter().map(|p| &p.name[..]).eq(places.iter().copied()));
+        assert!(found.iter().all(|p| p.holds == Holds::Unsaid && !p.maps));
+        printer.does_nearly_everything();
+        // Number 1 of the file is in the first, and number 11 in the last.
+        let last = places.len() as u8 - 1;
+        printer.feeds.from = [0; FEEDS];
+        printer.feeds.from[11] = last;
+        // Longer than fits in one piece, with lines longer than any command.
+        let long = format!("; {}\n", "thumbnail".repeat(700));
+        let special = format!("T11\n{long}M104 T11 S210 ; T11\r\nT1\nT11\n");
+        let file = gcode(12, &special);
+        printer.start("numbered", file.clone());
+        printer.until("from the last", |r| r.status().feed == last);
+        assert_eq!(printer.over(), Ended::Done);
+        assert_eq!(printer.relay.status().at, file.len() as u32);
+        let wanted = String::from_utf8(file).unwrap();
+        let wanted = wanted
+            .replace("\nT1\n", "\nT0\n")
+            .replace("\nT11\n", &format!("\nT{last}\n"))
+            .replace("M104 T11 S210 ; T11", &format!("M104 T{last} S210 ; T11"));
+        assert!(fs::read_to_string(&printed).unwrap() == wanted);
+    }
 }
 
 #[test]

@@ -107,6 +107,9 @@ pub struct Needs {
     pub filaments: Vec<Strand>,
     /// How often it goes from one to another.
     pub changes: u32,
+    /// It hands the number of a filament to a macro, which nobody can tell from other numbers. So
+    /// each has to be where the file has it.
+    pub tied: bool,
     /// How long it takes, in seconds.
     pub seconds: u32,
     /// Fastest the spindle turns, turns a minute. Of a laser's job, the highest number behind

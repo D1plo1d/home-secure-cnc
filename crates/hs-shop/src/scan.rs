@@ -135,6 +135,7 @@ impl Scanner {
                 bits: String::new(),
                 filaments: Vec::new(),
                 changes: 0,
+                tied: false,
                 eyes: 0,
             },
             said_seconds: None,
@@ -278,6 +279,8 @@ impl Scanner {
             let has = |what: &[u8]| text.windows(what.len()).any(|all| all == what);
             self.needs.eyes |= u8::from(has(b" UP=1"));
             self.needs.eyes |= 2 * u8::from(has(b" MARK1=") || has(b" HOLE="));
+        } else if ties(text) {
+            self.needs.tied = true;
         } else if let Ok(line) = Line::read(text) {
             self.command(&line);
         }
@@ -528,6 +531,38 @@ fn time(text: &str) -> Option<u32> {
     any.then_some(seconds)
 }
 
+/// Whether a line hands the number of a filament to a macro: `START_PRINT TOOL=1`, or
+/// `PRINT_START T0_TEMP=215 T1_TEMP=0`.
+fn ties(text: &[u8]) -> bool {
+    let Ok(text) = core::str::from_utf8(text) else {
+        return false;
+    };
+    let text = text.split(';').next().unwrap_or("");
+    let mut words = text.split_ascii_whitespace();
+    let name = words.next().unwrap_or("").as_bytes();
+    let is_word = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
+    if !is_word(name.first()) || !is_word(name.get(1)) {
+        return false;
+    }
+    words.any(|word| {
+        let Some((key, value)) = word.split_once('=') else {
+            return false;
+        };
+        let key = key.to_ascii_uppercase();
+        let has_number = |rest: &str| rest.starts_with(|c: char| c.is_ascii_digit());
+        if key.strip_prefix('T').is_some_and(has_number) {
+            return true;
+        }
+        // Higher numbers are how hot one is to be.
+        let is_number = value
+            .trim_matches('"')
+            .parse::<u8>()
+            .is_ok_and(|no| no < 16);
+        let is_one = key == "T" || key.ends_with("EXTRUDER") || key.contains("TOOL");
+        is_number && is_one && !key.contains("CHANGE") && !key.contains("TEMP")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -689,6 +724,24 @@ mod tests {
             (needs.min, needs.max),
             ([-10.0, 25.0, -6.0], [40.0, 25.0, 5.0])
         );
+    }
+
+    #[test]
+    fn a_number_for_a_macro_ties_a_file() {
+        for (line, tied) in [
+            ("START_PRINT BED=60 TOOL=1", true),
+            ("PRINT_START T0_TEMP=215 T1_TEMP=0", true),
+            ("print_start initial_tool=\"0\" bed=60", true),
+            ("START_PRINT BED_TEMP=60 EXTRUDER=215", false),
+            ("START_PRINT EXTRUDER_TEMP=0 TOOL_TEMP=15", false),
+            ("MMU_START TOTAL_TOOLCHANGES=14", false),
+            ("ACTIVATE_EXTRUDER EXTRUDER=extruder1", false),
+            ("LAYER N=1 ; TOOL=1", false),
+            ("M104 T1 S200", false),
+            ("T1", false),
+        ] {
+            assert_eq!(ties(line.as_bytes()), tied, "{line}");
+        }
     }
 
     #[test]

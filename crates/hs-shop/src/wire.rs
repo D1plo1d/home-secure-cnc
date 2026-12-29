@@ -269,6 +269,7 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
         bits: cut(&needs.bits),
         filaments: needs.filaments.iter().map(from_strand).collect(),
         changes: needs.changes,
+        tied: needs.tied,
         eyes: needs.eyes.into(),
     }
 }
@@ -302,6 +303,7 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
         bits: short(from.bits)?,
         filaments: all(from.filaments, strand)?,
         changes: from.changes,
+        tied: from.tied,
         eyes: u8_of(from.eyes),
     })
 }

@@ -349,6 +349,8 @@ fn on_of((loaded, left, alone): &(Option<Material>, Option<f32>, bool)) -> On<'_
         loaded: loaded.as_ref(),
         left: *left,
         alone: *alone,
+        // Its own device knows.
+        at: None,
     }
 }
 

@@ -547,6 +547,8 @@ pub struct Station {
     pub config: StationConfig,
     /// Where its filament comes from, and what is there. There is always a first.
     pub spots: Vec<Spot>,
+    /// See [`SpotPlace::maps`](crate::SpotPlace).
+    pub(crate) maps: bool,
     /// Which of them it is from now, as far as it has been counted.
     pub(crate) feeds: usize,
     /// Where each filament of what it makes comes from, in the file's order.
@@ -633,6 +635,7 @@ impl Station {
             said: None,
             stood: (State::Idle, false, None),
             sent: 0,
+            maps: false,
             spots: match config.places.is_empty() {
                 true => [Spot::default()].into(),
                 false => config.places.iter().map(SpotPlace::empty).collect(),

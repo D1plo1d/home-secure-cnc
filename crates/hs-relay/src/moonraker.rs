@@ -8,7 +8,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use hs_cnc::{Command, Feeds};
+use hs_cnc::{Command, FEEDS, Feeds, Status, renumbered};
 use hs_shop::{Holds, Reach, SpotPlace, Way};
 use serde_json::Value;
 
@@ -42,6 +42,8 @@ struct Ask {
 enum Is {
     /// How it stands.
     Look,
+    /// What it has.
+    List,
     /// To print whatever comes next with one of its heads.
     Head,
     /// To print a file.
@@ -58,10 +60,80 @@ struct Sending {
     /// The last of the form, once all of the file has been taken in.
     left: usize,
     out: Vec<u8>,
+    /// Its numbers are changed on the way, and it goes in chunks: how long it is then nobody
+    /// knows before.
+    renames: Option<Renames>,
     connected: bool,
     reader: Reader,
     since: u64,
     which: Which,
+}
+
+/// A line of a file that is longer is no command that names a filament.
+const LINE: usize = 200;
+/// The most changes of filament that are remembered of a file.
+const TAKES: usize = 4096;
+
+/// Has the lines of a file call its filaments as the printer does.
+struct Renames {
+    feeds: Feeds,
+    /// Of a line that is not all there yet, unless it is too long.
+    line: Vec<u8>,
+    is_long: bool,
+    /// How much has gone on.
+    sent: u32,
+    /// From where on which filament is in use, by the printer's number.
+    takes: Vec<(u32, u8)>,
+}
+
+impl Renames {
+    fn new(feeds: Feeds) -> Self {
+        Self {
+            feeds,
+            line: Vec::new(),
+            is_long: false,
+            sent: 0,
+            takes: Vec::new(),
+        }
+    }
+
+    /// The next of the file. `is_last`: there is no more. What of it goes on is put behind
+    /// what is in `out`.
+    fn go_on(&mut self, bytes: &[u8], is_last: bool, out: &mut Vec<u8>) {
+        let before = out.len();
+        for piece in bytes.split_inclusive(|byte| *byte == b'\n') {
+            let ends = piece.ends_with(b"\n");
+            if self.is_long {
+                out.extend_from_slice(piece);
+                self.is_long = !ends;
+                continue;
+            }
+            self.line.extend_from_slice(piece);
+            if ends {
+                self.end_line(out, before);
+            } else if self.line.len() > LINE {
+                out.append(&mut self.line);
+                self.is_long = true;
+            }
+        }
+        if is_last {
+            self.end_line(out, before);
+        }
+        self.sent += (out.len() - before) as u32;
+    }
+
+    fn end_line(&mut self, out: &mut Vec<u8>, before: usize) {
+        let len = self.line.len();
+        // As much longer as two numbers can be.
+        self.line.resize(len + 8, 0);
+        let (len, takes) = renumbered(&mut self.line, len, &self.feeds).unwrap_or((len, None));
+        out.extend_from_slice(&self.line[..len]);
+        self.line.clear();
+        if let Some(takes) = takes.filter(|_| self.takes.len() < TAKES) {
+            let at = self.sent + (out.len() - before) as u32;
+            self.takes.push((at, takes));
+        }
+    }
 }
 
 pub(crate) struct Moonraker {
@@ -80,6 +152,13 @@ pub(crate) struct Moonraker {
     reader: Reader,
     /// The nozzle that is in use, as Klipper calls it.
     extruder: String,
+    /// Its print heads, or the places of its changer, and whether it has said which there are.
+    places: Vec<SpotPlace>,
+    knows: bool,
+    /// Whether it sends filaments elsewhere itself, as Snapmaker's U1.
+    maps: bool,
+    /// Of the file that it prints: see [`Renames::takes`].
+    takes: Vec<(u32, u8)>,
     sending: Option<Sending>,
     /// The connection for a file is to be made, or given up.
     begins: bool,
@@ -112,20 +191,39 @@ fn complaint(response: &Response) -> String {
     }
 }
 
-/// The print heads of Snapmaker's U1, and what it says is in them. Another printer says nothing,
-/// and has one.
+/// What a printer has more than one of, by all that there is of its Klipper: print heads, or
+/// places of a changer, for each of which there is a macro `T0`, `T1` and so on.
+fn places(objects: &Value) -> Vec<SpotPlace> {
+    let all = objects.as_array().map_or(&[][..], Vec::as_slice);
+    let has = |name: &str| {
+        let mut names = all.iter().filter_map(Value::as_str);
+        names.any(|there| there.eq_ignore_ascii_case(name))
+    };
+    let count = |name: &dyn Fn(usize) -> String| (0..FEEDS).take_while(|i| has(&name(*i))).count();
+    let heads = count(&|i| match i {
+        0 => "extruder".into(),
+        i => format!("extruder{i}"),
+    });
+    match heads {
+        0 | 1 => SpotPlace::several("Slot", count(&|i| format!("gcode_macro T{i}")) as u8),
+        heads => SpotPlace::several("Head", heads as u8),
+    }
+}
+
+/// The print heads of Snapmaker's U1, and what it says is in them. Another printer says nothing.
 fn heads(config: &Value) -> Vec<SpotPlace> {
     let all = |key: &str| config[key].as_array().map_or(&[][..], Vec::as_slice);
     let (kinds, colours) = (all("filament_type"), all("filament_color_rgba"));
     let mut heads = SpotPlace::several("Head", kinds.len().min(8) as u8);
     if kinds.len() < 2 {
-        return heads;
+        return Vec::new();
     }
     let text = |of: &[Value], i: usize| -> String {
         let text = of.get(i).and_then(Value::as_str);
         text.unwrap_or("").into()
     };
     for (i, head) in heads.iter_mut().enumerate() {
+        head.maps = true;
         head.holds = match all("filament_exist").get(i).and_then(Value::as_bool) {
             Some(false) => Holds::Nothing,
             _ => crate::holds(&text(kinds, i), &text(colours, i)),
@@ -148,6 +246,10 @@ impl Moonraker {
             looked: 0,
             reader: Reader::default(),
             extruder: "extruder".into(),
+            places: Vec::new(),
+            knows: false,
+            maps: false,
+            takes: Vec::new(),
             sending: None,
             begins: false,
             ends: false,
@@ -198,6 +300,7 @@ impl Moonraker {
             .retain(|ask| matches!(ask.is, Is::Head | Is::Print));
         told.there = false;
         told.problem = why.into();
+        self.knows = false;
     }
 
     fn talk(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told) {
@@ -249,6 +352,9 @@ impl Moonraker {
             return;
         }
         if self.asks.is_empty() && now.saturating_sub(self.looked) >= OFTEN {
+            if !self.knows {
+                self.ask(Is::List, "GET /printer/objects/list".into());
+            }
             let line = self.look();
             self.ask(Is::Look, line);
         }
@@ -297,17 +403,33 @@ impl Moonraker {
             }
             Is::Else if !good => self.refused = complaint(response),
             Is::Else | Is::Stop => self.refused.clear(),
+            // If it is not ready yet, it is asked again.
+            Is::List => {
+                let body: Value = crate::json(&response.body);
+                let objects = &body["result"]["objects"];
+                self.knows = good && objects.is_array();
+                if self.knows {
+                    self.places = places(objects);
+                }
+            }
             Is::Look => {
                 let body: Value = crate::json(&response.body);
                 let status = &body["result"]["status"];
                 if good && status.is_object() {
                     told.seen = self.see(status);
-                    told.places = heads(&status["print_task_config"]);
+                    let own = heads(&status["print_task_config"]);
+                    self.maps = !own.is_empty();
+                    if !self.maps && !self.knows {
+                        // It is not to be used before that is known.
+                        return;
+                    }
+                    told.places = if self.maps { own } else { self.places.clone() };
                     (told.there, told.is_new) = (true, true);
                     told.problem.clear();
                     return;
                 }
                 // Klipper itself is not there, or this device is not let in.
+                self.knows = false;
                 told.there = false;
                 told.problem = complaint(response);
             }
@@ -358,9 +480,21 @@ impl Moonraker {
             want: of("target"),
             used: number("print_stats", "filament_used"),
             error: 0,
-            feed: text("toolhead", "extruder")
-                .strip_prefix("extruder")
-                .map_or(0, |no| no.parse().unwrap_or(0)),
+            feed: match text("toolhead", "extruder").strip_prefix("extruder") {
+                Some(no) if !no.is_empty() => no.parse().unwrap_or(0),
+                // Which place of its changer is in use not every one says, so that goes by how far
+                // it is in the file.
+                _ if self
+                    .places
+                    .first()
+                    .is_some_and(|p| p.name.starts_with("Slot")) =>
+                {
+                    let mut takes = self.takes.iter().rev();
+                    let now = takes.find(|(from, _)| *from as f32 <= at);
+                    now.map_or(Status::NOBODY_KNOWS, |(_, takes)| *takes)
+                }
+                _ => 0,
+            },
             speed: number("gcode_move", "speed_factor").unwrap_or(1.0),
             // Klipper's words go on for lines.
             says: says
@@ -434,11 +568,13 @@ impl Moonraker {
         };
         let name = core::mem::take(&mut sending.name);
         let which = core::mem::take(&mut sending.which);
+        let renames = sending.renames.take();
+        self.takes = renames.map_or(Vec::new(), |renames| renames.takes);
         self.sending = None;
         wires.drop(FILE);
         match over {
             Ok(()) => {
-                if let Some(feeds) = self.feeds.take() {
+                if let Some(feeds) = self.feeds.take().filter(|_| self.maps) {
                     // The printer forgets that after it.
                     let mut used: Vec<u8> =
                         which.all().map(|no| feeds.from[usize::from(no)]).collect();
@@ -475,17 +611,25 @@ impl Language for Moonraker {
              --{EDGE}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}.gcode\"\r\n\
              Content-Type: application/octet-stream\r\n\r\n"
         );
-        let last = last();
-        let whole = first.len() as u64 + u64::from(len) + last.len() as u64;
+        let renames = feeds.filter(|_| !self.maps).map(Renames::new);
+        let whole = first.len() as u64 + u64::from(len) + last().len() as u64;
+        let long = match renames {
+            Some(_) => "Transfer-Encoding: chunked".into(),
+            None => format!("Content-Length: {whole}"),
+        };
         let more = format!(
-            "Content-Type: multipart/form-data; boundary={EDGE}\r\nContent-Length: {whole}\r\nConnection: close\r\n"
+            "Content-Type: multipart/form-data; boundary={EDGE}\r\n{long}\r\nConnection: close\r\n"
         );
         let mut out = self.head("POST /server/files/upload", &more);
-        out.extend_from_slice(first.as_bytes());
+        match renames {
+            Some(_) => put_chunk(&mut out, first.as_bytes()),
+            None => out.extend_from_slice(first.as_bytes()),
+        }
         self.sending = Some(Sending {
             name: name.into(),
             left: len as usize,
             out,
+            renames,
             connected: false,
             reader: Reader::default(),
             since: 0,
@@ -502,11 +646,26 @@ impl Language for Moonraker {
 
     fn feed(&mut self, bytes: &[u8]) {
         if let Some(sending) = &mut self.sending {
-            sending.out.extend_from_slice(bytes);
             sending.left -= bytes.len();
             sending.which.look(bytes);
-            if sending.left == 0 {
-                sending.out.extend_from_slice(last().as_bytes());
+            let is_last = sending.left == 0;
+            match &mut sending.renames {
+                Some(renames) => {
+                    let mut chunk = Vec::with_capacity(bytes.len() + LINE);
+                    renames.go_on(bytes, is_last, &mut chunk);
+                    put_chunk(&mut sending.out, &chunk);
+                    if is_last {
+                        put_chunk(&mut sending.out, last().as_bytes());
+                        // One of no length is the end.
+                        sending.out.extend_from_slice(b"0\r\n\r\n");
+                    }
+                }
+                None => {
+                    sending.out.extend_from_slice(bytes);
+                    if is_last {
+                        sending.out.extend_from_slice(last().as_bytes());
+                    }
+                }
             }
         }
     }
@@ -552,6 +711,15 @@ impl Language for Moonraker {
             self.asks.push_back(ask);
         }
         true
+    }
+}
+
+/// A piece of something in chunks, if there is anything of it.
+fn put_chunk(out: &mut Vec<u8>, bytes: &[u8]) {
+    if !bytes.is_empty() {
+        out.extend_from_slice(format!("{:x}\r\n", bytes.len()).as_bytes());
+        out.extend_from_slice(bytes);
+        out.extend_from_slice(b"\r\n");
     }
 }
 

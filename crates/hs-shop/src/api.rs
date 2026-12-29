@@ -1158,7 +1158,7 @@ impl<F: Files> Shop<F> {
         let left = self.left_on(station);
         write_live(j, &status, left, &station.config.boards, drive.lacks());
         write_beyond(j, drive.beyond());
-        if station.spots.len() > 1 && status.job {
+        if station.spots.len() > 1 && status.job && status.feed != Status::NOBODY_KNOWS {
             j.count("feeds", station.spot_at(status.feed) as u32);
         }
         if let (1.., [now, to, _]) = status.nozzle {
