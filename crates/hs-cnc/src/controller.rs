@@ -2372,7 +2372,7 @@ impl<const N: usize> Controller<N> {
                     return self.command(Command::Heat(heater.into(), to[0]));
                 }
                 let set = Works::told(&what, to).ok_or(Refusal::CannotDo)?;
-                self.extras.set(&self.profile.extras, at.into(), set);
+                self.extras.set(at.into(), set);
                 Ok(())
             }
             Command::Light(at, light, to) => {
@@ -2381,11 +2381,7 @@ impl<const N: usize> Controller<N> {
                 match what.map(|extra| extra.what) {
                     Some(What::Chain(count, ..)) if sound && (1..=count).contains(&light) => {
                         let colour = to.map(|v| (v * 255.0 + 0.5) as u8);
-                        self.extras.set(
-                            &self.profile.extras,
-                            at.into(),
-                            Set::Colour(light, colour, true),
-                        );
+                        self.extras.set(at.into(), Set::Colour(light, colour, true));
                         Ok(())
                     }
                     _ => Err(Refusal::CannotDo),
@@ -5792,7 +5788,7 @@ impl<const N: usize> Controller<N> {
             // The nozzle, the bed and the part's fan are known. What it had everything else do
             // is found out like this.
             match change {
-                Change::Extra(at, set) => self.extras.set(&self.profile.extras, at.into(), set),
+                Change::Extra(at, set) => self.extras.set(at.into(), set),
                 Change::Heat(which, to) => {
                     match (0..EXTRUDERS).find(|i| self.nozzle_of(*i) == Some(which)) {
                         // They get warm when it is their turn.
@@ -5827,7 +5823,7 @@ impl<const N: usize> Controller<N> {
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
             }
-            Change::Extra(at, set) => self.extras.set(&self.profile.extras, at.into(), set),
+            Change::Extra(at, set) => self.extras.set(at.into(), set),
             Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
