@@ -1086,6 +1086,34 @@ impl<F: Files> On<'_, F> {
                 let give_up = (Look::Side, "Give up", Act::Show(Page::GiveUp));
                 self.say("The power is going", text, false, &[give_up]);
             }
+            Reason::Sheet => {
+                let text = "The nozzle did not find one. Put one on, all of the way to the back.";
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                self.say("Is there a sheet on the bed?", text, false, &choices);
+            }
+            Reason::Uneven => {
+                let text = "It can hang itself straight: it goes all of the way down until its motors slip, which is loud. Nothing may lie below it.";
+                let choices = [
+                    (
+                        Look::Main,
+                        "Hang it straight",
+                        self.command(CommandWhat::Align),
+                    ),
+                    (Look::Side, "Carry on", resume),
+                ];
+                self.say("The bed leans", text, false, &choices);
+            }
+            Reason::Ceiling => {
+                let text = "The bed goes far up again. What is made already may run into the lid. If there is room, carry on.";
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                self.say("Is there room above?", text, false, &choices);
+            }
             Reason::Dirty => {
                 let choices = [
                     (Look::Main, "Carry on", resume),
