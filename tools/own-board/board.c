@@ -121,11 +121,11 @@ feels(int i)
 
 static struct wire {
     uint8_t pin;
-    uint64_t told_at;
-    uint8_t told[2048]; // the wire at every quarter of a bit
-    uint32_t told_len;
-    uint8_t before;
-    uint64_t changed_at;
+    // When it has changed since somebody began to say something: it fell first
+    uint64_t changed_at[128];
+    uint32_t changes;
+    // How long a bit takes, which a driver goes by the first four of
+    uint32_t bit;
     uint8_t reply[10 * 8];
     uint64_t reply_at;
     uint32_t reply_bits;
@@ -146,22 +146,15 @@ static void wire_let_go(struct wire *w);
 static void
 wire_is(struct wire *w, uint8_t value, uint64_t at)
 {
+    uint32_t n = w->changes;
     // High for longer than any byte: what was said before is over
-    if (w->told_len && w->before && !value && at - w->changed_at > 12 * BIT)
+    if (n && n % 2 == 0 && !value && at - w->changed_at[n - 1] > 12 * BIT) {
         wire_let_go(w);
-    w->changed_at = at;
-    if (!w->told_len && value)
-        return;
-    if (!w->told_len) {
-        w->told_at = at;
-        w->before = 0;
-        w->told[w->told_len++] = 0;
-        return;
+        n = 0;
     }
-    uint32_t end = (at - w->told_at) * 4 / BIT;
-    while (w->told_len < end && w->told_len < sizeof(w->told))
-        w->told[w->told_len++] = w->before;
-    w->before = value;
+    // It falls and rises by turns
+    if (value == n % 2 && n < 128)
+        w->changed_at[w->changes++] = at;
 }
 
 static uint8_t
@@ -187,17 +180,22 @@ is_told(struct driver *d, uint8_t reg, uint32_t value)
 static void
 wire_let_go(struct wire *w)
 {
-    if (!w->told_len)
+    uint32_t n = w->changes;
+    if (!n)
         return;
-    // The high bits at its end do not show
-    while (w->told_len < sizeof(w->told) && w->told_len % 40)
-        w->told[w->told_len++] = 1;
+    uint64_t start = w->changed_at[0];
+    w->bit = n > 4 ? (w->changed_at[4] - start + 2) / 4 : BIT;
+    uint32_t bits = (w->changed_at[n - 1] - start + w->bit / 2) / w->bit;
+    int count = (bits + 9) / 10;
     uint8_t bytes[8] = {};
-    int count = w->told_len / 40;
-    for (int i = 0; i < count && i < 8; i++)
-        for (int j = 0; j < 8; j++)
-            bytes[i] |= w->told[4 * (10 * i + 1 + j) + 2] << j;
-    w->told_len = 0;
+    for (int i = 0, k = 0; i < count && i < 8; i++)
+        for (int j = 0; j < 8; j++) {
+            uint64_t at = start + (10 * i + 1 + j) * w->bit + w->bit / 2;
+            while (k < n && w->changed_at[k] <= at)
+                k++;
+            bytes[i] |= (k % 2 == 0) << j;
+        }
+    w->changes = 0;
     w->reply_bits = 0;
     struct driver *d = NULL;
     for (int i = 0; i < driver_count; i++)
@@ -220,7 +218,8 @@ wire_let_go(struct wire *w)
     uint8_t out[8] = { 0x05, 0xff, reg, value >> 24, value >> 16, value >> 8
                        , value };
     out[7] = crc8(out, 7);
-    w->reply_at = now + 24 * BIT;
+    // It counts from the middle of the last bit
+    w->reply_at = now + 23 * w->bit + w->bit / 2;
     for (int i = 0; i < 8; i++) {
         w->reply[w->reply_bits++] = 0;
         for (int j = 0; j < 8; j++)
@@ -234,7 +233,7 @@ wire_read(struct wire *w)
 {
     if (now < w->reply_at || !w->reply_bits)
         return 1;
-    uint32_t bit = (now - w->reply_at) / BIT;
+    uint32_t bit = (now - w->reply_at) / w->bit;
     return bit < w->reply_bits ? w->reply[bit] : 1;
 }
 
@@ -597,7 +596,6 @@ main(int argc, char **argv)
                                   , .diag = p[4] };
             driver_count++;
             if (!wire_of(p[0])) {
-                wires[wire_count].before = 1;
                 wires[wire_count++].pin = p[0];
             }
         }
