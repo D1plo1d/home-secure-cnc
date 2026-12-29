@@ -22,14 +22,16 @@ STATE = {"gcode_state": "IDLE", "subtask_name": "", "mc_percent": 0, "layer_num"
          "mc_remaining_time": 0, "nozzle_temper": 24.5, "nozzle_target_temper": 0,
          "bed_temper": 23.1, "bed_target_temper": 0, "spd_mag": 100, "spd_lvl": 2,
          "print_error": 0, "padding": "x" * 20000,
-         # An AMS with blue, nothing, white and something that it does not know, and a holder.
+         # An AMS with blue, nothing, white and something that it does not know, an AMS HT, and a
+         # holder.
          "ams": {"ams": [{"id": "0", "humidity": "4", "tray": [
              {"id": "0", "tray_type": "PLA", "tray_color": "0000FFFF"}, {"id": "1"},
              {"id": "2", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
-             {"id": "3", "tray_type": "", "tray_color": "00000000"}]}],
-             "ams_exist_bits": "1", "tray_exist_bits": "d", "tray_now": "255"},
+             {"id": "3", "tray_type": "", "tray_color": "00000000"}]},
+             {"id": "128", "humidity": "4", "tray": [{"id": "0", "tray_type": "PETG", "tray_color": "00FF00FF"}]}],
+             "ams_exist_bits": "11", "tray_exist_bits": "1000d", "tray_now": "255"},
          "vt_tray": {"id": "254", "tray_type": "TPU", "tray_color": "00000000"}}
-job, resumed, stop = None, threading.Event(), threading.Event()
+job, resumed, stop, watched = None, threading.Event(), threading.Event(), threading.Event()
 
 try:
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id="printer")
@@ -54,18 +56,36 @@ def go(asked):
         gcode = z.read(asked["param"])
         assert z.testzip() is None
     used = {int(n) for n in re.findall(rb"^T(\d\d?)$", gcode, re.M)}
-    if asked["use_ams"] and any(asked["ams_mapping"][n] < 0 for n in used):
+    # As the newer ones do, by the second list. The first has to say the same.
+    places = [(p["ams_id"], p["slot_id"]) for p in asked["ams_mapping2"]]
+    called = [a if a >= 128 else 4 * a + s for a, s in places]
+    if asked["use_ams"] and (any(places[n] == (255, 255) for n in used)
+                             or asked["ams_mapping"] != [-1 if at == 255 or s == 255 else at
+                                                         for at, (_, s) in zip(called, places)]):
         return change(gcode_state="PAUSE", print_error=0x07008012)
+    holder = None
     change(gcode_state="RUNNING", nozzle_target_temper=220, bed_target_temper=65)
-    at = 0
+    read = 0
     for line in gcode.splitlines(True):
-        at += len(line)
+        read += len(line)
         if (found := re.fullmatch(rb"T(\d\d?)\n", line)) and asked["use_ams"]:
             # As all of them do: only what is new of it.
-            report({"command": "push_status", "ams": {"tray_now": str(asked["ams_mapping"][int(found[1])])}})
+            at = called[int(found[1])]
+            if holder not in (None, at == 255):
+                # Somebody pulls out what is in the way or puts in what is on the holder. Then
+                # it wants to know whether that comes out.
+                change(gcode_state="PAUSE", print_error=0x07FF8006 if at == 255 else 0x07FF8003)
+                time.sleep(1.5)
+                if at == 255:
+                    watched.clear()
+                    change(print_error=0x07FF8007)
+                    watched.wait()
+                change(gcode_state="RUNNING", print_error=0)
+            holder = at == 255
+            report({"command": "push_status", "ams": {"tray_now": str({255: 254, 128: 16}.get(at, at))}})
         if line.startswith(b";LAYER:"):
             time.sleep(0.08)
-            change(layer_num=int(line[7:]) + 1, mc_percent=100 * at // len(gcode), mc_remaining_time=3,
+            change(layer_num=int(line[7:]) + 1, mc_percent=100 * read // len(gcode), mc_remaining_time=3,
                    nozzle_temper=219.8, bed_temper=64.9)
         while line.startswith(b";WAIT") and not (resumed.is_set() or stop.is_set()):
             time.sleep(0.05)
@@ -101,6 +121,9 @@ def heard(_client, _user, message):
     elif command == "resume":
         change(gcode_state="RUNNING")
         resumed.set()
+    elif command == "ams_control":
+        assert asked["param"] == "done"
+        watched.set()
     elif command == "stop":
         stop.set()
     elif command == "print_speed":

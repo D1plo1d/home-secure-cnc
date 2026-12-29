@@ -3013,7 +3013,7 @@ pub struct Spot {
     pub loaded: Option<Material>,
     /// In mm, if that is known.
     pub left: Option<f32>,
-    /// Nothing from there goes into a print together with what is elsewhere.
+    /// It goes into a print together with what is elsewhere only if somebody changes it by hand.
     pub alone: bool,
 }
 

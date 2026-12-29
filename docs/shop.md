@@ -164,7 +164,9 @@ file hands to a macro of one's own, such as `START_PRINT TOOL=1`.
 head, and the queue says so. "Change them by hand, 14 times" lets it print there all the same:
 at each change it waits, says which one is next, and leads through it like any change. A roll that
 was on before in that print is taken for the same again. A printer never does that without being
-told, as it would wait for somebody all the time. Those with their maker's firmware cannot.
+told, as it would wait for somebody all the time. Those with their maker's firmware cannot, but
+for a Bambu Lab's holder beside its AMS: "Use the holder: up to 14 changes by hand". Without that
+yes, and wherever a slot of the AMS will do, what is on the holder stays out of such prints.
 
 Each metre comes off the roll that it came from. Printers of before this leave files with
 several filaments to others.

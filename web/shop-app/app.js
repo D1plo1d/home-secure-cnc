@@ -525,15 +525,17 @@ function packageCard(pack, isFirst = true, job = null) {
     const gone = (part.lent || []).filter((l) => !l.up);
     if (gone.length) return `<p class="small muted">${esc([...new Set(gone.map((l) => l.name))].join(" and "))} had begun on it, and cannot be reached. <button data-act="unlend" data-id="${pack.id}" data-part="${part.id}"><u>It is not being made</u></button></p>`;
     if (part.away && part.away === part.making && part.fit !== "ready") return "";
-    if (part.fit === "never" && part.why === "filaments") {
-      const { needs } = shop.files.find((f) => f.id === part.files[0]) || {}, able = shop.stations.some((s) => has(s, "printer") && !s.relay && spotsOf(s).length === 1);
-      return `<p class="small danger">${NEVER.filaments}.${able ? ` <button data-act="by-hand" data-id="${pack.id}" data-part="${part.id}"><u>Change them by hand, ${many(needs?.changes || 1, "time")}</u></button>` : ""}</p>`;
-    }
+    // Somebody could change filaments during the print: on a printer with one place for it all of
+    // them, and on a Bambu Lab what is on its holder.
+    const { needs } = (part.hand && shop.files.find((f) => f.id === part.files[0])) || {}, times = many(needs?.changes || 1, "time");
+    const single = shop.stations.some((s) => has(s, "printer") && !s.relay && spotsOf(s).length === 1);
+    const hand = part.hand ? ` <button data-act="by-hand" data-id="${pack.id}" data-part="${part.id}"><u>${single ? `Change them by hand, ${times}` : `Use the holder: ${needs?.changes > 1 ? "up to " : ""}${many(needs?.changes || 1, "change")} by hand`}</u></button>` : "";
+    if (part.fit === "never" && part.why === "filaments") return `<p class="small danger">${NEVER.filaments}.${hand}</p>`;
     if (part.fit === "never") {
       const strong = part.why === "spindle" && shop.files.find((f) => f.id === part.files[0])?.needs;
       return `<p class="small danger">${strong?.kind === "laser" ? `Written for a laser whose full power is at least S${Math.round(strong.spindle)}, which is more than here. It would burn too much` : NEVER[part.why] || "No machine here can make it"}</p>`;
     }
-    if (part.fit === "load" && !part.making) return `<p class="small muted">Waits for ${material(part.load)}</p>`;
+    if (part.fit === "load" && !part.making) return `<p class="small muted">Waits for ${material(part.load)}${hand && `.${hand}`}</p>`;
     if (part.fit === "wait" && !part.making) return `<p class="small muted">Waits until ${material(part.load)} is on a printer. <button data-act="may-ask" data-id="${pack.id}" data-part="${part.id}"><u>Have one ask for it</u></button></p>`;
     return "";
   };

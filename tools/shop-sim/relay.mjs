@@ -139,6 +139,27 @@ try {
   for (const name of ["U1", "P1S"]) await tap(card(name), "It came out well");
   step("and prints in two colours");
 
+  // One of them is on the holder, where a person changes it: only once somebody has agreed to that.
+  const soft = two.replace("PLA;PLA", "TPU;PLA").replace("#FAFAFA", "#000000");
+  await about("P1S");
+  await tap(sheet, "Change Holder");
+  await tap(sheet, "black");
+  await tap(sheet, "black TPU is in it");
+  await app.locator("#files").setInputFiles([{ name: "Hinge.gcode.3mf", mimeType: "model/3mf", buffer: packed(soft) }]);
+  await sheet.getByRole("button", { name: /^Make 1 part/ }).click();
+  const package_ = app.locator(".package", { hasText: "Hinge" }).first();
+  await picture("holder");
+  await package_.getByRole("button", { name: /^Use the holder: / }).click();
+  await card("P1S").getByText(/^Push the filament/).first().waitFor({ timeout: 60000 });
+  await card("P1S").getByText(/^Look whether filament/).first().waitFor({ timeout: 20000 });
+  await picture("by-hand");
+  await tap(card("P1S"), "Carry on");
+  await card("P1S").getByText("Hinge is done").waitFor({ timeout: 60000 });
+  const places = JSON.parse(readFileSync(join(place, "bambu/printed.json"), "utf8")).ams_mapping2.map((p) => `${p.ams_id}.${p.slot_id}`);
+  check(places.join() === "255.0,0.0", `the black from the holder, the blue from the first slot (${places})`);
+  await tap(card("P1S"), "It came out well");
+  step("the holder goes together with the AMS, if somebody changes it by hand");
+
   // The device is off for a while, and the printer goes on by itself.
   await app.locator("#files").setInputFiles([{ name: "Long.gcode.3mf", mimeType: "model/3mf", buffer: packed(gcode("Bambu Lab P1S", "PLA", 30, ";WAIT")) }]);
   await sheet.getByRole("button", { name: /^Make 1 part/ }).click();
