@@ -87,6 +87,8 @@ pub struct Macros {
     /// `SAVE_VARIABLE`'s, as Python writes them.
     kept: Vec<(String, String)>,
     levels: Vec<Level>,
+    /// What it said last, all of it.
+    gave: Vec<u8>,
     /// The job that variables are of.
     job: u32,
     /// What is to be run that no job calls, and what will have to be.
@@ -146,6 +148,41 @@ fn looks(line: &str) -> bool {
     let name = command(line.as_bytes());
     LOOK.iter()
         .any(|look| name.eq_ignore_ascii_case(look.as_bytes()))
+}
+
+/// Whether a line is something for people to see.
+fn is_said(line: &str) -> bool {
+    let name = command(line.as_bytes());
+    ["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]
+        .iter()
+        .any(|say| name.eq_ignore_ascii_case(say.as_bytes()))
+}
+
+/// Whether nothing goes on until what a line says is done: only then is what comes next said.
+fn blocks(line: &str) -> bool {
+    const BLOCK: [&str; 17] = [
+        "PROBE_READY",
+        "G28",
+        "G29",
+        "M109",
+        "M190",
+        "M400",
+        "TEMPERATURE_WAIT",
+        "PROBE",
+        "PROBE_ACCURACY",
+        "BED_MESH_CALIBRATE",
+        "BED_TILT_CALIBRATE",
+        "SCREWS_TILT_CALCULATE",
+        "Z_TILT_ADJUST",
+        "QUAD_GANTRY_LEVEL",
+        "PID_CALIBRATE",
+        "SHAPER_CALIBRATE",
+        "Z_OFFSET_CALIBRATION",
+    ];
+    let name = command(line.as_bytes());
+    BLOCK
+        .iter()
+        .any(|block| name.eq_ignore_ascii_case(block.as_bytes()))
 }
 
 const ERRAND: usize = usize::MAX;
@@ -273,7 +310,9 @@ impl Macros {
             self.job = stands.job;
             self.begin();
         }
-        if let Some(line) = call {
+        if let Some(line) = call.filter(|line| line.starts_with(b"PROBE_PREPARE ")) {
+            self.prepare(&String::from_utf8_lossy(line), stands)?;
+        } else if let Some(line) = call {
             self.levels.clear();
             self.placed = false;
             if line.is_empty() {
@@ -283,6 +322,7 @@ impl Macros {
                 self.obey(&line, stands, out)?;
             }
         }
+        let mut waits = false;
         while let Some(level) = self.levels.last_mut() {
             let rest = &level.lines[level.at..];
             if rest.is_empty() {
@@ -291,16 +331,53 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.is_called(&line).is_some() || looks(&line);
+            let calls = self.is_called(&line).is_some() || looks(&line) || waits && is_said(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
+                self.gave.clone_from(out);
                 return Ok(false);
             }
             if let Some(level) = self.levels.last_mut() {
                 level.at = (level.at + end + 1).min(level.lines.len());
             }
+            waits |= blocks(&line);
             self.obey(&line, stands, out)?;
         }
+        self.gave.clone_from(out);
         Ok(true)
+    }
+
+    /// The probe is about to feel something, or has: its `activate_gcode` or `deactivate_gcode`
+    /// comes next, and then what was said last and not read yet.
+    fn prepare(&mut self, line: &str, stands: &Stands) -> Result<(), Error> {
+        let number = |key| {
+            told(line, key)?
+                .parse::<usize>()
+                .map_err(|_| Error(line.into()))
+        };
+        let (out, inside, left) = (number("OUT")?, number("INSIDE")?, number("LEFT")?);
+        if inside == 0 {
+            self.levels.clear();
+        } else {
+            let from = self.gave.len().saturating_sub(left);
+            let rest = String::from_utf8_lossy(&self.gave[from..]).into_owned();
+            self.then(rest);
+        }
+        let key = ["deactivate_gcode", "activate_gcode"][out.min(1)];
+        let probe = self.sections.iter().find(|section| section.name == "probe");
+        let gcode = probe.and_then(|probe| probe.get(key)).unwrap_or("");
+        let wrong = |why: Error| Error(format!("[probe] {key}: {}", why.0));
+        let nodes = parse::template(gcode).map_err(wrong)?;
+        let names = Vec::from([
+            ("params".into(), Value::dict(Vec::new())),
+            ("rawparams".into(), Value::text("")),
+            ("printer".into(), Value::Printer),
+        ]);
+        let (lines, stops) = self.render(&nodes, names, stands).map_err(wrong)?;
+        self.then(match stops {
+            true => "M112".into(),
+            false => lines + "\nPROBE_READY",
+        });
+        Ok(())
     }
 
     fn which(&self, line: &str) -> Option<usize> {

@@ -806,3 +806,29 @@ fn a_frame_gets_longer_as_it_gets_warm() {
     assert!((at - 5.0).abs() < 0.005, "{at}");
     sound(&m);
 }
+
+#[test]
+fn a_switch_is_touched_once_if_there_is_nowhere_to_go_back_to() {
+    let once = "homing_speed: 50\nhoming_retract_dist: 0";
+    let text = format!("{SLINGER}[probe]\nz_offset: 1.0\n{HOT}").replace("homing_speed: 50", once);
+    for start in [[80.0, 30.0, 12.0], [0.0, 0.0, 2.0]] {
+        let mut m = machine(&text, start);
+        m.controller.command(ALL).unwrap();
+        let mut turns = 0;
+        let mut last = [m.position()[1], 0.0];
+        while !m.finish(0) && m.controller.status().state != State::Idle {
+            m.run(10);
+            let by = m.position()[1] - last[0];
+            turns += u32::from(by * last[1] < 0.0);
+            last = [last[0] + by, if by == 0.0 { last[1] } else { by }];
+        }
+        assert!(m.finish(120), "{:?}", m.controller.status().state);
+        sound(&m);
+        let at = m.controller.status().position;
+        let is = m.position();
+        for i in 0..2 {
+            assert!((f64::from(at[i]) - is[i]).abs() < 0.05, "{at:?} {is:?}");
+        }
+        assert!(turns <= 2, "{turns}");
+    }
+}

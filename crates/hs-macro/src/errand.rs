@@ -121,9 +121,12 @@ pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Err
             "insert_gcode",
             "press_gcode",
             "release_gcode",
+            "activate_gcode",
+            "deactivate_gcode",
         ] {
             let is_it = match key {
                 "gcode" => section.name == "idle_timeout",
+                "activate_gcode" | "deactivate_gcode" => section.name == "probe",
                 "press_gcode" | "release_gcode" => section.name.starts_with("gcode_button "),
                 _ => is_sensor(&section.name),
             };

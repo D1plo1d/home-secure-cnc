@@ -418,6 +418,11 @@ impl Script {
         self.id = self.id.wrapping_add(1);
     }
 
+    /// How many bytes are here that nobody has read yet, if there is one.
+    pub(crate) fn left(&self) -> Option<usize> {
+        self.is_on.then_some(self.len - self.at)
+    }
+
     pub(crate) fn forget(&mut self) {
         (self.is_on, self.asks) = (false, None);
     }

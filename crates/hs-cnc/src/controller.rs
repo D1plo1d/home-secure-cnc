@@ -749,6 +749,8 @@ enum Then {
     /// Go there by the switches alone, whatever the job counts from and however uneven the bed
     /// is, so fast.
     Go([Option<f32>; 3], f32),
+    /// The probe's own lines have been gone through.
+    Prepared,
     /// It is there. Whether it followed the bed before.
     Gone(bool),
     /// How twisted the gantry is along an axis: how many places, from where, and to where.
@@ -1276,6 +1278,13 @@ pub struct Controller<const N: usize> {
     limp: u16,
     swells: Swells,
     lifts_anew: bool,
+    /// Whether what a probe needs before it feels something has been done, by lines of its own.
+    prepared: bool,
+    /// It has to be done anew for the touch that comes.
+    anew: bool,
+    /// Such lines are gone through now: whether they are those before, where the head was, and
+    /// whether a macro waits for them.
+    within: Option<(bool, [f32; 3], bool)>,
     /// Whether a job has the mesh looked up for another nozzle.
     shifted: bool,
     /// The head is being shaken, and whether something measures that.
@@ -1520,6 +1529,9 @@ impl<const N: usize> Controller<N> {
             limp: 0,
             swells: Swells::new(profile.more.swelling.as_ref()),
             lifts_anew: false,
+            prepared: false,
+            anew: false,
+            within: None,
             shifted: false,
             shaking: None,
             measured: false,
@@ -2556,6 +2568,7 @@ impl<const N: usize> Controller<N> {
         // Where a delta's head is, nobody knows until all of it has homed.
         self.homing = None;
         self.leveling = None;
+        self.within = None;
         self.shaking = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
@@ -2813,6 +2826,7 @@ impl<const N: usize> Controller<N> {
                 }
                 false
             }
+            State::Homing if self.within.is_some() => self.run(),
             State::Homing if self.leveling.is_some() => self.level_on(),
             State::Homing if self.adjust.is_some() => self.adjust_on(),
             State::Homing if self.shaking.is_some() => self.shake_on(),
@@ -3182,6 +3196,21 @@ impl<const N: usize> Controller<N> {
     }
 
     fn fail(&mut self, trouble: Trouble) {
+        // What a probe needs before it can feel something.
+        if let Some((.., inside)) = self.within.take() {
+            let job = self.leveling.take().map(|now| now.job);
+            let job = job.or(self.homing.take().map(|now| now.job));
+            (self.homing, self.seek) = (None, None);
+            if !inside {
+                self.script.forget();
+            }
+            self.follow_as_before();
+            self.go_on(job.unwrap_or(false));
+            if job != Some(true) {
+                self.tell(Told::Failed(trouble));
+                return;
+            }
+        }
         if self.calling || self.state == State::Errand {
             return self.fail_errand(trouble);
         }
@@ -3369,6 +3398,10 @@ impl<const N: usize> Controller<N> {
             Then::Nothing => {}
             Then::Done => self.end_errand(),
             Then::Cool => self.hold = Some(Hold::Cool),
+            // Not within one another.
+            Then::Home(_) | Then::Level | Then::Feel(..) if self.within.is_some() => {
+                self.fail(Trouble::CannotDo);
+            }
             Then::Home(axes) => self.home(axes, true),
             Then::Level => {
                 self.level(true);
@@ -3390,6 +3423,11 @@ impl<const N: usize> Controller<N> {
             Then::Force(force) => self.force = Some(force),
             Then::Go(to, speed) => {
                 if let Err(trouble) = self.go_by_hand(to, speed) {
+                    self.fail(trouble);
+                }
+            }
+            Then::Prepared => {
+                if let Err(trouble) = self.is_prepared() {
                     self.fail(trouble);
                 }
             }
@@ -4145,6 +4183,10 @@ impl<const N: usize> Controller<N> {
                 let extruder = Self::extruder_named(name).ok_or(Trouble::CannotDo)?;
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
+            }
+            b"PROBE_READY" => {
+                sound()?;
+                self.after(Then::Prepared);
             }
             b"GO_BY_HAND" => {
                 sound()?;
@@ -5855,6 +5897,7 @@ impl<const N: usize> Controller<N> {
             *axis &= !by_hand;
         }
         self.lifts_anew = axes[2];
+        self.prepared = false;
         self.homing = Some(Homing {
             axes,
             z,
@@ -5964,6 +6007,15 @@ impl<const N: usize> Controller<N> {
 
     /// Has the probe's pin go out or in. Whether it is there: always, if it has none.
     fn set_pin(&mut self, out: bool) -> bool {
+        if let Some(each) = self
+            .profile
+            .more
+            .prepares
+            .filter(|_| self.tool != Kind::Mill)
+        {
+            // Once for all, it stays ready until the end.
+            return !out && !each || self.prepare(out);
+        }
         if !self.profile.probe.is_some_and(|probe| probe.pin) {
             return true;
         }
@@ -5974,6 +6026,42 @@ impl<const N: usize> Controller<N> {
                 false
             }
         }
+    }
+
+    /// Has the probe's own lines gone through: those that come before it feels something, or
+    /// those after. Whether that is done.
+    fn prepare(&mut self, out: bool) -> bool {
+        if self.profile.more.prepares.is_none() || self.prepared == out {
+            return true;
+        }
+        let left = self.script.left();
+        self.within = Some((out, self.engine.end(), left.is_some()));
+        // What a macro has said that is not read yet comes back after that.
+        let digits = left.unwrap_or(0);
+        let mut line = *b"PROBE_PREPARE OUT=0 INSIDE=0 LEFT=0000";
+        line[18] += u8::from(out);
+        line[27] += u8::from(left.is_some());
+        for (i, power) in [1000, 100, 10, 1].into_iter().enumerate() {
+            line[34 + i] += (digits / power % 10) as u8;
+        }
+        self.call(&line);
+        false
+    }
+
+    /// They are.
+    fn is_prepared(&mut self) -> Result<(), Trouble> {
+        let Some((out, from, inside)) = self.within else {
+            return Err(Trouble::Unreadable);
+        };
+        // It would feel another place than it should.
+        if (0..3).any(|i| fabsf(self.engine.end()[i] - from[i]) > 0.01) {
+            return Err(Trouble::CannotDo);
+        }
+        (self.within, self.prepared) = (None, out);
+        if !inside {
+            self.script.forget();
+        }
+        Ok(())
     }
 
     /// Everything has homed: goes on with the job, or rests.
@@ -6184,16 +6272,28 @@ impl<const N: usize> Controller<N> {
         let up = self.profile.up();
         let feels = axis == up && self.profile.probe.is_some_and(|probe| probe.homes);
         let ready = match homing.step {
-            HomeStep::Seek | HomeStep::Touch if feels => self.set_pin(true),
-            HomeStep::Next | HomeStep::GoOver => self.set_pin(false),
+            HomeStep::Seek | HomeStep::Touch if feels => {
+                if self.anew && !self.prepare(false) {
+                    return false;
+                }
+                self.anew = false;
+                self.set_pin(true)
+            }
+            HomeStep::Next | HomeStep::GoOver => {
+                self.set_pin(false) && (self.tool == Kind::Mill || self.prepare(false))
+            }
             _ => true,
         };
         if !ready {
             return false;
         }
-        let config = self.profile.home[axis];
+        let mut config = self.profile.home[axis];
         let towards = if config.at_max { 1.0 } else { -1.0 };
         let more = self.switched(axis, 1).is_some();
+        if more {
+            // Each motor touches by itself after that.
+            config.back_off = config.back_off.max(1.0);
+        }
         let pressed = self.is_pressed(axis, Feels::Line);
         let hit = self.seek.take().map(|seek| seek.hit);
         let mut fail = false;
@@ -6318,7 +6418,12 @@ impl<const N: usize> Controller<N> {
             }
             HomeStep::Free => {
                 if pressed {
-                    self.home_move(axis, -towards * 2.0 * config.back_off, config.fast);
+                    let by = if config.back_off == 0.0 {
+                        5.0
+                    } else {
+                        config.back_off
+                    };
+                    self.home_move(axis, -towards * 2.0 * by, config.fast);
                 }
                 HomeStep::Seek
             }
@@ -6341,8 +6446,8 @@ impl<const N: usize> Controller<N> {
                 });
                 homing.group = 0;
                 self.home_move(axis, towards * all, config.fast);
-                // Klipper goes back and touches again only if it has somewhere to go.
-                match stalls && config.back_off == 0.0 {
+                // As with Klipper it goes back and touches again only if it has somewhere to go.
+                match config.back_off == 0.0 {
                     true => HomeStep::Off,
                     false => HomeStep::Back,
                 }
@@ -6414,6 +6519,8 @@ impl<const N: usize> Controller<N> {
                 HomeStep::Next
             }
         };
+        let each = self.profile.more.prepares == Some(true);
+        self.anew = each && matches!(homing.step, HomeStep::Touch);
         self.homing = Some(homing);
         if fail {
             self.stop(Fault::Switch(axis));
@@ -6465,6 +6572,7 @@ impl<const N: usize> Controller<N> {
             self.measures = false;
             self.mesh = None;
         }
+        self.prepared = false;
         self.leveling = Some(Leveling {
             purpose,
             how,
@@ -6553,6 +6661,9 @@ impl<const N: usize> Controller<N> {
         let up = self.profile.up();
         let above = height.max(probe.height + 1.0);
         let Some((place, [k, i])) = self.place_to_feel(&now) else {
+            if !self.prepare(false) {
+                return false;
+            }
             self.leveling = None;
             return self.felt_all(&now, &probe);
         };

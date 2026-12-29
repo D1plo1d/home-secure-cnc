@@ -1093,7 +1093,29 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
     more.presses = presses(config)?;
     more.shakes = crate::shake::shakes(config)?;
     more.twists = twists(config)?;
+    more.prepares = prepares(config);
     Ok(more)
+}
+
+/// Whether a probe has lines of G-code that come before it feels something, or after: see
+/// [`More::prepares`].
+fn prepares(config: &Config<'_>) -> Option<bool> {
+    let mut inside = false;
+    let has = config.0.lines().any(|line| {
+        if let Some(name) = heading(line) {
+            inside = name == "probe";
+        }
+        let key = line.split([':', '=']).next().unwrap_or("").trim_end();
+        let is_one = ["activate_gcode", "deactivate_gcode"];
+        inside && is_one.iter().any(|it| key.eq_ignore_ascii_case(it))
+    });
+    let each = config.get("probe", "deactivate_on_each_sample");
+    let not = |value: &str| {
+        ["false", "no", "off", "0"]
+            .iter()
+            .any(|is| value.eq_ignore_ascii_case(is))
+    };
+    has.then(|| !each.is_some_and(not))
 }
 
 /// `[axis_twist_compensation]`: how much the bed is higher than the probe says.
@@ -2165,10 +2187,7 @@ fn switch(
         at,
         fast,
         slow: config.number_or(axis, "second_homing_speed", fast / 2.0, 0.05..=500.0)?,
-        // It is always touched twice.
-        back_off: config
-            .number_or(axis, "homing_retract_dist", 5.0, 0.0..=50.0)?
-            .max(if stalls.is_some() { 0.0 } else { 1.0 }),
+        back_off: config.number_or(axis, "homing_retract_dist", 5.0, 0.0..=50.0)?,
     };
     Ok((home, is_reversed(pin)))
 }

@@ -3,7 +3,7 @@
 //! What takes somebody's hand, step by step, as with Klipper: how high the bed is under a sheet
 //! of paper, the screws of the bed, and a gantry that is twisted.
 
-use hs_cnc::{Settings, State, Told, Trouble};
+use hs_cnc::{Command, Ended, Settings, State, Told, Trouble};
 use motion_sim::machine::Machine;
 
 const COMMON: &str = "
@@ -278,4 +278,49 @@ fn the_screws_of_the_bed_are_gone_round() {
     at(&m, [30.0, 30.0, 0.1]);
     assert!(does(&mut m, "ABORT\nSAY"));
     assert_eq!(last(&m), "None 0 0");
+}
+
+#[test]
+fn a_probe_has_lines_of_its_own() {
+    // One that has to be told that nothing presses on it now, as those of some of Anycubic's.
+    let own = "activate_gcode:\n  RESET\n  RESPOND MSG=\"out {printer.toolhead.homed_axes}\"\n\
+               deactivate_gcode: RESPOND MSG=in\n[output_pin reset]\npin: gpio7\nvalue: 1\n\
+               [gcode_macro RESET]\ngcode:\n  SET_PIN PIN=reset VALUE=0\n  G4 P300\n\
+               \x20 SET_PIN PIN=reset VALUE=1\n[gcode_macro START]\ngcode:\n  G28\n  G90\n\
+               \x20 PROBE SAMPLES=2\n  RESPOND MSG=done\n  G1 Z5 F600\n  RESPOND MSG=up\n";
+    for (each, wanted) in [
+        ("", "out xy\nin\nout xyz\nin\nout xyz\nin\ndone\nup"),
+        (
+            "deactivate_on_each_sample: False\n",
+            "out xy\nin\nout xyz\nin\ndone\nup",
+        ),
+    ] {
+        // The last eight of what was said.
+        let mut m = machine(&format!("{PROBE}{each}{own}"));
+        let status = |m: &Machine| m.controller.status();
+        assert!(does(&mut m, "START"));
+        assert_eq!(said(&m), wanted, "{:?}", status(&m).told);
+        assert!(matches!(status(&m).told, Told::Probe([.., z]) if z.abs() < 0.01));
+        assert!((m.position()[2] - 5.0).abs() < 0.01);
+        // From the app, and in a job.
+        m.controller.command(Command::Home([true; 3])).unwrap();
+        assert!(m.finish(100) && status(&m).homed == [true; 3]);
+        assert!(said(&m).ends_with("out xy\nin"), "{}", said(&m));
+        m.start("G28 Z\nSTART\nG1 X20 F6000\n");
+        assert!(m.finish(200));
+        assert_eq!(status(&m).ended, Some(Ended::Done));
+        assert!(said(&m).ends_with("in\ndone\nup"), "{}", said(&m));
+    }
+    // One that goes elsewhere is wrong.
+    let away = own.replace("RESPOND MSG=in", "G91\n  G1 X5 F600");
+    let mut m = machine(&format!("{PROBE}{away}"));
+    m.controller.command(Command::Home([true; 3])).unwrap();
+    assert!(m.finish(100));
+    let status = m.controller.status();
+    assert_eq!(
+        (status.state, status.told),
+        (State::Idle, Told::Failed(Trouble::CannotDo))
+    );
+    assert!(does(&mut m, "RESPOND MSG=still"));
+    assert_eq!(last(&m), "still");
 }

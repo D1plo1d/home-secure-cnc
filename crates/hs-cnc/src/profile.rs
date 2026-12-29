@@ -190,6 +190,9 @@ pub struct More {
     pub across: [[f32; 2]; 2],
     /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
     pub gantry: Option<(Gantry, Places)>,
+    /// Whether lines of G-code come before the probe feels something and after that, and whether
+    /// they do for each sample and not for all of them.
+    pub prepares: Option<bool>,
     /// `[z_thermal_adjust]`.
     pub swelling: Option<Swelling>,
     /// `[axis_twist_compensation]`, along X and along Y.
@@ -211,6 +214,7 @@ impl More {
         shakes: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
+        prepares: None,
         swelling: None,
         twists: [None; 2],
     };
