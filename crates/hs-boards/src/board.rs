@@ -34,6 +34,9 @@ pub struct Moves {
     pub counts: bool,
     /// Whether those of the filament are a laser's light instead.
     pub lights: bool,
+    /// The motors that somebody has switched off by themselves, as bits:
+    /// [`Controller::limp`](hs_cnc::Controller::limp).
+    pub limp: u16,
 }
 
 /// A switch on a board.
@@ -202,6 +205,8 @@ pub struct Board {
     turn: usize,
     /// Whether motors are to be on, and when the last of what they were told is over.
     holds: bool,
+    /// See [`Moves::limp`].
+    limp: u16,
     moves_until: u64,
     /// Which of X, Y and Z is to be stopped by what its motor feels, if any.
     arms: Option<u8>,
@@ -241,6 +246,7 @@ impl Board {
             goes_on: 0,
             turn: 0,
             holds: false,
+            limp: 0,
             moves_until: 0,
             arms: None,
             pulls,
@@ -919,13 +925,17 @@ impl Board {
         }
     }
 
-    fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
+    /// Switches the motors on that are to hold, and the others off.
+    fn see_to_motors(&mut self, now: u64, may: bool) {
         let count = self.program.as_ref().map_or(0, |p| p.enables.len());
         for i in 0..count {
-            let holds = (self.holds || now <= self.moves_until) && wanted.is_some();
+            let holds = (self.holds || now <= self.moves_until) && may;
+            let limp = self.limp;
             let Some(enable) = self.program.as_mut().map(|p| &mut p.enables[i]) else {
                 return;
             };
+            // One pin may be for several, and is for any of them.
+            let holds = holds && enable.motors & !limp != 0;
             if enable.is_on != holds {
                 enable.is_on = holds;
                 let parts = [
@@ -935,6 +945,10 @@ impl Board {
                 self.tell(Say::Set, &parts, &[]);
             }
         }
+    }
+
+    fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
+        self.see_to_motors(now, wanted.is_some());
         let ahead = self.way.ahead();
         let count = self.program.as_ref().map_or(0, |p| p.outs.len());
         for i in 0..count {
@@ -1033,9 +1047,13 @@ impl Board {
             driven,
             counts,
             lights,
+            limp,
         } = moves;
         if self.step != Step::Ready {
             return;
+        }
+        if core::mem::replace(&mut self.limp, limp) != limp {
+            self.see_to_motors(now, true);
         }
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;

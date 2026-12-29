@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{
-    Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS,
-    Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
+    BUTTONS, Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig,
+    MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -384,6 +384,9 @@ pub struct Profile {
     pub more: More,
     /// The motors that are not the first of their line.
     pub motors: [Option<Motor>; MORE_MOTORS],
+    /// `[gcode_button]`: the pin of each, if it is one of [`SPARE_PINS`](crate::SPARE_PINS),
+    /// and whether that is connected to ground when it is pressed.
+    pub buttons: [Option<(Option<u8>, bool)>; BUTTONS],
     /// Its print heads, the first of which is always there.
     pub feeders: [Option<Feeder>; EXTRUDERS],
     /// An axis with two carriages.
@@ -391,6 +394,16 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Which of the switches of [`Self::motors`], and then of [`Self::buttons`], connect their
+    /// pin to ground when they are pressed.
+    pub fn closes_more(&self) -> [bool; MORE_SWITCHES] {
+        let motors = self.motors.iter().map(|m| m.and_then(|m| m.switch));
+        let mut all = motors
+            .chain(self.buttons)
+            .map(|one| one.is_some_and(|(_, closes)| closes));
+        core::array::from_fn(|_| all.next().unwrap_or(false))
+    }
+
     /// Whether nothing moves the head up and down, or the bed: Z is one place then, and
     /// always known. Many lasers are like that.
     pub fn is_flat(&self) -> bool {

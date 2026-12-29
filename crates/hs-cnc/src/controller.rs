@@ -10,10 +10,10 @@ use crate::motor::Tries;
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::{
-    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, Fan, FilamentSensor,
-    HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED,
-    Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, What,
-    command,
+    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, Fan,
+    FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
+    Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands,
+    TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -463,6 +463,8 @@ pub struct Inputs {
     pub more: [bool; MORE_MOTORS],
     /// See [`Self::more`].
     pub more_late: [f32; MORE_MOTORS],
+    /// Whether somebody presses [`Profile::buttons`].
+    pub buttons: [bool; BUTTONS],
     /// Whether an accelerometer measures what [`Controller::shakes`] says.
     pub shakes: bool,
 }
@@ -583,6 +585,8 @@ pub struct Status {
     pub pressed: [bool; 3],
     /// Whether a probe that is not Z's switch feels something.
     pub felt: bool,
+    /// Which of [`Profile::buttons`] somebody presses, as bits.
+    pub buttons: u8,
     /// The bed's lowest and highest place, in millimetres, once it is measured.
     pub bed: Option<[f32; 2]>,
     /// How many turns the last [`Command::Turn`] has made so far.
@@ -655,6 +659,7 @@ impl Status {
             moving: false,
             pressed: [false; 3],
             felt: false,
+            buttons: 0,
             bed: None,
             turned: 0.0,
             found: None,
@@ -716,6 +721,8 @@ enum Then {
     Force(Force),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
     Stands([Option<f32>; 3], [Option<bool>; 3]),
+    /// A motor by itself is switched off, or on again.
+    Limp(u8, bool),
     /// Another pressure advance for a motor, smoothed over another window.
     Press(usize, f32, f32),
     /// The axes are shaped as `Modes::shaping` says.
@@ -1250,8 +1257,11 @@ pub struct Controller<const N: usize> {
     train: Train,
     how_felt: Samples,
     straight: bool,
-    /// Which switches of [`Profile::motors`] are pressed, as bits.
+    /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
     pressed_too: u8,
+    buttons: u8,
+    /// See [`Self::limp`].
+    limp: u16,
     /// The head is being shaken, and whether something measures that.
     shaking: Option<Shaky>,
     measured: bool,
@@ -1490,6 +1500,8 @@ impl<const N: usize> Controller<N> {
             how_felt: Samples::USUAL,
             straight: false,
             pressed_too: 0,
+            buttons: 0,
+            limp: 0,
             shaking: None,
             measured: false,
             returning: None,
@@ -1644,6 +1656,7 @@ impl<const N: usize> Controller<N> {
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
+            buttons: self.buttons,
             bed: self.engine.mesh().map(Mesh::range),
             turned: self
                 .turning
@@ -3351,6 +3364,10 @@ impl<const N: usize> Controller<N> {
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
             Then::Stands(at, homed) => self.stands_at(at, homed),
+            Then::Limp(motor, limp) => {
+                self.limp &= !(1 << motor);
+                self.limp |= u16::from(limp) << motor;
+            }
             // It counts from the end of the last move, which was a little before this.
             Then::Dwell(ms) => {
                 let gone = (self.engine.tail() * 1000.0) as u32;
@@ -3687,6 +3704,13 @@ impl<const N: usize> Controller<N> {
             extruder: self.train.extruder,
             press: self.train.presses(),
             rides: self.profile.carriages.map(|_| self.train.rides()),
+            pressed: self.pressed,
+            pressed_too: self.pressed_too,
+            felt: match self.profile.probe_is_z() {
+                true => self.pressed[self.profile.up()],
+                false => self.felt,
+            },
+            limp: self.limp,
         }
     }
 
@@ -4066,6 +4090,13 @@ impl<const N: usize> Controller<N> {
                 let extruder = Self::extruder_named(name).ok_or(Trouble::CannotDo)?;
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
+            }
+            b"SET_STEPPER_ENABLE" => {
+                sound()?;
+                let motor = words.value("STEPPER").ok_or(Trouble::CannotDo)?;
+                let motor = self.motor_named(motor).ok_or(Trouble::CannotDo)?;
+                let on = number("ENABLE")?.unwrap_or(1.0) != 0.0;
+                self.after(Then::Limp(motor as u8, !on));
             }
             b"SYNC_EXTRUDER_MOTION" => {
                 sound()?;
@@ -4683,6 +4714,7 @@ impl<const N: usize> Controller<N> {
     /// Switches the motors off as soon as everything rests. What has a switch has to home again.
     fn let_go(&mut self) {
         self.loose = true;
+        self.limp = 0;
         self.straight = false;
         match self.is_delta() {
             true => self.part(),
@@ -6748,6 +6780,7 @@ impl<const N: usize> Controller<N> {
         }
         self.pressed = inputs.home;
         self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u8::from(inputs.more[i]) << i);
+        self.buttons = (0..BUTTONS).fold(0, |all, i| all | u8::from(inputs.buttons[i]) << i);
         self.felt = inputs.probe;
         self.armed = inputs.armed;
         self.measured = inputs.shakes;
@@ -6823,6 +6856,9 @@ impl<const N: usize> Controller<N> {
             self.follow();
         }
         self.engine.render(out);
+        if self.limp != 0 {
+            self.wake_up(out);
+        }
         let samples = out.len() / SLOTS_PER_SAMPLE;
         self.moments = self.moments.wrapping_add(samples as u32);
         self.connected = match self.engine.lights() {
@@ -6897,6 +6933,23 @@ impl<const N: usize> Controller<N> {
     /// [`Inputs::armed`] once that is so, and once it no longer is.
     pub fn arms(&self) -> Option<u8> {
         self.arms
+    }
+
+    /// The motors that somebody has switched off by themselves, `SET_STEPPER_ENABLE`, and that
+    /// have not had to move since, as bits like those of [`Driven`].
+    pub fn limp(&self) -> u16 {
+        self.limp
+    }
+
+    /// Motors that have to move hold again.
+    fn wake_up(&mut self, words: &[u16]) {
+        for line in 0..AXES {
+            let step = 1 << self.profile.engine.machine.steppers[line].step_bit;
+            let all = self.line_mask(line) & self.driven.on & self.limp;
+            if all != 0 && words.iter().any(|word| word & step != 0) {
+                self.limp &= !all;
+            }
+        }
     }
 
     /// Whether the motors make what was rendered last. They do not if they have stopped by

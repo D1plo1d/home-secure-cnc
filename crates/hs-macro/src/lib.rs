@@ -100,6 +100,13 @@ pub struct Macros {
     showed: u32,
     /// How the machine stood last.
     seen: Option<Stands>,
+    /// Which of its buttons are pressed, as bits, and what was asked of its switches last:
+    /// whether they were.
+    presses: u8,
+    asked: Vec<(String, bool)>,
+    touched: bool,
+    /// Whether the machine stands still since something was asked of it.
+    rests: bool,
     /// What was found out about the machine, and whether that is to be written down.
     found: Vec<Finding>,
     saves: bool,
@@ -109,7 +116,11 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 7] = [
+    const LOOK: [&str; 11] = [
+        "QUERY_ENDSTOPS",
+        "M119",
+        "QUERY_PROBE",
+        "QUERY_BUTTON",
         "Z_OFFSET_APPLY_PROBE",
         "Z_OFFSET_APPLY_ENDSTOP",
         "SKEW_PROFILE",
@@ -412,6 +423,26 @@ impl Macros {
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
+            "QUERY_ENDSTOPS" | "M119" | "QUERY_PROBE" => {
+                // Once it is where it goes.
+                if core::mem::replace(&mut self.rests, true) {
+                    self.rests = false;
+                    self.query(&name, stands);
+                } else {
+                    self.levels.push(Level {
+                        which: ERRAND,
+                        lines: format!("M400\n{line}"),
+                        at: 0,
+                    });
+                }
+            }
+            "QUERY_BUTTON" => {
+                let button = told(line, "BUTTON")?;
+                let Some(is) = self.is_down(&button) else {
+                    return fail(format!("The value '{button}' is not valid for BUTTON"));
+                };
+                self.says.say(&format!("{button}: {}", stands_for(is)));
+            }
             "SKEW_PROFILE" => match told(line, "SAVE") {
                 Ok(name) => self.keep_skew(&name, stands),
                 Err(_) => give(line)?,
@@ -615,6 +646,14 @@ fn params(name: &str, line: &str) -> Result<(Vec<(Value, Value)>, String), Error
         put(&mut out, Value::text(key), Value::text(value));
     }
     Ok((out, rest.into()))
+}
+
+/// How Klipper calls a button that is pressed, or not.
+fn stands_for(pressed: bool) -> &'static str {
+    match pressed {
+        true => "PRESSED",
+        false => "RELEASED",
+    }
 }
 
 /// Without a printer.

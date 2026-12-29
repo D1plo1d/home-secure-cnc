@@ -29,11 +29,11 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BedArea, Carriages, Control, Cooling, Does, EXTRUDERS, Extra, Extras, FIRST_SWITCHES,
-    FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS,
-    Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin, Presses, Probe,
-    Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
-    Shaping, Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
+    BED, BUTTONS, BedArea, Carriages, Control, Cooling, Does, EXTRUDERS, Extra, Extras,
+    FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig,
+    Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin,
+    Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME,
+    SPARE_PINS, Samples, Shaping, Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -668,6 +668,7 @@ impl Settings {
             .flatten()
             .filter(|motor| motor.line == 2)
             .count();
+        let buttons = buttons(config, &mut taken)?;
         let extras = extras(config, taken, &mut heaters, &mut sensors)?;
         wired(config, &heaters, &sensors)?;
         Ok(out.insert(Self {
@@ -719,6 +720,7 @@ impl Settings {
                 motors,
                 feeders,
                 carriages,
+                buttons,
             },
             sensors,
             closes: [
@@ -1620,6 +1622,51 @@ fn take_pin(text: &str, taken: &mut u64) -> Result<u8, Why> {
     Ok(number)
 }
 
+/// `[gcode_button name]`: the pins, and whether they are low while somebody presses.
+fn buttons(
+    config: &Config<'_>,
+    taken: &mut u64,
+) -> Result<[Option<(Option<u8>, bool)>; BUTTONS], Wrong> {
+    const SECTION: &str = "gcode_button";
+    let mut out = [None; BUTTONS];
+    let all = config.sections().filter(|section| {
+        section
+            .split_once(' ')
+            .is_some_and(|(kind, _)| kind == SECTION)
+    });
+    for (i, section) in all.enumerate() {
+        let to = out
+            .get_mut(i)
+            .ok_or(wrong(SECTION, "pin", Why::Unsupported))?;
+        // Several on one wire, told apart by their resistors.
+        if config.get(section, "analog_range").is_some() {
+            return Err(wrong(SECTION, "analog_range", Why::Unsupported));
+        }
+        let pin = config.get(section, "pin");
+        let pin = pin.ok_or(wrong(SECTION, "pin", Why::Missing))?;
+        let there = config.is_on_board(pin);
+        let number = match there {
+            true => {
+                let does = Does::Feels((FIRST_SWITCHES + MORE_MOTORS + i) as u8);
+                config.found(does, section, "pin");
+                None
+            }
+            false => Some(take_listening(pin, taken).map_err(|why| wrong(SECTION, "pin", why))?),
+        };
+        *to = Some((number, is_reversed(Some(pin))));
+    }
+    Ok(out)
+}
+
+/// The same of a pin that listens. Two of them only measure.
+fn take_listening(text: &str, taken: &mut u64) -> Result<u8, Why> {
+    let number = take_pin(text, taken)?;
+    match SENSE_PINS.contains(&number) {
+        true => Err(Why::Unsupported),
+        false => Ok(number),
+    }
+}
+
 /// The motors that people give a name, and what comes before it.
 const NAMED: [&str; 2] = ["extruder_stepper", "manual_stepper"];
 /// The other print heads.
@@ -1680,7 +1727,11 @@ impl Motors<'_, '_> {
                 config.found(does, section, "endstop_pin");
                 Some((None, is_reversed(own)))
             }
-            Some(_) => Some((Some(pin("endstop_pin")?), is_reversed(own))),
+            Some(own) => {
+                let pin = take_listening(own, self.taken);
+                let pin = pin.map_err(|why| wrong(known, "endstop_pin", why))?;
+                Some((Some(pin), is_reversed(Some(own))))
+            }
         };
         let turned = is_reversed(config.get(section, "dir_pin"));
         let bare = section.split_once(' ').map_or(section, |(_, name)| name);

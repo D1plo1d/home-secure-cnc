@@ -23,7 +23,8 @@ pub(crate) struct Printer<'a> {
 }
 
 /// Those that are always there.
-const ALWAYS: [&str; 15] = [
+const ALWAYS: [&str; 16] = [
+    "query_endstops",
     "configfile",
     "extruder",
     "fan",
@@ -231,6 +232,11 @@ impl Printer<'_> {
                 ("file_position", Value::Int(now.byte.into())),
                 ("file_size", Value::Int(now.len.into())),
             ]),
+            "query_endstops" => {
+                let all = self.macros.asked.iter();
+                let all = all.map(|(name, is)| (Value::text(&**name), Value::Int((*is).into())));
+                Value::named([("last_query", Value::dict(all.collect()))])
+            }
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),
@@ -334,7 +340,7 @@ impl Printer<'_> {
                 ])
             }
             "probe" | "bltouch" => Value::named([
-                ("last_query", Value::Bool(false)),
+                ("last_query", Value::Bool(self.macros.touched)),
                 (
                     "last_z_result",
                     match self.stands.told {
@@ -361,6 +367,10 @@ impl Printer<'_> {
                     ("carriage_0", first),
                     ("carriage_1", second),
                 ])
+            }
+            _ if name.starts_with("gcode_button ") => {
+                let is = self.macros.is_down(name.split_once(' ')?.1.trim())?;
+                Value::named([("state", Value::text(crate::stands_for(is)))])
             }
             "screws_tilt_adjust" => {
                 let failed = Value::Bool(false);

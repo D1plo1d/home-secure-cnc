@@ -87,6 +87,7 @@ impl Bench {
             driven: hs_cnc::Driven::FIRST,
             counts: true,
             lights: false,
+            limp: 0,
         };
         self.boards.play(now, now + 11_000, words, moves);
         self.boards.tend(now, false, None);

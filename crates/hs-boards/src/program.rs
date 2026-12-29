@@ -38,6 +38,8 @@ pub(crate) struct Enable {
     pub oid: u32,
     pub inverted: bool,
     pub is_on: bool,
+    /// The motors that it is for, as bits.
+    pub motors: u16,
 }
 
 /// What is switched on for a share of the time.
@@ -403,16 +405,23 @@ impl Program {
             };
             group.all.push((oid, motor.number, turned));
             // Several may be switched on together.
-            if let Some(enable) = &motor.enable
-                && !enables.iter().any(|known| known.name == enable.name)
-            {
-                let inverted = enable.inverted;
-                self.enables.push(Enable {
-                    oid: maker.out(pin(enable)?, inverted, inverted, 0.0)?,
-                    inverted,
-                    is_on: false,
-                });
-                enables.push(enable);
+            if let Some(enable) = &motor.enable {
+                let known = enables.iter().position(|known| known.name == enable.name);
+                let at = match known {
+                    Some(at) => at,
+                    None => {
+                        let inverted = enable.inverted;
+                        self.enables.push(Enable {
+                            oid: maker.out(pin(enable)?, inverted, inverted, 0.0)?,
+                            inverted,
+                            is_on: false,
+                            motors: 0,
+                        });
+                        enables.push(enable);
+                        enables.len() - 1
+                    }
+                };
+                self.enables[at].motors |= 1 << motor.number;
             }
             let Some(driver) = &motor.driver else {
                 continue;

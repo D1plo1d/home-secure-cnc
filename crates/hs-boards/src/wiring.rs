@@ -647,5 +647,5 @@ pub struct Takes {
     /// The lights in a chain.
     pub lights: bool,
     /// The switches, as bits.
-    pub feels: u16,
+    pub feels: u32,
 }

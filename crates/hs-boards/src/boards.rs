@@ -9,8 +9,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Outputs, SWITCHES, Shaken,
-    Shaking,
+    BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES, Outputs,
+    SWITCHES, Shaken, Shaking,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -322,7 +322,7 @@ impl Boards {
     pub fn look(
         &self,
         now: u64,
-        (closes, closes_more): ([bool; FIRST_SWITCHES], &[bool; MORE_MOTORS]),
+        (closes, closes_more): ([bool; FIRST_SWITCHES], &[bool; MORE_SWITCHES]),
         probe_is_z: bool,
         inputs: &mut Inputs,
     ) {
@@ -353,8 +353,14 @@ impl Boards {
         }
         for (i, felt) in all[FIRST_SWITCHES..].iter().enumerate() {
             if let Some(felt) = felt {
-                inputs.more[i] = felt.low == closes_more[i];
-                inputs.more_late[i] = late(*felt);
+                let pressed = felt.low == closes_more[i];
+                match i.checked_sub(MORE_MOTORS) {
+                    Some(button) => inputs.buttons[button] = pressed,
+                    None => {
+                        inputs.more[i] = pressed;
+                        inputs.more_late[i] = late(*felt);
+                    }
+                }
             }
         }
         // This chip's own pins have nothing to say of those, whether they are known or not.

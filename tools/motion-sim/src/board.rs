@@ -6,7 +6,8 @@
 
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
-    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MOTORS, Outputs, Settings,
+    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MORE_MOTORS, MOTORS, Outputs,
+    Settings,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -190,8 +191,7 @@ impl Sim {
         at_end: [bool; 3],
     ) {
         let closes = self.settings.closes;
-        let more = self.settings.profile.motors;
-        let more = more.map(|m| m.and_then(|m| m.switch).is_some_and(|(_, closes)| closes));
+        let more = self.settings.profile.closes_more();
         let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
@@ -222,7 +222,13 @@ impl Sim {
                         let (pressed, closes) = match i.checked_sub(FIRST_SWITCHES) {
                             None if i == 3 && probe_is_z => (pressed[3], closes[2]),
                             None => (pressed[i], closes[i]),
-                            Some(more_of) => (inputs.more[more_of], more[more_of]),
+                            Some(more_of) => (
+                                match more_of.checked_sub(MORE_MOTORS) {
+                                    Some(button) => inputs.buttons[button],
+                                    None => inputs.more[more_of],
+                                },
+                                more[more_of],
+                            ),
                         };
                         let pin = number(&job.pin.name);
                         let bit = 1 << (pin % 64);

@@ -330,3 +330,54 @@ fn settings_that_do_not_go_together_are_refused() {
     machine.run(300);
     assert_eq!(pin(&machine, &profile.extras, 8).share, 1.0);
 }
+
+/// What asks how something stands, and what somebody presses.
+#[test]
+fn it_says_what_is_pressed() {
+    let more = "
+[gcode_button lamp]
+pin: ^!gpio49
+press_gcode:
+  SET_PIN PIN=lamp VALUE=1
+  RESPOND MSG=\"on {printer['gcode_button lamp'].state}\"
+release_gcode: SET_PIN PIN=lamp VALUE=0
+[output_pin lamp]
+pin: gpio57
+[gcode_macro ASK]
+gcode:
+  G1 X50 F3000
+  QUERY_ENDSTOPS
+  G1 X0
+  QUERY_ENDSTOPS
+  AFTER
+[gcode_macro AFTER]
+gcode:
+  RESPOND MSG=\"{printer.query_endstops.last_query.x}\"
+  QUERY_BUTTON BUTTON=lamp
+";
+    let settings = settings(more);
+    let extras = settings.profile.extras;
+    let mut m = Machine::new(settings.profile, [100.0, 100.0, 20.0]);
+    m.set_macros(&format!("{PLAIN}{more}")).unwrap();
+    assert_eq!(ended(&mut m, "G28\nASK\n"), Some(Ended::Done));
+    let said: Vec<&str> = m.macros.says().lines.iter().map(|line| &**line).collect();
+    // Its switches are where zero is.
+    let wanted = [
+        "x:open y:open z:open",
+        "x:TRIGGERED y:open z:open",
+        "1",
+        "lamp: RELEASED",
+    ];
+    assert_eq!(said, wanted);
+    m.buttons[0] = true;
+    m.run(500);
+    assert_eq!(pin(&m, &extras, 57).share, 1.0);
+    assert_eq!(m.macros.says().lines.back().unwrap(), "on PRESSED");
+    m.buttons[0] = false;
+    m.run(500);
+    assert_eq!(pin(&m, &extras, 57).share, 0.0);
+    // There are pins that only measure.
+    let wrong = format!("{PLAIN}{more}").replace("gpio49", "gpio54");
+    let why = Settings::read(&wrong).unwrap_err();
+    assert_eq!((why.section, why.key), ("gcode_button", "pin"));
+}

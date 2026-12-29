@@ -985,3 +985,29 @@ fn a_gantry_gets_level() {
     let up = machine.position()[2];
     assert!((up - 10.0).abs() < 0.02, "{up}");
 }
+
+/// One motor is switched off by itself, and holds again as soon as it has to move.
+#[test]
+fn one_motor_is_let_go_of() {
+    let Some(mut machine) = with_boards(&all_on_boards(WAYS[0].0)) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.start("G28\nG1 X50 Y50 Z10 F6000\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nG1 Y60\nG4 P1000\nG1 X60\nG4 P1000\n");
+    let mut seen = Vec::new();
+    while machine.controller.status().job {
+        machine.step();
+        let boards = board(&mut machine);
+        let holds = [0, 1].map(|axis| boards.holds(axis) == Some(true));
+        if seen.last() != Some(&holds) {
+            seen.push(holds);
+        }
+        assert!(machine.ms < 200_000);
+    }
+    let [.., before, limp, after] = seen[..] else {
+        panic!("{seen:?}");
+    };
+    assert_eq!([before, limp, after], [[true; 2], [false, true], [true; 2]]);
+    assert_eq!(status(&machine).ended, Some(Ended::Done));
+    assert!((machine.position()[0] - 60.0).abs() < 0.05);
+}

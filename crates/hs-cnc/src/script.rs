@@ -112,9 +112,14 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 8] = [
+        let own: [(bool, &[&str]); 9] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
+            // What asks how something stands.
+            (
+                true,
+                &["QUERY_ENDSTOPS", "M119", "QUERY_PROBE", "QUERY_BUTTON"],
+            ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
             (has("homing_override]"), &["G28"]),
@@ -242,6 +247,17 @@ pub struct Stands {
     pub press: [[f32; 2]; EXTRUDERS],
     /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
     pub rides: Option<[&'static str; 2]>,
+    /// Whether the switches of X, Y and Z are pressed, those of [`Profile::motors`] as bits, and
+    /// whether the probe feels something.
+    ///
+    /// [`Profile::motors`]: crate::Profile
+    pub pressed: [bool; 3],
+    /// See [`Self::pressed`].
+    pub pressed_too: u8,
+    /// See [`Self::pressed`].
+    pub felt: bool,
+    /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
+    pub limp: u16,
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -297,6 +313,10 @@ impl Stands {
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
+            pressed: [false; 3],
+            pressed_too: 0,
+            felt: false,
+            limp: 0,
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,

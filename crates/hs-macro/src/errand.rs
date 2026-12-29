@@ -115,9 +115,16 @@ pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Err
     }
     // Those that an event runs are looked at now, too.
     for section in sections {
-        for key in ["gcode", "runout_gcode", "insert_gcode"] {
+        for key in [
+            "gcode",
+            "runout_gcode",
+            "insert_gcode",
+            "press_gcode",
+            "release_gcode",
+        ] {
             let is_it = match key {
                 "gcode" => section.name == "idle_timeout",
+                "press_gcode" | "release_gcode" => section.name.starts_with("gcode_button "),
                 _ => is_sensor(&section.name),
             };
             if let Some(gcode) = section.get(key).filter(|_| is_it) {
@@ -242,6 +249,114 @@ impl Macros {
             let errand = Errand::Template(name.into(), gcode.into());
             self.wait_for(errand);
         }
+    }
+
+    /// Buttons, in the order of the settings.
+    fn buttons(&self) -> impl Iterator<Item = (usize, &Section)> {
+        let all = self.sections.iter();
+        all.filter(|section| section.name.starts_with("gcode_button "))
+            .enumerate()
+    }
+
+    /// Whether the button of this name is pressed, if there is one.
+    pub(crate) fn is_down(&self, name: &str) -> Option<bool> {
+        let mut all = self.buttons();
+        let (at, _) = all.find(|(_, section)| {
+            section
+                .name
+                .split_once(' ')
+                .is_some_and(|(_, is)| is.trim() == name)
+        })?;
+        Some(self.presses >> at & 1 != 0)
+    }
+
+    /// Has it run what buttons are for: which of them are pressed now, as bits
+    /// (`hs_cnc::Status::buttons`).
+    pub fn press(&mut self, now: u8) {
+        let changed = core::mem::replace(&mut self.presses, now) ^ now;
+        if changed == 0 {
+            return;
+        }
+        let errands = self.buttons().filter(|(at, _)| changed >> at & 1 != 0);
+        let errands: alloc::vec::Vec<Errand> = errands
+            .filter_map(|(at, section)| {
+                let key = match now >> at & 1 != 0 {
+                    true => "press_gcode",
+                    false => "release_gcode",
+                };
+                let gcode = section.get(key).filter(|gcode| !gcode.trim().is_empty())?;
+                Some(Errand::Template(section.name.clone(), gcode.into()))
+            })
+            .collect();
+        for errand in errands {
+            self.wait_for(errand);
+        }
+    }
+
+    /// The motors but for the first of each line, in the order of `hs_cnc::Profile::motors`.
+    fn more_motors(&self) -> alloc::vec::Vec<String> {
+        let has = |name: &str| self.sections.iter().any(|s| s.name == name);
+        let mut out = alloc::vec::Vec::new();
+        for axis in ["x", "y", "z", "a", "b", "c"] {
+            let all = (1..).map(|i| format!("stepper_{axis}{i}"));
+            out.extend(all.take_while(|name| has(name)));
+        }
+        out.extend(
+            ["dual_carriage".to_string()]
+                .into_iter()
+                .filter(|name| has(name)),
+        );
+        for i in 1..hs_cnc::EXTRUDERS {
+            let name = format!("extruder{i}");
+            let head = self.sections.iter().find(|s| s.name == name);
+            if head.is_some_and(|head| head.get("step_pin").is_some()) {
+                out.push(name);
+            }
+        }
+        let named = self.sections.iter().map(|section| &section.name);
+        let named = named.filter(|name| {
+            ["extruder_stepper ", "manual_stepper "]
+                .iter()
+                .any(|kind| name.starts_with(kind))
+        });
+        out.extend(named.cloned());
+        out
+    }
+
+    /// Says which switches are pressed, or whether the probe feels something.
+    pub(crate) fn query(&mut self, what: &str, stands: &Stands) {
+        let is = |pressed: bool| if pressed { "TRIGGERED" } else { "open" };
+        if what == "QUERY_PROBE" {
+            self.touched = stands.felt;
+            return self.says.say(&format!("probe: {}", is(stands.felt)));
+        }
+        let pin = |section: &str| {
+            let mut sections = self.sections.iter();
+            sections.find(|s| s.name == section)?.get("endstop_pin")
+        };
+        let mut all = alloc::vec::Vec::new();
+        for (at, names) in [["x", "a"], ["y", "b"], ["z", "c"]].into_iter().enumerate() {
+            let name = names
+                .into_iter()
+                .find(|name| pin(&format!("stepper_{name}")).is_some());
+            if let Some(name) = name {
+                all.push((name.to_string(), stands.pressed[at]));
+            }
+        }
+        for (at, name) in self.more_motors().into_iter().enumerate() {
+            // Those that share a switch have one between them.
+            let first = pin(name.trim_end_matches(|c: char| c.is_ascii_digit()));
+            if pin(&name).is_some_and(|pin| Some(pin) != first || name == "dual_carriage") {
+                let short = name.strip_prefix("stepper_").unwrap_or(&name);
+                all.push((short.into(), stands.pressed_too >> at & 1 != 0));
+            }
+        }
+        let text = all
+            .iter()
+            .map(|(name, pressed)| format!("{name}:{}", is(*pressed)));
+        let text = text.collect::<alloc::vec::Vec<_>>().join(" ");
+        self.asked = all;
+        self.says.say(&text);
     }
 
     /// What has been said to people.
