@@ -92,13 +92,24 @@ pub struct Bridges {
 }
 
 /// Two holes beside the board, that go on into what is under it. With pins in them the board can
-/// be turned over, and everything is where it was.
+/// be turned over, and everything is where it was. Or a camera on the mill looks where they are
+/// then, and nothing has to go in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pins {
     /// How wide they are.
     pub width: f64,
     /// How far they go into what is under the board.
     pub deep: f64,
+    /// A camera looks for them, and there are no pins.
+    pub seen: bool,
+}
+
+impl Pins {
+    /// Where the holes are on stock of this size: at the same places from either side.
+    pub(crate) fn places(&self, stock: Point) -> [Point; 2] {
+        let y = 3.0 + self.width / 2.0;
+        [[stock[0] / 2.0, y], [stock[0] / 2.0, stock[1] - y]]
+    }
 }
 
 /// The stock, and how it is worked on.
@@ -836,7 +847,7 @@ pub fn mill(
     let edge = round + 1.0;
     let pins = how.pins.filter(|_| both);
     if both && pins.is_none() {
-        return Err("A board with copper on both sides takes pins to be turned over on.".into());
+        return Err("A board with copper on both sides takes pins to be turned over on, or a camera on the mill.".into());
     }
     let beside = pins.map_or(0.0, |pins| pins.width + 4.0);
     let margin = [edge, edge + beside];
@@ -965,11 +976,7 @@ pub fn mill(
             let mut order: Vec<usize> = (0..drills.len()).collect();
             order.sort_by(|a, b| drills[*a].width.total_cmp(&drills[*b].width));
             // The pins are not there once for each copy, but once.
-            let pin = pins.map(|pins| {
-                let y = 3.0 + pins.width / 2.0;
-                let places = [[stock[0] / 2.0, y], [stock[0] / 2.0, stock[1] - y]];
-                (pins, places)
-            });
+            let pin = pins.map(|pins| (pins, pins.places(stock)));
             let peck = |path: &mut Path, at: Point, drill: &Drill, deep: f64| {
                 path.over(at);
                 let mut z: f64 = 0.0;
@@ -1005,7 +1012,11 @@ pub fn mill(
                     && libm::fabs(pins.width - drill.width) < 0.01
                 {
                     pinned = true;
-                    most = how.thick + pins.deep;
+                    most = if pins.seen {
+                        deep
+                    } else {
+                        how.thick + pins.deep
+                    };
                     let mut path = Path::new(how.safe);
                     places
                         .iter()
@@ -1027,7 +1038,12 @@ pub fn mill(
                 && !pinned
             {
                 return Err(format!(
-                    "The pins take a drill of {} mm.",
+                    "{} take a drill of {} mm.",
+                    if pins.seen {
+                        "The holes that the camera looks for"
+                    } else {
+                        "The pins"
+                    },
                     number(pins.width)
                 ));
             }

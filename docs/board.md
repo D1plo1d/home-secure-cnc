@@ -44,7 +44,7 @@ what is still joined and should not be is red. It says before anything is cut
 - Several copies lie side by side on one piece of stock.
 - **Two sides**: the front is cut first, then the holes and two more for pins. The machine waits, and says so.
   The stock is turned over like a page, onto the pins, and only then comes the other side. It takes pins and
-  a drill of the same width.
+  a drill of the same width, or a [camera](#by-sight).
 
 **Copper that is not flat** is the most usual reason for a board that did not come out: a cut is 0.1 mm deep, and
 stock bends by more. *Touch it first* has the tool itself touch the copper at 7 × 7 places before it cuts, with the
@@ -87,6 +87,40 @@ time it waits. The motor of the needle is on the pins of a printer's extruder.
 **Parts on the back**: in tables programs differ in how they count the angle of those. KiCad's and Eagle's own files say which
 way they mean it. For the others have a look at the first part of each kind before there is paste on the board.
 
+## By sight
+
+With [cameras](camera.md#cameras-that-a-machine-finds-its-way-by) nothing has to lie exactly where the app has it. Each is of
+use without the other, and the app says what they will do before a job goes into the queue.
+
+**The camera beside the needle**, before the first part:
+
+- finds **every board** by two marks. The app takes them out of the file: fiducials (`FID1`, or a footprint called
+  `Fiducial`), or else the two holes that are furthest apart. Up to 3 mm off, and turned, is fine. If they are not
+  as far apart as in the file it is another board, and the machine stops and says so;
+- finds **every tape** by its holes, near the next part and up to 40 mm further on: 1.5 mm wide, and always as far from the
+  parts as the width of the tape has it. Which hole is nearest to the next part is counted on with the tape.
+
+**The camera that looks up**, with every part: it is held over it once, turned until it is as it is to be on the board,
+looked at again, and put down by as much beside as it hangs beside the needle. What is not seen, is turned by more than 30°, or
+is another size than the parts of that tape before it goes to the place for bad parts, and the next one is taken. After three
+in a row, or when the tape is empty, the machine waits for somebody.
+
+**A board with copper on both sides** needs no pins if there is a camera beside the spindle. Two holes are drilled beside the
+board, right through. Turned over and fixed about where it was, the camera finds them, and the back is cut turned and
+moved by as much.
+
+Whenever something is not to be seen the machine stops with the needle up, says what it was looking for, in the app
+and on its screen, and looks again when somebody has pressed *Carry on*.
+
+**How exact.** On 25 tables that are not there, with boards and tapes up to 1.5 mm and 1.5° off, and parts up to 6° in their
+pockets, all 300 parts were put to within 0.04 mm and 1.2° of where they belong. A real machine adds its own play, and
+a real camera its lens.
+
+**What the G-code says.** `SEE_BEGIN` (how it goes), `SEE_BOARD`, `SEE_TAPE`, `SEE_PART` and `SEE_STOCK`. The motors' core asks
+what such a line comes to, as it does for a [macro](macros.md), and gets the moves from `crates/hs-shop/src/sight.rs`, with looks
+in between. `LAY_STOCK X= Y= TURN=` moves and turns all that a mill's job does after it, about its zero. Such a file goes only
+to a machine whose cameras have been set up.
+
 ## Where it is
 
 `crates/hs-board` does the work, in WebAssembly (`web/board/build.sh`); `web/board` is its page, and its file is
@@ -94,6 +128,8 @@ way they mean it. For the others have a look at the first part of each kind befo
 
 ## What was tested
 
+- `crates/hs-shop/tests/sight.rs` and `tools/shop-sim/sight.mjs`: all of [by sight](#by-sight), from pictures of a table to
+  where the parts lie in the end.
 - `crates/hs-board/src/tests.rs` reads the G-code of 60 random boards with a program that shares nothing with the one that
   made it. No copper that should stay is touched, no two pieces stay joined without its being said, every
   hole is where it belongs, and the board has the size that it was drawn with.
@@ -105,7 +141,6 @@ way they mean it. For the others have a look at the first part of each kind befo
 
 ## Not there
 
-- A camera that looks how a part hangs on the needle, or finds the marks on a board.
 - Tapes that are pulled along. They lie still, and the needle goes along them.
 - Solder paste, masks and lettering: neither is milled nor put on.
 - Copper inside a board, and drills that go only part of the way.

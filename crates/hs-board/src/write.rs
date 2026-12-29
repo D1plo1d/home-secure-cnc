@@ -45,12 +45,24 @@ pub(crate) fn mill(
         }
         out += &format!("G0 Z{up}\n");
         let first = n == 0 || work.turned;
-        if let (true, Some([across, along])) = (first, feels) {
-            let [w, h] = made.stock;
+        // It may lie a little beside where it was, and what is touched should be on it all the same.
+        let mut inside = 3.0;
+        if let Some(pins) = how.pins.filter(|pins| work.turned && pins.seen) {
+            let marks = pins.places(made.stock).map(|at| at.map(number).join(","));
+            let wide = number(pins.width);
             out += &format!(
-                "BED_MESH_CALIBRATE MESH_MIN=3,3 MESH_MAX={},{} PROBE_COUNT={across},{along}\n",
-                number(w - 3.0),
-                number(h - 3.0)
+                "SEE_STOCK MARK1={},{wide} MARK2={},{wide} SAFE={up} FAST={}\n",
+                marks[0],
+                marks[1],
+                number(FAST * 60.0)
+            );
+            seconds += 6.0;
+            inside = 6.0;
+        }
+        if let (true, Some([across, along])) = (first, feels) {
+            let [w, h] = made.stock.map(|long| number(long - inside));
+            out += &format!(
+                "BED_MESH_CALIBRATE MESH_MIN={inside},{inside} MESH_MAX={w},{h} PROBE_COUNT={across},{along}\n",
             );
         }
         out += &format!("M3 S{}\n", number(work.turns));

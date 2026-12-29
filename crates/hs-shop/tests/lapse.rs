@@ -179,7 +179,7 @@ fn a_camera_of_its_own_is_remembered_and_is_not_always_there() {
         assert_eq!(shop.looks_through(), Some([7; 8]));
         // Until it is found there is none, and the one that is plugged in does not count.
         assert_eq!(shop.camera, None);
-        shop.set_sees(Sees::Well(CAMERA));
+        shop.set_sees([7; 8], Sees::Well(CAMERA));
         assert_eq!(shop.camera, Some(CAMERA));
         assert_ne!(ask(shop, drives, through(&[7; 5])), DONE);
         assert_eq!(shop.looks_through(), Some([7; 8]));
@@ -193,7 +193,7 @@ fn a_camera_of_its_own_is_remembered_and_is_not_always_there() {
         works.step();
         taken += usize::from(works.film(50_000));
         if taken == 10 {
-            works.shop.set_sees(Sees::Away);
+            works.shop.set_sees([7; 8], Sees::Away);
             assert_eq!(works.shop.camera, None);
             break;
         }

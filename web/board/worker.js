@@ -42,7 +42,7 @@ const CALLS = {
     told = 0;
     const out = numbers(run(3, packed([
       front, back, edge, holes.length, ...holes, how.thick, how.under, how.safe, how.near, ...how.copies,
-      ...(bridges ? [bridges.high, bridges.wide, bridges.apart] : [0, 0, 0]), ...(pins ? [pins.width, pins.deep] : [0, 0]), ...(feels || [0, 0]),
+      ...(bridges ? [bridges.high, bridges.wide, bridges.apart] : [0, 0, 0]), ...(pins ? [pins.width, pins.deep, pins.seen] : [0, 0, 0]), ...(feels || [0, 0]),
       ...cutter(copper), ...(copper ? [copper.wide, copper.over] : []), ...cutter(cuts),
       drills.length, ...drills.flatMap((d) => [d.width, d.depth, d.plunge, d.turns, d.reach]),
     ]))).values();
@@ -65,10 +65,10 @@ const CALLS = {
   put({ name, sorts, tapes, bases, parts, jig }) {
     const text = asBytes([name, ...sorts.map((s) => s.name)].map((one) => one.replace(/[\n\0]/g, " ")).join("\n")), long = Math.ceil(text.length / 8);
     const rest = packed([
-      jig.turns, jig.switched, jig.safe, jig.fast, jig.slow, jig.accel, jig.hold, jig.settle, jig.press, jig.shows,
+      jig.turns, jig.switched, jig.safe, jig.fast, jig.slow, jig.accel, jig.hold, jig.settle, jig.press, jig.shows, jig.up, jig.down, ...(jig.waste ? [1, ...jig.waste] : [0]),
       sorts.length, ...sorts.flatMap((s) => [s.thick, s.even]),
-      tapes.length, ...tapes.flatMap((t) => [t.sort, ...t.at, t.way, t.apart, t.lies, t.count]),
-      bases.length, ...bases.flatMap((b) => [...b.at, b.turn]),
+      tapes.length, ...tapes.flatMap((t) => [t.sort, ...t.at, t.way, t.apart, t.lies, t.count, ...(t.hole ? [1, ...t.hole] : [0])]),
+      bases.length, ...bases.flatMap((b) => [...b.at, b.turn, b.marks.length, ...b.marks.flat()]),
       parts.length, ...parts.flatMap((p) => [p.sort, ...p.at, p.turn]),
     ]);
     const input = new Uint8Array(8 + 8 * long + rest.length);

@@ -37,9 +37,9 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES, Motor, Outputs, Profile, Refusal, Rule,
-    SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS,
-    Thermistor, What,
+    BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
+    Motor, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
+    Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
@@ -603,7 +603,11 @@ impl<'p> Spare<'p> {
         let switches = |pin: u8| {
             let mut motors = self.motors.iter().flatten();
             motors.any(|motor| motor.switch.is_some_and(|(is, _)| is == Some(pin)))
-                || self.buttons.iter().flatten().any(|(is, _)| *is == Some(pin))
+                || self
+                    .buttons
+                    .iter()
+                    .flatten()
+                    .any(|(is, _)| *is == Some(pin))
         };
         let taken = SPARE_PINS.map(|pin| of_slots(pin) || of_motors(pin));
         let felt = SPARE_PINS.map(switches);

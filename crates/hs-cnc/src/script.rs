@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 15] = [
+        let own: [(bool, &[&str]); 17] = [
             // What people are to see.
             (
                 true,
@@ -174,6 +174,12 @@ impl Names {
                 has("delta_calibrate]"),
                 &["DELTA_CALIBRATE", "DELTA_ANALYZE"],
             ),
+            // What cameras look at.
+            (
+                has("needle]"),
+                &["SEE_BEGIN", "SEE_BOARD", "SEE_TAPE", "SEE_PART"],
+            ),
+            (has("spindle]"), &["SEE_STOCK"]),
         ];
         let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);
         own.all(|name| names.add(name.as_bytes())).then_some(names)
