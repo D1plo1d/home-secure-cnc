@@ -187,7 +187,7 @@ pub struct Wiring {
     /// [`Controller::set_far`](hs_cnc::Controller::set_far).
     pub goes_far: bool,
     /// Which of the first three motors have to turn for X, Y and Z each, as bits:
-    /// [`Kinematics::pulls`](hs_motion::Kinematics::pulls).
+    /// `hs_motion::Kinematics::pulls`.
     pub pulls: [u8; 3],
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
