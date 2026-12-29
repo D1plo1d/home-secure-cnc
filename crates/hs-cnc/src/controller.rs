@@ -2086,7 +2086,7 @@ impl<const N: usize> Controller<N> {
                     Some(_) => self.nozzle_of((*feed).into()).is_some(),
                     None => usize::from(*feed) < FEEDS,
                 };
-                if !feeds.from.iter().all(there) || !feeds.opens.iter().all(there) {
+                if usize::from(feeds.first) >= FEEDS || !feeds.from.iter().all(there) {
                     return Err(Refusal::CannotDo);
                 }
                 self.feeds[1] = Some(feeds);
@@ -2750,8 +2750,11 @@ impl<const N: usize> Controller<N> {
         self.engine.use_laser(self.tool == Kind::Laser);
         self.engine.set_dark(self.tool != Kind::Laser);
         self.state = State::Running;
-        if let Some(feed) = self.feeds[0].and_then(|feeds| feeds.opens) {
-            self.open_with(feed);
+        if let Some(feeds) = self.feeds[0].filter(|feeds| !feeds.by_hand) {
+            self.feed = feeds.from[usize::from(feeds.first)];
+            if feeds.opens {
+                self.open_with(self.feed);
+            }
         }
         let drips = self.heaters[NOZZLE].is_some_and(|h| h.now() > DRIPS);
         if self.tool != Kind::Printer && drips {
@@ -3599,7 +3602,7 @@ impl<const N: usize> Controller<N> {
         {
             let len = text.len();
             let from = line.len() - line.trim_ascii_start().len();
-            return self.read_for(&mut line[from..], len, &feeds);
+            return self.read_for(&mut line[from..], len, feeds);
         }
         if self.names.has(command(text)) {
             match is_whole {
@@ -3612,25 +3615,19 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Reads a line of a job whose filaments are somewhere else than the file says.
-    fn read_for(&mut self, line: &mut [u8], len: usize, feeds: &Feeds) {
-        let Some(now) = feeds.by_hand else {
-            let Some((len, says)) = renumber(line, len, feeds) else {
-                return self.fail(Trouble::Unreadable);
-            };
-            if let Says::Takes(which) = says {
-                self.feed = feeds.from[usize::from(which)];
-            }
-            let text = &line[..len];
-            return match self.names.has(command(text)) {
-                true => self.call(text),
-                false => self.obey_text(text),
-            };
+    fn read_for(&mut self, line: &mut [u8], len: usize, feeds: Feeds) {
+        // One nozzle for all of them is as hot as the one that is in wants it.
+        let is_one = self.nozzle_of(1).is_none();
+        let as_it_is = Feeds::default();
+        let said = match feeds.by_hand {
+            true => renumber(line, len, &as_it_is),
+            false => renumber(line, len, &feeds),
         };
-        match renumber(line, len, &Feeds::default()) {
-            Some((_, Says::Takes(which))) => {
-                if which == now {
-                    return;
-                }
+        let Some((len, says)) = said else {
+            return self.fail(Trouble::Unreadable);
+        };
+        match says {
+            Says::Takes(which) => {
                 if let Some((of, to)) = self.soon.take()
                     && of == which
                     && let Err(trouble) = self.heat_later(NOZZLE, to)
@@ -3638,32 +3635,40 @@ impl<const N: usize> Controller<N> {
                     return self.fail(trouble);
                 }
                 if let Some(feeds) = &mut self.feeds[0] {
-                    feeds.by_hand = Some(which);
+                    feeds.first = which;
                 }
-                self.after(Then::Wait(Reason::Feed(which)));
+                let from = |which: u8| feeds.from[usize::from(which)];
+                if feeds.by_hand {
+                    if from(which) != from(feeds.first) {
+                        self.after(Then::Wait(Reason::Feed(which)));
+                    }
+                    return;
+                }
+                self.feed = feeds.from[usize::from(which)];
             }
-            Some((_, Says::Heats(which, from, to))) => {
+            Says::Heats(which, from, to) if is_one => {
                 line[from..to].fill(b' ');
-                if which == now {
-                    return self.obey_text(line[..len].trim_ascii());
-                }
-                // For the one that is not in yet, or out again.
-                let said = Line::read(line[..len].trim_ascii()).ok();
-                let heat = said.and_then(|line| line.number(b'S').or(line.number(b'R')));
-                if let Some(to) = heat.filter(|to| *to > 0.0) {
-                    self.soon = Some((which, to as f32));
+                if which != feeds.first {
+                    // For one that is not in yet, or out again.
+                    let said = Line::read(line[..len].trim_ascii()).ok();
+                    let heat = said.and_then(|line| line.number(b'S').or(line.number(b'R')));
+                    if let Some(to) = heat.filter(|to| *to > 0.0) {
+                        self.soon = Some((which, to as f32));
+                    }
+                    return;
                 }
             }
-            _ => match self.names.has(command(&line[..len])) {
-                true => self.call(&line[..len]),
-                false => self.obey_text(&line[..len]),
-            },
+            _ => {}
+        }
+        let text = line[..len].trim_ascii();
+        match self.names.has(command(text)) {
+            true => self.call(text),
+            false => self.obey_text(text),
         }
     }
 
     /// Has a job begin with a filament that its file says nothing about.
     fn open_with(&mut self, feed: u8) {
-        self.feed = feed;
         let text = [b'T', b'0' + feed / 10 % 10, b'0' + feed % 10];
         let (text, len) = match feed {
             10.. => (text, 3),

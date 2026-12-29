@@ -309,7 +309,7 @@ fn filaments_come_from_where_they_are() {
     assert_eq!(m.controller.status().feed, 1);
     // That was for one job, and a file that says nothing begins with what it is told.
     let map = Feeds {
-        opens: Some(1),
+        opens: true,
         ..feeds(&[(0, 1)])
     };
     m.controller.command(Command::Feeds(map)).unwrap();
@@ -351,14 +351,16 @@ fn a_person_fills_either_head() {
 fn with_one_head_a_person_changes_the_filament() {
     let mut m = homed(COMMON);
     let map = Feeds {
-        by_hand: Some(1),
-        ..feeds(&[])
+        first: 1,
+        by_hand: true,
+        // Number 2 is the same as number 0.
+        ..feeds(&[(1, 1), (0, 5), (2, 5)])
     };
     m.controller.command(Command::Feeds(map)).unwrap();
     // Two print heads in the file, which warms the next one up before it is due.
     m.start(
         "M104 T1 S200\nM109 T1 S200\nT1\nG1 X50 Y50 Z0.3 F6000\nM83\nG1 X60 E1.5 F1200\n\
-        M104 T0 S230\nG1 X70 E1.5\nT0\nM109 T0 S230\nM104 T1 S0\nG1 X80 E1\nT0\nG1 X90 E1\nT1\nG1 X95 E1\n",
+        M104 T0 S230\nG1 X70 E1.5\nT0\nM109 T0 S230\nM104 T1 S0\nG1 X80 E1\nT2\nG1 X90 E1\nT1\nG1 X95 E1\n",
     );
     assert!(!m.finish(600));
     let status = m.controller.status();

@@ -2069,8 +2069,8 @@ impl<F: Files> Shop<F> {
             // It only feels what goes into the first of them.
             let _ = drive.command(Command::NotWatched);
         }
-        station.turns = match (feeds.and_then(|feeds| feeds.by_hand), station.roll()) {
-            (Some(no), Some(roll)) => [(no, roll)].into(),
+        station.turns = match (feeds.filter(|feeds| feeds.by_hand), station.roll()) {
+            (Some(feeds), Some(roll)) => [(feeds.first, roll)].into(),
             _ => Vec::new(),
         };
         self.forget_place(i);

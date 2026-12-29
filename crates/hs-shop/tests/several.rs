@@ -290,11 +290,59 @@ fn a_person_changes_it_where_there_is_one_place() {
 }
 
 #[test]
-fn what_a_changer_has_is_only_said() {
+fn a_changer_is_told_which_of_its_places_it_is() {
     let one = HEADS.split("[extruder1]").next().unwrap();
-    let macros = "[gcode_macro T0]\ngcode:\n  G4 P1\n[gcode_macro T1]\ngcode:\n  G4 P1\n[gcode_macro T2]\ngcode:\n  G4 P1\n";
+    // Each goes to a place of its own, by which it is known that it was called.
+    let macros: String = (0..3)
+        .map(|i| {
+            format!(
+                "[gcode_macro T{i}]\ngcode:\n  G90\n  G1 X{} F9000\n",
+                200 + 20 * i
+            )
+        })
+        .collect();
     let config = config(&format!("{one}{macros}"));
     assert!(!config.heads);
     let names: Vec<_> = config.places.iter().map(|place| &place.name[..]).collect();
     assert_eq!(names, ["Slot 1", "Slot 2", "Slot 3"]);
+    let mut works = Works::new(vec![printer("Ida", 250.0, 100)]);
+    works.shop.stations[0] = hs_shop_station(config);
+    works.step();
+    works.rigs[0].0.fed = true;
+    for (spot, colour) in [WHITE, BLUE, RED].into_iter().enumerate() {
+        let id = roll(&mut works, colour);
+        // It is only put in: nothing gets hot or moves.
+        assert!(works.with(|shop, d| shop.change_roll(0, spot, Some(id), d[0])));
+        assert!(works.shop.stations[0].guide.is_none());
+    }
+    works.shop.clear(0, true);
+    let went = |works: &mut Works, name: &str, text: &str| {
+        let file = works.file(name, text);
+        let parts = vec![part(name, 1, &[file])];
+        works.shop.add(package(name, 1, parts)).unwrap();
+        let mut feeds = Vec::new();
+        let mut far = 0.0f64;
+        for _ in 0..60_000 {
+            works.step();
+            let status = works.rigs[0].0.controller.status();
+            if status.job && feeds.last() != Some(&status.feed) {
+                feeds.push(status.feed);
+            }
+            far = far.max(works.rigs[0].0.position()[0]);
+            if let Work::Done(_, ended) = works.shop.stations[0].work {
+                assert_eq!(ended, Ended::Done);
+                break;
+            }
+        }
+        assert!(works.shop.clear(0, true));
+        (feeds, far.round())
+    };
+    // The red is number 1 of the file, and in the third slot.
+    let (feeds, far) = went(&mut works, "flag", &two_colours(RED, BLUE));
+    assert_eq!(feeds[feeds.len() - 4..], [2, 1, 2, 1]);
+    assert_eq!(far, 240.0);
+    // A file that says nothing of it begins with what it is to be printed with.
+    let blue = "; filament_type = PLA\n; filament_colour = #0000ff\nG28\nM83\nM109 S200\nG1 X10 Y10 Z0.2 F6000\nG1 X60 E3 F3000\n";
+    let (feeds, _) = went(&mut works, "blue", blue);
+    assert_eq!(feeds, [1]);
 }

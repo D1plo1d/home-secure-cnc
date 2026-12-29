@@ -608,21 +608,27 @@ impl<F: Files> Shop<F> {
         if needs.kind != Kind::Printer || station.spots.len() == 1 && !needs.has_several() {
             return None;
         }
-        let at = |k: usize| station.spots.get(usize::from(pairs[k])).map(|spot| spot.at);
-        let first = at(0)?;
-        let mut from = [first; FEEDS];
-        for (k, (no, ..)) in needs.strands().enumerate() {
-            from[usize::from(no) % FEEDS] = at(k)?;
-        }
         let by_hand = station.spots.len() == 1 && !station.config.can.sees_to_itself();
+        let numbers: Vec<u8> = needs.strands().map(|(no, ..)| no).collect();
+        let part = self.queue.package_of(job)?.parts.get(job.part as usize)?;
+        let (wanted, _) = wanted(needs, &part.wish);
+        let at = |k: usize| match by_hand {
+            // Nobody has to change it for another one that is the same.
+            true => {
+                let same = (0..k).find(|other| is_same(&wanted[*other], &wanted[k]));
+                Some(numbers[same.unwrap_or(k)])
+            }
+            false => station.spots.get(usize::from(pairs[k])).map(|spot| spot.at),
+        };
+        let mut from = [at(0)?; FEEDS];
+        for (k, no) in numbers.iter().enumerate() {
+            from[usize::from(*no) % FEEDS] = at(k)?;
+        }
         Some(Feeds {
             from,
-            by_hand: needs
-                .strands()
-                .next()
-                .map(|(no, ..)| no)
-                .filter(|_| by_hand),
-            opens: needs.filaments.is_empty().then_some(first),
+            first: numbers[0],
+            opens: needs.filaments.is_empty(),
+            by_hand,
         })
     }
 

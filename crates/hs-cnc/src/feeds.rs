@@ -14,11 +14,14 @@ pub const FEEDS: usize = 16;
 pub struct Feeds {
     /// For each number that the file may have for one, the print head or the place in a changer.
     pub from: [u8; FEEDS],
+    /// The one that the job begins with, by the file's number.
+    pub first: u8,
+    /// The file never says so.
+    pub opens: bool,
     /// There is one place for all of them, and at each change the job waits until a person has
-    /// put the next one in: [`Reason::Feed`](crate::Reason::Feed). Which one is in at first.
-    pub by_hand: Option<u8>,
-    /// The file never says which one it takes: this is the machine's number of it.
-    pub opens: Option<u8>,
+    /// put the next one in: [`Reason::Feed`](crate::Reason::Feed). It does not for one that has
+    /// the same behind it in `from`.
+    pub by_hand: bool,
 }
 
 impl Default for Feeds {
@@ -26,8 +29,9 @@ impl Default for Feeds {
     fn default() -> Self {
         Self {
             from: core::array::from_fn(|i| i as u8),
-            by_hand: None,
-            opens: None,
+            first: 0,
+            opens: false,
+            by_hand: false,
         }
     }
 }
