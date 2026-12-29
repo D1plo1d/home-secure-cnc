@@ -276,6 +276,18 @@ that passes it on about who is asking, so a printer that somebody has broken int
 admin's name within its fleet. The app does not show what somebody may not (`TAKES` in
 `web/shop-app/app.js`); it is the devices that refuse it.
 
+**A guest can watch one print**, by a link that "Let somebody watch" on it makes: how far it is, about
+how long it still takes, on which printer, and what the camera sees while that one is printed. The
+pass has the package's key as its `thing`, and `Look` then answers with that alone
+(`one_print` in `api.rs`): a guest does not learn that there is anything else in the queue. If another
+printer of the group makes it, the app goes over to that one. Not to be seen: a camera that is a device of its own, a print
+that another group makes, and the time lapse.
+
+**What others can do something about**, by a rule that an admin makes: `printer.done`, and
+`printer.failed` if something went wrong, but not if somebody gave it up. **What a code can do**, or
+a rule: `printer.again` has one more made of something that is still in the queue. Whoever gives such a code has to be
+allowed to add things.
+
 ## Printers with a device each
 
 A printer's chip drives one machine, so several printers are several devices. They
