@@ -9,8 +9,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Outputs, SWITCHES, Shaken, Shaking,
+    BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Heeds, Inputs, MORE_MOTORS, MORE_SWITCHES,
+    Outputs, SWITCHES, Shaken, Shaking, Weighed,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -172,10 +172,15 @@ impl Boards {
 
     /// To be called every millisecond or so. `near` if the machine is looking for a switch, and
     /// `arms` which of X, Y and Z it looks for by what its motor feels.
-    pub fn tend(&mut self, now: u64, near: bool, arms: Option<u8>) {
+    /// `heeds` is `Controller::coil`.
+    pub fn tend(&mut self, now: u64, near: bool, arms: Option<u8>, heeds: Heeds) {
         self.arms = arms;
+        let warms = self.boards.iter().find_map(Board::warms);
+        let warms = warms.filter(|_| !heeds.is_bare);
+        let warm = warms.and_then(|sensor| self.reading(now, sensor));
         for board in &mut self.boards {
             board.set_near(now, near);
+            board.set_coil(warm, heeds.taps);
             board.set_arms(arms);
             let calls = matches!(board.step, Step::Call(_));
             board.tend(now);
@@ -299,9 +304,15 @@ impl Boards {
         self.boards.iter().find_map(|board| board.crash(now))
     }
 
-    /// The next that a load cell on one of them has said, for `Inputs::weighs`.
-    pub fn weighs(&mut self, now: u64) -> Option<(f32, f32)> {
+    /// The next that what feels the bed has said, if one of them has that, for `Inputs::weighs`.
+    pub fn weighs(&mut self, now: u64) -> Option<Weighed> {
         self.boards.iter_mut().find_map(|board| board.weighs(now))
+    }
+
+    /// What one of the machine's sensors reads, °C, if it is on one of them.
+    fn reading(&self, now: u64, sensor: u8) -> Option<f32> {
+        let mut all = self.boards.iter().flat_map(|board| board.readings(now));
+        all.find_map(|(at, reading)| reading.filter(|_| at == usize::from(sensor)))
     }
 
     /// Takes away what is not for this chip, as they have it.

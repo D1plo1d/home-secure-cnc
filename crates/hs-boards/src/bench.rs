@@ -93,7 +93,7 @@ impl Bench {
             limp: 0,
         };
         self.boards.play(now, now + 11_000, words, moves);
-        self.boards.tend(now, false, None);
+        self.boards.tend(now, false, None, hs_cnc::Heeds::default());
         let mut blocks = 0;
         for _ in 0..frames {
             let Some(frame) = self.boards.say(now) else {

@@ -24,6 +24,7 @@ mod cell;
 mod chips;
 mod clock;
 mod driver;
+mod eddy;
 mod line;
 mod program;
 mod shakes;
@@ -36,6 +37,8 @@ mod words;
 
 pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
+pub use cell::Is;
+pub use eddy::{Drift, Eddy};
 pub use program::Program;
 pub use tmc::{KINDS, Registers, read as driver_registers, section as driver_section};
 pub use wiring::Board as Wired;

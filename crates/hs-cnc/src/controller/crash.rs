@@ -12,6 +12,10 @@ use crate::EXTRUDERS;
 
 /// What [`Controller::arms`] says while a print runs that is to notice this. No axis has that number.
 pub const CRASHES: u8 = 200;
+/// The same for what stops for [`Probe::weighs`](crate::Probe) as the bed is felt.
+pub const TOUCHES: u8 = 201;
+/// The same if that is to stop as soon as the nozzle touches: [`Controller::coil`].
+pub const TAPS: u8 = 202;
 /// It goes on by itself unless this happens so many times, each soon after the one before:
 /// Prusa's.
 pub(super) const CRASHES_MOST: u32 = 3;

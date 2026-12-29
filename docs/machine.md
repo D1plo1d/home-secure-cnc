@@ -175,7 +175,7 @@ printer's own board. All are taken in but five examples of other ways to move an
   Klipper only its examples have these.
 - **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
   (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
-- **Probes and scales of a new kind**: those that measure eddy currents (`[probe_eddy_current]`), `[load_cell]` by itself (there is `[load_cell_probe]`),
+- **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
 - A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own
   (`[dotstar]`, `[pca9685]`, `[sx1509]` and the like); displays, as there is one here already.
@@ -391,6 +391,7 @@ What comes out is written down by `SAVE_CONFIG`.
 | `BED_SCREWS_ADJUST` (`[bed_screws]`) | nothing: it goes round the screws of the bed until none has to be turned (`ADJUSTED`) |
 | `AXIS_TWIST_COMPENSATION_CALIBRATE` | how much a gantry's twist has the probe say what is not so, at up to nine places along X or Y |
 | `DELTA_CALIBRATE` (`[delta_calibrate]`) | a delta's radius, angles and switches, with its probe or without. With `DELTA_ANALYZE`, and an object that it has printed, the arms too |
+| `PROBE_EDDY_CURRENT_CALIBRATE`, `PROBE_EDDY_CURRENT_TAP_CALIBRATE`, `TEMPERATURE_PROBE_CALIBRATE` | what [a coil that feels the bed](boards.md#a-coil-that-feels-the-metal-of-the-bed) does |
 | `BED_MESH_CALIBRATE METHOD=manual` | how uneven the bed is, if there is no probe |
 
 What a delta comes to is what Klipper's own code comes to, to a millionth of a millimetre. A probe that needs something first, as
