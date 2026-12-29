@@ -1,0 +1,7 @@
+bambu.bin holds the names and keys of these, seen on 2026-12-28 in
+https://github.com/Doridian/OpenBambuAPI/blob/cc383a2c96576a9f53391c879acfb8dca5c534e4/examples/ca_cert.pem
+(name, SHA-256 of the key):
+
+CN=BBL CA2 RSA,O=BBL Technologies Co. Ltd,C=CN 1dbde4681e34f2bc5b43667b76e99a9d31d2908f32fb28a29d359d2c7a9f7d72
+CN=BBL CA2 ECC,O=BBL Technologies Co. Ltd,C=CN fb3e35bc545f9b05fb3d0575bf1e35897b036badd124222d2cb2834c9c026420
+CN=BBL CA,O=BBL Technologies Co.\, Ltd,C=CN f0a5b73b682dbcfa12ba76cd1bbbf69c0739bd38000a77d24eb292f58d816785

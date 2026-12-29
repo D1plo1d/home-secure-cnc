@@ -32,6 +32,7 @@ mod lend;
 mod line;
 mod needs;
 mod queue;
+mod reach;
 mod rolls;
 mod scan;
 mod share;
@@ -53,6 +54,7 @@ pub use needs::{Can, Fit, Material, Needs, Never, Shape, Wish, fit};
 pub use queue::{
     File, HERE, Job, Key, Member, Naming, Package, Part, Piece, Queue, Share, Shared, Which,
 };
+pub use reach::{Beyond, Reach, Speaks, Way};
 pub use rolls::{END, NewRoll, Roll, RollId, Size, roll_id, roll_name};
 pub use scan::Scanner;
 pub use shop::{
