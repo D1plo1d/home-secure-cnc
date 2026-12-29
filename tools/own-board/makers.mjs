@@ -2,13 +2,13 @@
 // Has printers print that were bought like that: with the settings and macros that their makers have
 // published, read by the app as if somebody had pasted them, and with Klipper's own code on their
 // boards (`tools/own-board/build.sh`), in simulation. The files are fetched, as they are not ours:
-//   node tools/own-board/makers.mjs [where to keep them]
-// Needs `cargo build --release -p motion-sim --example own` before.
+//   node tools/own-board/makers.mjs [--fetch]
+// `--fetch` does no more than that. Needs `cargo build --release -p motion-sim --example own` before.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const kept = process.argv[2] || "target/makers";
+const only = process.argv[2] === "--fetch", kept = "target/makers";
 (0, eval)(readFileSync("web/shop-app/setup.js", "utf8"));
 const { parse, wire, write } = globalThis.hsSetup;
 
@@ -47,6 +47,7 @@ for (const { name, from: [url, commit], files, says, job } of PRINTERS) {
     git("init", "--quiet"); git("fetch", "--quiet", "--depth", "1", "--filter=blob:none", url, commit);
     git("checkout", "--quiet", commit, "--", ...files);
   }
+  if (only) continue;
   const config = parse(files.map((file) => readFileSync(join(at, file), "utf8")).join("\n"), true), left = wire(config, true);
   says(config);
   const text = write(config), again = parse(text); wire(again, false);

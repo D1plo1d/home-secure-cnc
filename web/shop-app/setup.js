@@ -215,6 +215,8 @@ globalThis.hsSetup = (() => {
   /** Whether an axis has no switch, so that a person pushes it to its end. */
   const isByHand = (config, s) => config[s]?.endstop_pin === "none";
   /** What feels the bed: a section's name, or nothing. */
+  /** Whether an axis's motor feels that it cannot go on, and has no switch. */
+  const stallsAt = (config, section) => /^tmc\d+_\S+\s*:\s*virtual_endstop/.test(String(config[section]?.endstop_pin).trim());
   const feeler = (config) => ["bltouch", "probe", "smart_effector"].find((s) => config[s]);
 
   /** The motors and switches of a machine of which only the size is known, once it is known how it moves. */
@@ -954,10 +956,13 @@ globalThis.hsSetup = (() => {
       const c = made.config, feels = feeler(c), out = [];
       axes().filter(([section]) => !/^(extruder|needle)$/.test(section)).forEach(([section, name], k) => {
         if (k === 2 && isBelt(c) || isByHand(c, section)) return;
+        // There is nothing to press where a motor feels its end, and the nozzle is what feels a belt.
+        if (stallsAt(c, section)) return;
+        if (k < 2 && /^probe:/.test(c[section].endstop_pin)) return out.push([feels, "Nozzle", live.pressed[k], k]);
         if (String(c[section].endstop_pin).includes("virtual")) return feels === "probe" && out.push(["probe", "Probe", live.pressed[k], k]);
         out.push([section, `${name} switch`, live.pressed[k], k]);
       });
-      if (feels === "probe" && !out.some(([s]) => s === "probe")) out.push(["probe", "Probe", !!live.felt, 3]);
+      if (feels === "probe" && !out.some(([s]) => s === feels)) out.push(["probe", "Probe", !!live.felt, 3]);
       if (c.laser?.lid_pin === "^!") out.push(["lid", "Lid", !live.open, 5]);
       if (c.laser?.cooling_pin === "^!") out.push(["cooling", "Cooling", !live.uncooled, 6]);
       if (c[FILAMENT]) out.push([FILAMENT, "Filament switch", !!live.filament, 4]);
@@ -1019,11 +1024,11 @@ globalThis.hsSetup = (() => {
     function pressing(live) {
       const feels = feeler(made.config), open = made.unsure, tick = `<span class="ok">✓</span>`;
       const rows = switches(live).map(([section, name, on, k]) => {
-        const both = seen.on[k] && seen.off[k] || !open.has("switches"), probe = section === "probe";
-        return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">${probe ? (on ? "Feels something" : "Feels nothing") : section === FILAMENT ? (on ? "There is filament" : "There is none") : section === WHEEL ? (on ? "It turns" : "It has not turned yet") : section === "lid" ? (on ? "Shut" : "Open") : section === "cooling" ? (on ? "It is cooled" : "It is not cooled") : on ? "Pressed" : "Not pressed"}</p></div>${both ? tick : ""}${[WHEEL, "lid", "cooling"].includes(section) ? "" : `<button class="side" data-flip="${section}">Wrong way round</button>`}</div>`;
+        const both = seen.on[k] && seen.off[k] || !open.has("switches"), nozzle = name === "Nozzle", probe = section === "probe" && !nozzle;
+        return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">${probe || nozzle ? (on ? "Feels something" : "Feels nothing") : section === FILAMENT ? (on ? "There is filament" : "There is none") : section === WHEEL ? (on ? "It turns" : "It has not turned yet") : section === "lid" ? (on ? "Shut" : "Open") : section === "cooling" ? (on ? "It is cooled" : "It is not cooled") : on ? "Pressed" : "Not pressed"}</p></div>${both ? tick : ""}${[WHEEL, "lid", "cooling"].includes(section) ? "" : `<button class="side" data-flip="${section}">Wrong way round</button>`}</div>`;
       }).join("");
       const { laser } = made.config, guards = laser && [laser.lid_pin === "^!" && "Open the lid, and shut it.", laser.cooling_pin === "^!" && "Switch the cooling off for a moment, and on again."].filter(Boolean).join(" ");
-      return `${guards ? `<p class="small muted">${guards} If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.</p>` : ""}${feels === "probe" ? `<p class="small muted">Hold what the bed is made of under the probe, or push it.</p>` : feels ? `<p class="small muted">The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.</p>` : ""}${made.config[FILAMENT] ? `<p class="small muted">Push a piece of filament into its switch, and pull it out again.</p>` : made.config[WHEEL] ? `<p class="small muted">Push some filament through its wheel by hand.</p>` : ""}<div class="rows">${rows}</div>`;
+      return `${guards ? `<p class="small muted">${guards} If one of them says the opposite of what is so, wire its switch the other way: it has to be closed while all is well.</p>` : ""}${switches(live).some(([, name]) => name === "Nozzle") ? `<p class="small muted">Push the nozzle with something of wood, away from the belt, while it is cold.</p>` : feels === "probe" ? `<p class="small muted">Hold what the bed is made of under the probe, or push it.</p>` : feels === "bltouch" ? `<p class="small muted">The BLTouch cannot be tried by hand: watch its pin go out when it finds its place.</p>` : ""}${made.config[FILAMENT] ? `<p class="small muted">Push a piece of filament into its switch, and pull it out again.</p>` : made.config[WHEEL] ? `<p class="small muted">Push some filament through its wheel by hand.</p>` : ""}<div class="rows">${rows}</div>`;
     }
     const button = (what, text, more = "", kind = "side") => `<button class="${kind}" data-gauge="${what}" ${more}>${text}</button>`;
     const typed = (id, label, unit = "mm") => `<label style="display:block;margin-top:.6rem"><span>${label}</span><input type="text" inputmode="decimal" id="${id}" autocomplete="off" placeholder="${unit}"></label>`;
@@ -1120,7 +1125,7 @@ globalThis.hsSetup = (() => {
       }
     }
     /** Whether a switch stops an axis at one end. A belt has none, and a probe finds only the bed. */
-    const hasSwitch = (k) => k < 3 && !isByHand(made.config, ["stepper_x", "stepper_y", "stepper_z"][k]) && !(k === 2 && !isDelta(made.config) && (isBelt(made.config) || String(made.config.stepper_z.endstop_pin).includes("virtual")));
+    const hasSwitch = (k) => k < 3 && !isByHand(made.config, ["stepper_x", "stepper_y", "stepper_z"][k]) && !stallsAt(made.config, ["stepper_x", "stepper_y", "stepper_z"][k]) && !(k === 2 && !isDelta(made.config) && (isBelt(made.config) || String(made.config.stepper_z.endstop_pin).includes("virtual")));
     /** Whether that is at the right, at the back or at the top. */
     function isHigh(k) {
       if (isDelta(made.config)) return true;
@@ -1380,7 +1385,7 @@ globalThis.hsSetup = (() => {
             if (d.feed === "out") { if (!(far >= 5)) throw new Error("That was too short. Pull it back and try again"); await change(() => { made.config.home_secure.filament_path = far; made.todo.delete("path"); }); hot = 0; }
           }
         }
-        if (d.flip) await change(() => { const s = made.config[d.flip], key = d.flip === "probe" ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = turned(s[key]); seen.on = []; seen.off = []; });
+        if (d.flip) await change(() => { const s = made.config[d.flip], key = ["probe", "smart_effector"].includes(d.flip) ? "pin" : d.flip === FILAMENT ? "switch_pin" : "endstop_pin"; s[key] = turned(s[key]); seen.on = []; seen.off = []; });
         if (d.lower) await atRest(() => command(i, Math.abs(d.lower) > 1 ? { jog: { [isBelt(made.config) ? "y" : "z"]: +d.lower, speed: 40 } } : { trim: +d.lower }));
         if (d.paper === "start") { problem = ""; await overBed(shop.stations[i]); paper = "down"; }
         if (d.paper === "stop") paper = "";

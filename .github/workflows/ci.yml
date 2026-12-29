@@ -316,6 +316,10 @@ jobs:
         run: |
           tools/own-board/build.sh
           timeout 600 node tools/shop-sim/boards.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A Sovol SV08 and an IdeaFormer IR3 V2, from the settings that are published for them
+        run: |
+          node tools/own-board/makers.mjs --fetch
+          timeout 300 node tools/shop-sim/makers.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

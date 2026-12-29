@@ -30,7 +30,7 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
 - A camera, a USB webcam or one of Home Secure's own: the print live in the app, and a time
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
-- **The boards that a printer has already**, over a CAN bus or serial wires: they keep the Klipper that they have
+- **The boards that a printer has already**, over a CAN bus, serial wires or USB: they keep the Klipper that they have
   and everything that is wired to them ([`docs/boards.md`](docs/boards.md)).
 - **Setting up a printer** from the app: pick the model out of 617, or paste its
   Klipper `printer.cfg`, then try each motor and switch
