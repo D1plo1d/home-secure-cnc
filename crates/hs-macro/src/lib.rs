@@ -16,6 +16,7 @@ extern crate alloc;
 
 mod bed;
 mod config;
+mod delta;
 mod errand;
 mod eval;
 mod filters;
@@ -113,6 +114,9 @@ pub struct Macros {
     rests: bool,
     /// What somebody is in the middle of.
     guide: Option<Guide>,
+    /// Works out how a delta's settings have to be, and what somebody has measured for that.
+    solves: Option<alloc::boxed::Box<delta::Solve>>,
+    object: delta::Object,
     /// What was found out about the machine, and whether that is to be written down.
     found: Vec<Finding>,
     saves: bool,
@@ -122,7 +126,7 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 21] = [
+    const LOOK: [&str; 24] = [
         "QUERY_ENDSTOPS",
         "M119",
         "QUERY_PROBE",
@@ -139,6 +143,9 @@ fn looks(line: &str) -> bool {
         "PROBE_CALIBRATE",
         "AXIS_TWIST_COMPENSATION_CALIBRATE",
         "BED_SCREWS_ADJUST",
+        "DELTA_CALIBRATE",
+        "DELTA_ANALYZE",
+        "BED_MESH_CALIBRATE",
         "TESTZ",
         "ACCEPT",
         "ADJUSTED",
@@ -538,6 +545,7 @@ impl Macros {
             | "Z_ENDSTOP_CALIBRATE"
             | "PROBE_CALIBRATE"
             | "AXIS_TWIST_COMPENSATION_CALIBRATE"
+            | "DELTA_CALIBRATE"
             | "BED_SCREWS_ADJUST"
             | "TESTZ"
             | "ACCEPT"
@@ -548,6 +556,14 @@ impl Macros {
                 let line = line.trim();
                 if !self.by_hand(&name, line, stands)? {
                     return fail(format!("Unknown command:\"{name}\""));
+                }
+            }
+            "DELTA_ANALYZE" => {
+                if core::mem::replace(&mut self.rests, true) {
+                    self.rests = false;
+                    self.analyze(line, stands)?;
+                } else {
+                    self.then(format!("M400\n{line}"));
                 }
             }
             "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
@@ -564,6 +580,7 @@ impl Macros {
                     adjust.unwrap_or(0.0)
                 ))?;
             }
+            "BED_MESH_CALIBRATE" if self.is_by_hand(line) => self.mesh_by_hand(line)?,
             "BED_MESH_CALIBRATE" => match self.adapted(line) {
                 Some(line) => give(&line)?,
                 None => give(line)?,

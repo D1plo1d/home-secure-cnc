@@ -61,6 +61,23 @@ enum Of {
     Probe([f64; 3]),
     /// The probe along an axis: `AXIS_TWIST_COMPENSATION_CALIBRATE`.
     Twist(Twist),
+    /// The bed at some places: `DELTA_CALIBRATE`, or `BED_MESH_CALIBRATE` without a probe.
+    Round(Round),
+}
+
+#[derive(Clone, Debug)]
+struct Round {
+    /// Where the nozzle goes, and what it found there.
+    places: Vec<[f64; 2]>,
+    found: Vec<[f64; 3]>,
+    /// How high it goes across, how fast, and how fast up.
+    high: f64,
+    speed: f64,
+    lift: f64,
+    /// What the probe is told, or somebody is asked at each.
+    feels: Option<String>,
+    /// For a mesh its rows and columns, and what is said of where it is.
+    mesh: Option<(Vec<[usize; 2]>, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,13 +110,13 @@ const PROBES: [&str; 3] = ["probe", "bltouch", "smart_effector"];
 
 impl Macros {
     /// A number of the machine's settings.
-    fn number(&self, section: &str, key: &str) -> Option<f64> {
+    pub(crate) fn number(&self, section: &str, key: &str) -> Option<f64> {
         let section = self.sections.iter().find(|s| s.name == section)?;
         section.get(key)?.trim().parse().ok()
     }
 
     /// Numbers of the machine's settings, with commas between them.
-    fn numbers(&self, section: &str, key: &str) -> Option<Vec<f64>> {
+    pub(crate) fn numbers(&self, section: &str, key: &str) -> Option<Vec<f64>> {
         let section = self.sections.iter().find(|s| s.name == section)?;
         let all = section.get(key)?.split(',').map(|n| n.trim().parse().ok());
         all.collect()
@@ -142,6 +159,7 @@ impl Macros {
                 self.height(line, Of::Probe([0.0; 3]), Now::Feels, feels)?;
             }
             "AXIS_TWIST_COMPENSATION_CALIBRATE" => self.twist(line)?,
+            "DELTA_CALIBRATE" => return self.calibrate_delta(line),
             "BED_SCREWS_ADJUST" => {
                 self.is_free()?;
                 if self.numbers("bed_screws", "screw1").is_none() {
@@ -290,6 +308,13 @@ impl Macros {
                 let felt = felt.map(f64::from);
                 let [down, lift] = self.speeds();
                 let lines = match &mut now.of {
+                    Of::Round(round) => {
+                        let over = self.probe().map_or(0.0, |(_, [.., over])| over);
+                        let [x, y, _] = stands.bare;
+                        round.found.push([x, y, felt[2] + over]);
+                        self.next_place(now, over);
+                        return Ok(true);
+                    }
                     Of::Twist(twist) => {
                         twist.felt = felt[2];
                         let [high, across] = self.twist_goes();
@@ -439,6 +464,10 @@ impl Macros {
         };
         match &mut now.of {
             Of::Nothing => self.says.say(&format!("Z position is {z:.3}")),
+            Of::Round(round) => {
+                round.found.push([now.start[0], now.start[1], z]);
+                self.next_place(now, 0.0);
+            }
             Of::Switch => {
                 let was = self.number("stepper_z", "position_endstop").unwrap_or(0.0);
                 self.will_be("stepper_z", "position_endstop", was - z);
@@ -500,6 +529,159 @@ impl Macros {
         {
             self.finds(SECTION, key, value);
         }
+    }
+
+    /// Whether `BED_MESH_CALIBRATE` is done with a sheet of paper.
+    pub(crate) fn is_by_hand(&self, line: &str) -> bool {
+        let method = told(line, "METHOD").unwrap_or_default();
+        self.has("bed_mesh")
+            && (self.probe().is_none() || method.eq_ignore_ascii_case("manual"))
+            && !method.eq_ignore_ascii_case("given")
+    }
+
+    /// `BED_MESH_CALIBRATE METHOD=manual`.
+    pub(crate) fn mesh_by_hand(&mut self, line: &str) -> Result<(), Error> {
+        const SECTION: &str = "bed_mesh";
+        let pair = |key: &str| -> Option<[f64; 2]> {
+            let all = told(line, &key.to_uppercase()).ok();
+            let all = match &all {
+                Some(all) => all.split(',').map(|v| v.trim().parse().ok()).collect(),
+                None => self.numbers(SECTION, key),
+            };
+            match all.as_deref() {
+                Some([one]) => Some([*one, *one]),
+                Some([a, b, ..]) => Some([*a, *b]),
+                _ => None,
+            }
+        };
+        let radius = pair("mesh_radius").map(|[radius, _]| radius);
+        let (min, max, count) = match radius {
+            Some(r) => {
+                let [x, y] = pair("mesh_origin").unwrap_or([0.0; 2]);
+                let count = pair("round_probe_count").unwrap_or([5.0; 2]);
+                (Some([x - r, y - r]), Some([x + r, y + r]), count)
+            }
+            None => {
+                let count = pair("probe_count").unwrap_or([3.0; 2]);
+                (pair("mesh_min"), pair("mesh_max"), count)
+            }
+        };
+        let most = hs_cnc::MESH as f64;
+        let (Some(min), Some(max)) = (min, max) else {
+            return fail("[bed_mesh] does not say where it is");
+        };
+        if count.iter().any(|count| !(2.0..=most).contains(count)) {
+            return fail(format!("BED_MESH_CALIBRATE: 2 to {most} places each way"));
+        }
+        let count = count.map(|count| count as usize);
+        let (mut places, mut at) = (Vec::new(), Vec::new());
+        for row in 0..count[1] {
+            for i in 0..count[0] {
+                let column = if row % 2 == 0 { i } else { count[0] - 1 - i };
+                let share = [column, row];
+                let place = [0, 1]
+                    .map(|k| min[k] + (max[k] - min[k]) * share[k] as f64 / (count[k] - 1) as f64);
+                let off = [0, 1].map(|k| place[k] - (min[k] + max[k]) / 2.0);
+                // A round bed is not as far in its corners.
+                if radius.is_none_or(|r| off[0] * off[0] + off[1] * off[1] <= r * r + 1e-6) {
+                    places.push(place);
+                    at.push([row, column]);
+                }
+            }
+        }
+        let says = format!(
+            "MESH_MIN={:.4},{:.4} MESH_MAX={:.4},{:.4} PROBE_COUNT={},{}",
+            min[0], min[1], max[0], max[1], count[0], count[1]
+        );
+        let round = self.round(line, SECTION, places, None, Some((at, says)));
+        self.begin_round(line, round)
+    }
+
+    fn calibrate_delta(&mut self, line: &str) -> Result<bool, Error> {
+        let Some(places) = self.delta().and_then(|_| self.delta_places()) else {
+            return Ok(false);
+        };
+        let method = told(line, "METHOD").unwrap_or_default();
+        let by_hand = self.probe().is_none() || method.eq_ignore_ascii_case("manual");
+        // What it says of how to feel goes for the probe.
+        let rest = &line["DELTA_CALIBRATE".len()..];
+        let feels = (!by_hand).then(|| format!("PROBE{rest}"));
+        let round = self.round(line, "delta_calibrate", places, feels, None);
+        self.begin_round(line, round)?;
+        Ok(true)
+    }
+
+    fn round(
+        &self,
+        line: &str,
+        section: &str,
+        places: Vec<[f64; 2]>,
+        feels: Option<String>,
+        mesh: Option<(Vec<[usize; 2]>, String)>,
+    ) -> Round {
+        let high = told(line, "HORIZONTAL_MOVE_Z").ok();
+        let high = high.and_then(|high| high.trim().parse().ok());
+        let high = high.or_else(|| self.number(section, "horizontal_move_z"));
+        let speed = self.number(section, "speed").unwrap_or(50.0);
+        Round {
+            places,
+            found: Vec::new(),
+            high: high.unwrap_or(5.0),
+            speed,
+            lift: if feels.is_some() {
+                self.speeds()[1]
+            } else {
+                speed
+            },
+            feels,
+            mesh,
+        }
+    }
+
+    fn begin_round(&mut self, line: &str, round: Round) -> Result<(), Error> {
+        let first = Self::goes_to_place(&round, round.speed);
+        let now = match round.feels {
+            Some(_) => Now::Feels,
+            None => Now::Goes,
+        };
+        self.height(line, Of::Round(round), now, first)
+    }
+
+    /// Lines that take the head to the next place, and have the probe feel that.
+    fn goes_to_place(round: &Round, up: f64) -> String {
+        let Round { high, speed, .. } = round;
+        let [x, y] = round.places[round.found.len()];
+        let feels = round.feels.as_deref().unwrap_or("M400");
+        format!(
+            "GO_BY_HAND Z={high} SPEED={up}\nGO_BY_HAND X={x:.4} Y={y:.4} SPEED={speed}\n{feels}"
+        )
+    }
+
+    /// One more place is known, or all of them.
+    fn next_place(&mut self, mut now: Height, over: f64) {
+        let Of::Round(round) = &now.of else { return };
+        let (high, lift) = (round.high, round.lift);
+        if round.found.len() < round.places.len() {
+            let lines = Self::goes_to_place(round, lift) + "\nGUIDE_ON";
+            now.now = match round.feels {
+                Some(_) => Now::Feels,
+                None => Now::Goes,
+            };
+            now.tried.clear();
+            self.guide = Some(Guide::Height(now));
+            return self.then(lines);
+        }
+        let mut lines = format!("GO_BY_HAND Z={high} SPEED={lift}");
+        match &round.mesh {
+            Some((at, says)) => {
+                for ([row, column], [.., z]) in at.iter().zip(&round.found) {
+                    lines += &format!("\nSET_HEIGHT ROW={row} COLUMN={column} Z={z:.5}");
+                }
+                lines += &format!("\nBED_MESH_CALIBRATE METHOD=given {says}");
+            }
+            None => self.found_delta(&round.found, over),
+        }
+        self.then(lines);
     }
 
     /// The screws of the bed, coarse or fine.

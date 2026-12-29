@@ -749,6 +749,8 @@ enum Then {
     /// Go there by the switches alone, whatever the job counts from and however uneven the bed
     /// is, so fast.
     Go([Option<f32>; 3], f32),
+    /// Go by how uneven the bed is as somebody has found out.
+    Given(BedArea),
     /// The probe's own lines have been gone through.
     Prepared,
     /// It is there. Whether it followed the bed before.
@@ -1278,6 +1280,8 @@ pub struct Controller<const N: usize> {
     limp: u16,
     swells: Swells,
     lifts_anew: bool,
+    /// How high the bed is as somebody has found out, for `BED_MESH_CALIBRATE METHOD=given`.
+    given: [[f32; MESH]; MESH],
     /// Whether what a probe needs before it feels something has been done, by lines of its own.
     prepared: bool,
     /// It has to be done anew for the touch that comes.
@@ -1529,6 +1533,7 @@ impl<const N: usize> Controller<N> {
             limp: 0,
             swells: Swells::new(profile.more.swelling.as_ref()),
             lifts_anew: false,
+            given: [[f32::NAN; MESH]; MESH],
             prepared: false,
             anew: false,
             within: None,
@@ -3426,6 +3431,21 @@ impl<const N: usize> Controller<N> {
                     self.fail(trouble);
                 }
             }
+            Then::Given(bed) => {
+                let given = core::mem::replace(&mut self.given, [[f32::NAN; MESH]; MESH]);
+                let height = filled(given, bed.count);
+                let mesh = Mesh::new(bed.min, bed.max, bed.count, height, bed.fade);
+                match mesh {
+                    Some(mesh) => {
+                        self.unfollow();
+                        self.measures = false;
+                        self.engine.set_mesh(Some(mesh));
+                        self.partial = self.profile.bed != Some(bed);
+                        self.bend.moved();
+                    }
+                    None => self.fail(Trouble::Uneven),
+                }
+            }
             Then::Prepared => {
                 if let Err(trouble) = self.is_prepared() {
                     self.fail(trouble);
@@ -3561,7 +3581,7 @@ impl<const N: usize> Controller<N> {
         match self.mesh.take() {
             Some(mesh) => self.engine.set_mesh(Some(mesh)),
             // The job is going to say so itself.
-            None if job && self.profile.bed.is_some() && self.will_measure() => {
+            None if job && self.can_measure() && self.will_measure() => {
                 self.measures = true;
             }
             None if job => {
@@ -3569,6 +3589,10 @@ impl<const N: usize> Controller<N> {
             }
             None => {}
         }
+    }
+
+    fn can_measure(&self) -> bool {
+        self.profile.bed.is_some() && self.profile.probe.is_some()
     }
 
     /// Whether what the job is about to say, or a macro of the machine's, has the bed measured.
@@ -4012,7 +4036,11 @@ impl<const N: usize> Controller<N> {
                     Kind::Mill => Some(STOCK),
                     _ => self.profile.bed,
                 };
-                if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
+                let given = words.value("METHOD").is_some_and(|how| how.is("given"));
+                if let Some(bed) = bed.filter(|_| given) {
+                    let area = part_of(bed, words)?;
+                    self.after(Then::Given(area));
+                } else if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
                     let mut area = part_of(bed, words)?;
                     // What is milled is wherever somebody has fixed it.
                     if self.tool == Kind::Mill {
@@ -4031,6 +4059,15 @@ impl<const N: usize> Controller<N> {
                     let how = how_often(probe.samples, words)?;
                     self.after(Then::Feel(Purpose::Mesh(area), how));
                 }
+            }
+            b"SET_HEIGHT" => {
+                sound()?;
+                let at = |key| {
+                    let at = within(key, 0.0..=(MESH - 1) as f32)?;
+                    at.ok_or(Trouble::CannotDo)
+                };
+                let (row, column) = (at("ROW")? as usize, at("COLUMN")? as usize);
+                self.given[row][column] = number("Z")?.ok_or(Trouble::CannotDo)?;
             }
             b"BED_MESH_CLEAR" => {
                 self.measures = false;
@@ -6089,7 +6126,7 @@ impl<const N: usize> Controller<N> {
         // Once after it is switched on, before the first thing is made.
         let measured = self.engine.mesh().is_some() || self.homed != [true; 3];
         let wants = job && self.job && !measured && self.follows_bed();
-        if wants && self.profile.bed.is_some() && self.will_measure() {
+        if wants && self.can_measure() && self.will_measure() {
             self.measures = true;
         } else if wants && self.level(true) {
             return;

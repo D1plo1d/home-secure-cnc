@@ -119,7 +119,8 @@ impl Macros {
     /// What is to be written down now, if `SAVE_CONFIG` has said so. `tuned`: what every heater
     /// has found out about itself.
     pub fn take_findings(&mut self, tuned: &[Option<[f32; 3]>]) -> Option<Vec<Finding>> {
-        if !core::mem::take(&mut self.saves) {
+        // It may be finding out more just now.
+        if self.solves.is_some() || !core::mem::take(&mut self.saves) {
             return None;
         }
         let generic = self.sections.iter().map(|section| section.name.clone());

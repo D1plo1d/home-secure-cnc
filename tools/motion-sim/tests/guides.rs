@@ -324,3 +324,114 @@ fn a_probe_has_lines_of_its_own() {
     assert!(does(&mut m, "RESPOND MSG=still"));
     assert_eq!(last(&m), "still");
 }
+
+const DELTA: &str = "
+[printer]
+kinematics: delta
+max_velocity: 300
+max_accel: 3000
+max_z_velocity: 200
+delta_radius: 130
+print_radius: 115
+minimum_z_position: -5
+[stepper_a]
+rotation_distance: 32
+microsteps: 16
+homing_speed: 60
+position_endstop: 370
+arm_length: 280.0
+[stepper_b]
+rotation_distance: 32
+microsteps: 16
+[stepper_c]
+rotation_distance: 32
+microsteps: 16
+[delta_calibrate]
+radius: 100
+[extruder]
+rotation_distance: 23.0
+microsteps: 16
+nozzle_diameter: 0.4
+sensor_type: EPCOS 100K B57560G104F
+control: watermark
+max_temp: 260
+[home_secure]
+filament_path: 100
+";
+
+#[test]
+fn a_deltas_settings_are_found() {
+    // What looks like a bowl to it is a radius that is not right.
+    fn bowl(x: f64, y: f64) -> f64 {
+        0.3 * (x * x + y * y) / 1e4 - 0.1
+    }
+    let mut radii = Vec::new();
+    for probe in ["[probe]\nz_offset: 2\nlift_speed: 50\n", ""] {
+        let text = format!("{DELTA}{probe}");
+        let settings = Settings::read(&text).unwrap_or_else(|why| panic!("{why:?}"));
+        let mut m = Machine::new(settings.profile, [0.0, 0.0, 100.0]);
+        m.set_macros(&text).unwrap();
+        m.bed = bowl;
+        assert!(does(&mut m, "G28\nDELTA_CALIBRATE"), "{}", said(&m));
+        if probe.is_empty() {
+            for _ in 0..7 {
+                let over = |m: &Machine| {
+                    let [x, y, z, _] = m.position();
+                    z - bowl(x, y)
+                };
+                while over(&m) > 0.01 {
+                    let by = -over(&m).max(0.005);
+                    assert!(does(&mut m, &format!("TESTZ Z={by:.4}")), "{}", said(&m));
+                }
+                assert!(does(&mut m, "ACCEPT"), "{}", said(&m));
+            }
+        }
+        m.run(3000);
+        let all = found(&mut m);
+        let radius = all
+            .iter()
+            .find(|(_, key, _)| key == "delta_radius")
+            .unwrap();
+        radii.push(radius.2.parse::<f64>().unwrap());
+        assert_eq!(
+            all.iter().filter(|(s, ..)| s == "delta_calibrate").count(),
+            14
+        );
+        let height = all.iter().find(|(_, key, _)| key == "height3").unwrap();
+        assert_eq!(height.2, if probe.is_empty() { "0" } else { "2" });
+    }
+    assert!(
+        (radii[0] - 130.0).abs() > 0.1 && (radii[0] - radii[1]).abs() < 0.05,
+        "{radii:?}"
+    );
+}
+
+#[test]
+fn a_bed_is_measured_without_a_probe() {
+    let bed = "[bed_mesh]\nmesh_min: 20, 20\nmesh_max: 210, 200\nprobe_count: 3,3\n";
+    fn warped(x: f64, y: f64) -> f64 {
+        0.002 * x - 0.001 * y
+    }
+    let mut m = machine(bed);
+    m.bed = warped;
+    assert!(does(&mut m, "G28\nBED_MESH_CALIBRATE"), "{}", said(&m));
+    for place in 0..9 {
+        let over = |m: &Machine| {
+            let [x, y, z, _] = m.position();
+            z - warped(x, y)
+        };
+        assert!(over(&m) > 1.0, "{place}");
+        while over(&m) > 0.01 {
+            let by = -over(&m).max(0.005);
+            assert!(does(&mut m, &format!("TESTZ Z={by:.4}")), "{}", said(&m));
+        }
+        assert!(does(&mut m, "ACCEPT"), "{}", said(&m));
+    }
+    let status = m.controller.status();
+    assert!(status.bed.is_some(), "{:?}", status.told);
+    assert!(does(&mut m, "G1 Z2 F600\nG1 X30 Y40 F6000"));
+    let low = m.position()[2] - warped(30.0, 40.0);
+    assert!(does(&mut m, "G1 X200 Y190"));
+    let other = m.position()[2] - warped(200.0, 190.0);
+    assert!((low - other).abs() < 0.02, "{low} {other}");
+}

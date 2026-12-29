@@ -445,10 +445,9 @@ impl Settings {
             }),
             place => place,
         };
-        if let Some((probe, _)) = probe {
-            profile.bed = bed(config, &probe, min, max, belt.is_some())?;
-            profile.probe = Some(probe);
-        }
+        profile.probe = probe.map(|(probe, _)| probe);
+        let offset = profile.probe.map_or([0.0; 2], |probe| probe.offset);
+        profile.bed = bed(config, offset, min, max, belt.is_some())?;
         profile.belt = belt;
         let hop = |key, usual, range| config.number_or("safe_z_home", key, usual, range);
         profile.hop = [
@@ -837,8 +836,9 @@ impl Settings {
             };
             closes[3] = on;
             profile.probe = Some(probe);
-            profile.bed = bed(config, &probe, min, max, false)?;
         }
+        let offset = profile.probe.map_or([0.0; 2], |probe| probe.offset);
+        profile.bed = bed(config, offset, min, max, false)?;
         // The filament's is known already.
         closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
@@ -1205,10 +1205,11 @@ fn presses(config: &Config<'_>) -> Result<Option<Presses>, Wrong> {
     }))
 }
 
-/// Where to measure the bed, if it is to be.
+/// Where to measure the bed, if it is to be. `offset`: where the probe is beside the nozzle,
+/// or a sheet of paper under that.
 fn bed(
     config: &Config<'_>,
-    probe: &Probe,
+    offset: [f32; 2],
     low: [f32; 3],
     high: [f32; 3],
     is_belt: bool,
@@ -1242,8 +1243,8 @@ fn bed(
         return Err(wrong(section, "probe_count", Why::Unsupported));
     }
     for i in 0..if is_belt { 1 } else { 2 } {
-        from[i] = min[i].max(low[i] + probe.offset[i]);
-        to[i] = max[i].min(high[i] + probe.offset[i]);
+        from[i] = min[i].max(low[i] + offset[i]);
+        to[i] = max[i].min(high[i] + offset[i]);
         if to[i] - from[i] < 10.0 {
             return Err(wrong(section, "mesh_max", Why::Clash));
         }
@@ -3151,7 +3152,7 @@ mod tests {
         }
         assert!(Settings::read("").is_err());
         assert_eq!(
-            with("EPCOS 100K B57560G104F", "PT1000").unwrap_err().why,
+            with("EPCOS 100K B57560G104F", "PT999").unwrap_err().why,
             Why::Unsupported
         );
     }

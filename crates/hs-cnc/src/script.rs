@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 12] = [
+        let own: [(bool, &[&str]); 13] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             // What asks how something stands.
@@ -155,9 +155,10 @@ impl Names {
             (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
+            (has("bed_mesh]"), &["BED_MESH_CALIBRATE"]),
             (
-                has("bed_mesh]") && has("exclude_object]"),
-                &["BED_MESH_CALIBRATE"],
+                has("delta_calibrate]"),
+                &["DELTA_CALIBRATE", "DELTA_ANALYZE"],
             ),
         ];
         let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);

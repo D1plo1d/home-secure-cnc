@@ -209,6 +209,7 @@ impl Macros {
     /// To be told the time now and then, in milliseconds.
     pub fn tick(&mut self, now: u32) {
         self.now = now;
+        self.solve_on();
         for i in 0..self.later.len() {
             let later = &mut self.later[i];
             if let Some(first) = later.first.take() {
