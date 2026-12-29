@@ -37,8 +37,8 @@ pub use config::{Config, LOAD_CELL, Settings, Why, Wrong, feels_itself, setting,
 #[cfg(feature = "lent")]
 pub use controller::Space;
 pub use controller::{
-    Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, Rooms, SCREWS,
-    State, Status, TICK_MS, Told, Trouble,
+    CRASHES, Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, Rooms,
+    SCREWS, State, Status, TICK_MS, Told, Trouble,
 };
 pub use extra::{
     BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras,

@@ -12,7 +12,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, Does, Driven, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, CRASHES, Colour, Does, Driven, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,11 @@ pub struct Felt {
     pub low: bool,
     /// For how long it has been like that, in seconds.
     pub for_long: f32,
+}
+
+/// Whether motors of this axis are stopped by what is looked for: X and Y together, or Z.
+fn stopped(arms: u8, axis: u8) -> bool {
+    axis < 3 && (arms < 2 || arms == CRASHES) == (axis < 2)
 }
 
 /// The steps of all lines in a word of pulses.
@@ -571,8 +576,17 @@ impl Board {
         };
         let switch = &mut program.switches[i];
         switch.turn = switch.turn % 200 + 1;
-        let (turn, [looks, says]) = (u32::from(switch.turn), switch.oids);
+        let (turn, oids) = (u32::from(switch.turn), switch.oids);
         let weighs = switch.weighs;
+        self.stop_on(now, oids[1], stops);
+        if weighs {
+            return self.weigh_at(now, oids, turn);
+        }
+        self.look_at(now, oids, turn, high);
+    }
+
+    /// Has these motors stop as soon as what is called that says so.
+    fn stop_on(&mut self, now: u64, says: u32, stops: impl Fn(u8) -> bool) {
         let every = self.ticks(REPEATS);
         let parts = [
             (P::Oid, says),
@@ -591,19 +605,25 @@ impl Board {
                 self.tell(Say::StopOn, &[(P::Oid, oid), (P::Sync, says)], &[]);
             }
         }
-        if weighs {
-            let hertz = program_cell(&self.program).map_or(1.0, cell::Cell::hertz);
-            let parts = [
-                (P::Oid, looks),
-                (P::Sync, says),
-                (P::Reason, turn),
-                (P::Wrong, cell::WRONG),
-                (P::Clock, self.at(now + self.way.ahead()) as u32),
-                (P::Monitor, self.ticks(1.0 / hertz)),
-                (P::Misses, cell::MISSES),
-            ];
-            return self.tell(Say::WatchCell, &parts, &[]);
-        }
+    }
+
+    /// Has a load cell be watched from now on.
+    fn weigh_at(&mut self, now: u64, [looks, says]: [u32; 2], turn: u32) {
+        let hertz = program_cell(&self.program).map_or(1.0, cell::Cell::hertz);
+        let parts = [
+            (P::Oid, looks),
+            (P::Sync, says),
+            (P::Reason, turn),
+            (P::Wrong, cell::WRONG),
+            (P::Clock, self.at(now + self.way.ahead()) as u32),
+            (P::Monitor, self.ticks(1.0 / hertz)),
+            (P::Misses, cell::MISSES),
+        ];
+        self.tell(Say::WatchCell, &parts, &[]);
+    }
+
+    /// Has a pin be watched from now on, until it is `high`, or low.
+    fn look_at(&mut self, now: u64, [looks, says]: [u32; 2], turn: u32, high: bool) {
         let parts = [
             (P::Oid, looks),
             (P::Clock, self.at(now + self.way.ahead()) as u32),
@@ -757,15 +777,16 @@ impl Board {
 
     /// Has a load cell measure while the machine goes to feel something, and asks how far it is.
     fn see_to_cell(&mut self, now: u64) {
-        let (near, ready) = (self.near, self.step == Step::Ready);
+        // Also before it goes anywhere: it does not until it is known how the cell stands at rest.
+        let wanted = (self.near || self.arms == Some(2)) && self.step == Step::Ready;
         let Some(cell) = self.program.as_mut().and_then(|p| p.cell.as_mut()) else {
             return;
         };
-        if near && ready && cell.is_lost(now) {
+        if wanted && cell.is_lost(now) {
             return self.fails(now, BoardFault::Cell);
         }
         let (oid, hertz) = (cell.oids[0], cell.hertz());
-        if let Some(on) = cell.turns(now, near && ready) {
+        if let Some(on) = cell.turns(now, wanted) {
             let rest = match on {
                 true => self.ticks(1.0 / (cell::LOOKS * hertz)),
                 false => 0,
@@ -875,7 +896,9 @@ impl Board {
             let mut switches = self.program.iter().flat_map(|p| &p.switches);
             switches.any(|switch| switch.at == i && switch.stops)
         };
-        let arms = arms.filter(|i| self.step == Step::Ready && stalls(*i));
+        let crash = self.program.as_ref().is_some_and(|p| p.crash);
+        let there = |i: u8| if i == CRASHES { crash } else { stalls(i) };
+        let arms = arms.filter(|i| self.step == Step::Ready && there(*i));
         if arms == self.arms {
             return;
         }
@@ -894,10 +917,18 @@ impl Board {
             return;
         };
         for (which, list) in [(before, List::Rest), (arms, List::Feel)] {
-            let mut switches = program.switches.iter();
-            let switch = switches.find(|switch| which == Some(switch.at));
-            if let Some(driver) = switch.and_then(|switch| switch.feels) {
-                program.drivers[usize::from(driver)].tell(list);
+            let crash = which == Some(CRASHES);
+            let list = if crash && list == List::Feel {
+                List::Crash
+            } else {
+                list
+            };
+            for switch in &program.switches {
+                if (which == Some(switch.at) || crash && switch.at < 2)
+                    && let Some(driver) = switch.feels
+                {
+                    program.drivers[usize::from(driver)].tell(list);
+                }
             }
         }
         if arms.is_none() {
@@ -913,6 +944,17 @@ impl Board {
     /// Nobody looks for that end any more, whether it was found or not. The board keeps in mind
     /// which motors are to stop then, and would not take them for another end as well.
     fn disarm(&mut self, before: Option<u8>) {
+        if before == Some(CRASHES) {
+            if let Some(both) = self.both() {
+                for [looks, _] in both.map(|(_, oids)| oids) {
+                    let parts = [(P::Oid, looks), (P::Sync, both[0].1[1])];
+                    self.tell(Say::Watch, &parts, &[]);
+                }
+                let parts = [(P::Oid, both[0].1[1]), (P::Expired, 255)];
+                self.tell(Say::Sync, &parts, &[]);
+            }
+            return;
+        }
         let mut switches = self.program.iter().flat_map(|p| &p.switches);
         let switch = switches.find(|switch| before == Some(switch.at));
         let Some((weighs, [looks, says])) = switch.map(|switch| (switch.weighs, switch.oids))
@@ -928,21 +970,77 @@ impl Board {
 
     /// Whether what its motors feel is waited for, or no longer, as was asked for.
     pub fn is_armed(&self) -> bool {
-        let list = match self.arms {
-            Some(_) => return self.armed,
-            None => List::Feel,
-        };
+        if self.arms.is_some() {
+            return self.armed;
+        }
         self.program.as_ref().is_none_or(|program| {
-            let told =
-                |driver: &crate::driver::Driver| driver.is_told().is_some_and(|told| told != list);
+            let feels = [List::Feel, List::Crash];
+            let told = |driver: &crate::driver::Driver| {
+                driver.is_told().is_some_and(|told| !feels.contains(&told))
+            };
             program.drivers.iter().all(told)
         })
+    }
+
+    /// The switches that X's and Y's motors are, which of all they are and what they are called.
+    fn both(&self) -> Option<[(usize, [u32; 2]); 2]> {
+        let switches = &self.program.as_ref()?.switches;
+        let of = |axis: u8| {
+            let i = switches.iter().position(|switch| switch.at == axis)?;
+            Some((i, switches[i].oids))
+        };
+        Some([of(0)?, of(1)?])
+    }
+
+    /// Has X and Y stop as soon as one of them is held up.
+    fn see_to_crash(&mut self, now: u64) {
+        let Some(both) = self.both() else { return };
+        let says = both[0].1[1];
+        let Some(program) = &mut self.program else {
+            return;
+        };
+        let told = |i: usize| {
+            let driver = program.switches[i].feels?;
+            program.drivers[usize::from(driver)].is_told()
+        };
+        if both.iter().any(|(i, _)| told(*i) != Some(List::Crash)) {
+            return;
+        }
+        let mut turn = program.switches[both[0].0].turn;
+        let mut ask = [(0, 0, false); 2];
+        for ((i, [looks, _]), ask) in both.into_iter().zip(&mut ask) {
+            let switch = &mut program.switches[i];
+            turn = turn % 200 + 1;
+            switch.turn = turn;
+            (switch.high, switch.since, switch.asked) = (Some(switch.inverted), 0, None);
+            *ask = (looks, u32::from(turn), !switch.inverted);
+        }
+        self.stop_on(now, says, |axis| stopped(CRASHES, axis));
+        for (looks, turn, high) in ask {
+            self.look_at(now, [looks, says], turn, high);
+        }
+        self.armed = true;
+    }
+
+    /// For how long one of X's and Y's motors has been held up in the middle of a print, in
+    /// seconds, if one is. They have stopped by themselves.
+    pub fn crash(&self, now: u64) -> Option<f32> {
+        if self.arms != Some(CRASHES) || !self.armed {
+            return None;
+        }
+        let switches = self.program.iter().flat_map(|p| &p.switches);
+        let hit = |s: &&crate::program::Switch| s.at < 2 && s.high == Some(!s.inverted);
+        let since = switches.filter(hit).map(|switch| switch.since).min()?;
+        Some(now.saturating_sub(since) as f32 * 1e-6)
     }
 
     fn see_to_arms(&mut self, now: u64) {
         let (Some(arms), false) = (self.arms, self.armed) else {
             return;
         };
+        if arms == CRASHES {
+            return self.see_to_crash(now);
+        }
         let Some(program) = &mut self.program else {
             return;
         };
@@ -986,7 +1084,7 @@ impl Board {
             let parts = [(P::Oid, oid), (P::Force, is(stops.force))];
             self.tell(Say::Trigger, &parts, &[]);
         }
-        self.watch(now, i, high, |axis| (axis < 2) == (arms < 2) && axis < 3);
+        self.watch(now, i, high, |axis| stopped(arms, axis));
         self.armed = true;
     }
 
@@ -1137,8 +1235,8 @@ impl Board {
                 return;
             };
             let group = &mut self.groups[i];
-            if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
-                group.out |= group.axis < 3;
+            if !counts && self.arms.is_some_and(|arms| stopped(arms, group.axis)) {
+                group.out = true;
             }
             // The filament's steps may be a laser's light instead.
             if group.out || (lights && group.axis == 3) {
@@ -1374,12 +1472,20 @@ impl Board {
                 }
             }
             Hear::Synced => {
+                let why = part(P::Reason);
                 let mut all = program.switches.iter();
-                let Some(i) = all.position(|switch| switch.oids[1] == oid) else {
+                let Some(mut i) = all.position(|switch| switch.oids[1] == oid) else {
                     return;
                 };
+                // X's says it for both of them then.
+                if self.arms == Some(CRASHES)
+                    && let Some(both) = self.both()
+                    && both[0].1[1] == oid
+                    && why == u32::from(program.switches[both[1].0].turn)
+                {
+                    i = both[1].0;
+                }
                 let switch = &program.switches[i];
-                let why = part(P::Reason);
                 let is_wrong = switch.weighs && (cell::WRONG..255).contains(&why);
                 if is_wrong && part(P::CanTrigger) == 0 && self.armed {
                     return self.fails(now, BoardFault::Cell);

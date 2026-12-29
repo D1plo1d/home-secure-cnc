@@ -49,6 +49,9 @@ pub struct Registers {
     /// What it is told before its motor runs until it is stopped, and after that. Only for one
     /// that can feel that, by a pin that it has.
     pub feels: [Vec<(u8, u32)>; 2],
+    /// What it is told to feel in the middle of a print that its motor cannot go on, if it is to:
+    /// `[crash_detect]`.
+    pub crash: Vec<(u8, u32)>,
 }
 
 /// The section of what drives the motor of this one, and which kind it is.
@@ -359,6 +362,25 @@ pub fn read(
         let is = fields.set(name, value);
         tell(&mut after, is);
     }
+    // It is not to feel that as easily as at its end, and as soon as it does, not on average.
+    let mut crash = Vec::new();
+    let of = section.split_once(' ').map_or("", |(_, of)| of.trim());
+    let is_its = |name: &&str| name.strip_prefix("crash_detect ").map(str::trim) == Some(of);
+    if let Some(here) = config.sections().find(is_its) {
+        const S: &str = "crash_detect";
+        if fields.find("sgt").is_none() {
+            return Err(wrong(S, "crash_sgt", Why::Unsupported));
+        }
+        let usual = [fields.get("sgt"), fields.get("sfilt")];
+        let least = config.number_in(here, S, "crash_sgt", 2.0, -64.0..=63.0)? as i32;
+        crash = told.clone();
+        fields.set("sfilt", 0);
+        tell(&mut crash, fields.set("sgt", least as u32 & 0x7f));
+        fields.set("sfilt", usual[1]);
+        let is = fields.set("sgt", usual[0]);
+        tell(&mut told, is);
+        tell(&mut after, is);
+    }
     let feels = match known {
         "tmc2208" => [Vec::new(), Vec::new()],
         _ => [told, after],
@@ -367,5 +389,6 @@ pub fn read(
         kind: at as u8,
         all,
         feels,
+        crash,
     })
 }

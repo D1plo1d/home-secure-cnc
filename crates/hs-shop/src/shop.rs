@@ -1357,6 +1357,7 @@ impl<F: Files> Shop<F> {
                     | Reason::Filament
                     | Reason::Height
                     | Reason::Returned
+                    | Reason::Crashed
             ) || station.guide.is_some()
                 || self.has_none(i, drive);
             let rests = if for_filament { station.bed_rests } else { 0.0 };

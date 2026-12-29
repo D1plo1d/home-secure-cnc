@@ -201,6 +201,10 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                 ),
             }
         }
+        Fault::Crashed => (
+            "The head ran into something".into(),
+            "Everything is off. Take away what is in its way, and start the print again.",
+        ),
         Fault::Motion => (
             "The motors could not keep up".into(),
             "Everything is off. This is a fault in the software: please report it.",

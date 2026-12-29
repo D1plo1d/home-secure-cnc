@@ -150,6 +150,8 @@ pub struct Program {
     pub(crate) lights: Option<Lights>,
     pub(crate) shakes: Vec<Shakes>,
     pub(crate) cell: Option<Cell>,
+    /// [`Board::crash`].
+    pub(crate) crash: bool,
 }
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {
@@ -348,6 +350,7 @@ impl Program {
             lights: None,
             shakes: Vec::new(),
             cell: None,
+            crash: board.crash,
         };
         out.add_motors(&mut maker, &board.motors)?;
         for job in &board.jobs {
@@ -567,8 +570,12 @@ impl Program {
         all.push((0x01, 7));
         all.extend_from_slice(&registers.all);
         let [feel, rest] = registers.feels.clone();
-        self.drivers
-            .push(Driver::new(oid, address, chain, [all, feel, rest]));
+        self.drivers.push(Driver::new(
+            oid,
+            address,
+            chain,
+            [all, feel, rest, registers.crash.clone()],
+        ));
     }
 
     fn add_job(

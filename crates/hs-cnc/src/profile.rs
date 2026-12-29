@@ -194,6 +194,9 @@ pub struct More {
     pub across: [[f32; 2]; 2],
     /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
     pub gantry: Option<(Gantry, Places)>,
+    /// `[crash_detect]` for X and Y: their motors feel if the head is held up in a print, and stop
+    /// by themselves. Then it finds its place again, and goes on.
+    pub crashes: bool,
 }
 
 impl More {
@@ -211,6 +214,7 @@ impl More {
         shakes: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
+        crashes: false,
     };
 }
 

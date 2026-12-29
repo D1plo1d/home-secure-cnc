@@ -1475,6 +1475,7 @@ fn write_live(
                     Reason::Tool(_) => "tool",
                     Reason::Height => "height",
                     Reason::Returned => "returned",
+                    Reason::Crashed => "crashed",
                 },
             );
         }
@@ -1492,6 +1493,7 @@ fn write_live(
                     Fault::Heat(_, HeatFault::LosingHeat) => "losing heat",
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
+                    Fault::Crashed => "crashed",
                     Fault::Board(_, BoardFault::Lost) => "board lost",
                     Fault::Board(_, BoardFault::Sensor) => "board sensor",
                     Fault::Board(_, BoardFault::Late) => "board late",
@@ -1594,6 +1596,9 @@ fn write_live(
         }
     }
     j.yes("homed", status.homed == [true; 3]);
+    if status.crashes > 0 {
+        j.count("crashes", status.crashes.into());
+    }
     if status.lost {
         j.yes("lost", true);
     }

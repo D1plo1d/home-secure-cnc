@@ -42,7 +42,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -130,7 +130,7 @@ globalThis.hsSetup = (() => {
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin)) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => /^adxl345(\s|$)/.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.

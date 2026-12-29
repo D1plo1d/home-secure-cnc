@@ -838,6 +838,7 @@ impl<F: Files> On<'_, F> {
             State::Resuming if status.heating => "Warming up again",
             State::Resuming => "Going back to it",
             State::Cancelling => "Stopping",
+            State::Returning if status.crashes > 0 => "The head hit something. Going back",
             State::Returning if words::warms(status) => "Warming up",
             State::Returning if status.heat_target[NOZZLE] == 0.0 => "Reading how far it was",
             State::Returning => "Finding its place",
@@ -1011,6 +1012,14 @@ impl<F: Files> On<'_, F> {
             }
             // Seen to above.
             Reason::Height => {}
+            Reason::Crashed => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let text = "Again and again. Take away what is in its way, then carry on.";
+                self.say("The head runs into something", text, false, &choices);
+            }
             Reason::Returned => {
                 let choices = [
                     (Look::Main, "Carry on", resume),

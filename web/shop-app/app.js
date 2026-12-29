@@ -272,6 +272,7 @@ function stopped(live, station) {
     "board program": [`${board}: its Klipper does not suit`, live.lacks ? `It has no ${esc(live.lacks)}. If that is a pin, check it in the settings. If not, flash the board with a current Klipper.` : "Flash the board with a current Klipper, and check that the pins in the settings are its own."],
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
+    crashed: ["The head ran into something", "Everything is off. Take away what is in its way, and start the print again."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
 }
@@ -298,7 +299,7 @@ function doing(station) {
     case "running": return live.heating ? "Warming up" : live.cools ? "Letting the nozzle cool, so that it does not drip" : live.uses === "printer" ? "Printing" : "Cutting";
     case "pausing": return "Coming to a pause";
     case "resuming": return live.heating ? "Warming up again" : "Going back to where it was";
-    case "returning": return live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : live.want[0] ? "Finding its place" : "Reading how far it was";
+    case "returning": return live.crashes ? "The head hit something. Finding its place again" : live.want.some((to, k) => to > live.heat[k] + 3) ? "Warming up" : live.want[0] ? "Finding its place" : "Reading how far it was";
     case "cancelling": return "Stopping";
     case "waiting": return "Waiting for you";
     case "stopped": return "Stopped";
@@ -348,6 +349,7 @@ function asks(station, i) {
       lid: () => box("The lid was opened", "The beam went off at once, and the head came to rest a little further on. So a short piece of a line may not be cut. Shut the lid to carry on.", on(true) + act("cancel", "Give up", "", false)),
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
       program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
+      crashed: () => box("The head runs into something", "Again and again. Take away what is in its way, such as a corner that has come up, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       returned: () => box("Ready to go on", "It knows where it was, and the nozzle is full again. Wipe it clean, then carry on.", on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
       asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";

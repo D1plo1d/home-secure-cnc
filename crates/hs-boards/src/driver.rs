@@ -78,6 +78,8 @@ pub enum List {
     Feel,
     /// See `Feel`.
     Rest,
+    /// That it feels being held up in the middle of a print.
+    Crash,
 }
 
 /// What it is doing.
@@ -101,7 +103,7 @@ pub struct Driver {
     address: Option<u8>,
     /// How many are behind each other, and which it is, from 1.
     pub chain: [u8; 2],
-    lists: [Vec<(u8, u32)>; 3],
+    lists: [Vec<(u8, u32)>; 4],
     list: List,
     /// What comes after that.
     then: Option<List>,
@@ -122,7 +124,7 @@ const LOOK: u64 = 1_000_000;
 
 impl Driver {
     /// One that is told these, all of them at first.
-    pub fn new(oid: u32, address: Option<u8>, chain: [u8; 2], lists: [Vec<(u8, u32)>; 3]) -> Self {
+    pub fn new(oid: u32, address: Option<u8>, chain: [u8; 2], lists: [Vec<(u8, u32)>; 4]) -> Self {
         Self {
             oid,
             address,

@@ -43,7 +43,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `TRINAMIC`, `15GT_BELTS` | ✓ | TMC2130 on four wires; distances are settings |
 | `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
-| `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | – | stop at once, home up there, and go on from the place |
+| `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | part | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. Not yet for the INDX |
 | `POWER_PANIC` | part | a print goes on after a power cut ([`machine.md`](machine.md#after-a-power-cut)). Not: noticing it before the power is gone, so that the nozzle is off the print and Z need not be shown |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
 | `INPUT_SHAPER_CALIBRATION` | part | `SHAPER_CALIBRATE`, with an ADXL345 only |
@@ -105,6 +105,12 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
 | `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | – | the light in the chamber and the strip at the front |
+
+## Settings
+
+[`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX. With it, and with
+Klipper's own code on a simulated board, it homes X and Y by their drivers and Z by its nozzle, measures its bed and
+prints. The app does not offer it yet: without what hangs on the extension board it is not finished.
 
 ## In which order
 

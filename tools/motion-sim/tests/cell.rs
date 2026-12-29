@@ -122,6 +122,8 @@ fn the_nozzle_finds_the_bed_and_how_uneven_it_is() {
         "{}",
         machine.pushed
     );
+    // Long after it was used last, when it has been switched off.
+    machine.run(15_000);
     machine.start("BED_MESH_CALIBRATE\nG1 X20 Y20 Z1 F6000\n");
     assert!(machine.finish(200), "{:?}", machine.controller.status());
     let near = machine.position();

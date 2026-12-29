@@ -129,6 +129,24 @@ HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings 
 
 In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
 
+## The head runs into something
+
+With `[crash_detect stepper_x]` and `[crash_detect stepper_y]` the drivers of X and Y feel it if the head is held up while
+a print runs. It takes TMC drivers that have `driver_SGT`, and that X and Y home by them ([above](#without-a-switch)).
+`crash_sgt` (2 if nothing else is said, as with Prusa) says how hard it has to be held; slower than the driver's
+`coolstep_threshold` nothing is felt, as in Prusa's firmware.
+
+1. The board stops X and Y by itself, both at once.
+2. Where they are nobody knows any more, but how high the nozzle is, is still known. So it pulls the filament back, goes
+   up over everything on the bed, and homes X and Y there.
+3. The file is read again up to a little before the place where it happened, and the print goes on from there by itself. A
+   few millimetres may be laid down twice, and nothing is left out.
+4. If that happens three times, each within 45 seconds of the one before, it waits beside the print for a person.
+
+Before anything is on the bed it stops with everything off instead. So does a machine with several print heads or
+carriages: for these it is not known where to go on. In simulation, with Klipper's own code on the board, a small print was
+back after 9 seconds. The longer the file, the longer it takes to read again; that has not been measured on the chip.
+
 ## A belt that the nozzle feels
 
 IdeaFormer's IR3 V2 has a print head that goes away from its belt along Y, at 45°, and whose nozzle feels that it touches.

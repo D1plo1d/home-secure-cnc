@@ -425,6 +425,7 @@ impl Settings {
         let all = Self::others(config, kinematics, steppers, [min, max], out)?;
         let profile = &mut all.profile;
         profile.home = home;
+        profile.more.crashes = crashes(config, [home[0].stalls, home[1].stalls])?;
         // A head that goes up to find its place does so before it goes across
         // anything.
         if home[2].at_max {
@@ -1027,6 +1028,17 @@ pub(crate) fn places<const D: usize, const N: usize>(
     match count % D {
         0 => Ok(out),
         _ => Err(wrong(section, key, Why::Number)),
+    }
+}
+
+/// Whether X's and Y's motors feel if the head is held up in a print. Either of them moves the head
+/// both ways on many machines, so it takes both, and that they feel their ends like that as well.
+fn crashes(config: &Config<'_>, stalls: [bool; 2]) -> Result<bool, Wrong> {
+    let there = ["crash_detect stepper_x", "crash_detect stepper_y"].map(|name| config.has(name));
+    match there {
+        [false, false] => Ok(false),
+        [true, true] if stalls == [true; 2] => Ok(true),
+        _ => Err(wrong("crash_detect", "crash_sgt", Why::Clash)),
     }
 }
 

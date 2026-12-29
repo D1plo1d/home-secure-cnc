@@ -155,6 +155,8 @@ pub struct Board {
     pub stalls: [Option<u8>; 3],
     /// Its accelerometers.
     pub shakes: Vec<Accelerometer>,
+    /// Whether those of X and Y stop by themselves if one of them is held up in a print.
+    pub crash: bool,
     /// What says how hard the nozzle is pushed.
     pub cell: Option<Cell>,
 }
@@ -387,6 +389,7 @@ impl Wiring {
                 jobs: Vec::new(),
                 stalls: [None; 3],
                 shakes: Vec::new(),
+                crash: false,
                 cell: None,
             });
         }
@@ -682,6 +685,20 @@ impl Wiring {
             });
             if apart || !feels {
                 return Err(no);
+            }
+        }
+        // Both have to be felt for one to be told from the other, and by one board to stop them.
+        if settings.profile.more.crashes {
+            for board in &mut self.boards {
+                let feels = |motor: &Option<u8>| {
+                    let motor = motor.and_then(|at| board.motors.get(usize::from(at)));
+                    let driver = motor.and_then(|motor| motor.driver.as_ref());
+                    driver.is_some_and(|driver| !driver.registers.crash.is_empty())
+                };
+                board.crash = board.stalls[..2].iter().all(feels);
+            }
+            if !self.boards.iter().any(|board| board.crash) {
+                return Err(wrong("crash_detect", "crash_sgt", Why::NoSwitch));
             }
         }
         // So do those that lift the nozzle, if it presses on something.
