@@ -136,9 +136,6 @@ impl Upload {
         } else if self.control.closed {
             return Err("The connection was lost while the file was sent.".into());
         }
-        if self.pack.which.are_several() {
-            return Err(crate::SEVERAL.into());
-        }
         if self.step == Step::File {
             if self.data.connected {
                 self.data.seal(&trust)?;

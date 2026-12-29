@@ -21,7 +21,14 @@ HOST, PORT, SERIAL, CODE, FILES, PRINTED = sys.argv[1:7]
 STATE = {"gcode_state": "IDLE", "subtask_name": "", "mc_percent": 0, "layer_num": 0,
          "mc_remaining_time": 0, "nozzle_temper": 24.5, "nozzle_target_temper": 0,
          "bed_temper": 23.1, "bed_target_temper": 0, "spd_mag": 100, "spd_lvl": 2,
-         "print_error": 0, "padding": "x" * 20000}
+         "print_error": 0, "padding": "x" * 20000,
+         # An AMS with blue, nothing, white and something that it does not know, and a holder.
+         "ams": {"ams": [{"id": "0", "humidity": "4", "tray": [
+             {"id": "0", "tray_type": "PLA", "tray_color": "0000FFFF"}, {"id": "1"},
+             {"id": "2", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+             {"id": "3", "tray_type": "", "tray_color": "00000000"}]}],
+             "ams_exist_bits": "1", "tray_exist_bits": "d", "tray_now": "255"},
+         "vt_tray": {"id": "254", "tray_type": "TPU", "tray_color": "00000000"}}
 job, resumed, stop = None, threading.Event(), threading.Event()
 
 try:
@@ -46,12 +53,16 @@ def go(asked):
     with zipfile.ZipFile(path) as z:
         gcode = z.read(asked["param"])
         assert z.testzip() is None
-    if asked["use_ams"] and asked["ams_mapping"][-1] < 0:
+    used = {int(n) for n in re.findall(rb"^T(\d\d?)$", gcode, re.M)}
+    if asked["use_ams"] and any(asked["ams_mapping"][n] < 0 for n in used):
         return change(gcode_state="PAUSE", print_error=0x07008012)
     change(gcode_state="RUNNING", nozzle_target_temper=220, bed_target_temper=65)
     at = 0
     for line in gcode.splitlines(True):
         at += len(line)
+        if (found := re.fullmatch(rb"T(\d\d?)\n", line)) and asked["use_ams"]:
+            # As all of them do: only what is new of it.
+            report({"command": "push_status", "ams": {"tray_now": str(asked["ams_mapping"][int(found[1])])}})
         if line.startswith(b";LAYER:"):
             time.sleep(0.08)
             change(layer_num=int(line[7:]) + 1, mc_percent=100 * at // len(gcode), mc_remaining_time=3,

@@ -15,6 +15,7 @@ import configparser
 import hashlib
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -26,7 +27,7 @@ FOLDER, PRINTED = sys.argv[1:3]
 TOOLS = int(sys.argv[3]) if len(sys.argv) > 3 else 1
 SEGMENT, TAIL, SECTOR = 512 * 512, 75000, 512
 files, lock = {}, threading.RLock()
-at = {"state": "IDLE", "job": None, "progress": 0, "speed": 100, "nozzle": 0, "bed": 0, "file": ""}
+at = {"state": "IDLE", "job": None, "progress": 0, "speed": 100, "nozzle": 0, "bed": 0, "file": "", "tool": 0}
 jobs, ended, transfer = 0, {}, None
 go, stop, link, broken = threading.Event(), threading.Event(), None, threading.Event()
 
@@ -85,7 +86,7 @@ def telemetry(full=True):
     if has_job():
         out.update(job_id=at["job"], time_printing=5, time_remaining=180, progress=at["progress"])
     if full:
-        tools = {str(i): {"type": "FFF_PRINT_HEAD", "active": i == 0, "nozzle_temp": 24.5 if i == 0 else 23.0, "nozzle_target_temp": at["nozzle"] or None if i == 0 else None, "consumed_weight": None} if i < 8 else None for i in range(TOOLS)}
+        tools = {str(i): {"type": "FFF_PRINT_HEAD", "active": i == at["tool"], "nozzle_temp": 24.5 if i == at["tool"] else 23.0, "nozzle_target_temp": at["nozzle"] or None if i == at["tool"] else None, "consumed_weight": None} if i < 8 else None for i in range(TOOLS)}
         out.update(temp_bed=23.1, target_bed=at["bed"], speed=at["speed"], flow=100, axis_z=1.0, chamber={"temp": 25.0, "target_temp": 0}, tools=tools)
     if link:
         link.say({**out, "state": at["state"]})
@@ -112,8 +113,12 @@ def work(gcode, mapping):
     """It prints."""
     total, seen = len(gcode), 0
     at.update(nozzle=220, bed=65)
+    turn = lambda tool: at.update(tool=(mapping or {}).get(str(tool + 1), [tool + 1])[0] - 1) if TOOLS > 1 else None
     for line in gcode.splitlines(True):
         seen += len(line)
+        if found := re.fullmatch(rb"T(\d\d?)\s*", line):
+            turn(int(found[1]))
+            telemetry()
         if line.startswith(b";LAYER:"):
             time.sleep(0.08)
             at["progress"] = 100 * seen // total
@@ -174,6 +179,13 @@ def piece(number, data):
     event("FILE_INFO", data={"display_name": t["path"].rsplit("/", 1)[1], "preview": "A" * 60000, "path": t["path"]})
 
 
+def holds(tool):
+    """What is in it, as `render.cpp` says it: orange PLA, nothing, PETG of whatever colour, one without a name, and white PLA."""
+    pla = lambda colour: {"abbreviation": "PLA", "primary_color": {"color_rgba": colour}}
+    what = {0: pla("#ff8000"), 2: {"abbreviation": "PETG"}, 3: {}, 4: pla("#ffffff")}.get(tool if TOOLS > 1 else 4)
+    return what if what is None else {"class": "FFF", "package": {"class": "FFF", "material": {"class": "FFF", **what, "tags": []}}}
+
+
 def told(command, body):
     global jobs, transfer
     said = json.loads(body)
@@ -181,7 +193,7 @@ def told(command, body):
     path = more.get("path", "")
     no = lambda why, **rest: event("REJECTED", command, reason=why, **rest)
     if what == "SEND_INFO":
-        event("INFO", command, {"firmware": "9.2.0", "printer_type": "8.10.0" if TOOLS > 1 else "8.1.0", "sn": "CZPX1234X009XC12345", "storages": [{"mountpoint": "/usb", "type": "USB", "read_only": False, "free_space": 10**9, "is_sfn": True}], "tools": {"tool_count": TOOLS}})
+        event("INFO", command, {"firmware": "9.2.0", "printer_type": "8.10.0" if TOOLS > 1 else "8.1.0", "sn": "CZPX1234X009XC12345", "storages": [{"mountpoint": "/usb", "type": "USB", "read_only": False, "free_space": 10**9, "is_sfn": True}], "tools": {str(i): {"type": "FFF_PRINT_HEAD", "features": {"nozzle_diameter": 0.4}, "material_package_instance": holds(i)} for i in range(TOOLS)}})
     elif what == "SEND_JOB_INFO":
         job_info(command, more["job_id"])
     elif what == "START_INLINE_DOWNLOAD":

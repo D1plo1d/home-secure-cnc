@@ -8,8 +8,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use hs_cnc::Command;
-use hs_shop::{Reach, Way};
+use hs_cnc::{Command, Feeds};
+use hs_shop::{Holds, Reach, SpotPlace, Way};
 use serde_json::Value;
 
 use crate::http::{Reader, Response};
@@ -29,8 +29,6 @@ const DOES: u64 = 120_000;
 const AGAIN: u64 = 3000;
 /// As much of a file as waits here.
 const WAITING: usize = 2 * PIECE;
-/// So many filaments may a file have been sliced with, of which it uses one.
-const FILAMENTS: u8 = 16;
 /// What parts of the form that a file goes in are kept apart by.
 const EDGE: &str = "printspool-7d1b0c4e9a";
 
@@ -70,8 +68,8 @@ pub(crate) struct Moonraker {
     way: Way,
     host: String,
     key: String,
-    /// The head that prints, from 1, on Snapmaker's with several. 0: the one that the file says.
-    head: u8,
+    /// Where the next file's filaments come from, on Snapmaker's with several heads.
+    feeds: Option<Feeds>,
     connected: bool,
     /// When to connect, if there is no connection.
     next: u64,
@@ -114,13 +112,35 @@ fn complaint(response: &Response) -> String {
     }
 }
 
+/// The print heads of Snapmaker's U1, and what it says is in them. Another printer says nothing,
+/// and has one.
+fn heads(config: &Value) -> Vec<SpotPlace> {
+    let all = |key: &str| config[key].as_array().map_or(&[][..], Vec::as_slice);
+    let (kinds, colours) = (all("filament_type"), all("filament_color_rgba"));
+    let mut heads = SpotPlace::several("Head", kinds.len().min(8) as u8);
+    if kinds.len() < 2 {
+        return heads;
+    }
+    let text = |of: &[Value], i: usize| -> String {
+        let text = of.get(i).and_then(Value::as_str);
+        text.unwrap_or("").into()
+    };
+    for (i, head) in heads.iter_mut().enumerate() {
+        head.holds = match all("filament_exist").get(i).and_then(Value::as_bool) {
+            Some(false) => Holds::Nothing,
+            _ => crate::holds(&text(kinds, i), &text(colours, i)),
+        };
+    }
+    heads
+}
+
 impl Moonraker {
     pub(crate) fn new(reach: &Reach) -> Self {
         Self {
             way: reach.way,
             host: reach.host.clone(),
             key: reach.code.clone(),
-            head: reach.slot,
+            feeds: None,
             connected: false,
             next: 0,
             asks: VecDeque::new(),
@@ -151,7 +171,8 @@ impl Moonraker {
         let nozzle = &self.extruder;
         format!(
             "GET /printer/objects/query?webhooks&print_stats&virtual_sdcard=progress,file_position,file_size\
-             &heater_bed=temperature,target&gcode_move=speed_factor&toolhead=extruder&{nozzle}=temperature,target"
+             &heater_bed=temperature,target&gcode_move=speed_factor&toolhead=extruder&{nozzle}=temperature,target\
+             &print_task_config=filament_exist,filament_type,filament_color_rgba"
         )
     }
 
@@ -282,6 +303,7 @@ impl Moonraker {
                 let status = &body["result"]["status"];
                 if good && status.is_object() {
                     told.seen = self.see(status);
+                    told.places = heads(&status["print_task_config"]);
                     (told.there, told.is_new) = (true, true);
                     told.problem.clear();
                     return;
@@ -337,6 +359,9 @@ impl Moonraker {
             want: of("target"),
             used: number("print_stats", "filament_used"),
             error: 0,
+            feed: text("toolhead", "extruder")
+                .strip_prefix("extruder")
+                .map_or(0, |no| no.parse().unwrap_or(0)),
             speed: number("gcode_move", "speed_factor").unwrap_or(1.0),
             // Klipper's words go on for lines.
             says: says
@@ -406,22 +431,25 @@ impl Moonraker {
         if over.is_none() && now.saturating_sub(sending.since) > DOES {
             over = Some(Err("The file did not get there.".into()));
         }
-        // With one head for all of it that would be something else.
-        if self.head > 0 && sending.which.are_several() {
-            over = Some(Err(crate::SEVERAL.into()));
-        }
         let Some(over) = over else {
             return;
         };
         let name = core::mem::take(&mut sending.name);
+        let which = core::mem::take(&mut sending.which);
         self.sending = None;
         wires.drop(FILE);
         match over {
             Ok(()) => {
-                if let Some(head) = self.head.checked_sub(1) {
-                    // Whichever the file was sliced for. The printer forgets that after it.
-                    let mut lines = format!("SET_PRINT_USED_EXTRUDERS EXTRUDERS={head}");
-                    for of in 0..FILAMENTS {
+                if let Some(feeds) = self.feeds.take() {
+                    // The printer forgets that after it.
+                    let mut used: Vec<u8> =
+                        which.all().map(|no| feeds.from[usize::from(no)]).collect();
+                    used.sort_unstable();
+                    used.dedup();
+                    let used: Vec<String> = used.iter().map(u8::to_string).collect();
+                    let used = used.join(",");
+                    let mut lines = format!("SET_PRINT_USED_EXTRUDERS EXTRUDERS={used}");
+                    for (of, head) in feeds.from.iter().enumerate() {
                         let line = "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER";
                         lines.push_str(&format!("\n{line}={of} MAP_EXTRUDER={head}"));
                     }
@@ -442,7 +470,8 @@ impl Language for Moonraker {
         self.talk(now, wires, told);
     }
 
-    fn begin(&mut self, name: &str, len: u32) {
+    fn begin(&mut self, name: &str, len: u32, feeds: Option<Feeds>) {
+        self.feeds = feeds;
         let first = format!(
             "--{EDGE}\r\nContent-Disposition: form-data; name=\"root\"\r\n\r\ngcodes\r\n\
              --{EDGE}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}.gcode\"\r\n\

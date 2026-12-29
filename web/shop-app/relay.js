@@ -46,8 +46,7 @@ globalThis.hsRelay = (() => {
   function details() {
     if (!made) return null;
     const printer = printers.find((p) => p.model === made.model), nozzles = printer?.nozzles || [0.2, 0.4, 0.6, 0.8];
-    const slots = isPrusa() ? printer.heads > 1 && [[0, "As the file says"], ...Array.from({ length: printer.heads }, (_, n) => [n + 1, `${printer.model.includes("MMU") ? "MMU slot" : "Tool"} ${n + 1}`])] : isBambu() ? [[0, "The holder"], ...[1, 2, 3, 4].map((n) => [n, `AMS ${n}`])] : printer?.heads > 1 ? [[0, "As the file says"], ...Array.from({ length: printer.heads }, (_, n) => [n + 1, `Head ${n + 1}`])] : null;
-    const ready = made.nozzle && (!slots || made.slot !== "") && (made.way === "cable" || isPrusa() || made.host.trim()) && (!isBambu() || (made.serial.trim() && made.code.trim())) && (printer || (made.model.trim() && ["wide", "deep", "high"].every((k) => Number(made[k].replace(",", ".")) > 0)));
+    const ready = made.nozzle && (made.way === "cable" || isPrusa() || made.host.trim()) && (!isBambu() || (made.serial.trim() && made.code.trim())) && (printer || (made.model.trim() && ["wide", "deep", "high"].every((k) => Number(made[k].replace(",", ".")) > 0)));
     return `${heading(esc(printer ? called(printer) : "Your printer"))}
       <ol class="small" style="padding-left:1.2rem;margin:.6rem 0 1.1rem">${steps().map((s) => `<li style="margin:.4rem 0">${s}</li>`).join("")}</ol>
       ${made.way === "cable" || isPrusa() ? "" : field("host", "Its address", `inputmode="${isBambu() ? "decimal" : "url"}" placeholder="192.168.1.40"`, "Have your router always give it the same one, or it is not found after a while.")}
@@ -55,7 +54,6 @@ globalThis.hsRelay = (() => {
       ${printer ? "" : `${field("model", "Its model, as your slicer calls it", 'maxlength="60"', "In a file from the slicer it is after “printer_model =”")}<div class="row" style="align-items:end">${field("wide", "Width, mm", 'inputmode="decimal"')}${field("deep", "Depth, mm", 'inputmode="decimal"')}${field("high", "Height, mm", 'inputmode="decimal"')}</div>`}
       ${!isBambu() && made.way === "network" && !printer ? field("code", "API key, if it asks for one", 'maxlength="64"') : ""}
       ${pick("nozzle", "Its nozzle", nozzles.map((n) => [n, `${n} mm`]))}
-      ${slots ? `<div style="margin-top:.8rem">${pick("slot", isBambu() ? "Its filament comes from" : "It prints with", slots)}${isBambu() || made.slot === "" || made.slot === "0" ? "" : `<p class="muted small">Whichever ${isPrusa() ? "tool" : "head"} a file was sliced for, that one prints it.</p>`}</div>` : ""}
       <div style="margin-top:.8rem">${field("name", "What do you call it?", 'maxlength="60"')}</div>
       ${made.wrong ? `<p class="danger" role="alert">${esc(made.wrong)}</p>` : ""}
       <div class="actions"><button class="main" data-act="relay-save" ${ready && !made.busy ? "" : "disabled"}>${made.i === null ? "Add it" : "Save"}</button></div>`;
@@ -153,7 +151,7 @@ globalThis.hsRelay = (() => {
   async function write() {
     const trim = (key) => made[key].trim(), printer = printers.find((p) => p.model === made.model);
     const size = printer ? printer.size : ["wide", "deep", "high"].map((k) => Number(trim(k).replace(",", ".")));
-    const lines = { speaks: made.speaks, way: made.way, host: made.way === "cable" ? "" : trim("host"), port: isPrusa() ? made.port : "", serial: isBambu() ? trim("serial").toUpperCase() : "", code: trim("code"), key: isPrusa() ? made.key : "", certificate: isPrusa() ? made.certificate : "", slot: made.slot || "0", files: printer?.files || "", size: size.join(", "), nozzle_diameter: made.nozzle };
+    const lines = { speaks: made.speaks, way: made.way, host: made.way === "cable" ? "" : trim("host"), port: isPrusa() ? made.port : "", serial: isBambu() ? trim("serial").toUpperCase() : "", code: trim("code"), key: isPrusa() ? made.key : "", certificate: isPrusa() ? made.certificate : "", files: printer?.files || "", size: size.join(", "), nozzle_diameter: made.nozzle };
     const settings = `[relay]\n${Object.entries(lines).filter(([, v]) => v !== "").map(([k, v]) => `${k}: ${v}\n`).join("")}`;
     const answer = await ask("setUp", { machine: made.i ?? undefined, name: short(trim("name") || trim("model")), model: short(trim("model")), cura: "", slicing: "", settings });
     if (answer?.why) { made.wrong = wrong(answer); return false; }
@@ -176,7 +174,7 @@ globalThis.hsRelay = (() => {
   Object.assign(ACTS, {
     "relay-which": ({ model }) => {
       const printer = printers.find((p) => p.model === model);
-      Object.assign(made, { model, speaks: printer?.speaks || "moonraker", name: printer ? called(printer).replace(/(,| and ).*$/, "") : model, slot: printer && (isBambuOf(printer) || printer.heads > 1) ? "" : "0" });
+      Object.assign(made, { model, speaks: printer?.speaks || "moonraker", name: printer ? called(printer).replace(/(,| and ).*$/, "") : model });
       // Of Bambu Lab's none takes a network adapter.
       if (isBambu() || isPrusa()) made.way = "network";
       open(isBambu() || isPrusa() ? details : how);
@@ -192,7 +190,6 @@ globalThis.hsRelay = (() => {
     },
     "relay-again": () => { close(true); return start(made.i); },
   });
-  const isBambuOf = (printer) => printer.speaks === "bambu";
   for (const act of ["relay-which", "relay-way", "relay-pick", "relay-stick", "relay-again"]) LOCAL.add(act);
   addEventListener("input", (e) => {
     const key = /^re-(\w+)$/.exec(e.target.id || "")?.[1];
@@ -206,7 +203,7 @@ globalThis.hsRelay = (() => {
 
   async function start(i) {
     printers = JSON.parse(await slicerText("relay.json")).printers;
-    made = { i, model: "", speaks: "", way: "", host: "", serial: "", code: "", port: "", key: "", certificate: "", saved: [], slot: "", nozzle: "", name: "", wide: "", deep: "", high: "", wrong: "", busy: false, since: 0 };
+    made = { i, model: "", speaks: "", way: "", host: "", serial: "", code: "", port: "", key: "", certificate: "", saved: [], nozzle: "", name: "", wide: "", deep: "", high: "", wrong: "", busy: false, since: 0 };
     if (i === null) return open(which);
     const station = shop.stations[i], settings = await ask("settings", { machine: i });
     for (const [, key, value] of settings.matchAll(/^(\w+): *(.*)$/gm)) if (key in made) made[key] = value;

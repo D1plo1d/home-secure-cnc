@@ -8,8 +8,9 @@ use crate::rolls::END;
 use crate::share::key_of;
 use crate::slicer::{Beside, Giving, Held, Role, Slicer};
 use crate::{
-    Beyond, Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll,
-    Package, Queue, Reach, Roll, RollId, Scanner, Shape, Share, Shared, Size, Step, Which, fit,
+    Beyond, Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Ons,
+    Package, Queue, Reach, Roll, RollId, Scanner, Shape, Share, Shared, Size, Spot, SpotPlace,
+    Step, Want, Which, fit,
 };
 use alloc::boxed::Box;
 use alloc::format;
@@ -17,8 +18,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use hs_boards::Wiring;
 use hs_cnc::{
-    Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
-    SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
+    Answer, Ask, BED, Command, Ended, Extra, FEEDS, Kind, NOZZLE, Place, Profile, Reason, Refusal,
+    Rule, SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
 };
 use hs_macro::{Event, Finding, Macros};
 use hs_shake::Finder;
@@ -309,6 +310,12 @@ pub struct StationConfig {
     pub screws: (Vec<String>, f32),
     /// It keeps its own firmware, and is reached like this.
     pub reach: Option<Reach>,
+    /// Where its filament comes from, if there is more than one place. One that keeps its own
+    /// firmware says so itself.
+    pub places: Vec<SpotPlace>,
+    /// Those are print heads, each with a heater and a motor of its own, and not places in a
+    /// changer.
+    pub heads: bool,
     /// How its models are sliced, for the app: what a person changed of Cura's
     /// own settings for it. The shop only keeps it.
     pub slicing: String,
@@ -354,6 +361,12 @@ impl StationConfig {
         let mut room = Box::new(None);
         let (read, wiring) = Wiring::read(&settings, &mut room)?;
         let limits = &read.profile.engine.limits;
+        let heads = read.profile.feeders.iter().flatten().count().max(1);
+        // How many filaments a changer has, by the macros that everything calls for them.
+        let slots = (0..FEEDS).take_while(|i| read.names.has(format!("T{i}").as_bytes()));
+        let slots = slots.count();
+        // The macros of several heads have the same names as those of a changer.
+        let is_changer = slots > heads;
         let can = Can {
             tools: read.profile.tools,
             model,
@@ -387,6 +400,11 @@ impl StationConfig {
             boards: wiring.boards.into_iter().map(|board| board.name).collect(),
             screws: screws(&settings),
             reach: None,
+            places: match is_changer {
+                true => SpotPlace::several("Slot", slots as u8),
+                false => SpotPlace::several("Head", heads as u8),
+            },
+            heads: heads > 1 && !is_changer,
             slicing,
             settings,
         })
@@ -527,10 +545,15 @@ pub struct Station {
     pub no: u8,
     /// What it is.
     pub config: StationConfig,
-    /// What is loaded, if anything.
-    pub loaded: Option<Material>,
-    /// The roll that is of.
-    pub roll: Option<RollId>,
+    /// Where its filament comes from, and what is there. There is always a first.
+    pub spots: Vec<Spot>,
+    /// Which of them it is from now, as far as it has been counted.
+    pub(crate) feeds: usize,
+    /// Where each filament of what it makes comes from, in the file's order.
+    pub(crate) pairs: Vec<u8>,
+    /// The roll that each of the job's filaments was on, by its number in the file, where a
+    /// person changes them.
+    pub(crate) turns: Vec<(u8, RollId)>,
     /// A person puts another roll on in the middle of a print, so one that will not do for
     /// all of it does not have to come off before.
     pub swaps: bool,
@@ -566,7 +589,7 @@ pub struct Station {
     /// The change of material under way.
     pub guide: Option<Guide>,
     /// What it would need loaded to go on with the queue.
-    pub wants: Option<(Job, Material)>,
+    pub wants: Option<Want>,
     /// What it makes is called, if that is of the group's queue.
     pub guest: Option<Names>,
     pub(crate) seat: Seat,
@@ -610,9 +633,14 @@ impl Station {
             said: None,
             stood: (State::Idle, false, None),
             sent: 0,
+            spots: match config.places.is_empty() {
+                true => [Spot::default()].into(),
+                false => config.places.iter().map(SpotPlace::empty).collect(),
+            },
+            feeds: 0,
+            pairs: Vec::new(),
+            turns: Vec::new(),
             config,
-            loaded: None,
-            roll: None,
             swaps: false,
             bed_rests: 0.0,
             parks: PARKS,
@@ -643,17 +671,17 @@ impl Station {
 pub(crate) struct View<'a> {
     pub(crate) which: Which,
     pub(crate) can: &'a Can,
-    pub(crate) loaded: Option<&'a Material>,
-    /// How much of it there is, in millimetres, if that is known, and whether it matters.
-    pub(crate) left: Option<f32>,
+    /// What is in its places.
+    pub(crate) on: Ons<'a>,
+    /// How much of it there is does not matter much.
     pub(crate) swaps: bool,
     /// A person starts each of its jobs.
     pub(crate) by_hand: bool,
     /// The file that is to be made whatever is left.
     pub(crate) anyway: Option<u32>,
     pub(crate) resting: bool,
-    /// The material being put on.
-    pub(crate) changing: Option<&'a Material>,
+    /// The material being put on, and in which place.
+    pub(crate) changing: Option<(usize, &'a Material)>,
     /// The part that it asks for material for, if others know of it.
     pub(crate) asks: Option<(Key, u32)>,
     /// It has nothing to do.
@@ -671,34 +699,27 @@ pub(crate) struct Candidate {
 }
 
 impl View<'_> {
-    /// Whether it could make a part from a file, with this loaded.
-    fn fit(&self, file: &File, part: &crate::Part, loaded: Option<&Material>) -> Fit {
+    /// Whether it could make a part from a file, with this in it.
+    fn fit(&self, file: &File, part: &crate::Part, on: &Ons<'_>) -> Fit {
         if let Some(only) = &file.only
             && !only.contains(&self.which)
             && !file.like.iter().any(|can| can.is_same(self.can))
         {
             return Fit::Never(Never::Sliced);
         }
-        fit(&file.needs, &part.wish, self.which, self.can, loaded)
+        let goes_on = self.goes_on(file);
+        fit(&file.needs, &part.wish, self.which, self.can, on, goes_on)
     }
 
-    /// The same with what is loaded, as far as that goes.
+    /// The same with what is in it now.
     pub(crate) fn fit_now(&self, file: &File, part: &crate::Part) -> Fit {
-        match self.fit(file, part, self.loaded) {
-            // Another roll of the same.
-            Fit::Ready if self.lacks(file) => self.fit(file, part, None),
-            fit => fit,
-        }
+        self.fit(file, part, &self.on)
     }
 
-    /// Whether there is not enough filament on the roll for a file.
-    fn lacks(&self, file: &File) -> bool {
-        let Some(left) = self.left.filter(|_| file.needs.kind == Kind::Printer) else {
-            return false;
-        };
-        let goes_on = self.swaps || self.anyway == Some(file.id);
-        // Without any it cannot even begin.
-        left <= 0.0 || (!goes_on && left < file.needs.filament + END)
+    /// Whether it can begin with a file for which there is too little on a roll. Without any it
+    /// cannot.
+    pub(crate) fn goes_on(&self, file: &File) -> bool {
+        self.swaps || self.anyway == Some(file.id)
     }
 }
 
@@ -1121,14 +1142,16 @@ impl<F: Files> Shop<F> {
         let ours = self.stations.iter().map(|s| View {
             which: Which::here(s.no.into()),
             can: &s.config.can,
-            loaded: s.loaded.as_ref(),
-            left: self.left_on(s),
+            on: self.ons(s),
             swaps: s.swaps || s.is_alone(),
             by_hand: s.by_hand,
             anyway: s.anyway,
             resting: s.resting || s.config.unchecked,
-            changing: s.guide.as_ref().and_then(|guide| guide.to.as_ref()),
-            asks: s.wants.as_ref().map(|(job, _)| (key_of(job), job.part)),
+            changing: s
+                .guide
+                .as_ref()
+                .and_then(|g| Some((g.spot, g.to.as_ref()?))),
+            asks: s.wants.as_ref().map(|w| (key_of(&w.job), w.job.part)),
             idle: s.idle,
         });
         ours.chain(self.group.views(present))
@@ -1139,14 +1162,10 @@ impl<F: Files> Shop<F> {
         self.files.keeps()
     }
 
-    /// How much filament a machine of this device has left, if that is known.
+    /// How much filament a machine of this device has left where it takes it from now, if that is
+    /// known.
     pub fn left_on(&self, station: &Station) -> Option<f32> {
-        if station.out {
-            return Some(0.0);
-        }
-        // What nobody has counted right may be more: that it is all gone the switch says.
-        let roll = station.roll.and_then(|id| self.roll(id))?;
-        roll.left.map(|left| left.max(1.0))
+        self.left_in(station, station.feeds)
     }
 
     /// Whether only too little filament keeps a machine from a job.
@@ -1157,8 +1176,17 @@ impl<F: Files> Shop<F> {
             return false;
         };
         let which = Which::here(station.no.into());
-        let loaded = station.loaded.as_ref();
-        fit(&file.needs, &part.wish, which, &station.config.can, loaded) == Fit::Ready
+        let mut on = self.ons(station);
+        let all = on.more.iter_mut().chain([&mut on.first]);
+        all.for_each(|on| on.left = None);
+        fit(
+            &file.needs,
+            &part.wish,
+            which,
+            &station.config.can,
+            &on,
+            true,
+        ) == Fit::Ready
     }
 
     /// Whether a machine could make a part, and from which of its files.
@@ -1204,8 +1232,7 @@ impl<F: Files> Shop<F> {
         let view = View {
             which: Which::here(station.no.into()),
             can: &station.config.can,
-            loaded: station.loaded.as_ref(),
-            left: self.left_on(station),
+            on: self.ons(station),
             swaps: station.swaps || station.is_alone(),
             by_hand: station.by_hand,
             anyway: station.anyway,
@@ -1214,7 +1241,7 @@ impl<F: Files> Shop<F> {
             asks: station
                 .wants
                 .as_ref()
-                .map(|(job, _)| (key_of(job), job.part)),
+                .map(|want| (key_of(&want.job), want.job.part)),
             idle: station.idle,
         };
         let mut wants = None;
@@ -1327,16 +1354,18 @@ impl<F: Files> Shop<F> {
     /// Counts the filament that a machine uses, and notices when there is none, or soon.
     fn watch_filament(&mut self, i: usize, drive: &mut dyn Drive) {
         let status = drive.status();
-        self.count(i, status.fed, status.moving);
+        self.count(i, status.fed, status.moving, status.feed);
         let out = status.filament == Some(false);
         let station = &mut self.stations[i];
         let was = core::mem::replace(&mut station.out, out);
         let making = matches!(station.work, Work::Making(_));
         if out && !was {
-            if status.state == State::Idle && station.guide.is_none() && !making {
+            // A changer takes it out itself.
+            let feels = station.feels();
+            if status.state == State::Idle && station.guide.is_none() && !making && feels {
                 // Somebody has taken it out.
-                if let Some(material) = station.loaded.take() {
-                    let roll = self.stations[i].roll.take();
+                if let Some(material) = station.spots[0].loaded.take() {
+                    let roll = self.stations[i].spots[0].roll.take();
                     let roll = roll.unwrap_or_else(|| self.add_roll(material, NewRoll::default()));
                     self.take_off(Some(roll), false);
                     self.stations[i].off = Some(roll);
@@ -1355,6 +1384,7 @@ impl<F: Files> Shop<F> {
                     | Reason::Stuck
                     | Reason::Low
                     | Reason::Filament
+                    | Reason::Feed(_)
                     | Reason::Height
                     | Reason::Returned
             ) || station.guide.is_some()
@@ -1526,6 +1556,9 @@ impl<F: Files> Shop<F> {
     }
 
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
+        if let Some(beyond) = drive.beyond().filter(|beyond| beyond.there) {
+            self.hear_places(i, &beyond.places);
+        }
         self.see_to_shakes(i, drive);
         self.watch_filament(i, drive);
         self.send_on_errands(i, drive);
@@ -1592,8 +1625,9 @@ impl<F: Files> Shop<F> {
     /// on it.
     fn is_out(&mut self, i: usize, state: State) {
         let station = &mut self.stations[i];
-        let material = station.loaded.take().unwrap_or_default();
-        let old = station.roll.take();
+        let spot = station.guide.as_ref().map_or(0, |guide| guide.spot);
+        let material = station.spots[spot].loaded.take().unwrap_or_default();
+        let old = station.spots[spot].roll.take();
         let old = old.unwrap_or_else(|| self.add_roll(material, NewRoll::default()));
         let left = self.roll(old).and_then(|roll| roll.left);
         if let Some(guide) = &mut self.stations[i].guide {
@@ -1611,9 +1645,10 @@ impl<F: Files> Shop<F> {
         };
         if guide.is_new_in() {
             // It has hold of the new one, clean or not.
-            (station.loaded, station.roll) = (guide.to.clone(), guide.roll);
+            let spot = &mut station.spots[guide.spot];
+            (spot.loaded, spot.roll) = (guide.to.clone(), guide.roll);
         } else if guide.is_out() {
-            station.loaded = None;
+            station.spots[guide.spot].loaded = None;
         }
         self.take_off(guide.old, false);
         if !guide.is_new_in() {
@@ -1752,6 +1787,13 @@ impl<F: Files> Shop<F> {
             station.config = config;
             station.config.can.eyes = station.sights.eyes();
             station.installed = true;
+            // One that keeps its own firmware says so itself.
+            if station.config.reach.is_none() {
+                let places = station.config.places.clone();
+                let gone = station.have(&places);
+                gone.into_iter()
+                    .for_each(|id| self.take_off(Some(id), false));
+            }
         }
         self.changed();
         Ok(i)
@@ -1862,11 +1904,17 @@ impl<F: Files> Shop<F> {
             if self.fit_part(&other, part).0 == Fit::Ready && begins {
                 return true;
             }
-            let changing = other.changing.is_some_and(|to| {
+            let changing = other.changing.is_some_and(|(spot, to)| {
+                let on = other.on.with(spot, to);
                 part.files
                     .iter()
                     .filter_map(|id| self.queue.file(*id))
-                    .any(|file| other.fit(file, part, Some(to)) == Fit::Ready)
+                    // Of several filaments it may lack another one after this.
+                    .any(|file| match other.fit(file, part, &on) {
+                        Fit::Ready => true,
+                        Fit::Load(next) => file.needs.has_several() && next != *to,
+                        _ => false,
+                    })
             });
             // Of two that began to ask at the same moment, one goes on.
             let first = |a: Which, b: Which| (a.device, a.i) < (b.device, b.i);
@@ -1904,10 +1952,10 @@ impl<F: Files> Shop<F> {
             });
             match candidate {
                 Some(Candidate {
-                    fit: Fit::Load(material),
+                    fit: Fit::Load(_),
                     job,
                     ..
-                }) if !waits => (wants, idle) = (Some((job, material)), true),
+                }) if !waits => (wants, idle) = (self.wanted_for(i, job), true),
                 Some(Candidate {
                     fit: Fit::Ready,
                     job,
@@ -1964,6 +2012,21 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// What a machine would have to have loaded for a job.
+    fn wanted_for(&self, i: usize, job: Job) -> Option<Want> {
+        let station = &self.stations[i];
+        let file = self.queue.file(job.file)?;
+        let part = self.queue.package_of(&job)?.parts.get(job.part as usize)?;
+        let goes_on = station.swaps || station.is_alone() || station.anyway == Some(file.id);
+        let (on, can) = (self.ons(station), &station.config.can);
+        let lack = crate::spots::lacks(&file.needs, &part.wish, can, &on, goes_on)?;
+        Some(Want {
+            job,
+            spot: lack.spot,
+            material: lack.material,
+        })
+    }
+
     /// What the file of a job is made with.
     pub(crate) fn tool_of(&self, job: Job) -> Option<Kind> {
         self.queue.file(job.file).map(|file| file.needs.kind)
@@ -2003,7 +2066,26 @@ impl<F: Files> Shop<F> {
         let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
         drive.command(Command::Take(file.needs.kind))?;
         self.call(i, job, drive);
+        let pairs = match file.needs.kind {
+            Kind::Printer => Some(self.pairs(i, &job).ok_or(Refusal::Nothing)?),
+            _ => None,
+        };
+        let feeds = pairs.and_then(|pairs| self.feeds(i, &job, &pairs));
+        if let Some(feeds) = feeds {
+            drive.command(Command::Feeds(feeds))?;
+        }
         drive.command(Command::Start(file.len))?;
+        let count = file.needs.strands().count();
+        let station = &mut self.stations[i];
+        station.pairs = pairs.map_or(Vec::new(), |pairs| pairs[..count].to_vec());
+        if station.config.heads && station.pairs.iter().any(|spot| *spot > 0) {
+            // It only feels what goes into the first of them.
+            let _ = drive.command(Command::NotWatched);
+        }
+        station.turns = match (feeds.filter(|feeds| feeds.by_hand), station.roll()) {
+            (Some(feeds), Some(roll)) => [(feeds.first, roll)].into(),
+            _ => Vec::new(),
+        };
         self.forget_place(i);
         self.stations[i].work = Work::Making(job);
         self.stations[i].anyway = None;
@@ -2098,16 +2180,26 @@ impl<F: Files> Shop<F> {
         drive: &mut dyn Drive,
     ) -> bool {
         let roll = to.map(|to| self.add_roll(to, NewRoll::default()));
-        let started = self.change_roll(i, roll, drive);
+        let started = self.change_roll(i, 0, roll, drive);
         if !started {
             self.leave_roll(roll);
         }
         started
     }
 
-    /// Starts walking a person through putting on a roll, or only taking off what is on.
-    pub fn change_roll(&mut self, i: usize, to: Option<RollId>, drive: &mut dyn Drive) -> bool {
+    /// Starts walking a person through putting on a roll in one of a machine's places, or only
+    /// taking off what is there.
+    pub fn change_roll(
+        &mut self,
+        i: usize,
+        spot: usize,
+        to: Option<RollId>,
+        drive: &mut dyn Drive,
+    ) -> bool {
         let Some(station) = self.stations.get(i) else {
+            return false;
+        };
+        let Some(on) = station.spots.get(spot) else {
             return false;
         };
         if station.guide.is_some() || !station.config.can.tools.has(Kind::Printer) {
@@ -2118,22 +2210,51 @@ impl<F: Files> Shop<F> {
             return false;
         }
         // Nobody can take off what is on and put it on.
-        if to.is_some_and(|to| station.roll == Some(to) || !self.can_move(to)) {
+        if to.is_some_and(|to| on.roll == Some(to) || !self.can_move(to)) {
             return false;
         }
-        // How that goes, such a printer shows on a screen of its own.
-        if station.config.reach.is_some() {
-            return self.is_loaded(i, to);
+        let is_one = station.spots.len() == 1;
+        if !station.is_guided() {
+            return self.is_loaded(i, spot, to);
         }
         let roll = to.and_then(|id| Some((self.roll(id)?.material.clone(), id)));
         let station = &mut self.stations[i];
-        station.guide = Guide::new(station.loaded.as_ref(), roll, station.config.way, drive);
+        let on = &station.spots[spot];
+        let (head, from) = ((!is_one).then_some(on.at), on.loaded.as_ref());
+        station.guide = Guide::new(spot, head, from, roll, station.config.way, drive);
         let started = station.guide.is_some();
         if started {
             station.off = None;
-            self.leave_others(i, to);
+            self.leave_others(i, spot, to);
         }
         self.changed();
+        started
+    }
+
+    /// Starts changing to the filament that a print goes on with: to the roll of it that was on
+    /// before, or a new one.
+    pub fn change_to_next(&mut self, i: usize, drive: &mut dyn Drive) -> bool {
+        let status = drive.status();
+        let Some(station) = self.stations.get(i) else {
+            return false;
+        };
+        let Some((no, material)) = self.due(station, &status) else {
+            return false;
+        };
+        let mut turns = station.turns.iter();
+        let known = turns.find(|(of, _)| *of == no).map(|(_, id)| *id);
+        let known = known.filter(|id| self.can_move(*id));
+        let to = match known {
+            Some(id) => id,
+            None => {
+                let material = material.clone();
+                self.add_roll(material, NewRoll::default())
+            }
+        };
+        let started = self.change_roll(i, 0, Some(to), drive);
+        if !started {
+            self.leave_roll(Some(to));
+        }
         started
     }
 
@@ -2142,38 +2263,45 @@ impl<F: Files> Shop<F> {
         let busy = |s: &Station| {
             let coming = s.guide.as_ref().is_some_and(|guide| guide.roll == Some(id));
             coming
-                || (s.roll == Some(id) && (s.guide.is_some() || matches!(s.work, Work::Making(_))))
+                || (s.spots.iter().any(|spot| spot.roll == Some(id))
+                    && (s.guide.is_some() || matches!(s.work, Work::Making(_))))
         };
         self.roll(id).is_some() && !self.stations.iter().any(busy)
     }
 
-    /// Takes a roll off any other machine: it can only be on one.
-    fn leave_others(&mut self, i: usize, id: Option<RollId>) {
+    /// Takes a roll out of any other place: it can only be in one.
+    fn leave_others(&mut self, i: usize, spot: usize, id: Option<RollId>) {
         for (k, station) in self.stations.iter_mut().enumerate() {
-            if k != i && id.is_some() && station.roll == id {
-                (station.loaded, station.roll) = (None, None);
+            for (s, other) in station.spots.iter_mut().enumerate() {
+                if (k, s) != (i, spot) && id.is_some() && other.roll == id {
+                    (other.loaded, other.roll) = (None, None);
+                }
             }
         }
     }
 
-    /// A person says what is on a machine already.
-    pub fn is_loaded(&mut self, i: usize, id: Option<RollId>) -> bool {
-        let there = self.stations.get(i).is_some_and(|s| s.guide.is_none());
-        if !there {
+    /// A person says what is in one of a machine's places already.
+    pub fn is_loaded(&mut self, i: usize, spot: usize, id: Option<RollId>) -> bool {
+        let station = self.stations.get(i);
+        if !station.is_some_and(|s| s.guide.is_none() && spot < s.spots.len()) {
             return false;
         }
-        if self.stations[i].roll == id && id.is_some() {
+        if self.stations[i].spots[spot].roll == id && id.is_some() {
             return true;
         }
         if id.is_some_and(|id| !self.can_move(id)) {
             return false;
         }
-        let old = self.stations[i].roll.take();
+        let old = self.stations[i].spots[spot].roll.take();
         self.take_off(old, false);
-        self.leave_others(i, id);
+        self.leave_others(i, spot, id);
         let material = id.and_then(|id| self.roll(id)).map(|r| r.material.clone());
         let station = &mut self.stations[i];
-        (station.loaded, station.roll, station.off) = (material, id, None);
+        let on = &mut station.spots[spot];
+        (on.loaded, on.roll) = (material, id);
+        if spot == 0 {
+            station.off = None;
+        }
         self.changed();
         true
     }
@@ -2183,10 +2311,10 @@ impl<F: Files> Shop<F> {
         let Some(station) = self.stations.get_mut(i) else {
             return false;
         };
-        let Some((job, _)) = &station.wants else {
+        let Some(want) = &station.wants else {
             return false;
         };
-        station.anyway = Some(job.file);
+        station.anyway = Some(want.job.file);
         // They have pressed a button for it.
         station.go = true;
         true
@@ -2207,7 +2335,8 @@ impl<F: Files> Shop<F> {
         let Some(station) = self.stations.get(i).filter(|s| s.guide.is_none()) else {
             return false;
         };
-        match (drive.status().state, station.roll) {
+        let roll = station.spots.get(station.feeds).and_then(|spot| spot.roll);
+        match (drive.status().state, roll) {
             (State::Waiting(Reason::RanOut | Reason::Stuck), _) => {
                 let _ = drive.command(Command::NotWatched);
             }
@@ -2225,7 +2354,8 @@ impl<F: Files> Shop<F> {
         let status = drive.status();
         status.tool == Kind::Printer
             && matches!(status.state, State::Waiting(_))
-            && (station.loaded.is_none() || status.filament == Some(false))
+            && (station.spots[station.spot_at(status.feed)].loaded.is_none()
+                || status.filament == Some(false) && station.feels())
     }
 
     /// A person has seen what [`Station::off`] says. `empty`: there was nothing on it.
@@ -2261,10 +2391,22 @@ impl<F: Files> Shop<F> {
             self.take_off(Some(old), empty);
         }
         if last {
+            let spot = self.stations[i]
+                .guide
+                .as_ref()
+                .map_or(0, |guide| guide.spot);
             self.end_guide(i);
+            let status = drive.status();
+            if let State::Waiting(Reason::Feed(no)) = status.state
+                && let Some(roll) = self.stations[i].roll()
+            {
+                let turns = &mut self.stations[i].turns;
+                turns.retain(|(of, _)| *of != no);
+                turns.push((no, roll));
+            }
             // A job that waited for this goes on.
-            let waits = matches!(drive.status().state, State::Waiting(_));
-            if self.stations[i].loaded.is_some() && waits {
+            let waits = matches!(status.state, State::Waiting(_));
+            if self.stations[i].spots[spot].loaded.is_some() && waits {
                 let _ = drive.command(Command::Resume);
             }
         }
