@@ -19,7 +19,7 @@
 
 use crate::wiring::Pin;
 use alloc::vec::Vec;
-use hs_cnc::{BEHIND_LOST, BEHIND_UNKNOWN, Does, SWITCHES};
+use hs_cnc::{BEHIND_LOST, BEHIND_UNKNOWN, Does, SWITCHES, UNKNOWN};
 
 /// The most bytes that go there and back at a time: `PUPPYBUS_TXRX_MAX`.
 pub(crate) const MOST: usize = 52;
@@ -96,11 +96,19 @@ const BED: usize = 9;
 const BED_FAN: usize = 10;
 const LIGHT: usize = 12;
 /// What they say.
-const READS: [&str; 3] = [
+const READS: [&str; 9] = [
     "stock_extension:temperature",
     "stock_ac_controller:bed",
     "stock_ac_controller:mcu",
+    "stock_extension:fan1",
+    "stock_extension:fan2",
+    "stock_extension:fan3",
+    "stock_ac_controller:bed_fan1",
+    "stock_ac_controller:bed_fan2",
+    "stock_ac_controller:psu_fan",
 ];
+/// From this one on it is how fast fans turn.
+const TURNS: usize = 3;
 /// Its sensors for filament: the one by itself, and those of eight tools.
 const FEELS: &str = "stock_extension:filament";
 
@@ -119,7 +127,8 @@ pub(crate) enum Place {
 pub(crate) fn place(does: &Does, name: &str) -> Option<Place> {
     let of = |all: &[&str]| all.iter().position(|it| *it == name);
     match does {
-        Does::Speaks(..) => of(&READS).map(Place::Read),
+        Does::Speaks(..) => of(&READS[..TURNS]).map(Place::Read),
+        Does::Turns(..) => of(&READS[TURNS..]).map(|at| Place::Read(TURNS + at)),
         Does::Feels(_) => match name.strip_prefix(FEELS)? {
             "" => Some(Place::Feel(0)),
             which => {
@@ -359,7 +368,7 @@ impl Behind {
     /// They are all there, and everything that the machine needs of them is known.
     pub fn is_ready(&self, now: u64) -> bool {
         let reads = |place: &Place| match place {
-            Place::Read(which) => self.reads(now, *which).is_some(),
+            Place::Read(which @ ..TURNS) => self.reads(now, *which).is_some(),
             _ => true,
         };
         self.step == Step::Ready && self.jobs.iter().all(|(_, place, _)| reads(place))
@@ -371,9 +380,26 @@ impl Behind {
         let (value, at) = match which {
             0 => self.status.map(|(all, at)| (all[3], at)),
             1 => bed(1),
-            _ => bed(0),
+            2 => bed(0),
+            _ => None,
         }?;
         (now.saturating_sub(at) < STALE[which.min(1)]).then_some(f32::from(value as i16) * 0.1)
+    }
+
+    /// How fast the fans on them turn, as `hs_cnc::Controller::set_turns` takes it.
+    pub fn turns(&self, now: u64) -> impl Iterator<Item = (usize, u16)> {
+        self.jobs.iter().filter_map(move |(does, place, _)| {
+            let (Does::Turns(fan, _), Place::Read(which)) = (does, place) else {
+                return None;
+            };
+            let (value, at) = match which - TURNS {
+                i @ 0..3 => self.status.map(|(all, at)| (all[i], at)),
+                i => self.bed.map(|(all, at)| (all[i], at)),
+            }?;
+            let is_new = now.saturating_sub(at) < STALE[0];
+            let turns = value.min(u16::MAX - 1) + 1;
+            Some((usize::from(*fan), if is_new { turns } else { UNKNOWN }))
+        })
     }
 
     /// Whether there is filament in one of its sensors, if it says so.

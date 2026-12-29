@@ -63,6 +63,8 @@ enum On {
     Job(usize),
     /// What switches this one of its motors on.
     Enable(usize),
+    /// What says that a pin is to say how fast this fan turns.
+    Select(usize),
 }
 
 /// A pin that switches something.
@@ -140,6 +142,9 @@ pub struct Sim {
     pub paired_in: bool,
     /// Whether somebody knows what firmware it has that heats the bed from the mains.
     pub knows_firmware: bool,
+    /// How fast fans turn that say so with pulses, in turns a minute: `hs_cnc::FANS`.
+    pub turns: [f32; hs_cnc::FANS],
+    turned: [f32; hs_cnc::FANS],
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
@@ -189,6 +194,8 @@ impl Sim {
             has_accelerometer: true,
             paired_in: true,
             knows_firmware: true,
+            turns: [3000.0; hs_cnc::FANS],
+            turned: [0.0; hs_cnc::FANS],
             loses: None,
             frames: 0,
             lacks: None,
@@ -256,6 +263,31 @@ impl Sim {
                     continue;
                 }
                 match job.does {
+                    Does::Turns(fan, pulses) => {
+                        let fan = usize::from(fan);
+                        let selects = |out: &&Out| out.what == On::Select(fan);
+                        let is_it = own.outs.iter().find(selects);
+                        if is_it.is_some_and(|out| out.is == out.inverted) {
+                            continue;
+                        }
+                        let turned = &mut self.turned[fan];
+                        *turned = (*turned + self.turns[fan] / 60_000.0).fract();
+                        let high = (*turned * 2.0 * f32::from(pulses)) as u32 % 2;
+                        let pin = number(&job.pin.name);
+                        let to = &mut own.inputs[usize::from(pin / 64)];
+                        *to = *to & !(1 << (pin % 64)) | u64::from(high) << (pin % 64);
+                    }
+                    Does::Feels(at) if let Some(range) = job.range => {
+                        let pressed =
+                            match usize::from(at).checked_sub(FIRST_SWITCHES + MORE_MOTORS) {
+                                Some(button) => inputs.buttons[button],
+                                None => pressed[usize::from(at)],
+                            };
+                        let share = if pressed { range[1] / 2.0 } else { 0.5 };
+                        if let Some((k, _)) = sensors.next() {
+                            own.analog[k] = (share * 4095.0) as u16;
+                        }
+                    }
                     Does::Feels(at) => {
                         let i = usize::from(at);
                         if board.stalls.get(i).is_some_and(Option::is_some) {
@@ -710,6 +742,10 @@ impl Own {
                 arguments.push(format!("warm={is_htu},{}", pair.address));
                 sensors.push(usize::from(at));
             }
+            if job.range.is_some() {
+                arguments.push(format!("adc={}", number(&job.pin.name)));
+                sensors.push(usize::MAX);
+            }
             if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
                 let pin = number(&job.pin.name);
                 arguments.push(match job.sensor.is_chip() {
@@ -795,7 +831,12 @@ impl Own {
         }
         let jobs = board.jobs.iter().enumerate();
         for (i, job) in jobs.filter(|(_, job)| !job.pin.name.contains(':')) {
-            add(&job.pin, On::Job(i));
+            if let (Does::Turns(fan, _), Some(select)) = (job.does, &job.select) {
+                add(select, On::Select(usize::from(fan)));
+            }
+            if !matches!(job.does, Does::Turns(..)) {
+                add(&job.pin, On::Job(i));
+            }
         }
         Self {
             to: process.stdin.take().expect("it is there"),

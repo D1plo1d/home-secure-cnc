@@ -15,6 +15,9 @@ pub struct Pin<'a> {
     pub board: &'a str,
     /// Its name there.
     pub name: &'a str,
+    /// It is a switch that says by its voltage whether it is pressed, as a share of the board's supply: Klipper's
+    /// `analog_range`.
+    pub range: Option<[f32; 2]>,
     /// Klipper's `^` (1) and `~` (-1): a resistor to its supply, or to ground.
     pub pull: i8,
     /// Klipper's `!`.
@@ -69,6 +72,10 @@ pub enum Does {
     Chain(u8, u16, crate::Order),
     /// Is this one of the [`SWITCHES`].
     Feels(u8),
+    /// Says how fast a fan turns, of [`FANS`](crate::FANS): so many pulses each turn.
+    Turns(u8, u8),
+    /// Is on for the pin before to say it of that fan, and off for another.
+    Selects(u8),
     /// Says how hard the nozzle is pushed: a load cell, which stands for Z's switch. The pin is what it
     /// says that on.
     Weighs,
@@ -79,8 +86,10 @@ pub enum Does {
 pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
 /// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
 pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
-/// The most buttons.
-pub const BUTTONS: usize = 4;
+/// The most buttons. The last is no button but the door: `[door_sensor]`.
+pub const BUTTONS: usize = DOOR + 1;
+/// See [`BUTTONS`].
+pub const DOOR: usize = 4;
 /// See [`SWITCHES`].
 pub const FIRST_SWITCHES: usize = 6;
 /// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that

@@ -266,6 +266,8 @@ struct Now {
     to: [f32; 4],
     cycle: u32,
     fan: Fan,
+    /// How fast one goes, whoever says so, and what it gets for that.
+    goes: [f32; 2],
     cooler: Cooler,
     /// Seconds since a `[controller_fan]` had a reason to go.
     rests: f32,
@@ -383,6 +385,7 @@ impl Works {
                 to,
                 cycle: 0,
                 fan: Fan::new(fan),
+                goes: [0.0; 2],
                 cooler: Cooler {
                     target: cooling.map_or(0.0, |c| c.target),
                     speed: cooling.map_or([0.0; 2], |c| c.speed),
@@ -640,12 +643,13 @@ impl Works {
     }
 
     /// What each pin does from now on. To be called every `ms` milliseconds, and `power` is
-    /// what the heaters get.
+    /// what the heaters get. `sees_to` is how fast a fan goes that sees to that itself.
     pub(crate) fn tick(
         &mut self,
         ms: u32,
         around: &Around,
         power: &[f32; HEATERS],
+        sees_to: impl Fn(usize) -> Option<f32>,
     ) -> [Level; SLOTS] {
         let mut levels = [Level::default(); SLOTS];
         let slots = self.config.slots;
@@ -658,11 +662,13 @@ impl Works {
                 *level = Level { share, cycle };
             }
         };
-        for (extra, now) in self.config.all.iter().zip(&mut self.now) {
+        for (i, (extra, now)) in self.config.all.iter().zip(&mut self.now).enumerate() {
             let Some(extra) = extra else { continue };
             match extra.what {
                 What::Fan(slot, _, speed, rule) => {
+                    let itself = sees_to(i).filter(|goes| !around.stopped || *goes >= 1.0);
                     let goes = match rule {
+                        Rule::Asked if itself.is_some() => itself.unwrap_or(0.0),
                         Rule::Asked if around.stopped => 0.0,
                         Rule::Asked => now.to[0],
                         // Those that keep something cool go on.
@@ -697,7 +703,8 @@ impl Works {
                         Rule::Asked => now.to[0],
                         _ => goes,
                     };
-                    put(slot, now.fan.step(goes, ms), 0);
+                    now.goes = [goes, now.fan.step(goes, ms)];
+                    put(slot, now.goes[1], 0);
                 }
                 What::Pin(slot, _, _, [_, stopped]) => {
                     if around.stopped {
@@ -739,7 +746,8 @@ impl Works {
                     let temp = around.temps[cooling.sensor as usize];
                     [temp, now.cooler.target, now.to[0]]
                 }
-                What::Fan(..) | What::Servo(..) => [now.to[0], 0.0, 0.0],
+                What::Fan(..) => [now.goes[0], 0.0, 0.0],
+                What::Servo(..) => [now.to[0], 0.0, 0.0],
                 What::Pin(_, scale, ..) => [now.to[0] * scale, 0.0, 0.0],
                 What::Light(..) => {
                     let [red, green, blue, _] = now.to.map(|v| f32::from(byte(v)));
@@ -754,6 +762,11 @@ impl Works {
             };
         }
         out
+    }
+
+    /// What a fan gets.
+    pub(crate) fn gets(&self, i: usize) -> f32 {
+        self.now[i].goes[1]
     }
 
     /// What each sensor that is nobody's heater can say, °C.

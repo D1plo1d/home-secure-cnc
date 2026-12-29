@@ -216,6 +216,10 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                 ),
             }
         }
+        Fault::Door => (
+            "The door was opened".into(),
+            "Everything is off, as something moved. Shut it, and start again.",
+        ),
         Fault::Crashed => (
             "The head ran into something".into(),
             "Everything is off. Take away what is in its way, and start the print again.",

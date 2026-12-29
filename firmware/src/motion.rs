@@ -1177,6 +1177,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             let mut readings = sensors.read();
             if let Some(boards) = &boards {
                 boards.read(micros(), &mut readings);
+                controller.set_turns(&boards.turns(micros()));
             }
             let mut wanted = controller.tick(ms, readings);
             if let Some(boards) = &mut boards {

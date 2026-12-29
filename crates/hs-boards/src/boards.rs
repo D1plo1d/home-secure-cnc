@@ -295,6 +295,15 @@ impl Boards {
         says && self.shakes
     }
 
+    /// How fast their fans turn, for `hs_cnc::Controller::set_turns`.
+    pub fn turns(&self, now: u64) -> [u16; hs_cnc::FANS] {
+        let mut out = [hs_cnc::UNKNOWN; hs_cnc::FANS];
+        for board in &self.boards {
+            board.turns(now, &mut out);
+        }
+        out
+    }
+
     /// The salt with which the firmware of what heats a bed from the mains is to be made out, if that waits for it:
     /// the SHA-256 of its four bytes, the lowest first, and all of the firmware.
     pub fn wants(&self) -> Option<u32> {

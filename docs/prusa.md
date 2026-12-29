@@ -71,8 +71,8 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
 | `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
-| `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | – | with the door open nothing moves fast |
-| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | what a sensor does in a print is there; these sensors are not |
+| `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
+| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | the one beside the spool. Not: the one in the extruder, which is read through the load cell's chip |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
 | `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
 
@@ -82,9 +82,9 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `LOCAL_BED`, `HEATBREAK_TEMP` | ✓ | the One's bed, and the sensor of the heat break |
 | `REMOTE_BED`, `AC_CONTROLLER` | ✓ | [the L's bed](boards.md#boards-of-prusas-behind-the-board) is told how hot to be, watched as any heater, and what its controller says is wrong stops everything |
-| `BED_FAN`, `PSU_FAN` | part | can be set. Not: by themselves, and noticing that one does not turn |
+| `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
-| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | how warm the chamber is, and its fans can be set. Not: by themselves, its vents, and off when it is too hot |
+| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. Not: its vents, and how many hours the filter has had |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
 | `COLDPULL` | – | |

@@ -1648,6 +1648,8 @@ pub enum CommandWhat {
     LeaveOut(LeaveOut),
     /// Lines of G-code that somebody has typed, or the name of a macro.
     Say(String),
+    /// Goes on although something is not as warm or as cold as the job waits for.
+    Skip,
 }
 
 impl CommandWhat {
@@ -1681,6 +1683,7 @@ impl CommandWhat {
     pub const SET: u32 = 29;
     pub const LEAVE_OUT: u32 = 30;
     pub const SAY: u32 = 31;
+    pub const SKIP: u32 = 32;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1692,7 +1695,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 31;
+    pub const LAST: u32 = 32;
 }
 
 impl Owned for Command {
@@ -1805,6 +1808,7 @@ impl Owned for Command {
                 let Some(CommandWhat::Say(v)) = &mut self.what else { return None };
                 To::Text(v)
             }
+            258 => { self.what = Some(CommandWhat::Skip); return None }
             _ => return None,
         })
     }
@@ -1843,6 +1847,7 @@ impl Owned for Command {
             Some(CommandWhat::Set(v)) => { put_message(out, 29, v); }
             Some(CommandWhat::LeaveOut(v)) => { put_message(out, 30, v); }
             Some(CommandWhat::Say(v)) => { put_bytes(out, 31, v.as_bytes()); }
+            Some(CommandWhat::Skip) => put_length(out, 32, 0),
         }
     }
 }

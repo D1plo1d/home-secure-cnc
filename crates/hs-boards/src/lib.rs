@@ -25,6 +25,7 @@ mod cell;
 mod chips;
 mod clock;
 mod driver;
+mod fans;
 mod line;
 mod program;
 mod shakes;

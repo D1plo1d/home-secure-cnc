@@ -510,7 +510,8 @@ impl<const N: usize> Machine<N> {
             said: None,
             buffer: VecDeque::from([([0; MS], false, Driven::FIRST); BEHIND]),
             lifts: Vec::new(),
-            buttons: [false; hs_cnc::BUTTONS],
+            // The door is shut.
+            buttons: core::array::from_fn(|i| i == hs_cnc::DOOR),
             second: 0.0,
             ends_of: |_| false,
             boards: None,
@@ -911,6 +912,8 @@ impl<const N: usize> Machine<N> {
             self.glitches = self.glitches.saturating_sub(1);
             if let Some(boards) = &self.boards {
                 boards.read(self.ms, &mut readings);
+                let turns = boards.boards.turns(u64::from(self.ms) * 1000);
+                self.controller.set_turns(&turns);
             }
             self.outputs = self.controller.tick(self.ms, readings);
             if let Some(boards) = &mut self.boards {

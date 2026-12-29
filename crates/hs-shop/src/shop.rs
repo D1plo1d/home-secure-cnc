@@ -28,6 +28,9 @@ use hs_shake::Finder;
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
 
+/// What gives off fumes that a filter should take out of the air, by Prusa's list.
+const FUMES: [&str; 7] = ["ASA", "PC", "ABS", "HIPS", "PP", "FLEX", "TPU"];
+
 /// A machine, however it is reached.
 pub trait Drive {
     /// How it stands.
@@ -2140,6 +2143,13 @@ impl<F: Files> Shop<F> {
         if let Some(feeds) = feeds {
             drive.command(Command::Feeds(feeds))?;
         }
+        // What a filter is for, if there is one.
+        let fumes = file.needs.strands().any(|(_, material, _)| {
+            // `ABS-GF` is as ABS there.
+            let kind = material.kind.split(['-', ' ', '+']).next();
+            kind.is_some_and(|kind| FUMES.contains(&kind))
+        });
+        let _ = drive.command(Command::Fumes(fumes));
         drive.command(Command::Start(file.len))?;
         let count = file.needs.strands().count();
         let station = &mut self.stations[i];

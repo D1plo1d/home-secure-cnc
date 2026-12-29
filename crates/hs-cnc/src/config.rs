@@ -29,12 +29,12 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BEHIND, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does,
-    EXTRUDERS, Extra, Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS,
-    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names,
-    NozzleFan, Order, PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
-    SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
-    Takes, Thermistor, Tools, Twist, Verify, What, Words,
+    Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, DOOR,
+    Does, EXTRUDERS, Extra, Extras, FAN_NUMBERS, FANS, FIRST_SWITCHES, FanConfig, Feeder,
+    FilamentSensor, Filter, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser,
+    MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin, Presses, Probe,
+    Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
+    Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -767,6 +767,9 @@ impl Settings {
         wired(config, heaters, sensors)?;
         *rest = More {
             swelling: swelling(config, things)?,
+            air: air(config, things)?,
+            numbers: numbers(config, things)?,
+            sure: sure(config),
             gantry: rest.gantry,
             ..more(config)?
         };
@@ -1079,6 +1082,129 @@ fn crashes(config: &Config<'_>, stalls: [bool; 2]) -> Result<bool, Wrong> {
     }
 }
 
+/// The fans that a setting names, as bits of [`Extras::all`].
+fn fans(
+    config: &Config<'_>,
+    all: &Extras,
+    section: &'static str,
+    key: &'static str,
+) -> Result<u16, Wrong> {
+    let names = config.get(section, key);
+    let names = names.ok_or(wrong(section, key, Why::Missing))?;
+    names.split(',').try_fold(0, |bits, name| {
+        let at = extra_sections(config.0).position(|it| it == name.trim());
+        let is_fan = |at: &usize| {
+            let extra = all.all.get(*at).and_then(Option::as_ref);
+            extra.is_some_and(|extra| matches!(extra.what, What::Fan(.., Rule::Asked)))
+        };
+        let at = at.filter(is_fan).ok_or(wrong(section, key, Why::Missing))?;
+        Ok(bits | 1 << at)
+    })
+}
+
+/// How the air in a machine that is closed is looked after: `[chamber_cooling]` and what belongs to that.
+fn air(config: &Config<'_>, all: &Extras) -> Result<Option<Air>, Wrong> {
+    const COOLS: &str = "chamber_cooling";
+    const FILTERS: &str = "chamber_filtration";
+    const PROTECTS: &str = "chamber_protection";
+    let there = [COOLS, FILTERS, PROTECTS].map(|name| config.has(name));
+    if there == [false; 3] {
+        return Ok(None);
+    }
+    let mut sensor = 0;
+    for (section, there) in [(COOLS, there[0]), (PROTECTS, there[2])] {
+        if !there {
+            continue;
+        }
+        let name = config.get(section, "sensor");
+        let name = name.unwrap_or("temperature_sensor chamber");
+        let at = extra_sections(config.0).position(|it| it == name);
+        let found = at.and_then(|at| all.all.get(at)?.as_ref());
+        sensor = match found.map(|extra| extra.what) {
+            Some(What::Sensor(at, _)) => at,
+            _ => return Err(wrong(section, "sensor", Why::Missing)),
+        };
+    }
+    let or = |section, key, usual, most| config.number_or(section, key, usual, 0.0..=most);
+    let is_corrected = config.get(COOLS, "bed_correction") != Some("False") && there[0];
+    Ok(Some(Air {
+        sensor,
+        cools: match there[0] {
+            true => (
+                fans(config, all, COOLS, "fans")?,
+                or(COOLS, "max_auto_speed", 0.4, 1.0)?,
+            ),
+            false => (0, 0.0),
+        },
+        most: or(COOLS, "max_target", 55.0, 200.0)?,
+        warmer: match is_corrected {
+            true => [
+                or(COOLS, "correction_gain", 6.0, 50.0)?,
+                config.number_or(COOLS, "correction_chamber_max", 60.0, 21.0..=200.0)?,
+            ],
+            false => [0.0; 2],
+        },
+        filters: match there[1] {
+            true => Some(Filter {
+                fans: fans(config, all, FILTERS, "fans")?,
+                speeds: [
+                    or(FILTERS, "print_speed", 0.4, 1.0)?,
+                    or(FILTERS, "after_print_speed", 0.4, 1.0)?,
+                ],
+                after: or(FILTERS, "after_print_time", 600.0, 5400.0)? as u32,
+                always: config.is_yes(FILTERS, "always"),
+            }),
+            false => None,
+        },
+        protects: match there[2] {
+            true => {
+                let hot = or(PROTECTS, "overheating_temp", 60.0, 200.0)?;
+                let far = config.number_or(PROTECTS, "critical_temp", 65.0, hot..=200.0)?;
+                let again = or(PROTECTS, "recovery_temp", 55.0, hot)?;
+                Some((fans(config, all, PROTECTS, "fans")?, [hot, far, again]))
+            }
+            false => None,
+        },
+    }))
+}
+
+/// Which fans `M106 P3` and the like mean: `fan_numbers: 3=chamber_fans, 4=filtration_fan`.
+fn numbers(config: &Config<'_>, all: &Extras) -> Result<[Option<u8>; FAN_NUMBERS], Wrong> {
+    let mut out = [None; FAN_NUMBERS];
+    let (section, key) = ("home_secure", "fan_numbers");
+    for pair in config.get(section, key).unwrap_or("").split(',') {
+        if pair.trim().is_empty() {
+            continue;
+        }
+        let bad = wrong(section, key, Why::Number);
+        let (number, name) = pair.split_once('=').ok_or(bad)?;
+        let number: usize = number.trim().parse().map_err(|_| bad)?;
+        let at = extra_sections(config.0).position(|it| {
+            let of = it.strip_prefix("fan_generic ");
+            of.is_some_and(|of| of.trim() == name.trim())
+        });
+        let at = at.filter(|at| all.all.get(*at).is_some_and(Option::is_some));
+        *out.get_mut(number).ok_or(bad)? = Some(at.ok_or(bad)? as u8);
+    }
+    Ok(out)
+}
+
+/// The fans whose board counts how fast they turn by itself, as bits of [`FANS`].
+fn sure(config: &Config<'_>) -> u32 {
+    let is_sure = |section: &str| {
+        let pin = config.get(section, "tachometer_pin").unwrap_or("");
+        BEHIND.iter().any(|behind| pin.starts_with(behind))
+    };
+    let extras = extra_sections(config.0).enumerate();
+    let extras = extras.filter(|(_, section)| !is_nozzle_fan(config, section));
+    let extras = extras.map(|(i, section)| (2 + i, section));
+    let all = extras
+        .chain([(0, "fan")])
+        .chain(nozzle_fan_section(config).map(|it| (1, it)));
+    all.filter(|(i, section)| *i < FANS && is_sure(section))
+        .fold(0, |bits, (i, _)| bits | 1 << i)
+}
+
 /// What takes a section of its own for commands that other machines do not know.
 fn more(config: &Config<'_>) -> Result<More, Wrong> {
     let mut more = More {
@@ -1092,6 +1218,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
                 .is_some_and(|line| line.eq_ignore_ascii_case(says))
         }),
         loops: config.has("sdcard_loop"),
+        door: config.has("door_sensor"),
         ..More::NONE
     };
     let skew = "skew_correction";
@@ -1477,6 +1604,7 @@ impl<'a> Config<'a> {
                     pull: 0,
                     inverted: marks.contains('!'),
                     cycle: None,
+                    range: None,
                     hard: false,
                 });
             }
@@ -1494,6 +1622,7 @@ impl<'a> Config<'a> {
             pull: i8::from(marks.contains('^')) - i8::from(marks.contains('~')),
             inverted: marks.contains('!'),
             cycle: None,
+            range: None,
             hard: false,
         })
     }
@@ -1586,7 +1715,13 @@ impl<'a> Config<'a> {
         let cycle = cycle.filter(|cycle| CYCLES.contains(cycle));
         let hard = key == "pin" && self.is_yes(section, "hardware_pwm");
         for pin in self.pins(section, key) {
-            let pin = Pin { cycle, hard, ..pin };
+            let range = analog(self, section);
+            let pin = Pin {
+                cycle,
+                hard,
+                range,
+                ..pin
+            };
             any = true;
             if let Some(each) = self.1 {
                 each(does, pin);
@@ -1594,6 +1729,18 @@ impl<'a> Config<'a> {
         }
         any
     }
+}
+
+/// Between which shares of the board's supply a switch is pressed that says it by its voltage: Klipper's
+/// `analog_range`, in ohms to ground.
+fn analog(config: &Config<'_>, section: &str) -> Option<[f32; 2]> {
+    let (low, high) = config.get(section, "analog_range")?.split_once(',')?;
+    let ohms = |text: &str| text.trim().parse::<f32>().ok().filter(|ohms| *ohms >= 0.0);
+    let pull = config
+        .get(section, "analog_pullup_resistor")
+        .map_or(Some(4700.0), ohms)?;
+    let share = |ohms: f32| ohms / (ohms + pull);
+    Some([share(ohms(low)?), share(ohms(high)?)])
 }
 
 /// How long a round of what is switched on for a share of the time may take, in seconds.
@@ -1647,8 +1794,15 @@ fn wired(
         }
     }
     config.found(Does::Fan, "fan", "pin");
+    tacho(config, "fan", 0)?;
     if let Some(section) = nozzle_fan_section(config) {
         config.found(Does::NozzleFan, section, "pin");
+        tacho(config, section, 1)?;
+    }
+    for (i, section) in extra_sections(config.0).enumerate() {
+        if !is_nozzle_fan(config, section) {
+            tacho(config, section, 2 + i)?;
+        }
     }
     let ends = match config.has(TOWERS[0]) {
         true => TOWERS,
@@ -1737,6 +1891,7 @@ fn wired(
                         pull: 0,
                         inverted: false,
                         cycle: None,
+                        range: None,
                         hard: false,
                     },
                 );
@@ -1749,6 +1904,20 @@ fn wired(
         if heats.is_some_and(|pin| !config.is_on_board(pin)) {
             return Err(wrong(kind, "sensor_pin", Why::Clash));
         }
+    }
+    Ok(())
+}
+
+/// Says what tells how fast this fan turns, if anything on a board of the machine's own does.
+fn tacho(config: &Config<'_>, section: &str, fan: usize) -> Result<(), Wrong> {
+    const KEY: &str = "tachometer_pin";
+    if fan >= FANS || config.get(section, KEY).is_none() {
+        return Ok(());
+    }
+    let pulses = config.number_in(section, "fan", "tachometer_ppr", 2.0, 1.0..=20.0)?;
+    let is_there = config.found(Does::Turns(fan as u8, pulses as u8), section, KEY);
+    if is_there && config.get(section, "tachometer_select_pin").is_some() {
+        config.found(Does::Selects(fan as u8), section, "tachometer_select_pin");
     }
     Ok(())
 }
@@ -1779,6 +1948,7 @@ fn behind<'a>(config: &Config<'a>, section: &str) -> Option<Pin<'a>> {
         pull: 0,
         inverted: false,
         cycle: None,
+        range: None,
         hard: false,
     })
 }
@@ -1967,22 +2137,29 @@ type Button = (Option<u8>, bool);
 fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTTONS], Wrong> {
     const SECTION: &str = "gcode_button";
     let mut out = [None; BUTTONS];
+    const DOORS: &str = "door_sensor";
     let all = config.sections().filter(|section| {
         section
             .split_once(' ')
             .is_some_and(|(kind, _)| kind == SECTION)
     });
-    for (i, section) in all.enumerate() {
+    let door = config.has(DOORS).then_some((DOOR, DOORS));
+    for (i, section) in all.enumerate().chain(door) {
+        if i == DOOR && section != DOORS {
+            return Err(wrong(SECTION, "pin", Why::Unsupported));
+        }
         let to = out
             .get_mut(i)
             .ok_or(wrong(SECTION, "pin", Why::Unsupported))?;
-        // Several on one wire, told apart by their resistors.
-        if config.get(section, "analog_range").is_some() {
-            return Err(wrong(SECTION, "analog_range", Why::Unsupported));
-        }
         let pin = config.get(section, "pin");
         let pin = pin.ok_or(wrong(SECTION, "pin", Why::Missing))?;
         let there = config.is_on_board(pin);
+        // Several on one wire, told apart by their resistors. This chip has nothing for that.
+        if config.get(section, "analog_range").is_some()
+            && !(there && analog(config, section).is_some())
+        {
+            return Err(wrong(SECTION, "analog_range", Why::Unsupported));
+        }
         let number = match there {
             true => {
                 let does = Does::Feels((FIRST_SWITCHES + MORE_MOTORS + i) as u8);

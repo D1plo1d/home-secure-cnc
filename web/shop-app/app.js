@@ -140,7 +140,7 @@ const TAKES = {
   "printer.add": ["add-done"],
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
-  "printer.run": ["pause", "resume", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.run": ["pause", "resume", "skip", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
   "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
@@ -295,7 +295,7 @@ const REFUSAL = {
   "may not": "That is up to an admin",
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
-  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump", "no size": "Say how many mm that is", "no picture": "The camera shows nothing yet", "not touched": "First say when the tip is on the dot",
+  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "It is open: shut the lid or the door first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump", "no size": "Say how many mm that is", "no picture": "The camera shows nothing yet", "not touched": "First say when the tip is on the dot",
 };
 // Where a person pushes a machine that has no switches at the ends of some of its axes.
 function placeWords({ corner: ends = [], tools }) {
@@ -332,6 +332,7 @@ function stopped(live, station) {
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
     behind: behindIs(live.behind),
+    door: ["The door was opened while something moved", "Everything is off. Shut it, and start again."],
     crashed: ["The head ran into something", "Everything is off. Take away what is in its way, and start the print again."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
@@ -434,6 +435,9 @@ function asks(station, i) {
       lid: () => box("The lid was opened", "The beam went off at once, and the head came to rest a little further on. So a short piece of a line may not be cut. Shut the lid to carry on.", on(true) + act("cancel", "Give up", "", false)),
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
       program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
+      door: () => box("The door is open", "Shut it, and it carries on by itself.", act("cancel", "Give up", "", false)),
+      "part fan": () => box("The fan for the print does not turn", "It gets power, and says that it stands still. Look whether something holds it, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
+      "nozzle fan": () => box("The nozzle's own fan does not turn", "Without it the filament melts above the nozzle and blocks it, so the nozzle is off. Look whether something holds the fan, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       crashed: () => box("The head runs into something", "Again and again. Take away what is in its way, such as a corner that has come up, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       returned: () => box("Ready to go on", `It knows where it was, and the nozzle is full again. ${live.in ? `${material(live.in)} has to come out of it.${spotsOf(station).length > 1 ? " If the changer was at work when the power went, bring it back first: Macros, under ⋯." : ""} ` : ""}Wipe it clean, then carry on.`, on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
       asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : "", on(true) + act("cancel", "Give up", "", false)),
@@ -506,7 +510,7 @@ function stationCard(station, i) {
     ${at ? `<div class="making"><canvas width="208" height="208" data-see="${i}" aria-hidden="true"></canvas><div class="grow"><p>${esc(work.name || "")}</p>
       ${work.packageName && work.packageName !== work.name ? `<p class="muted small">for ${esc(work.packageName)}</p>` : ""}
       <div class="bar"><i data-bar="${i}" style="width:${(done * 100).toFixed(1)}%"></i></div><p class="muted small figures" data-left="${i}">${leftLine(station)}</p>${station.shows ? `<p class="muted small">${esc(station.shows)}</p>` : ""}${runsOut(station)}
-      ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : live.state === "returning" ? `<button class="side" data-act="cancel" data-i="${i}">Stop here</button>` : ""}</div></div>` : ""}
+      ${live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>${live.canSkip ? `<button class="side" data-act="skip" data-i="${i}">Do not wait for that</button>` : ""}` : live.state === "returning" ? `<button class="side" data-act="cancel" data-i="${i}">Stop here</button>` : ""}</div></div>` : ""}
     ${asks(station, i)}${watched(station, i) ? `<div class="actions"><button class="side" data-act="eye" data-i="${i}">Camera</button></div>` : ""}</div>`;
 }
 function leftLine(station) {
@@ -531,6 +535,9 @@ function liveLine(station) {
     if (live.open) parts.push(`<span class="hot">the lid is open</span>`);
     if (live.uncooled) parts.push(`<span class="hot">it is not cooled</span>`);
   }
+  if (live.doorOpen) parts.push(`<span class="hot">the door is open</span>`);
+  if (live.chamberHot) parts.push(`<span class="hot">${live.chamberHot > 1 ? "the chamber is far too hot: everything that heats is off" : "the chamber is too hot: its fans go as fast as they can"}</span>`);
+  if (live.still) parts.push(`<span class="hot">${live.still.map((name) => esc(name === "fan" ? "the fan for the print" : name === "nozzle fan" ? "the nozzle's own fan" : name.replace(/^\S+ /, "").replace(/_/g, " "))).join(", ")} ${live.still.length > 1 ? "do" : "does"} not turn</span>`);
   if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
   return parts.filter(Boolean).join(" · ");
 }
@@ -2285,7 +2292,7 @@ const ACTS = {
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
-  home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }),
+  home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }), skip: (d) => command(d.i, { skip: {} }),
   level: (d) => command(d.i, { level: {} }),
   macros: async (d) => (await script("macros.js", "hsMacros")).open(+d.i),
   "macro-open": (d) => hsMacros.toggle(+d.k), "macro-run": (d) => hsMacros.run(+d.k), say: () => hsMacros.say(),

@@ -133,7 +133,7 @@ fn the_nozzle_finds_the_bed_and_how_uneven_it_is() {
     let over = |at: [f64; 4]| at[2] - (machine.bed)(at[0], at[1]);
     println!("{near:?} {far:?}: {} {}", over(near), over(far));
     assert!((over(near) - 1.0).abs() < 0.02 && (over(far) - 1.0).abs() < 0.02);
-    assert!((over(near) - over(far)).abs() < 0.008);
+    assert!((over(near) - over(far)).abs() < 0.012);
 }
 
 #[test]

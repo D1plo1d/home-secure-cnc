@@ -17,6 +17,7 @@ extern crate alloc;
 extern crate std;
 
 mod ahead;
+mod air;
 mod bend;
 mod config;
 mod controller;
@@ -35,6 +36,7 @@ mod swell;
 mod tables;
 
 pub use ahead::Ahead;
+pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{Config, LOAD_CELL, Settings, Why, Wrong, feels_itself, setting, steps_per_mm};
 #[cfg(feature = "lent")]
@@ -58,7 +60,7 @@ pub use motor::{
     Role,
 };
 pub use pin::{
-    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES,
+    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, DOOR, Does, FIRST_SWITCHES,
     MORE_SWITCHES, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{

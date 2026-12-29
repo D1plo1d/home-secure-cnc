@@ -5,6 +5,7 @@
 use crate::cell;
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
+use crate::fans::{self, Counter};
 use crate::line::Line;
 use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, text};
 use crate::shakes::Next;
@@ -13,7 +14,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, CRASHES, Colour, Does, Drive, Driven, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +85,8 @@ const REMIND: u64 = 1_000_000;
 /// How often a sensor is read, in seconds: Klipper's. And how long after each other they begin.
 const READS: f32 = 0.3;
 const APART: u64 = 10_000;
+/// The same of a switch that says it by its voltage.
+const LEVELS: f32 = 0.05;
 /// How often in a row a sensor may read what it never should.
 const CHECKS: u32 = 4;
 /// The same of a chip that says it in numbers.
@@ -453,6 +456,10 @@ impl Board {
         if let Some(behind) = &mut program.behind {
             behind.forget();
         }
+        program.counters.iter_mut().for_each(Counter::forget);
+        for level in &mut program.levels {
+            (level.begun, level.is) = (false, None);
+        }
     }
 
     /// Says something with these parts, if the board knows how.
@@ -539,10 +546,61 @@ impl Board {
             switch.again = None;
             self.watch(now, i, high, |_| false);
         }
+        self.see_to_counters(now);
         let count = self.program.as_ref().map_or(0, |p| p.sensors.len());
         for i in 0..count {
             if self.line.room() > SPARE {
                 self.see_to_sensor(now, i);
+            }
+        }
+    }
+
+    /// Has the pins counted that say how fast fans turn, and those looked at that are switches by their voltage.
+    fn see_to_counters(&mut self, now: u64) {
+        let Some(program) = &mut self.program else {
+            return;
+        };
+        let after = 2 * self.way.ahead();
+        let counter = program.counters.iter_mut().find(|it| !it.begun);
+        if let Some(counter) = counter {
+            counter.begun = true;
+            let oid = counter.oid;
+            let parts = [
+                (P::Oid, oid),
+                (P::Clock, self.at(now + after) as u32),
+                (P::Poll, self.ticks(fans::POLLS)),
+                (P::Sample, self.ticks(fans::SAYS)),
+            ];
+            return self.tell(Say::Counts, &parts, &[]);
+        }
+        if let Some(level) = program.levels.iter_mut().find(|it| !it.begun) {
+            level.begun = true;
+            let oid = level.oid;
+            let parts = [
+                (P::Oid, oid),
+                (P::Clock, self.at(now + after) as u32),
+                (P::Sample, self.ticks(SAMPLE)),
+                (P::Samples, SAMPLES),
+                (P::Rest, self.ticks(LEVELS)),
+                (P::Bytes, 2),
+                (P::Least, 0),
+                (P::Most, 65_535),
+                (P::Checks, 0),
+            ];
+            self.tell(Say::Analog, &parts, &[]);
+        }
+    }
+
+    /// How fast fans turn, for `hs_cnc::Controller::set_turns`.
+    pub(crate) fn turns(&self, now: u64, to: &mut [u16; FANS]) {
+        let Some(program) = self.program.as_ref().filter(|_| self.step == Step::Ready) else {
+            return;
+        };
+        let behind = program.behind.iter().flat_map(|behind| behind.turns(now));
+        let counters = program.counters.iter().flat_map(|it| it.turns(now));
+        for (fan, turns) in counters.chain(behind) {
+            if let Some(to) = to.get_mut(fan) {
+                *to = turns;
             }
         }
     }
@@ -727,6 +785,7 @@ impl Board {
                 .iter()
                 .all(|sensor| sensor.reading.is_some())
                 && program.switches.iter().all(known)
+                && program.levels.iter().all(|level| level.is.is_some())
                 && (program.behind.as_ref()).is_none_or(|behind| behind.is_ready(now))
                 && program
                     .drivers
@@ -1534,6 +1593,15 @@ impl Board {
                 });
             }
         }
+        for level in self.program.iter().flat_map(|p| &p.levels) {
+            let known = level.is.filter(|(.., at)| now.saturating_sub(*at) < STALE);
+            if let Some((pressed, since, _)) = known {
+                out[usize::from(level.at)] = Some(Felt {
+                    low: !pressed,
+                    for_long: now.saturating_sub(since) as f32 * 1e-6,
+                });
+            }
+        }
         for behind in self.program.iter().filter_map(|p| p.behind.as_ref()) {
             for (at, pressed) in behind.switches(now) {
                 out[at] = Some(Felt {
@@ -1661,6 +1729,10 @@ impl Board {
                     _ => part(P::Value),
                 };
                 let share = value as f32 / self.whole();
+                let mut levels = self.program.iter_mut().flat_map(|p| &mut p.levels);
+                if let Some(level) = levels.find(|level| level.oid == oid) {
+                    return level.hear(now, share);
+                }
                 let Some(sensors) = self.program.as_mut().map(|p| &mut p.sensors) else {
                     return;
                 };
@@ -1856,6 +1928,20 @@ impl Board {
                     Some(shakes) if part(P::WiresSay) != 0 => shakes.is_missing(),
                     Some(shakes) if !bytes.is_empty() => shakes.is_called(bytes.first().copied()),
                     _ => {}
+                }
+            }
+            Hear::Counter => {
+                let clock = self.clock.widen(part(P::Next));
+                let speed = program.speed;
+                let mut counters = self.program.iter_mut().flat_map(|p| &mut p.counters);
+                let Some(counter) = counters.find(|it| it.oid == oid) else {
+                    return;
+                };
+                let select = counter.select;
+                if let Some(level) = counter.hear(now, part(P::Count), clock, speed)
+                    && let Some(oid) = select
+                {
+                    self.tell(Say::Set, &[(P::Oid, oid), (P::Value, level.into())], &[]);
                 }
             }
             Hear::Behind => {

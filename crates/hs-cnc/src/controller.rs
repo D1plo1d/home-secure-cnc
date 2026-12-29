@@ -4,6 +4,7 @@ mod crash;
 mod motors;
 
 use self::motors::{Adjust, Manual, Riders, Rides, Train};
+use crate::air::{self, Climate, Turning as Fans};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
@@ -14,10 +15,10 @@ use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
-    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS,
-    FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line,
-    MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set,
-    Shaping, Stands, TILTS, What, command,
+    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, DOOR, Driven, EXTRAS,
+    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault,
+    Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile,
+    Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -191,6 +192,10 @@ pub enum Reason {
     Lid,
     /// The laser is not cooled any more. The beam went off at once here too.
     Cooling,
+    /// Somebody opened the machine's door: [`More::door`](crate::More). It goes on by itself once that is shut.
+    Door,
+    /// The part's fan (0) or the nozzle's own (1) gets power and does not turn. In the second case the nozzle is off.
+    Still(u8),
 }
 
 /// What makes the machine turn everything off.
@@ -209,6 +214,8 @@ pub enum Fault {
     Crashed,
     /// Something is wrong with this one of the boards that it has of its own.
     Board(u8, BoardFault),
+    /// Somebody opened its door while it moved without a job.
+    Door,
 }
 
 /// What is wrong with a job.
@@ -338,6 +345,10 @@ pub enum Command {
     Pause,
     /// Hardly any filament is left: come to a pause as soon as the job lays none down.
     Low,
+    /// Whether what it makes its next job of, or this one, gives off fumes: a filter runs then, if there is one.
+    Fumes(bool),
+    /// Go on although something is not as warm or as cold as the job waits for (`TEMPERATURE_WAIT`, `M191`).
+    Skip,
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
@@ -606,6 +617,16 @@ pub struct Status {
     pub may_light: bool,
     /// How often the head was held up in this job, and has found its place again.
     pub crashes: u16,
+    /// Its fans that do not turn although they should, as bits of [`FANS`].
+    pub stuck: u32,
+    /// Whether its chamber is too hot, and how warm that is meant to be at most, °C, or zero.
+    pub hot: Hot,
+    /// See [`Self::hot`].
+    pub chamber: f32,
+    /// Its door is open.
+    pub is_open: bool,
+    /// Its job waits for something to be warm or cold, and [`Command::Skip`] has it go on.
+    pub can_skip: bool,
     /// Whether its lid is open, if it has one that says so.
     pub open: bool,
     /// Whether it is without cooling, if anything says so.
@@ -701,6 +722,11 @@ impl Status {
             power: 1.0,
             may_light: false,
             crashes: 0,
+            stuck: 0,
+            hot: Hot::No,
+            chamber: 0.0,
+            is_open: false,
+            can_skip: false,
             open: false,
             uncooled: false,
             boards: Boards::None,
@@ -827,9 +853,11 @@ enum Then {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Change {
     Fan(f32),
+    /// How the chamber is to be.
+    Air(air::Say),
     Heat(usize, f32),
     /// A laser's air.
-    Air(bool),
+    Blow(bool),
     /// One of the machine's other things.
     Extra(u8, Set),
     /// What drives a motor.
@@ -1352,6 +1380,14 @@ pub struct Controller<const N: usize> {
     /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
     pressed_too: u8,
     buttons: u8,
+    /// The chamber, and whether what is made gives off fumes.
+    climate: Climate,
+    fumes: bool,
+    /// How fast the fans turn, and which of them do not: [`Self::set_turns`].
+    turns: [u16; FANS],
+    turning_fans: Fans,
+    /// Somebody does not want to wait any longer: [`Command::Skip`].
+    skips: bool,
     /// See [`Self::limp`].
     limp: u16,
     /// See [`Self::drive`].
@@ -1618,6 +1654,11 @@ impl<const N: usize> Controller<N> {
             straight: false,
             pressed_too: 0,
             buttons: 0,
+            climate: Climate::NEW,
+            fumes: false,
+            turns: [UNKNOWN; FANS],
+            turning_fans: Fans::NEW,
+            skips: false,
             limp: 0,
             drives: [None; DRIVES],
             driven_anew: 0,
@@ -1781,6 +1822,11 @@ impl<const N: usize> Controller<N> {
             power: self.power_share,
             may_light: self.may_light(),
             crashes: self.crash_count(),
+            stuck: self.turning_fans.stuck,
+            hot: self.climate.hot,
+            chamber: self.climate.target,
+            is_open: self.is_door_open(),
+            can_skip: matches!(self.hold, Some(Hold::HeatWithin(..))),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
             boards: self.boards,
@@ -1879,7 +1925,33 @@ impl<const N: usize> Controller<N> {
         }
         self.is_measured(command)?;
         self.has_boards(command)?;
+        let moves = matches!(
+            command,
+            Command::Start(_)
+                | Command::Resume
+                | Command::Home(_)
+                | Command::Jog(..)
+                | Command::Nudge(..)
+                | Command::Turn(..)
+                | Command::Find(..)
+                | Command::Errand
+                | Command::Look
+        );
+        if moves && self.is_door_open() {
+            return Err(Refusal::Open);
+        }
         match command {
+            Command::Fumes(fumes) => {
+                self.fumes = fumes;
+                Ok(())
+            }
+            Command::Skip => match self.hold {
+                Some(Hold::HeatWithin(..)) => {
+                    self.skips = true;
+                    Ok(())
+                }
+                _ => Err(Refusal::Nothing),
+            },
             Command::Start(len) => {
                 // They are for this one, whether it begins or not.
                 let feeds = self.feeds[1].take();
@@ -2833,6 +2905,7 @@ impl<const N: usize> Controller<N> {
     // ---- Jobs ----
 
     fn begin(&mut self, len: u32) {
+        self.climate.begins();
         self.forget();
         // What a job says to them counts for that job.
         self.drives = [None; DRIVES];
@@ -3463,7 +3536,8 @@ impl<const N: usize> Controller<N> {
                 self.hold = None;
             }
             Some(Hold::HeatWithin(which, low, high)) => {
-                if !(low..=high).contains(&self.temp(which)) {
+                let is_there = (low..=high).contains(&self.temp(which));
+                if !is_there && !core::mem::take(&mut self.skips) {
                     return false;
                 }
                 self.hold = None;
@@ -3678,6 +3752,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::HeatWithin(which, low, high) => {
                 self.make_changes();
+                self.skips = false;
                 self.hold = Some(Hold::HeatWithin(which, low, high));
             }
             Then::Wait(reason) => match self.tool {
@@ -5090,7 +5165,7 @@ impl<const N: usize> Controller<N> {
                     };
                 }
                 (b'M', 70 | 80 | 90) if self.tool == Kind::Laser => {
-                    self.change(Change::Air(code < 90));
+                    self.change(Change::Blow(code < 90));
                 }
                 (b'M', 30 | 40) => {
                     let speed = self.modes.spindle.clamp(0.0, self.profile.spindle);
@@ -5130,6 +5205,67 @@ impl<const N: usize> Controller<N> {
                     if matches!(code, 1090 | 1900) && to > 0.0 {
                         self.after(Then::Heat(which));
                     }
+                    return Ok(());
+                }
+                (b'M', 1060 | 1070)
+                    if line.number(b'P').is_some_and(|p| p >= 1.0)
+                        && self.profile.more.numbers != [None; FAN_NUMBERS] =>
+                {
+                    let numbers = &self.profile.more.numbers;
+                    let which = line.number(b'P').map_or(0, |p| p as usize);
+                    let Some(Some(fan)) = numbers.get(which).copied() else {
+                        return Ok(());
+                    };
+                    let of = |letter: u8| line.number(letter).map(|value| value as f32);
+                    let is_under = code == 1060 && b"ABC".map(of) != [None; 3];
+                    if line.has(b'R') && is_under {
+                        let how = [of(b'A').unwrap_or(255.0), of(b'B').unwrap_or(0.0)];
+                        let how = [how[0].clamp(0.0, 255.0), how[1], of(b'C').unwrap_or(0.0)];
+                        self.change(Change::Air(air::Say::UnderBed(fan, how)));
+                    } else if line.has(b'R') {
+                        self.change(Change::Air(air::Say::Itself(fan)));
+                    } else if code == 1070 || line.has(b'S') {
+                        let to = of(b'S').filter(|_| code == 1060).unwrap_or(0.0);
+                        let to = (to / 255.0).clamp(0.0, 1.0);
+                        self.change(Change::Extra(fan, Set::To([to, 0.0, 0.0, 0.0], 0)));
+                    }
+                    let ramp = b"NG".map(of);
+                    if code == 1060 && ramp != [None; 2] {
+                        let [least, slope] = ramp;
+                        let least = least.map(|least| least.clamp(0.0, 255.0));
+                        self.change(Change::Air(air::Say::Ramp(least, slope)));
+                    }
+                    return Ok(());
+                }
+                // How warm the chamber is to be at most, and waiting for that.
+                (b'M', 1410 | 1910) if self.profile.more.air.is_some() => {
+                    let air = self.profile.more.air;
+                    let to = b"SRC".map(|l| line.number(l).map(|to| to as f32));
+                    let [at_least, there, at_most] = to;
+                    let Some(to) = at_least.or(there).or(at_most) else {
+                        return Ok(());
+                    };
+                    let to = to.clamp(0.0, air.map_or(0.0, |air| air.most));
+                    self.change(Change::Air(air::Say::Target(to)));
+                    if code == 1910 && to > 0.0 {
+                        let slack = 3.0;
+                        let least = if at_most.is_some() {
+                            f32::MIN
+                        } else {
+                            to - slack
+                        };
+                        let most = if at_least.is_some() {
+                            f32::MAX
+                        } else {
+                            to + slack
+                        };
+                        let sensor = air.map_or(0, |air| usize::from(air.sensor));
+                        self.after(Then::HeatWithin(sensor, least, most));
+                    }
+                    return Ok(());
+                }
+                (b'M', 1470 | 1480) if self.profile.more.air.is_some() => {
+                    self.change(Change::Air(air::Say::Filters(code == 1470)));
                     return Ok(());
                 }
                 (b'M', 1060 | 1070) => {
@@ -5647,12 +5783,16 @@ impl<const N: usize> Controller<N> {
     fn next_change(&mut self) {
         match self.changes[0].1 {
             Change::Fan(to) => self.fan = to,
-            Change::Air(on) => self.coolant = on,
+            Change::Blow(on) => self.coolant = on,
+            Change::Air(say) => self.climate.say(say),
             // Looked at when it was read.
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
             }
-            Change::Extra(at, set) => self.extras.set(at.into(), set),
+            Change::Extra(at, set) => {
+                self.climate.by_hand(at.into());
+                self.extras.set(at.into(), set);
+            }
             Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
@@ -7592,6 +7732,7 @@ impl<const N: usize> Controller<N> {
             self.crashed(late);
         }
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
+        self.see_to_door();
         if self.tool == Kind::Laser {
             self.keep_in();
         }
@@ -7679,6 +7820,31 @@ impl<const N: usize> Controller<N> {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
         };
+    }
+
+    /// Whether its door is open, if it has one that says so.
+    fn is_door_open(&self) -> bool {
+        self.profile.more.door && self.buttons >> DOOR & 1 == 0
+    }
+
+    /// With the door open nothing moves. A job goes on by itself once it is shut.
+    fn see_to_door(&mut self) {
+        if !self.profile.more.door || matches!(self.boards, Boards::Missing(..)) {
+            return;
+        }
+        let is_open = self.is_door_open();
+        match self.state {
+            State::Running | State::Resuming if is_open && self.job => self.pause(Reason::Door),
+            State::Waiting(Reason::Door) if !is_open => {
+                let _ = self.command(Command::Resume);
+            }
+            State::Idle | State::Homing | State::Errand
+                if is_open && !self.job && !self.engine.is_still() =>
+            {
+                self.stop(Fault::Door);
+            }
+            _ => {}
+        }
     }
 
     /// Whether a laser's lid is open, whichever tool works.
@@ -7897,7 +8063,12 @@ impl<const N: usize> Controller<N> {
         let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         let around = self.around(looked);
-        let slots = self.extras.tick(TICK_MS, &around, &self.power);
+        self.see_to_air(&around);
+        let climate = &self.climate;
+        let slots = self
+            .extras
+            .tick(TICK_MS, &around, &self.power, |i| climate.wants(i));
+        self.see_to_fans([fan, nozzle_fan]);
         Outputs {
             heat: [self.power[NOZZLE], self.power[BED]],
             bed: self.heaters[BED]
@@ -7916,6 +8087,70 @@ impl<const N: usize> Controller<N> {
             coolant: self.coolant,
             probe_out: self.pin.map(|(out, _)| out),
         }
+    }
+
+    /// The chamber.
+    fn see_to_air(&mut self, around: &Around) {
+        let config = self.profile.more.air;
+        if config.is_none() && self.profile.more.numbers == [None; FAN_NUMBERS] {
+            return;
+        }
+        let nozzles = (0..EXTRUDERS).filter_map(|i| self.nozzle_of(i));
+        let now = air::Now {
+            chamber: config.map_or(0.0, |air| around.temps[usize::from(air.sensor)]),
+            bed: [around.temps[BED], around.targets[BED]],
+            nozzle: nozzles.fold(0.0, |most: f32, i| most.max(around.temps[i])),
+            job: self.job,
+            fumes: self.fumes,
+        };
+        let before = self.climate.hot;
+        self.climate.tick(config.as_ref(), &now);
+        if self.climate.hot == Hot::FarTooHot {
+            if before != Hot::FarTooHot && self.job && self.state != State::Cancelling {
+                self.cancel();
+            }
+            // Whatever somebody asks for: it stays off until that is over.
+            self.reheat = [0.0; HEATERS];
+            for heater in self.heaters.iter_mut().flatten() {
+                heater.set(0.0);
+            }
+            self.power = [0.0; HEATERS];
+        }
+    }
+
+    /// Whether the fans turn that should. `own` is what the part's and the nozzle's own get.
+    fn see_to_fans(&mut self, own: [f32; 2]) {
+        if self.turns == [UNKNOWN; FANS] {
+            return;
+        }
+        let mut shares = [0.0; FANS];
+        shares[..2].copy_from_slice(&own);
+        for (i, share) in shares[2..].iter_mut().enumerate() {
+            *share = self.extras.gets(i);
+        }
+        let sure = self.profile.more.sure;
+        let Some(found @ 0..=1) = self.turning_fans.tick(&shares, &self.turns, sure) else {
+            return;
+        };
+        if self.job && matches!(self.state, State::Running | State::Homing) {
+            self.pause_soon(Reason::Still(found as u8));
+        }
+        if found == 1 {
+            let nozzle = self.nozzle();
+            // It is hot again when somebody has it go on.
+            if let Some(heater) = &mut self.heaters[nozzle] {
+                let was = heater.target();
+                heater.set(0.0);
+                if self.job && was > 0.0 {
+                    self.reheat[nozzle] = was;
+                }
+            }
+        }
+    }
+
+    /// Says how fast the fans turn that say so: [`UNKNOWN`], or one more than so many turns a minute.
+    pub fn set_turns(&mut self, turns: &[u16; FANS]) {
+        self.turns = *turns;
     }
 
     /// The heaters that are to be off now, as bits: `[homing_heaters]`.

@@ -66,7 +66,8 @@ impl Prusa {
             runs: false,
             config: [0; 13],
             chamber: ROOM,
-            filament: [0; 9],
+            // There is some, and nobody has anything to do with several tools.
+            filament: [2, 0, 0, 0, 0, 0, 0, 0, 0],
             fans: [3000; 3],
             has_bed,
             proven: false,

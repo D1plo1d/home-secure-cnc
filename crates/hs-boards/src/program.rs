@@ -11,6 +11,7 @@
 use crate::behind::Behind;
 use crate::cell::Cell;
 use crate::driver::Driver;
+use crate::fans::{Counter, Level};
 use crate::shakes::Shakes;
 use crate::talk::Talk;
 use crate::wire::Text;
@@ -171,6 +172,9 @@ pub struct Program {
     pub(crate) lights: Vec<Lights>,
     pub(crate) shakes: Vec<Shakes>,
     pub(crate) cell: Option<Cell>,
+    /// The pins that say how fast fans turn, and switches that say it by their voltage.
+    pub(crate) counters: Vec<Counter>,
+    pub(crate) levels: Vec<Level>,
     /// What hangs behind it.
     pub(crate) behind: Option<Behind>,
     /// [`Board::crash`].
@@ -448,6 +452,8 @@ impl Program {
             lights: Vec::new(),
             shakes: Vec::new(),
             cell: None,
+            counters: Vec::new(),
+            levels: Vec::new(),
             behind: None,
             crash: board.crash,
         };
@@ -805,6 +811,48 @@ impl Program {
         }
         let pin = maker.words.pin(&job.pin.name)?;
         match job.does {
+            Does::Feels(at) if job.range.is_some() => {
+                (usize::from(at) < SWITCHES).then_some(())?;
+                maker.words.can(Say::Analog).then_some(())?;
+                let oid = maker.oid();
+                maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+                self.levels.push(Level {
+                    at,
+                    oid,
+                    range: job.range?,
+                    begun: false,
+                    is: None,
+                });
+            }
+            Does::Turns(fan, pulses) => {
+                maker.words.can(Say::Counts).then_some(())?;
+                maker.words.tells(Hear::Counter).then_some(())?;
+                let known = self.counters.iter().position(|it| it.pin == pin);
+                let at = match known {
+                    Some(at) => at,
+                    None => {
+                        let oid = maker.oid();
+                        let parts = [
+                            (P::Oid, oid),
+                            (P::Pin, pin),
+                            (P::Pull, i32::from(job.pin.pull) as u32),
+                        ];
+                        maker.tell(Say::ConfigCounter, &parts, &[])?;
+                        self.counters.push(Counter::new(oid, pin));
+                        self.counters.len() - 1
+                    }
+                };
+                let level = job.select.as_ref().is_some_and(|select| !select.inverted);
+                if let Some(select) = &job.select
+                    && self.counters[at].select.is_none()
+                {
+                    let select = maker.words.pin(&select.name)?;
+                    maker.words.can(Say::Set).then_some(())?;
+                    self.counters[at].select = Some(maker.out(select, level, level, 0.0)?);
+                }
+                let mut fans = self.counters[at].fans.iter_mut();
+                *fans.find(|fan| fan.is_none())? = Some((fan, pulses, level));
+            }
             Does::Feels(at) => {
                 (usize::from(at) < SWITCHES).then_some(())?;
                 let oids = [maker.oid(), maker.oid()];

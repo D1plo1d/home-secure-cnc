@@ -111,6 +111,10 @@ pub struct Job {
     pub hard: bool,
     /// What a sensor reads.
     pub sensor: Thermistor,
+    /// It is a switch that says by its voltage whether it is pressed: between these shares of the supply.
+    pub range: Option<[f32; 2]>,
+    /// The pin that has to be on for this one to say how fast this fan turns, and off for the other that it says it of.
+    pub select: Option<Pin>,
     /// How it is spoken to if that is a chip, which says it in numbers, and what that is told
     /// first.
     pub chip: Option<(Wires, Vec<u8>)>,
@@ -486,7 +490,7 @@ impl Wiring {
                 does,
                 String::from(pin.board),
                 Pin::from(pin),
-                (pin.cycle, pin.hard),
+                (pin.cycle, pin.hard, pin.range),
             ));
         })?;
         let config = Config::new(text);
@@ -632,7 +636,7 @@ impl Wiring {
         does: Does,
         board: &str,
         pin: Pin,
-        (cycle, hard): (Option<f32>, bool),
+        (cycle, hard, range): (Option<f32>, bool, Option<[f32; 2]>),
     ) {
         let usual = match does {
             Does::Heats(_) => 0.1,
@@ -649,7 +653,17 @@ impl Wiring {
             _ => Thermistor::epcos(),
         };
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+            if let Does::Selects(fan) = does {
+                // It comes right after the pin that it is for.
+                let is_it = |job: &&mut Job| matches!(job.does, Does::Turns(of, _) if of == fan);
+                if let Some(job) = board.jobs.iter_mut().find(is_it) {
+                    job.select = Some(pin);
+                }
+                return;
+            }
             board.jobs.push(Job {
+                range: range.filter(|_| matches!(does, Does::Feels(_))),
+                select: None,
                 does,
                 pin,
                 cycle: cycle.unwrap_or(usual),
