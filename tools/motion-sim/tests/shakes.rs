@@ -159,6 +159,17 @@ fn whatever_measures_it() {
         ("mpu9250", by_two, 4010.0),
         ("icm20948", by_two, 4490.0),
     ] {
+        // Older Klippers do not know all of them.
+        let Some(path) = built() else { return };
+        let knows = std::fs::read_to_string(path.join("klipper-can/out/klipper.dict")).unwrap();
+        let needs = match chip.split(' ').next().unwrap() {
+            "lis3dh" => "lis_chip_type",
+            "lis2dw" if more.starts_with("i2c") => "lis_chip_type",
+            kind => &format!("config_{kind}"),
+        };
+        if !knows.contains(needs) {
+            continue;
+        }
         let wire = format!("canbus_uuid: {UUID}");
         let Some(mut machine) = with(chip, &wire, PLACES, more) else {
             return;

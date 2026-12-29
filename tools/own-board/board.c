@@ -542,7 +542,7 @@ shakes_transfer(uint8_t receive_data, uint8_t len, uint8_t *data)
         data[i] = shakes_get(at);
 }
 
-#if CONFIG_WANT_I2C
+#if CONFIG_HAVE_GPIO_I2C
 #include "i2ccmds.h"
 DECL_ENUMERATION("i2c_bus", "i2c1", 0);
 
@@ -587,8 +587,11 @@ i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_l
         // An HTU21D has no registers
         return warm_is_htu[i] && reg_len ? I2C_BUS_NACK : I2C_BUS_SUCCESS;
     }
-    if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
+    if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address) {
+        // Nobody pulls the wires down
+        memset(read, 0xff, read_len);
         return I2C_BUS_NACK;
+    }
     uint8_t at = reg[0] & 0x7f, goes_on = shakes.kind != LIS3DH || reg[0] & 0x80;
     for (int i = 0; i < read_len; i++, at = goes_on ? shakes_next(at) : at)
         read[i] = shakes_get(at);

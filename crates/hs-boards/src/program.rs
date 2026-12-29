@@ -599,7 +599,15 @@ impl Program {
             Ok(_) => &[Say::SpiSend][..],
             Err(_) => &[Say::PairSend, Say::OldPairSend],
         };
-        let knows = words.can(configs)
+        // Klipper of before 2024 knew one of the two kinds of one, and that only by four wires.
+        let is_pair = one.wires.is_err();
+        let suits = (one.kind != 2 || words.asks(configs, P::ChipIs))
+            && (!is_pair
+                || [P::Wires2, P::Wires3]
+                    .iter()
+                    .any(|p| words.asks(configs, *p)));
+        let knows = suits
+            && words.can(configs)
             && words.can(asks)
             && by.iter().any(|say| words.can(*say))
             && says.iter().any(|hear| words.tells(*hear));
@@ -619,7 +627,7 @@ impl Program {
             }
             Err(pair) => maker.pair(wires, pair)?,
         }
-        let (oid, is_pair) = (maker.oid(), one.wires.is_err());
+        let oid = maker.oid();
         // What it is spoken to by has had several names, and so have the two kinds of one.
         let parts = [
             (P::Oid, oid),

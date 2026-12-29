@@ -725,7 +725,8 @@ fn finds_its_end_without_switches() {
             let (at, known) = (machine.position(), status(machine).position);
             for i in axes {
                 let off = at[*i] - f64::from(known[*i]);
-                assert!(off.abs() < 0.06, "axis {i} is {off} mm off");
+                // Five steps: when the board looks at the driver is chance.
+                assert!(off.abs() < 0.07, "axis {i} is {off} mm off");
             }
         };
         machine.start("G90\nG1 X100 Y100 Z20 F9000\n");
@@ -1147,7 +1148,16 @@ fn chips_say_how_warm_the_air_is() {
     assert!(machine.until(20, is_ready), "{:?}", status(&machine));
     board(&mut machine).paired_in = false;
     let gone = |i| State::Stopped(Fault::Heat(i, HeatFault::Sensor));
-    let is_gone = |machine: &Machine| [gone(4), gone(5)].contains(&status(machine).state);
+    let is_gone = |machine: &Machine| {
+        // A board with a Klipper of 2024 stops by itself then.
+        let states = [
+            gone(4),
+            gone(5),
+            State::Stopped(Fault::Board(0, BoardFault::Stopped)),
+        ];
+        let twice = State::Stopped(Fault::Board(1, BoardFault::Stopped));
+        states.contains(&status(machine).state) || status(machine).state == twice
+    };
     assert!(machine.until(20, is_gone), "{:?}", status(&machine));
 }
 

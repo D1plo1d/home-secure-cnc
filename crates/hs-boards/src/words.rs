@@ -35,7 +35,7 @@ parts! {
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
-    ChipIs "lis_chip_type", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
+    ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -445,6 +445,12 @@ impl Words {
         let knows = |form: &Form| form.parts.iter().flatten().all(|(part, _)| part.is_some());
         let can = self.says[say as usize].as_ref().is_some_and(knows);
         can || self.lacks::<()>(SAYS[say as usize]).is_some()
+    }
+
+    /// Whether this is among what it wants to know for that.
+    pub(crate) fn asks(&self, say: Say, part: Part) -> bool {
+        let form = self.says[say as usize].as_ref();
+        form.is_some_and(|form| form.parts.contains(&Some((Some(part), false))))
     }
 
     /// Whether it says such things.
