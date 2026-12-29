@@ -186,8 +186,15 @@ fn what_it_cannot_do_is_said() {
         "cs_pin",
         Unsupported,
     );
+}
+
+/// A BLTouch hangs on the board that is at the head, both of its wires.
+#[test]
+fn a_touch_probe_may_be_on_one() {
     let touch = "[bltouch]\nsensor_pin: EBB:PB8\ncontrol_pin: EBB:PB7\nz_offset: 1\n[home_secure]";
-    wrong("[home_secure]", touch, "bltouch", "sensor_pin", Unsupported);
+    let wiring = read("[home_secure]", touch).unwrap();
+    assert!(wiring.takes().probe_pin);
+    assert_eq!(wiring.takes().feels >> 3 & 1, 1);
 }
 
 /// A second board may have something else.
