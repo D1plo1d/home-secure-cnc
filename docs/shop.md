@@ -179,7 +179,7 @@ several filaments to others.
 screen say which filament has to come out of it before somebody has it carry on.
 
 **Slicing for several** is in the app too, with *Colour* among the buttons of a model. A model is all of one
-filament, or has others painted on it with a brush. What is loaded comes first, and then the usual colours;
+filament, has one for each of its parts, or has others painted on it with a brush. What is loaded comes first, and then the usual colours;
 each has a kind of its own, so one can be PLA and another PETG. The layers are shown in those
 colours. The file is for printers with room for all of them, if there are any, or else for those where somebody
 changes them, and how often is said above "Print it", so nobody asks again.
@@ -193,11 +193,22 @@ changes them, and how often is said above "Print it", so nobody asks again.
 - All of that can be changed under "More settings" (*Dual Extrusion*).
 - The tower gets a place where there is room. If there is none, the models are laid out anew, and if that does
   not help either, the app says so.
-- Belts print with one filament at a time: Cura has no tower for them.
+- On a belt the tower lies beside the models, as long as they are, and is half round. It begins with a point and
+  gets wider with each layer, so it starts ahead of them: with two filaments and layers of 0.2 mm by 44 mm. That takes about
+  10 g more than on a bed.
 
-**Not there:** colours that a 3MF file has in it already (paint them on, or add G-code from another slicer), and two files
-that belong into each other: each stands by itself; a sensor for each place, as the one there is feels what
-goes into the first print head, or behind a changer.
+**What a 3MF file knows** is taken as it is (`web/slicer/threemf.js`): its parts and where they are, which filament
+each is of, what is painted on them, and where the filament changes with the height, as PrusaSlicer, Bambu Studio and
+OrcaSlicer write it, and the colours of the format itself and of Cura. What touches in it stays one thing. Parts that change or
+block something in it do so here too. If a file has more than eight colours, the nearest of eight are used, and the app
+says so. Its settings are not taken: what a print is made with is for Cura and the printer to say. Neither are holes that
+one part makes in another, which Cura does not know; the app says that too.
+
+**Files that fit into each other**, as an inlay does into its plate, are recognised when they are added together: they touch in
+many places and are nowhere both. The app shows them as one and asks "Do these belong together?" Then each gets a filament
+of its own. "One thing" and "Side by side" stay among the buttons for all files that overlap where their own coordinates put them.
+
+**Not there:** a sensor for each place, as the one there is feels what goes into the first print head, or behind a changer.
 
 ## A print that was cut short
 
@@ -447,7 +458,3 @@ how they stand, and which part each asks for other material for, so that only on
 A request that the app has for another device is passed on, asked again until its answer
 is there, and not carried out twice. While somebody looks at a device through another
 one's app, it also sends that one what its machines say twice a second.
-
-## Not built yet
-
-Reading the colours that a 3MF file already has ([what there is](#several-filaments)).

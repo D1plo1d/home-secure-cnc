@@ -90,7 +90,7 @@ def cura():
                 script += line.removeprefix("export ") + "\n"
         script += f"return {gives};\n}})();\n" if gives else ""
     screen = json.dumps(slim(read("prepare.html")), ensure_ascii=False)
-    script += f"const PAGE = {screen};\n" + read("unpack.js") + read("engine.js") + read("prepare.js") + read("frame.js")
+    script += f"const PAGE = {screen};\n" + read("unpack.js") + read("engine.js") + read("threemf.js") + read("parts.js") + read("prepare.js") + read("frame.js")
     return page_of("Cura", script)
 
 

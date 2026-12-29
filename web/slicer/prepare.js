@@ -132,7 +132,7 @@ const usual = (group) => (group.cura === "custom" && !group.bed.belt ? { adhesio
 /** So much has to go through a nozzle until the next filament is all that comes out, in mm³: as PrusaSlicer has it for a changer. */
 const PURGE = 140;
 /** Whether a kind of machine can print with so many filaments. With one place a person changes them. */
-const takes = (g, count) => count < 2 || (!g.bed.belt && (g.places === 1 || g.places >= count));
+const takes = (g, count) => count < 2 || g.places === 1 || g.places >= count;
 /** What is different with several filaments. Where one nozzle prints them all, a tower takes what is left of the one before. */
 function several(g, count, layer) {
   if (count < 2) return {};
@@ -140,8 +140,9 @@ function several(g, count, layer) {
   // Whoever changes it by hand has pushed out what was left.
   if (g.places === 1) return { ...one, prime_tower_enable: false };
   if (!g.shares) return { prime_tower_enable: true };
-  const size = Math.ceil(Math.sqrt(4 * count * PURGE / Math.PI / layer));
-  return { ...one, prime_tower_enable: true, prime_tower_min_volume: PURGE, prime_tower_size: Math.min(size, Math.floor(Math.min(g.size[0], g.size[1]) / 3)) };
+  // On a belt it lies, and is half as round.
+  const size = Math.ceil(Math.sqrt((g.bed.belt ? 8 : 4) * count * PURGE / Math.PI / layer)), most = g.bed.belt ? Math.min(g.size[0] * 0.6, 2 * g.size[2]) : Math.min(g.size[0], g.size[1]) / 3;
+  return { ...one, prime_tower_enable: true, prime_tower_min_volume: PURGE, prime_tower_size: Math.min(size, Math.floor(most)) };
 }
 
 /** What is changed of Cura's settings, from what counts least to what counts most. */
@@ -197,18 +198,19 @@ const FRONT = 5;
 /** Says when something was painted, once the brush rests. */
 class Brush extends Painter {
   touch(hit) { super.touch(hit); clearTimeout(this.rests); this.rests = setTimeout(() => this.painted(), 200); }
-  clear() { super.clear(); this.painted(); }
+  clear() { this.wipe(this.object); this.painted(); }
 }
 
 /** Cura's buttons for a model, with one for its filaments in place of Cura's own ways to paint. */
 class Buttons extends Tools {
-  // Whether the brush is on, and with which of the filaments.
-  brush = false; dips = 0;
-  /** `filaments`: `{ list(o), index(kind, colour), of(o), set(o, k) }`. */
+  // What gets the filament that is chosen: `all` of it, the `part` that is tapped or what the `brush` touches; and for the
+  // latter two, which that is.
+  way = "all"; dips = 0;
+  /** `filaments`: `{ list(), index(kind, colour), of(o), set(o, k), parts(o) }`. */
   constructor(what) { super(what); this.filaments = what.filaments; }
-  show(which) { super.show(which); this.shown?.(which && this.view.selected ? which : null); }
+  show(which) { super.show(which); this.open = which && this.view.selected ? which : null; this.shown?.(this.open); }
   _paint(o) {
-    const p = this.painter, { list, index, of, set } = this.filaments, now = this.brush ? this.dips : of(o);
+    const p = this.painter, { list, index, of, set, parts } = this.filaments, now = this.way === "all" ? of(o) : this.dips;
     const again = () => { if (isOpen(o, this)) $("tool-panel").replaceChildren(...this._paint(o)); };
     const pressed = (b, on) => { b.setAttribute("aria-pressed", !!on); return b; };
     const row = el("div", { class: "kinds", role: "group", ariaLabel: "Filament" }, ...list().map((f) => pressed(el("button", {
@@ -217,24 +219,27 @@ class Buttons extends Tools {
         const k = index(f.kind, f.colour);
         if (k === undefined) return;
         this.across = row.scrollLeft;
-        if (this.brush) { this.dips = k; p.set("filament", k + 1); } else set(o, k);
+        if (this.way === "all") set(o, k); else { this.dips = k; if (this.way === "brush") p.set("filament", k + 1); }
         again();
       },
     }), f.k === now)));
-    const way = (name, on) => pressed(el("button", {
+    const way = (name, to) => pressed(el("button", {
       onclick: () => {
-        if (this.brush === on) return;
-        this.brush = on;
+        if (this.way === to) return;
+        const from = this.way;
+        this.way = to;
+        if (to !== "brush") p.stop();
         // The first that would be seen.
-        if (on) { const other = list().find((f) => f.k !== of(o)); this.dips = index(other.kind, other.colour) ?? 0; } else p.stop();
+        if (to !== "all" && from === "all") { const other = list().find((f) => f.k !== of(o)); this.dips = index(other.kind, other.colour) ?? 0; }
         again();
       },
-    }, name), this.brush === on);
+    }, name), this.way === to);
     requestAnimationFrame(() => { row.scrollLeft = this.across ?? 0; });
-    const out = [row, el("div", { class: "kinds ways", role: "group", ariaLabel: "Where" }, way("All of it", false), way("Brush", true))];
-    if (!this.brush) return out;
+    const out = [row, el("div", { class: "kinds ways", role: "group", ariaLabel: "Where" }, way("All of it", "all"), parts(o) > 1 ? way("Parts", "part") : null, way("Brush", "brush"))];
+    if (this.way === "part") return [...out, el("p", { class: "small muted" }, "Tap a part to give it this one")];
+    if (this.way !== "brush") return out;
     p.set("filament", this.dips + 1);
-    if (p.object !== o) p.start(o).catch((e) => { toast(e.message); this.brush = false; again(); });
+    if (p.object !== o) p.start(o).catch((e) => { toast(e.message); this.way = "all"; again(); });
     const size = el("input", { type: "range", min: 1, max: 30, step: 1, value: p.size, ariaLabel: "How wide the brush is", oninput: () => { p.size = Number(size.value); wide.textContent = `${p.size} mm`; } });
     const wide = el("output", { class: "figures small" }, `${p.size} mm`);
     return [...out, el("div", { class: "brush" }, size, wide, el("button", { class: "quiet small", onclick: () => p.clear() }, "Clear"))];
@@ -246,12 +251,13 @@ const isOpen = (o, tools) => tools.view.selected === o && !$("tool-panel").hidde
 const STANDS = [1, 2, 3, 6, 7, 10, 5], AS_CURA = Object.fromEntries(STANDS.map((k) => [k, LINES[k]]));
 /**
  * Has a path say which filament each of its lines is of, in place of what it is for. Only the G-code says so: the moves
- * of both go side by side. `middle`: where the G-code has the middle of the bed. Also gives how often the filament changes.
+ * of both go side by side. `seen`: where in the path a place of the machine is. Also gives how often the filament changes.
  */
-function dye(path, gcode, middle) {
-  const bits = new Uint32Array(path.buffer, path.byteOffset, path.length), points = path.length / 4, at = [NaN, NaN];
+function dye(path, gcode, seen) {
+  const bits = new Uint32Array(path.buffer, path.byteOffset, path.length), points = path.length / 4, machine = [NaN, NaN, NaN];
+  let at = [NaN, NaN];
   let k = 0, tool = 0, changes = -1;
-  const near = (i) => Math.abs(path[4 * i] - at[0]) < 0.003 && Math.abs(path[4 * i + 1] - at[1]) < 0.003;
+  const near = (i) => Math.abs(path[4 * i] - at[0]) < 0.004 && Math.abs(path[4 * i + 1] - at[1]) < 0.004;
   const give = (to) => { for (; k < to; k += 1) { const kind = bits[4 * k + 3] & 255; if (kind && kind !== 8 && kind !== 9) bits[4 * k + 3] = bits[4 * k + 3] & ~255 | STANDS[tool % STANDS.length]; } };
   const word = (from, to) => { let v = ""; for (let i = from; i < to && gcode[i] > 32; i += 1) v += String.fromCharCode(gcode[i]); return Number(v); };
   for (let from = 0; from < gcode.length;) {
@@ -265,8 +271,9 @@ function dye(path, gcode, middle) {
       let moves = false;
       for (let i = from + 3; i < to; i += 1) {
         if (gcode[i] === 59) break;
-        if (gcode[i - 1] === 32 && (gcode[i] === 88 || gcode[i] === 89)) { const c = gcode[i] - 88; at[c] = word(i + 1, to) - middle[c]; moves = true; }
+        if (gcode[i - 1] === 32 && gcode[i] >= 88 && gcode[i] <= 90) { machine[gcode[i] - 88] = word(i + 1, to); moves = true; }
       }
+      if (moves) at = seen(...machine);
       // Some of either have nothing beside them in the other.
       if (moves) for (let i = k; i < Math.min(k + 6, points); i += 1) if (near(i)) { give(i + 1); break; }
     }
@@ -316,7 +323,10 @@ function prepare(host) {
   // What is printed with: `want`, and what else somebody has chosen for a model, or a part of one. A model's `nozzle`,
   // and the paint on it, say which.
   const filaments = [want];
-  const models = new Map(); // Our number -> { name, data, id: the slicer's number }
+  // Our number -> `{ name, parts, files }`, with `files` if it was made out of several. A part is `{ name, file, data,
+  // triangles, id, filament, role, picture }`: what the engine is given and its number there, the number of a filament or
+  // null for that of the model on the bed, and what is painted on it (`parts.js`).
+  const models = new Map();
   let nextModel = 1;
   let plates = [[]], plate = 0;
 
@@ -341,13 +351,7 @@ function prepare(host) {
     }
     if (engine && !engine.dead) return engine;
     engine = await new Slicer().start();
-    for (const [key, model] of models) {
-      model.id = (await engine.call("add", { name: model.name, data: model.data.slice(0) })).id;
-      if (!view.models.get(key).picture) continue;
-      const plain = model.id;
-      model.id = (await engine.call("paintable", plain)).id;
-      await engine.call("remove", plain);
-    }
+    for (const { parts, melted } of models.values()) { melted.clear(); for (const p of parts) await load(p); }
     if (group) await setUp(group);
     return engine;
   }
@@ -386,8 +390,9 @@ function prepare(host) {
   function usedOn(objects) {
     const used = new Set();
     for (const o of objects) {
-      used.add(o.nozzle);
-      const picture = view.models.get(o.model)?.picture;
+      const { parts } = models.get(o.model), picture = view.models.get(o.model)?.picture;
+      if (parts.some((p) => p.filament === null)) used.add(o.nozzle);
+      for (const p of parts) if (p.role && p.filament !== null) used.add(p.filament);
       if (!picture) continue;
       if (picture.changed || !picture.has) {
         picture.has = new Set(picture.data);
@@ -397,14 +402,226 @@ function prepare(host) {
     }
     return [...used].sort((a, b) => a - b);
   }
+
+  // ---- things of several parts
+
+  /** Has the engine take a part, painted as it is. */
+  async function load(p) {
+    const plain = await engine.call("add", { name: p.file, data: p.data.slice(0) });
+    p.id = plain.id;
+    if (!p.picture) { p.triangles ??= plain.triangles; return; }
+    p.id = (await engine.call("paintable", plain.id)).id;
+    await engine.call("remove", plain.id);
+  }
+  const seen = (model) => model.parts.filter((p) => !p.role);
+  /** What the view shows of a model: all of its parts in one, with a picture of which filament is where. */
+  function present(key) {
+    const parts = seen(models.get(key)), one = parts.length === 1 && parts[0].filament === null && !parts[0].picture;
+    const picture = one ? undefined : pictureOf(parts, view.gl.getParameter(view.gl.MAX_TEXTURE_SIZE));
+    if (picture === null) throw new Error("It is too large to be painted.");
+    if (view.models.has(key)) view.removeModel(key);
+    view.addModel(key, parts.length === 1 ? parts[0].triangles : joined(parts.map((p) => p.triangles)), picture);
+  }
+  /** Keeps what is on that picture with the parts. */
+  function remember(key) {
+    const { picture } = view.models.get(key);
+    if (picture) for (const p of seen(models.get(key))) {
+      const dots = dotsOf(p, picture);
+      if (p.picture) p.picture.data = dots; else p.filament = dots[0] ? (dots[0] >> 4) - 1 : null;
+    }
+  }
+  function enter(name, parts, more = {}) { const key = nextModel++; models.set(key, { name, parts, melted: new Map(), ...more }); return key; }
+  async function forget(key) {
+    const { parts, melted } = models.get(key);
+    models.delete(key);
+    view.removeModel(key);
+    for (const id of [...parts.map((p) => p.id), ...melted.values()]) await engine.call("remove", id);
+  }
+  /** Gives a model that is about to change parts of its own, if there is another one like it. */
+  async function part(o) {
+    if (!everything().some((p) => p !== o && p.model === o.model)) return;
+    const was = models.get(o.model);
+    remember(o.model);
+    const parts = was.parts.map((p) => ({ ...p, picture: p.picture && { ...p.picture, data: p.picture.data.slice() } }));
+    for (const p of parts) await load(p);
+    const key = enter(was.name, parts, { files: was.files });
+    present(key);
+    o.model = key;
+  }
+  /** Makes a part one that can be painted. `paint`: what its file says, by the number of a triangle, with numbers of filaments. */
+  async function primed(p, paint) {
+    const from = paint?.size ? shortened(p.triangles) : null;
+    if (from) p.data = stlOf(from.triangles);
+    if (from) p.file = "part.stl";
+    const plain = await engine.call("add", { name: p.file, data: p.data.slice(0) }), { id, triangles, ...picture } = await engine.call("paintable", plain.id), base = dotOf(p.filament);
+    for (const old of [plain.id, p.id]) if (old !== undefined) await engine.call("remove", old);
+    picture.data = from ? paintIn({ triangles, ...picture }, from, paint, (k) => (k < 0 ? base : dotOf(k)), base) : new Uint8Array(picture.width * picture.height).fill(base);
+    Object.assign(p, { id, triangles, picture });
+  }
+  const paintable = (o) => new Promise((ok, no) => inTurn(async () => {
+    try {
+      await part(o);
+      const all = seen(models.get(o.model)), bare = all.filter((p) => !p.picture);
+      if (bare.length) {
+        remember(o.model);
+        for (const p of bare) await primed(p);
+        present(o.model);
+      }
+      ok();
+    } catch (e) { no(e); }
+  }));
+  /** Gives some parts of a model a filament, and takes off what is painted there. */
+  const fill = (o, k, which = () => true) => inTurn(async () => {
+    const plain = models.get(o.model).parts;
+    if (plain.length === 1 && plain[0].filament === null) { o.nozzle = k; return; }
+    await part(o);
+    const { parts } = models.get(o.model), { picture } = view.models.get(o.model);
+    parts.forEach((p, i) => {
+      if (p.role ? !which(-1) : !which(i)) return;
+      p.filament = k;
+      if (p.role) return;
+      const [x, y, w, h] = p.spot;
+      for (let r = 0; r < h; r += 1) picture.data.fill(dotOf(k), (y + r) * picture.width + x, (y + r) * picture.width + x + w);
+    });
+    picture.changed = true;
+    view.showPicture(o.model);
+  });
+  /** Takes off what is painted on a model, so that each part is of its own filament again. */
+  function wipe(o) {
+    const { picture } = view.models.get(o.model);
+    for (const { spot: [x, y, w, h], filament } of seen(models.get(o.model))) for (let r = 0; r < h; r += 1) picture.data.fill(dotOf(filament), (y + r) * picture.width + x, (y + r) * picture.width + x + w);
+    picture.changed = true;
+    view.showPicture(o.model);
+  }
+  /** Which part of a model is at a spot on it: the one of the triangle that is closest. */
+  function partAt(o, at) {
+    const s = o.scale[0] ** 2, d = at.map((v, i) => v - o.at[i]), p = [0, 1, 2].map((c) => (o.turn[c] * d[0] + o.turn[3 + c] * d[1] + o.turn[6 + c] * d[2]) / s), { parts } = models.get(o.model);
+    let best = -1, least = Infinity;
+    parts.forEach(({ role, triangles: t }, i) => {
+      if (role) return;
+      for (let k = 0; k < t.length; k += 9) {
+        const [a, b, c] = [0, 3, 6].map((j) => [t[k + j] - p[0], t[k + j + 1] - p[1], t[k + j + 2] - p[2]]), n = cross(sub(b, a), sub(c, a)), long = hypot(...n);
+        if (!long) continue;
+        // How far off its plane, and how far beyond its sides.
+        const out = Math.max(0, ...[[a, b], [b, c], [c, a]].map(([x, y]) => { const m = cross(n, sub(y, x)), l = hypot(...m); return l ? (m[0] * x[0] + m[1] * x[1] + m[2] * x[2]) / l : 0; }));
+        const far = Math.abs((n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) / long) + out;
+        if (far < least) { least = far; best = i; }
+      }
+    });
+    return best;
+  }
+  /** What the engine is to print of a model, those first that have what others have too: the last in a file counts. */
+  async function piecesOfModel(o, set) {
+    const model = models.get(o.model), out = [], alike = new Map();
+    remember(o.model);
+    for (const [i, p] of model.parts.entries()) {
+      const f = p.filament ?? o.nozzle;
+      if (p.role) { out.push({ last: -1 - i, id: p.id, nozzle: set.indexOf(p.filament ?? o.nozzle), role: p.role }); continue; }
+      if (p.picture && set.length > 1) {
+        // Of the filaments only those of this bed have a number there.
+        const own = dotOf(p.filament), data = p.picture.data.map((dot) => (dot >> 4 && dot !== own ? (set.indexOf((dot >> 4) - 1) + 1) << 4 : 0));
+        await engine.call("picture", { id: p.id, data });
+        // One that is painted over as a whole would print nothing of its own.
+        if (data.some(Boolean)) { out.push({ last: i, id: p.id, nozzle: Math.max(0, set.indexOf(f)) }); continue; }
+      }
+      if (!alike.has(f)) alike.set(f, []);
+      alike.get(f).push(i);
+    }
+    // What is of the same filament is one, without walls where parts of it meet.
+    for (const [f, list] of alike) {
+      let { id } = model.parts[list[0]];
+      if (list.length > 1) {
+        const key = list.join();
+        if (!model.melted.has(key)) model.melted.set(key, (await engine.call("add", { name: "parts.stl", data: stlOf(joined(list.map((i) => model.parts[i].triangles))) })).id);
+        id = model.melted.get(key);
+      }
+      out.push({ last: list.at(-1), id, nozzle: Math.max(0, set.indexOf(f)) });
+    }
+    return out.sort((a, b) => b.last - a.last).map(({ id, nozzle, role }) => ({ model: id, place: [...o.turn, ...o.at], nozzle, name: o.name, ...(role ? { role } : {}) }));
+  }
+
+  /** Colours that are easy to tell from those that are there: loaded ones first. */
+  function another(taken) {
+    const far = (a, b) => hypot(...[1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+    const good = (f) => taken.every((t) => far(t.colour, f.colour) > 60);
+    return printers().flatMap(loadedIn).filter((f) => f.colour).find(good) ?? Object.keys(COLOURS).map((hex) => ({ kind: want.kind, colour: hex })).find(good) ?? { kind: want.kind, colour: "#8d9299" };
+  }
+  /**
+   * Has the filaments of a file among ours: which of ours is each of its. With more than there can be, the nearest is taken for
+   * those that there is the least of.
+   */
+  function takeOver(list, isFirst) {
+    const used = list.map((f, i) => ({ ...f, i })).filter((f) => f.area > 0).sort((a, b) => b.area - a.area), of = new Map(list.map((_, i) => [i, 0]));
+    if (used.length < 2 || !severalCan()) return { of, none: true };
+    const parts = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), room = 8 - (isFirst ? 0 : usedOn(everything()).length), kept = [];
+    for (const f of used) {
+      const kind = FILAMENTS[f.kind] ? f.kind : want.kind;
+      if (kept.length < room) {
+        const own = f.colour ? { kind, colour: f.colour } : another(kept);
+        if (isFirst && !kept.length) Object.assign(want, own);
+        const k = indexOf(own.kind, own.colour, kept.map((o) => o.k));
+        if (k !== undefined) { kept.push({ ...own, k }); of.set(f.i, k); continue; }
+      }
+      const near = f.colour ? kept.map((o) => ({ k: o.k, far: hypot(...parts(o.colour).map((v, i) => v - parts(f.colour)[i])) })).sort((a, b) => a.far - b.far)[0] : null;
+      of.set(f.i, near?.k ?? 0);
+    }
+    if (used.length > kept.length) toast(`It has ${used.length} colours: the nearest of ${kept.length} are used`);
+    return { of };
+  }
+  /** Makes one thing out of some models on the bed, where each is as in its file. Every model after the first gets a filament of its own. */
+  function join(list) {
+    const [first] = list, taken = [], parts = [];
+    for (const o of list) {
+      const model = models.get(o.model);
+      remember(o.model);
+      if (severalCan() && taken.length && !usedOn([o]).some((k) => k)) { const next = another(taken); o.nozzle = indexOf(next.kind, next.colour, taken.map((t) => t.k)) ?? 0; }
+      for (const k of usedOn([o])) taken.push({ k, kind: filaments[k].kind, colour: k ? filaments[k].colour : colour() });
+      for (const p of model.parts) {
+        const own = { ...p, name: p.name || model.name, filament: p.filament ?? o.nozzle };
+        if (own.picture) own.picture = { ...own.picture, data: own.picture.data.map((dot) => dot || dotOf(own.filament)) };
+        parts.push(own);
+      }
+      models.delete(o.model);
+      view.removeModel(o.model);
+      for (const p of plates) if (p.includes(o)) p.splice(p.indexOf(o), 1);
+    }
+    if (usedOn(everything()).length || taken.length > 1) want.colour ||= there(want.kind) || "";
+    const key = enter(list.map((o) => o.name).join(" and "), parts, { files: true });
+    present(key);
+    scene.objects = view.objects = plates[plate] ?? (plates[plate] = []);
+    const o = scene.add(key, list.length > 2 ? `${first.name} and ${list.length - 1} more` : `${first.name} and ${list[1].name}`, first);
+    dress();
+    return o;
+  }
+  /** Makes models of the files that one was made of again. */
+  function apart(o) {
+    const model = models.get(o.model);
+    remember(o.model);
+    for (const p of plates) if (p.includes(o)) { p.splice(p.indexOf(o), 1); scene.objects = view.objects = p; }
+    for (const p of model.parts.filter((x) => !x.role)) {
+      const own = dotOf(p.filament), one = { ...p, filament: null, picture: p.picture && { ...p.picture, data: p.picture.data.map((dot) => (dot === own ? 0 : dot)) } }, key = enter(p.name, [one]);
+      present(key);
+      scene.add(key, p.name, { ...o, nozzle: p.filament ?? o.nozzle });
+    }
+    models.delete(o.model);
+    view.removeModel(o.model);
+  }
+  /** The models that are in reach of each other in their files, so that they could be meant to be one thing. */
+  function near() {
+    const list = everything().filter((o, i, all) => all.findIndex((p) => p.model === o.model) === i);
+    if (list.length < 2 || list.length > 30 || list.some((o) => models.get(o.model).files)) return [];
+    const boxes = list.map((o) => boxOf(view.models.get(o.model).triangles)), found = [0];
+    for (let i = 0; i < found.length; i += 1) list.forEach((_, j) => { if (!found.includes(j) && meets(boxes[found[i]], boxes[j])) found.push(j); });
+    return found.length === list.length ? list : [];
+  }
   const usesSeveral = () => usedOn(everything()).length > 1;
   /** Whether a printer here could: the app has to say how many places a printer has, which it does since 1.5. */
-  const severalCan = () => host.has(1, 5) && groups.some((g) => takes(g, 2));
+  const severalCan = () => host.has(1, 5);
   /** The number of a filament, which is a new one if it is not there yet. */
-  function indexOf(kind, hex) {
+  function indexOf(kind, hex, held = []) {
     const known = filaments.findIndex((f, k) => f.kind === kind && (k ? f.colour : colour()) === hex);
     if (known >= 0) return known;
-    const used = usedOn(everything()), free = filaments.findIndex((_, k) => k && !used.includes(k));
+    const used = [...usedOn(everything()), ...held], free = filaments.findIndex((_, k) => k && !used.includes(k));
     if (free < 0 && filaments.length > 7) return void toast("Eight filaments are the most");
     const made = { kind, colour: hex };
     if (free > 0) filaments[free] = made;
@@ -423,45 +640,45 @@ function prepare(host) {
     const all = everything(), used = usedOn(all);
     // Beside another it matters which one the first is.
     if (used.length > 1) want.colour ||= there(want.kind) || "";
-    else if (used[0] > 0 && !all.some((o) => view.models.get(o.model).picture)) {
+    else if (used[0] > 0) {
       const { kind, colour: hex } = filaments[used[0]];
       Object.assign(want, { kind, colour: hex });
+      // The other one is not used any more.
       for (const o of all) o.nozzle = 0;
+      for (const [key, { parts }] of models) {
+        const { picture } = view.models.get(key);
+        for (const p of parts) if (p.filament !== null) p.filament = 0;
+        if (picture) { picture.data = picture.data.map((dot) => (dot >> 4 ? dotOf(0) : 0)); picture.changed = true; view.showPicture(key); }
+      }
     }
     dress();
     trouble = "";
     inTurn(async () => { edit(); await chooseGroup(); await describe(); });
   }
-  /** Makes a model one that can be painted, and none of its copies. */
-  const paintable = (o) => new Promise((ok, no) => inTurn(async () => {
-    try {
-      const shown = view.models.get(o.model), was = o.model, own = !everything().some((p) => p !== o && p.model === was);
-      if (!shown.picture || !own) {
-        const from = models.get(was), { id, triangles, ...picture } = await engine.call("paintable", from.id), key = nextModel++;
-        picture.data = shown.picture ? shown.picture.data.slice() : new Uint8Array(picture.width * picture.height);
-        models.set(key, { ...from, id });
-        view.addModel(key, triangles, picture);
-        o.model = key;
-        if (own) { models.delete(was); view.removeModel(was); await engine.call("remove", from.id); }
-      }
-      ok();
-    } catch (e) { no(e); }
-  }));
   /** How wide the tower is that cleans a machine's nozzle, or 0 without one. */
   function towerOn(g, count) {
     if (count < 2) return 0;
-    const all = changesOf(g, want, count, value("layer_height"), {});
+    const all = changesOf(g, want, count, (about && value("layer_height")) || g.nozzle / 2, {});
     return all.prime_tower_enable ? Number(all.prime_tower_size ?? 20) : 0;
   }
-  /** Where that tower goes, beside the models: its middle, or nothing if there is no room. */
+  /** How far ahead of the models it begins on a belt, until it is as wide as it has to be. */
+  const leadOf = (g, wide) => (g.bed.belt && wide ? wide / 2 / Math.sin(LEAN) + 2 : 0);
+  /** Where that tower goes, beside the models: its middle, or nothing if there is no room. On a belt it is as long as they are. */
   function towerAt(g, objects, wide) {
     const s = wide / 2 + margin(), it = { reach: [[-s, -s, 0], [s, s, 1]] }, was = view.bed;
+    if (g.bed.belt) {
+      const low = [0, 1].map((k) => Math.min(...objects.map((o) => o.low[k]))), high = Math.max(...objects.map((o) => o.high[0]));
+      return low[1] < leadOf(g, wide) - 0.05 ? null : [high + GAP + s, low[0] - GAP - s].filter((x) => Math.abs(x) + s <= g.bed.x[1] + 0.05).map((x) => [x, low[1]])[0] ?? null;
+    }
     view.bed = g.bed;
     const [x, y] = scene.room(it, objects);
     view.bed = was;
     const is = g.bed.round ? Math.hypot(x, y) + s <= g.bed.x[1] : Math.abs(x) + s <= g.bed.x[1] + 0.05 && Math.abs(y) + s <= g.bed.y[1] + 0.05;
     return is ? [x, y] : null;
   }
+  const towerFor = (g, objects) => { const count = usedOn(objects).length; return towerOn(g, takes(g, count) ? count : 1); };
+  /** Where the models on a belt begin. */
+  const front = (g, objects) => FRONT + margin() + leadOf(g, towerFor(g, objects));
   const hasTower = (g, objects) => { const wide = towerOn(g, usedOn(objects).length); return !wide || !!towerAt(g, objects, wide); };
   const change = (key, v) => inTurn(async () => {
     if (key === null) want.changes = {}; else if (v === undefined) delete want.changes[key]; else want.changes[key] = v;
@@ -511,7 +728,7 @@ function prepare(host) {
   /** The same models where they would lie on another kind of machine: a belt's begin at its front, a bed's in the middle. */
   function placed(g, objects) {
     if (!g.bed.belt === !group.bed.belt || !objects.length) return objects;
-    const low = Math.min(...objects.map((o) => o.low[1])), high = Math.max(...objects.map((o) => o.high[1])), by = g.bed.belt ? FRONT + margin() - low : -(low + high) / 2;
+    const low = Math.min(...objects.map((o) => o.low[1])), high = Math.max(...objects.map((o) => o.high[1])), by = g.bed.belt ? front(g, objects) - low : -(low + high) / 2;
     return objects.map((o) => { const copy = { ...o }; scene.move(copy, o.x, o.y + by); return copy; });
   }
   const holds = (g, objects) => !outside(g, placed(g, objects)).length;
@@ -522,9 +739,9 @@ function prepare(host) {
   /** Lays models out in rows on a kind of machine's beds, the deepest first, and moves each bed's lot to the middle. */
   function pack(g, objects) {
     // In a round bed, the largest square that there is room for.
-    const [w, whole] = g.size.map((v) => (g.bed.round ? v * Math.SQRT1_2 : v) - 2 * margin() + 0.05), beds = [];
-    // What cleans the nozzle stands behind them.
-    const tower = towerOn(g, takes(g, usedOn(objects).length) ? usedOn(objects).length : 1), behind = tower && tower + 2 * margin() + GAP, d = whole - behind;
+    const [across, whole] = g.size.map((v) => (g.bed.round ? v * Math.SQRT1_2 : v) - 2 * margin() + 0.05), beds = [];
+    // What cleans the nozzle stands behind them, or on a belt beside them.
+    const tower = towerFor(g, objects), behind = tower && tower + 2 * margin() + GAP, [w, d] = g.bed.belt ? [across - behind, whole] : [across, whole - behind], start = g.bed.belt ? front(g, objects) : 0;
     for (const o of [...objects].sort((a, b) => size(b)[1] - size(a)[1] || size(b)[0] - size(a)[0])) {
       const [ow, od] = size(o);
       let row = beds.flatMap((b) => b.rows).find((r) => r.end + ow <= w);
@@ -539,7 +756,8 @@ function prepare(host) {
       row.end += ow + GAP;
     }
     return beds.length ? beds.map(({ rows, end }) => rows.flatMap((r) => r.on.map(([o, x, y]) => {
-      scene.move(o, x - (r.end - GAP) / 2, g.bed.belt ? y + FRONT + margin() : y - (end - GAP) / 2 - Math.max(0, behind - (whole - end + GAP) / 2));
+      const widest = Math.max(...rows.map((q) => q.end)) - GAP;
+      scene.move(o, x - (r.end - GAP) / 2 - (g.bed.belt ? Math.max(0, behind - (across - widest) / 2) : 0), g.bed.belt ? y + start : y - (end - GAP) / 2 - Math.max(0, behind - (whole - end + GAP) / 2));
       return o;
     }))) : [[]];
   }
@@ -596,7 +814,7 @@ function prepare(host) {
     if (plates.length > 1 && everything().every((o) => alone(group, o)) && pack(group, everything().map((o) => ({ ...o }))).length < plates.filter((p) => p.length).length) plates = pack(group, everything());
     settle();
   }
-  function center(o) { scene.move(o, 0, group.bed.belt ? FRONT + margin() + size(o)[1] / 2 : 0); }
+  function center(o) { scene.move(o, 0, group.bed.belt ? front(group, [o]) + size(o)[1] / 2 : 0); }
   function arrange() { plates = pack(group, everything()); settle(); }
   /** After things have changed beds: no empty ones, and the one with what is picked in view. */
   function settle() {
@@ -617,20 +835,28 @@ function prepare(host) {
       if (stage === "loading") stage = "edit";
       edit();
       let last = null;
+      const isFirst = !everything().length, single = [];
       for (const [i, file] of good.entries()) {
         const data = await buffers[i], name = file.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim();
         try {
-          const { id, triangles } = await engine.call("add", { name: file.name, data: data.slice(0) });
-          if (!triangles.length) throw new Error("It has no surfaces in it.");
-          const key = nextModel++;
-          models.set(key, { name: file.name, data, id });
-          view.addModel(key, triangles);
+          // One that cannot be read here may still be one for the engine, which looks for nothing but the solid.
+          const known = /\.3mf$/i.test(file.name) && await read3mf(new Uint8Array(data)).catch(() => null);
+          if (known) { last = await unpack(known, name, isFirst && !last); continue; }
+          const one = { name, file: file.name, data, filament: null, role: "" };
+          await load(one);
+          if (!one.triangles.length) throw new Error("It has no surfaces in it.");
+          const key = enter(name, [one]);
+          present(key);
           last = scene.add(key, name);
+          single.push(last);
         } catch (e) {
           if (engine.dead) throw new Error(`${file.name} is too much for this browser's memory.`);
           trouble = `${file.name} could not be opened. ${e.message}`;
         }
       }
+      // Those that fit into each other are shown as one thing, and somebody says whether that is meant.
+      const together = fitting(single);
+      if (together.length) { last = join(together); stage = "fits"; }
       await chooseGroup();
       spread();
       // One model lies there to be looked at; its tools show at a tap.
@@ -639,30 +865,70 @@ function prepare(host) {
       draw();
     });
   }
+  /** Which of some models fit into each other as they are in their files. */
+  function fitting(list) {
+    if (list.length < 2 || list.length > 12) return [];
+    const all = list.map((o) => view.models.get(o.model).triangles), boxes = all.map(boxOf), found = [];
+    for (let i = 0; i < list.length && !found.length; i += 1) for (let j = 0; j < i; j += 1) if (fits(all[i], all[j], [boxes[i], boxes[j]])) { found.push(j, i); break; }
+    for (let k = 0; k < found.length; k += 1) for (let j = 0; j < list.length; j += 1) if (!found.includes(j) && fits(all[found[k]], all[j], [boxes[found[k]], boxes[j]])) found.push(j);
+    return found.sort((a, b) => a - b).map((i) => list[i]);
+  }
+  /** Puts what is in a 3MF file on the bed, each thing with its parts and their filaments. Gives the last. */
+  async function unpack({ things, filaments: theirs, left }, name, isFirst) {
+    const { of, none } = takeOver(theirs, isFirst), keys = [];
+    let last = null;
+    for (const [i, thing] of things.entries()) {
+      const called = thing.name.replace(/\.[^.]+$/, "").trim() || name;
+      if (thing.like === undefined) {
+        let parts = thing.parts.filter((p) => !p.role || !none).map((p) => ({ name: p.name, file: "part.stl", triangles: p.triangles, filament: none ? null : of.get(p.filament) ?? 0, role: p.role, paint: none ? new Map() : new Map([...p.paint].map(([t, pieces]) => [t, pieces.map((x) => ({ ...x, state: x.state < 0 ? -1 : of.get(x.state) }))])) }));
+        // Without colours it is one, as in the file.
+        if (none) parts = [{ ...parts[0], role: "", triangles: joined(parts.map((p) => p.triangles)) }];
+        for (const p of parts) {
+          const { paint } = p;
+          delete p.paint;
+          if (paint.size) await primed(p, paint); else { p.data = stlOf(p.triangles); await load(p); }
+        }
+        keys[i] = enter(called, parts);
+        present(keys[i]);
+      } else keys[i] = keys[thing.like];
+      last = scene.add(keys[i], things.length > 1 || thing.name ? called : name);
+    }
+    if (left.length) toast(left.join(" "));
+    dress();
+    return last;
+  }
+  const hasFiles = () => everything().some((o) => models.get(o.model).files);
+  /** Has files as one thing, as they are in there, or each as a model of its own. */
+  const regroup = (yes) => { pick(null); return inTurn(async () => {
+    if (stage === "fits") stage = "edit"; else edit();
+    if (!yes) for (const o of everything().filter((p) => models.get(p.model).files)) apart(o); else if (!hasFiles()) join(near());
+    await chooseGroup();
+    arrange();
+    await describe();
+    view.frame();
+    draw();
+  }); };
   function remove(o) {
     for (const p of plates) if (p.includes(o)) p.splice(p.indexOf(o), 1);
-    if (!everything().some((p) => p.model === o.model)) {
-      const model = models.get(o.model);
-      models.delete(o.model);
-      view.removeModel(o.model);
-      inTurn(() => engine.call("remove", model.id));
-    }
+    if (!everything().some((p) => p.model === o.model)) { const key = o.model; inTurn(() => forget(key)); }
     pick(null);
     if (!everything().length) return close();
     trouble = "";
     inTurn(async () => { await chooseGroup(); spread(); view.draw(); draw(); });
   }
-  function pick(o) { if (o !== view.selected) tools.brush = false; view.selected = o; tools.update(); view.draw(); }
+  function pick(o) { if (o !== view.selected) tools.way = o && seen(models.get(o.model)).length > 1 ? "part" : "all"; view.selected = o; tools.update(); view.draw(); }
 
   /** Square millimetres that would be printed on air. */
   function hanging() {
     let area = 0;
     for (const o of plates[plate]) {
-      const t = view.models.get(o.model).triangles, m = o.turn;
+      const model = models.get(o.model), t = view.models.get(o.model).triangles, m = o.turn;
+      // Where parts of it meet nothing hangs.
+      model.rests ??= seen(model).length > 1 ? restsOf(seen(model).map((q) => q.triangles)) : () => 0;
       for (let i = 0; i < t.length; i += 9) {
         const p = [0, 3, 6].map((k) => [0, 3, 6].map((r) => m[r] * t[i + k] + m[r + 1] * t[i + k + 1] + m[r + 2] * t[i + k + 2]));
         const n = cross(sub(p[1], p[0]), sub(p[2], p[0])), twice = hypot(...n);
-        if (twice && n[2] / twice < -view.steep && (p[0][2] + p[1][2] + p[2][2]) / 3 + o.at[2] > 0.3) area += twice / 2;
+        if (twice && n[2] / twice < -view.steep && (p[0][2] + p[1][2] + p[2][2]) / 3 + o.at[2] > 0.3) area += twice / 2 * (1 - model.rests(i));
       }
     }
     return area;
@@ -707,7 +973,7 @@ function prepare(host) {
       if (count > 1) for (const g of groups) if (only === null && !asked.includes(g)) left.push([g, "has no room for so many filaments"]);
       for (const g of able) {
         // One that does not get hot enough, or prints nothing this thin, takes no part.
-        let why = takes(g, count) ? "" : g.bed.belt ? "prints with one filament at a time" : `has room for ${g.places} filaments`;
+        let why = takes(g, count) ? "" : `has room for ${g.places} filaments`;
         for (const kind of kinds) {
           if (why) break;
           const told = await tune(engine, g, { ...want, kind }, more(g)), of = (key) => told.settings.find((x) => x.key === key).value;
@@ -729,25 +995,25 @@ function prepare(host) {
           const middle = of("machine_center_is_zero") ? [0, 0] : [g.machine[0] / 2, g.machine[1] / 2];
           if (tower) {
             const [x, y] = towerAt(g, on, tower) ?? [0, 0], s = tower / 2;
-            // Cura goes by its right and its front.
-            Object.assign(changes, { prime_tower_position_x: middle[0] + x + s, prime_tower_position_y: middle[1] + y - s });
-            things.push({ low: [x - s, y - s, 0], high: [x + s, y + s, 0] });
+            // Cura goes by its right and its front. A belt's layers run the other way across.
+            Object.assign(changes, g.bed.belt ? { prime_tower_position_x: s - x } : { prime_tower_position_x: middle[0] + x + s, prime_tower_position_y: middle[1] + y - s });
+            things.push(g.bed.belt ? { low: [x - s, y - leadOf(g, tower), 0], high: [x + s, Math.max(...on.map((o) => o.high[1])), s * Math.sin(LEAN)] } : { low: [x - s, y - s, 0], high: [x + s, y + s, 0] });
           }
           // As wide as it can get, with the lines that are added to use up the first plastic.
           const wide = skirt ? of("skirt_gap") + (of("skirt_line_count") + 6) * of("skirt_brim_line_width") : 0;
           const over = wide && (outside(g, on, wide).length || things.some(({ low, high }) => (g.bed.round ? Math.hypot(Math.max(-low[0], high[0]), Math.max(-low[1], high[1])) + wide > g.bed.x[1] : low[0] - wide < g.bed.x[0] || high[0] + wide > g.bed.x[1] || low[1] - wide < g.bed.y[0] || (!g.bed.belt && high[1] + wide > g.bed.y[1]))));
           if (over && (tower || outside(g, on, wide).length)) changes.adhesion_type = "none";
+          // Parts may be in each other's way, and then the one before keeps what it has.
+          if (on.some((o) => models.get(o.model).parts.length > 1)) Object.assign(changes, { carve_multiple_volumes: true, alternate_carve_order: false });
           if (Object.keys(changes).length) await engine.call("changes", changesOf(g, want, set.length, of("layer_height"), { ...more(g), ...changes }));
-          if (set.length > 1) for (const key of new Set(on.map((o) => o.model))) {
-            const { picture } = view.models.get(key);
-            // Of the filaments only those of this bed have a number there.
-            if (picture) await engine.call("picture", { id: models.get(key).id, data: picture.data.map((dot) => (dot >> 4 ? (set.indexOf((dot >> 4) - 1) + 1) << 4 : 0)) });
-          }
           if (tower) at = things.at(-1);
-          const made = await engine.call("slice", on.map((o) => ({ model: models.get(o.model).id, place: [...o.turn, ...o.at], nozzle: set.indexOf(o.nozzle) })));
+          const pieces = [];
+          for (const o of on) pieces.push(...await piecesOfModel(o, set));
+          const made = await engine.call("slice", pieces);
           made.gcode = await engine.call("gcode");
           if (set.length > 1) {
-            made.changes = dye(made.path, made.gcode, middle);
+            const flip = g.bed.belt && of("machine_belt_flip_x") ? 1 : -1, half = g.machine[0] / 2;
+            made.changes = dye(made.path, made.gcode, g.bed.belt ? (x, up, along) => [flip * (x - half), along - up * Math.cos(LEAN)] : (x, y) => [x - middle[0], y - middle[1]]);
             if (g.shares) chooseLater(made.gcode);
             // Cura has names of its own for some, and knows no colours. The queue goes by the last that is said.
             const some = set.map((k) => filaments[k]), end = new TextEncoder().encode(`;filament_type = ${some.map((f) => f.kind).join(";")}\n;filament_colour = ${some.map((f) => f.colour).join(";")}\n`), all = new Uint8Array(made.gcode.length + end.length);
@@ -879,7 +1145,9 @@ function prepare(host) {
       chips("Strength", STRENGTHS, infill, (v) => change("infill_sparse_density", v)),
       chips("Supports", [[false, "None"], [true, "Where it hangs"]], support, (v) => change("support_enable", v), air > 25 ? "The striped sides would be printed on air. Turn it, or add supports." : null),
       able.length > 1 ? chips("Printer", [[null, "First free"], ...able.map(([i, s]) => [i, s.name])], only, (i) => { only = i; inTurn(async () => { edit(); await chooseGroup(); arrange(); view.frame(); draw(); }); }) : null,
-      el("div", { class: "actions" }, button(changed ? `More settings, ${changed} changed` : "More settings", () => settings.open()), everything().length > 1 ? button("Tidy up", () => { edit(); arrange(); view.frame(); draw(); }) : null),
+      el("div", { class: "actions" }, button(changed ? `More settings, ${changed} changed` : "More settings", () => settings.open()), everything().length > 1 ? button("Tidy up", () => { edit(); arrange(); view.frame(); draw(); }) : null,
+        // Their files may know where they belong.
+        hasFiles() ? button("Side by side", () => regroup(false)) : near().length > 1 ? button("One thing", () => regroup(true)) : null),
     ];
   }
   /** Who sees to it that the filament changes. */
@@ -929,6 +1197,7 @@ function prepare(host) {
     else if (stage === "sending") put(waiting("Sending it to the printer", "", false));
     else if (stage === "done") put(summary(), button("Change it", () => { edit(); view.frame(); draw(); }), button("Print it", make, true));
     else if (!about) put([trouble ? el("h3", {}, "That did not work") : el("h3", {}, "Opening it")], ...(trouble ? [button("Close", () => close(), true)] : []));
+    else if (stage === "fits") put([el("h3", {}, "Do these belong together?"), el("p", { class: "muted small" }, "In their files they fit into each other.")], button("Side by side", () => regroup(false)), button("One thing", () => regroup(true), true));
     else if (colouring) put([], button("Done", () => pick(null), true));
     else put(edits(), button("Add a model", () => $("prep-file").click()), button("Slice", slice, true));
     bar();
@@ -978,9 +1247,10 @@ function prepare(host) {
   let colouring = false;
   const shown = (which) => { if (colouring === (which === "paint")) return; colouring = !colouring; root.classList.toggle("colouring", colouring); draw(); if (colouring) view.frame(); };
   painter.painted = mixed;
+  painter.wipe = wipe;
   tools = new Buttons({
     view, scene, remove, pick, painter,
-    filaments: { list: choosable, index: indexOf, of: (o) => o.nozzle, set: (o, k) => { o.nozzle = k; mixed(); } },
+    filaments: { list: choosable, index: indexOf, of: (o) => { const used = usedOn([o]); return models.get(o.model).parts.some((p) => p.filament === null) ? o.nozzle : used.length === 1 ? used[0] : null; }, set: (o, k) => { fill(o, k); inTurn(mixed); }, parts: (o) => seen(models.get(o.model)).length },
     changed: (all) => {
       trouble = "";
       if (all) spread();
@@ -990,6 +1260,8 @@ function prepare(host) {
   view.onPick = (hit) => {
     if (stage !== "edit") return;
     if (tools.flat) { if (hit) { tools.lay(hit); pick(hit.object); } return; }
+    // With a filament in hand a tap on a part gives it that.
+    if (hit && hit.object === view.selected && tools.open === "paint" && tools.way === "part") { const k = tools.dips, i = partAt(hit.object, hit.at); fill(hit.object, k, (n) => n === i); inTurn(mixed); return; }
     pick(hit?.object || null);
     room();
   };
