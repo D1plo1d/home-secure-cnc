@@ -831,7 +831,11 @@ impl<const N: usize> Machine<N> {
                     boards.set_drive(&drive);
                 }
             }
-            while let Some(colour) = self.controller.colour() {
+            let mut next = || {
+                let here = self.controller.colour(true);
+                here.or_else(|| self.controller.colour(false))
+            };
+            while let Some(colour) = next() {
                 if let Some(boards) = &mut self.boards {
                     boards.set_light(&colour);
                 }

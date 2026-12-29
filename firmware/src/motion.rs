@@ -1177,7 +1177,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
                 if boards.takes().lights {
                     for _ in 0..COLOURS {
-                        let Some(colour) = controller.colour() else {
+                        let Some(colour) = controller.colour(false) else {
                             break;
                         };
                         boards.set_light(&colour);
@@ -1185,7 +1185,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             }
             powers.wanted = wanted;
-            link.say_colours(|| controller.colour());
+            link.say_colours(|| controller.colour(true));
             link.say_place(controller.place());
             enable.set_level(Level::from(!controller.status().holds));
             if link.is_other_alive() {

@@ -46,6 +46,9 @@ pub enum Wires {
         tx: Pin,
         /// Which of those on the wire it is.
         address: u8,
+        /// Pins that connect the wire to this one, where several take turns: high, or low if
+        /// that is `inverted`.
+        select: Vec<Pin>,
     },
     /// By four.
     Spi {
@@ -110,6 +113,9 @@ pub struct Job {
     /// How it is spoken to if that is a chip, which says it in numbers, and what that is told
     /// first.
     pub chip: Option<(Wires, Vec<u8>)>,
+    /// The pins that read the most and the least that this one can, and over how many seconds
+    /// that is smoothed, if it does not go by its board's supply.
+    pub scaled: Option<([Pin; 2], f32)>,
 }
 
 /// An accelerometer, an ADXL345, which says how the head shakes, or the bed.
@@ -315,13 +321,19 @@ fn driver(
         }
     };
     let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
-    if config.get(section, "select_pins").is_some() {
-        return Err(wrong(kind, "select_pins", Why::Unsupported));
-    }
+    let text = config.get(section, "select_pins").unwrap_or("");
+    let names = text.split(',').filter(|name| !name.trim().is_empty());
+    let select = names.map(|name| {
+        let pin = config.pin(name.trim()).filter(|pin| pin.board == board);
+        pin.map(Pin::from)
+            .ok_or(wrong(kind, "select_pins", Why::Clash))
+    });
+    let select = select.collect::<Result<Vec<Pin>, Wrong>>()?;
     let wires = match (tmc::wire(at), pin("uart_pin")?) {
         (tmc::Wire::Uart(most) | tmc::Wire::Either(most), Some(rx)) => Wires::Uart {
             tx: pin("tx_pin")?.unwrap_or(rx.clone()),
             rx,
+            select,
             address: or("uart_address", 0.0, 0.0..=f32::from(most))? as u8,
         },
         (tmc::Wire::Uart(_), None) => return Err(wrong(kind, "uart_pin", Why::Missing)),
@@ -467,6 +479,7 @@ impl Wiring {
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
         wiring.add_pots(&config)?;
+        wiring.add_scales(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -579,8 +592,39 @@ impl Wiring {
                 hard,
                 sensor,
                 chip: None,
+                scaled: None,
             });
         }
+    }
+
+    /// Finds the sensors that go by what two other pins read: `[adc_scaled]`.
+    fn add_scales(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "adc_scaled";
+        for section in config.sections() {
+            let pin = config.get(section, "sensor_pin");
+            let by = pin.and_then(|pin| pin.split_once(':')).map(|(by, _)| by);
+            let by = by.and_then(|by| config.scaled(by));
+            let (Some(by), Some(pin)) = (by, pin.and_then(|pin| config.pin(pin))) else {
+                continue;
+            };
+            let mut jobs = self.boards.iter_mut();
+            let board = jobs.find(|board| board.name == pin.board);
+            let mut jobs = board.into_iter().flat_map(|board| &mut board.jobs);
+            let is_it =
+                |job: &&mut Job| job.pin.name == pin.name && matches!(job.does, Does::Reads(..));
+            let Some(job) = jobs.find(is_it) else {
+                continue;
+            };
+            let on = |key: &'static str| {
+                let missing = wrong(KIND, key, Why::Missing);
+                let text = config.get(by, key).ok_or(missing)?;
+                let on = config.pin(text).filter(|on| on.board == pin.board);
+                on.map(Pin::from).ok_or(wrong(KIND, key, Why::Clash))
+            };
+            let smooth = config.number_in(by, KIND, "smooth_time", 2.0, 0.001..=1e6)?;
+            job.scaled = Some(([on("vref_pin")?, on("vssa_pin")?], smooth));
+        }
+        Ok(())
     }
 
     /// Finds what says how much motors get. What is on this chip's own pins is left out: it has

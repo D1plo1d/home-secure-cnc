@@ -27,6 +27,9 @@ const SENDS: usize = 4;
 const AROUND: u32 = 55;
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
+/// What a converter reads for ground and for all of the supply of sensors that have one of their
+/// own.
+const SCALED: [f32; 2] = [45.0, 3920.0];
 
 /// Where the boards are, if they were built.
 pub fn built() -> Option<PathBuf> {
@@ -245,6 +248,18 @@ impl Sim {
                         *to = *to & !bit | if low { 0 } else { bit };
                     }
                     Does::Reads(..) => {
+                        // What it is measured by, if that is not the board's own supply.
+                        let ends = match job.scaled {
+                            Some(_) => {
+                                for end in [SCALED[1], SCALED[0]] {
+                                    if let Some((k, _)) = sensors.next() {
+                                        own.analog[k] = end as u16;
+                                    }
+                                }
+                                SCALED
+                            }
+                            None => [0.0, 4095.0],
+                        };
                         let Some((k, at)) = sensors.next() else {
                             continue;
                         };
@@ -256,7 +271,7 @@ impl Sim {
                             // The first of what it says. One that is off says nothing.
                             Some(_) if *at == 0 && !self.sensor_in => 0,
                             Some(kind) => (share as u32 >> [16, 8, 0, 0][usize::from(kind)]) as u16,
-                            None => (share * 4095.0).round() as u16,
+                            None => (ends[0] + share * (ends[1] - ends[0])).round() as u16,
                         };
                     }
                     Does::Warms(..) => {
@@ -613,6 +628,11 @@ impl Own {
         let mut arguments = vec![name.to_string()];
         let mut sensors = Vec::new();
         for job in &board.jobs {
+            if let Some((pins, _)) = &job.scaled {
+                arguments.extend(pins.iter().map(|pin| format!("adc={}", number(&pin.name))));
+                // None of the machine's.
+                sensors.extend([usize::MAX; 2]);
+            }
             if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
                 let pin = number(&job.pin.name);
                 arguments.push(match job.sensor.is_chip() {
@@ -633,8 +653,17 @@ impl Own {
                 .find(|job| matches!(job.does, Does::Feels(at) if Some(usize::from(at)) == stalls));
             let diag = diag.map_or(String::new(), |job| format!(",{}", number(&job.pin.name)));
             arguments.push(match &driver.wires {
-                Wires::Uart { rx, address, .. } => {
-                    format!("uart={},{address}{diag}", number(&rx.name))
+                Wires::Uart {
+                    rx,
+                    address,
+                    select,
+                    ..
+                } => {
+                    let diag = if diag.is_empty() { ",255" } else { &diag };
+                    let select = select.first().map_or(String::new(), |by| {
+                        format!(",{},{}", number(&by.name), u8::from(!by.inverted))
+                    });
+                    format!("uart={},{address}{diag}{select}", number(&rx.name))
                 }
                 Wires::Spi { cs, soft, .. } => {
                     let [miso, mosi, clock] = match soft {

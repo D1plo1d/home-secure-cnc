@@ -832,3 +832,27 @@ fn a_switch_is_touched_once_if_there_is_nowhere_to_go_back_to() {
         assert!(turns <= 2, "{turns}");
     }
 }
+
+/// As Modix' printers have it: a fine screw, a gear and the finest steps.
+#[test]
+fn a_motor_makes_very_many_steps_for_a_millimetre() {
+    let z = "rotation_distance: 8\nmicrosteps: 16\nendstop_pin: probe";
+    let fine = "rotation_distance: 1.6\nmicrosteps: 256\nendstop_pin: probe";
+    let text = format!("{SLINGER}[probe]\nz_offset: 1.0\n{HOT}").replace(z, fine);
+    assert!(text.contains(fine));
+    let mut m = machine(&text, [80.0, 30.0, 12.0]);
+    m.start("G28\nG90\nG1 X20 Y20 Z240 F6000\nG1 Z0.3 F600\nG1 X200 Y200 Z0.7 F6000\nG4 P100\nG1 Z0.65\n");
+    let mut at = [0.0; 2];
+    while !m.finish(0) && m.controller.status().state != State::Idle {
+        at = [at[1], m.position()[2]];
+        m.run(50);
+    }
+    sound(&m);
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+    let is = f64::from(m.controller.status().position[2]);
+    assert!(
+        (m.position()[2] - is).abs() < 0.03,
+        "{:?} {is}",
+        m.position()
+    );
+}

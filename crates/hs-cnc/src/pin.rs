@@ -53,7 +53,7 @@ pub enum Does {
         heats: bool,
     },
     /// Tells so many lights in a chain their colours, in this order.
-    Chain(u16, crate::Order),
+    Chain(u8, u16, crate::Order),
     /// Is this one of the [`SWITCHES`].
     Feels(u8),
 }

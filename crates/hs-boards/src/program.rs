@@ -65,6 +65,8 @@ pub(crate) enum Reads {
     Curve(Thermistor),
     /// So hot with nothing, and so much more with all of its supply.
     Line(f32, f32),
+    /// Only a share of its supply, for others, smoothed over so many seconds.
+    Share(f32),
     /// By a chip that says it in numbers, and what the wires to that are called.
     Chip(Thermistor, u32),
 }
@@ -93,6 +95,8 @@ pub(crate) struct Sensor {
     pub reading: Option<(f32, u64)>,
     /// It has been asked for.
     pub begun: bool,
+    /// Which of the others say what the most and the least are that it reads.
+    pub scaled: Option<[u8; 2]>,
     /// What its chip is told first, and again if that finds something wrong.
     pub first: Vec<u8>,
     pub anew: bool,
@@ -124,6 +128,8 @@ pub(crate) struct Switch {
 
 /// Lights in a chain.
 pub(crate) struct Lights {
+    /// Which of the machine's things they are.
+    pub which: u8,
     pub oid: u32,
     pub order: Order,
     /// What each is to be, in that order.
@@ -148,10 +154,14 @@ pub struct Program {
     pub(crate) motors: Vec<Motors>,
     pub(crate) enables: Vec<Enable>,
     pub(crate) drivers: Vec<Driver>,
+    /// Which of them its wire is connected to, of several that take turns.
+    pub(crate) selected: Option<usize>,
     pub(crate) outs: Vec<Out>,
     pub(crate) sensors: Vec<Sensor>,
+    /// The pins among them that others are measured by.
+    scales: Vec<(u32, u8)>,
     pub(crate) switches: Vec<Switch>,
-    pub(crate) lights: Option<Lights>,
+    pub(crate) lights: Vec<Lights>,
     pub(crate) shakes: Vec<Shakes>,
 }
 
@@ -411,10 +421,12 @@ impl Program {
             motors: Vec::new(),
             enables: Vec::new(),
             drivers: Vec::new(),
+            selected: None,
             outs: Vec::new(),
             sensors: Vec::new(),
+            scales: Vec::new(),
             switches: Vec::new(),
-            lights: None,
+            lights: Vec::new(),
             shakes: Vec::new(),
         };
         out.add_motors(&mut maker, &board.motors)?;
@@ -451,6 +463,7 @@ impl Program {
     fn add_motors(&mut self, maker: &mut Maker<'_>, motors: &[Motor]) -> Option<()> {
         let mut wires: Vec<(&Wires, u32)> = Vec::new();
         let mut enables: Vec<&crate::wiring::Pin> = Vec::new();
+        let mut switches: Vec<(&str, u32)> = Vec::new();
         // What picks one of several on the same wires out has to be let go for all first.
         for motor in motors {
             let words = maker.words;
@@ -501,7 +514,7 @@ impl Program {
                 continue;
             };
             match &driver.wires {
-                Wires::Uart { rx, tx, .. } => {
+                Wires::Uart { rx, tx, select, .. } => {
                     let same = |known: &Wires| matches!(known, Wires::Uart { rx: other, .. } if other.name == rx.name);
                     let known = wires.iter().find(|(known, _)| same(known));
                     let oid = match known {
@@ -526,6 +539,20 @@ impl Program {
                         }
                     };
                     self.add_driver(oid, motor.number, driver);
+                    for by in select {
+                        let known = switches.iter().find(|(known, _)| *known == by.name);
+                        let switch = match known {
+                            Some((_, oid)) => *oid,
+                            None => {
+                                let oid = maker.out(pin(by)?, false, false, 0.0)?;
+                                words.can(Say::Set).then_some(())?;
+                                switches.push((&by.name, oid));
+                                oid
+                            }
+                        };
+                        let last = self.drivers.last_mut()?;
+                        last.select.push((switch, !by.inverted));
+                    }
                 }
                 Wires::Spi { cs, .. } => {
                     let same = |known: &Wires| matches!(known, Wires::Spi { cs: other, .. } if other.name == cs.name);
@@ -586,6 +613,31 @@ impl Program {
         let registers = driver.registers.clone();
         self.drivers
             .push(Driver::new([oid, motor.into()], address, chain, registers));
+    }
+
+    /// A pin that others are measured by, once for all of them. Which of the sensors that is.
+    fn add_scale(&mut self, maker: &mut Maker<'_>, pin: u32, smooth: f32) -> Option<u8> {
+        if let Some((_, at)) = self.scales.iter().find(|(known, _)| *known == pin) {
+            return Some(*at);
+        }
+        let oid = maker.oid();
+        maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+        let at = self.sensors.len() as u8;
+        self.scales.push((pin, at));
+        self.sensors.push(Sensor {
+            // None of the machine's.
+            at: u8::MAX,
+            oid,
+            reads: Reads::Share(smooth),
+            notes: None,
+            limits: [0.0, 1.0],
+            reading: None,
+            begun: false,
+            scaled: None,
+            first: Vec::new(),
+            anew: false,
+        });
+        Some(at)
     }
 
     fn add_job(
@@ -652,6 +704,7 @@ impl Program {
                     limits,
                     reading: None,
                     begun: false,
+                    scaled: None,
                     first: first.clone(),
                     anew: true,
                 });
@@ -667,9 +720,19 @@ impl Program {
                     maker.words.can(Say::Look).then_some(())?;
                     maker.words.tells(Hear::Looked).then_some(())?;
                 }
+                maker.words.can(Say::Analog).then_some(())?;
+                let scaled = match &job.scaled {
+                    None => None,
+                    Some((pins, smooth)) => {
+                        let mut at = [0; 2];
+                        for (at, pin) in at.iter_mut().zip(pins) {
+                            *at = self.add_scale(maker, maker.words.pin(&pin.name)?, *smooth)?;
+                        }
+                        Some(at)
+                    }
+                };
                 let oid = maker.oid();
                 maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
-                maker.words.can(Say::Analog).then_some(())?;
                 self.sensors.push(Sensor {
                     at,
                     oid,
@@ -678,11 +741,12 @@ impl Program {
                     limits,
                     reading: None,
                     begun: false,
+                    scaled,
                     first: Vec::new(),
                     anew: false,
                 });
             }
-            Does::Chain(count, order) => {
+            Does::Chain(which, count, order) => {
                 let size = u32::from(count) * u32::from(order.1);
                 let oid = maker.oid();
                 let parts = [
@@ -695,7 +759,8 @@ impl Program {
                 maker.tell(Say::ConfigLights, &parts, &[])?;
                 maker.words.can(Say::Lights).then_some(())?;
                 maker.words.can(Say::ShowLights).then_some(())?;
-                self.lights = Some(Lights {
+                self.lights.push(Lights {
+                    which,
                     oid,
                     order,
                     all: alloc::vec![0; size as usize],

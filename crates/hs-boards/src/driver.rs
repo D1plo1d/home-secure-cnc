@@ -115,6 +115,8 @@ pub struct Driver {
     changes: Vec<(u8, u32)>,
     /// Its address on one wire. One with four has none.
     address: Option<u8>,
+    /// What connects its wire to it, and how: outputs of the board, and whether they are high.
+    pub select: Vec<(u32, bool)>,
     /// How many are behind each other, and which it is, from 1.
     pub chain: [u8; 2],
     lists: [Vec<(u8, u32)>; 4],
@@ -153,6 +155,7 @@ impl Driver {
             was: None,
             changes: Vec::new(),
             address,
+            select: Vec::new(),
             chain,
             lists: Default::default(),
             list: List::All,

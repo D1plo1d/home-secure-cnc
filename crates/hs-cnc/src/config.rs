@@ -282,6 +282,8 @@ const HARDEST: f32 = 200_000.0;
 /// two microseconds at least. That is what 2 m/s come to across a CoreXY with 160 steps for
 /// a millimetre, when one motor does all of the work, and some to spare.
 const MOST_STEPS: f32 = 460_000.0;
+/// The most for a millimetre.
+const FINEST: f32 = 40_000.0;
 /// Seconds until the heaters of a machine that nobody uses go off, as with Klipper.
 const IDLE: f32 = 600.0;
 /// And of the extruder's, for filament that is laid down: pressure advance comes on top.
@@ -992,7 +994,7 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
             config.number_or(section, "x_offset", 0.0, -200.0..=200.0)?,
             config.number_or(section, "y_offset", 0.0, -200.0..=200.0)?,
         ],
-        height: config.number(section, "z_offset", -5.0..=40.0)?,
+        height: config.number(section, "z_offset", -50.0..=100.0)?,
         speed: config
             .number_or(section, "speed", 5.0, 0.1..=100.0)?
             .min(10.0),
@@ -1344,7 +1346,18 @@ impl<'a> Config<'a> {
         let marks = &text[..text.len() - name.len()];
         let (board, name) = name.split_once(':').unwrap_or(("mcu", name));
         let (board, name) = (board.trim(), name.trim());
-        self.boards().find(|(it, _)| *it == board)?;
+        let is_board = |name: &str| self.boards().any(|(it, _)| it == name);
+        // One that is measured beside two others is on their board.
+        let board = match is_board(board) {
+            true => board,
+            false => {
+                let beside = self.get(self.scaled(board)?, "vref_pin")?;
+                let on = beside
+                    .split_once(':')
+                    .map_or("mcu", |(board, _)| board.trim());
+                Some(on).filter(|on| is_board(on))?
+            }
+        };
         Some(Pin {
             board,
             name: self.alias(board, name).unwrap_or(name),
@@ -1352,6 +1365,15 @@ impl<'a> Config<'a> {
             inverted: marks.contains('!'),
             cycle: None,
             hard: false,
+        })
+    }
+
+    /// The section of an `[adc_scaled name]`, whose pins say what the most and the least are that
+    /// others on its board read.
+    pub fn scaled(&self, name: &str) -> Option<&'a str> {
+        self.sections().find(|section| {
+            let of = section.strip_prefix("adc_scaled ");
+            of.is_some_and(|of| of.trim() == name.trim())
         })
     }
 
@@ -1434,7 +1456,9 @@ impl<'a> Config<'a> {
 }
 
 /// How long a round of what is switched on for a share of the time may take, in seconds.
-const CYCLES: core::ops::RangeInclusive<f32> = 0.000_01..=10.0;
+const CYCLES: core::ops::RangeInclusive<f32> = 0.000_002..=10.0;
+/// The shortest that this chip can share out by itself.
+const SHORTEST: u32 = 10;
 
 /// Whether Klipper's `serial` is a wire of this chip: `uart1`, `uart2`, or its `usb`, or a
 /// certain board there: `usb:36FFD8054255373740662057`.
@@ -1811,7 +1835,7 @@ impl Motors<'_, '_> {
             .ok_or(missing("rotation_distance"))?;
         let far = config.number_in(section, known, "rotation_distance", 1.0, 0.01..=1000.0)?;
         let steps = turn / far;
-        if !(0.5..=4000.0).contains(&steps) {
+        if !(0.5..=FINEST).contains(&steps) {
             return Err(wrong(known, "rotation_distance", Why::Number));
         }
         let mut pin = |key: &'static str| {
@@ -2111,7 +2135,7 @@ fn stepper(config: &Config<'_>, section: &'static str, axis: u8) -> Result<Stepp
         let turn = config.number(section, "rotation_distance", 0.01..=1000.0)?;
         steps_in_a_turn(config, section)? / turn
     };
-    if !(0.5..=4000.0).contains(&steps_per_mm) {
+    if !(0.5..=FINEST).contains(&steps_per_mm) {
         return Err(wrong(section, "rotation_distance", Why::Number));
     }
     Ok(motor(
@@ -2447,7 +2471,7 @@ impl Pins {
         let mut slot = Slot {
             pins: 0,
             inverted: 0,
-            cycle: (cycle * 1e6) as u32,
+            cycle: libm::roundf(cycle * 1e6) as u32,
             servo: false,
         };
         if config.pins(section, key).next().is_some() {
@@ -2461,6 +2485,9 @@ impl Pins {
             };
             config.found(does, section, key);
             return Ok(at as u8);
+        }
+        if slot.cycle < SHORTEST {
+            return Err(wrong(known, "cycle_time", Why::Number));
         }
         let turned = key != "pins" && is_reversed(Some(name));
         let bare = |name: &str| -> Option<u8> {
@@ -2718,7 +2745,8 @@ fn extras(
                 if !is_on_board && pin != Some(CHAIN_PIN) {
                     return Err(no("pin", Why::Unsupported));
                 }
-                if out.chain().is_some() {
+                // This chip has a pin for one, and a board for as many as it has pins.
+                if !is_on_board && out.chain().is_some() {
                     return Err(no("pin", Why::Clash));
                 }
                 let count = or("chain_count", 1.0, 1.0..=300.0)? as u16;
@@ -2728,8 +2756,8 @@ fn extras(
                 let name = names.next().unwrap_or("");
                 let order = order(name).filter(|_| names.all(|other| other == name));
                 let order = order.ok_or(no("color_order", Why::Unsupported))?;
-                config.found(Does::Chain(count, order), section, "pin");
-                What::Chain(count, order, colour()?)
+                config.found(Does::Chain(i as u8, count, order), section, "pin");
+                What::Chain(count, order, colour()?, !is_on_board)
             }
             "servo" => {
                 let least = or("minimum_pulse_width", 0.001, 0.0001..=0.019)?;

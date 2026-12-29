@@ -2515,8 +2515,9 @@ impl<const N: usize> Controller<N> {
 
     /// What the lights in a chain are told next, if anything. To be asked until there is
     /// nothing more, after every [`Self::tick`].
-    pub fn colour(&mut self) -> Option<Colour> {
-        self.extras.colour()
+    /// `here`: those of the chain on this chip's own pin, or of all others.
+    pub fn colour(&mut self, here: bool) -> Option<Colour> {
+        self.extras.colour(here)
     }
 
     /// What a driver of a motor is told next, if anything. To be asked as [`Self::colour`] is.

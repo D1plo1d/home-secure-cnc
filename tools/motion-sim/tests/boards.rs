@@ -1108,3 +1108,55 @@ fn chips_read_what_is_hot() {
         is_off(&mut machine);
     }
 }
+
+/// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
+#[test]
+fn sensors_are_measured_by_their_own_supply() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let own = "[adc_scaled own]\nvref_pin: PC1\nvssa_pin: PC2\nsmooth_time: 1\n[heater_bed]";
+    let text = text.replace("[heater_bed]", own);
+    let text = text.replace("sensor_pin: PC5", "sensor_pin: own:PC5");
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.controller.command(Command::Heat(1, 60.0)).unwrap();
+    assert!(machine.until(600, |m| status(m).heat[1] > 59.0));
+    let (is, reads) = (machine.blocks[1].now, status(&machine).heat[1]);
+    assert!((is - reads).abs() < 0.6, "{is} {reads}");
+    let clash = text.replace("vssa_pin: PC2", "vssa_pin: IR3:PC2");
+    assert!(Wiring::read(&clash, &mut None).is_err());
+}
+
+/// As on a Duet 3 Mini: two drivers with one address on one wire, which a pin connects to either.
+#[test]
+fn drivers_take_turns_on_a_wire() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let text = text.replace("uart_pin: PC11\n", "uart_pin: PC11\nselect_pins: PD5\n");
+    let text = text.replace("uart_pin: PA10\n", "uart_pin: PC11\nselect_pins: !PD5\n");
+    let (_, wiring) = read(&text);
+    assert_eq!(wiring.boards[0].motors.len(), 3);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.blocks[0].set(200.0);
+    machine.run(400);
+    let less = "SET_TMC_CURRENT STEPPER=stepper_y CURRENT=0.5\nG28\nG90\nG1 X20 F6000\nM400\n\
+                G4 P9000\n";
+    machine.start(less);
+    assert!(machine.until(60, |m| (status(m).position[0] - 20.0).abs() < 0.01));
+    machine.run(1000);
+    let [x, y, ..] = board(&mut machine).gives(0);
+    assert_eq!([x, y], [31, 15]);
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    // Two pins that are not the same are none.
+    let other = text.replace("select_pins: !PD5", "select_pins: IR3:PB7");
+    assert!(Wiring::read(&other, &mut None).is_err());
+}

@@ -391,6 +391,7 @@ impl Board {
         let Some(program) = &mut self.program else {
             return;
         };
+        program.selected = None;
         for sensor in &mut program.sensors {
             (sensor.reading, sensor.begun) = (None, false);
             sensor.anew = true;
@@ -410,7 +411,7 @@ impl Board {
         for driver in &mut program.drivers {
             driver.forget();
         }
-        if let Some(lights) = &mut program.lights {
+        for lights in &mut program.lights {
             (lights.told, lights.shown, lights.asked) = (0, false, None);
         }
         for shakes in &mut program.shakes {
@@ -751,6 +752,13 @@ impl Board {
                 // It has nothing to say.
                 None => self.turn = (self.turn + 1) % count,
                 Some(Ask::Uart(bytes, len, back)) => {
+                    let turns = !driver.select.is_empty();
+                    if turns && program.selected.replace(self.turn) != Some(self.turn) {
+                        for (switch, high) in driver.select.clone() {
+                            let parts = [(P::Oid, switch), (P::Value, high.into())];
+                            self.tell(Say::Set, &parts, &[]);
+                        }
+                    }
                     let parts = [(P::Oid, oid), (P::Read, back.into())];
                     return self.tell(Say::Uart, &parts, &bytes[..len]);
                 }
@@ -831,12 +839,13 @@ impl Board {
         if self.line.room() < SPARE {
             return;
         }
-        let Some(lights) = self.program.as_mut().and_then(|p| p.lights.as_mut()) else {
+        let waits = |lights: &crate::program::Lights| {
+            lights.asked.is_some_and(|at| now.saturating_sub(at) < CALL)
+        };
+        let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+        let Some(lights) = all.find(|lights| !lights.shown && !waits(lights)) else {
             return;
         };
-        if lights.asked.is_some_and(|at| now.saturating_sub(at) < CALL) {
-            return;
-        }
         let oid = lights.oid;
         if let Some((from, to)) = lights.next() {
             let mut bytes = [0; 32];
@@ -850,9 +859,10 @@ impl Board {
         }
     }
 
-    /// Tells the lights in its chain a colour.
+    /// Tells the lights in one of its chains a colour.
     pub fn set_light(&mut self, colour: &Colour) {
-        if let Some(lights) = self.program.as_mut().and_then(|p| p.lights.as_mut()) {
+        let all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+        for lights in all.filter(|lights| lights.which == colour.thing) {
             lights.set(colour);
         }
     }
@@ -1328,11 +1338,28 @@ impl Board {
                     _ => part(P::Value),
                 };
                 let share = value as f32 / self.whole();
-                let sensors = self.program.as_mut().map(|p| &mut p.sensors);
-                let mut sensors = sensors.into_iter().flatten();
-                if let Some(sensor) = sensors.find(|sensor| sensor.oid == oid) {
-                    sensor.reading = Some((sensor.reads.at(share), now));
-                }
+                let Some(sensors) = self.program.as_mut().map(|p| &mut p.sensors) else {
+                    return;
+                };
+                let Some(i) = sensors.iter().position(|sensor| sensor.oid == oid) else {
+                    return;
+                };
+                let share = match (sensors[i].reads, sensors[i].scaled) {
+                    (Reads::Share(smooth), _) => {
+                        let (was, at) = sensors[i].reading.unwrap_or((share, now));
+                        let part = now.saturating_sub(at) as f32 * 1e-6 / smooth;
+                        was + (share - was) * part.min(1.0)
+                    }
+                    (_, Some(by)) => {
+                        let by = by.map(|by| sensors[usize::from(by)].reading);
+                        let [Some((most, _)), Some((least, _))] = by else {
+                            return;
+                        };
+                        (share - least) / (most - least)
+                    }
+                    _ => share,
+                };
+                sensors[i].reading = Some((sensors[i].reads.at(share), now));
             }
             Hear::Heat => {
                 let sensors = self.program.as_mut().map(|p| &mut p.sensors);
@@ -1428,8 +1455,8 @@ impl Board {
                 }
             }
             Hear::Shown => {
-                let lights = self.program.as_mut().and_then(|p| p.lights.as_mut());
-                if let Some(lights) = lights
+                let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+                if let Some(lights) = all.find(|lights| lights.oid == oid)
                     && lights.asked.take().is_some()
                 {
                     lights.shown = part(P::Success) != 0;
@@ -1481,7 +1508,7 @@ impl Sensor {
     /// The least and the most that its voltage may be, as shares of the supply.
     fn shares(&self) -> [f32; 2] {
         match self.reads {
-            Reads::Curve(_) | Reads::Chip(..) => self.limits,
+            Reads::Curve(_) | Reads::Chip(..) | Reads::Share(_) => self.limits,
             Reads::Line(none, more) => {
                 let [a, b] = self
                     .limits
@@ -1496,6 +1523,7 @@ impl Reads {
     fn at(&self, share: f32) -> f32 {
         match self {
             Self::Curve(sensor) | Self::Chip(sensor, _) => sensor.read(share),
+            Self::Share(_) => share,
             Self::Line(none, more) => none + share * more,
         }
     }

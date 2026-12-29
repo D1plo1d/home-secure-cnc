@@ -5,7 +5,8 @@
 // depends on how quick the computer is. `tools/motion-sim/src/board.rs` is the other end.
 //
 // It is started with its name, of which its number on a CAN bus is made, and what is wired to
-// it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG]` for a TMC2209 on one wire,
+// it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG[,SELECT,IS]]` for a TMC2209 on one wire, connected
+// to it while a pin is so,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
 // TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
 // gets the first 16 bits of what it says, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
@@ -106,6 +107,8 @@ static struct driver {
     uint8_t written, address;
     // On four wires what picks it out, or on one that
     uint8_t is_spi, is_short, pin, clock, in, out, diag;
+    // Of several on one wire, what connects this one to it, and how
+    uint8_t select, selected;
     // What comes in, and what goes out
     uint64_t shifts;
     uint32_t last;
@@ -217,7 +220,9 @@ wire_let_go(struct wire *w)
     struct driver *d = NULL;
     for (int i = 0; i < driver_count; i++)
         if (!drivers[i].is_spi && drivers[i].pin == w->pin
-            && drivers[i].address == bytes[1])
+            && drivers[i].address == bytes[1]
+            && (drivers[i].select == NONE
+                || outputs[drivers[i].select] == drivers[i].selected))
             d = &drivers[i];
     if (!powered || bytes[0] != 0xf5 || !d)
         return;
@@ -719,9 +724,11 @@ main(int argc, char **argv)
                                   , .in = p[2], .out = p[3], .diag = p[4] };
             outputs[p[0]] = outputs[p[1]] = 1;
             driver_count++;
-        } else if (sscanf(argv[i], "uart=%d,%d,%d", &p[0], &p[1], &p[4]) >= 2) {
-            *d = (struct driver){ .pin = p[0], .address = p[1]
-                                  , .diag = p[4] };
+        } else if (sscanf(argv[i], "uart=%d,%d,%d,%d,%d", &p[0], &p[1], &p[4], &p[2]
+                          , &p[3]) >= 2) {
+            uint8_t has = p[2] || p[3];
+            *d = (struct driver){ .pin = p[0], .address = p[1], .diag = p[4]
+                                  , .select = has ? p[2] : NONE, .selected = p[3] };
             driver_count++;
             if (!wire_of(p[0])) {
                 wires[wire_count].before = 1;

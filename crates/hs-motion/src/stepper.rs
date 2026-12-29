@@ -28,6 +28,9 @@ const GAP: u32 = 1;
 /// Slots from setting the direction to the first step.
 const SETTLE: u32 = 2;
 
+/// The most steps for a millimetre. A place is known to 2^-20 mm, which is a small part of one still.
+const FINEST: f32 = 40_000.0;
+
 fn scale(steps_per_mm: f32) -> i64 {
     libm::roundf(steps_per_mm * (1 << 20) as f32) as i64
 }
@@ -58,7 +61,7 @@ pub(crate) struct Stepper {
 
 impl Stepper {
     pub(crate) fn new(config: &StepperConfig) -> Option<Self> {
-        let fits = config.steps_per_mm > 0.01 && config.steps_per_mm <= 4000.0;
+        let fits = config.steps_per_mm > 0.01 && config.steps_per_mm <= FINEST;
         if !fits || config.step_bit > 15 || config.dir_bit > 15 {
             return None;
         }
@@ -80,7 +83,7 @@ impl Stepper {
     /// way round than it was wired, at rest at `position`. It does not move for that.
     /// `false` if it cannot be.
     pub(crate) fn set_scale(&mut self, steps_per_mm: f32, turned: bool, position: i64) -> bool {
-        if !(steps_per_mm > 0.01 && steps_per_mm <= 4000.0) {
+        if !(steps_per_mm > 0.01 && steps_per_mm <= FINEST) {
             return false;
         }
         self.scale = scale(steps_per_mm);
