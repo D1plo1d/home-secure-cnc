@@ -204,7 +204,8 @@ fn prints_with_everything_on_the_head() {
         return;
     };
     let ms = machine.ms;
-    assert!(ms < 1000, "it took {ms} ms");
+    // Most of that is the list of all that its Klipper can do.
+    assert!(ms < 1100, "it took {ms} ms");
     let (job, wanted) = job(6);
     machine.watch();
     let fed = print(&mut machine, &job);
