@@ -1087,7 +1087,8 @@ fn run(parts: MotionParts, link: &'static Link) {
             if let Some((salt, print)) = link.say_salt(boards.wants()) {
                 boards.made_out(salt, print);
             }
-            boards.tend(now, controller.is_seeking(), controller.arms());
+            let near = controller.is_seeking();
+            boards.tend(now, near, controller.arms(), controller.coil());
             shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());

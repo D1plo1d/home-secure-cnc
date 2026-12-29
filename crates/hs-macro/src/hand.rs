@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 
 use hs_cnc::{Stands, Told};
 
+use crate::coil::Coil;
 use crate::value::{Error, Value, fail};
 use crate::{Macros, told};
 
@@ -35,6 +36,8 @@ pub(crate) enum Guide {
     /// The screws of the bed: the fine places or the others, which of them, and how many were
     /// right in a row.
     Screws(bool, usize, i32),
+    /// What a coil that feels the bed does.
+    Coil(Coil),
 }
 
 /// See [`Guide::Height`].
@@ -49,11 +52,17 @@ pub(crate) struct Height {
     /// How high it is, and the nearest below and above that were tried.
     at: f64,
     around: [Option<f64>; 2],
+    /// Nobody is asked: the nozzle touches, with these words for that (`MANUAL_METHOD=tap`).
+    taps: Option<String>,
 }
 
 /// Whose height.
 #[derive(Clone, Debug)]
-enum Of {
+pub(crate) enum Of {
+    /// Where the nozzle is for a coil to be looked at, which goes so fast then.
+    Curve(f64),
+    /// The same as it gets warm.
+    Warm,
     /// It is only said.
     Nothing,
     /// The switch of Z: `Z_ENDSTOP_CALIBRATE`.
@@ -67,7 +76,7 @@ enum Of {
 }
 
 #[derive(Clone, Debug)]
-struct Round {
+pub(crate) struct Round {
     /// Where the nozzle goes, and what it found there.
     places: Vec<[f64; 2]>,
     found: Vec<[f64; 3]>,
@@ -82,7 +91,7 @@ struct Round {
 }
 
 #[derive(Clone, Debug)]
-struct Twist {
+pub(crate) struct Twist {
     /// Along X (0) or Y.
     axis: usize,
     from: f64,
@@ -104,6 +113,8 @@ enum Now {
     Goes,
     /// Somebody is asked.
     Asks,
+    /// The nozzle touches by itself.
+    Taps,
 }
 
 /// Sections that a probe can have.
@@ -125,14 +136,21 @@ impl Macros {
 
     /// The probe, and where it is beside the nozzle.
     pub(crate) fn probe(&self) -> Option<(&'static str, [f64; 3])> {
+        if let Some((section, _)) = self.coil() {
+            let off = ["x_offset", "y_offset"].map(|key| self.number(section, key));
+            let [x, y] = off.map(|off| off.unwrap_or(0.0));
+            // It says where the bed is, and not where it is itself.
+            return Some((hs_cnc::EDDY, [x, y, 0.0]));
+        }
         let name = PROBES.into_iter().find(|name| self.has(name))?;
         let off = ["x_offset", "y_offset", "z_offset"];
         Some((name, off.map(|key| self.number(name, key).unwrap_or(0.0))))
     }
 
     /// How fast the probe goes down, and up again.
-    fn speeds(&self) -> [f64; 2] {
+    pub(crate) fn speeds(&self) -> [f64; 2] {
         let probe = self.probe().map_or("", |(name, _)| name);
+        let probe = self.coil().map_or(probe, |(section, _)| section);
         let down = self.number(probe, "speed").unwrap_or(5.0);
         [down, self.number(probe, "lift_speed").unwrap_or(down)]
     }
@@ -153,7 +171,8 @@ impl Macros {
                 self.height(line, Of::Switch, Now::Goes, "M400".into())?;
             }
             "PROBE_CALIBRATE" => {
-                if self.probe().is_none() {
+                // What says how high it is by itself has nothing to be told.
+                if self.probe().is_none() || self.coil().is_some() {
                     return Ok(false);
                 }
                 let feels = format!("PROBE{}", &line[name.len()..]);
@@ -182,7 +201,7 @@ impl Macros {
         Ok(true)
     }
 
-    fn is_free(&self) -> Result<(), Error> {
+    pub(crate) fn is_free(&self) -> Result<(), Error> {
         match &self.guide {
             Some(Guide::Height(now)) if now.now == Now::Asks => {
                 fail("Already in a manual Z probe. Use ABORT to abort it.")
@@ -202,6 +221,16 @@ impl Macros {
         let Some(speed) = speed else {
             return fail("SPEED is no speed");
         };
+        let how = told(line, "MANUAL_METHOD").unwrap_or("manual".into());
+        let taps = match &*how {
+            "manual" => None,
+            // All that it was told is for that, too.
+            "tap" if self.coil().is_some() => {
+                let words = line.split_once(char::is_whitespace);
+                Some(words.map_or("", |(_, words)| words).to_string())
+            }
+            _ => return fail("Not supported manual method"),
+        };
         self.guide = Some(Guide::Height(Box::new(Height {
             of,
             now,
@@ -210,9 +239,20 @@ impl Macros {
             tried: Vec::new(),
             at: 0.0,
             around: [None; 2],
+            taps,
         })));
         self.then(first + "\nGUIDE_ON");
         Ok(())
+    }
+
+    /// Has somebody, or the nozzle itself, say how high the bed is, once these lines are done.
+    pub(crate) fn asks_height_after(
+        &mut self,
+        line: &str,
+        of: Of,
+        first: String,
+    ) -> Result<(), Error> {
+        self.height(line, of, Now::Goes, first)
     }
 
     /// `AXIS_TWIST_COMPENSATION_CALIBRATE`.
@@ -298,8 +338,16 @@ impl Macros {
 
     /// The machine has got to where the last lines took it.
     fn guide_on(&mut self, stands: &Stands) -> Result<bool, Error> {
-        let Some(Guide::Height(mut now)) = self.guide.take() else {
-            return Ok(false);
+        let mut now = match self.guide.take() {
+            Some(Guide::Height(now)) => now,
+            Some(Guide::Coil(coil)) => {
+                self.coil_on(coil, stands)?;
+                return Ok(true);
+            }
+            other => {
+                self.guide = other;
+                return Ok(false);
+            }
         };
         match now.now {
             Now::Feels => {
@@ -336,6 +384,19 @@ impl Macros {
                 };
                 now.now = Now::Goes;
                 self.then(lines + "GUIDE_ON");
+            }
+            Now::Goes if now.taps.is_some() => {
+                now.now = Now::Taps;
+                now.start = stands.bare;
+                let words = now.taps.as_deref().unwrap_or("");
+                self.then(format!("PROBE METHOD=tap {words}\nGUIDE_ON"));
+            }
+            Now::Taps => {
+                let Told::Probe([.., z]) = stands.told else {
+                    return fail("The probe felt nothing");
+                };
+                self.found_height(now, Some(z.into()), stands);
+                return Ok(true);
             }
             Now::Goes => {
                 now.now = Now::Asks;
@@ -438,7 +499,7 @@ impl Macros {
                     );
                     found = None;
                 }
-                self.found_height(now, found);
+                self.found_height(now, found, stands);
             }
             Some(Guide::Screws(fine, at, right)) if name != "NEXT" => {
                 if name != "ABORT" {
@@ -448,15 +509,26 @@ impl Macros {
             }
             other => {
                 self.guide = other;
-                return Ok(false);
+                // Nobody is asked, but that takes long.
+                let ends = name == "ABORT" && self.drifts();
+                if ends {
+                    self.ends_drift(false);
+                }
+                return Ok(ends);
             }
         }
         Ok(true)
     }
 
     /// Somebody has said that it is right here, or has given up.
-    fn found_height(&mut self, mut now: Box<Height>, found: Option<f64>) {
+    fn found_height(&mut self, mut now: Box<Height>, found: Option<f64>, stands: &Stands) {
         let Some(z) = found else {
+            if matches!(now.of, Of::Warm) {
+                self.ends_drift(false);
+            }
+            if matches!(now.of, Of::Curve(_)) {
+                self.gives_back();
+            }
             if matches!(now.of, Of::Twist(_)) {
                 self.says
                     .say("AXIS_TWIST_COMPENSATION_CALIBRATE: Probe cancelled, calibration aborted");
@@ -465,6 +537,14 @@ impl Macros {
         };
         match &mut now.of {
             Of::Nothing => self.says.say(&format!("Z position is {z:.3}")),
+            Of::Curve(speed) => {
+                let [x, y, _] = now.start;
+                self.begins_curve([x, y, z], *speed, stands);
+            }
+            Of::Warm => {
+                let [x, y, _] = now.start;
+                self.begins_warm([x, y, z]);
+            }
             Of::Round(round) => {
                 round.found.push([now.start[0], now.start[1], z]);
                 self.next_place(now, 0.0);

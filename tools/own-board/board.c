@@ -12,13 +12,14 @@
 // not there if those are all set, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
 // gets the first 16 bits of what it says, `shakes=KIND,CS,ADDRESS` for an accelerometer,
 // of `hs_cnc::ACCELEROMETERS`, on the chip's own four, or on two if CS is 255, and
-// `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell. Pins are by their numbers.
+// `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, or `coil=ADDRESS[,INTB]` for an LDC1612 with
+// a coil on two wires. Pins are by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
-// (three times 16 bits each), what an HX717 reads from when and until when that is (32 bits
+// (three times 16 bits each), what an HX717 or an LDC1612 reads from when and until when that is (32 bits
 // each), what has come back on the wire for what hangs behind it (how long that is, or 255 for not yet, and 52
 // bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
@@ -394,6 +395,15 @@ static struct {
     uint32_t seed;
 } cell;
 
+// An LDC1612, which counts for as long as its registers say, one time after the other
+static struct {
+    uint8_t is_there, address, ready, is_new;
+    uint16_t registers[128];
+    uint32_t value;
+} coil;
+static void coil_take(void);
+static uint16_t coil_get(uint8_t at);
+
 static void cell_clock(uint8_t value);
 static uint8_t cell_read(void);
 
@@ -444,6 +454,10 @@ uint8_t gpio_in_read(struct gpio_in g) {
         return wire_read(w);
     if (cell.is_there && g.pin == cell.data)
         return cell_read();
+    if (coil.is_there && coil.ready && g.pin == coil.ready) {
+        coil_take();
+        return !coil.is_new;
+    }
     int spi = spi_read(g.pin);
     if (spi >= 0)
         return spi;
@@ -636,6 +650,16 @@ warm_at(uint8_t address)
 int
 i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
 {
+    if (coil.is_there && config.cfg == coil.address) {
+        if (shakes.is_off || !powered)
+            return I2C_BUS_NACK;
+        if (write_len == 3) {
+            coil.registers[write[0] & 0x7f] = write[1] << 8 | write[2];
+            // It begins anew if it is told how
+            cell.ready_at = now;
+        }
+        return I2C_BUS_SUCCESS;
+    }
     if (warm_at(config.cfg) >= 0)
         return I2C_BUS_SUCCESS;
     if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
@@ -648,6 +672,14 @@ i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
 int
 i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_len, uint8_t *read)
 {
+    if (coil.is_there && config.cfg == coil.address) {
+        if (shakes.is_off || !powered || reg_len != 1)
+            return I2C_BUS_NACK;
+        uint16_t is = coil_get(reg[0]);
+        uint8_t says[2] = { is >> 8, is };
+        memcpy(read, says, read_len < 2 ? read_len : 2);
+        return I2C_BUS_SUCCESS;
+    }
     int i = warm_at(config.cfg);
     if (i >= 0) {
         uint8_t says[3] = { analog[i] >> 8, analog[i] };
@@ -708,6 +740,45 @@ cell_clock(uint8_t value)
         while (cell.ready_at <= now)
             cell.ready_at += cell.period;
     }
+}
+
+static void
+coil_take(void)
+{
+    // Asleep, or told to count for no time at all
+    if (coil.registers[0x1a] & 1 << 13 || !coil.registers[0x08])
+        return;
+    // Its own clock of 12 MHz is a little fast
+    cell.period = coil.registers[0x08] * 16 / 12.05e6 * CONFIG_CLOCK_FREQ;
+    if (now < cell.ready_at + cell.period)
+        return;
+    while (now >= cell.ready_at + cell.period)
+        cell.ready_at += cell.period;
+    double part = until > cell.from ? ((double)cell.ready_at - cell.from) / (until - cell.from) : 0;
+    cell.seed = cell.seed * 1103515245 + 12345;
+    double noise = ((int)(cell.seed >> 16 & 127) - 64) / 8.0;
+    coil.value = cell.reads[0] + part * (cell.reads[1] - cell.reads[0]) + noise;
+    coil.is_new = 1;
+}
+
+static uint16_t
+coil_get(uint8_t at)
+{
+    coil_take();
+    switch (at) {
+    case 0x00:
+        return coil.value >> 16 & 0x0fff;
+    case 0x01:
+        coil.is_new = 0;
+        return coil.value;
+    case 0x18:
+        return coil.is_new << 3;
+    case 0x7e:
+        return 0x5449;
+    case 0x7f:
+        return 0x3055;
+    }
+    return coil.registers[at & 0x7f];
 }
 
 static uint8_t
@@ -1008,6 +1079,11 @@ main(int argc, char **argv)
             cell.clock = p[1];
             // Its own pace is not quite what it is said to be
             cell.period = CONFIG_CLOCK_FREQ / (p[2] * 1.013);
+        } else if (sscanf(argv[i], "coil=%d,%d", &p[0], &p[1]) >= 1) {
+            coil.is_there = 1;
+            coil.address = p[0];
+            coil.ready = p[1];
+            coil.registers[0x1a] = 1 << 13;
         } else if (sscanf(argv[i], "heat=%d,%d", &p[0], &p[1]) == 2) {
             chips[analog_count] = p[0] + 1;
             analog_pins[analog_count++] = p[1];

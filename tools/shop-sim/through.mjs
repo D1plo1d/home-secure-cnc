@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // A camera that is a device of its own, looking at a printer: chosen in the printer's app,
-// watched there live, and a time lapse of a print taken through it. The camera is Home
+// watched there live, a time lapse of a print taken through it, and somebody who may watch
+// one print and sees that alone. The camera is Home
 // Secure's own, with a simulated eye.
 //
 //   node tools/shop-sim/through.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
@@ -40,7 +41,7 @@ function print(name, layers) {
   return file(`${name}.gcode`, `${text}G1 Z60 F600\nM104 S0\n`);
 }
 /** The picture that is shown: how large, whether there is a house on it, and whether it changes. */
-const looks = (what) => app.locator(what).evaluate(async (eye) => {
+const looks = (what, there = app) => there.locator(what).evaluate(async (eye) => {
   const canvas = document.createElement("canvas"), seen = new Set();
   let house = false;
   for (let i = 0; i < 10; i += 1) {
@@ -113,6 +114,48 @@ try {
   await picture(page, "through-lapse");
   await sheet().getByRole("button", { name: "Close" }).click();
   step(`a time lapse of ${count} pictures is taken through it, and the printer keeps it`);
+
+  // Somebody has a link to one print, and sees through that camera while it is made. Their page
+  // is asked for more than their app would, as somebody could who changed it.
+  await app.locator("#files").setInputFiles(print("vase", 60));
+  await sheet().locator('[data-act="add-done"]:enabled').click();
+  await app.locator(".package", { hasText: "vase" }).locator('[data-act="package"]').first().click();
+  await app.getByRole("button", { name: "Let somebody watch" }).click();
+  const named = page.locator("#me"), made = page.getByRole("heading", { name: "vase" });
+  await named.or(made).first().waitFor({ timeout: 60000 });
+  if (await named.isVisible()) { await named.fill("Ann"); await page.click("#next"); }
+  await made.waitFor({ timeout: 60000 });
+  await picture(page, "through-link");
+  const watch = await page.evaluate(() => window.homeSecure.counters.meetLink);
+  check(watch.length < 760 && await page.locator("#panel svg, #panel canvas").count(), `it can be scanned (${watch.length} characters)`);
+  await page.click("#back");
+  await app.locator("#stations .card").first().waitFor({ state: "visible" });
+  const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(), theirs = guest.frameLocator("#app");
+  guest.on("pageerror", (e) => { console.log(`    guest: page exception: ${e.message}`); failed = true; });
+  await guest.goto(watch);
+  await guest.click("#open");
+  await theirs.getByText("It waits its turn.").waitFor({ timeout: 30000 });
+  const eye = (await shop()).through.id;
+  const asks = () => theirs.locator("body").evaluate((_, see) => askPage({ see }).then(() => "sees", (error) => error.message), eye);
+  const before = await asks();
+  check(before !== "sees" && /no camera to show/.test(before), `not before it is made (${before})`);
+  await app.locator("#stations").getByRole("button", { name: "It came out well" }).click();
+  await theirs.getByText("Being printed on Ada").waitFor({ timeout: 60000 });
+  await until("they see it live", async () => { live = await looks("#one-eye canvas", theirs); return live.house && live.changes > 4; }, 40);
+  await picture(guest, "through-guest");
+  // From now on their app does not notice that it is over.
+  await theirs.locator("body").evaluate(() => { onePrint = () => {}; window.came = 0; addEventListener("message", (e) => { if (e.data?.shown) window.came += 1; }); });
+  const came = () => theirs.locator("body").evaluate(() => window.came);
+  await until("it goes on", async () => await came() > 10, 20);
+  await app.locator("#stations").getByText("vase is done").waitFor({ timeout: 240000 });
+  await wait(3000);
+  const last = await came();
+  await wait(3000);
+  check(await came() === last, "nothing more once it is done");
+  const after = await asks();
+  check(after !== "sees" && /no camera to show/.test(after), `nor if they ask again (${after})`);
+  await guest.context().close();
+  step("somebody with a link to one print sees it through that camera, and nothing before or after");
 
   // Off for a while: the printer goes on, and says so.
   camera.child.kill();

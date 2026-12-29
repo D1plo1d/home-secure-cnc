@@ -10,8 +10,9 @@
 //! It goes down until the cell says that it is pushed. By then it has bent a little, so that is
 //! too low. So it goes up again, and the place where the push has just gone is where it touches.
 
-use super::{Controller, MOMENTS};
-use hs_motion::Move;
+use super::eddy::{self, Fit};
+use super::{Controller, MOMENTS, Weighed};
+use hs_motion::{Move, Room};
 
 /// How long it presses before it goes up, and how long of that counts, in milliseconds: what the
 /// stop set ringing has gone by then.
@@ -22,18 +23,20 @@ const EASES: u32 = 300;
 const LONGEST: u32 = 1500;
 /// Where it was, so many milliseconds each: it does not get much faster in that time.
 const EACH: u32 = 4;
-const PLACES: usize = ((PRESSES[0] + EASES) / EACH) as usize + 1;
+pub(super) const PLACES: usize = ((PRESSES[0] + EASES) / EACH) as usize + 1;
 /// How often it was weighed: 320 times a second is what the quickest does.
-const SAMPLES: usize = 120;
+pub(super) const SAMPLES: usize = 120;
+/// Of a touch that a coil feels more than that have to have come: it measures 400 times a second.
+const TAPPED: usize = 48;
 /// As many as there have to be on either side: Klipper's.
 const LEAST: usize = 3;
 
 /// How much of what the cell says has to be that the push eases.
 const SHOWS: f32 = 0.5;
 
-/// Going up from where it was pushed. It is there all of the time, so that it never has to be
-/// put together where there is little room.
-#[derive(Clone, Debug)]
+/// Going up from where it was pushed.
+#[derive(Debug)]
+#[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub(super) struct Rise {
     /// [`Controller::moments`] when that began, if it has.
     from: Option<u32>,
@@ -41,32 +44,44 @@ pub(super) struct Rise {
     goes: bool,
     /// How many of them are known.
     known: usize,
-    at: [f32; PLACES],
+    pub(super) at: Room<f32>,
     /// How high it was, and how hard it pushed.
-    felt: [(f32, f32); SAMPLES],
+    pub(super) felt: Room<(f32, f32)>,
     count: usize,
     /// The cell has said how it was for all of the time.
     is_over: bool,
+    /// It is a coil that says so. What it said first, which the others are seen from, and what is
+    /// made of them.
+    taps: bool,
+    first: f32,
+    fit: Option<Fit>,
 }
 
 impl Rise {
-    pub(super) const NONE: Self = Self {
-        from: None,
-        goes: false,
-        known: 0,
-        at: [0.0; PLACES],
-        felt: [(0.0, 0.0); SAMPLES],
-        count: 0,
-        is_over: false,
-    };
+    /// With room for [`PLACES`] and [`SAMPLES`].
+    pub(super) fn new(at: Room<f32>, felt: Room<(f32, f32)>) -> Self {
+        Self {
+            from: None,
+            goes: false,
+            known: 0,
+            at,
+            felt,
+            count: 0,
+            is_over: false,
+            taps: false,
+            first: 0.0,
+            fit: None,
+        }
+    }
 
     /// Whether it does.
     pub(super) fn is_on(&self) -> bool {
         self.from.is_some()
     }
 
-    fn begin(&mut self, moments: u32) {
+    fn begin(&mut self, moments: u32, taps: bool) {
         self.from = Some(moments);
+        (self.taps, self.fit) = (taps, None);
         (self.goes, self.known, self.count, self.is_over) = (false, 0, 0, false);
     }
 
@@ -94,15 +109,24 @@ impl Rise {
 
     /// It pushed so hard so many milliseconds after it began.
     fn weighs(&mut self, when: f32, grams: f32) {
-        if when < (PRESSES[0] - PRESSES[1]) as f32 {
+        let goes = PRESSES[0] as f32;
+        let counts = match self.taps {
+            true => goes - eddy::EASES[0]..goes + eddy::EASES[1],
+            false => goes - PRESSES[1] as f32..f32::MAX,
+        };
+        self.is_over |= when >= counts.end;
+        if !counts.contains(&when) {
             return;
+        }
+        if self.count == 0 {
+            self.first = if self.taps { grams } else { 0.0 };
         }
         let each = when / EACH as f32;
         let (i, part) = (each as usize, each % 1.0);
         self.is_over |= i + 1 >= PLACES;
         if i + 1 < self.known && self.count < SAMPLES {
             let height = self.at[i] + part * (self.at[i + 1] - self.at[i]);
-            self.felt[self.count] = (height, grams);
+            self.felt[self.count] = (height, grams - self.first);
             self.count += 1;
         }
     }
@@ -160,29 +184,37 @@ fn eases(felt: &[(f32, f32)]) -> Option<f32> {
 }
 
 impl<const N: usize> Controller<N> {
-    /// How hard the nozzle was pushed, in grams, so many seconds ago: whatever the load cell
-    /// of its `[load_cell_probe]` says. Only while [`Self::is_weighing`] does that matter.
-    pub(super) fn weighs(&mut self, grams: f32, ago: f32) {
+    /// What feels the bed has measured something: the load cell of its `[load_cell_probe]`, or its
+    /// coil. Only while [`Self::is_weighing`] does that matter.
+    pub(super) fn weighs(&mut self, weighed: &Weighed) {
         // What was worked out last is still to be made.
-        let ago = (ago + self.engine.lag() + self.delay) * 1000.0;
+        let ago = (weighed.ago + self.engine.lag() + self.delay) * 1000.0;
         if let Some(now) = self.rise.since(self.moments) {
-            self.rise.weighs(now - ago, grams);
+            self.rise.weighs(now - ago, weighed.is);
+        }
+        if self.has_coil() {
+            self.hears(weighed.is, weighed.height, ago);
         }
     }
 
     /// Whether [`Inputs::weighs`](super::Inputs) is waited for.
     pub fn is_weighing(&self) -> bool {
-        self.rise.is_on()
+        self.rise.is_on() || self.listens()
     }
 
     /// Goes up from where the nozzle is pushed, by `lift` millimetres and as fast as that says, and
     /// makes out where it has let go. To be asked again and again: `None` until that is known, and
     /// then nothing if it does not show.
-    pub(super) fn rises(&mut self, axis: usize, [by, speed]: [f32; 2]) -> Option<Option<f32>> {
+    pub(super) fn rises(
+        &mut self,
+        axis: usize,
+        [by, speed]: [f32; 2],
+        taps: Option<f32>,
+    ) -> Option<Option<f32>> {
         let moments = self.moments;
         let rise = &mut self.rise;
         let Some(since) = rise.since(moments) else {
-            rise.begin(moments);
+            rise.begin(moments, taps.is_some());
             return None;
         };
         let since = since as u32;
@@ -206,7 +238,22 @@ impl<const N: usize> Controller<N> {
         if !rise.is_over && since < LONGEST {
             return None;
         }
-        let found = eases(&rise.felt[..rise.count]).filter(|_| rise.is_over);
+        let felt = &rise.felt[..rise.count];
+        let found = match taps {
+            None => eases(felt).filter(|_| rise.is_over),
+            Some(most) if rise.is_over && felt.len() > TAPPED => {
+                let fit = match &mut rise.fit {
+                    Some(fit) => fit,
+                    none => none.insert(Fit::new(felt)?),
+                };
+                if !fit.goes_on(felt) {
+                    return None;
+                }
+                self.tapped = fit.is(felt, most, rise.first);
+                self.tapped.is_right.then_some(self.tapped.at)
+            }
+            Some(_) => None,
+        };
         self.rise.end();
         Some(found)
     }

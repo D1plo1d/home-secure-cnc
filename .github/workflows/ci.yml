@@ -107,8 +107,8 @@ jobs:
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
-          # What Klipper has had only of late: a load cell for a probe. And what hangs behind a board of Prusa's.
-          OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test crash --test behind
+          # What Klipper has had only of late: a load cell for a probe, and a coil. And what hangs behind a board of Prusa's.
+          OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test cell --test crash --test eddy --test behind
       - name: Every known printer keeps its own mainboard and prints
         run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
       # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.

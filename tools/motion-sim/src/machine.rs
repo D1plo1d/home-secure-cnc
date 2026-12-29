@@ -364,6 +364,8 @@ pub struct Machine<const N: usize = 128> {
     pub bed: fn(f64, f64) -> f64,
     /// How much higher the nozzle is when its probe feels something than the settings say.
     pub probe_off: f64,
+    /// How much higher a coil that feels the bed is than the nozzle, in millimetres.
+    pub coil_high: f64,
     /// Where something feels the nozzle pressing on it, and how high that is.
     pub pad: Option<([f64; 2], f64)>,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
@@ -486,6 +488,7 @@ impl<const N: usize> Machine<N> {
             pushed: 0.0,
             bed: |_, _| 0.0,
             probe_off: 0.0,
+            coil_high: 0.0,
             pad: None,
             pin: (false, false, 0),
             dragged: 0,
@@ -829,7 +832,9 @@ impl<const N: usize> Machine<N> {
         }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);
-            if probe.homes {
+            if probe.eddy.is_some() {
+                // Only its board knows.
+            } else if probe.homes {
                 inputs.home[self.up()] = felt;
             } else {
                 inputs.probe |= felt;
@@ -868,7 +873,12 @@ impl<const N: usize> Machine<N> {
             boards.look(self.ms, &mut inputs, temps, at_end);
             // The nozzle goes into the bed, and the harder it does the further it bends.
             let below = (self.bed)(at[0], at[1]) + self.probe_off - at[2];
-            boards.pushed(self.stiff * below.max(0.0));
+            // A coil is beside it, and the bed gives way below that as well.
+            let probe = self.profile.probe;
+            let [x, y] = probe.map_or([0.0; 2], |probe| probe.offset.map(f64::from));
+            let gives = 0.9 * below.max(0.0);
+            let high = at[2] + self.coil_high - (self.bed)(at[0] + x, at[1] + y) + gives;
+            boards.pushed(self.stiff * below.max(0.0), high);
             self.pushed = self.pushed.max(self.stiff * below);
             let now = u64::from(self.ms) * 1000;
             inputs.weighs = boards.boards.weighs(now);
@@ -947,6 +957,7 @@ impl<const N: usize> Machine<N> {
             }
             self.macros.tick(self.ms);
             self.macros.press(self.controller.status().buttons);
+            self.macros.warms(&self.controller.status());
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }
@@ -967,6 +978,7 @@ impl<const N: usize> Machine<N> {
                 limp: self.controller.limp(),
             };
             let behind = BEHIND as u32 + self.controller.is_ahead();
+            let arms = (arms, self.controller.coil());
             boards.play(self.ms, behind, &words, near, arms, moves);
         }
         let driven = self.controller.driven();
