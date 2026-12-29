@@ -90,15 +90,29 @@ jobs:
           python3 -m venv venv
           venv/bin/pip install --quiet cffi greenlet jinja2 pyserial python-can numpy
       - run: tools/klipper/setup.sh
-      # docs/head.md. Boards keep the Klipper that they have: v0.12.0 and v0.13.0 are often on them.
-      - name: A print head on a CAN bus, with Klipper's own code of three years on its board
+      # docs/boards.md. Boards keep the Klipper that they have: v0.12.0 and v0.13.0 are often on them.
+      - name: Printers with boards of their own, with Klipper's own code of three years on them
         run: |
-          tools/head-board/build.sh
-          tools/head-board/build.sh 0d67d9c45d2dc39f8b4be7d1bb54b94b2698a2b6 target/head-board/v0.12
-          tools/head-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/head-board/v0.13
-          for board in board v0.12/board v0.13/board; do
-            HEAD_BOARD="$PWD/target/head-board/$board" cargo test --release --locked -p motion-sim --test head
+          tools/own-board/build.sh
+          tools/own-board/build.sh 0d67d9c45d2dc39f8b4be7d1bb54b94b2698a2b6 target/own-board/v0.12
+          tools/own-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/own-board/v0.13
+          for board in . v0.12 v0.13; do
+            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
+            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
+      # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.
+      - name: Two printers that can be bought print as they come
+        run: |
+          cargo build --release --locked -p motion-sim --example own
+          OWN_BOARD="$PWD/target/own-board" node tools/own-board/makers.mjs
+      - name: What drives motors is told the same as by Klipper
+        run: |
+          cargo build --release --locked -p hs-boards --example drivers
+          venv/bin/python tools/klipper/drivers.py compare 1 1000
+      - name: Sixty made-up heads ring, and the same input shaper suits them as with Klipper
+        run: |
+          cargo build --release --locked -p hs-shake --example find
+          venv/bin/python tools/klipper/shapers.py target/klipper target/release/examples/find 60
       - run: cargo build --release --locked -p motion-sim
       - run: cargo build --release --locked -p hs-macro --example render
       - name: Twenty thousand made-up templates of macros
@@ -158,8 +172,8 @@ jobs:
           awk -F'worst ' '/^BENCH,laser,/ && $2 > 24000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
           test "$(grep -c ',all of 1 ms,' s31.txt)" = 1
           awk -F'worst ' '/,all of 1 ms,/ && $2 > 160000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
-          test "$(grep -c '^BENCH,head,' s31.txt)" = 2
-          awk -F'worst ' '/^BENCH,head,35/ && $2 > 80000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
+          test "$(grep -c '^BENCH,boards,' s31.txt)" = 4
+          awk -F'worst ' '/^BENCH,boards,.*mm.s/ && $2 > 150000 { print "too slow: " $0; bad = 1 } END { exit bad }' s31.txt
 
   firmware:
     name: Printer firmware (ESP32-S31)
@@ -197,7 +211,7 @@ jobs:
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          firmware/partitions/16mb.csv 60
+          firmware/partitions/16mb.csv 50
       # What fills the SD card is flashed in front of the files for it, which begin a megabyte
       # further (`STAGE_AT` in `crates/hs-cardfill`).
       - name: Build what fills the SD card
@@ -354,10 +368,14 @@ jobs:
         run: timeout 600 node tools/shop-sim/board.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Cameras that a machine finds its way by, and boards that lie crooked
         run: timeout 500 node tools/shop-sim/sight.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
-      - name: A printer with a board on its head, on a CAN bus
+      - name: A printer with a board on its head, on a CAN bus, and then with its own mainboard
         run: |
-          tools/head-board/build.sh
-          timeout 400 node tools/shop-sim/head.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+          tools/own-board/build.sh
+          timeout 600 node tools/shop-sim/boards.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A Sovol SV08 and an IdeaFormer IR3 V2, from the settings that are published for them
+        run: |
+          node tools/own-board/makers.mjs --fetch
+          timeout 500 node tools/shop-sim/makers.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

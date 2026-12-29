@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 9] = [
+        let own: [(bool, &[&str]); 10] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
@@ -128,6 +128,8 @@ impl Names {
                     "SKEW_PROFILE",
                 ],
             ),
+            // Something of it is among what macros keep.
+            (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
             (
@@ -237,6 +239,8 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// Whether what several motors lift has been made level since they were switched on.
+    pub level: bool,
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -288,6 +292,7 @@ impl Stands {
             filament: None,
             paused: false,
             follows: false,
+            level: false,
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,

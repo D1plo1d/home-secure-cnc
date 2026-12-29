@@ -7,6 +7,9 @@ pub const MESH: usize = 9;
 ///
 /// The head follows it whole near the bed, and less and less further up, so that
 /// what is on top comes out flat.
+///
+/// One with a single row is a belt's: Y goes away from that, at an angle, and Z along it. So it
+/// is Y that follows it, all along the belt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mesh {
     /// Where the first place is, X and Y, in millimetres.
@@ -22,7 +25,8 @@ pub struct Mesh {
 
 impl Mesh {
     /// A bed measured at `count` places from `min` to `max`. `None` if that makes
-    /// no sense: it takes two places each way, and no more than [`MESH`]. `fade`:
+    /// no sense: it takes two places each way, and no more than [`MESH`], or a single row
+    /// for a belt. `fade`:
     /// how high it is followed whole, and from where on not at all; the same twice
     /// for all the way up.
     pub fn new(
@@ -32,12 +36,18 @@ impl Mesh {
         height: [[f32; MESH]; MESH],
         fade: [f32; 2],
     ) -> Option<Self> {
-        let sound = (0..2).all(|i| max[i] - min[i] >= 1.0 && (2..=MESH).contains(&count[i]))
+        let sound = (0..2).all(|i| {
+            let is_row = i == 1 && count[1] == 1;
+            is_row || max[i] - min[i] >= 1.0 && (2..=MESH).contains(&count[i])
+        }) && min.iter().all(|at| at.is_finite())
             && height.iter().flatten().all(|h| libm::fabsf(*h) <= 10.0)
             && fade[1] >= fade[0];
         sound.then(|| Self {
             min,
-            per_mm: [0, 1].map(|i| (count[i] - 1) as f32 / (max[i] - min[i])),
+            per_mm: [0, 1].map(|i| match count[i] {
+                1 => 0.0,
+                count => (count - 1) as f32 / (max[i] - min[i]),
+            }),
             count,
             height,
             fade,
@@ -48,8 +58,16 @@ impl Mesh {
     /// far up it is followed: what [`Self::new`] takes.
     #[allow(clippy::type_complexity)]
     pub fn parts(&self) -> ([[f32; 2]; 2], [usize; 2], &[[f32; MESH]; MESH], [f32; 2]) {
-        let max = [0, 1].map(|i| self.min[i] + (self.count[i] - 1) as f32 / self.per_mm[i]);
+        let max = [0, 1].map(|i| match self.count[i] {
+            1 => self.min[i],
+            count => self.min[i] + (count - 1) as f32 / self.per_mm[i],
+        });
         ([self.min, max], self.count, &self.height, self.fade)
+    }
+
+    /// Whether it is a belt's, which Y follows.
+    pub fn is_belt(&self) -> bool {
+        self.count[1] == 1
     }
 
     /// How high the bed is at a place: worked out from the four around it, and
@@ -61,14 +79,19 @@ impl Mesh {
             let cell = (along as usize).min(last - 1);
             (cell, along - cell as f32)
         };
-        let ((i, u), (k, v)) = (place(x, 0), place(y, 1));
+        let (i, u) = place(x, 0);
         let row = |k: usize| self.height[k][i] * (1.0 - u) + self.height[k][i + 1] * u;
+        if self.is_belt() {
+            return row(0);
+        }
+        let (k, v) = place(y, 1);
         row(k) * (1.0 - v) + row(k + 1) * v
     }
 
-    /// How much to add to the height `z` there.
+    /// How much to add there to the height, which is Z, or Y over a belt.
     pub(crate) fn add(&self, x: f32, y: f32, z: f32) -> f32 {
         let [whole, none] = self.fade;
+        let z = if self.is_belt() { y } else { z };
         let share = if whole == none || z <= whole {
             1.0
         } else if z >= none {
@@ -115,5 +138,10 @@ mod tests {
         assert!((low + 0.1).abs() < 1e-6 && (high - 0.4).abs() < 1e-6);
         assert!(Mesh::new([0.0; 2], [0.0; 2], [5, 5], height, [1.0; 2]).is_none());
         assert!(Mesh::new([0.0; 2], [9.0; 2], [1, 5], height, [1.0; 2]).is_none());
+        let belt = Mesh::new([10.0, 3.0], [90.0, 3.0], [5, 1], height, [1.0; 2]).unwrap();
+        assert!(belt.is_belt() && !mesh.is_belt());
+        assert_eq!(belt.parts().0, [[10.0, 3.0], [90.0, 3.0]]);
+        assert_eq!(belt.add(40.0, 200.0, 9000.0), mesh.at(40.0, 20.0));
+        assert_eq!(belt.range(), [height[0][0], height[0][4]]);
     }
 }

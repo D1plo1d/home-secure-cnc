@@ -45,7 +45,7 @@ there by itself. In the settings: `endstop_pin: none`, and `position_endstop` fo
 - A print does not go on after a power cut without switches: where the head is can only be found by pushing it, and
   the print is in the way.
 
-Finding an end by stalling the motor against it is not supported.
+Finding an end by stalling the motor against it takes drivers that can tell, on [boards of the printer's own](boards.md#without-a-switch).
 
 ## Measured with the printer
 
@@ -145,8 +145,8 @@ value has no source, or is missing without being asked for or measured.
 They are the part of a Klipper `printer.cfg` that is about the machine, read by
 `hs_cnc::Settings`, up to 40,000 bytes with macros. What is about the board (`[mcu]`, step pins,
 drivers) is the device's own and left out. Of a pin only `!` counts, for one that
-works the other way round, but for [what not every machine has](#pins). A board on the print head
-that is on a CAN bus is used as it is, with its pins and its driver ([`head.md`](head.md#settings)).
+works the other way round, but for [what not every machine has](#pins). A printer may keep its own boards instead, all or
+some of them: those are used as they are, with their pins and their drivers ([`boards.md`](boards.md#settings)).
 
 | Section | |
 |---|---|
@@ -154,17 +154,19 @@ that is on a CAN bus is used as it is, with its pins and its driver ([`head.md`]
 | `[stepper_x]`, `_y`, `_z` | distances, steps, switches, homing |
 | `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too |
 | `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
-| `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed |
+| `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed. On a belt a single row |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |
 | `[verify_heater extruder]`, `heater_bed`, `[idle_timeout]` | as in Klipper, but for `gcode` |
 | `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
 | `[skew_correction]`, `[bed_tilt]`, `[screws_tilt_adjust]`, `[force_move]`, `[sdcard_loop]`, `[exclude_object]` | as in Klipper. Up to four `[skew_correction name]`, eight screws and nine `points` |
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
+| `[quad_gantry_level]`, `[z_tilt]`, `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [`boards.md`](boards.md#a-gantry-that-gets-level) |
+| `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [`boards.md`](boards.md#how-the-head-rings) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[needle]` | a needle that [puts parts on circuit boards](board.md#putting-parts-on). With `rotation_distance` (degrees that it goes in one turn of the motor), `microsteps`, and if you like `max_velocity` and `max_accel` in degrees, a motor turns it, on the pins of the extruder, so there can be no `[extruder]` then. Its vacuum is an `[output_pin vacuum]`. `x_offset` and `y_offset` as above |
-| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure |
+| `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure. `canbus`: `usb` if the CAN bus is over USB |
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
 | `[thermistor name]` | a sensor of its own, as in Klipper |
@@ -174,7 +176,7 @@ Heaters may have `control: pid` with its numbers, or `control: watermark`, which
 switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
 
 What it cannot do is said, with the section and the setting: other kinematics,
-finding an end by stalling the motor against it, sensors that need an amplifier, more than 4,000 steps a millimetre.
+finding an end by stalling a motor that is wired to this chip, sensors that need an amplifier, more than 4,000 steps a millimetre.
 
 ## Pins
 

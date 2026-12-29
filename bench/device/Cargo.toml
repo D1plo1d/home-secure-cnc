@@ -14,7 +14,7 @@ publish = false
 [dependencies]
 hs-motion = { path = "../../crates/hs-motion" }
 hs-cnc = { path = "../../crates/hs-cnc" }
-hs-head = { path = "../../crates/hs-head", features = ["bench"] }
+hs-boards = { path = "../../crates/hs-boards", features = ["bench"] }
 hs-see = { path = "../../home-safe/crates/hs-see" }
 libm = "0.2"
 

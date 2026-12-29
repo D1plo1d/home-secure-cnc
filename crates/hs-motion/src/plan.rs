@@ -676,6 +676,16 @@ impl<const N: usize> Planner<N> {
         self.held = false;
     }
 
+    /// What the machine may do.
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
+    /// Whether it is held.
+    pub(crate) fn is_held(&self) -> bool {
+        self.held
+    }
+
     /// Whether the plan is at rest and will stay so: held, or at its end.
     pub fn is_still(&self) -> bool {
         self.active.is_none() && self.speed2 == 0.0 && (self.held || self.is_empty())

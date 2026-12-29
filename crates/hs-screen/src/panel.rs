@@ -778,7 +778,7 @@ impl<F: Files> On<'_, F> {
             .filter(|p| !p.is_made())
             .count();
         let (title, text) = match (status.state, station.resting) {
-            (State::Homing, _) => ("Finding its place", String::new()),
+            (State::Homing, _) => (words::homes(status), String::new()),
             _ if status.moving => ("Moving", String::new()),
             (_, true) => ("Resting", "It gets nothing new to make.".into()),
             _ => (
@@ -833,7 +833,7 @@ impl<F: Files> On<'_, F> {
         };
         let cuts = status.tool != Kind::Printer;
         let doing = match status.state {
-            State::Homing => "Finding its place",
+            State::Homing => words::homes(status),
             State::Pausing => "Coming to a pause",
             State::Resuming if status.heating => "Warming up again",
             State::Resuming => "Going back to it",

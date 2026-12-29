@@ -302,6 +302,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         verify: Verify::NOZZLE,
     });
     let home = HomeConfig {
+        stalls: false,
         by_hand: false,
         at_max: false,
         at: 0.0,
@@ -310,6 +311,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         back_off: 2.0,
     };
     let profile = Profile {
+        hop: [0.0, 15.0, 50.0],
         tools: Tools::only(Kind::Printer),
         offset: [[0.0; 2]; 4],
         turns: false,
@@ -325,7 +327,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         probe: None,
         bed: None,
         belt: None,
-        heaters: [heater, heater, None, None],
+        heaters: [heater, heater, None, None, None, None, None, None],
         extras: hs_cnc::Extras::NONE,
         coldest: 170.0,
         lift: 10.0,
@@ -402,7 +404,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         }
         if ms % 100 == 0 {
             let start = now();
-            controller.tick(ms, [Some(205.0); 5]);
+            controller.tick(ms, [Some(205.0); hs_cnc::SENSORS]);
             tallies[2].add(now() - start);
         }
         controller.render(&mut out, Inputs::default());
@@ -418,43 +420,47 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     report("job", "all of 1 ms", &turn);
 }
 
-/// The board on a print head: a millisecond in which filament goes in fast and with pressure
-/// advance, so that every step comes a little sooner or later than the last.
-fn head(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
-    use hs_cnc::{HeadConfig, HeadPin};
-    let pin = HeadPin::new("PA0", 0, false).unwrap();
-    let config = HeadConfig {
-        uuid: [0; 6],
-        step: pin,
-        dir: pin,
-        enable: None,
-        driver: None,
-        heater: None,
-        fan: [None; 2],
-        nozzle_fan: [None; 2],
-        switches: [None; 5],
-    };
-    for (name, gap) in [("35 mm/s", 24.0f32), ("flat out", 6.0)] {
-        let mut bench = hs_head::bench::Bench::new(&config, 1_000_000);
+/// Boards of the printer's own: a millisecond in which filament goes in fast and with pressure
+/// advance, so that every step comes a little sooner or later than the last; and one in which X
+/// and Y go as fast as printers do as well, on a second board.
+fn boards(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
+    let head: &[&[u8]] = &[&[3]];
+    let all: &[&[u8]] = &[&[0, 1, 2], &[3]];
+    for (name, motors, gaps) in [
+        ("head 35 mm/s", head, [0.0f32, 0.0, 24.0]),
+        ("head flat out", head, [0.0, 0.0, 6.0]),
+        // 32 microsteps, 160 steps for a millimetre.
+        ("all 300 mm/s", all, [20.0, 31.0, 40.0]),
+        ("all 600 mm/s", all, [10.0, 13.0, 24.0]),
+    ] {
+        let mut bench = hs_boards::bench::Bench::new(motors, 1_000_000);
         let mut turn = Tally::default();
-        let (mut at, mut words, mut blocks) = (0.0f32, [0u16; 1000], 0);
+        let (mut at, mut words, mut blocks) = ([0.0f32; 3], [0u16; 1000], 0);
         for ms in 0..2000u32 {
             words.fill(0);
-            while at < 1000.0 {
-                words[at as usize] = 1 << 6;
-                at += gap * (1.0 + 0.3 * libm::sinf(ms as f32 * 0.02));
+            for (i, bit) in [0, 2, 6]
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| gaps[*i] > 0.0)
+            {
+                let at = &mut at[i];
+                while *at < 1000.0 {
+                    words[*at as usize] |= 1 << bit;
+                    *at += gaps[i] * (1.0 + 0.3 * libm::sinf(ms as f32 * 0.02 + i as f32));
+                }
+                *at -= 1000.0;
             }
-            at -= 1000.0;
             let start = now();
             let time = 1_000_000 + u64::from(ms) * 1000;
-            blocks += bench.turn(time, &words, [1 << 6, 1 << 7]);
+            blocks += bench.turn(time, &words, 8);
             turn.add(now() - start);
         }
+        let fault = bench.boards.fault();
         assert!(
-            bench.head.fault().is_none() && blocks > 500,
-            "{blocks} blocks"
+            fault.is_none() && blocks > 500,
+            "{fault:?}, {blocks} blocks"
         );
-        report("head", name, &turn);
+        report("boards", name, &turn);
     }
 }
 
@@ -576,7 +582,7 @@ mod bare_metal {
         super::delta(instructions, report);
         super::picture(instructions, report);
         super::job(instructions, report);
-        super::head(instructions, report);
+        super::boards(instructions, report);
         super::sight(instructions, report);
         let _ = writeln!(
             Console,
@@ -585,7 +591,7 @@ mod bare_metal {
             size_of::<super::Planner<128>>(),
             size_of::<super::Segment>(),
             size_of::<super::Controller<128>>(),
-            size_of::<hs_head::Head>()
+            size_of::<hs_boards::Boards>()
         );
         exit(false)
     }
@@ -608,6 +614,6 @@ fn main() {
     delta(now, report);
     picture(now, report);
     job(now, report);
-    head(now, report);
+    boards(now, report);
     sight(now, report);
 }

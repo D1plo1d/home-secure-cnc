@@ -12,7 +12,8 @@ publish = false
 
 [dependencies]
 hs-cnc = { path = "../crates/hs-cnc", features = ["lent"] }
-hs-head = { path = "../crates/hs-head" }
+hs-boards = { path = "../crates/hs-boards" }
+hs-usb = { path = "../crates/hs-usb" }
 hs-motion = { path = "../crates/hs-motion", features = ["lent"] }
 hs-screen = { path = "../crates/hs-screen" }
 hs-shop = { path = "../crates/hs-shop" }
@@ -28,8 +29,10 @@ esp-hal = { version = "1.3.0", features = ["esp32s31", "unstable"] }
 esp-rtos = { version = "0.5.0", features = ["esp32s31", "embassy", "esp-radio", "esp-alloc"] }
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s31", "unstable-hal"] }
 embassy-executor = "0.10.0"
+embassy-futures = "0.1"
 embassy-sync = "0.9"
 embassy-time = "0.5.2"
+embassy-usb-driver = "0.3"
 static_cell = "2"
 
 # With a way to read a USB camera: `home-safe/vendor/README.md`.
@@ -47,11 +50,13 @@ panic = "abort"
 # chip's library has to be, to run the program from external RAM.
 [profile.release.package.hs-motion]
 opt-level = 3
-[profile.release.package.hs-head]
+[profile.release.package.hs-boards]
 opt-level = 3
 # Looks at pictures while a machine waits for it.
 [profile.release.package.hs-see]
 opt-level = 3
+[profile.release.package.hs-usb]
+opt-level = "z"
 [profile.release.package.esp-hal]
 opt-level = 3
 [profile.release.package.esp-radio]

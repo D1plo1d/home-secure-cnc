@@ -1,46 +1,76 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A print head with a board of its own, which is Klipper's code for boards
-//! (`tools/head-board`), at the other end of a CAN bus that is not there either. Frames take as
-//! long on it as on a real one, and one goes at a time.
+//! Boards of a printer's own, which are Klipper's code for boards (`tools/own-board`), at the
+//! other end of a CAN bus or of serial wires that are not there either. Everything takes as long
+//! on them as on real ones, and on a bus one frame goes at a time.
 
-use hs_cnc::{HEAD_PINS, HeadConfig, Inputs, Outputs, Settings, Thermistor};
-use hs_head::{Frame, Head, Power, Words};
+use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
+use hs_cnc::{Colour, Does, FilamentSensor, HEATERS, Inputs, Outputs, Settings};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
 
-/// Ticks a second of the board's clock, as it says.
+/// Ticks a second of a board's clock, as it says.
 const HERTZ: f64 = 64e6;
-/// What it is called. Klipper makes that out of the chip's own number.
+/// What it is called, whose name is none: Klipper makes that out of the chip's own number.
 pub const UUID: &str = "ef8cf24c2b30";
+/// And the second, whose name is `mainboard`.
+pub const MAIN_UUID: &str = "d13b37b7eca8";
 /// Frames that the chip keeps to be sent.
 const SENDS: usize = 4;
 /// Bits of a frame but for its data, with some that have to be put in between.
 const AROUND: u32 = 55;
+/// Bits a second over USB, as far as anything of that is noticed here.
+const USB: u32 = 6_000_000;
 
-/// Where the board is, if it was built.
+/// Where the boards are, if they were built.
 pub fn built() -> Option<PathBuf> {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/head-board/board");
-    let path = std::env::var("HEAD_BOARD").unwrap_or(root.into());
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/own-board");
+    let path = std::env::var("OWN_BOARD").unwrap_or(root.into());
     let path = PathBuf::from(path);
-    path.exists().then_some(path)
+    path.join("can").exists().then_some(path)
 }
 
-/// The board, the bus, and what this chip knows of them.
-pub struct Board {
-    /// This chip's end.
-    pub head: Head,
-    config: HeadConfig,
-    sensor: Thermistor,
-    closes: [bool; 5],
-    probe_is_z: bool,
+/// The number of a pin.
+fn number(name: &str) -> u8 {
+    if name == "ADC_TEMPERATURE" {
+        return 127;
+    }
+    let (port, pin) = name[1..].split_at(1);
+    (port.as_bytes()[0] - b'A') * 16 + pin.parse::<u8>().expect("a pin")
+}
+
+/// What is on a pin that switches something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum On {
+    /// The step and the direction of this one of the board's motors.
+    Step(usize),
+    Dir(usize),
+    /// What this one of its jobs does.
+    Job(usize),
+    /// What switches this one of its motors on.
+    Enable(usize),
+}
+
+/// A pin that switches something.
+struct Out {
+    pin: u8,
+    inverted: bool,
+    what: On,
+    is: bool,
+    /// For how many ticks it was on, and since when it is.
+    lit: u64,
+    since: Option<u64>,
+}
+
+/// One board.
+struct Own {
     process: Child,
     to: ChildStdin,
     from: ChildStdout,
-    /// Bits a second that the bus really has.
-    pub rate: u32,
+    at: At,
     /// How much faster its clock is than it says, and when that began, in microseconds: from
     /// zero, as on a chip that is switched on. It wraps round after a minute.
     drift: f64,
@@ -49,194 +79,353 @@ pub struct Board {
     anew: bool,
     /// How far it has got, in its ticks.
     until: u64,
+    outs: Vec<Out>,
+    /// Which sensors its converter reads.
+    sensors: Vec<usize>,
+    inputs: [u64; 2],
+    analog: [u16; 8],
+    held: u16,
+    /// What its accelerometer has measured, if it has one.
+    shook: Option<Vec<[i16; 3]>>,
+    /// What it has said, and is still to go over the bus or its wire.
+    says: VecDeque<Frame>,
+    /// When its wire is free again, there and back.
+    busy: [f64; 2],
+    /// What goes to it over that.
+    hears: VecDeque<(f64, Frame)>,
+    comes: VecDeque<(f64, Frame)>,
+    list: Vec<u8>,
+}
+
+/// The boards, the ways to them, and what this chip knows of them.
+pub struct Sim {
+    /// This chip's end.
+    pub boards: Boards,
+    wiring: Arc<Wiring>,
+    settings: Box<Settings>,
+    own: Vec<Own>,
+    /// Bits a second that the bus really has.
+    pub rate: u32,
     sends: VecDeque<Frame>,
     comes: VecDeque<Frame>,
-    /// What its pins are at, by [`HeadConfig::pins`].
-    pins: [bool; HEAD_PINS],
-    numbers: [Option<u8>; HEAD_PINS],
-    /// Bits of what is wired to its pins, and what its converter reads.
-    inputs: u64,
-    analog: u16,
-    /// Whether the cable is in, and whether its motor's driver has power.
+    /// Whether the cables are in, and whether what drives motors has power.
     pub plugged: bool,
     /// See `plugged`.
     pub powered: bool,
-    /// Whether the nozzle's sensor is.
+    /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
+    /// Whether an accelerometer that is wired to one is there, and says anything.
+    pub has_accelerometer: bool,
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
-    list: Vec<u8>,
-    heated: u64,
-    heated_since: Option<u64>,
-    /// Steps that it has made.
-    pub steps: u64,
-    /// What it has said to its motor in this millisecond, and at which microsecond: a step, or
+    /// What one of them has not got that it would need.
+    pub lacks: Option<String>,
+    /// Steps that every motor has made: by its axis and which it is, forwards and all.
+    pub steps: [[(i64, u64); 4]; 4],
+    /// What has been said to a motor in this millisecond, and at which microsecond: a step, or
     /// which way.
-    motor: VecDeque<(usize, Option<bool>)>,
-    dir: bool,
+    motors: [VecDeque<(usize, Option<bool>)>; 4],
+    dirs: [[bool; 4]; 4],
     /// The most frames that waited here at once.
     pub waited: usize,
+    /// How much of the time the bus has been busy, at most, in any tenth of a second.
+    pub busiest: f64,
+    /// For how long what waited for a serial wire kept that busy, at most, in milliseconds.
+    pub backlog: f64,
+    /// All of that, and how many tenths of a second.
+    pub busy: (f64, f64),
+    used: f64,
 }
 
-impl Board {
-    /// The one of a machine that is set up like this, and has been on for `ms` milliseconds.
-    pub fn new(path: &Path, settings: &Settings, ms: u32) -> Self {
-        let config = settings.head.expect("it has a board on its head");
-        let sensor = settings.sensors[0];
-        let mut process = Command::new(path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the board runs");
-        let number = |name: &str| {
-            let (port, pin) = name.strip_prefix('P')?.split_at(1);
-            Some((port.as_bytes()[0] - b'A') * 16 + pin.parse::<u8>().ok()?)
-        };
+impl Sim {
+    /// The boards of a machine that is set up like this, and has been on for `ms` milliseconds.
+    pub fn new(path: &Path, settings: &Settings, wiring: Wiring, ms: u32) -> Self {
+        let wiring = Arc::new(wiring);
+        let own = wiring.boards.iter().map(|board| Own::new(path, board, ms));
         Self {
-            head: Head::new(&config, &sensor, u64::from(ms) * 1000),
-            config,
-            sensor,
-            closes: settings.closes,
-            probe_is_z: settings.profile.probe.is_some_and(|probe| probe.homes),
-            to: process.stdin.take().expect("it is there"),
-            from: process.stdout.take().expect("it is there"),
-            process,
+            own: own.collect(),
+            boards: Boards::new(&wiring, u64::from(ms) * 1000),
+            wiring,
+            settings: Box::new(*settings),
             rate: 1_000_000,
-            drift: 37e-6,
-            begun: f64::from(ms) * 1000.0,
-            anew: false,
-            until: 0,
             sends: VecDeque::new(),
             comes: VecDeque::new(),
-            pins: [false; HEAD_PINS],
-            numbers: config.pins().map(|pin| number(pin?.name())),
-            inputs: u64::MAX,
-            analog: 0,
             plugged: true,
             powered: true,
             sensor_in: true,
+            has_accelerometer: true,
             loses: None,
             frames: 0,
-            list: Vec::new(),
-            heated: 0,
-            heated_since: None,
-            steps: 0,
-            motor: VecDeque::new(),
-            dir: false,
+            lacks: None,
+            steps: [[(0, 0); 4]; 4],
+            motors: Default::default(),
+            dirs: [[false; 4]; 4],
             waited: 0,
+            busiest: 0.0,
+            busy: (0.0, 0.0),
+            backlog: 0.0,
+            used: 0.0,
         }
     }
 
-    /// This chip starts anew, and the board does not.
+    /// This chip starts anew, and the boards do not.
     pub fn forget(&mut self, now: u32) {
-        self.head = Head::new(&self.config, &self.sensor, u64::from(now) * 1000);
+        self.boards = Boards::new(&self.wiring, u64::from(now) * 1000);
         self.sends.clear();
         self.comes.clear();
     }
 
-    fn ticks(&self, us: f64) -> u64 {
-        ((us - self.begun).max(0.0) * HERTZ * 1e-6 * (1.0 + self.drift)) as u64
-    }
-
-    /// The switches and the sensor, as they are at the moment; and what is known of them here.
-    pub(crate) fn look(&mut self, ms: u32, inputs: &mut Inputs, nozzle: f32) {
+    /// The switches and the sensors, as they are at the moment; and what is known of them here.
+    /// `at_end` is for which of X, Y and Z the head has been stopped by the machine's end.
+    pub(crate) fn look(
+        &mut self,
+        ms: u32,
+        inputs: &mut Inputs,
+        temps: [f32; HEATERS],
+        at_end: [bool; 3],
+    ) {
+        let closes = self.settings.closes;
+        let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
-        if self.probe_is_z {
+        if probe_is_z {
             probe = home[2];
             home[2] = false;
         }
-        let pressed = [home[0], home[1], home[2], probe, !inputs.no_filament];
-        for (i, pressed) in pressed.into_iter().enumerate() {
-            let closes = self.closes[if i == 3 && self.probe_is_z { 2 } else { i }];
-            if let Some(pin) = self.numbers[11 + i] {
-                let low = pressed == closes;
-                self.inputs = self.inputs & !(1 << pin) | u64::from(!low) << pin;
+        let pressed = [
+            home[0],
+            home[1],
+            home[2],
+            probe,
+            match self.settings.profile.sensor {
+                FilamentSensor::Wheel(_) => inputs.wheel,
+                _ => !inputs.no_filament,
+            },
+            inputs.presses.0,
+        ];
+        for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
+            let mut sensors = own.sensors.iter().enumerate();
+            for job in &board.jobs {
+                match job.does {
+                    Does::Feels(at) => {
+                        let i = usize::from(at);
+                        if board.stalls.get(i).is_some_and(Option::is_some) {
+                            continue;
+                        }
+                        let closes = closes[if i == 3 && probe_is_z { 2 } else { i }];
+                        let pin = number(&job.pin.name);
+                        let bit = 1 << (pin % 64);
+                        let to = &mut own.inputs[usize::from(pin / 64)];
+                        let low = pressed[i] == closes;
+                        *to = *to & !bit | if low { 0 } else { bit };
+                    }
+                    Does::Reads(..) => {
+                        let Some((k, at)) = sensors.next() else {
+                            continue;
+                        };
+                        let share = match *at == 0 && !self.sensor_in {
+                            true => 1.0,
+                            false => job.sensor.share_at(temps[*at]),
+                        };
+                        own.analog[k] = (share * 4095.0).round() as u16;
+                    }
+                    Does::Warms(..) => {
+                        // 40 °C, as this chip has written that down.
+                        if let Some((k, _)) = sensors.next() {
+                            own.analog[k] = 943 + (1191 - 943) / 8;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            own.held = 0;
+            let drivers = board.motors.iter().filter(|motor| motor.driver.is_some());
+            for (i, motor) in drivers.enumerate() {
+                if at_end.get(usize::from(motor.axis)) == Some(&true) {
+                    own.held |= 1 << i;
+                }
             }
         }
-        let share = match self.sensor_in {
-            true => self.sensor.share_at(nozzle),
-            false => 1.0,
-        };
-        self.analog = (share * 4095.0).round() as u16;
         let now = u64::from(ms) * 1000;
-        let on_it = self.config.switches.map(|pin| pin.is_some());
-        // Until it is known there is nothing.
-        for i in 0..3 {
-            let known = on_it[i] || (i == 2 && self.probe_is_z && on_it[3]);
-            inputs.home[i] &= !known;
+        self.boards.look(now, closes, probe_is_z, inputs);
+    }
+
+    /// What this chip knows of what their sensors read.
+    pub(crate) fn read(&self, ms: u32, readings: &mut [Option<f32>]) {
+        self.boards.read(u64::from(ms) * 1000, readings);
+    }
+
+    /// What an accelerometer measures in this millisecond.
+    pub(crate) fn shook(&mut self, samples: &[[i16; 3]]) {
+        for shook in self.own.iter_mut().filter_map(|own| own.shook.as_mut()) {
+            shook.extend(samples);
         }
-        inputs.probe &= !on_it[3];
-        self.head.look(now, self.closes, self.probe_is_z, inputs);
     }
 
-    /// What this chip knows of the nozzle.
-    pub(crate) fn nozzle(&self, ms: u32) -> Option<f32> {
-        self.head.nozzle(u64::from(ms) * 1000)
+    pub(crate) fn set(&mut self, ms: u32, outputs: &Outputs, holds: bool) {
+        self.boards.set(u64::from(ms) * 1000, outputs, holds);
     }
 
-    pub(crate) fn set(&mut self, outputs: &Outputs, holds: bool) {
-        self.head.set(Power {
-            heat: outputs.heat[0],
-            fan: outputs.fan,
-            nozzle_fan: outputs.nozzle_fan,
-            holds,
-        });
+    /// Tells the lights that are on them.
+    pub(crate) fn set_light(&mut self, colour: &Colour) {
+        self.boards.set_light(colour);
     }
 
-    /// The share of the time that its heater was on, since this was last asked.
-    pub(crate) fn heated(&mut self) -> f32 {
-        if let Some(since) = &mut self.heated_since {
-            self.heated += self.until - core::mem::replace(since, self.until);
+    /// The share of the last tenth of a second that something was on, if it is on one of them:
+    /// a heater, by which of the machine's it is.
+    pub(crate) fn heated(&mut self) -> [Option<f32>; HEATERS] {
+        let mut out = [None; HEATERS];
+        for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
+            let until = own.until;
+            for one in &mut own.outs {
+                let On::Job(job) = one.what else { continue };
+                if let Some(since) = &mut one.since {
+                    one.lit += until - core::mem::replace(since, until);
+                }
+                let share = core::mem::take(&mut one.lit) as f32 / (0.1 * HERTZ as f32);
+                let at = match board.jobs[job].does {
+                    Does::Heats(at) => usize::from(at),
+                    Does::Slot {
+                        at, heats: true, ..
+                    } => {
+                        let mut all = self.settings.profile.extras.all.iter().flatten();
+                        let Some(heater) = all.find_map(|extra| match extra.what {
+                            hs_cnc::What::Heater(heater, slot) if slot == at => Some(heater),
+                            _ => None,
+                        }) else {
+                            continue;
+                        };
+                        usize::from(heater)
+                    }
+                    _ => continue,
+                };
+                out[at] = Some(share);
+            }
         }
-        core::mem::take(&mut self.heated) as f32 / (0.1 * HERTZ as f32)
+        out
     }
 
-    /// Whether a pin of [`HeadConfig::pins`] is on.
-    pub fn is_on(&self, pin: usize) -> bool {
-        let inverted = self.config.pins()[pin].is_some_and(|pin| pin.inverted);
-        self.pins[pin] != inverted
+    /// Whether what does this is on, if there is one.
+    pub fn is_on(&self, does: impl Fn(&Does) -> bool) -> Option<bool> {
+        self.own
+            .iter()
+            .zip(&self.wiring.boards)
+            .find_map(|(own, board)| {
+                let mut outs = own.outs.iter();
+                outs.find_map(|out| match out.what {
+                    On::Job(job) if does(&board.jobs[job].does) => Some(out.is != out.inverted),
+                    _ => None,
+                })
+            })
     }
 
-    pub(crate) fn play(&mut self, ms: u32, behind: u32, words: &[u16]) {
+    /// Whether the motor with these steps holds.
+    pub fn holds(&self, axis: u8) -> Option<bool> {
+        self.own
+            .iter()
+            .zip(&self.wiring.boards)
+            .find_map(|(own, board)| {
+                let mut outs = own.outs.iter();
+                outs.find_map(|out| match out.what {
+                    On::Enable(motor) if board.motors[motor].axis == axis => {
+                        Some(out.is != out.inverted)
+                    }
+                    _ => None,
+                })
+            })
+    }
+
+    pub(crate) fn play(
+        &mut self,
+        ms: u32,
+        behind: u32,
+        words: &[u16],
+        near: bool,
+        arms: Option<u8>,
+        moves: Moves,
+    ) {
         let now = u64::from(ms) * 1000;
-        self.tend(now);
-        let at = u64::from(ms + behind) * 1000;
-        self.head.play(now, at, words, [1 << 6, 1 << 7]);
+        self.boards
+            .play(now, u64::from(ms + behind) * 1000, words, moves);
+        self.tend(now, near, arms);
     }
 
     /// What this chip does about it every now and then.
-    fn tend(&mut self, now: u64) {
+    fn tend(&mut self, now: u64, near: bool, arms: Option<u8>) {
         while let Some(frame) = self.comes.pop_front() {
-            self.head.hear(now, &frame);
+            self.boards.hear(now, &frame);
         }
-        if let Some((at, bytes)) = self.head.piece() {
-            if at == 0 {
-                self.list.clear();
+        for (i, own) in self.own.iter_mut().enumerate() {
+            let Some(board) = self.boards.board(i) else {
+                continue;
+            };
+            while own.comes.front().is_some_and(|(at, _)| *at <= now as f64)
+                && let Some((_, frame)) = own.comes.pop_front()
+            {
+                board.hear(now, &frame.data[..usize::from(frame.len)]);
             }
-            self.list.extend_from_slice(bytes);
-            let is_all = bytes.is_empty();
-            self.head.took();
-            if is_all {
-                let words = Words::read(&self.list, &self.config);
-                self.head.set_words(now, words.as_ref());
+            if let Some((at, bytes)) = board.piece() {
+                if at == 0 {
+                    own.list.clear();
+                }
+                own.list.extend_from_slice(bytes);
+                let is_all = bytes.is_empty();
+                board.took();
+                if is_all {
+                    let words = Words::read(&own.list);
+                    let program = words.map(|words| Program::new(&self.wiring.boards[i], &words));
+                    if let Some(Err(why)) = &program {
+                        self.lacks = Some(why.clone());
+                    }
+                    let program = program.and_then(Result::ok).map(Box::new);
+                    board.set_program(now, program);
+                }
             }
         }
-        self.head.tend(now);
+        self.boards.tend(now, near, arms);
         // The chip sends those that wait in any order, so there are no more before all are gone.
         if self.sends.is_empty() {
             for _ in 0..SENDS {
-                self.sends.extend(self.head.say(now));
+                self.sends.extend(self.boards.say(now));
+            }
+        }
+        for (i, own) in self.own.iter_mut().enumerate() {
+            let baud = match own.at {
+                At::Can(_) => continue,
+                At::Serial(_, baud) => baud,
+                At::Usb(_) => USB,
+            };
+            let Some(board) = self.boards.board(i) else {
+                continue;
+            };
+            // What the chip keeps goes out at the pace of the wire.
+            own.busy[0] = own.busy[0].max(now as f64);
+            while own.busy[0] < now as f64 + 1500.0
+                && let Some((data, len)) = board.say(now)
+            {
+                own.busy[0] += len as f64 * 1e7 / f64::from(baud);
+                let len = len as u8;
+                own.hears
+                    .push_back((own.busy[0], Frame { id: 0, data, len }));
+            }
+            if matches!(own.at, At::Serial(..)) {
+                let waits = (own.busy[0] - now as f64) / 1000.0;
+                self.backlog = self.backlog.max(waits);
             }
         }
     }
 
-    /// Goes on by a millisecond, and has the extruder's motor do what the board says in these
+    /// Goes on by a millisecond, and has the motors that are on boards do what those say in these
     /// pulses, whatever they were.
-    pub(crate) fn run(&mut self, ms: u32, words: &mut [u16]) {
-        for word in words.iter_mut() {
-            *word &= !(3 << 6);
+    pub(crate) fn run(&mut self, ms: u32, words: &mut [u16], near: bool, arms: Option<u8>) {
+        let takes = *self.boards.takes();
+        for (axis, taken) in takes.motors.into_iter().enumerate() {
+            if taken {
+                words
+                    .iter_mut()
+                    .for_each(|word| *word &= !(3 << (2 * axis)));
+            }
         }
         let start = f64::from(ms) * 1000.0;
         let mut at = 0.0;
@@ -244,99 +433,315 @@ impl Board {
         let mut quiet = false;
         while at < 1000.0 {
             if at >= 500.0 && !core::mem::replace(&mut looked, true) {
-                self.tend(ms as u64 * 1000 + at as u64);
+                self.tend(ms as u64 * 1000 + at as u64, near, arms);
             }
-            // The next frame, if there is one: what is said here goes first.
-            let sends = self.sends.pop_front();
-            let bits = AROUND + 9 * sends.map_or(8, |frame| u32::from(frame.len));
+            // The next frame, if there is one: who has the lowest number goes first.
+            let mut frame = self.sends.front().map(|frame| (frame.id, None));
+            for (i, own) in self.own.iter().enumerate() {
+                if let (At::Can(_), Some(says)) = (&own.at, own.says.front())
+                    && frame.is_none_or(|(id, _)| says.id < id)
+                {
+                    frame = Some((says.id, Some(i)));
+                }
+            }
+            let frame = frame.and_then(|(_, from)| {
+                let frame = match from {
+                    None => self.sends.pop_front(),
+                    Some(i) => self.own[i].says.pop_front(),
+                };
+                Some((from, frame?))
+            });
+            let bits = AROUND + 9 * frame.map_or(8, |(_, frame)| u32::from(frame.len));
             let mut takes = f64::from(bits) * 1e6 / f64::from(self.rate);
-            if sends.is_none() && quiet {
+            if frame.is_some() {
+                self.used += takes.min(1000.0 - at);
+            } else if quiet {
                 // Nobody says anything. It is looked at less often then, which is slower to
                 // answer than a real one is.
                 takes = takes.max(250.0);
             }
             let end = (at + takes).min(1000.0);
-            let heard = sends.filter(|_| self.arrives());
-            let from = self.ticks(start + at);
-            let (frames, events) = self.exchange(from, self.ticks(start + end), heard);
-            if core::mem::take(&mut self.anew) {
-                self.begun = start + end;
-            }
-            quiet = frames.is_empty();
-            for frame in frames {
-                if self.arrives() {
-                    self.comes.push_back(frame);
+            quiet = frame.is_none();
+            let arrives = frame.is_some() && self.arrives();
+            for i in 0..self.own.len() {
+                let mut heard = Vec::new();
+                match self.own[i].at {
+                    At::Can(_) => {
+                        if let Some((from, frame)) = frame
+                            && from != Some(i)
+                            && arrives
+                        {
+                            heard.push(frame);
+                        }
+                    }
+                    _ => {
+                        while let Some((when, frame)) = self.own[i].hears.front().copied()
+                            && when < start + end
+                        {
+                            self.own[i].hears.pop_front();
+                            if self.plugged {
+                                heard.push(frame);
+                            }
+                        }
+                    }
+                }
+                let own = &mut self.own[i];
+                let from = own.ticks(start + at);
+                let until = own.ticks(start + end);
+                let (frames, events) =
+                    own.exchange(from, until, &heard, (self.powered, self.has_accelerometer));
+                if core::mem::take(&mut own.anew) {
+                    own.begun = start + end;
+                }
+                let baud = match own.at {
+                    At::Can(_) => 0,
+                    At::Serial(_, baud) => baud,
+                    At::Usb(_) => USB,
+                };
+                for frame in frames {
+                    quiet = false;
+                    if baud == 0 {
+                        own.says.push_back(frame);
+                        continue;
+                    }
+                    own.busy[1] = own.busy[1].max(start + at);
+                    own.busy[1] += f64::from(frame.len) * 1e7 / f64::from(baud);
+                    if self.plugged {
+                        own.comes.push_back((own.busy[1], frame));
+                    }
+                }
+                let from = own.ticks(start);
+                for (when, pin, value) in events {
+                    let us = when.saturating_sub(from) as f64 / (HERTZ * 1e-6);
+                    self.changed(i, when, us as usize, pin, value);
                 }
             }
-            for (when, pin, value) in events {
-                let us = when.saturating_sub(self.ticks(start)) as f64 / (HERTZ * 1e-6);
-                self.changed(when, us as usize, pin, value);
+            if let Some((Some(_), frame)) = frame
+                && arrives
+            {
+                self.comes.push_back(frame);
             }
             at = end;
         }
+        if ms.is_multiple_of(100) {
+            let used = core::mem::take(&mut self.used) / 1e5;
+            self.busiest = self.busiest.max(used);
+            self.busy.0 += used;
+            self.busy.1 += 1.0;
+        }
         self.waited = self.waited.max(self.comes.len());
-        // The motor's driver sees them one after the other. What is read from words needs a
-        // microsecond in between.
+        for axis in (0..4).filter(|axis| takes.motors[*axis]) {
+            self.move_motor(axis, words);
+        }
+    }
+
+    /// The motor's driver sees its steps one after the other. What is read from words needs a
+    /// microsecond in between.
+    fn move_motor(&mut self, axis: usize, words: &mut [u16]) {
         let mut from = 1;
-        let mut said = core::mem::take(&mut self.motor);
+        let mut said = core::mem::take(&mut self.motors[axis]);
+        let mut dir = self.dirs[axis][0];
         for (i, word) in words.iter_mut().enumerate() {
             if i >= from && said.front().is_some_and(|(us, _)| *us <= i) {
                 match said.pop_front() {
-                    Some((_, Some(high))) => self.dir = high,
-                    _ => *word |= 1 << 6,
+                    Some((_, Some(high))) => dir = high,
+                    _ => *word |= 1 << (2 * axis),
                 }
                 from = i + 2;
             }
-            *word |= u16::from(self.dir) << 7;
+            *word |= u16::from(dir) << (2 * axis + 1);
         }
+        self.dirs[axis][0] = dir;
         said.iter_mut().for_each(|(us, _)| *us = 0);
-        self.motor = said;
+        self.motors[axis] = said;
     }
 
     /// Whether a frame gets there.
     fn arrives(&mut self) -> bool {
         self.frames += 1;
         let lost = self.loses.is_some_and(|n| self.frames.is_multiple_of(n));
-        self.plugged && self.head.rate() == self.rate && !lost
+        self.plugged && self.boards.rate() == Some(self.rate) && !lost
     }
 
-    fn changed(&mut self, when: u64, us: usize, pin: u8, value: bool) {
-        for i in 0..HEAD_PINS {
-            if self.numbers[i] != Some(pin) {
-                continue;
-            }
-            self.pins[i] = value;
-            match i {
-                0 if self.is_on(0) => {
-                    self.steps += 1;
-                    self.motor.push_back((us, None));
+    fn changed(&mut self, i: usize, when: u64, us: usize, pin: u8, value: bool) {
+        let board = &self.wiring.boards[i];
+        for out in self.own[i].outs.iter_mut().filter(|out| out.pin == pin) {
+            out.is = value;
+            let is_on = value != out.inverted;
+            match out.what {
+                On::Step(motor) if is_on => {
+                    let motor = &board.motors[motor];
+                    let (axis, which) = (usize::from(motor.axis), usize::from(motor.which));
+                    let steps = &mut self.steps[axis][which];
+                    let forwards = match which {
+                        // Its way is found out below, once its turn comes.
+                        0 => {
+                            self.motors[axis].push_back((us, None));
+                            self.motors[axis]
+                                .iter()
+                                .rev()
+                                .find_map(|(_, dir)| *dir)
+                                .unwrap_or(self.dirs[axis][0])
+                        }
+                        _ => self.dirs[axis][which],
+                    };
+                    steps.0 += if forwards != motor.dir.inverted {
+                        1
+                    } else {
+                        -1
+                    };
+                    steps.1 += 1;
                 }
-                1 => self.motor.push_back((us, Some(value))),
-                5 if self.is_on(5) => self.heated_since = Some(when),
-                5 => {
-                    if let Some(since) = self.heated_since.take() {
-                        self.heated += when.saturating_sub(since);
+                On::Dir(motor) => {
+                    let motor = &board.motors[motor];
+                    let (axis, which) = (usize::from(motor.axis), usize::from(motor.which));
+                    match which {
+                        0 => self.motors[axis].push_back((us, Some(value))),
+                        _ => self.dirs[axis][which] = value,
+                    }
+                }
+                On::Job(_) if is_on => out.since = out.since.or(Some(when)),
+                On::Job(_) => {
+                    if let Some(since) = out.since.take() {
+                        out.lit += when.saturating_sub(since);
                     }
                 }
                 _ => {}
             }
         }
     }
+}
+
+impl Own {
+    fn new(path: &Path, board: &hs_boards::Wired, ms: u32) -> Self {
+        // Of a board on a CAN bus the simulated chip's name makes its number.
+        let name = match board.at {
+            At::Can(uuid) if hex(uuid) == MAIN_UUID => "mainboard",
+            _ => "a board that is not there",
+        };
+        let mut arguments = vec![name.to_string()];
+        let mut sensors = Vec::new();
+        for job in &board.jobs {
+            if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
+                arguments.push(format!("adc={}", number(&job.pin.name)));
+                sensors.push(usize::from(at));
+            }
+        }
+        for (i, motor) in board.motors.iter().enumerate() {
+            let Some(driver) = &motor.driver else {
+                continue;
+            };
+            let stalls = board.stalls.iter().position(|at| *at == Some(i as u8));
+            let diag = board
+                .jobs
+                .iter()
+                .find(|job| matches!(job.does, Does::Feels(at) if Some(usize::from(at)) == stalls));
+            let diag = diag.map_or(String::new(), |job| format!(",{}", number(&job.pin.name)));
+            arguments.push(match &driver.wires {
+                Wires::Uart { rx, address, .. } => {
+                    format!("uart={},{address}{diag}", number(&rx.name))
+                }
+                Wires::Spi { cs, soft, .. } => {
+                    let [miso, mosi, clock] = match soft {
+                        Some(soft) => [0, 1, 2].map(|i| number(&soft[i].name)),
+                        None => [126, 125, 124],
+                    };
+                    format!("spi={},{clock},{mosi},{miso}{diag}", number(&cs.name))
+                }
+            });
+        }
+        for one in &board.shakes {
+            if let Wires::Spi { cs, soft: None, .. } = &one.wires {
+                arguments.push(format!("adxl={}", number(&cs.name)));
+            }
+        }
+        let kind = match board.at {
+            At::Can(_) => "can",
+            _ => "serial",
+        };
+        let mut process = Command::new(path.join(kind))
+            .args(&arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the board runs");
+        let mut outs = Vec::new();
+        let mut add = |pin: &hs_boards::Pin, what: On| {
+            outs.push(Out {
+                pin: number(&pin.name),
+                inverted: pin.inverted,
+                what,
+                is: pin.inverted,
+                lit: 0,
+                since: None,
+            });
+        };
+        for (i, motor) in board.motors.iter().enumerate() {
+            add(&motor.step, On::Step(i));
+            add(&motor.dir, On::Dir(i));
+            if let Some(enable) = &motor.enable {
+                add(enable, On::Enable(i));
+            }
+        }
+        for (i, job) in board.jobs.iter().enumerate() {
+            add(&job.pin, On::Job(i));
+        }
+        Self {
+            to: process.stdin.take().expect("it is there"),
+            from: process.stdout.take().expect("it is there"),
+            process,
+            at: board.at.clone(),
+            drift: 37e-6,
+            begun: f64::from(ms) * 1000.0,
+            anew: false,
+            until: 0,
+            outs,
+            sensors,
+            inputs: [u64::MAX; 2],
+            analog: [4095; 8],
+            held: 0,
+            shook: (!board.shakes.is_empty()).then(Vec::new),
+            says: VecDeque::new(),
+            busy: [0.0; 2],
+            hears: VecDeque::new(),
+            comes: VecDeque::new(),
+            list: Vec::new(),
+        }
+    }
+
+    fn ticks(&self, us: f64) -> u64 {
+        ((us - self.begun).max(0.0) * HERTZ * 1e-6 * (1.0 + self.drift)) as u64
+    }
 
     fn exchange(
         &mut self,
         from: u64,
         until: u64,
-        frame: Option<Frame>,
+        heard: &[Frame],
+        (powered, has_accelerometer): (bool, bool),
     ) -> (Vec<Frame>, Vec<(u64, u8, bool)>) {
         let mut out = Vec::new();
         out.extend(from.to_le_bytes());
         out.extend(until.to_le_bytes());
-        out.extend(self.inputs.to_le_bytes());
-        out.extend(self.analog.to_le_bytes());
-        out.push(u8::from(self.powered));
-        out.push(u8::from(frame.is_some()));
-        if let Some(frame) = frame {
+        self.inputs
+            .iter()
+            .for_each(|is| out.extend(is.to_le_bytes()));
+        self.analog
+            .iter()
+            .for_each(|is| out.extend(is.to_le_bytes()));
+        out.extend(self.held.to_le_bytes());
+        out.push(u8::from(powered));
+        let shook = self.shook.iter_mut().flat_map(core::mem::take);
+        let shook: Vec<_> = shook.filter(|_| has_accelerometer).collect();
+        out.push(if has_accelerometer {
+            shook.len() as u8
+        } else {
+            255
+        });
+        let shook = shook.into_iter().flatten();
+        shook.for_each(|is| out.extend(is.to_le_bytes()));
+        out.push(heard.len() as u8);
+        for frame in heard {
             out.extend(frame.id.to_le_bytes());
             out.push(frame.len);
             out.extend(frame.data);
@@ -349,13 +754,10 @@ impl Board {
         if count[0] == 255 {
             // Its pins do nothing any more, and a resistor turns off what they switched.
             count[0] = 0;
-            let off = self
-                .config
-                .pins()
-                .map(|pin| pin.is_some_and(|pin| pin.inverted));
-            self.pins = off;
+            for out in &mut self.outs {
+                (out.is, out.since) = (out.inverted, None);
+            }
             self.anew = true;
-            self.heated_since = None;
         }
         for _ in 0..count[0] {
             let mut bytes = [0; 11];
@@ -381,7 +783,11 @@ impl Board {
     }
 }
 
-impl Drop for Board {
+fn hex(bytes: [u8; 6]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl Drop for Own {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();

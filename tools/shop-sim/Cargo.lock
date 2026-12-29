@@ -761,6 +761,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-boards"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "hs-camera"
 version = "0.0.0"
 dependencies = [
@@ -856,15 +865,6 @@ dependencies = [
 [[package]]
 name = "hs-film"
 version = "0.0.0"
-
-[[package]]
-name = "hs-head"
-version = "0.0.0"
-dependencies = [
- "hs-cnc",
- "libm",
- "miniz_oxide 0.8.9",
-]
 
 [[package]]
 name = "hs-look"
@@ -993,6 +993,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-shake"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-shelf"
 version = "0.0.0"
 dependencies = [
@@ -1004,9 +1013,11 @@ dependencies = [
 name = "hs-shop"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
  "hs-macro",
  "hs-see",
+ "hs-shake",
  "hs-wire",
  "libm",
 ]
@@ -1365,10 +1376,11 @@ dependencies = [
 name = "motion-sim"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
- "hs-head",
  "hs-macro",
  "hs-motion",
+ "hs-shake",
 ]
 
 [[package]]
@@ -1937,6 +1949,7 @@ dependencies = [
  "device-sim",
  "fatfs",
  "getrandom 0.4.4",
+ "hs-boards",
  "hs-card",
  "hs-cnc",
  "hs-crypto",
