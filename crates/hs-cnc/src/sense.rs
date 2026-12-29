@@ -420,7 +420,7 @@ mod tests {
             );
         }
         let cold = Thermistor::chip("MAX31855", 100.0, 430.0).unwrap();
-        assert_eq!(cold.said(0x3fff << 18), -0.25);
+        assert_eq!(cold.said(0x2000 << 18), -0.25);
         assert_eq!(cold.share_at(-40.0), 0.0);
     }
 

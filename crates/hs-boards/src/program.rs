@@ -11,7 +11,7 @@
 use crate::driver::Driver;
 use crate::shakes::Shakes;
 use crate::wire::Text;
-use crate::wiring::{Accelerometer, Board, Motor, Wires};
+use crate::wiring::{Accelerometer, Board, Motor, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -245,6 +245,68 @@ impl Maker<'_> {
         self.tell(say, &parts, &[])
     }
 
+    /// Tells something once and for all how much motors get.
+    fn pot(&mut self, pot: &Pot) -> Option<()> {
+        let oid = self.oid();
+        let words = self.words;
+        let pair = match &pot.wires {
+            Ok(wires) => {
+                let Wires::Spi { cs, .. } = wires else {
+                    return None;
+                };
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Pin, words.pin(&cs.name)?),
+                    (P::CsHigh, 0),
+                ];
+                self.tell(Say::ConfigSpi, &parts, &[])?;
+                self.wires(oid, wires)?;
+                for say in &pot.says {
+                    self.tell(Say::SpiSend, &[(P::Oid, oid)], say)?;
+                }
+                return Some(());
+            }
+            Err(pair) => pair,
+        };
+        self.tell(Say::ConfigPair, &[(P::Oid, oid)], &[])?;
+        let address = (P::Address2, pair.address.into());
+        match &pair.soft {
+            None => {
+                let bus = words.pair(pair.bus.as_deref())?;
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Bus2, bus),
+                    (P::Rate, pair.speed),
+                    address,
+                ];
+                self.tell(Say::HardPair, &parts, &[])?;
+            }
+            Some([clock, data]) => {
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Scl, words.pin(&clock.name)?),
+                    (P::Sda, words.pin(&data.name)?),
+                    (P::PulseTicks, self.ticks(0.500_001 / pair.speed as f32)),
+                    (P::Rate, pair.speed),
+                    address,
+                ];
+                let say = match words.can(Say::SoftPair) {
+                    true => Say::SoftPair,
+                    false => Say::OldSoftPair,
+                };
+                self.tell(say, &parts, &[])?;
+            }
+        }
+        let say = match words.can(Say::PairSend) {
+            true => Say::PairSend,
+            false => Say::OldPairSend,
+        };
+        for says in &pot.says {
+            self.tell(say, &[(P::Oid, oid)], says)?;
+        }
+        Some(())
+    }
+
     fn out(&mut self, pin: u32, value: bool, at_last: bool, longest: f32) -> Option<u32> {
         let oid = self.oid();
         let parts = [
@@ -358,6 +420,9 @@ impl Program {
         out.add_motors(&mut maker, &board.motors)?;
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
+        }
+        for pot in &board.pots {
+            maker.pot(pot)?;
         }
         for one in &board.shakes {
             out.add_shakes(&mut maker, one)?;
@@ -708,5 +773,124 @@ impl Lights {
         let to = (from + COLOURS).min(self.all.len());
         self.told = to;
         (from < to).then_some((from, to))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wiring::{Pair, Pin, Wiring};
+    use alloc::{format, vec};
+
+    /// What boards of Klipper's understand, as far as this goes. One that is older calls some of
+    /// it something else.
+    fn words(old: bool) -> Words {
+        let [soft, send] = match old {
+            true => [
+                "i2c_set_software_bus oid=%c scl_pin=%u sda_pin=%u rate=%u address=%u",
+                "i2c_write oid=%c data=%*s",
+            ],
+            false => [
+                "i2c_set_sw_bus oid=%c scl_pin=%u sda_pin=%u pulse_ticks=%u address=%u",
+                "i2c_transfer oid=%c write=%*s read_len=%u",
+            ],
+        };
+        let text = format!(
+            r#"{{"commands":{{"allocate_oids count=%c":1,"finalize_config crc=%u":2,
+            "config_spi oid=%c pin=%u cs_active_high=%c":3,
+            "spi_set_bus oid=%c spi_bus=%u mode=%u rate=%u":4,"spi_send oid=%c data=%*s":5,
+            "config_i2c oid=%c":6,"i2c_set_bus oid=%c i2c_bus=%u rate=%u address=%u":7,
+            "{soft}":8,"{send}":9}},"enumerations":{{"pin":{{"PC0":[32,8],"PD0":[48,8]}},
+            "i2c_bus":{{"twi":3}}}},"config":{{"CLOCK_FREQ":16000000}}}}"#
+        );
+        Words::unpacked(text.as_bytes()).unwrap()
+    }
+
+    fn pots(more: &str) -> Vec<Pot> {
+        let text = include_str!("../../hs-cnc/tests/ender3-v2.cfg");
+        let text = text.replace("/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0", "uart1");
+        let text = format!("{text}\n[home_secure]\nfilament_path: 80\n{more}");
+        let mut out = None;
+        let (_, wiring) = Wiring::read(&text, &mut out).unwrap_or_else(|why| panic!("{why:?}"));
+        wiring.boards[0].pots.clone()
+    }
+
+    /// The messages that a board with nothing else is told.
+    fn told(pots: Vec<Pot>, old: bool) -> Vec<Vec<u8>> {
+        let mut maker = Maker {
+            words: &words(old),
+            texts: Vec::new(),
+            crc: 0,
+            oids: 0,
+        };
+        for pot in &pots {
+            maker.pot(pot).unwrap();
+        }
+        let mut out = Vec::new();
+        let mut rest = &maker.texts[..];
+        while let [len, more @ ..] = rest {
+            let (text, more) = more.split_at((*len).into());
+            out.push(text.to_vec());
+            rest = more;
+        }
+        out
+    }
+
+    /// As in Klipper's settings for a RAMBo, a Smoothieboard and a MightyBoard.
+    #[test]
+    fn motors_get_as_much_as_the_settings_say() {
+        let rambo = "[ad5206 stepper_digipot]\nenable_pin: PD7\nscale: 2.08\nchannel_1: 1.34\n\
+                     channel_5: 1.1\nchannel_6: 2.08\n";
+        let rambo = pots(rambo);
+        assert_eq!(rambo[0].says, [[0, 165], [4, 135], [5, 255]]);
+        let rambo = told(rambo, false);
+        assert_eq!(rambo[0], [3, 0, 55, 0]);
+        assert_eq!(rambo.len(), 5);
+
+        let smoothie = "[mcp4451 one]\ni2c_address: 44\nscale: 2.25\nwiper_0: 1.0\nwiper_3: 2.25\n";
+        let smoothie = pots(smoothie);
+        let says: [&[u8]; 4] = [&[0x40, 0xff], &[0xa0, 0xff], &[0, 113], &[0x70, 255]];
+        assert_eq!(smoothie[0].says, says);
+        let smoothie = told(smoothie, false);
+        assert_eq!(smoothie[0], [6, 0]);
+        assert_eq!(
+            (smoothie[1][..3].to_vec(), smoothie[1].last()),
+            (vec![7, 0, 0], Some(&44))
+        );
+        assert_eq!(smoothie[4], [9, 0, 2, 0, 113, 0]);
+
+        let mighty = "[mcp4018 x_axis_pot]\ni2c_software_scl_pin: PC5\ni2c_software_sda_pin: PD3\n\
+                      wiper: 0.50\nscale: 0.773\n";
+        let mighty = pots(mighty);
+        let pin = |name: &str| Pin {
+            name: name.into(),
+            pull: 0,
+            inverted: false,
+        };
+        let pair = Pair {
+            soft: Some([pin("PC5"), pin("PD3")]),
+            bus: None,
+            speed: 100_000,
+            address: 0x2f,
+        };
+        assert_eq!(
+            (&mighty[0].wires, &mighty[0].says[..]),
+            (&Err(pair), &[vec![82]][..])
+        );
+        let [_, soft, send] = &told(mighty.clone(), false)[..] else {
+            panic!()
+        };
+        // Half a round is 80 of its ticks.
+        assert_eq!(
+            (&soft[..], &send[..]),
+            (&[8, 0, 37, 51, 80, 47][..], &[9, 0, 1, 82, 0][..])
+        );
+        let [_, _, send] = &told(mighty, true)[..] else {
+            panic!()
+        };
+        assert_eq!(send, &[9, 0, 1, 82]);
+
+        let four = pots("[mcp4728 dac]\nscale: 2.0\nchannel_a: 1.0\nchannel_d: 2.0\n");
+        assert_eq!(four[0].says, [[0x40, 0x88, 0x00], [0x46, 0x8f, 0xff]]);
     }
 }

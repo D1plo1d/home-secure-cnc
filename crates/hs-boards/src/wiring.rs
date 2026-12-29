@@ -121,6 +121,37 @@ pub struct Accelerometer {
     pub wires: Wires,
 }
 
+/// What is told once how much motors get, on boards that have such a thing in place of a screw:
+/// an AD5206, or one of Microchip's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pot {
+    /// By four wires, or by two.
+    pub wires: Result<Wires, Pair>,
+    /// What it is told, one after the other.
+    pub says: Vec<Vec<u8>>,
+}
+
+/// Two wires, on which each has an address.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pair {
+    /// Their clock and what is said, if the board has to do that by itself.
+    pub soft: Option<[Pin; 2]>,
+    /// Otherwise the board's name for them.
+    pub bus: Option<String>,
+    /// Bits a second.
+    pub speed: u32,
+    /// Who is meant.
+    pub address: u8,
+}
+
+/// Klipper's names for them, the addresses that they can have, and the usual one.
+const POTS: [(&str, [f32; 2], f32); 4] = [
+    ("ad5206", [0.0, 0.0], 0.0),
+    ("mcp4451", [44.0, 47.0], -1.0),
+    ("mcp4728", [0.0, 127.0], 96.0),
+    ("mcp4018", [0.0, 127.0], 47.0),
+];
+
 /// A board, and all that is wired to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Board {
@@ -137,6 +168,8 @@ pub struct Board {
     pub stalls: [Option<u8>; 3],
     /// Its accelerometers.
     pub shakes: Vec<Accelerometer>,
+    /// What says how much its motors get.
+    pub pots: Vec<Pot>,
 }
 
 /// All boards that a printer has of its own.
@@ -322,6 +355,7 @@ fn four(
     Ok(Wires::Spi {
         cs: match pin("cs_pin")? {
             None if config.get(section, "sensor_pin").is_some() => needs("sensor_pin")?,
+            None if config.get(section, "enable_pin").is_some() => needs("enable_pin")?,
             cs => cs.ok_or(wrong(kind, "cs_pin", Why::Missing))?,
         },
         soft,
@@ -398,6 +432,7 @@ impl Wiring {
                 jobs: Vec::new(),
                 stalls: [None; 3],
                 shakes: Vec::new(),
+                pots: Vec::new(),
             });
         }
         let mut wiring = Self {
@@ -431,6 +466,7 @@ impl Wiring {
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
+        wiring.add_pots(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -545,6 +581,112 @@ impl Wiring {
                 chip: None,
             });
         }
+    }
+
+    /// Finds what says how much motors get. What is on this chip's own pins is left out: it has
+    /// no motors that would need it.
+    fn add_pots(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for section in config.sections() {
+            let kind = section.split_once(' ').map_or("", |(kind, _)| kind);
+            let Some((kind, ends, usual)) = POTS.into_iter().find(|(known, ..)| *known == kind)
+            else {
+                continue;
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let name = match kind {
+                "ad5206" => on("enable_pin").map(|pin| pin.board),
+                _ => Some(config.get(section, "i2c_mcu").unwrap_or("mcu").trim()),
+            };
+            let mut boards = self.boards.iter_mut();
+            let Some(board) = name.and_then(|name| boards.find(|board| board.name == name)) else {
+                continue;
+            };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == board.name) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
+            let scale = or("scale", 1.0, f32::MIN_POSITIVE..=1e9)?;
+            // So much of `most`, if it says anything of that.
+            let is = |key: &'static str, most: f32| -> Result<Option<u16>, Wrong> {
+                let Some(_) = config.get(section, key) else {
+                    return Ok(None);
+                };
+                let share = or(key, 0.0, 0.0..=scale)? / scale;
+                Ok(Some((share * most + 0.5) as u16))
+            };
+            let mut says: Vec<Vec<u8>> = Vec::new();
+            match kind {
+                "ad5206" => {
+                    const KEYS: [&str; 6] = [
+                        "channel_1",
+                        "channel_2",
+                        "channel_3",
+                        "channel_4",
+                        "channel_5",
+                        "channel_6",
+                    ];
+                    for (i, key) in KEYS.into_iter().enumerate() {
+                        // Klipper's sum comes to one more than there is.
+                        let to = is(key, 256.0)?.map(|to| to.min(255) as u8);
+                        says.extend(to.map(|to| Vec::from([i as u8, to])));
+                    }
+                }
+                "mcp4451" => {
+                    // All of its parts are connected.
+                    says.extend([Vec::from([0x40, 0xff]), Vec::from([0xa0, 0xff])]);
+                    let keys = [
+                        ("wiper_0", 0),
+                        ("wiper_1", 1),
+                        ("wiper_2", 6),
+                        ("wiper_3", 7),
+                    ];
+                    for (key, at) in keys {
+                        let to = is(key, 255.0)?;
+                        says.extend(to.map(|to| Vec::from([at << 4, to as u8])));
+                    }
+                }
+                "mcp4728" => {
+                    let keys = ["channel_a", "channel_b", "channel_c", "channel_d"];
+                    for (i, key) in keys.into_iter().enumerate() {
+                        let to = is(key, 4095.0)?.map(u16::to_be_bytes);
+                        let say = |[a, b]: [u8; 2]| Vec::from([0x40 | (i as u8) << 1, a | 0x80, b]);
+                        says.extend(to.map(say));
+                    }
+                }
+                _ => {
+                    let to = is("wiper", 127.0)?.ok_or(wrong(kind, "wiper", Why::Missing))?;
+                    says.push(Vec::from([to as u8]));
+                }
+            }
+            let wires = if kind == "ad5206" {
+                Ok(four(config, (section, kind), &pin, (2e7, 0), [1, 1])?)
+            } else {
+                let [least, most] = ends;
+                if usual < 0.0 && config.get(section, "i2c_address").is_none() {
+                    return Err(wrong(kind, "i2c_address", Why::Missing));
+                }
+                Err(Pair {
+                    address: or("i2c_address", usual.max(least), least..=most)? as u8,
+                    speed: or("i2c_speed", 1e5, 1e5..=1e6)? as u32,
+                    bus: config.get(section, "i2c_bus").map(Into::into),
+                    soft: match pin("i2c_software_scl_pin")? {
+                        None => None,
+                        Some(clock) => {
+                            let key = "i2c_software_sda_pin";
+                            Some([clock, pin(key)?.ok_or(wrong(kind, key, Why::Missing))?])
+                        }
+                    },
+                })
+            };
+            board.pots.push(Pot { wires, says });
+        }
+        Ok(())
     }
 
     /// Finds how the chips are spoken to that read a sensor.
