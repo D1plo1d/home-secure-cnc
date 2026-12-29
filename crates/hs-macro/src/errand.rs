@@ -11,8 +11,8 @@ use alloc::string::{String, ToString};
 use hs_cnc::Stands;
 
 use crate::config::Section;
-use crate::value::Error;
-use crate::{Macros, parse};
+use crate::value::{Error, fail};
+use crate::{Macros, parse, told};
 
 /// The most that wait.
 const WAITING: usize = 8;
@@ -195,10 +195,60 @@ impl Macros {
                 let [x, y, z, _] = stands.offset;
                 format!("offset: X:{x:.3} Y:{y:.3} Z:{z:.3}")
             }
+            "GET_RETRACTION" => match stands.retraction {
+                Some(now) => format!(
+                    "RETRACT_LENGTH={:.5} RETRACT_SPEED={:.5} UNRETRACT_EXTRA_LENGTH={:.5} \
+                     UNRETRACT_SPEED={:.5}",
+                    now.length, now.speed, now.extra, now.back_speed
+                ),
+                None => return,
+            },
             "STATUS" => "Printer is ready".into(),
             _ => "All that there is: docs/machine.md, G-code".into(),
         };
         self.says.say(&text);
+    }
+
+    /// Whether something that feels filament is called that.
+    pub(crate) fn has_sensor(&self, called: &str) -> bool {
+        let mut all = self.sections.iter().map(|section| &*section.name);
+        all.any(|name| {
+            is_sensor(name)
+                && name
+                    .split_once(' ')
+                    .is_some_and(|(_, is)| is.trim() == called)
+        })
+    }
+
+    /// `SET_PRINT_STATS_INFO`.
+    pub(crate) fn count_layers(&mut self, line: &str, job: u32) -> Result<(), Error> {
+        let number = |key: &str| match told(line, key) {
+            Err(_) => Ok(None),
+            Ok(said) => match said.trim().parse::<u32>() {
+                Ok(layer) => Ok(Some(layer)),
+                Err(_) => fail(format!("{key} is no number")),
+            },
+        };
+        let [mut total, mut current] = self.layers(job);
+        match number("TOTAL_LAYER")? {
+            None => {}
+            Some(0) => (total, current) = (None, None),
+            Some(all) => {
+                total = Some(all);
+                current = Some(current.unwrap_or(0).min(all));
+            }
+        }
+        if let (Some(all), Some(layer)) = (total, number("CURRENT_LAYER")?) {
+            current = Some(layer.min(all));
+        }
+        self.layers = (job, [total, current]);
+        Ok(())
+    }
+
+    /// How many layers the job has said that it has, and which it is at.
+    pub(crate) fn layers(&self, job: u32) -> [Option<u32>; 2] {
+        let (of, layers) = self.layers;
+        if of == job { layers } else { [None; 2] }
     }
 
     /// Forgets what waits.

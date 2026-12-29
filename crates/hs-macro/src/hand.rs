@@ -10,6 +10,7 @@
 //! high something is (`TESTZ`, then `ACCEPT`), or the screws of the bed (`ACCEPT` or `ADJUSTED`).
 //! `ABORT` leaves either.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -30,7 +31,7 @@ const PLACES: usize = hs_cnc::MESH;
 #[derive(Clone, Debug)]
 pub(crate) enum Guide {
     /// How high something is.
-    Height(Height),
+    Height(Box<Height>),
     /// The screws of the bed: the fine places or the others, which of them, and how many were
     /// right in a row.
     Screws(bool, usize, i32),
@@ -183,7 +184,7 @@ impl Macros {
 
     fn is_free(&self) -> Result<(), Error> {
         match &self.guide {
-            Some(Guide::Height(Height { now: Now::Asks, .. })) => {
+            Some(Guide::Height(now)) if now.now == Now::Asks => {
                 fail("Already in a manual Z probe. Use ABORT to abort it.")
             }
             Some(Guide::Screws(..)) => fail("Already in bed_screws helper; use ABORT to exit"),
@@ -201,7 +202,7 @@ impl Macros {
         let Some(speed) = speed else {
             return fail("SPEED is no speed");
         };
-        self.guide = Some(Guide::Height(Height {
+        self.guide = Some(Guide::Height(Box::new(Height {
             of,
             now,
             speed,
@@ -209,7 +210,7 @@ impl Macros {
             tried: Vec::new(),
             at: 0.0,
             around: [None; 2],
-        }));
+        })));
         self.then(first + "\nGUIDE_ON");
         Ok(())
     }
@@ -454,7 +455,7 @@ impl Macros {
     }
 
     /// Somebody has said that it is right here, or has given up.
-    fn found_height(&mut self, mut now: Height, found: Option<f64>) {
+    fn found_height(&mut self, mut now: Box<Height>, found: Option<f64>) {
         let Some(z) = found else {
             if matches!(now.of, Of::Twist(_)) {
                 self.says
@@ -658,7 +659,7 @@ impl Macros {
     }
 
     /// One more place is known, or all of them.
-    fn next_place(&mut self, mut now: Height, over: f64) {
+    fn next_place(&mut self, mut now: Box<Height>, over: f64) {
         let Of::Round(round) = &now.of else { return };
         let (high, lift) = (round.high, round.lift);
         if round.found.len() < round.places.len() {

@@ -222,10 +222,13 @@ impl Printer<'_> {
                     }),
                 ),
                 ("message", Value::text("")),
-                (
-                    "info",
-                    Value::named([("total_layer", Value::None), ("current_layer", Value::None)]),
-                ),
+                ("info", {
+                    let [total, current] = self
+                        .macros
+                        .layers(now.job)
+                        .map(|layer| layer.map_or(Value::None, |layer| Value::Int(layer.into())));
+                    Value::named([("total_layer", total), ("current_layer", current)])
+                }),
             ]),
             "virtual_sdcard" => Value::named([
                 ("file_path", Value::None),
@@ -432,7 +435,7 @@ impl Printer<'_> {
                         "filament_detected",
                         Value::Bool(self.stands.filament.unwrap_or(true)),
                     ),
-                    ("enabled", Value::Bool(true)),
+                    ("enabled", Value::Bool(self.stands.watched)),
                 ])
             }
             _ => return None,

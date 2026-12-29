@@ -44,7 +44,7 @@ been compared with what Klipper does: [below](#beside-klipper).
 
 ## The motors
 
-They hold until a print says `M84` or `M18`, or for as long as the heaters may stay on with nothing
+They hold until a print says `M84` or `M18` (or `SET_STEPPER_ENABLE` for one of them), or for as long as the heaters may stay on with nothing
 to do. Nobody knows where the head is after that, so it homes before it moves again. They go on
 holding in a pause, on a mill and a laser, on a machine with an axis that a person has to push to its
 end, and while a print that lost its power waits.
@@ -84,6 +84,8 @@ a name (`crates/hs-cnc/src/extra.rs`). What they do, and the commands for them, 
 | `[servo]` | `SET_SERVO` |
 | `[heater_generic]` | `SET_HEATER_TEMPERATURE`, `TEMPERATURE_WAIT` |
 | `[temperature_sensor]` | `TEMPERATURE_WAIT` |
+| `[gcode_button]` | `QUERY_BUTTON`; runs its `press_gcode` and `release_gcode` |
+| `[z_thermal_adjust]` | `SET_Z_THERMAL_ADJUST`; the head goes lower or higher as the frame gets warm |
 
 Any of them can be on several pins (`[multi_pin]`). They can be switched in the app too, and macros
 can ask how they are (`printer["fan_generic hall"].speed`). They change when the head gets to the
@@ -92,7 +94,7 @@ everything is stopped, pins go to their `shutdown_value`, fans that cool somethi
 can, and the rest is off.
 
 How many there can be is up to the board: [`setup.md`](setup.md#pins). There are 16 at most, two of
-them servos.
+them servos, and four buttons besides.
 
 ## What stops the machine
 
@@ -145,6 +147,8 @@ What was different by accident, and is as with Klipper now:
 
 | | Klipper | here |
 |---|---|---|
+| What `SET_TMC_CURRENT` and the like say | until it is restarted | for that job |
+| Sensors whose table has three places on one line (AD595 and the like) | up to 0.2 °C off, as it forgets the one in the middle | goes through all |
 | When a print asks for heat | as it is read, a second or two early | when the head is there |
 | A reading that makes no sense | counts until there are four | gives no power until the next one that does |
 | After a wait | up to a second more, to look again and to read on | goes on at once |
@@ -160,12 +164,25 @@ What was different by accident, and is as with Klipper now:
 
 ### What Klipper has and this does not
 
-A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`SET_STEPPER_ENABLE`, `QUERY_ENDSTOPS`, `BED_MESH_OFFSET`, `[gcode_button]`, `activate_gcode` of a probe,
-`[axis_twist_compensation]`, `[z_thermal_adjust]`, and lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
-and the like). `MANUAL_STEPPER` always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis
-of G-code (`GCODE_AXIS`). One that heats something there is not ends the print. What was found out is kept from the app, or
-by [`SAVE_CONFIG`](macros.md#without-a-job).
+Of the 205 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
+printer's own board. All are taken in but five examples of other ways to move and one board for a small computer. What is missing:
+
+- **Other ways to move**: `polar`, `deltesian`, `rotary_delta`, `winch` and `generic_cartesian`. No printer that is sold and that Klipper
+  knows has one of these.
+- **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
+  (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
+- **Probes and scales of a new kind**: those that measure eddy currents (`[probe_eddy_current]`), `[load_cell]`,
+  `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
+- **Sensors on two wires** (BME280, HTU21D, SHT3X, AHT10, LM75, SGP40) and DS18B20; lights and pins on chips of their own
+  (`[dotstar]`, `[pca9685]`, `[sx1509]` and the like); displays, as there is one here already.
+- **Buttons** that share a wire and are told apart by resistors (`analog_range`), and dials.
+- `TEST_RESONANCES`, `MEASURE_AXES_NOISE`, `ACCELEROMETER_QUERY`: `SHAPER_CALIBRATE` does what they are for. `SET_DIGIPOT`, `DUMP_TMC`, `QUERY_ADC`.
+
+`CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
+a print is it knows itself.
+
+A print goes on without a command that is not there, as it does with Klipper if that is not in `printer.cfg`. One that heats something that is
+not there ends the print.
 
 ## Homing
 
@@ -185,7 +202,7 @@ anywhere agrees to 0.04 mm.
 ## A bed that is not flat
 
 `G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 9 × 9.
-Where the probe does not get to, the nearest place counts. Pulses are worked out
+Where the probe does not get to, the nearest place counts. With up to five places in a row there are more in between, on a curve through all of them, as with Klipper. Pulses are worked out
 every 100 µs, and the height of the bed under the nozzle is added there, so long
 lines follow it as well as short ones. It is followed whole up to `fade_start`, and
 no more from `fade_end` on. With `[bed_mesh]` a printer does this by itself before
@@ -309,14 +326,18 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
   - where things are: `SET_GCODE_OFFSET`, `SAVE_GCODE_STATE`, `RESTORE_GCODE_STATE` (eight names
     at a time);
   - filament that the machine pulls back by itself, if it has `[firmware_retraction]`: `G10`,
-    `G11`, `SET_RETRACTION`;
-  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`. There is one
+    `G11`, `SET_RETRACTION`, `GET_RETRACTION`;
+  - whether a filament sensor stops the job: `SET_FILAMENT_SENSOR`, `QUERY_FILAMENT_SENSOR`;
+  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`, `BED_MESH_OFFSET`. There is one
     mesh, whatever its name. If none is known, the last one measures it;
   - what is done to a move on its way to the motors: `SET_SKEW`, `SKEW_PROFILE LOAD=`, `GET_CURRENT_SKEW`,
     `CALC_MEASURED_SKEW` (with `[skew_correction]`), `[bed_tilt]`, `TUNING_TOWER`, and
     `EXCLUDE_OBJECT` and what goes with it: see [below](#something-has-come-off);
   - asking the probe: `PROBE`, `PROBE_ACCURACY`, `SCREWS_TILT_CALCULATE` (`[screws_tilt_adjust]`),
     `BED_TILT_CALIBRATE`. All read `samples` and what goes with it. The app shows what came out;
+  - asking what is pressed: `QUERY_ENDSTOPS`, `M119`, `QUERY_PROBE`, `QUERY_BUTTON`;
+  - with somebody's hand in it, step by step: see [below](#with-a-sheet-of-paper);
+  - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`;
   - one motor by itself: `STEPPER_BUZZ`, and with `[force_move]` `FORCE_MOVE` and
     `SET_KINEMATIC_POSITION`;
   - going round: `SDCARD_LOOP_BEGIN`, `SDCARD_LOOP_END`, `SDCARD_LOOP_DESIST` (`[sdcard_loop]`);
@@ -329,9 +350,28 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
   Klipper.
 - As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
 - Other `M` codes and word commands are passed over, as Klipper passes over what it does not
-  know. Of Klipper's, `BED_MESH_OFFSET` would change where the head goes.
+  know.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.
+
+### With a sheet of paper
+
+What Klipper asks a person to do is asked here too, a line at a time in the app, under Macros
+(`crates/hs-macro/src/hand.rs`): `TESTZ Z=-0.1`, `Z=-` or `Z=+` until a sheet of paper is just held, then `ACCEPT`, or `ABORT`.
+What comes out is written down by `SAVE_CONFIG`.
+
+| Command | What it finds |
+|---|---|
+| `MANUAL_PROBE`, `Z_ENDSTOP_CALIBRATE` | how high the nozzle is, and where Z's switch is |
+| `PROBE_CALIBRATE` | `z_offset`: how high the nozzle is over what the probe feels |
+| `BED_SCREWS_ADJUST` (`[bed_screws]`) | nothing: it goes round the screws of the bed until none has to be turned (`ADJUSTED`) |
+| `AXIS_TWIST_COMPENSATION_CALIBRATE` | how much a gantry's twist has the probe say what is not so, at up to nine places along X or Y |
+| `DELTA_CALIBRATE` (`[delta_calibrate]`) | a delta's radius, angles and switches, with its probe or without. With `DELTA_ANALYZE`, and an object that it has printed, the arms too |
+| `BED_MESH_CALIBRATE METHOD=manual` | how uneven the bed is, if there is no probe |
+
+What a delta comes to is what Klipper's own code comes to, to a millionth of a millimetre. A probe that needs something first, as
+those of some Anycubics that weigh the nozzle, has `activate_gcode` and `deactivate_gcode`. They are run for each time that it
+feels something, or with `deactivate_on_each_sample: False` once for all.
 
 ### Something has come off
 
@@ -355,5 +395,4 @@ still made.
 
 ## Not built yet
 
-Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
-resonance, pressure advance), a pause that goes on after a power cut with several print heads.
+Tool length tables, `G54` to `G59`, tuning pressure advance by itself, a pause that goes on after a power cut with several print heads.

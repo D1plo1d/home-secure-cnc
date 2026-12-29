@@ -112,14 +112,28 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 13] = [
+        let own: [(bool, &[&str]); 15] = [
             // What people are to see.
-            (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
+            (
+                true,
+                &[
+                    "M117",
+                    "M118",
+                    "RESPOND",
+                    "SET_DISPLAY_TEXT",
+                    "SET_PRINT_STATS_INFO",
+                ],
+            ),
             // What asks how something stands.
             (
                 true,
                 &["QUERY_ENDSTOPS", "M119", "QUERY_PROBE", "QUERY_BUTTON"],
             ),
+            (
+                has("filament_switch_sensor ") || has("filament_motion_sensor "),
+                &["QUERY_FILAMENT_SENSOR", "SET_FILAMENT_SENSOR"],
+            ),
+            (has("firmware_retraction]"), &["GET_RETRACTION"]),
             // What somebody has a hand in.
             (
                 true,
@@ -255,6 +269,8 @@ pub struct Stands {
     pub used: f32,
     /// Whether there is filament, if anything says so.
     pub filament: Option<bool>,
+    /// Whether that would stop the job: `SET_FILAMENT_SENSOR`.
+    pub watched: bool,
     /// Whether the job has said to pause.
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
@@ -342,6 +358,7 @@ impl Stands {
             pressed_too: 0,
             felt: false,
             limp: 0,
+            watched: true,
             swells: ([0.0; 3], false),
             object: None,
             left_out: [None; OUT],

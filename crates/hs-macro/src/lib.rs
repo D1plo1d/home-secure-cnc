@@ -109,6 +109,8 @@ pub struct Macros {
     /// whether they were.
     presses: u8,
     asked: Vec<(String, bool)>,
+    /// Of which job it was said how many layers it has, and which one it is at.
+    layers: (u32, [Option<u32>; 2]),
     touched: bool,
     /// Whether the machine stands still since something was asked of it.
     rests: bool,
@@ -126,7 +128,9 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 24] = [
+    const LOOK: [&str; 26] = [
+        "QUERY_FILAMENT_SENSOR",
+        "GET_RETRACTION",
         "QUERY_ENDSTOPS",
         "M119",
         "QUERY_PROBE",
@@ -530,6 +534,22 @@ impl Macros {
                     self.then(format!("M400\n{line}"));
                 }
             }
+            "SET_FILAMENT_SENSOR" | "QUERY_FILAMENT_SENSOR" => {
+                let sensor = told(line, "SENSOR")?;
+                if !self.has_sensor(&sensor) {
+                    return fail(format!("The value '{sensor}' is not valid for SENSOR"));
+                }
+                if name.starts_with("SET") {
+                    return give(line);
+                }
+                let there = match stands.filament {
+                    Some(false) => "not detected",
+                    _ => "detected",
+                };
+                self.says
+                    .say(&format!("Filament Sensor {sensor}: filament {there}"));
+            }
+            "SET_PRINT_STATS_INFO" => self.count_layers(line, stands.job)?,
             "QUERY_BUTTON" => {
                 let button = told(line, "BUTTON")?;
                 let Some(is) = self.is_down(&button) else {
@@ -566,7 +586,8 @@ impl Macros {
                     self.then(format!("M400\n{line}"));
                 }
             }
-            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
+            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "GET_RETRACTION" | "HELP"
+            | "STATUS" => {
                 self.answer(&name, stands);
             }
             // By how much somebody wants it to be off is kept, as with Sovol's own.

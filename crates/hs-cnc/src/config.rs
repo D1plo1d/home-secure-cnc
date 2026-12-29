@@ -1758,11 +1758,11 @@ fn take_pin(text: &str, taken: &mut u64) -> Result<u8, Why> {
     Ok(number)
 }
 
+/// The pin of a button, if it is on this chip, and whether that is low while somebody presses it.
+type Button = (Option<u8>, bool);
+
 /// `[gcode_button name]`: the pins, and whether they are low while somebody presses.
-fn buttons(
-    config: &Config<'_>,
-    taken: &mut u64,
-) -> Result<[Option<(Option<u8>, bool)>; BUTTONS], Wrong> {
+fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTTONS], Wrong> {
     const SECTION: &str = "gcode_button";
     let mut out = [None; BUTTONS];
     let all = config.sections().filter(|section| {

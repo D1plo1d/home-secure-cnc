@@ -3472,7 +3472,7 @@ impl<const N: usize> Controller<N> {
                 let given = core::mem::replace(&mut self.given, [[f32::NAN; MESH]; MESH]);
                 let height = filled(given, bed.count);
                 let mesh = Mesh::new(bed.min, bed.max, bed.count, height, bed.fade);
-                match mesh {
+                match mesh.map(Mesh::curved) {
                     Some(mesh) => {
                         self.unfollow();
                         self.measures = false;
@@ -3848,6 +3848,7 @@ impl<const N: usize> Controller<N> {
             used: used as f32,
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
+            watched: self.watched,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
             straight: self.straight,
@@ -4052,6 +4053,10 @@ impl<const N: usize> Controller<N> {
                 } else {
                     self.modes.e -= f64::from(by[E]) / self.modes.flow;
                 }
+            }
+            b"SET_FILAMENT_SENSOR" => {
+                sound()?;
+                self.watched = number("ENABLE")?.is_none_or(|is| is != 0.0);
             }
             b"SET_RETRACTION" => {
                 let Some(now) = self.modes.retraction else {
@@ -6964,7 +6969,7 @@ impl<const N: usize> Controller<N> {
                     self.stop(Fault::Switch(2));
                     return false;
                 }
-                self.engine.set_mesh(mesh);
+                self.engine.set_mesh(mesh.map(Mesh::curved));
                 self.partial = self.profile.bed != Some(bed);
                 if let Some(back) = now.back {
                     let up = self.profile.up();
