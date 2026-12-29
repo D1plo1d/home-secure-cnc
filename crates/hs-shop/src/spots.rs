@@ -378,6 +378,7 @@ fn is_same(a: &[Material], b: &[Material]) -> bool {
 
 type Serves<'f> = &'f dyn Fn(&On<'_>, usize) -> Option<(u32, bool)>;
 type Enough<'f> = &'f dyn Fn(&On<'_>, f32) -> bool;
+type Is<'f> = &'f dyn Fn(&On<'_>, usize) -> bool;
 
 /// A place of its own for each, if there is a way.
 fn match_up(
@@ -444,7 +445,7 @@ fn lack(
     count: usize,
     groups: &[Group],
     wanted: &[Vec<Material>],
-    [can_be, is_right]: [&dyn Fn(&On<'_>, usize) -> bool; 2],
+    [can_be, is_right]: [Is<'_>; 2],
     serves: Serves<'_>,
     enough: Enough<'_>,
 ) -> Unpaired {
