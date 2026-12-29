@@ -141,7 +141,7 @@ const TAKES = {
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
   "printer.run": ["pause", "resume", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
-  "printer.settings": ["setup", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through"],
+  "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
 const may = (what) => !shop?.may || shop.may.includes(what);
