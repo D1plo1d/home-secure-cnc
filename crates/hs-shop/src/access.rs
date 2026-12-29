@@ -205,6 +205,14 @@ impl<F> Shop<F> {
         asker.may(CAMERA) && asker.thing().is_none_or(makes)
     }
 
+    /// What the camera shows now: what the first machine makes, as the app and passes call it.
+    pub fn shown(&self) -> Option<String> {
+        let Work::Making(job) = self.stations.first()?.work else {
+            return None;
+        };
+        Some(self.key_of(self.queue.package_of(&job)?))
+    }
+
     /// The package that the app knows by this key.
     pub(crate) fn package_by(&self, key: &[u8]) -> Option<&Package> {
         let mut all = self.queue.packages.iter();

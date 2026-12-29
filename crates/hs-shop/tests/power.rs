@@ -276,7 +276,7 @@ fn it_goes_on_by_itself_if_it_knows_how_high_it_is() {
         let mut works = again(&before, &card, &kept);
         works.rigs[0].0.blocks[1].now = if is_warm { wanted - 5.0 } else { wanted - 15.0 };
         assert!(works.shop.can_go_on(0));
-        for _ in 0..500 {
+        for _ in 0..2000 {
             works.step();
         }
         let goes = matches!(works.shop.stations[0].work, Work::Making(_));

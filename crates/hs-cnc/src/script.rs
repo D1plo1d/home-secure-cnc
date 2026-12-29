@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 18] = [
+        let own: [(bool, &[&str]); 19] = [
             // What people are to see.
             (
                 true,
@@ -151,6 +151,16 @@ impl Names {
                     "ABORT",
                     "Z_ENDSTOP_CALIBRATE",
                     "PROBE_CALIBRATE",
+                ],
+            ),
+            (
+                has("probe_eddy_current "),
+                &[
+                    "PROBE_EDDY_CURRENT_CALIBRATE",
+                    "PROBE_EDDY_CURRENT_TAP_CALIBRATE",
+                    "TEMPERATURE_PROBE_CALIBRATE",
+                    "TEMPERATURE_PROBE_NEXT",
+                    "TEMPERATURE_PROBE_COMPLETE",
                 ],
             ),
             (has("bed_screws]"), &["BED_SCREWS_ADJUST", "ADJUSTED"]),

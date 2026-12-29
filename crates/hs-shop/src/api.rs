@@ -739,10 +739,12 @@ impl<F: Files> Shop<F> {
                             j.count("left", minutes.into());
                         }
                         // The only one that whoever watches can be shown from here.
-                        j.yes(
-                            "seen",
-                            i == 0 && self.camera.is_some() && self.through.is_none(),
-                        );
+                        let there = i == 0 && self.camera.is_some();
+                        match &self.through {
+                            // A device of its own: that one shows itself.
+                            Some(through) if there => j.text("through", &hex(&through.camera)),
+                            _ => j.yes("seen", there),
+                        }
                     });
                 }
             });
@@ -1609,6 +1611,8 @@ fn told(j: &mut Json, status: &Status) {
                 j.number("accel", of.accel);
             }
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
+            // Those are only for macros, which say it themselves.
+            Told::Heard(_) | Told::Tapped(_) => {}
         }
     });
 }

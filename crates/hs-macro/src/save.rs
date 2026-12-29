@@ -205,7 +205,15 @@ pub fn edited(text: &str, findings: &[Finding]) -> String {
             !line.starts_with(char::is_whitespace) && name.trim().eq_ignore_ascii_case(key)
         };
         match rest.iter().position(is_it) {
-            Some(at) => lines[begins + 1 + at] = line,
+            Some(at) => {
+                let at = begins + 1 + at;
+                // With all of the lines that go on from it.
+                let more = lines[at + 1..].iter();
+                let more = more
+                    .take_while(|line| line.starts_with([' ', '\t']))
+                    .count();
+                lines.splice(at..=at + more, [line]);
+            }
             None => lines.insert(begins + 1, line),
         }
     }
@@ -227,10 +235,11 @@ mod tests {
             found("extruder", "pid_ki", "1"),
             found("probe", "z_offset", "1.25"),
             found("skew_correction mine", "xy_skew", "0.001"),
+            found("gcode_macro A", "gcode", "\n  M118 b"),
         ];
         assert_eq!(
             edited(text, &all),
-            "[extruder]\npid_ki: 1\npid_kp: 21.5\nnozzle_diameter: 0.4\n[probe]\nz_offset: 1.25\n[gcode_macro A]\ngcode:\n  M117 z_offset: 5\n[skew_correction mine]\nxy_skew: 0.001\n"
+            "[extruder]\npid_ki: 1\npid_kp: 21.5\nnozzle_diameter: 0.4\n[probe]\nz_offset: 1.25\n[gcode_macro A]\ngcode: \n  M118 b\n[skew_correction mine]\nxy_skew: 0.001\n"
         );
     }
 }

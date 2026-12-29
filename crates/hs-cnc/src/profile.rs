@@ -109,10 +109,25 @@ pub struct Probe {
     pub homes: bool,
     /// How often it feels each place.
     pub samples: Samples,
-    /// Whether it is the nozzle itself, and a load cell says how hard that is pushed. What lifts it
-    /// stops by itself then, and where it touched is made out from how that eases as it goes up again:
-    /// [`Inputs::weighs`](crate::Inputs).
+    /// Whether a chip on a board reads it: [`Inputs::weighs`](crate::Inputs). What lifts the nozzle
+    /// stops by itself then. If it has no [`Self::eddy`] it is a load cell that the nozzle itself
+    /// pushes, and where that touched is made out from how that eases as it goes up again.
     pub weighs: bool,
+    /// It measures how high it is over the metal of the bed, without touching it.
+    pub eddy: Option<Eddy>,
+}
+
+/// What else a probe like that can do: feel that the nozzle touches the bed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Eddy {
+    /// Whether it was found out how fast it swings as low as [`Probe::height`]. Until then it says
+    /// nothing.
+    pub is_known: bool,
+    /// By how much less its frequency goes up with each millimetre once the nozzle pushes, in Hz.
+    /// Zero if that is not known.
+    pub threshold: f32,
+    /// How much higher the bed is felt like that than it is, in millimetres.
+    pub offset: f32,
 }
 
 /// How often to feel the bed at each place, and what that comes to.
@@ -270,6 +285,8 @@ pub struct BedArea {
     pub fade: [f32; 2],
     /// How high to go across, in millimetres, and how fast, mm/s.
     pub across: [f32; 2],
+    /// Where it counts as neither high nor low, X and Y, in millimetres.
+    pub zero: Option<[f32; 2]>,
 }
 
 /// What says whether there is filament.

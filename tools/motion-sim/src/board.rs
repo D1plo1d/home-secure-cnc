@@ -5,10 +5,10 @@
 //! on them as on real ones, and on a bus one frame goes at a time.
 
 use crate::prusa::{Prusa, made_out};
-use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
+use hs_boards::{At, Boards, Frame, Is, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
-    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MORE_MOTORS, MOTORS, Outputs,
-    Settings,
+    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS, MOTORS,
+    Outputs, Settings,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -26,6 +26,11 @@ pub const MAIN_UUID: &str = "d13b37b7eca8";
 const SENDS: usize = 4;
 /// Bits of a frame but for its data, with some that have to be put in between.
 const AROUND: u32 = 55;
+/// How fast a coil swings that is so high over the bed, in Hz: the shape is as of BTT's.
+pub fn swings(high: f64) -> f64 {
+    3_000_000.0 + 80_000.0 * (-high / 1.2).exp()
+}
+
 /// What a load cell counts when nothing pushes on the nozzle.
 const RESTS: f64 = 473_299.0;
 /// Bits a second over USB, as far as anything of that is noticed here.
@@ -140,6 +145,9 @@ pub struct Sim {
     pub second: i32,
     /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
+    /// How much faster a coil swings as it is warmer, or slower, in Hz.
+    pub warmer: f64,
+    heeds: Heeds,
     /// Whether an accelerometer or a load cell that is wired to one is there, and says anything.
     pub has_accelerometer: bool,
     /// Whether those are there that say by two wires how warm it is.
@@ -201,6 +209,8 @@ impl Sim {
             powered: true,
             second: 0,
             sensor_in: true,
+            warmer: 0.0,
+            heeds: Heeds::default(),
             has_accelerometer: true,
             paired_in: true,
             knows_firmware: true,
@@ -391,15 +401,19 @@ impl Sim {
         }
     }
 
-    /// How hard the nozzle is pushed at the moment, in grams.
-    pub(crate) fn pushed(&mut self, grams: f64) {
+    /// How hard the nozzle is pushed at the moment, in grams, and how high a coil beside it is over
+    /// the bed.
+    pub(crate) fn pushed(&mut self, grams: f64, high: f64) {
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
             let (Some(weighs), Some(cell)) = (&mut own.weighs, &board.cell) else {
                 continue;
             };
-            // Pushing it up lowers what it says, as on Prusa's.
-            let counts = RESTS - grams * f64::from(cell.per_gram);
-            *weighs = [weighs[1], counts.clamp(-8_388_608.0, 8_388_607.0)];
+            let counts = match cell {
+                // Pushing it up lowers what it says, as on Prusa's.
+                Is::Load(cell) => RESTS - grams * f64::from(cell.per_gram),
+                Is::Coil(coil) => (swings(high) + self.warmer) / coil.per_count(),
+            };
+            *weighs = [weighs[1], counts.clamp(-8_388_608.0, 67_108_863.0)];
         }
     }
 
@@ -486,9 +500,10 @@ impl Sim {
         behind: u32,
         words: &[u16],
         near: bool,
-        arms: Option<u8>,
+        (arms, heeds): (Option<u8>, Heeds),
         moves: Moves,
     ) {
+        self.heeds = heeds;
         let now = u64::from(ms) * 1000;
         self.boards
             .play(now, u64::from(ms + behind) * 1000, words, moves);
@@ -531,7 +546,7 @@ impl Sim {
         if let Some(salt) = self.boards.wants().filter(|_| self.knows_firmware) {
             self.boards.made_out(salt, Some(made_out(salt)));
         }
-        self.boards.tend(now, near, arms);
+        self.boards.tend(now, near, arms, self.heeds);
         // The chip sends those that wait in any order, so there are no more before all are gone.
         if self.sends.is_empty() {
             for _ in 0..SENDS {
@@ -809,9 +824,16 @@ impl Own {
             };
             arguments.push(format!("shakes={},{cs},{address}", one.kind));
         }
-        if let Some(cell) = &board.cell {
-            let pins = [&cell.data, &cell.clock].map(|pin| number(&pin.name));
-            arguments.push(format!("hx71={},{},{}", pins[0], pins[1], cell.hertz));
+        match &board.cell {
+            Some(Is::Load(cell)) => {
+                let pins = [&cell.data, &cell.clock].map(|pin| number(&pin.name));
+                arguments.push(format!("hx71={},{},{}", pins[0], pins[1], cell.hertz));
+            }
+            Some(Is::Coil(coil)) => {
+                let ready = coil.ready.as_ref().map_or(0, |pin| number(&pin.name));
+                arguments.push(format!("coil={},{ready}", coil.pair.address));
+            }
+            None => {}
         }
         let kind = match board.at {
             At::Can(_) => "can",
@@ -841,8 +863,11 @@ impl Own {
                 add(enable, On::Enable(i));
             }
         }
+        // A chip on two wires has no pin of its own.
         let jobs = board.jobs.iter().enumerate();
-        for (i, job) in jobs.filter(|(_, job)| !job.pin.name.contains(':')) {
+        for (i, job) in
+            jobs.filter(|(_, job)| !job.pin.name.is_empty() && !job.pin.name.contains(':'))
+        {
             if let (Does::Turns(fan, _), Some(select)) = (job.does, &job.select) {
                 add(select, On::Select(usize::from(fan)));
             }

@@ -55,10 +55,10 @@ not there, **own** means that PrintSpool has its own in its place.
 | `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
 | `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | part | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. Not yet for the INDX |
-| `POWER_PANIC` | part | a print goes on after a power cut ([`machine.md`](machine.md#after-a-power-cut)). Not: noticing it before the power is gone, so that the nozzle is off the print and Z need not be shown |
+| `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
-| `INPUT_SHAPER_CALIBRATION` | part | `SHAPER_CALIBRATE`, with an ADXL345 only |
-| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | – | the One's to plug in, the L's own (LIS3DH), the one in the INDX head |
+| `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
+| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | part | the one to plug into a One, and the L's own (an LIS2DH12, spoken to as an LIS3DH). Not: the one in the INDX head |
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
 | `MOTOR_CURRENT_PROFILES` | – | stealth mode |

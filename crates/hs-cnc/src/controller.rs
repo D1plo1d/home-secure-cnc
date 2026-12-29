@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 mod crash;
+mod eddy;
 mod motors;
 
 use self::motors::{Adjust, Manual, Riders, Rides, Train};
@@ -30,7 +31,9 @@ use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 mod shake;
 mod weigh;
 
-pub use crash::CRASHES;
+pub use crash::{CRASHES, TAPS, TOUCHES};
+pub use eddy::{Heeds, Tapped};
+use eddy::{How, Way};
 
 use shake::Shaky;
 
@@ -116,6 +119,7 @@ const STOCK: BedArea = BedArea {
     count: [5; 2],
     fade: [0.0; 2],
     across: [2.0, 20.0],
+    zero: None,
 };
 /// How much cooler than it prints a nozzle lets go of what it has stuck to, °C, if it is
 /// still hot enough to push filament: that drips less.
@@ -330,6 +334,11 @@ pub enum Told {
     Offset(f32),
     /// `SHAPER_CALIBRATE`: what suits X, or Y.
     Shaped(u8, Shaped),
+    /// A coil that feels the bed: how high the head is, how fast it swings there, in Hz, and by how
+    /// much half of that was off at most.
+    Heard([f32; 3]),
+    /// What the last touch of the nozzle came to that such a coil has felt.
+    Tapped(Tapped),
     /// An errand came to nothing.
     Failed(Trouble),
 }
@@ -489,6 +498,9 @@ pub enum Refusal {
     Uncooled,
 }
 
+/// Where in a round of its magnets each motor of X, Y and Z stands, in steps, and how many of those a round has.
+pub type Rounds = [Option<(u16, u16)>; 3];
+
 /// What the machine's switches say.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
@@ -520,19 +532,30 @@ pub struct Inputs {
     pub buttons: [bool; BUTTONS],
     /// Whether an accelerometer measures what [`Controller::shakes`] says.
     pub shakes: bool,
-    /// The next that a load cell has said while [`Controller::is_weighing`]: how hard the nozzle was
-    /// pushed, in grams, and how long ago, in seconds.
-    pub weighs: Option<(f32, f32)>,
+    /// The next that what [`Probe::weighs`] has said while [`Controller::is_weighing`].
+    pub weighs: Option<Weighed>,
     /// What the nozzle is pushed with has jumped so many seconds ago, as it does if filament is stuck.
     pub jumped: Option<f32>,
     /// What says whether there is filament in the print head, if that is on the chip of a load cell.
     pub hall: Option<i32>,
     /// Where in a round of its magnets each motor of X, Y and Z stands, in steps, and how many of those a round has,
     /// once that is known after [`Controller::rounds`] has become another number.
-    pub rounds: Option<[Option<(u16, u16)>; 3]>,
+    pub rounds: Option<Rounds>,
     /// The motors of X and Y have stopped by themselves so many seconds ago, as the head was held up
     /// while [`Controller::arms`] was [`CRASHES`].
     pub crash: Option<f32>,
+}
+
+/// What something that feels the bed has measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Weighed {
+    /// How hard the nozzle was pushed, in grams, or how fast a coil swung, in Hz.
+    pub is: f32,
+    /// How high that coil was over the bed by that, in millimetres: 99.9 if it was higher than it
+    /// was ever seen to be, and less than nothing if it was lower.
+    pub height: f32,
+    /// How long ago, in seconds.
+    pub ago: f32,
 }
 
 /// What to do with everything that is not a motor.
@@ -812,8 +835,10 @@ enum Then {
     Wait(Reason),
     Spin(f32),
     Probe(usize, f32, f32),
+    /// Says what the last touch came to.
+    Tapped,
     /// Feels the bed for something.
-    Feel(Purpose, Samples),
+    Feel(Purpose, How),
     /// Until all of the bed is as warm as its sensor says.
     Soak,
     /// A heater finds out its settings at this temperature.
@@ -1069,6 +1094,8 @@ enum Purpose {
     Here([f32; 3]),
     /// The same so many times: `PROBE_ACCURACY`.
     Accuracy([f32; 3], u8),
+    /// What a coil is heard to do where the head is.
+    Heard([f32; 3]),
     /// How far to turn its screws: how much they may differ, and which of them is right: the
     /// first, the highest (1), or the lowest (-1).
     Screws(f32, i8),
@@ -1103,7 +1130,7 @@ pub(crate) const SAMPLES: usize = 32;
 struct Leveling {
     purpose: Purpose,
     /// How often each place is felt, and how.
-    how: Samples,
+    how: How,
     /// What this place came to so far, how often, and how often it had to begin again.
     seen: [f32; SAMPLES],
     sample: u8,
@@ -1287,7 +1314,7 @@ struct Cut {
     /// When that was said last.
     last: Option<u32>,
     /// It has been asked where the motors stand, and what has come of that.
-    asked: Option<Option<[Option<(u16, u16)>; 3]>>,
+    asked: Option<Option<Rounds>>,
     /// Where the motor that lifts the head stood when that was asked before.
     was: Option<u16>,
     /// How many steps further its rounds begin than it has counted, and how many a round has, if that is known.
@@ -1343,6 +1370,10 @@ pub struct Rooms {
     motion: hs_motion::Rooms,
     fed: Room<u8>,
     text: Room<u8>,
+    /// See [`weigh::Rise`] and [`eddy::Listen`].
+    at: Room<f32>,
+    felt: Room<(f32, f32)>,
+    heard: Room<eddy::Heard>,
 }
 
 /// Memory for [`Rooms`], for a controller with room for `N` moves. Nothing but zeros.
@@ -1352,6 +1383,9 @@ pub struct Space<const N: usize> {
     motion: hs_motion::Space<N>,
     fed: [u8; FED],
     text: [u8; LINES],
+    at: [f32; weigh::PLACES],
+    felt: [(f32, f32); weigh::SAMPLES],
+    heard: [eddy::Heard; eddy::HEARD],
 }
 
 #[cfg(feature = "lent")]
@@ -1361,6 +1395,9 @@ impl<const N: usize> Space<N> {
         motion: hs_motion::Space::NEW,
         fed: [0; FED],
         text: [0; LINES],
+        at: [0.0; weigh::PLACES],
+        felt: [(0.0, 0.0); weigh::SAMPLES],
+        heard: [(0, 0.0, 0.0); eddy::HEARD],
     };
 
     /// Lends it all.
@@ -1369,6 +1406,9 @@ impl<const N: usize> Space<N> {
             motion: self.motion.lend(),
             fed: &mut self.fed,
             text: &mut self.text,
+            at: &mut self.at,
+            felt: &mut self.felt,
+            heard: &mut self.heard,
         }
     }
 }
@@ -1382,6 +1422,9 @@ impl Rooms {
             motion: hs_motion::Rooms::new(count),
             fed: zeros(FED),
             text: zeros(LINES),
+            at: alloc::vec![0.0; weigh::PLACES].into(),
+            felt: alloc::vec![(0.0, 0.0); weigh::SAMPLES].into(),
+            heard: alloc::vec![(0, 0.0, 0.0); eddy::HEARD].into(),
         }
     }
 }
@@ -1435,7 +1478,7 @@ macro_rules! switched_on {
         driven: Driven::FIRST,
         adjust: None,
         train: Train::new($profile),
-        how_felt: Samples::USUAL,
+        how_felt: How::usual(Samples::USUAL),
         straight: false,
         pressed_too: 0,
         buttons: 0,
@@ -1495,7 +1538,10 @@ macro_rules! switched_on {
         apart: false,
         pin: None,
         seek: None,
-        rise: weigh::Rise::NONE,
+        rise: weigh::Rise::new($rooms.at, $rooms.felt),
+        listen: eddy::Listen::new($rooms.heard),
+        tapped: Tapped::default(),
+        is_bare: false,
         crashes: crash::Crashes::NONE,
         arms: None,
         armed: None,
@@ -1633,7 +1679,7 @@ pub struct Controller<const N: usize> {
     adjust: Option<Adjust>,
     /// The print heads, and the carriages.
     train: Train,
-    how_felt: Samples,
+    how_felt: How,
     straight: bool,
     /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
     pressed_too: u8,
@@ -1733,6 +1779,10 @@ pub struct Controller<const N: usize> {
     seek: Option<Seek>,
     /// The nozzle goes up again from where it was pushed.
     rise: weigh::Rise,
+    /// What a coil that feels the bed was heard to do, and what the last touch came to.
+    listen: eddy::Listen,
+    tapped: Tapped,
+    is_bare: bool,
     /// How often the head was held up.
     crashes: crash::Crashes,
     /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
@@ -1860,6 +1910,9 @@ impl<const N: usize> Controller<N> {
             motion: self.engine.take_rooms(),
             fed: core::mem::take(&mut self.fed),
             text: self.script.take_room(),
+            at: core::mem::take(&mut self.rise.at),
+            felt: core::mem::take(&mut self.rise.felt),
+            heard: core::mem::take(&mut self.listen.heard),
         };
         self.refresh(rooms, profile);
         self.wake();
@@ -2214,6 +2267,9 @@ impl<const N: usize> Controller<N> {
                     return Err(Refusal::Busy);
                 }
                 self.is_placed()?;
+                if axes[self.profile.up()] && self.is_blind() {
+                    return Err(Refusal::CannotDo);
+                }
                 self.home(axes, false);
                 Ok(())
             }
@@ -2886,6 +2942,7 @@ impl<const N: usize> Controller<N> {
         self.returning = None;
         self.seek = None;
         self.rise.end();
+        self.listen.begin();
         (self.arms, self.halted) = (None, false);
         self.turning = None;
         self.touch_off = None;
@@ -2942,6 +2999,7 @@ impl<const N: usize> Controller<N> {
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
         self.rise.end();
+        self.listen.begin();
         (self.arms, self.halted) = (None, false);
         self.forget();
         self.spindle = 0.0;
@@ -3362,7 +3420,7 @@ impl<const N: usize> Controller<N> {
     }
 
     /// What says that the power goes has said so, or that it is there after all.
-    fn see_to_power(&mut self, rounds: Option<[Option<(u16, u16)>; 3]>) {
+    fn see_to_power(&mut self, rounds: Option<Rounds>) {
         if !self.profile.more.cut || matches!(self.boards, Boards::Missing(..)) {
             return;
         }
@@ -3398,7 +3456,7 @@ impl<const N: usize> Controller<N> {
 
     /// Finds out in good time where the rounds of the motor begin that lifts the head: whenever that rests for a moment,
     /// and until somebody else moves it or it is switched off.
-    fn see_to_rounds(&mut self, rounds: Option<[Option<(u16, u16)>; 3]>) {
+    fn see_to_rounds(&mut self, rounds: Option<Rounds>) {
         let up = self.profile.up();
         let at = self.engine.steps()[up];
         let lost = self.halted
@@ -3987,6 +4045,9 @@ impl<const N: usize> Controller<N> {
             Then::Home(_) | Then::Level | Then::Feel(..) if self.within.is_some() => {
                 self.fail(Trouble::CannotDo);
             }
+            Then::Home(axes) if axes[self.profile.up()] && self.is_blind() => {
+                self.fail(Trouble::CannotDo);
+            }
             Then::Home(axes) => self.home(axes, true),
             Then::Level => {
                 self.level(true);
@@ -4006,6 +4067,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
+            Then::Tapped => self.tell(Told::Tapped(self.tapped)),
             Then::Go(to, speed) => {
                 if let Err(trouble) = self.go_by_hand(to, speed) {
                     self.fail(trouble);
@@ -4723,6 +4785,8 @@ impl<const N: usize> Controller<N> {
                     let area = part_of(bed, words)?;
                     self.after(Then::Given(area));
                 } else if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
+                    let how = how_often(&probe, words)?;
+                    let probe = self.feeler_for(&how).unwrap_or(probe);
                     let mut area = part_of(bed, words)?;
                     // What is milled is wherever somebody has fixed it.
                     if self.tool == Kind::Mill {
@@ -4738,7 +4802,6 @@ impl<const N: usize> Controller<N> {
                         area.min[i] = area.min[i].max(limits.min[i] + probe.offset[i]);
                         area.max[i] = area.max[i].min(limits.max[i] + probe.offset[i]);
                     }
-                    let how = how_often(probe.samples, words)?;
                     self.after(Then::Feel(Purpose::Mesh(area), how));
                 }
             }
@@ -4920,6 +4983,18 @@ impl<const N: usize> Controller<N> {
             b"PROBE_READY" => {
                 sound()?;
                 self.after(Then::Prepared);
+            }
+            b"TEMPERATURE_PROBE_ENABLE" if self.has_coil() => {
+                let is = within("ENABLE", 0.0..=1.0)?.ok_or(Trouble::CannotDo)?;
+                self.is_bare = is == 0.0;
+            }
+            b"TELL_TAP" => self.after(Then::Tapped),
+            // For a coil of which nobody knows yet what it does, and which Z would home by.
+            b"TAKE_HEIGHT" if self.has_coil() => {
+                let is = within("KNOWN", 0.0..=1.0)?.ok_or(Trouble::CannotDo)? > 0.0;
+                let limits = &self.profile.engine.limits;
+                let middle = is.then_some((limits.min[2] + limits.max[2]) / 2.0);
+                self.after(Then::Stands([None, None, middle], [None, None, Some(is)]));
             }
             b"GO_BY_HAND" => {
                 sound()?;
@@ -5130,7 +5205,12 @@ impl<const N: usize> Controller<N> {
             // `G29 G` of Prusa's: until all of the bed is as warm as its sensor says.
             b"SOAK_BED" => self.after(Then::Soak),
             // `G29 P9` of Prusa's.
-            b"TOUCH_CLEAN" if self.profile.probe.is_some_and(|probe| probe.weighs) => {
+            b"TOUCH_CLEAN"
+                if self
+                    .profile
+                    .probe
+                    .is_some_and(|probe| probe.weighs && probe.eddy.is_none()) =>
+            {
                 let of = |key| within(key, -1000.0..=1000.0);
                 let ([Some(x), Some(y)], [Some(w), Some(h)]) =
                     ([of("X")?, of("Y")?], [of("W")?, of("H")?])
@@ -5144,10 +5224,14 @@ impl<const N: usize> Controller<N> {
                     .profile
                     .probe
                     .map_or(Samples::USUAL, |probe| probe.samples);
-                self.after(Then::Feel(Purpose::Clean(from, [count(w), count(h)]), how));
+                self.after(Then::Feel(
+                    Purpose::Clean(from, [count(w), count(h)]),
+                    How::usual(how),
+                ));
             }
             b"PROBE"
             | b"PROBE_ACCURACY"
+            | b"HEAR_COIL"
             | b"SCREWS_TILT_CALCULATE"
             | b"BED_TILT_CALIBRATE"
             | b"QUAD_GANTRY_LEVEL"
@@ -5157,11 +5241,16 @@ impl<const N: usize> Controller<N> {
                     return Ok(());
                 };
                 sound()?;
-                let how = how_often(probe.samples, words)?;
+                let mut how = how_often(&probe, words)?;
+                if &*name == b"HEAR_COIL" {
+                    how.way = Way::Scan(eddy::LISTENS);
+                }
                 let here = self.exact_end().map(|at| at as f32);
                 let more = &self.profile.more;
                 let purpose = match &*name {
                     b"PROBE" => Purpose::Here(here),
+                    b"HEAR_COIL" if !self.has_coil() => return Ok(()),
+                    b"HEAR_COIL" => Purpose::Heard(here),
                     b"PROBE_ACCURACY" => {
                         let count = within("SAMPLES", 1.0..=SAMPLES as f32)?;
                         Purpose::Accuracy(here, count.unwrap_or(10.0) as u8)
@@ -7252,17 +7341,14 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Where a nozzle that has just been pushed let go as it went up again: see
-    /// [`Self::rises`]. Nothing in it if it was not pushed, or that does not show.
-    fn eased(&mut self, axis: usize) -> Option<Option<f32>> {
+    /// [`Self::rises`]. Nothing in it if it was not pushed, or that does not show. `taps` if a coil
+    /// says so, and by how much less fast it is to swing for each millimetre then.
+    fn eased(&mut self, axis: usize, lift: [f32; 2], taps: Option<f32>) -> Option<Option<f32>> {
         let pushed = self.seek.take().is_some_and(|seek| seek.hit.is_some());
         if !pushed && !self.rise.is_on() {
             return Some(None);
         }
-        let lift = self
-            .profile
-            .probe
-            .map_or([2.0, 5.0], |probe| probe.samples.lift);
-        self.rises(axis, lift)
+        self.rises(axis, lift, taps)
     }
 
     /// If its motors have stopped by themselves, that is where they are, and not where they were
@@ -7339,13 +7425,14 @@ impl<const N: usize> Controller<N> {
             config.back_off = config.back_off.max(1.0);
         }
         let pressed = self.is_pressed(axis, Feels::Line);
-        let weighs = feels && self.profile.probe.is_some_and(|probe| probe.weighs);
-        let hit = match weighs && homing.step == HomeStep::Off {
-            true => match self.eased(up) {
+        let load = |probe: &Probe| probe.weighs && probe.eddy.is_none();
+        let load = self.profile.probe.filter(|probe| feels && load(probe));
+        let hit = match load.filter(|_| homing.step == HomeStep::Off) {
+            Some(probe) => match self.eased(up, probe.samples.lift, None) {
                 None => return false,
                 Some(hit) => Some(hit),
             },
-            false => self.seek.take().map(|seek| seek.hit),
+            None => self.seek.take().map(|seek| seek.hit),
         };
         let mut fail = false;
         let [hop, hop_speed, over_speed] = self.profile.hop;
@@ -7588,7 +7675,7 @@ impl<const N: usize> Controller<N> {
             return false;
         };
         let back = self.engine.end();
-        let feels = self.feel(Purpose::Mesh(bed), probe.samples, job);
+        let feels = self.feel(Purpose::Mesh(bed), How::usual(probe.samples), job);
         // The job knows nothing of it, and goes on from where it was.
         if let (true, Some(leveling)) = (job, &mut self.leveling) {
             leveling.back = Some(back);
@@ -7609,14 +7696,16 @@ impl<const N: usize> Controller<N> {
                 homes: false,
                 samples: Samples::USUAL,
                 weighs: false,
+                eddy: None,
             }),
             _ => self.profile.probe,
         }
     }
 
     /// Feels the bed for something. `false` if nothing can.
-    fn feel(&mut self, purpose: Purpose, how: Samples, job: bool) -> bool {
-        if self.feeler().is_none() {
+    fn feel(&mut self, purpose: Purpose, how: How, job: bool) -> bool {
+        let hears = matches!(purpose, Purpose::Heard(_)) || matches!(how.way, Way::Tap(_));
+        if self.feeler().is_none() || !hears && self.is_blind() {
             return false;
         }
         self.unfollow();
@@ -7626,6 +7715,7 @@ impl<const N: usize> Controller<N> {
         }
         self.prepared = false;
         self.wiped = 0;
+        self.listen.begin();
         self.leveling = Some(Leveling {
             purpose,
             how,
@@ -7645,10 +7735,11 @@ impl<const N: usize> Controller<N> {
     /// Where the probe has to be next, and where that is written down. Nothing once all of it is
     /// done.
     fn place_to_feel(&self, now: &Leveling) -> Option<([f32; 2], [usize; 2])> {
+        let feeler = self.feeler_for(&now.how);
         // Of these the settings say where the nozzle is.
         let of = |places: &[Option<[f32; 2]>]| {
             let [x, y] = (*places.get(now.place)?)?;
-            let [dx, dy] = self.profile.probe?.offset;
+            let [dx, dy] = feeler?.offset;
             let k = [now.place / MESH, now.place % MESH];
             Some(([x + dx, y + dy], k))
         };
@@ -7667,8 +7758,10 @@ impl<const N: usize> Controller<N> {
                 };
                 (k < along).then(|| ([place(i, 0), place(k, 1)], [k, i]))
             }
-            Purpose::Here([x, y, _]) | Purpose::Accuracy([x, y, _], _) => {
-                let probe = self.profile.probe?;
+            Purpose::Here([x, y, _])
+            | Purpose::Heard([x, y, _])
+            | Purpose::Accuracy([x, y, _], _) => {
+                let probe = feeler?;
                 let place = [x + probe.offset[0], y + probe.offset[1]];
                 (now.place == 0).then_some((place, [0; 2]))
             }
@@ -7697,14 +7790,25 @@ impl<const N: usize> Controller<N> {
     }
 
     fn level_on(&mut self) -> bool {
-        let (Some(mut now), Some(probe)) = (self.leveling, self.feeler()) else {
+        let feeler = |now: &Leveling| self.feeler_for(&now.how);
+        let (Some(mut now), Some(probe)) = (self.leveling, self.leveling.as_ref().and_then(feeler))
+        else {
             self.leveling = None;
             self.go_on(false);
             return false;
         };
-        if !self.engine.is_done() || self.ahead > 0 {
+        let sweeps = match now.how.way {
+            Way::Sweep(long) if now.step == LevelStep::Feel => Some(long),
+            _ => None,
+        };
+        if sweeps.is_none() && !self.engine.is_done() || self.ahead > 0 {
             return false;
         }
+        let taps = match now.how.way {
+            Way::Tap(most) => Some(most),
+            _ => None,
+        };
+        let samples = now.how.samples;
         let [height, across] = match now.purpose {
             Purpose::Mesh(bed) => bed.across,
             Purpose::Screws(..) => self.profile.more.across[0],
@@ -7723,16 +7827,40 @@ impl<const N: usize> Controller<N> {
             }
             _ => self.profile.bed.map_or([5.0, 50.0], |bed| bed.across),
         };
+        let height = now.how.high.unwrap_or(height);
         let up = self.profile.up();
-        let above = height.max(probe.height + 1.0);
+        let above = match now.how.way {
+            // The coil is as high as it is to be.
+            Way::Scan(_) | Way::Sweep(_) => height,
+            _ => height.max(probe.height + 1.0),
+        };
         let Some((place, [k, i])) = self.place_to_feel(&now) else {
+            if !self.engine.is_done() {
+                return false;
+            }
             if !self.prepare(false) {
                 return false;
             }
             self.leveling = None;
             return self.felt_all(&now, &probe);
         };
+        if let Some(long) = sweeps {
+            let Some(found) = self.sweeps(&now, &probe, [above, across], long) else {
+                return false;
+            };
+            let Some(found) = found else {
+                return self.felt_nothing(now.job);
+            };
+            now.height[k][i] = found + self.twists(place);
+            now.place += 1;
+            self.leveling = Some(now);
+            return true;
+        }
         match now.step {
+            LevelStep::Go if matches!(now.how.way, Way::Sweep(_)) => {
+                self.move_up(above, 10.0f32.max(samples.lift[1]));
+                now.step = LevelStep::Feel;
+            }
             LevelStep::Go => {
                 let mut to = self.engine.end();
                 for i in 0..up {
@@ -7740,18 +7868,21 @@ impl<const N: usize> Controller<N> {
                 }
                 to[up] = above;
                 let again = now.sample > 0;
-                let here = matches!(now.purpose, Purpose::Here(_) | Purpose::Accuracy(..));
+                let here = matches!(
+                    now.purpose,
+                    Purpose::Here(_) | Purpose::Heard(_) | Purpose::Accuracy(..)
+                );
                 if here || again || self.engine.reaches(to) {
                     if !self.set_pin(false) {
                         return false;
                     }
-                    if again && probe.weighs {
+                    if again && probe.weighs && (probe.eddy.is_none() || taps.is_some()) {
                         // It is up already.
                     } else if again {
                         let from = self.engine.end()[up];
-                        self.move_up(from + now.how.lift[0], now.how.lift[1]);
+                        self.move_up(from + samples.lift[0], samples.lift[1]);
                     } else if !here {
-                        self.move_up(above, 10.0f32.max(now.how.lift[1]));
+                        self.move_up(above, 10.0f32.max(samples.lift[1]));
                         let _ = self.push(to, 0.0, across, Beam::Off);
                     }
                     now.step = LevelStep::Feel;
@@ -7766,6 +7897,10 @@ impl<const N: usize> Controller<N> {
                     now.place += 1;
                 }
             }
+            // It listens from here.
+            LevelStep::Feel if matches!(now.how.way, Way::Scan(_)) => {
+                now.step = LevelStep::Note;
+            }
             LevelStep::Feel => {
                 let presses = self.profile.more.presses;
                 let presses = presses.filter(|_| now.presses());
@@ -7774,8 +7909,9 @@ impl<const N: usize> Controller<N> {
                 }
                 // The board has to know first that it is to stop the motors.
                 self.arms = match probe.weighs {
-                    true => Some(up as u8),
-                    false => presses.map(|_| PRESSED),
+                    true if taps.is_some() => Some(TAPS),
+                    true if presses.is_none() => Some(TOUCHES),
+                    _ => presses.map(|_| PRESSED),
                 };
                 if self.stops_itself() && self.armed != Some(self.arms) {
                     return false;
@@ -7808,13 +7944,21 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 let pushed = probe.weighs
+                    && probe.eddy.is_none()
                     && (self.rise.is_on() || self.seek.is_some_and(|seek| seek.hit.is_some()));
-                let hit = match probe.weighs && !now.presses() {
-                    true => match self.eased(up) {
-                        None => return false,
-                        Some(hit) => hit,
-                    },
-                    false => self.seek.take().and_then(|seek| seek.hit),
+                let hit = match probe.eddy {
+                    _ if !probe.weighs || now.presses() => {
+                        Some(self.seek.take().and_then(|seek| seek.hit))
+                    }
+                    Some(_) if taps.is_none() => self.heard_there(up, &now.how, &probe),
+                    eddy => {
+                        let hit = self.eased(up, samples.lift, taps);
+                        let more = eddy.map_or(0.0, |eddy| eddy.offset);
+                        hit.map(|hit| hit.map(|hit| hit - more))
+                    }
+                };
+                let Some(hit) = hit else {
+                    return false;
                 };
                 if let (Purpose::Clean(_, [across, along]), true) = (now.purpose, pushed) {
                     let was = now.seen[0];
@@ -7827,27 +7971,25 @@ impl<const N: usize> Controller<N> {
                         now.height[0][0] = 0.0;
                         now.place = usize::from(across) * usize::from(along);
                     }
-                    self.move_up(above, 10.0f32.max(now.how.lift[1]));
+                    self.move_up(above, 10.0f32.max(samples.lift[1]));
                     now.step = LevelStep::Go;
                     self.leveling = Some(now);
                     return true;
                 }
-                if hit.is_none() && pushed && now.tries < now.how.retries.max(UNCLEAR) {
+                if hit.is_none() && pushed && now.tries < samples.retries.max(UNCLEAR) {
                     // Something hangs on the nozzle, or it was shaken.
                     now.tries += 1;
                     now.step = LevelStep::Go;
                     let from = self.engine.end()[up];
-                    self.move_up(from.max(above), 10.0f32.max(now.how.lift[1]));
+                    self.move_up(from.max(above), 10.0f32.max(samples.lift[1]));
                     self.leveling = Some(now);
                     return true;
                 }
                 let Some(hit) = hit else {
-                    // The clip is off, or this is not where the stock is.
-                    if self.tool == Kind::Mill {
-                        self.leveling = None;
-                        self.go_on(now.job);
-                        self.fail(Trouble::NoTouch);
-                        return true;
+                    // The clip is off, or this is not where the stock is. Or a coil could not make
+                    // out what it has heard.
+                    if self.tool == Kind::Mill || probe.eddy.is_some() && !now.presses() {
+                        return self.felt_nothing(now.job);
                     }
                     self.stop(Fault::Switch(up));
                     return false;
@@ -7858,16 +8000,16 @@ impl<const N: usize> Controller<N> {
                 let (count, tolerance) = match now.purpose {
                     Purpose::Accuracy(_, count) => (count, f32::INFINITY),
                     Purpose::Offset(_) if now.place < 2 => {
-                        let samples = self.profile.more.presses.map_or(now.how, |p| p.samples);
+                        let samples = self.profile.more.presses.map_or(samples, |p| p.samples);
                         (samples.count, samples.tolerance)
                     }
-                    _ => (now.how.count, now.how.tolerance),
+                    _ => (samples.count, samples.tolerance),
                 };
                 let seen = &mut now.seen[..usize::from(now.sample)];
                 seen.sort_unstable_by(f32::total_cmp);
                 let len = seen.len();
                 if seen[len - 1] - seen[0] > tolerance {
-                    if now.tries >= now.how.retries {
+                    if now.tries >= samples.retries {
                         self.leveling = None;
                         self.follow_as_before();
                         self.go_on(now.job);
@@ -7880,9 +8022,9 @@ impl<const N: usize> Controller<N> {
                     (now.tries, now.sample) = (now.tries + 1, 0);
                     // Up again, but not across.
                     let from = self.engine.end()[up];
-                    self.move_up(from + now.how.lift[0], now.how.lift[1]);
+                    self.move_up(from + samples.lift[0], samples.lift[1]);
                 } else if now.sample >= count {
-                    now.height[k][i] = match now.how.median {
+                    now.height[k][i] = match samples.median {
                         true if len % 2 == 1 => seen[len / 2],
                         true => (seen[len / 2 - 1] + seen[len / 2]) / 2.0,
                         false => seen.iter().sum::<f32>() / len as f32,
@@ -7894,12 +8036,12 @@ impl<const N: usize> Controller<N> {
                     }
                     match now.purpose {
                         // It stays where it touches.
-                        Purpose::Here(_) => {}
+                        Purpose::Here(_) | Purpose::Heard(_) => {}
                         Purpose::Accuracy(..) => {
                             let from = self.engine.end()[up];
-                            self.move_up(from + now.how.lift[0], now.how.lift[1]);
+                            self.move_up(from + samples.lift[0], samples.lift[1]);
                         }
-                        _ => self.move_up(above, 10.0f32.max(now.how.lift[1])),
+                        _ => self.move_up(above, 10.0f32.max(samples.lift[1])),
                     }
                     (now.sample, now.tries) = (0, 0);
                     now.place += 1;
@@ -7908,6 +8050,33 @@ impl<const N: usize> Controller<N> {
         }
         self.leveling = Some(now);
         true
+    }
+
+    /// Nothing was felt, but that is no reason to stop all of the machine.
+    fn felt_nothing(&mut self, job: bool) -> bool {
+        self.leveling = None;
+        self.follow_as_before();
+        self.go_on(job);
+        self.fail(Trouble::NoTouch);
+        true
+    }
+
+    /// Where the bed is by what a coil is heard to do as it stands still. `None` until that is known,
+    /// and then nothing if it never got there, or was out of sight.
+    fn heard_there(&mut self, up: usize, how: &How, probe: &Probe) -> Option<Option<f32>> {
+        let long = match how.way {
+            Way::Scan(long) => long,
+            _ if !self.listen.is_on() && self.seek.take().and_then(|seek| seek.hit).is_none() => {
+                return Some(None);
+            }
+            _ => eddy::LISTENS,
+        };
+        let found = self.still(long)?;
+        let at = self.engine.end()[up];
+        Some(found.map(|[hertz, height, off]| {
+            self.listen.told = [at, hertz, off];
+            at - height + probe.height
+        }))
     }
 
     /// Has the nozzle go so much higher from now on than it is told: `SET_GCODE_OFFSET Z=`.
@@ -7941,7 +8110,10 @@ impl<const N: usize> Controller<N> {
             Purpose::Mesh(bed) => {
                 let mut height = filled(now.height, bed.count);
                 let mesh = |height| Mesh::new(bed.min, bed.max, bed.count, height, bed.fade);
-                if !probe.homes
+                if let (Some([x, y]), Some(mesh)) = (bed.zero, mesh(height)) {
+                    let zero = mesh.at(x, y);
+                    height.iter_mut().flatten().for_each(|h| *h -= zero);
+                } else if !probe.homes
                     && self.tool != Kind::Mill
                     && let Some(mesh) = mesh(height)
                 {
@@ -7984,6 +8156,7 @@ impl<const N: usize> Controller<N> {
                 let at = [x + probe.offset[0], y + probe.offset[1], first];
                 self.tell(Told::Probe(at));
             }
+            Purpose::Heard(_) => self.tell(Told::Heard(self.listen.told)),
             Purpose::Accuracy(_, count) => {
                 let seen = &now.seen[..usize::from(count).min(SAMPLES)];
                 let len = seen.len();
@@ -8261,8 +8434,8 @@ impl<const N: usize> Controller<N> {
         }
         let samples = out.len() / SLOTS_PER_SAMPLE;
         self.moments = self.moments.wrapping_add(samples as u32);
-        if let Some((grams, ago)) = inputs.weighs {
-            self.weighs(grams, ago);
+        if let Some(weighed) = inputs.weighs {
+            self.weighs(&weighed);
         }
         if self.rise.is_on() {
             let at = self.engine.position()[self.profile.up()];
@@ -8445,6 +8618,7 @@ impl<const N: usize> Controller<N> {
     pub fn is_seeking(&self) -> bool {
         self.seek.is_some()
             || self.rise.is_on()
+            || self.listens()
             || (self.turning.is_some() && !self.engine.is_done())
     }
 
@@ -8784,7 +8958,7 @@ fn filled(height: [[f32; MESH]; MESH], count: [usize; 2]) -> [[f32; MESH]; MESH]
 }
 
 /// How the probe feels for something, if a line says otherwise than the settings.
-fn how_often(usual: Samples, words: &Words<'_>) -> Result<Samples, Trouble> {
+fn how_often(probe: &Probe, words: &Words<'_>) -> Result<How, Trouble> {
     let within = |key, range: RangeInclusive<f32>| -> Result<Option<f32>, Trouble> {
         let number = words.number(key).map_err(|_| Trouble::Unreadable)?;
         let number = number.map(|number| number as f32);
@@ -8793,10 +8967,45 @@ fn how_often(usual: Samples, words: &Words<'_>) -> Result<Samples, Trouble> {
             false => Err(Trouble::CannotDo),
         }
     };
+    let high = within("HORIZONTAL_MOVE_Z", 0.1..=100.0)?;
+    let speed = within("PROBE_SPEED", 0.01..=1000.0)?.map(|speed| speed.min(10.0));
+    let is = |way| words.value("METHOD").is_some_and(|how| how.is(way));
+    let long = match within("SAMPLE_TIME", 0.01..=0.25)? {
+        Some(time) => 1000.0 * time,
+        None => eddy::LISTENS,
+    };
+    let (way, usual) = match probe.eddy {
+        Some(eddy) if is("tap") => {
+            let most = within("TAP_THRESHOLD", 0.0..=1e9)?.unwrap_or(eddy.threshold);
+            if most <= 0.0 {
+                return Err(Trouble::CannotDo);
+            }
+            let usual = Samples {
+                lift: [4.0, 5.0],
+                ..Samples::USUAL
+            };
+            (Way::Tap(most), usual)
+        }
+        Some(_) if is("scan") || is("rapid_scan") => {
+            let way = match is("scan") {
+                true => Way::Scan(long),
+                false => Way::Sweep(long),
+            };
+            return Ok(How {
+                way,
+                high,
+                ..How::usual(Samples {
+                    lift: probe.samples.lift,
+                    ..Samples::USUAL
+                })
+            });
+        }
+        _ => (Way::Usual, probe.samples),
+    };
     let count = within("SAMPLES", 1.0..=SAMPLES as f32)?;
     let retries = within("SAMPLES_TOLERANCE_RETRIES", 0.0..=255.0)?;
     let median = words.value("SAMPLES_RESULT");
-    Ok(Samples {
+    let samples = Samples {
         count: count.map_or(usual.count, |count| count as u8),
         lift: [
             within("SAMPLE_RETRACT_DIST", 0.01..=100.0)?.unwrap_or(usual.lift[0]),
@@ -8805,6 +9014,12 @@ fn how_often(usual: Samples, words: &Words<'_>) -> Result<Samples, Trouble> {
         tolerance: within("SAMPLES_TOLERANCE", 0.0..=100.0)?.unwrap_or(usual.tolerance),
         retries: retries.map_or(usual.retries, |count| count as u8),
         median: median.map_or(usual.median, |value| value.is("median")),
+    };
+    Ok(How {
+        samples,
+        speed,
+        high,
+        way,
     })
 }
 

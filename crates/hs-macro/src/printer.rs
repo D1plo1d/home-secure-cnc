@@ -166,7 +166,8 @@ impl Printer<'_> {
                         heaters.push(Value::text(name));
                     }
                     if let Some(
-                        "heater_generic" | "extruder" | "temperature_sensor" | "temperature_fan",
+                        "heater_generic" | "extruder" | "temperature_sensor" | "temperature_fan"
+                        | "temperature_probe",
                     ) = kind
                     {
                         sensors.push(Value::text(name));
@@ -288,6 +289,14 @@ impl Printer<'_> {
                 ("target", short(to)),
                 ("power", short(power)),
             ]),
+            "temperature_probe" => Value::named([
+                ("temperature", warm()),
+                ("measured_min_temp", warm()),
+                ("measured_max_temp", warm()),
+                ("in_calibration", Value::Bool(self.macros.drifts())),
+                ("estimated_expansion", Value::Float(0.0)),
+                ("compensation_enabled", Value::Bool(true)),
+            ]),
             "temperature_sensor" => Value::named([
                 ("temperature", warm()),
                 ("measured_min_temp", warm()),
@@ -330,7 +339,8 @@ impl Printer<'_> {
             let one = self.macros.all.iter().find(|one| one.name == of)?;
             return Some(Value::dict(one.names()));
         }
-        if !has(name) {
+        // Every probe is that as well.
+        if !has(name) && !(name == "probe" && self.macros.probe().is_some()) {
             return None;
         }
         if name == "z_thermal_adjust" {
@@ -347,6 +357,10 @@ impl Printer<'_> {
         if let Some(thing) = self.thing(name) {
             return Some(thing);
         }
+        let name = match self.macros.coil() {
+            Some((coil, _)) if coil == name => "probe",
+            _ => name,
+        };
         Some(match name {
             "save_variables" => Value::named([("variables", self.macros.saved())]),
             "bed_mesh" => {
@@ -360,7 +374,10 @@ impl Printer<'_> {
             "probe" | "bltouch" => Value::named([
                 (
                     "name",
-                    Value::text(self.macros.probe().map_or("probe", |(name, _)| name)),
+                    Value::text(match self.macros.coil() {
+                        Some((section, _)) => section,
+                        None => self.macros.probe().map_or("probe", |(name, _)| name),
+                    }),
                 ),
                 ("last_query", Value::Bool(self.macros.touched)),
                 (

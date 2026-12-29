@@ -342,8 +342,10 @@ admin's name within its fleet. The app does not show what somebody may not (`TAK
 how long it still takes, on which printer, and what the camera sees while that one is printed. The
 pass has the package's key as its `thing`, and `Look` then answers with that alone
 (`one_print` in `api.rs`): a guest does not learn that there is anything else in the queue. If another
-printer of the group makes it, the app goes over to that one. Not to be seen: a camera that is a device of its own, a print
-that another group makes, and the time lapse.
+printer of the group makes it, the app goes over to that one. A camera that is a device of its own is in the link too,
+if the phone that makes the link knows it then. The printer tells it which print it is making
+(`Looker::works_on`), and it shows itself to that print's guests only meanwhile
+(`home-safe/docs/protocols/look.md`). Not to be seen: a print that another group makes, and the time lapse.
 
 **What others can do something about**, by a rule that an admin makes: `printer.done`, and
 `printer.failed` if something went wrong, but not if somebody gave it up. **What a code can do**, or

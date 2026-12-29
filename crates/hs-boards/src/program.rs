@@ -9,7 +9,7 @@
 //! and from what it says that it understands. The core with the motors only has to say it.
 
 use crate::behind::Behind;
-use crate::cell::Cell;
+use crate::cell::{Cell, Is};
 use crate::driver::Driver;
 use crate::fans::{Counter, Level};
 use crate::shakes::Shakes;
@@ -681,17 +681,14 @@ impl Program {
         Some(())
     }
 
-    /// A load cell, and what stops the motors for it.
-    fn add_cell(
-        &mut self,
-        maker: &mut Maker<'_>,
-        data: u32,
-        cell: &crate::wiring::Cell,
-    ) -> Option<()> {
+    /// A load cell or a coil, and what stops the motors for it, as this of the machine's switches.
+    fn add_cell(&mut self, maker: &mut Maker<'_>, at: u8, is: &Is, name: &str) -> Option<()> {
         let words = maker.words;
-        for say in [
-            Say::Weigh,
-            Say::AskCell,
+        let own = match is {
+            Is::Load(_) => [Say::Weigh, Say::AskCell, Say::Sync, Say::Sync],
+            Is::Coil(_) => [Say::Coil, Say::AskCoil, Say::Section, Say::State],
+        };
+        for say in own.into_iter().chain([
             Say::Scale,
             Say::Filter,
             Say::Range,
@@ -700,32 +697,61 @@ impl Program {
             Say::AskTrigger,
             Say::Sync,
             Say::StopOn,
-        ] {
+        ]) {
             words.can(say).then_some(())?;
         }
         for hear in [Hear::Shakes, Hear::Counted, Hear::Pushed] {
             words.tells(hear).then_some(())?;
         }
-        if cell.second.is_some() {
+        if is.second().is_some() {
             words.can(Say::Both).then_some(())?;
         }
         let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
-        let parts = [
-            (P::Oid, reads),
-            (P::Gain, cell.gain.into()),
-            (P::Dout, data),
-            (P::Sclk, words.pin(&cell.clock.name)?),
-        ];
-        maker.tell(Say::ConfigCell, &parts, &[])?;
-        maker.tell(Say::ConfigFilter, &[(P::Oid, filter)], &[])?;
+        let mut wires = 0;
+        match is {
+            Is::Load(cell) => {
+                let parts = [
+                    (P::Oid, reads),
+                    (P::Gain, cell.gain.into()),
+                    (P::Dout, words.pin(name)?),
+                    (P::Sclk, words.pin(&cell.clock.name)?),
+                ];
+                maker.tell(Say::ConfigCell, &parts, &[])?;
+                maker.tell(Say::ConfigFilter, &[(P::Oid, filter)], &[])?;
+            }
+            Is::Coil(coil) => {
+                (words.can(Say::PairSend) && words.tells(Hear::Pair)).then_some(())?;
+                wires = maker.oid();
+                maker.pair(wires, &coil.pair)?;
+                let ready = coil.ready.as_ref();
+                let say = match ready {
+                    None => Say::ConfigCoil,
+                    Some(_) => Say::ConfigCoilPin,
+                };
+                let pin = match ready {
+                    None => 0,
+                    Some(pin) => words.pin(&pin.name)?,
+                };
+                let parts = [(P::Oid, reads), (P::Wires2, wires), (P::Ready, pin)];
+                maker.tell(say, &parts, &[])?;
+                let sections = crate::eddy::FILTER.len() as u32;
+                let parts = [(P::Oid, filter), (P::Sections, sections)];
+                maker.tell(Say::ConfigFilter, &parts, &[])?;
+            }
+        }
         let parts = [(P::Oid, stops), (P::Filter, filter)];
         maker.tell(Say::ConfigTrigger, &parts, &[])?;
         let parts = [(P::Oid, reads), (P::Trigger, stops)];
-        maker.tell(Say::JoinCell, &parts, &[])?;
+        let joins = match is {
+            Is::Load(_) => Say::JoinCell,
+            Is::Coil(_) => Say::JoinCoil,
+        };
+        maker.tell(joins, &parts, &[])?;
         maker.tell(Say::ConfigSync, &[(P::Oid, sync)], &[])?;
-        self.cell = Some(Cell::new([reads, stops, filter], cell, words.speed));
+        let oids = [reads, stops, filter, wires];
+        self.cell = Some(Cell::new(oids, is.clone(), words.speed));
         self.switches.push(Switch {
-            at: 2,
+            at,
             oids: [stops, sync],
             feels: None,
             weighs: true,
@@ -811,6 +837,9 @@ impl Program {
                 talk: Some(Talk::new(*kind, *how)),
             });
             return Some(());
+        }
+        if let Does::Weighs(at) = job.does {
+            return self.add_cell(maker, at, board.cell.as_ref()?, &job.pin.name);
         }
         let inverted = job.pin.inverted;
         if let Some(place) = crate::behind::place(&job.does, &job.pin.name) {
@@ -962,7 +991,6 @@ impl Program {
                     talk: None,
                 });
             }
-            Does::Weighs => self.add_cell(maker, pin, board.cell.as_ref()?)?,
             Does::Chain(which, count, order) => {
                 let size = u32::from(count) * u32::from(order.1);
                 let oid = maker.oid();

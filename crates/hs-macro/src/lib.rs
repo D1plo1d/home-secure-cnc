@@ -15,6 +15,7 @@
 extern crate alloc;
 
 mod bed;
+mod coil;
 mod config;
 mod delta;
 mod errand;
@@ -116,6 +117,13 @@ pub struct Macros {
     rests: bool,
     /// What somebody is in the middle of.
     guide: Option<Guide>,
+    /// What a coil that feels the bed does as it gets warm is being found out. And by how much it is
+    /// to slow down as the nozzle touches, as was found out last, or is being now.
+    drift: Option<coil::Drift>,
+    refined: Option<f64>,
+    refines: bool,
+    /// Z has been taken to be known for that.
+    lent: bool,
     /// Works out how a delta's settings have to be, and what somebody has measured for that.
     solves: Option<alloc::boxed::Box<delta::Solve>>,
     object: delta::Object,
@@ -128,7 +136,7 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 28] = [
+    const LOOK: [&str; 33] = [
         "QUERY_FILAMENT_SENSOR",
         "FSENSOR_READ",
         "FSENSOR_CALIBRATE",
@@ -157,6 +165,11 @@ fn looks(line: &str) -> bool {
         "ADJUSTED",
         "ABORT",
         "GUIDE_ON",
+        "PROBE_EDDY_CURRENT_CALIBRATE",
+        "PROBE_EDDY_CURRENT_TAP_CALIBRATE",
+        "TEMPERATURE_PROBE_CALIBRATE",
+        "TEMPERATURE_PROBE_NEXT",
+        "TEMPERATURE_PROBE_COMPLETE",
     ];
     let name = command(line.as_bytes());
     LOOK.iter()
@@ -173,7 +186,7 @@ fn is_said(line: &str) -> bool {
 
 /// Whether nothing goes on until what a line says is done: only then is what comes next said.
 fn blocks(line: &str) -> bool {
-    const BLOCK: [&str; 17] = [
+    const BLOCK: [&str; 19] = [
         "PROBE_READY",
         "G28",
         "G29",
@@ -191,6 +204,8 @@ fn blocks(line: &str) -> bool {
         "PID_CALIBRATE",
         "SHAPER_CALIBRATE",
         "Z_OFFSET_CALIBRATION",
+        "HEAR_COIL",
+        "TELL_TAP",
     ];
     let name = command(line.as_bytes());
     BLOCK
@@ -524,6 +539,14 @@ impl Macros {
                     give(line)?;
                 }
             }
+            "Z_OFFSET_APPLY_PROBE" if self.coil().is_some() && stands.offset[2] != 0.0 => {
+                self.keep_coil(line, stands.offset[2].into());
+            }
+            "PROBE_EDDY_CURRENT_CALIBRATE"
+            | "PROBE_EDDY_CURRENT_TAP_CALIBRATE"
+            | "TEMPERATURE_PROBE_CALIBRATE"
+            | "TEMPERATURE_PROBE_NEXT"
+            | "TEMPERATURE_PROBE_COMPLETE" => self.see_to_coil(&name, line.trim(), stands)?,
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),

@@ -16,14 +16,16 @@ globalThis.hsSetup = (() => {
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
-  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
+  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|temperature_probe|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
   /** Every motor but the first four: `hs_cnc::Profile::motors`. */
   const MOTOR = /^(stepper_[xyz][1-7]|stepper_[abc]1|extruder[1-3]|dual_carriage|(extruder_stepper|manual_stepper)\s+\S.*)$/;
   const isExtra = (name) => EXTRA.test(name) || MOTOR.test(name);
+  /** What measures how near the metal of the bed is, on a board of the printer's own. */
+  const isCoil = (name) => /^probe_eddy_current(\s|$)/.test(name);
   /** What of a section is places, which may be on several lines. */
   const PLACES = { bed_tilt: /^points$/, z_tilt: /^(points|z_positions)$/, quad_gantry_level: /^(points|gantry_corners)$/, resonance_tester: /^probe_points$/ };
   /** Several pins may be, as well. */
-  const placesOf = (name) => PLACES[name] ?? (/^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
+  const placesOf = (name) => PLACES[name] ?? (isCoil(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
   /** A skew that somebody has kept, with its name. */
   const isSkew = (name) => name.startsWith("skew_correction ");
   /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
@@ -45,7 +47,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -138,7 +140,7 @@ globalThis.hsSetup = (() => {
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s])) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => SHAKES.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.
@@ -253,7 +255,7 @@ globalThis.hsSetup = (() => {
   /** What feels the bed: a section's name, or nothing. */
   /** Whether an axis's motor feels that it cannot go on, and has no switch. */
   const stallsAt = (config, section) => /^tmc\d+_\S+\s*:\s*virtual_endstop/.test(String(config[section]?.endstop_pin).trim());
-  const feeler = (config) => ["bltouch", "probe", "smart_effector", "load_cell_probe"].find((s) => config[s]);
+  const feeler = (config) => ["bltouch", "probe", "smart_effector", "load_cell_probe"].find((s) => config[s]) ?? Object.keys(config).find(isCoil);
 
   /** The motors and switches of a machine of which only the size is known, once it is known how it moves. */
   function frame(kinematics, endless, size, mill, flat, prints) {
@@ -303,7 +305,7 @@ globalThis.hsSetup = (() => {
     beside("needle", c.extruder || c.spindle || c.laser);
     if (c.extruder && c.needle) for (const key of Object.keys(c.needle)) if (!key.endsWith("_offset")) delete c.needle[key];
     if (!c.extruder) return;
-    need("extruder", "nozzle_diameter"); need(feeler(c), "z_offset");
+    need("extruder", "nozzle_diameter"); if (!isCoil(feeler(c) ?? "")) need(feeler(c), "z_offset");
     for (const s of ["extruder", "heater_bed"]) { need(s, "sensor_type", "control", "max_temp"); if (c[s]?.control === "pid") need(s, "pid_kp", "pid_ki", "pid_kd"); }
     c_.filament_path ??= "";
     if (isBelt(c)) c_.belt_clear ??= "";
@@ -334,7 +336,7 @@ globalThis.hsSetup = (() => {
   }
 
   // What the device says is wrong, in words.
-  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", smart_effector: "The probe", load_cell_probe: "The nozzle's load cell", mcu: "A board of its own", heater_fan: "The nozzle's fan", fan: "The fan", filament_switch_sensor: "The filament's switch", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
+  const NAMES = { stepper_x: "X", stepper_y: "Y", stepper_z: "Z", stepper_a: "The left tower", stepper_b: "The right tower", stepper_c: "The back tower", probe: "The probe", smart_effector: "The probe", load_cell_probe: "The nozzle's load cell", probe_eddy_current: "The probe", temperature_probe: "The probe's sensor", mcu: "A board of its own", heater_fan: "The nozzle's fan", fan: "The fan", filament_switch_sensor: "The filament's switch", bltouch: "The BLTouch", bed_mesh: "Measuring the bed", extruder: "The extruder", heater_bed: "The bed", printer: "The machine", input_shaper: "Input shaping", safe_z_home: "Homing Z", spindle: "The spindle", laser: "The laser", home_secure: "The filament's way" };
   function wrong({ section, key, why }) {
     const who = NAMES[section] || section;
     if (why === "no switch" && section === "stepper_z") return "Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.";
@@ -532,7 +534,7 @@ globalThis.hsSetup = (() => {
       if (!own) for (const s of allMotorsOf(c)) c[s].microsteps = "";
       made.left = wire(c, true);
       // How high its probe is a person measures; until then it counts as touching with it.
-      const feels = feeler(c); if (feels) c[feels].z_offset = 0;
+      const feels = feeler(c); if (feels && !isCoil(feels)) c[feels].z_offset = 0;
       Object.assign(made, { config: c, stalls: own ? [] : stalls, blank: false, heated: !!c.heater_bed, endless: isBelt(c), source: `They are Klipper's for the ${name || made.model}.` });
       c.home_secure = { filament_path: "" };
       const differs = (a, b) => `Klipper's settings and Cura's do not agree: ${a} and ${b}. ${LOOK_UP()}`;
@@ -1277,9 +1279,9 @@ globalThis.hsSetup = (() => {
     }
     /** The nozzle touches where the machine thinks that it is `up`: that is zero from now on. */
     function touches(up) {
-      const c = made.config, less = (s, key) => { c[s][key] = +(Number(c[s][key]) - up).toFixed(3); };
+      const c = made.config, lower = (coil) => { coil.calibrate = String(coil.calibrate ?? "").split(",").filter((pair) => pair.includes(":")).map((pair) => { const [z, hertz] = pair.split(":"); return `${(Number(z) - up).toFixed(6)}:${hertz.trim()}`; }).join(", "); }, less = (s, key) => { c[s][key] = +(Number(c[s][key]) - up).toFixed(3); };
       if (isDelta(c)) { for (const s of ["stepper_a", "stepper_b", "stepper_c"]) if (c[s].position_endstop !== undefined) less(s, "position_endstop"); return; }
-      if (feelsBelt(c) || String(c.stepper_z.endstop_pin).includes("virtual")) return less(feeler(c), "z_offset");
+      if (feelsBelt(c) || String(c.stepper_z.endstop_pin).includes("virtual")) return isCoil(feeler(c)) ? lower(c[feeler(c)]) : less(feeler(c), "z_offset");
       const z = c.stepper_z, top = Number(z.position_endstop) >= Number(z.position_max) - 1;
       less("stepper_z", "position_endstop");
       if (top) z.position_max = z.position_endstop; else z.position_min = Math.min(Number(z.position_min) || 0, z.position_endstop);

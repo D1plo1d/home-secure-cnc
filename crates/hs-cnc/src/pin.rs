@@ -76,9 +76,9 @@ pub enum Does {
     Turns(u8, u8),
     /// Is on for the pin before to say it of that fan, and off for another.
     Selects(u8),
-    /// Says how hard the nozzle is pushed: a load cell, which stands for Z's switch. The pin is what it
-    /// says that on.
-    Weighs,
+    /// Says how hard the nozzle is pushed, or how near the bed is: what [`Probe::weighs`](crate::Probe),
+    /// which stands for Z's switch (2) or the probe (3). The pin is what a load cell says that on.
+    Weighs(u8),
 }
 
 /// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of

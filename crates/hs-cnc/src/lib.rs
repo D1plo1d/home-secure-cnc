@@ -39,14 +39,14 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, feels_itself, setting,
-    steps_per_mm,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, feels_itself,
+    sensor_of, setting, steps_per_mm,
 };
 #[cfg(feature = "lent")]
 pub use controller::Space;
 pub use controller::{
-    CRASHES, Command, Controller, Ended, Fault, Inputs, Outputs, Place, Reason, Refusal, Rooms,
-    SCREWS, State, Status, TICK_MS, Told, Trouble,
+    CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
+    Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Told, Trouble, Weighed,
 };
 pub use extra::{
     BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras,
@@ -67,8 +67,8 @@ pub use pin::{
     FIRST_SWITCHES, MORE_SWITCHES, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
-    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,
-    Samples, Shaping, Source, TILTS, Tools,
+    BedArea, Eddy, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile,
+    Retraction, Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};

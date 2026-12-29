@@ -16,7 +16,9 @@ use crate::Job;
 use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
-use hs_cnc::{BED, Boards, Command, Ended, Fault, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status};
+use hs_cnc::{
+    BED, Boards, Command, Ended, Fault, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status,
+};
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
@@ -36,6 +38,7 @@ const SURE: u32 = 300;
 /// bed may be at most, °C: Prusa's.
 const SETTLED: u32 = 2000;
 const COLDER: f32 = 10.0;
+const PATIENT: u32 = 15_000;
 
 /// Where a print is.
 #[derive(Clone, Debug)]
@@ -395,7 +398,8 @@ impl<F: Files> Shop<F> {
     /// Whether a machine has stopped as its board has gone with the power, and that was known before.
     fn lost_power(&self, i: usize, status: &Status) -> bool {
         let trail = self.stations.get(i).and_then(|s| s.trail.as_ref());
-        matches!(status.state, State::Stopped(Fault::Board(..))) && trail.is_some_and(|it| it.is_sure)
+        matches!(status.state, State::Stopped(Fault::Board(..)))
+            && trail.is_some_and(|it| it.is_sure)
     }
 
     /// The power is back, and the nozzle was off the print before it went, at a height that is known. So nothing has
@@ -418,7 +422,8 @@ impl<F: Files> Shop<F> {
             trail.known = None;
             return;
         }
-        if now.wrapping_sub(*trail.known.get_or_insert(now)) < SETTLED {
+        let since = now.wrapping_sub(*trail.known.get_or_insert(now));
+        if since < SETTLED {
             return;
         }
         if is_lost {
@@ -427,6 +432,10 @@ impl<F: Files> Shop<F> {
         }
         let wanted = trail.place.heat[BED];
         if wanted - status.heat[BED] >= COLDER {
+            // What a sensor says at first may be too low.
+            if since < PATIENT {
+                return;
+            }
             // Somebody has to have a look.
             trail.is_sure = false;
             self.let_cool(i);

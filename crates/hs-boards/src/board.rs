@@ -2,19 +2,23 @@
 
 //! One board: finding it, telling it what it is, and everything after that.
 
-use crate::cell;
+use crate::cell::{self, Is, Tells};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
+use crate::eddy;
 use crate::fans::{self, Counter};
 use crate::line::Line;
-use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, text};
+use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, Switch, text};
 use crate::shakes::Next;
 use crate::steps::{self, Steps};
 use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Outputs, SWITCHES};
+use hs_cnc::{
+    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Outputs, SWITCHES, TAPS, TOUCHES,
+    Weighed,
+};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,6 +224,9 @@ pub struct Board {
     /// It has answered at least once since it was last called.
     pub(crate) answered: bool,
     near: bool,
+    /// See [`Self::set_coil`].
+    warm: Option<f32>,
+    taps: f32,
     /// Bytes of its list that the other core has not got yet.
     piece: Option<(u32, [u8; PIECE as usize], usize)>,
     groups: Vec<Group>,
@@ -265,6 +272,8 @@ impl Board {
             heard: now,
             answered: false,
             near: false,
+            warm: None,
+            taps: 0.0,
             piece: None,
             groups: groups.collect(),
             driven: Driven::FIRST,
@@ -730,7 +739,7 @@ impl Board {
         let every = self.ticks(REPEATS);
         let parts = [
             (P::Oid, says),
-            (P::From, self.at(now) as u32 + every),
+            (P::From, (self.at(now) as u32).wrapping_add(every)),
             (P::Every, every),
             (P::Expired, 255),
         ];
@@ -972,18 +981,27 @@ impl Board {
     /// Has a load cell measure while the machine goes to feel something, and asks how far it is.
     fn see_to_cell(&mut self, now: u64) {
         // Also before it goes anywhere: it does not until it is known how the cell stands at rest.
-        let wanted = (self.near || self.arms == Some(2)) && self.step == Step::Ready;
+        let arms = self.arms.and_then(|arms| self.armed_by(arms));
+        let feels = arms.is_some_and(|(_, weighs)| weighs);
+        let wanted = (self.near || feels) && self.step == Step::Ready;
+        let warm = self.warm;
         let Some(cell) = self.program.as_mut().and_then(|p| p.cell.as_mut()) else {
             return;
         };
         if wanted && cell.is_lost(now) {
             return self.fails(now, BoardFault::Cell);
         }
-        let (oid, hertz) = (cell.oids[0], cell.hertz());
+        cell.warm = warm;
+        let (oid, wires, hertz) = (cell.oids[0], cell.oids[3], cell.hertz());
+        let (weigh, ask, looks) = match cell.is {
+            Is::Load(_) => (Say::Weigh, Say::AskCell, cell::LOOKS),
+            // Twice in the time that one takes: Klipper's.
+            Is::Coil(_) => (Say::Coil, Say::AskCoil, 2.0),
+        };
         let gain = cell.gain();
         if let Some((on, both)) = cell.turns(now, wanted, self.step == Step::Ready) {
             let rest = match on {
-                true => self.ticks(1.0 / (cell::LOOKS * hertz)),
+                true => self.ticks(1.0 / (looks * hertz)),
                 false => 0,
             };
             let parts = |enable: bool| {
@@ -998,23 +1016,63 @@ impl Board {
             if !both {
                 self.tell(Say::Both, &parts(false), &[]);
             }
-            let weigh = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
-            self.tell(Say::Weigh, &weigh, &[]);
+            let parts_of = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
+            self.tell(weigh, &parts_of, &[]);
             if both {
                 self.tell(Say::Both, &parts(true), &[]);
             }
+        } else if cell.is_wanted(now)
+            && let Some(tells) = cell.tells(now)
+        {
+            match tells {
+                Tells::Set(set) => self.tell(Say::PairSend, &[(P::Oid, wires)], &set),
+                Tells::Ask(register) => {
+                    let parts = [(P::Oid, wires), (P::ReadLen, 2)];
+                    self.tell(Say::PairSend, &parts, &[register]);
+                }
+            }
         } else if cell.asks(now) {
-            self.tell(Say::AskCell, &[(P::Oid, oid)], &[]);
+            self.tell(ask, &[(P::Oid, oid)], &[]);
         }
     }
 
-    /// The next that its load cell has said, if it has one: how hard the nozzle was pushed, in
-    /// grams, and how long ago, in seconds.
-    pub(crate) fn weighs(&mut self, now: u64) -> Option<(f32, f32)> {
+    /// Which of its switches stops the motors if this is looked for, and whether that is what a chip
+    /// reads.
+    fn armed_by(&self, arms: u8) -> Option<(usize, bool)> {
+        let switches = &self.program.as_ref()?.switches;
+        let touches = matches!(arms, TOUCHES | TAPS);
+        let is = |switch: &Switch| match touches {
+            true => switch.weighs,
+            false => switch.at == arms,
+        };
+        let i = switches.iter().position(is)?;
+        Some((i, switches[i].weighs))
+    }
+
+    /// How warm its coil is, and by how much less fast that is to swing in a second as the nozzle
+    /// touches, in Hz.
+    pub(crate) fn set_coil(&mut self, warm: Option<f32>, taps: f32) {
+        (self.warm, self.taps) = (warm, taps);
+    }
+
+    /// The sensor that says how warm its coil is.
+    pub(crate) fn warms(&self) -> Option<u8> {
+        match &self.program.as_ref()?.cell.as_ref()?.is {
+            Is::Coil(coil) => Some(coil.drift.as_ref()?.sensor),
+            Is::Load(_) => None,
+        }
+    }
+
+    /// The next that what feels the bed has said, if it has that, for `Inputs::weighs`.
+    pub(crate) fn weighs(&mut self, now: u64) -> Option<Weighed> {
         let cell = self.program.as_mut()?.cell.as_mut()?;
-        let (clock, grams) = cell.next()?;
+        let (clock, [is, height]) = cell.next()?;
         let ago = now as f64 * 1e-6 - self.clock.when(clock as u64);
-        Some((grams, ago as f32))
+        Some(Weighed {
+            is,
+            height,
+            ago: ago as f32,
+        })
     }
 
     /// Finds out where in a round of their magnets the motors of X, Y and Z stand.
@@ -1026,7 +1084,7 @@ impl Board {
     }
 
     /// Whether all of that is known now, and what it is: see [`Driver::round`](crate::driver::Driver::round).
-    pub(crate) fn rounds(&self, out: &mut [Option<(u16, u16)>; 3]) -> bool {
+    pub(crate) fn rounds(&self, out: &mut hs_cnc::Rounds) -> bool {
         let drivers = self.program.iter().flat_map(|p| &p.drivers);
         for driver in drivers.filter(|it| it.motor < 3) {
             match driver.round() {
@@ -1164,8 +1222,9 @@ impl Board {
     /// Says which of X, Y and Z is looked for by what its motor feels, if any is.
     pub fn set_arms(&mut self, arms: Option<u8>) {
         let stalls = |i: u8| {
+            let by = self.armed_by(i).map(|(i, _)| i);
             let mut switches = self.program.iter().flat_map(|p| &p.switches);
-            switches.any(|switch| switch.at == i && switch.stops)
+            by.and_then(|i| switches.nth(i)).is_some_and(|s| s.stops)
         };
         let crash = self.program.as_ref().is_some_and(|p| p.crash);
         let there = |i: u8| if i == CRASHES { crash } else { stalls(i) };
@@ -1179,7 +1238,8 @@ impl Board {
         }
         // How it stands at rest shows once nothing moves any more.
         let (still, speed) = (self.at(self.moves_until), self.clock.speed());
-        if arms == Some(2)
+        let weighs = arms.and_then(|arms| self.armed_by(arms));
+        if weighs.is_some_and(|(_, weighs)| weighs)
             && let Some(cell) = self.program.as_mut().and_then(|p| p.cell.as_mut())
         {
             cell.rests(still, speed);
@@ -1226,12 +1286,12 @@ impl Board {
             }
             return;
         }
-        let mut switches = self.program.iter().flat_map(|p| &p.switches);
-        let switch = switches.find(|switch| before == Some(switch.at));
-        let Some((weighs, [looks, says])) = switch.map(|switch| (switch.weighs, switch.oids))
-        else {
+        let switches = self.program.as_ref().map(|p| &p.switches);
+        let by = before.and_then(|before| self.armed_by(before));
+        let (Some((i, weighs)), Some(switches)) = (by, switches) else {
             return;
         };
+        let [looks, says] = switches[i].oids;
         // Never to look, and nothing that anybody waits for. All that is not said is nothing.
         let say = if weighs { Say::WatchCell } else { Say::Watch };
         self.tell(say, &[(P::Oid, looks), (P::Sync, says)], &[]);
@@ -1313,10 +1373,11 @@ impl Board {
         if arms == CRASHES {
             return self.see_to_crash(now);
         }
-        let Some(program) = &mut self.program else {
+        let taps = if arms == TAPS { self.taps } else { 0.0 };
+        let Some((i, _)) = self.armed_by(arms) else {
             return;
         };
-        let Some(i) = program.switches.iter().position(|switch| switch.at == arms) else {
+        let Some(program) = &mut self.program else {
             return;
         };
         let switch = &mut program.switches[i];
@@ -1329,7 +1390,7 @@ impl Board {
         let cell = program.cell.as_mut().filter(|_| switch.weighs);
         let stops = match cell {
             None => None,
-            Some(cell) => match cell.stops() {
+            Some(cell) => match cell.stops(taps) {
                 None => return,
                 Some(stops) => Some((cell.oids, stops)),
             },
@@ -1339,23 +1400,54 @@ impl Board {
         (switch.high, switch.since) = (Some(!high), 0);
         // What is still to be answered is of before.
         switch.asked = None;
-        if let Some(([_, oid, filter], stops)) = stops {
+        if let Some(([_, oid, filter, _], stops)) = stops {
             let is = |value: i32| value as u32;
+            let sections = if stops.filters {
+                &eddy::FILTER[..]
+            } else {
+                &[]
+            };
+            for (at, section) in (0..).zip(sections) {
+                let [a, b, c, d, e] = section.map(|by| is(eddy::fixed(by, eddy::FILTER_BITS)));
+                let parts = [
+                    (P::Oid, filter),
+                    (P::SectionAt, at),
+                    (P::Sos0, a),
+                    (P::Sos1, b),
+                    (P::Sos2, c),
+                    (P::Sos3, d),
+                    (P::Sos4, e),
+                ];
+                self.tell(Say::Section, &parts, &[]);
+                let parts = [(P::Oid, filter), (P::SectionAt, at)];
+                self.tell(Say::State, &parts, &[]);
+            }
             let parts = [
                 (P::Oid, filter),
                 (P::Offset, is(stops.offset)),
                 (P::Scale, is(stops.scale)),
                 (P::ScaleBits, stops.bits),
+                (P::Auto, stops.anew.into()),
             ];
             self.tell(Say::Scale, &parts, &[]);
-            self.tell(Say::Filter, &[(P::Oid, filter)], &[]);
+            let bits = if stops.filters { eddy::FILTER_BITS } else { 0 };
+            let parts = [
+                (P::Oid, filter),
+                (P::Uses, sections.len() as u32),
+                (P::UsesBits, bits),
+            ];
+            self.tell(Say::Filter, &parts, &[]);
             let [least, most] = stops.range.map(is);
             let parts = [(P::Oid, oid), (P::RawLeast, least), (P::RawMost, most)];
             self.tell(Say::Range, &parts, &[]);
-            // Whichever way it is pushed: that is what the first kind is.
-            let parts = [(P::Oid, oid), (P::Force, is(stops.force))];
+            let parts = [
+                (P::Oid, oid),
+                (P::Rule, stops.rule),
+                (P::Force, is(stops.force)),
+            ];
             self.tell(Say::Trigger, &parts, &[]);
         }
+        // Both of these are of what goes down onto the bed.
         let pulls = self.pulled(arms);
         self.watch(now, i, high, |axis| pulls >> axis & 1 != 0);
         self.armed = true;
@@ -1631,7 +1723,8 @@ impl Board {
         let mut out = [None; SWITCHES];
         for switch in self.program.iter().flat_map(|p| &p.switches) {
             // What a motor feels while nobody goes there is nothing.
-            if switch.stops && self.arms != Some(switch.at) {
+            let touches = switch.weighs && matches!(self.arms, Some(TOUCHES | TAPS));
+            if switch.stops && self.arms != Some(switch.at) && !touches {
                 continue;
             }
             if let Some(high) = switch.high {
@@ -1954,6 +2047,12 @@ impl Board {
             }
             Hear::Pair | Hear::OldPair => {
                 let is_there = part(P::WiresSay) == 0;
+                let cell = self.program.as_mut().and_then(|p| p.cell.as_mut());
+                if let Some(cell) =
+                    cell.filter(|cell| matches!(cell.is, Is::Coil(_)) && cell.oids[3] == oid)
+                {
+                    return cell.is_told(bytes);
+                }
                 let sensors = self.program.as_mut().map(|p| &mut p.sensors);
                 let mut sensors = sensors.into_iter().flatten();
                 let sensor = sensors.find(|sensor| sensor.oid == oid && sensor.talk.is_some());
