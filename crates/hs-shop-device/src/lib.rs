@@ -313,7 +313,8 @@ impl Cameras {
         };
         looker.stay_awake(shop.is_filming());
         // Whoever may watch that print may see the camera meanwhile.
-        looker.works_on(shop.shown().map(|key| key.into_bytes()).into_iter().collect());
+        let shown = shop.shown().map(|key| key.into_bytes());
+        looker.works_on(shown.into_iter().collect());
         match shop.wants_picture() {
             false => looker.enough(),
             true => {
