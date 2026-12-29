@@ -6,7 +6,7 @@
 //
 //   node tools/shop-sim/things.mjs <bootstrap dist dir> <shop-sim binary> [pictures dir]
 
-import { check, picture as shoot, start, step, visit } from "./harness.mjs";
+import { answer, check, picture as shoot, start, step, visit } from "./harness.mjs";
 
 const motor = (at, more) => `step_pin: PB${at}\ndir_pin: PC${at}\nenable_pin: !PD${at}\nmicrosteps: 16\nrotation_distance: ${more}\n`;
 /** As it was on the printer's own board. */
@@ -145,6 +145,8 @@ try {
   await app.locator("#su-name").fill("Voron");
   await setup().getByText("All settings, or a printer.cfg").click();
   await app.locator("#su-config").fill(CONFIG);
+  await app.locator("#su-name").click();
+  await answer(app, { mains: "here" });
   await setup().locator("[data-save]").click();
   await app.locator('#su-mains [data-v="here"]').click();
   await setup().locator("[data-save]").click();
