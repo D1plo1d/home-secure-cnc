@@ -36,6 +36,7 @@ mod rolls;
 mod scan;
 mod share;
 mod shop;
+mod sight;
 mod sizes;
 mod slicer;
 mod spots;
@@ -60,5 +61,6 @@ pub use shop::{
     Drive, Files, Keeps, LONGEST, LONGEST_SETTINGS, Memory, NameFile, NotSetUp, NotTaken, PARKS,
     Random, Shop, Station, StationConfig, Store, Work, corner,
 };
+pub use sight::{By, Eye, Learned, Seeks, Sight};
 pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};
 pub use spots::{Holds, Lack, On, Ons, Place as SpotPlace, Spot, Strand, Want};

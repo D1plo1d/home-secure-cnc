@@ -8,13 +8,14 @@ use crate::shop::{Files, Keeps, PARKS, Work};
 use crate::slicer::{Release, Role};
 use crate::trail::is_trail;
 use crate::{
-    File, HERE, Holds, Job, Key, Material, Member, Names, Package, Part, Queue, Roll, RollId,
-    Share, Shared, Shop, Size, Spot, Station, StationConfig, wire,
+    By, File, HERE, Holds, Job, Key, Learned, Material, Member, Names, Package, Part, Queue, Roll,
+    RollId, Sees, Share, Shared, Shop, Sight, Size, Spot, Station, StationConfig, wire,
 };
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::Ended;
+use hs_see::Map;
 use hs_wire::{self as w, Message};
 
 impl<F: Files> Shop<F> {
@@ -226,6 +227,8 @@ impl<F: Files> Shop<F> {
             station.films = kept.films;
             station.parks = kept.parks;
             station.macros.restore(&kept.variables);
+            station.sights.all = kept.sights;
+            station.config.can.eyes = station.sights.eyes();
             station.resting = kept.resting;
             let Some((job, ended, guest)) = kept.on_bed else {
                 continue;
@@ -307,6 +310,7 @@ struct OfStation {
     films: bool,
     parks: f32,
     variables: String,
+    sights: [Option<Sight>; 2],
 }
 
 struct Kept {
@@ -460,6 +464,13 @@ fn from_station(station: &Station) -> w::KeptMachine {
             none if none == "{}" => String::new(),
             kept => kept,
         },
+        sights: station
+            .sights
+            .all
+            .iter()
+            .enumerate()
+            .filter_map(from_sight)
+            .collect(),
     }
 }
 
@@ -490,6 +501,67 @@ fn spot(kept: w::KeptSpot) -> Option<Spot> {
         roll: crate::roll_id(&kept.roll),
         heard: material(kept.heard)?.map_or(Holds::Unsaid, Holds::This),
     })
+}
+
+fn from_sight((eye, sight): (usize, &Option<Sight>)) -> Option<w::KeptSight> {
+    let sight = sight.as_ref()?;
+    Some(w::KeptSight {
+        eye: eye as u32,
+        is: Some(match &sight.by {
+            By::Usb => w::Through::default(),
+            By::Device(camera, name) => w::Through {
+                camera: camera.to_vec(),
+                name: name.clone(),
+            },
+        }),
+        learned: sight.learned.map(|learned| w::Learned {
+            map: learned.map.of.concat(),
+            width: learned.size[0].into(),
+            height: learned.size[1].into(),
+            at: learned.at.into(),
+            dot: learned.dot.into(),
+            off: learned.off,
+            turns: learned.turns,
+            rough: learned.rough,
+        }),
+    })
+}
+
+fn sights(kept: Vec<w::KeptSight>) -> Option<[Option<Sight>; 2]> {
+    let mut all = [None, None];
+    for kept in kept {
+        let is = kept.is.unwrap_or_default();
+        let by = match is.camera.is_empty() {
+            true => By::Usb,
+            false => {
+                let (camera, name) = wire::through(is)?;
+                By::Device(camera, name)
+            }
+        };
+        let learned = kept.learned.map(|from| {
+            let [a, b, c, d] = wire::numbers(&from.map);
+            Learned {
+                map: Map {
+                    of: [[a, b], [c, d]],
+                },
+                size: [from.width, from.height].map(wire::u16_of),
+                at: wire::numbers(&from.at),
+                dot: wire::numbers(&from.dot),
+                off: from.off,
+                turns: from.turns,
+                rough: from.rough,
+            }
+        });
+        // A device of a later version may have more of them.
+        if let Some(place) = all.get_mut(kept.eye as usize) {
+            *place = Some(Sight {
+                by,
+                learned: learned.filter(crate::sight::sound),
+                sees: Sees::Begins,
+            });
+        }
+    }
+    Some(all)
 }
 
 fn station(kept: w::KeptMachine) -> Option<OfStation> {
@@ -547,6 +619,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         by_hand: kept.by_hand,
         films: kept.films,
         variables: kept.variables,
+        sights: sights(kept.sights)?,
     })
 }
 

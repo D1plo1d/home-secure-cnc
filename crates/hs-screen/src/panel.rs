@@ -1059,6 +1059,14 @@ impl<F: Files> On<'_, F> {
                 ];
                 self.say(title, text, false, &choices);
             }
+            Reason::Program if self.shop.blind(0).is_some() => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let says = self.shop.blind(0).unwrap_or_default();
+                self.say("It needs your eyes", says, false, &choices);
+            }
             Reason::Program => {
                 self.say(
                     "The file asks you to have a look",

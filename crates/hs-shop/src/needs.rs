@@ -121,6 +121,9 @@ pub struct Needs {
     pub sheet: String,
     /// What a mill's tools are called, in their order, each on a line.
     pub bits: String,
+    /// Which cameras it looks through: 1 for one that looks up at the needle, 2 for one that looks
+    /// down, or both added up.
+    pub eyes: u8,
 }
 
 /// What a person asks for on top of what the file says, for one part.
@@ -221,6 +224,8 @@ pub struct Can {
     pub spindle: f32,
     /// Which `S` is its laser's full power.
     pub scale: f32,
+    /// Which cameras know how they see it, as in [`Needs::eyes`].
+    pub eyes: u8,
 }
 
 impl Can {
@@ -235,7 +240,14 @@ impl Can {
     /// Whether what was sliced for this machine can go on another: it is of the same model, and
     /// nothing about it is different.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
-        !self.model.is_empty() && self == other
+        // What it sees with is asked for by the file.
+        let eyes = self.eyes;
+        !self.model.is_empty()
+            && *self
+                == Self {
+                    eyes,
+                    ..other.clone()
+                }
     }
 }
 
@@ -265,6 +277,9 @@ pub enum Never {
     Version,
     /// It prints with more filaments than this machine has room for.
     Filaments,
+    /// It has not got the cameras that the file looks through, or they have not learned yet how
+    /// they see it.
+    Eyes,
 }
 
 /// Whether a machine can make something.
@@ -346,6 +361,9 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     };
     if needs.spindle > most {
         return Some(Never::Spindle);
+    }
+    if needs.eyes & !can.eyes != 0 {
+        return Some(Never::Eyes);
     }
     None
 }

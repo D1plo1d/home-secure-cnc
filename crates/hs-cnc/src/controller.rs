@@ -328,6 +328,9 @@ pub enum Command {
     /// ([`Controller::asks`], with a call that is empty). Between two lines of a job that runs,
     /// and otherwise at once.
     Errand,
+    /// The same with a needle, or else a spindle, while there is nothing to do: a camera is to
+    /// learn how it sees the machine.
+    Look,
     /// Take no notice of the filament's switch until the next job.
     NotWatched,
     /// Carry on.
@@ -1802,7 +1805,15 @@ impl<const N: usize> Controller<N> {
                 }
                 _ => Err(Refusal::Nothing),
             },
-            Command::Errand => self.errand(),
+            Command::Errand => self.errand(Kind::Printer),
+            Command::Look => {
+                let mut kinds = [Kind::Needle, Kind::Mill].into_iter();
+                let kind = kinds.find(|kind| self.profile.tools.has(*kind));
+                match self.state {
+                    State::Idle if !self.job => self.errand(kind.ok_or(Refusal::CannotDo)?),
+                    _ => Err(Refusal::Busy),
+                }
+            }
             Command::NotWatched => {
                 self.watched = false;
                 Ok(())
@@ -2280,6 +2291,7 @@ impl<const N: usize> Controller<N> {
         let unknown = match command {
             Command::Start(_) => head || (filament && self.tool == Kind::Printer),
             Command::Errand => head || filament,
+            Command::Look => head || (filament && self.profile.tools.has(Kind::Needle)),
             Command::Extrude(..) | Command::Nudge(3, _) => filament,
             Command::Home(_)
             | Command::Here
@@ -3123,8 +3135,8 @@ impl<const N: usize> Controller<N> {
     }
 
     /// See [`Command::Errand`].
-    fn errand(&mut self) -> Result<(), Refusal> {
-        if self.returning.is_some() || !self.profile.tools.has(Kind::Printer) {
+    fn errand(&mut self, tool: Kind) -> Result<(), Refusal> {
+        if self.returning.is_some() || !self.profile.tools.has(tool) {
             return Err(Refusal::CannotDo);
         }
         match self.state {
@@ -3133,7 +3145,7 @@ impl<const N: usize> Controller<N> {
                 return Ok(());
             }
             State::Idle if !self.job && self.engine.is_done() => {
-                self.take(Kind::Printer)?;
+                self.take(tool)?;
                 self.forget();
                 self.len = self.fed_to;
                 self.fed_from = self.fed_to;
@@ -4119,6 +4131,20 @@ impl<const N: usize> Controller<N> {
                 }
                 self.bend.set_skew(skew);
             }
+            // Where a camera has seen that the stock is: `docs/board.md`.
+            b"LAY_STOCK" => {
+                sound()?;
+                let number = |key: &str| -> Result<f64, Trouble> {
+                    let number = words.number(key).map_err(|_| Trouble::Unreadable)?;
+                    Ok(number.unwrap_or(0.0))
+                };
+                let (by, turn) = ([number("X")?, number("Y")?], number("TURN")?);
+                if self.tool != Kind::Mill || by.iter().any(|by| fabs(*by) > 50.0) {
+                    return Err(Trouble::CannotDo);
+                }
+                let zero = [self.zero[0].into(), self.zero[1].into()];
+                self.bend.lay(zero, by, turn);
+            }
             b"SKEW_PROFILE" if skews => {
                 sound()?;
                 let named = |value: Value<'_>| {
@@ -4578,16 +4604,15 @@ impl<const N: usize> Controller<N> {
                 (b'G', 0 | 10 | 20 | 30) => motion = Some((code / 10) as u8),
                 (b'G', 40) => {
                     let seconds = number(b'S')?.unwrap_or(0.0);
-                    let ms = number(b'P')?.unwrap_or(0.0) + seconds * 1000.0;
+                    // Mills count P in seconds.
+                    let each = match self.tool {
+                        Kind::Printer | Kind::Needle => 1.0,
+                        Kind::Mill | Kind::Laser => 1000.0,
+                    };
+                    let ms = number(b'P')?.unwrap_or(0.0) * each + seconds * 1000.0;
                     if strict && ms < 0.0 {
                         return Err(Trouble::CannotDo);
                     }
-                    // Mills count P in seconds.
-                    let ms = if matches!(self.tool, Kind::Printer | Kind::Needle) {
-                        ms
-                    } else {
-                        ms * 1000.0
-                    };
                     let power = self.power();
                     if self.modes.lights == Lights::Steady
                         && self.modes.motion > 0

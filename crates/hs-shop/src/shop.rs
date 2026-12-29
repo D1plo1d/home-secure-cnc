@@ -382,6 +382,7 @@ impl StationConfig {
             heat: [NOZZLE, BED].map(|i| read.profile.heaters[i].map_or(0.0, |h| h.max_temp)),
             spindle: read.profile.spindle,
             scale: read.profile.laser.map_or(0.0, |laser| laser.scale),
+            eyes: 0,
         };
         Ok(Self {
             name,
@@ -602,6 +603,8 @@ pub struct Station {
     pub(crate) installed: bool,
     /// Its macros.
     pub(crate) macros: Macros,
+    /// The cameras that it finds its way by.
+    pub(crate) sights: crate::sight::Sights,
     /// What finds out what suits how its head shakes.
     finder: Finder,
     /// What was wrong with one of them last.
@@ -625,6 +628,7 @@ impl Station {
             no,
             installed: config.settings.is_empty(),
             macros: macros(&config),
+            sights: crate::sight::Sights::default(),
             finder: Finder::new(),
             said: None,
             stood: (State::Idle, false, None),
@@ -770,6 +774,8 @@ pub struct Shop<F> {
     pub camera: Option<crate::Camera>,
     /// If that is another device: which. See [`Self::look_through`].
     pub(crate) through: Option<crate::Through>,
+    /// The webcam that is plugged in here, whichever that is.
+    pub(crate) usb: Option<crate::Camera>,
     pub(crate) lapses: crate::lapse::Lapses,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
@@ -866,6 +872,7 @@ impl<F: Files> Shop<F> {
             screen_locked: false,
             camera: None,
             through: None,
+            usb: None,
             lapses: crate::lapse::Lapses::default(),
             keeps: files.keeps(),
             files,
@@ -1421,12 +1428,15 @@ impl<F: Files> Shop<F> {
         if status.tired && !was.1 {
             station.macros.happens(Event::Idle);
         }
-        let may = match status.state {
-            State::Idle => !matches!(station.work, Work::Making(_)) && !busy,
-            State::Waiting(_) => !busy,
-            State::Running => status.job,
-            _ => false,
-        };
+        let looks = self.stations[i].sights.is_at_it();
+        let station = &mut self.stations[i];
+        let may = !looks
+            && match status.state {
+                State::Idle => !matches!(station.work, Work::Making(_)) && !busy,
+                State::Waiting(_) => !busy,
+                State::Running => status.job,
+                _ => false,
+            };
         for command in station.macros.shows(&status) {
             let _ = drive.command(command);
         }
@@ -1508,7 +1518,8 @@ impl<F: Files> Shop<F> {
         let mut last = None;
         // It may ask for more at once, but the queue has to go on as well.
         for _ in 0..8 {
-            let Some(ask) = drive.asks().filter(|ask| last != Some(ask.id)) else {
+            let ask = drive.asks().filter(|ask| last != Some(ask.id));
+            let Some(ask) = ask.filter(|_| !station.sights.is_at_it()) else {
                 break;
             };
             last = Some(ask.id);
@@ -1551,6 +1562,7 @@ impl<F: Files> Shop<F> {
         self.see_to_shakes(i, drive);
         self.watch_filament(i, drive);
         self.send_on_errands(i, drive);
+        self.see_to_sights(i, drive);
         self.see_to_macros(i, drive);
         let station = &mut self.stations[i];
         if let Work::Making(job) = station.work {
@@ -1773,6 +1785,7 @@ impl<F: Files> Shop<F> {
             station.macros = macros(&config);
             station.macros.restore(&kept);
             station.config = config;
+            station.config.can.eyes = station.sights.eyes();
             station.installed = true;
             // One that keeps its own firmware says so itself.
             if station.config.reach.is_none() {

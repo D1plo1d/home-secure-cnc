@@ -33,9 +33,9 @@ use hs_wire::{self as w, Message};
 /// device can still do with. `docs/wire.md` says when it goes up: hardly ever.
 ///
 /// 2: of a part's filament there can be several kinds to choose from, colours that are only
-/// near, and nobody who is asked for it. 3: there are machines with a needle. 4: a file
-/// can print with several filaments.
-pub(crate) const VERSION: u32 = 4;
+/// near, and nobody who is asked for it. 3: there are machines with a needle. 4: there are
+/// machines that look through cameras. 5: a file can print with several filaments.
+pub(crate) const VERSION: u32 = 5;
 const LOWEST: u32 = 1;
 
 /// Milliseconds between looking whether there is anything to say.

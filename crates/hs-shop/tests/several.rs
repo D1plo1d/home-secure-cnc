@@ -49,7 +49,7 @@ fn a_file_says_what_it_prints_with() {
         length,
     };
     assert_eq!(needs.filaments, [strand(1, RED, 6.0), strand(0, BLUE, 2.0)]);
-    assert_eq!((needs.changes, needs.version), (3, 4));
+    assert_eq!((needs.changes, needs.version), (3, 5));
     assert_eq!(needs.material, of("PLA", RED));
     // One that only comes up, and one that a line is wiped with before anybody says which.
     let needs = scan(

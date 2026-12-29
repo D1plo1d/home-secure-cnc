@@ -212,6 +212,7 @@ pub fn printer(name: &str, max: f32, finest: u16) -> StationConfig {
             heat: [290.0, 110.0],
             spindle: 0.0,
             scale: 0.0,
+            eyes: 0,
         },
         laser: None,
         turns: false,

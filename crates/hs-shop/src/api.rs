@@ -10,9 +10,9 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
 use crate::{
-    Beyond, Can, Fit, HERE, Holds, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part,
-    Roll, RollId, Sees, Shape, Share, Shop, Speaks, Spot, Station, StationConfig, Step, Want, Way,
-    Which, Wish, roll_id, roll_name, wire,
+    Beyond, By, Can, Fit, HERE, Holds, Job, Key, Material, Names, Needs, Never, NewRoll, Package,
+    Part, Roll, RollId, Sees, Shape, Share, Shop, Speaks, Spot, Station, StationConfig, Step, Want,
+    Way, Which, Wish, roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -434,6 +434,7 @@ impl<F: Files> Shop<F> {
                 });
                 Some(Ok(DONE))
             }
+            What::Sight(sight) => Some(self.sight(sight, drives)?.map(|()| DONE)),
             What::LockScreen(locked) => {
                 if !self.has_screen {
                     return Some(Err("cannot"));
@@ -715,20 +716,14 @@ impl<F: Files> Shop<F> {
                     j.yes("keeps", self.files.keeps() == Keeps::Lasting);
                 });
             }
+            if self.usb.is_some() {
+                j.yes("webcam", true);
+            }
             if let Some(through) = &self.through {
                 j.object("through", |j| {
                     j.text("id", &hex(&through.camera));
                     j.text("name", &through.name);
-                    j.text(
-                        "sees",
-                        match through.sees {
-                            Sees::Away => "away",
-                            Sees::Off => "off",
-                            Sees::Nothing => "nothing",
-                            Sees::Begins => "begins",
-                            Sees::Well(_) => "well",
-                        },
-                    );
+                    j.text("sees", sees(through.sees));
                     j.yes("keeps", self.files.keeps() == Keeps::Lasting);
                 });
             }
@@ -861,6 +856,7 @@ impl<F: Files> Shop<F> {
                 j.yes("cooling", laser.cooling);
             });
         }
+        write_sights(j, station);
         j.text("model", &can.model);
         j.list("size", |j| {
             (0..3).for_each(|i| j.number("", can.max[i] - can.min[i]));
@@ -1255,10 +1251,62 @@ impl<F: Files> Shop<F> {
                         Never::Sliced => "sliced",
                         Never::Version => "version",
                         Never::Filaments => "filaments",
+                        Never::Eyes => "eyes",
                     },
                 );
             }
         }
+    }
+}
+
+/// The cameras that a machine finds its way by.
+fn write_sights(j: &mut Json, station: &Station) {
+    let sights = &station.sights;
+    for (name, sight) in ["up", "down"].into_iter().zip(&sights.all) {
+        let Some(sight) = sight else {
+            continue;
+        };
+        j.object(name, |j| {
+            match &sight.by {
+                By::Usb => j.yes("usb", true),
+                By::Device(camera, name) => {
+                    j.text("id", &hex(camera));
+                    j.text("name", name);
+                }
+            }
+            j.text("sees", sees(sight.sees));
+            if let Some(learned) = &sight.learned {
+                j.object("learned", |j| {
+                    j.number("off", learned.off);
+                    if learned.rough {
+                        j.yes("rough", true);
+                    }
+                    // Where in the picture the needle turns, or what lies where it goes, as a
+                    // share of that.
+                    j.list("dot", |j| {
+                        for i in 0..2 {
+                            j.number("", learned.dot[i] / f32::from(learned.size[i]));
+                        }
+                    });
+                });
+            }
+        });
+    }
+    if sights.is_learning() {
+        j.yes("learns", true);
+    }
+    if let Some(says) = &sights.says {
+        j.text("blind", says);
+    }
+}
+
+fn sees(sees: Sees) -> &'static str {
+    match sees {
+        Sees::Away => "away",
+        Sees::Off => "off",
+        Sees::Nothing => "nothing",
+        Sees::Begins => "begins",
+        Sees::Well(_) => "well",
     }
 }
 

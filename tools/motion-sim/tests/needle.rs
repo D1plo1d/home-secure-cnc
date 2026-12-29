@@ -59,6 +59,9 @@ const JIG: Jig = Jig {
     waits: [250.0, 200.0],
     press: 0.1,
     shows: false,
+    up: false,
+    down: false,
+    waste: None,
 };
 
 fn job(jig: &Jig) -> hs_board::Done {
@@ -79,16 +82,19 @@ fn job(jig: &Jig) -> hs_board::Done {
         apart: 4.0,
         lies,
         count: 9,
+        hole: None,
     };
     let tapes = [tape(0, 10.0, 90.0), tape(1, 20.0, 0.0)];
     let bases = [
         Base {
             at: [10.0, 10.0, 3.0],
             turn: 0.0,
+            marks: [None; 4],
         },
         Base {
             at: [90.0, 10.0, 3.0],
             turn: 90.0,
+            marks: [None; 4],
         },
     ];
     let part = |sort, x, y, turn| Part {

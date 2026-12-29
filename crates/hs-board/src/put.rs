@@ -41,6 +41,9 @@ pub struct Tape {
     pub lies: f64,
     /// How many are left.
     pub count: usize,
+    /// Where the hole beside the next part is, from the middle of that: how far the way that the
+    /// parts go, how far to the left of it, and how wide it is. For a camera that looks down.
+    pub hole: Option<[f64; 3]>,
 }
 
 /// Where a board lies.
@@ -50,6 +53,9 @@ pub struct Base {
     pub at: Place,
     /// By how much it is turned about that, in degrees against the clock.
     pub turn: f64,
+    /// Round marks or holes on it, for a camera that looks down: X and Y from its corner, and how
+    /// wide.
+    pub marks: [Option<[f64; 3]>; 4],
 }
 
 /// A part on the board.
@@ -82,6 +88,13 @@ pub struct Jig {
     pub waits: [f64; 2],
     /// How much further down than the part is thick it goes to put it down, into the paste.
     pub press: f64,
+    /// A camera looks up at the needle: every part is looked at, and turned and moved until it
+    /// hangs right.
+    pub up: bool,
+    /// A camera beside the needle looks down: boards and tapes are where it sees them.
+    pub down: bool,
+    /// Where a part goes that the camera finds nothing good about.
+    pub waste: Option<Place>,
     /// It first goes to the corner of each board and to the next part of each tape, for somebody to
     /// see whether they are where they should be, and waits.
     pub shows: bool,
@@ -144,6 +157,11 @@ fn within(angle: f64, half: f64) -> f64 {
 const NEAR: f64 = 2.0;
 /// How exactly a part has to lie as it should if the needle does not turn, in degrees.
 const EXACT: f64 = 1.0;
+
+/// How long a camera takes for a look, with the way there, in seconds.
+const LOOK: f64 = 1.5;
+/// How far the holes in a tape are from each other, in millimetres: always the same.
+const HOLES: f64 = 4.0;
 
 struct Writer<'a> {
     jig: &'a Jig,
@@ -218,6 +236,110 @@ impl Writer<'_> {
     }
 }
 
+/// A part on its way.
+struct Way {
+    tape: usize,
+    /// The how manieth of the tape.
+    number: usize,
+    base: usize,
+    part: Part,
+    from: Place,
+    to: Place,
+    angle: f64,
+}
+
+impl Way {
+    /// The same for a machine with cameras, which works out itself where it goes: `docs/board.md`.
+    fn line(&self, sort: &Sort, top: f64) -> String {
+        let [x, y] = self.part.at.map(number);
+        format!(
+            "SEE_PART TAPE={} PART={} BOARD={} X={x} Y={y} Z={} TURN={} THICK={} EVEN={}\n",
+            self.tape + 1,
+            self.number,
+            self.base + 1,
+            number(top),
+            number(self.part.turn),
+            number(sort.thick),
+            u8::from(sort.even),
+        )
+    }
+}
+
+impl Writer<'_> {
+    /// Says how it goes, and has the cameras look where everything is.
+    fn look_first(&mut self, sorts: &[Sort], tapes: &[Tape], bases: &[Base], used: &[usize]) {
+        let jig = self.jig;
+        let list = |all: [f64; 3]| all.map(number).join(",");
+        let mut thick: Vec<f64> = sorts.iter().map(|sort| sort.thick).collect();
+        thick.sort_by(f64::total_cmp);
+        self.text += &format!(
+            "SEE_BEGIN UP={} PUMP={} TURNS={} SAFE={} FAST={} SLOW={} HOLD={} SETTLE={} PRESS={} THICK={}{}\n",
+            u8::from(jig.up),
+            u8::from(jig.switched),
+            u8::from(jig.turns),
+            number(jig.safe),
+            number(jig.speed[0]),
+            number(jig.speed[1]),
+            number(jig.waits[0]),
+            number(jig.waits[1]),
+            number(jig.press),
+            number(thick.get(thick.len() / 2).copied().unwrap_or(0.5)),
+            jig.waste
+                .map_or(String::new(), |at| format!(" WASTE={}", list(at))),
+        );
+        self.seconds += if jig.up { LOOK } else { 0.0 };
+        for (i, base) in bases.iter().enumerate() {
+            self.text += &format!("SEE_BOARD BOARD={}", i + 1);
+            let marks = base.marks.iter().flatten().filter(|_| jig.down);
+            for (n, mark) in marks.enumerate() {
+                self.text += &format!(" MARK{}={}", n + 1, list(*mark));
+                self.seconds += 2.0 * LOOK;
+            }
+            let [x, y, z] = base.at.map(number);
+            self.text += &format!(" X={x} Y={y} Z={z} TURN={}\n", number(base.turn));
+        }
+        for (k, tape) in tapes.iter().enumerate().filter(|(k, _)| used[*k] > 0) {
+            self.text += &format!("SEE_TAPE TAPE={}", k + 1);
+            if let Some([along, left, wide]) = tape.hole.filter(|_| jig.down) {
+                let (sin, cos) = (
+                    libm::sin(tape.way.to_radians()),
+                    libm::cos(tape.way.to_radians()),
+                );
+                let hole = [along * cos - left * sin, along * sin + left * cos, wide];
+                // There is one beside every part, or beside every other one.
+                let is_beside = |n: &usize| {
+                    let holes = *n as f64 * tape.apart / HOLES;
+                    libm::fabs(holes - libm::round(holes)) < 1e-3
+                };
+                // The further off, the better it is known how the tape lies.
+                let far = 40.0f64.max((used[k] as f64 - 1.0) * tape.apart) + 1e-6;
+                let is_near = |n: &usize| *n as f64 * tape.apart <= far;
+                let last = (0..tape.count).rev().find(|n| is_near(n) && is_beside(n));
+                let last = last.unwrap_or(0);
+                self.text += &format!(" HOLE={} LAST={last}", list(hole));
+                self.seconds += 2.0 * LOOK;
+            }
+            let [x, y, z] = tape.at.map(number);
+            self.text += &format!(
+                " X={x} Y={y} Z={z} WAY={} APART={} LIES={} COUNT={}\n",
+                number(tape.way),
+                number(tape.apart),
+                number(tape.lies),
+                tape.count,
+            );
+        }
+    }
+
+    /// The lowest and the highest place that it goes to, by what the job knows.
+    fn goes_to(&self, tapes: &[Tape], bases: &[Base]) -> [Place; 2] {
+        let tapes = tapes.iter().map(|tape| tape.at);
+        let all = tapes.chain(bases.iter().map(|base| base.at));
+        let low = all.map(|at| at[2]).fold(self.jig.safe, f64::min);
+        let [[x, y], [to_x, to_y]] = self.room;
+        [[x, y, low], [to_x, to_y, self.jig.safe]]
+    }
+}
+
 /// Works out where the needle goes. `names`: what each sort is called, for whoever reads the
 /// file. What makes no sense is said in a sentence.
 pub fn put(
@@ -274,7 +396,7 @@ pub fn put(
             .then(a.0.cmp(&b.0))
     });
     // What goes from where to where, before anything is written down.
-    let mut ways: Vec<(usize, Place, Place, f64)> = Vec::new();
+    let mut ways: Vec<Way> = Vec::new();
     for (base_number, part_number) in order {
         let (base, part) = (&bases[base_number], &parts[part_number]);
         let mut no = |why| {
@@ -305,7 +427,8 @@ pub fn put(
             no(Why::Empty);
             continue;
         };
-        let along = used[k] as f64 * tape.apart;
+        let number = used[k];
+        let along = number as f64 * tape.apart;
         used[k] += 1;
         let (sin, cos) = (
             libm::sin(tape.way.to_radians()),
@@ -327,7 +450,15 @@ pub fn put(
             base.at[2] + sort.thick - jig.press,
         ];
         let angle = if jig.turns { turn(tape) } else { 0.0 };
-        ways.push((part.sort, from, to, angle));
+        ways.push(Way {
+            tape: k,
+            number,
+            base: base_number,
+            part: *part,
+            from,
+            to,
+            angle,
+        });
     }
     if jig.shows && !ways.is_empty() {
         out.text += "; first every place, for somebody to look\n";
@@ -343,14 +474,26 @@ pub fn put(
     }
     let count = ways.len();
     let mut was = None;
-    for (sort, from, to, angle) in ways {
+    let looks = jig.up || jig.down;
+    if looks && count > 0 {
+        out.look_first(sorts, tapes, bases, &used);
+    }
+    for way in ways {
+        let sort = way.part.sort;
         if was != Some(sort) {
             out.text += &format!("; {}\n", plain(called(sort)));
             was = Some(sort);
         }
-        // It turns back on its way to the tape, so its hose is never wound up.
-        out.touch(from, 0.0, true);
-        out.touch(to, angle, false);
+        // It turns back on its way to the tape, so its hose is never wound up. If there are
+        // cameras this only says how long it takes: they say where it goes.
+        let before = out.text.len();
+        out.touch(way.from, 0.0, true);
+        out.touch(way.to, way.angle, false);
+        if looks {
+            out.text.truncate(before);
+            out.text += &way.line(&sorts[sort], bases[way.base].at[2]);
+            out.seconds += if jig.up { LOOK } else { 0.0 };
+        }
     }
     out.text += "M2\n";
     if out.room.iter().flatten().any(|v| !v.is_finite()) {
@@ -383,6 +526,11 @@ pub fn put(
         },
     );
     bits.for_each(|bit| text += &bit);
+    if looks {
+        let ends = out.goes_to(tapes, bases);
+        let ends = ends.map(|end| end.map(number).join(" "));
+        text += &format!("; room = {}\n", ends.join(" "));
+    }
     text += &out.text;
     Ok(Done {
         text,

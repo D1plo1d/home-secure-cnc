@@ -89,6 +89,7 @@ fn stage(name: &str) -> Stage {
             heat: [290.0, 110.0],
             spindle: 0.0,
             scale: 0.0,
+            eyes: 0,
         },
         laser: None,
         turns: false,

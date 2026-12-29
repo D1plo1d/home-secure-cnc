@@ -172,6 +172,7 @@ pub(crate) fn from_can(can: &Can) -> w::Station {
             false => can.spindle,
         },
         scale: can.scale,
+        eyes: can.eyes.into(),
         ..w::Station::default()
     }
 }
@@ -196,6 +197,7 @@ pub(crate) fn can(from: &w::Station) -> Option<Can> {
         nozzle: u16_of(from.nozzle),
         spindle: from.spindle,
         scale: if is_old { from.spindle } else { from.scale },
+        eyes: u8_of(from.eyes),
     })
 }
 
@@ -267,6 +269,7 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
         bits: cut(&needs.bits),
         filaments: needs.filaments.iter().map(from_strand).collect(),
         changes: needs.changes,
+        eyes: needs.eyes.into(),
     }
 }
 
@@ -299,6 +302,7 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
         bits: short(from.bits)?,
         filaments: all(from.filaments, strand)?,
         changes: from.changes,
+        eyes: u8_of(from.eyes),
     })
 }
 
