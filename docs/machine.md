@@ -49,6 +49,26 @@ to do. Nobody knows where the head is after that, so it homes before it moves ag
 holding in a pause, on a mill and a laser, on a machine with an axis that a person has to push to its
 end, and while a print that lost its power waits.
 
+## More motors than four
+
+There are four lines of pulses: X, Y and Z, or what stands for them, and the filament. Any number of motors can go by
+one of them, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
+
+| Section | What it is for | Commands |
+|---|---|---|
+| `[stepper_x1]`, `[stepper_z1]` to `z5` and the like | several motors for one axis, each with a switch of its own if it has one | |
+| `[z_tilt]`, `[quad_gantry_level]` | puts a gantry or a bed straight that hangs from several motors | `Z_TILT_ADJUST`, `QUAD_GANTRY_LEVEL` |
+| `[extruder1]` to `[extruder3]` | more print heads, each with its heater | `T0` to `T3`, `ACTIVATE_EXTRUDER`, `M104 T1` and the like |
+| `[extruder_stepper]` | another motor that pushes the same filament | `SYNC_EXTRUDER_MOTION` |
+| `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
+| `[manual_stepper]` | a motor that goes where a line says | `MANUAL_STEPPER` |
+
+They are on the printer's own mainboard, if it has one ([`boards.md`](boards.md)), or each has a driver that is
+wired to two pins of this chip's board ([`setup.md`](setup.md#pins)). How the motors have to turn for a gantry to be straight is worked out as in
+Klipper. If they cannot make it straight, the job ends and the app says so.
+
+Only one motor makes steps while another is let go of for a moment to put a gantry straight, or for a switch each. Klipper does the same.
+
 ## What not every machine has
 
 More fans, pins, lights, servos, a chamber heater and sensors, each a section of `printer.cfg` with
@@ -141,9 +161,10 @@ What was different by accident, and is as with Klipper now:
 ### What Klipper has and this does not
 
 A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, `[gcode_button]`,
-`activate_gcode` of a probe, lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
-and the like) and a second extruder. One that heats something there is not ends the print. What was found out is kept from the app, or
+`SET_STEPPER_ENABLE`, `QUERY_ENDSTOPS`, `BED_MESH_OFFSET`, `[gcode_button]`, `activate_gcode` of a probe,
+`[axis_twist_compensation]`, `[z_thermal_adjust]`, and lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
+and the like). `MANUAL_STEPPER` always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis
+of G-code (`GCODE_AXIS`). One that heats something there is not ends the print. What was found out is kept from the app, or
 by [`SAVE_CONFIG`](macros.md#without-a-job).
 
 ## Homing
@@ -300,8 +321,7 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
   Klipper.
 - As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
 - Other `M` codes and word commands are passed over, as Klipper passes over what it does not
-  know. Of Klipper's, these would change where or how the head goes: `MANUAL_STEPPER`, `SYNC_EXTRUDER_MOTION` and
-  `BED_MESH_OFFSET`.
+  know. Of Klipper's, `BED_MESH_OFFSET` would change where the head goes.
 - Canned drilling cycles, cutter compensation and other planes end the job with
   a reason and the line: leaving them out would spoil the work.
 
@@ -328,5 +348,4 @@ still made.
 ## Not built yet
 
 Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
-resonance, pressure advance), several nozzles, several motors for
-Z, a print head that is connected by USB.
+resonance, pressure advance), a pause that goes on after a power cut with several print heads.
