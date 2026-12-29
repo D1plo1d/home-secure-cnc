@@ -420,4 +420,19 @@ gcode:
     assert_eq!(said[2], "Filament Sensor end: filament not detected");
     assert!(said[3].starts_with("RETRACT_LENGTH=0.00000 RETRACT_SPEED=20.00000"));
     assert!(matches!(run("1").0, State::Waiting(_)));
+    // One that is called something else is not there, but for what the app calls it.
+    let ends = |own: &str| {
+        let more = format!("[filament_switch_sensor {own}]\nswitch_pin: gpio4\n");
+        let mut m = Machine::new(settings(&more).profile, [100.0, 100.0, 20.0]);
+        m.set_macros(&format!(
+            "{PLAIN}{more}[gcode_macro NONE]\ngcode:\n  M400\n"
+        ))
+        .unwrap();
+        ended(&mut m, "SET_FILAMENT_SENSOR SENSOR=encoder ENABLE=0\n")
+    };
+    assert_eq!(ends("filament"), Some(Ended::Done));
+    assert!(matches!(
+        ends("other"),
+        Some(Ended::Failed(Trouble::Macro, _))
+    ));
 }
