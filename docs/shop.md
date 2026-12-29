@@ -201,8 +201,27 @@ changes them, and how often is said above "Print it", so nobody asks again.
 each is of, what is painted on them, and where the filament changes with the height, as PrusaSlicer, Bambu Studio and
 OrcaSlicer write it, and the colours of the format itself and of Cura. What touches in it stays one thing. Parts that change or
 block something in it do so here too. If a file has more than eight colours, the nearest of eight are used, and the app
-says so. Its settings are not taken: what a print is made with is for Cura and the printer to say. Neither are holes that
-one part makes in another, which Cura does not know; the app says that too.
+says so. Holes that one part makes in another are left out, as Cura does not know them, and the app says that too.
+
+**Settings in a 3MF file** are somebody's to choose from. "From the file: 9 settings used, 7 left out" opens a list with a
+switch for each, the file's value and what it would be otherwise. Only those that differ are there.
+
+| | at first |
+|---|---|
+| About the part: layers, walls, infill, supports, brim or raft, seam, ironing, fuzzy skin | on |
+| The same for single parts, and for blocks that change something within them | on |
+| About the printer and filament: heat, fans, retraction, speeds, acceleration, width of lines, compensation | off, as they were made for another printer |
+| What has no match in Cura, is not read yet (pauses, painted supports and seams, layers of different height) or that this printer cannot do | listed, with the reason |
+| Start, end and any other G-code | listed, and never used: such lines can move the head anywhere and tell the printer that it is elsewhere, which gets around its limits |
+
+What somebody changes on the screen counts before what the file says. If another file is added to a bed with something on it, its
+settings are off, as they count for the whole bed. With another kind of filament the file's heat and fans go off again. Settings about the
+printer count for every printer that takes the job, and the list says which those are. PrintSpool's own firmware holds heat, speed
+and acceleration to the printer's settings, whatever a slicer asks for.
+
+`web/slicer/given.js` has which setting of PrusaSlicer, Bambu Studio and OrcaSlicer is which of Cura's. They do not all mean
+quite the same: an angle for supports is measured from the other side, a density of infill makes other lines. Cura's own files say
+only what somebody changed, and those that Cura works out from others are listed and not used.
 
 **Files that fit into each other**, as an inlay does into its plate, are recognised when they are added together: they touch in
 many places and are nowhere both. The app shows them as one and asks "Do these belong together?" Then each gets a filament

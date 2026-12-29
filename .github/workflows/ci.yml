@@ -363,6 +363,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/colours.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The colours that files have, files that fit into each other, and several filaments on a belt
         run: timeout 600 node tools/shop-sim/threemf.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: The settings that files bring along, and what of them is used
+        run: timeout 500 node tools/shop-sim/given.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The printer's own touch screen
         run: timeout 600 node tools/shop-sim/screen.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: The power goes in the middle of a print, and it goes on
