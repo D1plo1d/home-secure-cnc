@@ -225,7 +225,7 @@ const material = (m) => `<span class="chip">${m.colour ? `<i class="dot" style="
 
 // Where a machine's filament comes from: most have one place, and that has no name.
 const spotsOf = (s) => s.spots?.map((spot, k) => (k === s.live.feeds ? { ...spot, left: s.live.roll } : spot)) || [{ name: "", loaded: s.loaded, roll: s.roll, left: s.live.roll }];
-const dots = (all) => `<span class="dots">${all.map((m) => `<i class="dot${m ? "" : " none"}" style="background:${colourOf(m?.colour)}" title="${m ? esc(materialName(m)) : "Empty"}"></i>`).join("")}</span>`;
+const dots = (all) => `<span style="display:inline-flex;gap:.25rem;vertical-align:middle">${all.map((m) => `<i class="dot" style="background:${colourOf(m?.colour)}${m ? "" : ";opacity:.35;border-style:dashed"}" title="${m ? esc(materialName(m)) : "Empty"}"></i>`).join("")}</span>`;
 
 const NEVER = {
   filaments: "Prints with more filaments than a printer here has room for",
