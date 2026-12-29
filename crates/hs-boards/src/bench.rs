@@ -61,12 +61,17 @@ impl Bench {
             crash: false,
             cell: None,
             pots: Vec::new(),
+            glows: Vec::new(),
+            expanders: Vec::new(),
+            sercoms: Vec::new(),
+            clocks: Vec::new(),
         };
         let wiring = Wiring {
             is_bus_on_usb: false,
             boards: motors.iter().enumerate().map(board).collect(),
             goes_far: false,
             pulls: [3, 3, 4],
+            chain: Vec::new(),
         };
         let mut boards = Boards::new(&Arc::new(wiring.clone()), now);
         let words = Words::only(SAYS);
