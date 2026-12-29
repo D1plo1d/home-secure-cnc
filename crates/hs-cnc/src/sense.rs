@@ -49,6 +49,54 @@ enum Curve {
 /// Chips that read a sensor and say so by four wires, as Klipper calls them.
 pub const CHIPS: [&str; 4] = ["MAX31855", "MAX31856", "MAX31865", "MAX6675"];
 
+/// The most sensors that are made of others.
+pub const COMBINED: usize = 4;
+
+/// A sensor that is made of others: Klipper's `temperature_combined`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Combined {
+    /// Which one it is itself, and which those are, as bits.
+    pub at: u8,
+    /// See [`Self::at`].
+    pub of: u16,
+    /// What is taken of them.
+    pub takes: Takes,
+    /// How far they may be apart, °C.
+    pub apart: f32,
+}
+
+/// What is taken of several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Takes {
+    /// The coldest.
+    Least,
+    /// The hottest.
+    Most,
+    /// What they are on average.
+    Mean,
+}
+
+impl Combined {
+    /// What it reads if those read this. Nothing if one of them does not, or they are too far
+    /// apart.
+    pub(crate) fn reads(&self, readings: &[Option<f32>]) -> Option<f32> {
+        let of = readings.iter().enumerate();
+        let mut of = of.filter(|(i, _)| self.of >> i & 1 != 0);
+        let (mut least, mut most, mut sum, mut count) = (f32::MAX, f32::MIN, 0.0, 0.0);
+        of.try_for_each(|(_, reading)| {
+            let is = (*reading)?;
+            (least, most) = (least.min(is), most.max(is));
+            (sum, count) = (sum + is, count + 1.0);
+            Some(())
+        })?;
+        (count > 0.0 && most - least <= self.apart).then_some(match self.takes {
+            Takes::Least => least,
+            Takes::Most => most,
+            Takes::Mean => sum / count,
+        })
+    }
+}
+
 /// Chips that measure how warm it is themselves and say so by two wires, as Klipper calls them.
 pub const PAIRED: [&str; 12] = [
     "BME280", "HTU21D", "SI7013", "SI7020", "SI7021", "SHT21", "SHT3X", "LM75", "AHT10", "AHT1X",

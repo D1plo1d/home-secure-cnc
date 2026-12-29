@@ -280,7 +280,7 @@ impl Talk {
 /// What these end with, for others to see that nothing got lost.
 fn check(from: u8, bytes: &[u8]) -> u8 {
     bytes.iter().fold(from, |crc, byte| {
-        (0..8).fold(crc ^ byte, |crc, _| crc << 1 ^ (crc >> 7) * 0x31)
+        (0..8).fold(crc ^ byte, |crc, _| (crc << 1) ^ ((crc >> 7) * 0x31))
     })
 }
 

@@ -164,7 +164,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
 | `[quad_gantry_level]`, `[z_tilt]` | [a gantry that gets level](boards.md#a-gantry-that-gets-level) |
 | `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [a nozzle that finds out how high it is](boards.md#a-nozzle-that-finds-out-how-high-it-is) |
-| `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
+| `[adxl345]` and other accelerometers, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[needle]` | a needle that [puts parts on circuit boards](board.md#putting-parts-on). With `rotation_distance` (degrees that it goes in one turn of the motor), `microsteps`, and if you like `max_velocity` and `max_accel` in degrees, a motor turns it, on the pins of the extruder, so there can be no `[extruder]` then. Its vacuum is an `[output_pin vacuum]`. `x_offset` and `y_offset` as above |
@@ -172,6 +172,8 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
 | `[thermistor name]`, `[adc_temperature name]` | a sensor of its own, as in Klipper, the second with up to six places |
+| `sensor_type: temperature_combined` | made of others: `sensor_list`, `combination_method`, `maximum_deviation`. Those cannot be made of others themselves |
+| `[homing_heaters]` | as in Klipper: these heaters are off while a motor looks for its switch, or a probe for the bed |
 | `[bed_screws]`, `[axis_twist_compensation]`, `[delta_calibrate]` | as in Klipper: [with a sheet of paper](machine.md#with-a-sheet-of-paper) |
 | `[fan_generic name]` and the like | what not every machine has: [`machine.md`](machine.md#what-not-every-machine-has) |
 

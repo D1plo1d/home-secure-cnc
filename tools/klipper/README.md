@@ -67,6 +67,8 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 - `extras.py 1 100` makes up printers with what not every one has: more fans of every kind, pins, lights,
   servos and a chamber heater. It compares what every pin and every light is told, and when.
 - `refusals.py` gives both some 320 lines, one at a time. What only one refuses is in there, with why.
+- `paired.py` writes `crates/hs-boards/src/paired.txt`: what Klipper makes of what chips on two wires say, for a test there
+  to come to the same.
 
 `outputs.py show <seed>` and `heat.py show <seed>` show one of them. What came out is in
 [`docs/machine.md`](../../docs/machine.md#beside-klipper).

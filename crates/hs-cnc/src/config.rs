@@ -29,12 +29,12 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BUTTONS, BedArea, Carriages, Control, Cooling, Does, EXTRUDERS, Extra, Extras,
-    FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig,
-    Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin,
-    Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME,
-    SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Thermistor, Tools, Twist, Verify,
-    What, Words,
+    BED, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does, EXTRUDERS, Extra,
+    Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig,
+    HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order,
+    PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS,
+    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor,
+    Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -1121,7 +1121,62 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
     more.twists = twists(config)?;
     more.prepares = prepares(config);
     more.hushes = hushes(config)?;
+    more.combined = combined(config)?;
     Ok(more)
+}
+
+/// `sensor_type: temperature_combined`: see [`More::combined`].
+fn combined(config: &Config<'_>) -> Result<[Option<Combined>; COMBINED], Wrong> {
+    let mut out = [None; COMBINED];
+    let all = extra_sections(config.0).filter(|section| is_combined(config, section));
+    for (to, section) in out.iter_mut().zip(all) {
+        let kind = is_extra(section).map_or("temperature_sensor", |(kind, _)| kind);
+        let no = |key, why| wrong(kind, key, why);
+        let missing = no("sensor_list", Why::Missing);
+        let mut of = 0;
+        for name in config
+            .get(section, "sensor_list")
+            .ok_or(missing)?
+            .split(',')
+        {
+            let name = name.trim();
+            let at = match name {
+                "extruder" => NOZZLE,
+                "heater_bed" => BED,
+                _ => {
+                    let mut others = extra_sections(config.0);
+                    let is_one = |other: &&str| {
+                        // One of those would have to be worked out first.
+                        *other == name
+                            && config.get(other, "sensor_type").is_some()
+                            && !is_combined(config, other)
+                    };
+                    let other = others.find(is_one);
+                    let other = other.ok_or(no("sensor_list", Why::Unsupported))?;
+                    sense(config, other, kind)?
+                }
+            };
+            of |= 1 << at;
+        }
+        let takes = match config.get(section, "combination_method") {
+            Some("min") => Takes::Least,
+            Some("max") => Takes::Most,
+            Some("mean") => Takes::Mean,
+            Some(_) => return Err(no("combination_method", Why::Unsupported)),
+            None => return Err(no("combination_method", Why::Missing)),
+        };
+        let apart = config.number_in(section, kind, "maximum_deviation", 0.0, 0.0..=1e9)?;
+        if apart == 0.0 {
+            return Err(no("maximum_deviation", Why::Missing));
+        }
+        *to = Some(Combined {
+            at: sense(config, section, kind)? as u8,
+            of,
+            takes,
+            apart,
+        });
+    }
+    Ok(out)
 }
 
 /// `[homing_heaters]`: see [`More::hushes`]. All, if it does not say which.
@@ -1590,7 +1645,7 @@ fn wired(
         let Some((kind, _)) = is_extra(section) else {
             continue;
         };
-        if !has_sensor(config, section) {
+        if !has_sensor(config, section) || is_combined(config, section) {
             continue;
         }
         let at = sense(config, section, kind)?;
@@ -1642,6 +1697,11 @@ fn is_paired(config: &Config<'_>, section: &str) -> bool {
     kind.is_some_and(|kind| crate::PAIRED.contains(&kind))
 }
 
+/// Whether its sensor is made of others.
+fn is_combined(config: &Config<'_>, section: &str) -> bool {
+    config.get(section, "sensor_type") == Some("temperature_combined")
+}
+
 /// Whether what has a sensor has one that is on a board of the machine's own.
 fn has_sensor(config: &Config<'_>, section: &str) -> bool {
     match config.get(section, "sensor_type") {
@@ -1650,6 +1710,8 @@ fn has_sensor(config: &Config<'_>, section: &str) -> bool {
             config.boards().any(|(board, _)| board == of)
         }
         Some("temperature_host") => false,
+        // It counts as one of those.
+        Some("temperature_combined") => true,
         _ if is_paired(config, section) => {
             let of = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
             config.boards().any(|(board, _)| board == of)
@@ -2411,7 +2473,7 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
-    if is_paired(config, section) {
+    if is_paired(config, section) || is_combined(config, section) {
         // What it says needs nothing made of it.
         return match has_sensor(config, section) {
             true => Ok(Thermistor::epcos()),

@@ -7677,7 +7677,10 @@ impl<const N: usize> Controller<N> {
     }
 
     /// Looks at the heaters, every [`HEAT_STEP`].
-    fn look(&mut self, readings: [Option<f32>; SENSORS]) {
+    fn look(&mut self, mut readings: [Option<f32>; SENSORS]) {
+        for combined in self.profile.more.combined.iter().flatten() {
+            readings[usize::from(combined.at)] = combined.reads(&readings);
+        }
         if let Some(config) = &self.profile.more.swelling
             && let Some(temp) = readings[usize::from(config.sensor)]
         {

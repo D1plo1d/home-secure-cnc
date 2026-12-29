@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{
-    BUTTONS, Carriages, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS, HeaterConfig,
-    MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew, Swelling, Twist,
+    BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FanConfig, Feeder, Gantry, HEATERS,
+    HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan, SCREWS, SKEWS, Shakes, Skew,
+    Swelling, Twist,
 };
 use hs_motion::{EngineConfig, Shaper};
 
@@ -200,6 +201,8 @@ pub struct More {
     /// `[homing_heaters]`: which heaters are off while it looks for a switch or for what a probe
     /// feels, and for which of X, Y and Z, both as bits.
     pub hushes: Option<[u8; 2]>,
+    /// Sensors that are made of others: `temperature_combined`.
+    pub combined: [Option<Combined>; COMBINED],
 }
 
 impl More {
@@ -221,6 +224,7 @@ impl More {
         swelling: None,
         twists: [None; 2],
         hushes: None,
+        combined: [None; COMBINED],
     };
 }
 
