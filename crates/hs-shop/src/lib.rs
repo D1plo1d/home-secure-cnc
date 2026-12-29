@@ -38,6 +38,7 @@ mod share;
 mod shop;
 mod sizes;
 mod slicer;
+mod spots;
 mod sure;
 mod talk;
 mod trail;
@@ -60,3 +61,4 @@ pub use shop::{
     Random, Shop, Station, StationConfig, Store, Work, corner,
 };
 pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};
+pub use spots::{Holds, Lack, On, Ons, Place as SpotPlace, Spot, Strand, Want};

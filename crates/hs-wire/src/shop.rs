@@ -161,11 +161,16 @@ pub struct Wish {
     pub near: u32,
     /// Only on a machine that has it on. Nobody is asked to change what is on one.
     pub as_loaded: bool,
+    /// For a file that prints with several filaments: these in place of its own, in the order of
+    /// `Needs.filaments`. An empty one stands for the file's.
+    pub each: Vec<Material>,
+    /// A machine with one place for filament may make it as well: a person changes it each time.
+    pub by_hand: bool,
 }
 
 impl Wish {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for Wish {
@@ -177,6 +182,8 @@ impl Owned for Wish {
             34 => { self.any.push(Default::default()); To::Message(self.any.last_mut()?) }
             40 => To::U32(&mut self.near),
             48 => To::Bool(&mut self.as_loaded),
+            58 => { self.each.push(Default::default()); To::Message(self.each.last_mut()?) }
+            64 => To::Bool(&mut self.by_hand),
             _ => return None,
         })
     }
@@ -188,6 +195,8 @@ impl Owned for Wish {
         for v in &self.any { put_message(out, 4, v); }
         some_u64(out, 5, u64::from(self.near));
         some_u64(out, 6, u64::from(self.as_loaded));
+        for v in &self.each { put_message(out, 7, v); }
+        some_u64(out, 8, u64::from(self.by_hand));
     }
 }
 
@@ -221,11 +230,16 @@ pub struct Needs {
     pub sheet: String,
     /// Of a mill: what its tools are called, in their order, each on a line.
     pub bits: String,
+    /// Every filament that it prints with, in the order in which it does so first. Nothing if the
+    /// file never says which.
+    pub filaments: Vec<Strand>,
+    /// How often it goes from one to another.
+    pub changes: u32,
 }
 
 impl Needs {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 17;
+    pub const LAST: u32 = 19;
 }
 
 impl Owned for Needs {
@@ -248,6 +262,8 @@ impl Owned for Needs {
             125 | 122 => To::F32s(&mut self.lit),
             130 => To::Text(&mut self.sheet),
             138 => To::Text(&mut self.bits),
+            146 => { self.filaments.push(Default::default()); To::Message(self.filaments.last_mut()?) }
+            152 => To::U32(&mut self.changes),
             _ => return None,
         })
     }
@@ -270,6 +286,40 @@ impl Owned for Needs {
         f32::put_all(out, 15, &self.lit);
         some_bytes(out, 16, self.sheet.as_bytes());
         some_bytes(out, 17, self.bits.as_bytes());
+        for v in &self.filaments { put_message(out, 18, v); }
+        some_u64(out, 19, u64::from(self.changes));
+    }
+}
+
+/// One of the filaments of a file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Strand {
+    /// Its number in the file: that behind a `T`.
+    pub number: u32,
+    pub material: Option<Material>,
+    /// In mm.
+    pub length: f32,
+}
+
+impl Strand {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for Strand {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            8 => To::U32(&mut self.number),
+            18 => To::Message(self.material.get_or_insert_with(Default::default)),
+            29 => To::F32(&mut self.length),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_u64(out, 1, u64::from(self.number));
+        if let Some(v) = &self.material { put_message(out, 2, v); }
+        if self.length.to_bits() != 0 { put_fixed32(out, 3, self.length.to_bits()); }
     }
 }
 
@@ -1987,6 +2037,8 @@ pub enum FilamentWhat {
     /// After a power cut it takes its nozzle off the print by itself, if that is at most so
     /// many °C below what it was meant to be. 0: never.
     Parks(f32),
+    /// Change it to the one of its filaments that the print goes on with.
+    Next,
 }
 
 impl FilamentWhat {
@@ -2006,6 +2058,7 @@ impl FilamentWhat {
     pub const GO: u32 = 15;
     pub const FILMS: u32 = 16;
     pub const PARKS: u32 = 17;
+    pub const NEXT: u32 = 18;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2017,7 +2070,7 @@ pub struct Filament {
 
 impl Filament {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 17;
+    pub const LAST: u32 = 18;
 }
 
 impl Owned for Filament {
@@ -2080,6 +2133,7 @@ impl Owned for Filament {
                 let Some(FilamentWhat::Parks(v)) = &mut self.what else { return None };
                 To::F32(v)
             }
+            146 => { self.what = Some(FilamentWhat::Next); return None }
             _ => return None,
         })
     }
@@ -2104,6 +2158,7 @@ impl Owned for Filament {
             Some(FilamentWhat::Go) => put_length(out, 15, 0),
             Some(FilamentWhat::Films(v)) => { put_u64(out, 16, u64::from(*v)); }
             Some(FilamentWhat::Parks(v)) => { put_fixed32(out, 17, v.to_bits()); }
+            Some(FilamentWhat::Next) => put_length(out, 18, 0),
         }
     }
 }
@@ -2125,19 +2180,22 @@ impl PutOnRoll {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PutOn {
     pub material: Option<Material>,
+    /// Where in a machine with several places for filament: 0 for the first.
+    pub spot: u32,
     /// `None`: nothing, or something that is not known.
     pub roll: Option<PutOnRoll>,
 }
 
 impl PutOn {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 3;
+    pub const LAST: u32 = 4;
 }
 
 impl Owned for PutOn {
     fn field(&mut self, tag: u32) -> Option<To<'_>> {
         Some(match tag {
             10 => To::Message(self.material.get_or_insert_with(Default::default)),
+            32 => To::U32(&mut self.spot),
             18 => {
                 if !matches!(self.roll, Some(PutOnRoll::Known(_))) { self.roll = Some(PutOnRoll::Known(Default::default())); }
                 let Some(PutOnRoll::Known(v)) = &mut self.roll else { return None };
@@ -2159,6 +2217,7 @@ impl Owned for PutOn {
             Some(PutOnRoll::Known(v)) => { put_bytes(out, 2, v.as_bytes()); }
             Some(PutOnRoll::New(v)) => { put_message(out, 3, v); }
         }
+        some_u64(out, 4, u64::from(self.spot));
     }
 }
 
@@ -2764,13 +2823,18 @@ pub struct Station {
     pub scale: f32,
     /// It has nothing to do, and there is nothing for it.
     pub idle: bool,
+    /// The other places that filament comes from, if there are several: `loaded` and `left` are
+    /// of the first.
+    pub more: Vec<Spot>,
+    /// Where `changing` goes: 0 for the first.
+    pub changing_at: u32,
     /// `None`: nothing, or something that is not known.
     pub shape: Option<StationShape>,
 }
 
 impl Station {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 21;
+    pub const LAST: u32 = 23;
 }
 
 impl Owned for Station {
@@ -2795,6 +2859,8 @@ impl Owned for Station {
             152 | 154 => To::U32s(&mut self.tools),
             165 => To::F32(&mut self.scale),
             168 => To::Bool(&mut self.idle),
+            178 => { self.more.push(Default::default()); To::Message(self.more.last_mut()?) }
+            184 => To::U32(&mut self.changing_at),
             61 => {
                 if !matches!(self.shape, Some(StationShape::Round(_))) { self.shape = Some(StationShape::Round(Default::default())); }
                 let Some(StationShape::Round(v)) = &mut self.shape else { return None };
@@ -2834,6 +2900,40 @@ impl Owned for Station {
         u32::put_all(out, 19, &self.tools);
         if self.scale.to_bits() != 0 { put_fixed32(out, 20, self.scale.to_bits()); }
         some_u64(out, 21, u64::from(self.idle));
+        for v in &self.more { put_message(out, 22, v); }
+        some_u64(out, 23, u64::from(self.changing_at));
+    }
+}
+
+/// A print head, a place in a changer, or a holder.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Spot {
+    pub loaded: Option<Material>,
+    /// In mm, if that is known.
+    pub left: Option<f32>,
+    /// Nothing from there goes into a print together with what is elsewhere.
+    pub alone: bool,
+}
+
+impl Spot {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 3;
+}
+
+impl Owned for Spot {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Message(self.loaded.get_or_insert_with(Default::default)),
+            21 => To::F32(self.left.get_or_insert_with(Default::default)),
+            24 => To::Bool(&mut self.alone),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        if let Some(v) = &self.loaded { put_message(out, 1, v); }
+        if let Some(v) = &self.left { put_fixed32(out, 2, v.to_bits()); }
+        some_u64(out, 3, u64::from(self.alone));
     }
 }
 
@@ -2956,11 +3056,14 @@ pub struct Tally {
     pub outside_sets: Vec<u32>,
     /// The number of the next lot.
     pub next_lot: u32,
+    /// The rest of `Wish`.
+    pub each: Vec<Material>,
+    pub changed_by_hand: bool,
 }
 
 impl Tally {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 14;
+    pub const LAST: u32 = 16;
 }
 
 impl Owned for Tally {
@@ -2980,6 +3083,8 @@ impl Owned for Tally {
             96 => To::U32(&mut self.outside),
             104 | 106 => To::U32s(&mut self.outside_sets),
             112 => To::U32(&mut self.next_lot),
+            122 => { self.each.push(Default::default()); To::Message(self.each.last_mut()?) }
+            128 => To::Bool(&mut self.changed_by_hand),
             _ => return None,
         })
     }
@@ -2999,6 +3104,8 @@ impl Owned for Tally {
         some_u64(out, 12, u64::from(self.outside));
         u32::put_all(out, 13, &self.outside_sets);
         some_u64(out, 14, u64::from(self.next_lot));
+        for v in &self.each { put_message(out, 15, v); }
+        some_u64(out, 16, u64::from(self.changed_by_hand));
     }
 }
 
@@ -4386,11 +4493,14 @@ pub struct KeptMachine {
     pub parks: Option<f32>,
     /// What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
     pub variables: String,
+    /// All places that filament comes from, if there are several: then `loaded` and `roll` are of
+    /// the first.
+    pub spots: Vec<KeptSpot>,
 }
 
 impl KeptMachine {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 13;
+    pub const LAST: u32 = 14;
 }
 
 impl Owned for KeptMachine {
@@ -4409,6 +4519,7 @@ impl Owned for KeptMachine {
             88 => To::Bool(&mut self.films),
             101 => To::F32(self.parks.get_or_insert_with(Default::default)),
             106 => To::Text(&mut self.variables),
+            114 => { self.spots.push(Default::default()); To::Message(self.spots.last_mut()?) }
             _ => return None,
         })
     }
@@ -4427,6 +4538,47 @@ impl Owned for KeptMachine {
         some_u64(out, 11, u64::from(self.films));
         if let Some(v) = &self.parks { put_fixed32(out, 12, v.to_bits()); }
         some_bytes(out, 13, self.variables.as_bytes());
+        for v in &self.spots { put_message(out, 14, v); }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptSpot {
+    pub name: String,
+    /// What the machine calls it.
+    pub at: u32,
+    pub alone: bool,
+    pub loaded: Option<Material>,
+    pub roll: String,
+    /// What a printer that keeps its own firmware said last that was there. Without it, nothing.
+    pub heard: Option<Material>,
+}
+
+impl KeptSpot {
+    /// The highest number of a field, for `hs_proto::unknown`.
+    pub const LAST: u32 = 6;
+}
+
+impl Owned for KeptSpot {
+    fn field(&mut self, tag: u32) -> Option<To<'_>> {
+        Some(match tag {
+            10 => To::Text(&mut self.name),
+            16 => To::U32(&mut self.at),
+            24 => To::Bool(&mut self.alone),
+            34 => To::Message(self.loaded.get_or_insert_with(Default::default)),
+            42 => To::Text(&mut self.roll),
+            50 => To::Message(self.heard.get_or_insert_with(Default::default)),
+            _ => return None,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        some_bytes(out, 1, self.name.as_bytes());
+        some_u64(out, 2, u64::from(self.at));
+        some_u64(out, 3, u64::from(self.alone));
+        if let Some(v) = &self.loaded { put_message(out, 4, v); }
+        some_bytes(out, 5, self.roll.as_bytes());
+        if let Some(v) = &self.heard { put_message(out, 6, v); }
     }
 }
 

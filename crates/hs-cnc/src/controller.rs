@@ -502,8 +502,9 @@ pub struct Status {
     pub ended: Option<Ended>,
     /// Which print head, or which place in a changer, its filament comes from.
     pub feed: u8,
-    /// The heater of the print head in use, how hot that is, and how hot it should be, °C.
-    pub nozzle: (u8, [f32; 2]),
+    /// The heater of the print head in use, how hot that is, how hot it should be, and how hot it
+    /// will be again as in [`Self::heat_again`], °C.
+    pub nozzle: (u8, [f32; 3]),
     /// How far into the job it is, in bytes.
     pub at: u32,
     /// How long the job is, in bytes.
@@ -616,7 +617,7 @@ impl Status {
             job: false,
             ended: None,
             feed: 0,
-            nozzle: (NOZZLE as u8, [0.0; 2]),
+            nozzle: (NOZZLE as u8, [0.0; 3]),
             at: 0,
             len: 0,
             layer: 0,
@@ -1605,7 +1606,9 @@ impl<const N: usize> Controller<N> {
             },
             nozzle: (
                 self.nozzle() as u8,
-                self.heaters[self.nozzle()].map_or([0.0; 2], |h| [h.now(), h.target()]),
+                self.heaters[self.nozzle()].map_or([0.0; 3], |h| {
+                    [h.now(), h.target(), self.reheat[self.nozzle()]]
+                }),
             ),
             at: if self.job {
                 self.engine.mark().min(self.len)
@@ -3404,7 +3407,11 @@ impl<const N: usize> Controller<N> {
                 self.hold = Some(Hold::HeatWithin(which, low, high));
             }
             Then::Wait(reason) => match self.tool {
-                Kind::Printer | Kind::Laser => self.pause(reason),
+                Kind::Printer | Kind::Laser => {
+                    // What was asked for before it is not to come in the middle of the pause.
+                    self.make_changes();
+                    self.pause(reason);
+                }
                 // The tool is out of the work, or the job would not stop here.
                 // The machine can be moved by hand, to set the new tool up.
                 Kind::Mill | Kind::Needle => {

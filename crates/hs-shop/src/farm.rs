@@ -155,7 +155,11 @@ impl<F: Files> Shop<F> {
         let how = match (status.state, station.work) {
             (State::Stopped(_), _) => How::TROUBLE,
             (State::Waiting(reason), _) => match reason {
-                Reason::RanOut | Reason::Stuck | Reason::Low | Reason::Filament => How::FILAMENT,
+                Reason::RanOut
+                | Reason::Stuck
+                | Reason::Low
+                | Reason::Filament
+                | Reason::Feed(_) => How::FILAMENT,
                 _ => How::ASKS,
             },
             (_, Work::Done(_, Ended::Done)) => How::EMPTY,
