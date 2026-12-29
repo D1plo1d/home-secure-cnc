@@ -33,7 +33,8 @@ parts! {
     Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
-    Response "response", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
+    Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
+    Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -70,6 +71,9 @@ lists! {
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
     Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
+    ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
+    ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
+    HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
 }
 
 lists! {
@@ -79,6 +83,7 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
+    Heat "thermocouple_result",
 }
 
 /// How one of them is written.
@@ -91,7 +96,7 @@ pub(crate) struct Form {
 
 /// Why a board has stopped by itself, as far as anybody wants to know.
 const WHYS: [&[&str]; 2] = [
-    &["ADC out of range"],
+    &["ADC out of range", "Thermocouple reader fault"],
     &[
         "Timer too close",
         "Rescheduled timer in the past",
@@ -109,6 +114,10 @@ pub struct Words {
     pins: Vec<(String, u32, u32)>,
     /// The same of what it has to speak by four wires.
     buses: Vec<(String, u32, u32)>,
+    /// Of what it has to speak by two.
+    pairs: Vec<(String, u32, u32)>,
+    /// And of chips that read a sensor.
+    chips: Vec<(String, u32, u32)>,
     /// Which chip it is.
     pub(crate) chip: String,
     /// Ticks a second.
@@ -299,12 +308,14 @@ impl Words {
         Self::unpacked(&text.ok()?)
     }
 
-    fn unpacked(text: &[u8]) -> Option<Self> {
+    pub(crate) fn unpacked(text: &[u8]) -> Option<Self> {
         let mut words = Self {
             says: [None; SAY_COUNT],
             hears: [None; HEAR_COUNT],
             pins: Vec::new(),
             buses: Vec::new(),
+            pairs: Vec::new(),
+            chips: Vec::new(),
             chip: String::new(),
             speed: 0.0,
             analog: 4095,
@@ -336,15 +347,19 @@ impl Words {
                 Some(())
             }),
             "enumerations" => json.object(&mut |json, of| match of {
-                "pin" | "spi_bus" | "bus" => json.object(&mut |json, name| {
-                    let is = json.value()?;
-                    let to = match of {
-                        "pin" => &mut words.pins,
-                        _ => &mut words.buses,
-                    };
-                    to.extend(entry(name, &is));
-                    Some(())
-                }),
+                "pin" | "spi_bus" | "bus" | "i2c_bus" | "thermocouple_type" => {
+                    json.object(&mut |json, name| {
+                        let is = json.value()?;
+                        let to = match of {
+                            "pin" => &mut words.pins,
+                            "thermocouple_type" => &mut words.chips,
+                            "i2c_bus" => &mut words.pairs,
+                            _ => &mut words.buses,
+                        };
+                        to.extend(entry(name, &is));
+                        Some(())
+                    })
+                }
                 "static_string_id" => json.object(&mut |json, name| {
                     let Some(one) = entry(name, &json.value()?) else {
                         return Some(());
@@ -380,6 +395,21 @@ impl Words {
     /// The number of a pin.
     pub(crate) fn pin(&self, name: &str) -> Option<u32> {
         numbered(&self.pins, name).or_else(|| self.lacks(name))
+    }
+
+    /// The same of what speaks by two wires.
+    pub(crate) fn pair(&self, name: Option<&str>) -> Option<u32> {
+        match name {
+            Some(name) if self.pairs.is_empty() => name.parse().ok(),
+            Some(name) => numbered(&self.pairs, name),
+            None => Some(0),
+        }
+        .or_else(|| self.lacks(name.unwrap_or("i2c")))
+    }
+
+    /// The number of a chip that reads a sensor.
+    pub(crate) fn sensor(&self, name: &str) -> Option<u32> {
+        numbered(&self.chips, name).or_else(|| self.lacks(name))
     }
 
     /// Writes down that it has not got this.
@@ -425,6 +455,8 @@ impl Words {
             hears: [None; HEAR_COUNT],
             pins: [("P0".into(), 0, 64)].to_vec(),
             buses: Vec::new(),
+            pairs: Vec::new(),
+            chips: Vec::new(),
             chip: String::new(),
             speed: 64e6,
             analog: 4095,

@@ -985,3 +985,178 @@ fn a_gantry_gets_level() {
     let up = machine.position()[2];
     assert!((up - 10.0).abs() < 0.02, "{up}");
 }
+
+/// One motor is switched off by itself, and holds again as soon as it has to move.
+#[test]
+fn one_motor_is_let_go_of() {
+    let Some(mut machine) = with_boards(&all_on_boards(WAYS[0].0)) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.start("G28\nG1 X50 Y50 Z10 F6000\nSET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\nG1 Y60\nG4 P1000\nG1 X60\nG4 P1000\n");
+    let mut seen = Vec::new();
+    while machine.controller.status().job {
+        machine.step();
+        let boards = board(&mut machine);
+        let holds = [0, 1].map(|axis| boards.holds(axis) == Some(true));
+        if seen.last() != Some(&holds) {
+            seen.push(holds);
+        }
+        assert!(machine.ms < 200_000);
+    }
+    let [.., before, limp, after] = seen[..] else {
+        panic!("{seen:?}");
+    };
+    assert_eq!([before, limp, after], [[true; 2], [false, true], [true; 2]]);
+    assert_eq!(status(&machine).ended, Some(Ended::Done));
+    assert!((machine.position()[0] - 60.0).abs() < 0.05);
+}
+
+/// Z's driver is one that is told twenty bits at a time, and a job has them give more and less.
+#[test]
+fn drivers_are_told_what_a_job_says() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let short = "[tmc2660 stepper_z]\nsense_resistor: 0.051\ncs_pin: PB12\nspi_software";
+    let text = text.replace("[tmc2240 stepper_z]\ncs_pin: PB12\nspi_software", short);
+    assert!(text.contains(short));
+    let text = text.replacen("run_current: 0.6\n", "run_current: 1.1\n", 1);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.run(100);
+    // As Klipper works them out.
+    let gives = |machine: &mut Machine| {
+        let boards = board(machine);
+        let [x, y, z, ..] = boards.gives(0);
+        ([x, y, z], boards.gives(1)[0])
+    };
+    let usual = ([31, 31, 14], 20);
+    assert_eq!(gives(&mut machine), usual);
+    let (job, _) = job(1);
+    machine.blocks[0].set(200.0);
+    machine.run(400);
+    let less = "SET_TMC_CURRENT STEPPER=stepper_x CURRENT=0.5\n\
+                SET_TMC_CURRENT STEPPER=stepper_z CURRENT=0.7\n\
+                SET_TMC_FIELD STEPPER=extruder FIELD=irun VALUE=9\nG28\nG90\nG1 X20 F6000\nG4 P400\n";
+    machine.start(&format!("{less}M400\nG4 P20000\n"));
+    assert!(
+        machine.until(60, |m| (status(m).position[0] - 20.0).abs() < 0.01),
+        "{:?}",
+        status(&machine)
+    );
+    machine.run(500);
+    assert_eq!(
+        gives(&mut machine),
+        ([15, 31, 9], 9),
+        "{:?}",
+        status(&machine)
+    );
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    // What a job has said counts for that one.
+    print(&mut machine, &job);
+    assert_eq!(gives(&mut machine), usual);
+    // One that has forgotten everything stops it.
+    board(&mut machine).powered = false;
+    machine.run(3);
+    board(&mut machine).powered = true;
+    assert!(machine.until(3, |machine| stopped(machine).is_some()));
+    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+}
+
+/// Thermocouples and platinum that chips read on the board, which say it in numbers.
+#[test]
+fn chips_read_what_is_hot() {
+    if built().is_none() {
+        return;
+    }
+    for (kind, more) in [
+        ("MAX31855", ""),
+        ("MAX31856", "tc_type: J\ntc_averaging_count: 4\n"),
+        ("MAX31865", "rtd_num_of_wires: 3\n"),
+        ("MAX6675", ""),
+    ] {
+        let text = all_on_boards(WAYS[0].0);
+        let was = "sensor_type: ATC Semitec 104GT-2\nsensor_pin: IR3:PA3\n";
+        assert!(text.contains(was));
+        let now = format!("sensor_type: {kind}\nsensor_pin: IR3:PA4\nspi_bus: spi1\n{more}");
+        let text = text
+            .replace(was, &now)
+            .replace("min_temp: -200", "min_temp: 0");
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        assert!(
+            machine.until(20, is_ready),
+            "{kind}: {:?}",
+            status(&machine)
+        );
+        machine.run(1000);
+        let heat = status(&machine).heat[0];
+        assert!((heat - machine.blocks[0].now).abs() < 0.3, "{kind}: {heat}");
+        machine.controller.command(Command::Heat(0, 210.0)).unwrap();
+        assert!(machine.until(200, |m| (status(m).heat[0] - 210.0).abs() < 0.5));
+        let is = machine.blocks[0].now;
+        assert!((is - 210.0).abs() < 2.0, "{kind}: {is}");
+        // It comes off, or its chip does.
+        board(&mut machine).sensor_in = false;
+        assert!(machine.until(5, |m| matches!(status(m).state, State::Stopped(_))));
+        machine.run(200);
+        is_off(&mut machine);
+    }
+}
+
+/// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
+#[test]
+fn sensors_are_measured_by_their_own_supply() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let own = "[adc_scaled own]\nvref_pin: PC1\nvssa_pin: PC2\nsmooth_time: 1\n[heater_bed]";
+    let text = text.replace("[heater_bed]", own);
+    let text = text.replace("sensor_pin: PC5", "sensor_pin: own:PC5");
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.controller.command(Command::Heat(1, 60.0)).unwrap();
+    assert!(machine.until(600, |m| status(m).heat[1] > 59.0));
+    let (is, reads) = (machine.blocks[1].now, status(&machine).heat[1]);
+    assert!((is - reads).abs() < 0.6, "{is} {reads}");
+    let clash = text.replace("vssa_pin: PC2", "vssa_pin: IR3:PC2");
+    assert!(Wiring::read(&clash, &mut None).is_err());
+}
+
+/// As on a Duet 3 Mini: two drivers with one address on one wire, which a pin connects to either.
+#[test]
+fn drivers_take_turns_on_a_wire() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let text = text.replace("uart_pin: PC11\n", "uart_pin: PC11\nselect_pins: PD5\n");
+    let text = text.replace("uart_pin: PA10\n", "uart_pin: PC11\nselect_pins: !PD5\n");
+    let (_, wiring) = read(&text);
+    assert_eq!(wiring.boards[0].motors.len(), 3);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.blocks[0].set(200.0);
+    machine.run(400);
+    let less = "SET_TMC_CURRENT STEPPER=stepper_y CURRENT=0.5\nG28\nG90\nG1 X20 F6000\nM400\n\
+                G4 P9000\n";
+    machine.start(less);
+    assert!(machine.until(60, |m| (status(m).position[0] - 20.0).abs() < 0.01));
+    machine.run(1000);
+    let [x, y, ..] = board(&mut machine).gives(0);
+    assert_eq!([x, y], [31, 15]);
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    // Two pins that are not the same are none.
+    let other = text.replace("select_pins: !PD5", "select_pins: IR3:PB7");
+    assert!(Wiring::read(&other, &mut None).is_err());
+}

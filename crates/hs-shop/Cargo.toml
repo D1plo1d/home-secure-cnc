@@ -10,6 +10,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+hs-access.workspace = true
 hs-boards.workspace = true
 hs-cnc.workspace = true
 hs-macro.workspace = true
@@ -22,5 +23,8 @@ libm.workspace = true
 workspace = true
 
 [dev-dependencies]
+hs-access = { path = "../../home-safe/crates/hs-access", features = ["papers", "sign"] }
+hs-card = { path = "../../home-safe/crates/hs-card", features = ["sign"] }
+hs-proto = { path = "../../home-safe/crates/hs-proto" }
 motion-sim = { path = "../../tools/motion-sim" }
 hs-board = { path = "../hs-board" }

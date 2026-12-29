@@ -35,7 +35,9 @@ mod words;
 pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
 pub use program::Program;
-pub use tmc::{Registers, read as driver_registers, section as driver_section};
+pub use tmc::{KINDS, Registers, read as driver_registers, section as driver_section};
 pub use wiring::Board as Wired;
-pub use wiring::{Accelerometer, At, BOARDS, Driver, Job, Motor, Pin, Takes, Wires, Wiring};
+pub use wiring::{
+    Accelerometer, At, BOARDS, Driver, Job, Motor, Pair, Pin, Pot, Takes, Wires, Wiring,
+};
 pub use words::Words;

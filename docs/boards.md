@@ -82,9 +82,11 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What | |
 |---|---|
 | Motors | `[stepper_x]`, `_y`, `_z`, `[extruder]`, and up to eight [more](machine.md#more-motors-than-four). Those that go by the same line have to be on such boards, all of them or none |
-| What drives them | TMC2130, 2208, 2209, 2240 and 5160, by one wire or four, also several on the same wires. `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A TMC2660 is not supported |
+| What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660's `idle_current_percent` is not used: it always gets all |
+| What says how much they get | on older boards an AD5206, MCP4451, MCP4728 or MCP4018 in place of a screw: `[ad5206 name]` and so on |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
-| Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu` |
+| Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own |
+| Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu`. Several chains of lights too |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
 | `[board_pins]` | other names for pins |

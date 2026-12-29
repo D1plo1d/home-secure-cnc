@@ -2791,18 +2791,21 @@ impl QuestionWhat {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Question {
+    /// Whose: `hs_access::Who`.
+    pub by: Vec<u8>,
     /// `None`: nothing, or something that is not known.
     pub what: Option<QuestionWhat>,
 }
 
 impl Question {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 1;
+    pub const LAST: u32 = 2;
 }
 
 impl Owned for Question {
     fn field(&mut self, tag: u32) -> Option<To<'_>> {
         Some(match tag {
+            18 => To::Bytes(&mut self.by),
             10 => {
                 if !matches!(self.what, Some(QuestionWhat::PassedOn(_))) { self.what = Some(QuestionWhat::PassedOn(Default::default())); }
                 let Some(QuestionWhat::PassedOn(v)) = &mut self.what else { return None };
@@ -2817,6 +2820,7 @@ impl Owned for Question {
             None => {}
             Some(QuestionWhat::PassedOn(v)) => { put_bytes(out, 1, v); }
         }
+        some_bytes(out, 2, &self.by);
     }
 }
 

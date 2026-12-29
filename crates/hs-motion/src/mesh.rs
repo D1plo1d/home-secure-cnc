@@ -21,6 +21,9 @@ pub struct Mesh {
     height: [[f32; MESH]; MESH],
     /// Up to where it is followed whole, and from where on not at all.
     fade: [f32; 2],
+    /// How much further along it is looked up than the nozzle is, and higher:
+    /// [`Self::shift`].
+    shift: [f32; 3],
 }
 
 impl Mesh {
@@ -51,7 +54,54 @@ impl Mesh {
             count,
             height,
             fade,
+            shift: [0.0; 3],
         })
+    }
+
+    /// With more places in between, on the curve that goes through all of a row, as many as fit:
+    /// of few places far apart straight lines would cut the corners. Klipper does the same.
+    #[must_use]
+    pub fn curved(mut self) -> Self {
+        for axis in 0..2 {
+            let count = self.count[axis];
+            let more = match count {
+                3 => 4,
+                4 | 5 => 2,
+                _ => 1,
+            };
+            let new = (count - 1) * more + 1;
+            if more == 1 || self.is_belt() && axis == 1 {
+                continue;
+            }
+            for across in 0..self.count[1 - axis] {
+                let place = |k: usize| if axis == 0 { (across, k) } else { (k, across) };
+                let mut was = [0.0; MESH];
+                for (k, was) in was[..count].iter_mut().enumerate() {
+                    let (row, column) = place(k);
+                    *was = self.height[row][column];
+                }
+                for k in 0..new {
+                    let (row, column) = place(k);
+                    let at = k as f32 / more as f32;
+                    self.height[row][column] = match k % more {
+                        0 => was[k / more],
+                        _ => through(&was[..count], at),
+                    };
+                }
+            }
+            self.count[axis] = new;
+            self.per_mm[axis] *= more as f32;
+        }
+        self
+    }
+
+    /// Has it looked up for a nozzle that is somewhere else than the one that it was measured
+    /// for: so much further along X and Y, and so much higher, which counts for how far
+    /// up it is followed.
+    pub fn shift(&mut self, by: [Option<f32>; 3]) {
+        for (shift, by) in self.shift.iter_mut().zip(by) {
+            *shift = by.unwrap_or(*shift);
+        }
     }
 
     /// The first and the last place, how many there are each way, how high they are, and how
@@ -91,7 +141,8 @@ impl Mesh {
     /// How much to add there to the height, which is Z, or Y over a belt.
     pub(crate) fn add(&self, x: f32, y: f32, z: f32) -> f32 {
         let [whole, none] = self.fade;
-        let z = if self.is_belt() { y } else { z };
+        let z = if self.is_belt() { y } else { z } + self.shift[2];
+        let [x, y] = [x + self.shift[0], y + self.shift[1]];
         let share = if whole == none || z <= whole {
             1.0
         } else if z >= none {
@@ -111,6 +162,16 @@ impl Mesh {
             [low.min(*h), high.max(*h)]
         })
     }
+}
+
+/// The curve through these, which are one apart, as Lagrange has it.
+fn through(places: &[f32], at: f32) -> f32 {
+    let part = |i: usize| {
+        let others = (0..places.len()).filter(|k| *k != i);
+        others.fold(1.0, |all, k| all * (at - k as f32) / (i as f32 - k as f32))
+    };
+    let all = places.iter().enumerate();
+    all.map(|(i, height)| height * part(i)).sum()
 }
 
 #[cfg(test)]
@@ -143,5 +204,40 @@ mod tests {
         assert_eq!(belt.parts().0, [[10.0, 3.0], [90.0, 3.0]]);
         assert_eq!(belt.add(40.0, 200.0, 9000.0), mesh.at(40.0, 20.0));
         assert_eq!(belt.range(), [height[0][0], height[0][4]]);
+    }
+
+    #[test]
+    fn a_bowl_is_round_with_few_places() {
+        let bowl = |x: f32, y: f32| 0.3 * ((x - 0.5) * (x - 0.5) + (y - 0.4) * (y - 0.4));
+        for count in [[3, 3], [4, 5], [5, 3], [7, 4], [9, 9]] {
+            let mut height = [[0.0; MESH]; MESH];
+            for (k, row) in height[..count[1]].iter_mut().enumerate() {
+                for (i, h) in row[..count[0]].iter_mut().enumerate() {
+                    let share = |i: usize, n: usize| i as f32 / (n - 1) as f32;
+                    *h = bowl(share(i, count[0]), share(k, count[1]));
+                }
+            }
+            let mesh = Mesh::new([0.0; 2], [200.0; 2], count, height, [1.0; 2]).unwrap();
+            let off = |mesh: &Mesh| {
+                let all = (0..=400).map(|k| (k % 20) as f32 * 10.0);
+                all.zip((0..=400).map(|k| (k / 20) as f32 * 10.0))
+                    .map(|(x, y)| (mesh.at(x, y) - bowl(x / 200.0, y / 200.0)).abs())
+                    .fold(0.0, f32::max)
+            };
+            let curved = mesh.curved();
+            // What is left are the straight pieces between the more places that there are now.
+            let left: f32 = curved
+                .count
+                .iter()
+                .map(|n| 0.075 / ((n - 1) * (n - 1)) as f32)
+                .sum();
+            assert!(curved.count.iter().all(|n| *n >= 7), "{count:?}");
+            assert!(off(&curved) < left + 1e-6, "{count:?} {}", off(&curved));
+            assert_eq!(mesh.curved().parts().0, mesh.parts().0);
+        }
+        let row = [[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]; MESH];
+        let belt = Mesh::new([0.0; 2], [90.0, 0.0], [3, 1], row, [1.0; 2]).unwrap();
+        assert!(belt.curved().is_belt());
+        assert!((belt.curved().at(22.5, 0.0) - 0.75).abs() < 1e-5);
     }
 }

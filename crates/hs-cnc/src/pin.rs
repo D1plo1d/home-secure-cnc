@@ -53,14 +53,18 @@ pub enum Does {
         heats: bool,
     },
     /// Tells so many lights in a chain their colours, in this order.
-    Chain(u16, crate::Order),
+    Chain(u8, u16, crate::Order),
     /// Is this one of the [`SWITCHES`].
     Feels(u8),
 }
 
 /// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of
 /// [`Profile::motors`](crate::Profile).
-pub const SWITCHES: usize = FIRST_SWITCHES + MORE_MOTORS;
+pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
+/// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
+pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
+/// The most buttons.
+pub const BUTTONS: usize = 4;
 /// See [`SWITCHES`].
 pub const FIRST_SWITCHES: usize = 6;
 /// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that

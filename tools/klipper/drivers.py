@@ -18,7 +18,7 @@ root = os.path.join(here, "..", "..")
 klippy = os.path.join(root, "target", "klipper", "klippy")
 sys.path.insert(0, klippy)
 
-CHIPS = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160"]
+CHIPS = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660"]
 # In the order that `hs_cnc::Chip` has them, what they are told by, and the most amperes.
 WIRES = {
     "tmc2130": ("Wire::Spi", 2.0),
@@ -26,6 +26,7 @@ WIRES = {
     "tmc2209": ("Wire::Uart(3)", 2.0),
     "tmc2240": ("Wire::Either(7)", 0.0),
     "tmc5160": ("Wire::Spi", 10.0),
+    "tmc2660": ("Wire::Short", 2.4),
 }
 
 
@@ -65,7 +66,7 @@ def make():
         homing = ["tpwmthrs", "en_spreadcycle", "en_pwm_mode", "diag0_stall", "diag1_stall",
                   "tcoolthrs", "thigh", "sg4_thrs"]
         own = ["mres", "intpol", "vsense", "irun", "ihold", "globalscaler", "current_range",
-               "pdn_disable", "senddelay", "mstep_reg_select"]
+               "pdn_disable", "senddelay", "mstep_reg_select", "cs", "sdoff"]
         wanted = [field for field, _ in usual(name)] + homing + own
         fields, registers = [], []
         for register, masks in m.Fields.items():
@@ -76,7 +77,7 @@ def make():
                     if register not in registers:
                         registers.append(register)
                     fields.append((field, registers.index(register), mask, field in signed))
-        out += ["    Table {", "        wire: %s," % wire, "        hertz: %.1f," % m.TMC_FREQUENCY,
+        out += ["    Table {", "        wire: %s," % wire, "        hertz: %.1f," % getattr(m, "TMC_FREQUENCY", 0.0),
                 "        most: %.1f," % most, "        registers: &["]
         for register in registers:
             out.append("            0x%02x, // %s" % (m.Registers[register], register))
@@ -208,6 +209,7 @@ def compare(first, last):
     tmc.TMCCommandHelper = helper
     tmc2130.MCU_TMC_SPI = lambda config, names, fields, hertz: Told(config, names, fields, hertz)
     tmc_uart.MCU_TMC_uart = lambda config, names, fields, most, hertz: Told(config, names, fields, hertz)
+    module("tmc2660").MCU_TMC2660_SPI = lambda config, names, fields: Told(config, names, fields, None)
     for name in CHIPS:
         m = module(name)
         for one, what in (("tmc", tmc), ("tmc2130", tmc2130), ("tmc_uart", tmc_uart)):
@@ -221,9 +223,9 @@ def compare(first, last):
         m = module(kind)
         wire, most = WIRES[kind]
         section = {"run_current": "%.3f" % r.uniform(0.1, most or 2.0)}
-        if r.random() < 0.6:
+        if kind != "tmc2660" and r.random() < 0.6:
             section["hold_current"] = "%.3f" % r.uniform(0.1, most or 2.0)
-        if kind != "tmc2240" and r.random() < 0.7:
+        if kind == "tmc2660" or kind != "tmc2240" and r.random() < 0.7:
             section["sense_resistor"] = r.choice(["0.110", "0.150", "0.075", "0.050"])
         if kind == "tmc2240" and r.random() < 0.5:
             section["rref"] = r.choice(["12000", "15000", "24000"])
@@ -234,11 +236,11 @@ def compare(first, last):
         if r.random() < 0.5:
             section["interpolate"] = r.choice(["True", "False"])
         for key in ("stealthchop_threshold", "coolstep_threshold", "high_velocity_threshold"):
-            has = {"stealthchop_threshold": True, "coolstep_threshold": kind != "tmc2208",
+            has = {"stealthchop_threshold": kind != "tmc2660", "coolstep_threshold": kind not in ("tmc2208", "tmc2660"),
                    "high_velocity_threshold": kind in ("tmc2130", "tmc2240", "tmc5160")}[key]
             if has and r.random() < 0.6:
                 section[key] = r.choice(["0", "999999", "%.2f" % r.uniform(0.5, 400)])
-        diag = kind != "tmc2208" and r.random() < 0.6
+        diag = kind not in ("tmc2208", "tmc2660") and r.random() < 0.6
         if diag:
             section[r.choice(["diag0_pin", "diag1_pin"]) if kind not in ("tmc2209",) else "diag_pin"] = "PB1"
         signed = getattr(m, "SignedFields", None) or module("tmc2208").SignedFields

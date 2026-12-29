@@ -6,7 +6,8 @@
 
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
-    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MOTORS, Outputs, Settings,
+    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MORE_MOTORS, MOTORS, Outputs,
+    Settings,
 };
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -26,6 +27,9 @@ const SENDS: usize = 4;
 const AROUND: u32 = 55;
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
+/// What a converter reads for ground and for all of the supply of sensors that have one of their
+/// own.
+const SCALED: [f32; 2] = [45.0, 3920.0];
 
 /// Where the boards are, if they were built.
 pub fn built() -> Option<PathBuf> {
@@ -87,6 +91,8 @@ struct Own {
     inputs: [u64; 2],
     analog: [u16; 8],
     held: u16,
+    /// How much each of its drivers gives its motor, from 0 to 31.
+    gives: [u8; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
     /// What it has said, and is still to go over the bus or its wire.
@@ -143,6 +149,12 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// How much each driver on a board gives its motor, from 0 to 31, in the order of its
+    /// motors.
+    pub fn gives(&self, board: usize) -> [u8; 8] {
+        self.own[board].gives
+    }
+
     /// The boards of a machine that is set up like this, and has been on for `ms` milliseconds.
     pub fn new(path: &Path, settings: &Settings, wiring: Wiring, ms: u32) -> Self {
         let wiring = Arc::new(wiring);
@@ -190,8 +202,7 @@ impl Sim {
         at_end: [bool; 3],
     ) {
         let closes = self.settings.closes;
-        let more = self.settings.profile.motors;
-        let more = more.map(|m| m.and_then(|m| m.switch).is_some_and(|(_, closes)| closes));
+        let more = self.settings.profile.closes_more();
         let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
@@ -222,7 +233,13 @@ impl Sim {
                         let (pressed, closes) = match i.checked_sub(FIRST_SWITCHES) {
                             None if i == 3 && probe_is_z => (pressed[3], closes[2]),
                             None => (pressed[i], closes[i]),
-                            Some(more_of) => (inputs.more[more_of], more[more_of]),
+                            Some(more_of) => (
+                                match more_of.checked_sub(MORE_MOTORS) {
+                                    Some(button) => inputs.buttons[button],
+                                    None => inputs.more[more_of],
+                                },
+                                more[more_of],
+                            ),
                         };
                         let pin = number(&job.pin.name);
                         let bit = 1 << (pin % 64);
@@ -231,6 +248,18 @@ impl Sim {
                         *to = *to & !bit | if low { 0 } else { bit };
                     }
                     Does::Reads(..) => {
+                        // What it is measured by, if that is not the board's own supply.
+                        let ends = match job.scaled {
+                            Some(_) => {
+                                for end in [SCALED[1], SCALED[0]] {
+                                    if let Some((k, _)) = sensors.next() {
+                                        own.analog[k] = end as u16;
+                                    }
+                                }
+                                SCALED
+                            }
+                            None => [0.0, 4095.0],
+                        };
                         let Some((k, at)) = sensors.next() else {
                             continue;
                         };
@@ -238,7 +267,12 @@ impl Sim {
                             true => 1.0,
                             false => job.sensor.share_at(temps[*at]),
                         };
-                        own.analog[k] = (share * 4095.0).round() as u16;
+                        own.analog[k] = match job.sensor.is_chip() {
+                            // The first of what it says. One that is off says nothing.
+                            Some(_) if *at == 0 && !self.sensor_in => 0,
+                            Some(kind) => (share as u32 >> [16, 8, 0, 0][usize::from(kind)]) as u16,
+                            None => (ends[0] + share * (ends[1] - ends[0])).round() as u16,
+                        };
                     }
                     Does::Warms(..) => {
                         // 40 °C, as this chip has written that down.
@@ -278,6 +312,10 @@ impl Sim {
     }
 
     /// Tells the lights that are on them.
+    pub(crate) fn set_drive(&mut self, drive: &hs_cnc::Drive) {
+        self.boards.set_drive(drive);
+    }
+
     pub(crate) fn set_light(&mut self, colour: &Colour) {
         self.boards.set_light(colour);
     }
@@ -590,8 +628,17 @@ impl Own {
         let mut arguments = vec![name.to_string()];
         let mut sensors = Vec::new();
         for job in &board.jobs {
+            if let Some((pins, _)) = &job.scaled {
+                arguments.extend(pins.iter().map(|pin| format!("adc={}", number(&pin.name))));
+                // None of the machine's.
+                sensors.extend([usize::MAX; 2]);
+            }
             if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
-                arguments.push(format!("adc={}", number(&job.pin.name)));
+                let pin = number(&job.pin.name);
+                arguments.push(match job.sensor.is_chip() {
+                    Some(kind) => format!("heat={kind},{pin}"),
+                    None => format!("adc={pin}"),
+                });
                 sensors.push(usize::from(at));
             }
         }
@@ -606,15 +653,26 @@ impl Own {
                 .find(|job| matches!(job.does, Does::Feels(at) if Some(usize::from(at)) == stalls));
             let diag = diag.map_or(String::new(), |job| format!(",{}", number(&job.pin.name)));
             arguments.push(match &driver.wires {
-                Wires::Uart { rx, address, .. } => {
-                    format!("uart={},{address}{diag}", number(&rx.name))
+                Wires::Uart {
+                    rx,
+                    address,
+                    select,
+                    ..
+                } => {
+                    let diag = if diag.is_empty() { ",255" } else { &diag };
+                    let select = select.first().map_or(String::new(), |by| {
+                        format!(",{},{}", number(&by.name), u8::from(!by.inverted))
+                    });
+                    format!("uart={},{address}{diag}{select}", number(&rx.name))
                 }
                 Wires::Spi { cs, soft, .. } => {
                     let [miso, mosi, clock] = match soft {
                         Some(soft) => [0, 1, 2].map(|i| number(&soft[i].name)),
                         None => [126, 125, 124],
                     };
-                    format!("spi={},{clock},{mosi},{miso}{diag}", number(&cs.name))
+                    let kind = hs_boards::KINDS[usize::from(driver.registers.kind)];
+                    let kind = if kind == "tmc2660" { "short" } else { "spi" };
+                    format!("{kind}={},{clock},{mosi},{miso}{diag}", number(&cs.name))
                 }
             });
         }
@@ -668,6 +726,7 @@ impl Own {
             inputs: [u64::MAX; 2],
             analog: [4095; 8],
             held: 0,
+            gives: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             says: VecDeque::new(),
             busy: [0.0; 2],
@@ -742,6 +801,8 @@ impl Own {
         self.from.read_exact(&mut count).expect("its pins");
         let mut events = vec![0; 10 * u32::from_le_bytes(count) as usize];
         self.from.read_exact(&mut events).expect("its pins");
+        let gives = &mut self.gives;
+        self.from.read_exact(gives).expect("its drivers");
         let events = events.as_chunks::<10>().0.iter().map(|bytes| {
             let mut when = [0; 8];
             when.copy_from_slice(&bytes[..8]);

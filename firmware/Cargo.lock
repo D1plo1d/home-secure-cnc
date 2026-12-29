@@ -1964,6 +1964,7 @@ dependencies = [
 name = "hs-shop"
 version = "0.0.0"
 dependencies = [
+ "hs-access",
  "hs-boards",
  "hs-cnc",
  "hs-macro",

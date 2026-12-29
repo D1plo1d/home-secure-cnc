@@ -23,7 +23,9 @@ pub(crate) struct Printer<'a> {
 }
 
 /// Those that are always there.
-const ALWAYS: [&str; 15] = [
+const ALWAYS: [&str; 17] = [
+    "manual_probe",
+    "query_endstops",
     "configfile",
     "extruder",
     "fan",
@@ -107,6 +109,7 @@ impl Printer<'_> {
         let now = self.stands;
         let made = f64::from(now.byte) / f64::from(now.len.max(1));
         Some(match name {
+            "manual_probe" => self.macros.probes_by_hand(),
             "toolhead" => {
                 let homed = "xyz".chars().zip(now.homed).filter(|(_, homed)| *homed);
                 let reach = |end: usize| {
@@ -219,10 +222,13 @@ impl Printer<'_> {
                     }),
                 ),
                 ("message", Value::text("")),
-                (
-                    "info",
-                    Value::named([("total_layer", Value::None), ("current_layer", Value::None)]),
-                ),
+                ("info", {
+                    let [total, current] = self
+                        .macros
+                        .layers(now.job)
+                        .map(|layer| layer.map_or(Value::None, |layer| Value::Int(layer.into())));
+                    Value::named([("total_layer", total), ("current_layer", current)])
+                }),
             ]),
             "virtual_sdcard" => Value::named([
                 ("file_path", Value::None),
@@ -231,6 +237,11 @@ impl Printer<'_> {
                 ("file_position", Value::Int(now.byte.into())),
                 ("file_size", Value::Int(now.len.into())),
             ]),
+            "query_endstops" => {
+                let all = self.macros.asked.iter();
+                let all = all.map(|(name, is)| (Value::text(&**name), Value::Int((*is).into())));
+                Value::named([("last_query", Value::dict(all.collect()))])
+            }
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),
@@ -321,6 +332,17 @@ impl Printer<'_> {
         if !has(name) {
             return None;
         }
+        if name == "z_thermal_adjust" {
+            let ([now, from, lifts], is_on) = self.stands.swells;
+            return Some(Value::named([
+                ("temperature", short(now)),
+                ("measured_min_temp", short(now)),
+                ("measured_max_temp", short(now)),
+                ("current_z_adjust", short(lifts)),
+                ("z_adjust_ref_temperature", short(from)),
+                ("enabled", Value::Bool(is_on)),
+            ]));
+        }
         if let Some(thing) = self.thing(name) {
             return Some(thing);
         }
@@ -333,12 +355,29 @@ impl Printer<'_> {
                     ("profiles", Value::dict(Vec::new())),
                 ])
             }
+            "bed_screws" => self.macros.screws_by_hand(),
             "probe" | "bltouch" => Value::named([
-                ("last_query", Value::Bool(false)),
+                (
+                    "name",
+                    Value::text(self.macros.probe().map_or("probe", |(name, _)| name)),
+                ),
+                ("last_query", Value::Bool(self.macros.touched)),
+                (
+                    "last_probe_position",
+                    match self.stands.told {
+                        Told::Probe([x, y, z]) => {
+                            place([f64::from(x), f64::from(y), f64::from(z), 0.0])
+                        }
+                        _ => place([0.0; 4]),
+                    },
+                ),
                 (
                     "last_z_result",
                     match self.stands.told {
-                        Told::Probe([.., z]) => short(z),
+                        Told::Probe([.., z]) => {
+                            let off = self.macros.probe().map_or(0.0, |(_, [.., off])| off);
+                            short(z + off as f32)
+                        }
                         _ => Value::Float(0.0),
                     },
                 ),
@@ -361,6 +400,10 @@ impl Printer<'_> {
                     ("carriage_0", first),
                     ("carriage_1", second),
                 ])
+            }
+            _ if name.starts_with("gcode_button ") => {
+                let is = self.macros.is_down(name.split_once(' ')?.1.trim())?;
+                Value::named([("state", Value::text(crate::stands_for(is)))])
             }
             "screws_tilt_adjust" => {
                 let failed = Value::Bool(false);
@@ -392,7 +435,7 @@ impl Printer<'_> {
                         "filament_detected",
                         Value::Bool(self.stands.filament.unwrap_or(true)),
                     ),
-                    ("enabled", Value::Bool(true)),
+                    ("enabled", Value::Bool(self.stands.watched)),
                 ])
             }
             _ => return None,

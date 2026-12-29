@@ -344,6 +344,7 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         unmeasured: [None; 4],
         more: hs_cnc::More::NONE,
         motors: [None; hs_cnc::MORE_MOTORS],
+        buttons: [None; hs_cnc::BUTTONS],
         feeders: [None; hs_cnc::EXTRUDERS],
         carriages: None,
     };
