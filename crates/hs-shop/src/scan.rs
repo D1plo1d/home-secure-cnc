@@ -84,6 +84,8 @@ pub struct Scanner {
     is_laser: bool,
     /// Whether it says that it is from the app's own slicer for mills.
     is_mill: bool,
+    /// Whether it says that it is for a needle.
+    is_needle: bool,
     speed: f32,
     tools: [u16; 16],
     /// The filaments that a print changes to, by their number in the slicer's list, and what
@@ -141,6 +143,7 @@ impl Scanner {
             on: false,
             is_laser: false,
             is_mill: false,
+            is_needle: false,
             speed: 0.0,
             tools: [0; 16],
             fed: 0,
@@ -190,6 +193,12 @@ impl Scanner {
             needs.material = Material::default();
             needs.heat = [0.0; 2];
         }
+        if self.is_needle {
+            // Where it turns its needle it lays nothing down.
+            room = self.all;
+            (needs.kind, needs.version) = (Kind::Needle, 3);
+            (needs.material, needs.heat, self.e_high) = (Material::default(), [0.0; 2], 0.0);
+        }
         if needs.kind == Kind::Laser && self.lit.min[0] <= self.lit.max[0] {
             needs.lit = Some([self.lit.min, self.lit.max].map(|[x, y, _]| [x, y]));
         }
@@ -224,6 +233,8 @@ impl Scanner {
         // LightBurn's first line, and that of the app's own.
         self.is_laser |= text.starts_with("LightBurn ") || text == "for a laser cutter";
         self.is_mill |= text == "for a mill";
+        self.is_needle |= text == "for a needle";
+        let is_ours = self.is_mill || self.is_needle;
         // `key = value` or `key: value`.
         let Some((key, value)) = text.split_once(['=', ':']) else {
             return;
@@ -252,9 +263,10 @@ impl Scanner {
                 self.colours = value.into();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
-            "sheet" if self.is_laser || self.is_mill => needs.sheet = value.into(),
-            // `tool 2 = ball nose, 3 mm`, of the app's own mill. One after the other.
-            _ if self.is_mill && key.starts_with("tool ") => {
+            "sheet" if self.is_laser || is_ours => needs.sheet = value.into(),
+            // `tool 2 = ball nose, 3 mm`, of the app's own mill, or what is in which tape of a
+            // needle's job. One after the other.
+            _ if is_ours && key.starts_with("tool ") => {
                 if needs.bits.len() + value.len() < 200 {
                     if !needs.bits.is_empty() {
                         needs.bits.push('\n');
@@ -549,6 +561,21 @@ mod tests {
         assert_eq!((needs.kind, needs.tools), (Kind::Mill, 2));
         assert_eq!(needs.bits, "end mill, 6 mm\nball nose, 3 mm");
         assert_eq!(needs.sheet, "Birch plywood, 9 mm");
+    }
+
+    #[test]
+    fn knows_what_is_for_a_needle() {
+        let needs = scan(
+            "; for a needle\n;TIME:42\n; sheet = 2 boards and 1 tape\n; tool 3 = 8 × 10k 0603\nG21\nG90\nM82\n\
+             G92 E0\nSET_PIN PIN=vacuum VALUE=1\nG1 Z12 F6000\nG1 X100 Y20 E90 F6000\nG4 P150\nG1 Z1.5 E0\nM2",
+        );
+        assert_eq!((needs.kind, needs.version), (Kind::Needle, 3));
+        assert_eq!((needs.max, needs.min[2]), ([100.0, 20.0, 12.0], 1.5));
+        assert_eq!((needs.filament, needs.seconds), (0.0, 42));
+        assert_eq!(
+            (&*needs.sheet, &*needs.bits),
+            ("2 boards and 1 tape", "8 × 10k 0603")
+        );
     }
 
     #[test]

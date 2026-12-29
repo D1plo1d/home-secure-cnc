@@ -77,7 +77,7 @@ pub struct Needs {
     /// The oldest version of what devices say to each other whose machines know enough to
     /// make it: `proto/shop.proto`.
     pub version: u32,
-    /// What it is made with: a print head, a spindle or a laser.
+    /// What it is made with: a print head, a spindle, a laser or a needle.
     pub kind: Kind,
     /// The model it was made for, in the slicer's words.
     pub model: String,
@@ -313,7 +313,9 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
         // Slicers write down places on the bed.
         Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
         // Any other job has a zero of its own: only its size matters.
-        Kind::Mill | Kind::Laser => needs.max[i] - needs.min[i] <= can.max[i] - can.min[i],
+        Kind::Mill | Kind::Laser | Kind::Needle => {
+            needs.max[i] - needs.min[i] <= can.max[i] - can.min[i]
+        }
     };
     let round = match can.shape {
         // The corners of a round bed are not there.

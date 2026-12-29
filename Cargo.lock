@@ -559,6 +559,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-board"
+version = "0.0.0"
+dependencies = [
+ "hs-cut",
+ "hs-mill",
+ "libm",
+]
+
+[[package]]
 name = "hs-cardfill"
 version = "0.0.0"
 dependencies = [
@@ -855,6 +864,7 @@ dependencies = [
 name = "motion-sim"
 version = "0.0.0"
 dependencies = [
+ "hs-board",
  "hs-cnc",
  "hs-head",
  "hs-macro",

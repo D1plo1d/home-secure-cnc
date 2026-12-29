@@ -276,6 +276,8 @@ pub struct StationConfig {
     pub way: f32,
     /// Its laser, if it has one.
     pub laser: Option<hs_cnc::Laser>,
+    /// A motor turns its needle.
+    pub turns: bool,
     /// For each axis that has no switch, whether a person pushes it to its high end.
     pub corner: [Option<bool>; 3],
     /// Whether it can measure how uneven its bed is.
@@ -359,6 +361,7 @@ impl StationConfig {
             cura,
             way: read.path,
             laser: read.profile.laser,
+            turns: read.profile.turns,
             corner: corner(&read.profile),
             levels: read.profile.probe.is_some() && read.profile.bed.is_some(),
             bed: read.bed,
@@ -1929,8 +1932,8 @@ impl<F: Files> Shop<F> {
         }
     }
 
-    /// Starts on something whose file is here, or has a spindle or a laser set up for it:
-    /// neither ever begins by itself.
+    /// Starts on something whose file is here, or has a spindle, a laser or a needle set up for it:
+    /// none of these ever begins by itself.
     pub(crate) fn begin_job(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
         let Some(tool) = self.tool_of(job) else {
             return false;
@@ -1973,8 +1976,8 @@ impl<F: Files> Shop<F> {
         Ok(())
     }
 
-    /// Refuses a laser's job that would go outside the machine from where its zero is. It
-    /// would end there, with the sheet half cut.
+    /// Refuses a job of a laser or a needle that would go outside the machine from where its zero
+    /// is. It would end there, with the sheet half cut, or half of the parts on the board.
     fn is_inside(&self, i: usize, job: Job, drive: &dyn Drive) -> Result<(), Refusal> {
         let can = &self.stations[i].config.can;
         let Some(needs) = self.queue.file(job.file).map(|file| &file.needs) else {
@@ -1985,7 +1988,7 @@ impl<F: Files> Shop<F> {
             needs.min[i] + zero[i] >= can.min[i] - 0.01
                 && needs.max[i] + zero[i] <= can.max[i] + 0.01
         };
-        match needs.kind != Kind::Laser || (0..3).all(fits) {
+        match !matches!(needs.kind, Kind::Laser | Kind::Needle) || (0..3).all(fits) {
             true => Ok(()),
             false => Err(Refusal::OutOfBounds),
         }

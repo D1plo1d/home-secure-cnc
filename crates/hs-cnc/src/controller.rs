@@ -80,6 +80,18 @@ const FRAME: f32 = 100.0;
 const PIN_MOVES: u32 = 700;
 /// How far below the bed the nozzle may go to find it, in millimetres.
 const BELOW: f32 = 4.0;
+/// The same for what is milled, which was touched off before: a sharp tool does not get far
+/// into it if its clip is off.
+const BELOW_STOCK: f32 = 1.0;
+/// What is milled, before the G-code says how large it is: how high to go across it, seen from
+/// its top, and how fast.
+const STOCK: BedArea = BedArea {
+    min: [0.0; 2],
+    max: [0.0; 2],
+    count: [5; 2],
+    fade: [0.0; 2],
+    across: [2.0, 20.0],
+};
 /// How much cooler than it prints a nozzle lets go of what it has stuck to, °C, if it is
 /// still hot enough to push filament: that drips less.
 const LETS_GO: f32 = 40.0;
@@ -1155,7 +1167,7 @@ pub struct Controller<const N: usize> {
     zero_before: [f32; 3],
     /// The tool in use, and where zero is for the others.
     tool: Kind,
-    zeros: [[f32; 3]; 3],
+    zeros: [[f32; 3]; 4],
     /// Where to go back to once the nozzle no longer drips, if it knows where it is.
     cools: Option<Option<[f32; 3]>>,
     /// How long the pulses have been the laser's, in seconds.
@@ -2672,7 +2684,7 @@ impl<const N: usize> Controller<N> {
         }
         let lift = match self.tool {
             Kind::Printer => self.profile.lift,
-            Kind::Mill => limits.max[2] - limits.min[2],
+            Kind::Mill | Kind::Needle => limits.max[2] - limits.min[2],
             Kind::Laser => 0.0,
         };
         [self.lifted(at, lift); 2]
@@ -2754,7 +2766,7 @@ impl<const N: usize> Controller<N> {
                 let speed = match self.tool {
                     Kind::Printer => 10.0,
                     // The tool goes back into what it has cut already.
-                    Kind::Mill => 5.0,
+                    Kind::Mill | Kind::Needle => 5.0,
                     // It has not moved.
                     Kind::Laser => return true,
                 };
@@ -2836,6 +2848,11 @@ impl<const N: usize> Controller<N> {
         self.returning = None;
         self.job = false;
         self.zero_again();
+        // How uneven the stock was says nothing about the next.
+        if self.tool == Kind::Mill && core::mem::take(&mut self.partial) {
+            self.engine.set_mesh(None);
+            self.mesh = None;
+        }
         self.ended = Some(ended);
         self.state = State::Idle;
         self.since = self.now;
@@ -3173,7 +3190,7 @@ impl<const N: usize> Controller<N> {
                 Kind::Printer | Kind::Laser => self.pause(reason),
                 // The tool is out of the work, or the job would not stop here.
                 // The machine can be moved by hand, to set the new tool up.
-                Kind::Mill => {
+                Kind::Mill | Kind::Needle => {
                     self.aside = None;
                     self.spindle = 0.0;
                     self.coolant = false;
@@ -3664,11 +3681,22 @@ impl<const N: usize> Controller<N> {
             b"BED_MESH_CALIBRATE" => {
                 sound()?;
                 self.check_homed()?;
-                if let (Some(bed), Some(probe)) = (self.profile.bed, self.profile.probe) {
-                    let area = part_of(bed, words)?;
+                let bed = match self.tool {
+                    Kind::Mill => Some(STOCK),
+                    _ => self.profile.bed,
+                };
+                if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
+                    let mut area = part_of(bed, words)?;
+                    // What is milled is wherever somebody has fixed it.
+                    if self.tool == Kind::Mill {
+                        for i in 0..2 {
+                            area.min[i] += self.zero[i];
+                            area.max[i] += self.zero[i];
+                        }
+                        area.across[0] += self.zero[2];
+                    }
                     // Only where the probe gets to.
                     let limits = &self.profile.engine.limits;
-                    let mut area = area;
                     for i in 0..2 {
                         area.min[i] = area.min[i].max(limits.min[i] + probe.offset[i]);
                         area.max[i] = area.max[i].min(limits.max[i] + probe.offset[i]);
@@ -4032,7 +4060,7 @@ impl<const N: usize> Controller<N> {
         let mut motion = None;
         // Of a laser's, not one that is about how fast a fan turns, say.
         let has_power = match self.tool {
-            Kind::Printer => false,
+            Kind::Printer | Kind::Needle => false,
             Kind::Mill => true,
             Kind::Laser => line.words().iter().all(|&(letter, value)| match letter {
                 b'M' => (3.0..=9.0).contains(&value) && value != 6.0,
@@ -4070,7 +4098,7 @@ impl<const N: usize> Controller<N> {
                         return Err(Trouble::CannotDo);
                     }
                     // Mills count P in seconds.
-                    let ms = if self.tool == Kind::Printer {
+                    let ms = if matches!(self.tool, Kind::Printer | Kind::Needle) {
                         ms
                     } else {
                         ms * 1000.0
@@ -4417,10 +4445,12 @@ impl<const N: usize> Controller<N> {
 
     /// Where the head goes for a move there, if it may go at all. `straight`: it is a line.
     fn allowed(&self, to: [f64; 3], extrude: f32, straight: bool) -> Result<[f64; 3], Trouble> {
-        if extrude != 0.0 && self.tool != Kind::Printer {
+        // A needle that turns has nothing to do with filament.
+        let turns = self.tool == Kind::Needle && self.profile.turns;
+        if extrude != 0.0 && self.tool != Kind::Printer && !turns {
             return Err(Trouble::CannotDo);
         }
-        if extrude != 0.0 && !self.is_warm() && !self.is_reading() {
+        if extrude != 0.0 && !turns && !self.is_warm() && !self.is_reading() {
             return Err(Trouble::Cold);
         }
         let from = self.said_end();
@@ -5748,9 +5778,26 @@ impl<const N: usize> Controller<N> {
         self.feel(Purpose::Mesh(bed), probe.samples, job)
     }
 
+    /// What feels: the probe, or on a mill the tool itself, by the wire that a touch plate is on.
+    /// There what is high is seen from where it was touched off.
+    fn feeler(&self) -> Option<Probe> {
+        match self.tool {
+            Kind::Mill => Some(Probe {
+                offset: [0.0; 2],
+                height: self.zero[2],
+                // It pushes as far as it goes before it is still.
+                speed: 1.0,
+                pin: false,
+                homes: false,
+                samples: Samples::USUAL,
+            }),
+            _ => self.profile.probe,
+        }
+    }
+
     /// Feels the bed for something. `false` if nothing can.
     fn feel(&mut self, purpose: Purpose, how: Samples, job: bool) -> bool {
-        if self.profile.probe.is_none() {
+        if self.feeler().is_none() {
             return false;
         }
         self.unfollow();
@@ -5809,7 +5856,7 @@ impl<const N: usize> Controller<N> {
     }
 
     fn level_on(&mut self) -> bool {
-        let (Some(mut now), Some(probe)) = (self.leveling, self.profile.probe) else {
+        let (Some(mut now), Some(probe)) = (self.leveling, self.feeler()) else {
             self.leveling = None;
             self.go_on(false);
             return false;
@@ -5874,11 +5921,22 @@ impl<const N: usize> Controller<N> {
                     speed: -probe.speed,
                     hit: None,
                 });
-                self.move_z(probe.height - BELOW, probe.speed);
+                let below = match self.tool {
+                    Kind::Mill => BELOW_STOCK,
+                    _ => BELOW,
+                };
+                self.move_z(probe.height - below, probe.speed);
                 now.step = LevelStep::Note;
             }
             LevelStep::Note => {
                 let Some(hit) = self.seek.take().and_then(|seek| seek.hit) else {
+                    // The clip is off, or this is not where the stock is.
+                    if self.tool == Kind::Mill {
+                        self.leveling = None;
+                        self.go_on(now.job);
+                        self.fail(Trouble::NoTouch);
+                        return true;
+                    }
                     self.stop(Fault::Switch(2));
                     return false;
                 };
@@ -5949,6 +6007,7 @@ impl<const N: usize> Controller<N> {
                 let mut height = filled(now.height, bed.count);
                 let mesh = |height| Mesh::new(bed.min, bed.max, bed.count, height, bed.fade);
                 if !probe.homes
+                    && self.tool != Kind::Mill
                     && let Some(mesh) = mesh(height)
                 {
                     // Where zero is the switches say, and not how high the probe is:

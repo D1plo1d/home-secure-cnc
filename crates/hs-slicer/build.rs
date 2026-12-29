@@ -19,7 +19,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
     let releases = Path::new("../../web/slicer/releases");
     println!("cargo:rerun-if-changed={}", releases.display());
-    for name in ["cura", "mill", "step", "laser", "lists"] {
+    for name in ["cura", "mill", "step", "laser", "lists", "board"] {
         released(releases, name, &out);
     }
 

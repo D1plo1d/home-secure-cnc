@@ -189,6 +189,7 @@ pub(crate) fn read(
         laser: None,
         corner: [None; 3],
         levels: false,
+        turns: false,
         bed: None,
         unchecked: false,
         unmeasured: false,

@@ -311,7 +311,8 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
     };
     let profile = Profile {
         tools: Tools::only(Kind::Printer),
-        offset: [[0.0; 2]; 3],
+        offset: [[0.0; 2]; 4],
+        turns: false,
         engine: EngineConfig {
             machine: machine(),
             limits: LIMITS,

@@ -1208,7 +1208,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
             ..Default::default()
         })),
     };
-    told(&mut yard, 0, &hello(3, 4));
+    told(&mut yard, 0, &hello(4, 5));
     let says = around(&mut yard);
     assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
@@ -1225,7 +1225,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
     let heard = yard.devices[0].with(|shop, drives| shop.event(drives));
     assert!(heard.is_none_or(|event| !event.starts_with(b"{\"from\"")));
     // One that has only added to it is understood.
-    told(&mut yard, 0, &hello(1, 3));
+    told(&mut yard, 0, &hello(1, 4));
     let says = around(&mut yard);
     assert!(
         says.contains("\"up\":true") && !says.contains("apart"),
