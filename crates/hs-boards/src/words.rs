@@ -33,7 +33,7 @@ parts! {
     Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
-    Response "response", Success "success", Order "order", Address "addr", Is "val",
+    Response "response", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -69,7 +69,7 @@ lists! {
     ConfigSpi "config_spi", SoftSpi "spi_set_sw_bus", OldSoftSpi "spi_set_software_bus",
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
-    Look "debug_read",
+    Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
 }
 
 lists! {
@@ -78,7 +78,7 @@ lists! {
     Config "config", Clock "clock", Shutdown "shutdown", IsShutdown "is_shutdown",
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
-    Looked "debug_result",
+    Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
 }
 
 /// How one of them is written.

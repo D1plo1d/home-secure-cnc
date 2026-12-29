@@ -928,6 +928,8 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut had_job = false;
     // What the other core has been asked last.
     let mut asked = None;
+    // Whether an accelerometer on a board of its own measures.
+    let mut shakes = false;
 
     loop {
         // The machine rests, but its last steps may still be on their way.
@@ -1014,6 +1016,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 more_late: [0.0; MORE_MOTORS],
                 presses: (false, 0.0),
                 armed: None,
+                shakes,
             };
             if let Some(boards) = &boards {
                 boards.look(micros(), (closes, &closes_more), probe_is_z, &mut inputs);
@@ -1058,6 +1061,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
             link.programs(|i, program| boards.set_program(now, i, program));
             boards.tend(now, controller.is_seeking(), controller.arms());
+            shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());
             if let Some((board, fault)) = boards.fault() {

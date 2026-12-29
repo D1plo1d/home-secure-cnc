@@ -4,6 +4,7 @@ use crate::plan::Queued;
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
+use crate::sweep::{Sweep, Sweeping};
 use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, millimetres, units};
 
 /// Settings of an [`Engine`].
@@ -57,6 +58,8 @@ pub struct Engine<const N: usize> {
     aside: Option<Planner<ASIDE>>,
     /// Room for those while there are none.
     room: Room<Queued>,
+    /// The head is being shaken, and how the axes are shaped otherwise.
+    sweeping: Option<(Sweeping, [Shaper; 3])>,
 }
 
 impl<const N: usize> Engine<N> {
@@ -84,6 +87,7 @@ impl<const N: usize> Engine<N> {
             running: false,
             aside: None,
             room: rooms.aside,
+            sweeping: None,
         })
     }
 
@@ -147,6 +151,46 @@ impl<const N: usize> Engine<N> {
         self.is_done() && self.renderer.set_shapers(shapers)
     }
 
+    /// Shakes the head from where it rests, with no shaping meanwhile, and slows down when that is
+    /// over. `false` if it cannot, because it is not done with every move, or because that makes
+    /// no sense.
+    pub fn shake(&mut self, how: Sweep) -> bool {
+        let at = self.renderer.position();
+        let sweeping = Sweeping::new(how, self.planner.limits(), at);
+        let before = self.renderer.shapers();
+        let Some(sweeping) = sweeping.filter(|_| self.is_done()) else {
+            return false;
+        };
+        self.renderer.set_shapers(&[Shaper::NONE; 3]);
+        self.sweeping = Some((sweeping, before));
+        true
+    }
+
+    /// Has it slow down now, if it is being shaken.
+    pub fn stop_shaking(&mut self) {
+        if let Some((sweeping, _)) = &mut self.sweeping {
+            sweeping.stop();
+        }
+    }
+
+    /// At which frequency it is being shaken, in Hz, and whether there is no room to go on.
+    pub fn shakes(&self) -> Option<(f32, bool)> {
+        let (sweeping, _) = self.sweeping.as_ref()?;
+        Some((sweeping.hertz(), sweeping.is_short()))
+    }
+
+    /// The head is no longer shaken, and goes on from where that has left it.
+    fn end_shaking(&mut self) {
+        if let Some((_, before)) = self.sweeping.take() {
+            let is_held = self.planner.is_held();
+            self.renderer.set_shapers(&before);
+            self.planner.abandon(self.renderer.position());
+            if is_held {
+                self.planner.hold();
+            }
+        }
+    }
+
     /// Has the extruder's motor take so many steps for each millimetre of filament from now
     /// on, and turn the other way round than it was set up with if `turned`. `false` if it
     /// cannot, because it is not done with every move, or because those are too many.
@@ -202,7 +246,7 @@ impl<const N: usize> Engine<N> {
 
     /// Whether everything queued has been done and the machine is at rest.
     pub fn is_done(&self) -> bool {
-        self.planner.is_empty() && self.renderer.is_settled()
+        self.planner.is_empty() && self.renderer.is_settled() && self.sweeping.is_none()
     }
 
     /// Whether it has not set off yet to what is queued, if anything is.
@@ -263,6 +307,7 @@ impl<const N: usize> Engine<N> {
     /// Slows down along the path to a stop, and stays there until
     /// [`Self::release`].
     pub fn hold(&mut self) {
+        self.stop_shaking();
         self.planner.hold();
     }
 
@@ -270,6 +315,7 @@ impl<const N: usize> Engine<N> {
     pub fn is_still(&self) -> bool {
         self.planner.is_still()
             && self.renderer.is_settled()
+            && self.sweeping.is_none()
             && self.aside.as_ref().is_none_or(Planner::is_empty)
     }
 
@@ -318,6 +364,7 @@ impl<const N: usize> Engine<N> {
     /// Forgets every move queued. The machine has to be still.
     pub fn clear(&mut self) {
         self.stay_there();
+        self.end_shaking();
         self.planner.abandon(self.renderer.position());
         self.running = false;
     }
@@ -473,13 +520,20 @@ impl<const N: usize> Engine<N> {
                 || self.waited >= self.patience
                 || self.planner.queued_seconds() >= self.start;
         }
+        let mark = self.renderer.mark();
         let (planner, aside, running) = (&mut self.planner, &mut self.aside, self.running);
+        let sweeping = &mut self.sweeping;
         self.renderer.render(out, || -> Option<Segment> {
-            match aside {
-                Some(aside) => aside.next_segment(),
-                None if running => planner.next_segment(),
-                None => None,
+            match (sweeping.as_mut(), aside.as_mut()) {
+                (Some((sweeping, _)), _) => sweeping.next_segment(mark),
+                (None, Some(aside)) => aside.next_segment(),
+                (None, None) if running => planner.next_segment(),
+                (None, None) => None,
             }
         });
+        let is_over = |(sweeping, _): &(Sweeping, _)| sweeping.is_over();
+        if self.sweeping.as_ref().is_some_and(is_over) && self.renderer.is_settled() {
+            self.end_shaking();
+        }
     }
 }

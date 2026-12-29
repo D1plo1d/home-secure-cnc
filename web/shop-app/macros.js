@@ -21,6 +21,8 @@ globalThis.hsMacros = (() => {
       }
       all.push({ name: name.trim(), takes: [...takes] });
     }
+    // An accelerometer can find that out.
+    if (/^\[resonance_tester\]/m.test(settings)) all.push({ name: "SHAPER_CALIBRATE", says: "Find out how the head shakes", takes: [["AXIS", ""]] });
     return all;
   }
   /** `LOAD_FILAMENT` as a person would write it. */
@@ -32,16 +34,16 @@ globalThis.hsMacros = (() => {
     globalThis.open(() => draw());
   }
   const isFree = ({ live, guide }) => !guide && ["idle", "waiting", "running", "errand"].includes(live.state);
-  const TROUBLES = { "out of bounds": "It would have gone further than the printer can.", "not homed": "The printer has to find its place first: press Home.", cold: "The nozzle is too cold for that.", "too hot": "That is hotter than the printer may get.", cannot: "The printer cannot do that now.", unreadable: "The printer cannot read that.", macro: "Something in it is wrong." };
+  const TROUBLES = { "out of bounds": "It would have gone further than the printer can.", "not homed": "The printer has to find its place first: press Home.", cold: "The nozzle is too cold for that.", "too hot": "That is hotter than the printer may get.", cannot: "The printer cannot do that now.", unreadable: "The printer cannot read that.", macro: "Something in it is wrong.", "no shake": "The accelerometer says nothing that anything can be made of. Look at its plug." };
   function draw() {
     const station = shop.stations[at];
     if (!station) return "";
     const { live } = station, free = isFree(station), busy = live.state === "errand";
-    const row = ({ name, takes }, k) => `<div><div class="row"><div class="grow"><p>${esc(plain(name))}</p>${takes.length ? `<button class="small muted" data-act="macro-open" data-k="${k}" aria-expanded="${opened === k}">${opened === k ? "Less" : esc(takes.map(([key]) => plain(key)).join(", "))}</button>` : ""}</div><button class="side" data-act="macro-run" data-k="${k}" ${free ? "" : "disabled"}>Run</button></div>
+    const row = ({ name, says, takes }, k) => `<div><div class="row"><div class="grow"><p>${esc(says || plain(name))}</p>${takes.length ? `<button class="small muted" data-act="macro-open" data-k="${k}" aria-expanded="${opened === k}">${opened === k ? "Less" : esc(takes.map(([key]) => plain(key)).join(", "))}</button>` : ""}</div><button class="side" data-act="macro-run" data-k="${k}" ${free ? "" : "disabled"}>Run</button></div>
       ${opened === k ? takes.map(([key, usual]) => `<label class="row" style="margin-top:.5rem"><span class="grow small">${esc(plain(key))}</span><input type="text" style="width:8rem" data-takes="${esc(key)}" placeholder="${esc(usual)}" autocomplete="off" autocapitalize="off"></label>`).join("") : ""}</div>`;
     const says = (station.says || []).map((line) => (line.startsWith("!! ") ? `<p class="small danger">${esc(line.slice(3))}</p>` : `<p class="small">${esc(line)}</p>`)).join("");
     const failed = live.told?.failed && live.told.failed !== "macro" ? `<p class="small danger">${TROUBLES[live.told.failed] || "That did not work."}</p>` : "";
-    return `${heading("Macros")}<p class="muted small">${busy ? "Working on it." : live.state === "running" ? "It is printing. What you run comes in between two lines of that." : live.state === "waiting" ? "The print waits, and goes on from where it was." : "It stays as you leave it: what you heat stays hot, until nobody has used it for a while."}</p>
+    return `${heading("Macros")}<p class="muted small">${live.shakes ? `${live.shakes[1] ? `The head is shaken at ${Math.round(live.shakes[1])} Hz along ${"XY"[live.shakes[0]]}` : "It finds out how the head shakes"}. That takes some minutes for each axis, and is loud.` : busy ? "Working on it." : live.state === "running" ? "It is printing. What you run comes in between two lines of that." : live.state === "waiting" ? "The print waits, and goes on from where it was." : "It stays as you leave it: what you heat stays hot, until nobody has used it for a while."}</p>
       ${macros.length ? `<div class="group" id="macros">${macros.map(row).join("")}</div>` : ""}
       <div class="group"><div><p>G-code</p><div class="row" style="margin-top:.5rem"><input type="text" id="say" placeholder="G28 X" aria-label="A line of G-code" autocomplete="off" autocapitalize="characters" spellcheck="false" style="min-width:0;flex:1"><button class="side" data-act="say" ${free ? "" : "disabled"}>Send</button></div>
         <div id="says" aria-live="polite" style="margin-top:.6rem">${says}${failed}${error ? `<p class="small danger">${esc(error)}</p>` : ""}</div></div></div>`;

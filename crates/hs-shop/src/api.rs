@@ -844,8 +844,8 @@ impl<F: Files> Shop<F> {
     }
 
     fn write_station(&self, j: &mut Json, i: usize, drive: &dyn Drive) {
-        let status = &drive.status();
         let station: &Station = &self.stations[i];
+        let status = &drive.status();
         let can = &station.config.can;
         j.count("no", station.no.into());
         j.text("name", &station.config.name);
@@ -1344,6 +1344,13 @@ fn told(j: &mut Json, status: &Status) {
             // Much less than a micrometre for each millimetre counts.
             Told::Tilt([x, y, z]) => all(j, "tilt", &[1000.0 * x, 1000.0 * y, z]),
             Told::Offset(off) => j.number("offset", 1000.0 * off),
+            Told::Shaped(axis, of) => {
+                j.count("axis", axis.into());
+                j.text("shaper", of.name);
+                j.number("hertz", of.hertz);
+                j.number("left", 100.0 * of.left);
+                j.number("accel", of.accel);
+            }
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
         }
     });
@@ -1374,6 +1381,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::Uneven => "uneven",
         Trouble::Askew => "askew",
         Trouble::Macro => "macro",
+        Trouble::NoShake => "no shake",
         Trouble::Itself => "itself",
     }
 }
@@ -1564,6 +1572,12 @@ fn write_live(
     }
     if let Some(axis) = status.found {
         j.count("found", axis as u32);
+    }
+    if let Some((axis, hertz)) = status.shakes {
+        j.list("shakes", |j| {
+            j.count("", axis.into());
+            j.number("", hertz);
+        });
     }
     if let Some(which) = status.tuning.iter().position(|tuning| *tuning) {
         j.count("tuning", which as u32);

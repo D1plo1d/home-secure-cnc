@@ -84,13 +84,6 @@ def main():
     sys.setrecursionlimit(100_000)
     takes, calls, names = functions(sys.argv[1])
     bad = False
-    # What runs beside the motors, by an interrupt that comes on top of whatever they are at. That
-    # may be interrupted itself.
-    beside = [at for at, name in names.items()
-              if name.startswith("<embassy_executor::raw::TaskStorage<hs_printer::usb::")]
-    if not beside:
-        raise SystemExit("nothing is found that runs beside the motors")
-    port = INTERRUPT + max(deepest(at, takes, calls)[0] for at in beside)
     printer = "<hs_printer::Printer as hs_device::machine::Machine>::"
     # The relay (`relay/`) has no motors. It calls what speaks to a printer by a pointer, and
     # that calls the cryptography by one: the most of each is added.
@@ -105,6 +98,13 @@ def main():
         most = sum(levels) + INTERRUPT + ABOVE
         print(f"The relay: {most / 1024:.1f} of {RELAY / 1024:.0f} kB of stack ({', '.join(f'{one / 1024:.1f}' for one in levels)})")
         return int(most > RELAY)
+    # What runs beside the motors, by an interrupt that comes on top of whatever they are at. That
+    # may be interrupted itself.
+    beside = [at for at, name in names.items()
+              if name.startswith("<embassy_executor::raw::TaskStorage<hs_printer::usb::")]
+    if not beside:
+        raise SystemExit("nothing is found that runs beside the motors")
+    port = INTERRUPT + max(deepest(at, takes, calls)[0] for at in beside)
     for what, is_root, above, room in (
         ("motors", lambda name: name == "hs_printer::motion::run", INTERRUPT + port, MOTION),
         ("network", lambda name: name.startswith(printer), INTERRUPT + ABOVE, HOME),

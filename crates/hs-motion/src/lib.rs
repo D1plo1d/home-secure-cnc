@@ -35,6 +35,7 @@ mod room;
 mod segment;
 mod shaper;
 mod stepper;
+mod sweep;
 
 pub use beam::BeamConfig;
 pub use delta::{Delta, Round};
@@ -48,6 +49,7 @@ pub use room::{Filters, Room, Rooms};
 pub use segment::Segment;
 pub use shaper::Shaper;
 pub use stepper::StepperConfig;
+pub use sweep::Sweep;
 
 /// Axes of a machine: X, Y, Z and the extruder.
 pub const AXES: usize = 4;
