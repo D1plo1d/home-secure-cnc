@@ -11,7 +11,7 @@ use libm::log;
 const KELVIN: f64 = 273.15;
 
 /// The most places of an `[adc_temperature]` of one's own.
-pub(crate) const POINTS: usize = 12;
+pub(crate) const POINTS: usize = 6;
 
 /// A sensor whose voltage a pin reads: a thermistor between the pin and ground, with a resistor
 /// to the supply, or what [`Curve`] has.

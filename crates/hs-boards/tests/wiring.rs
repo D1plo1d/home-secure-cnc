@@ -213,8 +213,8 @@ fn what_it_cannot_do_is_said() {
     );
     wrong(
         "[tmc2209 extruder]",
-        "[tmc2660 extruder]",
-        "tmc2660",
+        "[tmc5262 extruder]",
+        "tmc5262",
         "cs_pin",
         Unsupported,
     );

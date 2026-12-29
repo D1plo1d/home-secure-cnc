@@ -58,6 +58,7 @@ impl Bench {
             jobs: Vec::new(),
             stalls: [None; 3],
             shakes: Vec::new(),
+            pots: Vec::new(),
         };
         let wiring = Wiring {
             is_bus_on_usb: false,

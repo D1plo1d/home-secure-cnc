@@ -146,7 +146,7 @@ class Made:
             self.config = own + self.config
         if kind in ("volts", "ohms"):
             own = f"[adc_temperature {kind} {name}]\n"
-            count_of, up = dice.choice([2, 3, 5, 12]), kind == "volts" or dice.random() < 0.5
+            count_of, up = dice.choice([2, 3, 5, 6]), kind == "volts" or dice.random() < 0.5
             for i in range(count_of):
                 part = (i if up else count_of - 1 - i) / (count_of - 1)
                 bend = part + r(0.0, 0.3) * part * (1 - part)

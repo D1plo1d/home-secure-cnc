@@ -463,6 +463,7 @@ impl Settings {
 
     /// What is the same however the head moves: speeds, heaters and the rest. How it
     /// finds its place is for the caller to fill in.
+    #[inline(never)]
     fn others<'o>(
         config: &Config<'_>,
         kinematics: Kinematics,
@@ -628,13 +629,6 @@ impl Settings {
             return Err(wrong("printer", "max_velocity", Why::Clash));
         }
 
-        let (mut heaters, mut sensors) = ([None; HEATERS], [Thermistor::epcos(); HEATERS]);
-        if prints {
-            (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
-            if config.has("heater_bed") {
-                (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
-            }
-        }
         let mut taken = reserved(config, laser.is_some());
         let first = Feeder {
             heater: NOZZLE as u8,
@@ -669,9 +663,7 @@ impl Settings {
             .filter(|motor| motor.line == 2)
             .count();
         let buttons = buttons(config, &mut taken)?;
-        let extras = extras(config, taken, &mut heaters, &mut sensors)?;
-        wired(config, &heaters, &sensors)?;
-        Ok(out.insert(Self {
+        let all = out.insert(Self {
             profile: Profile {
                 tools,
                 offset,
@@ -691,8 +683,8 @@ impl Settings {
                 probe: None,
                 bed: None,
                 belt: None,
-                heaters,
-                extras,
+                heaters: [None; HEATERS],
+                extras: Extras::NONE,
                 fan: fan(config, "fan", "fan")?,
                 nozzle_fan: nozzle_fan(config)?,
                 idle: config.number_or("idle_timeout", "timeout", IDLE, 0.1..=1e6)?,
@@ -714,16 +706,15 @@ impl Settings {
                 },
                 unmeasured,
                 more: More {
-                    swelling: swelling(config, &extras)?,
                     gantry: gantry(config, lifts)?,
-                    ..more(config)?
+                    ..More::NONE
                 },
                 motors,
                 feeders,
                 carriages,
                 buttons,
             },
-            sensors,
+            sensors: [Thermistor::epcos(); HEATERS],
             closes: [
                 false,
                 false,
@@ -744,8 +735,41 @@ impl Settings {
             bed: config.pair("home_secure", "bed_size", true)?,
             unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
             unmeasured: is_unmeasured,
-            names: Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?,
-        }))
+            names: Names::NONE,
+        });
+        all.add_rest(config, taken)?;
+        Ok(all)
+    }
+
+    /// What it has of heaters, sensors and other things, and what macros are called. By itself, and
+    /// in its place, as all of it together takes much of a small stack.
+    #[inline(never)]
+    fn add_rest(&mut self, config: &Config<'_>, taken: u64) -> Result<(), Wrong> {
+        let Profile {
+            heaters,
+            extras: things,
+            more: rest,
+            tools,
+            ..
+        } = &mut self.profile;
+        let sensors = &mut self.sensors;
+        if tools.has(Kind::Printer) {
+            let e = "extruder";
+            (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
+            if config.has("heater_bed") {
+                (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
+            }
+        }
+        extras(config, taken, heaters, sensors, things)?;
+        wired(config, heaters, sensors)?;
+        *rest = More {
+            swelling: swelling(config, things)?,
+            gantry: rest.gantry,
+            ..more(config)?
+        };
+        self.names =
+            Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?;
+        Ok(())
     }
 
     /// A printer whose head hangs from three carriages: Klipper's
@@ -2525,7 +2549,8 @@ fn extras(
     taken: u64,
     heaters: &mut [Option<HeaterConfig>; HEATERS],
     sensors: &mut [Thermistor; HEATERS],
-) -> Result<Extras, Wrong> {
+    out: &mut Extras,
+) -> Result<(), Wrong> {
     let mut pins = Pins {
         slots: [None; crate::SLOTS],
         taken,
@@ -2546,7 +2571,6 @@ fn extras(
             pins.taken |= bit;
         }
     }
-    let mut out = Extras::NONE;
     let mut own = false;
     let mut used = [false; HEATERS + 1];
     let sections = || config.0.lines().filter_map(heading);
@@ -2779,7 +2803,7 @@ fn extras(
         first += 1;
     }
     out.slots = pins.slots;
-    Ok(out)
+    Ok(())
 }
 
 /// Which sensor a section has: one of [`SENSE_PINS`], one on a board of the machine's own, or
