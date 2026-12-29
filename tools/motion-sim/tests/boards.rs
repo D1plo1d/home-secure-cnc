@@ -726,8 +726,8 @@ fn finds_its_end_without_switches() {
             let (at, known) = (machine.position(), status(machine).position);
             for i in axes {
                 let off = at[*i] - f64::from(known[*i]);
-                // Five steps: when the board looks at the driver is chance.
-                assert!(off.abs() < 0.07, "axis {i} is {off} mm off");
+                // Where it stopped is reckoned from when: two milliseconds at 50 mm/s.
+                assert!(off.abs() < 0.1, "axis {i} is {off} mm off");
             }
         };
         machine.start("G90\nG1 X100 Y100 Z20 F9000\n");
