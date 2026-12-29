@@ -1028,7 +1028,7 @@ function things(station, i) {
       case "heater_fan": case "controller_fan": return row(`Fan, goes by itself · ${now > 0 ? share(now) : "off"}`);
       case "temperature_fan": return row(`${degrees(now)}, cooled to ${degrees(to)} · fan ${power > 0 ? `${Math.round(100 * power)}%` : "off"}`, field("°C"));
       case "output_pin": case "pwm_tool": case "pwm_cycle_time": return thing.between ? row("Output", stepper(share(now), "thing-by", act)) : row("Output", `<button class="side" role="switch" aria-checked="${now > 0}" aria-label="${esc(nameOf(thing.is))}" data-act="thing-switch" ${act}>${now > 0 ? "On" : "Off"}</button>`);
-      case "led": case "neopixel": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
+      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
       case "servo": return row("Servo", field("°"));
       case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
       case "temperature_sensor": case "temperature_probe": return row(degrees(now));

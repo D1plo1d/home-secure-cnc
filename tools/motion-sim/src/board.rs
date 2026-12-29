@@ -805,9 +805,14 @@ impl Own {
             }
             None => {}
         }
-        let glows = board.glows.iter().filter_map(|glow| glow.wires.as_ref().err());
+        let glows = board
+            .glows
+            .iter()
+            .filter_map(|glow| glow.wires.as_ref().err());
         let pairs = glows.chain(board.expanders.iter().map(|chip| &chip.pair));
-        let told: Vec<String> = pairs.map(|pair| format!("notes={}", pair.address)).collect();
+        let told: Vec<String> = pairs
+            .map(|pair| format!("notes={}", pair.address))
+            .collect();
         let notes = (!told.is_empty()).then(|| {
             static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let which = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

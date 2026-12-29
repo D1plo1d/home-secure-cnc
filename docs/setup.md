@@ -196,9 +196,9 @@ What not every machine has goes to a pin of this board, by its number (`gpio24`)
 | Pins | For |
 |---|---|
 | 1, 49, 56, 57 | anything that is switched: fans, heaters, lights, servos, or a button (`[gcode_button]`). All are the laser's if there is one |
-| 54, 55 | the same, or a thermistor each, with 4.7 kΩ to the supply |
+| 54, 55 | the same, or a thermistor each, with 4.7 kΩ to the supply, or buttons that share a wire and are told apart by their resistors (`analog_range`) |
 | 7, 8, 9 | the same, or a button, if there is no switch for the filament (7), nothing that feels the bed (8) and no BLTouch (9) |
-| 42 | lights in a chain (`[neopixel]`), up to 300. The board's own light is on it too, and is as the first of them |
+| 42 | lights in a chain (`[neopixel]`), up to 300, each with a `color_order` of its own if need be. The board's own light is on it too, and is as the first of them |
 
 A [further motor](machine.md#more-motors-than-four) takes two of these for its driver's step and direction, and one for its switch if
 that is its own (1, 7, 8, 9, 49, 56 or 57). The driver's enable goes with those of the other motors.

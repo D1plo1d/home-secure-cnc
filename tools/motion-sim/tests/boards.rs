@@ -1257,11 +1257,17 @@ fn chips_have_lights_pins_and_sensors() {
     let all = told(&mut machine, 0, 62);
     assert_eq!(all[..4], ["125 18", "125 52", "30 64", "31 16"]);
     let is = |all: &[String], number: &str| {
-        let mut all = all.iter().rev().filter_map(|line| line.strip_prefix(number));
+        let mut all = all
+            .iter()
+            .rev()
+            .filter_map(|line| line.strip_prefix(number));
         all.next().unwrap().to_string()
     };
     // The one that is the other way round is on for four fifths then.
-    assert_eq!((is(&all, "16 "), is(&all, "77 ")), ("0 0".into(), "51".into()));
+    assert_eq!(
+        (is(&all, "16 "), is(&all, "77 ")),
+        ("0 0".into(), "51".into())
+    );
     assert_eq!(is(&all, "14 "), "253 247");
     // The two sensors have their turns.
     let warm = |machine: &Machine| {
@@ -1286,7 +1292,10 @@ fn chips_have_lights_pins_and_sensors() {
     let logo = told(&mut machine, 1, 99);
     assert_eq!(logo[7..], ["2 128", "4 255", "8 34"]);
     let all = told(&mut machine, 0, 62);
-    assert_eq!((is(&all, "16 "), is(&all, "77 ")), ("0 8".into(), "255".into()));
+    assert_eq!(
+        (is(&all, "16 "), is(&all, "77 ")),
+        ("0 8".into(), "255".into())
+    );
 
     let pressed = |machine: &Machine| status(machine).buttons;
     assert_eq!(pressed(&machine), 0);

@@ -130,7 +130,7 @@ a name (`crates/hs-cnc/src/extra.rs`). What they do, and the commands for them, 
 | `[heater_fan]`, `[controller_fan]` | go by themselves |
 | `[temperature_fan]` | `SET_TEMPERATURE_FAN_TARGET` |
 | `[output_pin]`, `[pwm_cycle_time]`, `[pwm_tool]`, `[static_digital_output]` | `SET_PIN` |
-| `[led]`, `[neopixel]` | `SET_LED` |
+| `[led]`, `[neopixel]`, and on a [mainboard that stays](boards.md) `[dotstar]`, `[pca9533]`, `[pca9632]` | `SET_LED` |
 | `[servo]` | `SET_SERVO` |
 | `[heater_generic]` | `SET_HEATER_TEMPERATURE`, `TEMPERATURE_WAIT` |
 | `[temperature_sensor]` | `TEMPERATURE_WAIT` |
@@ -144,7 +144,7 @@ everything is stopped, pins go to their `shutdown_value`, fans that cool somethi
 can, and the rest is off.
 
 How many there can be is up to the board: [`setup.md`](setup.md#pins). There are 16 at most, two of
-them servos, and four buttons besides.
+them servos, and eight buttons besides.
 
 ## What stops the machine
 
@@ -220,9 +220,10 @@ printer's own board. All are taken in but one board for a small computer. What i
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
 - **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
-- A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own
-  (`[dotstar]`, `[pca9685]`, `[sx1509]` and the like); displays, as there is one here already.
-- **Buttons** that share a wire and are told apart by resistors (`analog_range`), and dials.
+- A DS18B20, how good the air is (SGP40), and how damp.
+- Displays and the dials beside them, as there is one here already.
+- **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
+  else.
 - `TEST_RESONANCES`, `MEASURE_AXES_NOISE`, `ACCELEROMETER_QUERY`: `SHAPER_CALIBRATE` does what they are for. `SET_DIGIPOT`, `DUMP_TMC`, `QUERY_ADC`.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far

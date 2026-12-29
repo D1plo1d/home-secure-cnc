@@ -16,7 +16,7 @@ globalThis.hsSetup = (() => {
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
-  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|temperature_probe|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
+  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|dotstar|pca9533|pca9632|servo|heater_generic|temperature_sensor|temperature_probe|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
   /** Every motor but the first four: `hs_cnc::Profile::motors`. */
   const MOTOR = /^(stepper_[xyz][1-7]|stepper_[abc]1|stepper_[d-g]|extruder[1-3]|dual_carriage|(extruder_stepper|manual_stepper)\s+\S.*)$/;
   const isExtra = (name) => EXTRA.test(name) || MOTOR.test(name);
@@ -49,7 +49,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -66,22 +66,28 @@ globalThis.hsSetup = (() => {
   /** Whether any board of its own is on a CAN bus. */
   const onBus = (config) => Object.keys(config).some((s) => /^mcu(\s|$)/.test(s) && known(config[s].canbus_uuid));
   /** The boards of its own that settings have. */
-  const ownBoards = (config) => withScaled(new Set(Object.keys(config).filter((s) => /^mcu(\s|$)/.test(s)).map(boardName)), Object.keys(config).map((s) => [s, config[s].vref_pin]));
+  const ownBoards = (config) => withScaled(new Set(Object.keys(config).filter((s) => /^mcu(\s|$)/.test(s)).map(boardName)), Object.keys(config).map((s) => [s, config[s].vref_pin]), Object.keys(config).map((s) => [s, config[s].i2c_mcu]));
   /** With what measures beside two pins of theirs (`[adc_scaled name]`), which has a name of its own before its pins. */
-  function withScaled(boards, all) { for (const [s, pin] of all) if (s.startsWith("adc_scaled ") && pin && boards.has(placeOf(pin))) boards.add(s.slice(11).trim()); return boards; }
+  function withScaled(boards, all, chips) {
+    for (const [s, pin] of all) if (s.startsWith("adc_scaled ") && pin && boards.has(placeOf(pin))) boards.add(s.slice(11).trim());
+    // Chips on two wires that measure, or have more pins.
+    for (const [s, board = "mcu"] of chips) { const [, kind, of] = /^(ads1x1x|sx1509)\s+(\S.*)/.exec(s) || []; if (kind && boards.has(board.trim())) boards.add(kind === "sx1509" ? `sx1509_${of.trim()}` : of.trim()); }
+    return boards;
+  }
   /**
    * The same of settings that are still to be read: those on a CAN bus, or on a wire of this chip. With `own` all of
    * them, whatever they were wired to: they keep their motors, and are wired to this chip.
    */
   function boardsOf(text, own) {
-    const out = new Set(), scaled = []; let section = "";
+    const out = new Set(), scaled = [], chips = {}; let section = "";
     for (const line of text.split(/\r?\n/)) {
       section = /^\[([^\]]+)\]/.exec(line)?.[1].trim() ?? section;
-      const [, key, value] = /^(canbus_uuid|serial|vref_pin)\s*[:=]\s*([^#;]*)/.exec(line) || [];
+      const [, key, value] = /^(canbus_uuid|serial|vref_pin|i2c_mcu)\s*[:=]\s*([^#;]*)/.exec(line) || [];
+      chips[section] = key === "i2c_mcu" ? value : chips[section];
       if (key === "vref_pin") scaled.push([section, value]);
       if (/^mcu(\s|$)/.test(section) && value?.trim() && (key === "canbus_uuid" || own || isWire(value.trim()))) out.add(boardName(section));
     }
-    return withScaled(out, scaled);
+    return withScaled(out, scaled, Object.entries(chips));
   }
   /** The settings that matter here, as sections of names and values. */
   function parse(text, own = false) {
@@ -149,7 +155,7 @@ globalThis.hsSetup = (() => {
     }
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s])) delete out[s];
+    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s]) || /^(ads1x1x|sx1509)\s/.test(s) && !isPaired(boards, out[s]) || s.startsWith("samd_sercom ") && !isWhole(out, boards, out[s].tx_pin) || s.startsWith("static_pwm_clock ") && !isWhole(out, boards, out[s].pin)) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => SHAKES.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.
@@ -174,6 +180,8 @@ globalThis.hsSetup = (() => {
   const PAIRED = /^(BME280|HTU21D|SI70(13|20|21)|SHT21|SHT3X|LM75|AHT(10|[123]X))$/;
   /** Whether the firmware can read it. */
   const reads = (config, boards, section) => { const { sensor_type: type, sensor_pin: pin = "" } = section; return SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || PAIRED.test(type) && isPaired(boards, section) || /^temperature_(mcu|host)$/.test(type) || type === "temperature_combined" && (section.sensor_list ?? "").split(",").every((one) => config[one.trim()]); };
+  /** Lights that only a board of the printer's own can tell their colours, by two wires, and whether it does. */
+  const LIGHTS = /^(dotstar|pca9533|pca9632)\s/, hasLights = (config, boards, s) => (s.startsWith("dotstar ") ? ["data_pin", "clock_pin"].every((key) => isWhole(config, boards, config[s][key])) : isPaired(boards, config[s]));
   /** Whether it is the nozzle's own fan, which has a pin of its own. */
   const isNozzleFan = (config, s) => s.startsWith("heater_fan ") && (config[s].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder") && s === Object.keys(config).find((other) => other.startsWith("heater_fan ") && (config[other].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder"));
   /** The pins of something, by what the settings call them. */
@@ -181,8 +189,8 @@ globalThis.hsSetup = (() => {
     const kind = s.split(/\s/)[0], section = config[s];
     // The first motors of the axes and the first switches have pins of their own.
     if (GOES.test(s)) return (kind === "stepper" ? firstsOf(config).includes(s) ? [] : [["step_pin", "spare"], ["dir_pin", "spare"]] : kind === "carriage" ? [] : [["endstop_pin", "hears"]]).filter(([key]) => section[key] !== undefined);
-    if (isNozzleFan(config, s) || kind === "verify_heater") return [];
-    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, { neopixel: "chain", gcode_button: "hears" }[kind] ?? "spare"]);
+    if (isNozzleFan(config, s) || kind === "verify_heater" || LIGHTS.test(s)) return [];
+    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, { neopixel: "chain", gcode_button: section.analog_range ? "sense" : "hears" }[kind] ?? "spare"]);
     if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", "sense"]);
     if (MOTOR.test(s)) {
       all.push(["step_pin", "spare"], ["dir_pin", "spare"]);
@@ -222,7 +230,8 @@ globalThis.hsSetup = (() => {
   function wire(config, foreign) {
     const free = freePins(config), left = [], got = new Map();
     // What is on boards of the printer's own is wired there already.
-    const boards = ownBoards(config), isTheirs = (s) => pinsOf(config, s).length > 0 && pinsOf(config, s).every(([key]) => isWhole(config, boards, config[s][key]));
+    const boards = ownBoards(config), isTheirs = (s) => LIGHTS.test(s) || pinsOf(config, s).length > 0 && pinsOf(config, s).every(([key]) => isWhole(config, boards, config[s][key]));
+    for (const s of Object.keys(config).filter((s) => LIGHTS.test(s) && !hasLights(config, boards, s))) { left.push([s, "lights"]); delete config[s]; }
     for (const s of Object.keys(config).filter((s) => boards.size && (isExtra(s) || GOES.test(s) && pinsOf(config, s).length) && !isNozzleFan(config, s) && !isTheirs(s))) {
       if (pinsOf(config, s).some(([key]) => config[s][key].split(",").some((pin) => isOn(boards, pin)) || isWhole(config, boards, config[s][key]))) { left.push([s, "apart"]); delete config[s]; }
     }
@@ -236,15 +245,16 @@ globalThis.hsSetup = (() => {
     // What is not there any more, is another board's own business, or cannot be done.
     for (const s of [...all]) {
       const kind = s.split(/\s/)[0], of = s.replace(/^\S+\s+/, ""), sensor = config[s].sensor_type;
-      if (kind === "gcode_button" && config[s].analog_range) { left.push([s, "wire"]); delete config[s]; }
-      else if (foreign && !boards.has("mcu") && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
+      if (foreign && !boards.has("mcu") && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
       else if (isNozzleFan(config, s)) { if (!isWhole(config, boards, config[s].pin)) delete config[s].pin; }
       else if (sensor !== undefined && !reads(config, boards, config[s])) { left.push([s, "sensor"]); delete config[s]; }
     }
     const there = all.filter((s) => config[s]);
     // What is right already stays where it is, and few pins can measure: those go first.
     if (!foreign) for (const s of there) for (const { at, pin, from } of needs(s)) { const n = ours(pin, from); if (n !== null) take(at, n); }
-    for (const s of there) for (const { at, from } of needs(s)) if (from === "sense" && !got.has(at)) { const n = PINS.sense.find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+    // Buttons that shared a wire do so here, too.
+    const shared = new Map(), shares = (s, pin) => (config[s].analog_range ? shared.get(bare(pin)) : undefined);
+    for (const s of there) for (const { at, pin, from } of needs(s)) if (from === "sense") { const n = got.get(at) ?? shares(s, pin) ?? PINS.sense.find((pin) => free.has(pin)); if (n === undefined) continue; take(at, n); if (config[s].analog_range) shared.set(bare(pin), n); }
     for (const s of there) {
       const wanted = needs(s), before = there.slice(0, there.indexOf(s)).filter((other) => config[other]);
       for (const { at, from } of wanted) if (!got.has(at)) { const n = PINS[from].find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
@@ -933,7 +943,7 @@ globalThis.hsSetup = (() => {
         ${rows.map(([s, pins]) => `<div class="row"><div class="grow">${esc(nameOf(s))}</div><span class="muted small" style="max-width:65%;text-align:right">${esc(pins)}</span></div>`).join("")}
         ${left("apart").length ? `<div><p class="small"><strong>Left out:</strong> ${left("apart").join(", ")}. Some of its pins are on a board of the printer's own, and some are not.</p></div>` : ""}
         ${left("sensor").length ? `<div><p class="small"><strong>Left out:</strong> ${left("sensor").join(", ")}. A sensor like that is not supported.</p></div>` : ""}
-        ${left("wire").length ? `<div><p class="small"><strong>Left out:</strong> ${left("wire").join(", ")}. Several buttons on one wire, told apart by their resistors, are not supported: each needs a wire of its own.</p></div>` : ""}
+        ${left("lights").length ? `<div><p class="small"><strong>Left out:</strong> ${left("lights").join(", ")}. Lights like these have to be on a mainboard that stays in the printer.</p></div>` : ""}
         ${left("pins").length ? `<div><p class="small"><strong>Left out:</strong> ${left("pins").join(", ")}. This board has ${PINS.spare.length} pins for such things, ${PINS.sense.length} of which can take a thermistor, and one more for lights in a chain. ${freePins(c).size > PINS.spare.length ? "" : "A laser, a probe and a switch for the filament take some of them. "}It can tell two servos where to go.</p></div>` : ""}</div>`;
     }
     /** Takes somebody's own settings. Whether they are any. */
