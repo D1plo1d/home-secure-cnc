@@ -223,7 +223,12 @@ function amount(mm, weight) {
 const leftWords = (roll) => (roll?.left === undefined ? "" : `about ${amount(roll.left, roll.weight)} left`);
 const material = (m) => `<span class="chip">${m.colour ? `<i class="dot" style="background:${colourOf(m.colour)}"></i>` : ""}${esc(materialName(m))}</span>`;
 
+// Where a machine's filament comes from: most have one place, and that has no name.
+const spotsOf = (s) => s.spots?.map((spot, k) => (k === s.live.feeds ? { ...spot, left: s.live.roll } : spot)) || [{ name: "", loaded: s.loaded, roll: s.roll, left: s.live.roll }];
+const dots = (all) => `<span class="dots">${all.map((m) => `<i class="dot${m ? "" : " none"}" style="background:${colourOf(m?.colour)}" title="${m ? esc(materialName(m)) : "Empty"}"></i>`).join("")}</span>`;
+
 const NEVER = {
+  filaments: "Prints with more filaments than a printer here has room for",
   kind: "No machine here can make this kind of file", model: "Made for another model of machine", elsewhere: "Its machine cannot make it",
   size: "Too big for any machine here", nozzle: "Needs another nozzle", layer: "Its layers are too thin for any machine here",
   heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle", version: "Needs newer software than any machine here has", sliced: "Sliced for a printer that is not here. Add the model again",
@@ -331,17 +336,18 @@ function asks(station, i) {
   if (station.guide) return box("Changing the material", "", act("guide", "Go on"));
   if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + labelButtons(station.off) + act("off", "The roll is empty", 'data-empty="1"', false));
   if (live.state === "waiting") {
-    const change = act("material", "Change the filament");
+    const now = station.live.feeds || 0, on1 = spotsOf(station)[now], change = act("material", "Change the filament", `data-spot="${now}"`);
+    if (station.live.due) return box(`Now ${material(station.live.due)}`, `The print goes on with that.${bedWaits(station)}`, act("next", "Change it") + act("material", "Another roll", "", false));
     if (live.why === "height") {
       const by = (v) => act("trim", `${v < 0 ? "−" : "+"}${Math.abs(v)}`, `style="flex:1 1 3.6rem;padding-inline:.4rem" data-by="${v}" ${live.moving ? "disabled" : ""} aria-label="${Math.abs(v)} mm ${v < 0 ? "down" : "up"}"`, false);
       return box("How high is it?", `Lay a sheet of paper on the print, under the nozzle. Bring the nozzle down, in mm, until the paper just drags. It is hot.`, `${[-1, -0.1, -0.02, 0.1].map(by).join("")}<span style="flex-basis:100%"></span>${act("touches", "It drags", live.moving ? "disabled" : "")}${act("cancel", "Stop here", "", false)}`);
     }
-    if (live.uses === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!station.loaded || live.filament === false)) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
+    if (live.uses === "printer" && !["ran out", "stuck", "low"].includes(live.why) && (!on1.loaded || live.filament === false) && !station.said) return box("There is no filament in it", `The print waits for it, with the nozzle out of the way.${bedWaits(station)}`, change);
     const on = (main) => act("resume", "Carry on", "", main);
     return {
       stuck: () => box("The filament does not move", `It has run out, hangs on its roll, or cannot get through the nozzle. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("resume", "It is free again: carry on", "", false) + act("carry-on", "Do not watch it in this print", "", false)),
       "ran out": () => box("The filament has run out", `The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "It has not: carry on", "", false)),
-      low: () => box("The roll is nearly empty", `By the count, ${station.roll ? leftWords(station.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "There is more on it: carry on", "", false)),
+      low: () => box("The roll is nearly empty", `By the count, ${on1.roll ? leftWords(on1.roll).replace(" left", " is left") : "hardly anything is left"}. The print waits, with the nozzle out of the way.${bedWaits(station)}`, change + act("carry-on", "There is more on it: carry on", "", false)),
       filament: () => box("Time for another filament", `The print asks for a change here.${bedWaits(station)}`, change + on(false)),
       tool: () => box(`Put in ${bitsOf(shop.files.find((f) => f.id === work.file)?.needs)[live.tool - 1] ? `the ${esc(bitsOf(shop.files.find((f) => f.id === work.file).needs)[live.tool - 1])}` : `tool ${live.tool}`}`, "Touch it off on the plate, on the stock's top where nothing was cut, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       lid: () => box("The lid was opened", "The beam went off at once, and the head came to rest a little further on. So a short piece of a line may not be cut. Shut the lid to carry on.", on(true) + act("cancel", "Give up", "", false)),
@@ -383,18 +389,21 @@ function asks(station, i) {
       (live.homed ? act("setup-done", "Start cutting") : act("home", "Home", 'data-axes="7"')) + act("open", "Move or set the zero", "", false));
   }
   if (wants?.short && live.filament !== false) {
-    const on = station.roll, need = wants.need;
-    return box("Not enough on the roll", `${esc(wants.name || "The next part")} takes about ${amount(need, on?.weight)}, and the ${material(station.loaded)}${on ? ` (${esc(on.id)}) has ${leftWords(on)}` : ""}. The last ${amount(LAST, on?.weight)} of a roll are not relied on. Put on another roll, or start with this one: when it is empty the print waits for the next.`, act("load-wanted", "Put on another roll") + act("anyway", "Start with this one", "", false));
+    const { roll: on, loaded, name } = spotsOf(station)[wants.spot], need = wants.need;
+    return box("Not enough on the roll", `${esc(wants.name || "The next part")} takes about ${amount(need, on?.weight)}, and the ${loaded ? material(loaded) : "roll"}${name ? ` in ${esc(name)}` : ""}${on ? ` (${esc(on.id)}) has ${leftWords(on)}` : ""}. The last ${amount(LAST, on?.weight)} of a roll are not relied on. Put on another roll, or start with this one: when it is empty the print waits for the next.`, act("load-wanted", "Put on another roll") + act("anyway", "Start with this one", "", false));
   }
-  if (wants) return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it.`, act("load-wanted", "Change the filament"));
-  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`].filter(Boolean).join(" "), act("go", shop.files.find((f) => f.id === station.next.file)?.needs.kind === "printer" ? "Print" : "Set it up"));
-  if (live.filament && !station.loaded && live.state === "idle") return box("There is filament in it", "Say what it is, and it can print with it.", act("material", "Say what it is"));
+  if (wants) {
+    const { name } = spotsOf(station)[wants.spot];
+    return box(`Load ${material(wants.material)}`, `${esc(wants.name || "The next part")} needs it${name ? `, in <strong>${esc(name)}</strong>` : ""}.`, act("load-wanted", station.said ? "Say what is in it" : "Change the filament"));
+  }
+  if (station.next) return box(`Next: ${esc(station.next.name || "what you added")}`, [station.next.packageName !== station.next.name && station.next.packageName && `For ${esc(station.next.packageName)}.`, station.next.seconds && `It takes about ${duration(station.next.seconds)}.`, station.pairs && `</p><p class="small">${station.pairs.map((k) => spotsOf(station)[k]).map((s) => `${material(s.loaded || {})} from ${esc(s.name)}`).join("<br>")}`].filter(Boolean).join(" "), act("go", shop.files.find((f) => f.id === station.next.file)?.needs.kind === "printer" ? "Print" : "Set it up"));
+  if (live.filament && !station.loaded && !station.spots && live.state === "idle") return box("There is filament in it", "Say what it is, and it can print with it.", act("material", "Say what it is"));
   return "";
 }
 
 // Whether what is being made takes more than there is on the roll.
 function runsOut(station) {
-  const { live, work, roll } = station, need = shop.files.find((f) => f.id === work.file)?.needs.filament;
+  const { live, work, roll } = station, needs = shop.files.find((f) => f.id === work.file)?.needs, need = needs?.filaments ? 0 : needs?.filament;
   const short = need - live.used - live.roll;
   return live.roll !== undefined && roll && short > 0 ? `<p class="small">About ${amount(short, roll.weight)} short: it will wait for another roll.</p>` : "";
 }
@@ -428,11 +437,12 @@ function liveLine(station) {
   const parts = [doing(station)];
   const burns = has(station, "laser") && (live.uses === "laser" || !has(station, "printer"));
   if (has(station, "printer") && !(burns && live.job)) {
-    const [nozzle, bed] = live.heat, [n, b] = live.want;
+    const nozzle = (live.nozzle || live.heat)[0], n = (live.nozzle || [0, live.want[0]])[1], bed = live.heat[1], b = live.want[1];
     if (n > 0) parts.push(`<span class="hot">${Math.round(nozzle)}${Math.abs(n - nozzle) > 3 ? ` → ${Math.round(n)}` : ""} °C</span>`);
     else if (nozzle > 50) parts.push(`${Math.round(nozzle)} °C, cooling`);
     if (b > 0) parts.push(`bed <span class="hot">${Math.round(bed)}${Math.abs(b - bed) > 3 ? ` → ${Math.round(b)}` : ""} °C</span>`);
-    parts.push(station.loaded ? material(station.loaded) : "nothing loaded");
+    const all = spotsOf(station), one = all.length > 1 ? all[station.live.feeds] : all[0];
+    parts.push(one?.loaded ? material(one.loaded) : one ? "nothing loaded" : dots(all.map((s) => s.loaded)));
   }
   if (live.looksFor !== undefined) parts.push(`<span class="hot">looking for ${boardIs(live.looksFor)}${live.heard ? `: the board that answers is ${live.heard}, and the settings have another canbus_uuid` : ""}</span>`);
   if (burns) {
@@ -461,6 +471,10 @@ function packageCard(pack, isFirst = true, job = null) {
     const gone = (part.lent || []).filter((l) => !l.up);
     if (gone.length) return `<p class="small muted">${esc([...new Set(gone.map((l) => l.name))].join(" and "))} had begun on it, and cannot be reached. <button data-act="unlend" data-id="${pack.id}" data-part="${part.id}"><u>It is not being made</u></button></p>`;
     if (part.away && part.away === part.making && part.fit !== "ready") return "";
+    if (part.fit === "never" && part.why === "filaments") {
+      const { needs } = shop.files.find((f) => f.id === part.files[0]) || {}, able = shop.stations.some((s) => has(s, "printer") && !s.relay && spotsOf(s).length === 1);
+      return `<p class="small danger">${NEVER.filaments}.${able ? ` <button data-act="by-hand" data-id="${pack.id}" data-part="${part.id}"><u>Change them by hand, ${many(needs?.changes || 1, "time")}</u></button>` : ""}</p>`;
+    }
     if (part.fit === "never") {
       const strong = part.why === "spindle" && shop.files.find((f) => f.id === part.files[0])?.needs;
       return `<p class="small danger">${strong?.kind === "laser" ? `Written for a laser whose full power is at least S${Math.round(strong.spindle)}, which is more than here. It would burn too much` : NEVER[part.why] || "No machine here can make it"}</p>`;
@@ -995,11 +1009,17 @@ function behind(live) {
   return late || close ? `<div class="group"><div><p>It could not keep up</p><p class="muted small">${late} ${close} This can leave marks on the print.</p></div></div>` : "";
 }
 
+/** What is in it, for each place that filament comes from. */
+function loadedRows(station, i) {
+  const { live } = station, all = spotsOf(station);
+  return all.map((s, k) => `<div class="row"><div class="grow"><p>${esc(s.name) || "Loaded"}</p><p class="muted small">${s.loaded ? material(s.loaded) : s.full ? "Something nobody has said" : "Nothing"}${s.roll ? ` · ${esc(s.roll.id)}` : ""}${s.left === undefined || !s.roll ? "" : ` · about ${amount(s.left, s.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" data-spot="${k}" ${live.state === "running" || all.length > 1 && live.job && k !== station.live.feeds ? "disabled" : ""} ${s.name ? `aria-label="Change ${esc(s.name)}"` : ""}>Change</button></div>`).join("");
+}
+
 /** A printer that keeps its own firmware: what it does itself has no buttons here. */
 function relaySheet(station, i, heat) {
   const { live } = station;
   return `${heading(esc(station.name))}<p class="muted small">${esc(station.model)} · ${sizeWords(station)} · ${station.nozzle / 1000} mm nozzle · ${station.relay.cable ? "on the USB cable" : "over the Wi-Fi"}</p>
-    <div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
+    <div class="group">${loadedRows(station, i)}
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div></div>
       <button style="width:100%;text-align:left" data-act="rolls">Rolls of filament<p class="muted small">What is left on each</p></button>${live.job || !live.beyond?.there ? "" : heat("Nozzle", 0) + heat("Bed", 1)}</div>
     ${live.job ? `<div class="group"><div class="row"><div class="grow">Speed</div>${stepper(`${Math.round(live.speed * 100)}%`, "speed", `data-i="${i}"`)}</div><button class="danger" style="width:100%;text-align:left" data-act="cancel" data-i="${i}">Give up ${esc(station.work.name || "this job")}</button></div>` : ""}
@@ -1017,7 +1037,7 @@ function stationSheet(i) {
   if (station.relay) return relaySheet(station, i, heat);
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
   return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && "3D printer", laser && "laser cutter", has(station, "mill") && "CNC machine", picks && "pick and place"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
-    ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}${live.roll === undefined || !station.roll ? "" : ` · about ${amount(live.roll, station.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
+    ${mill ? "" : `<div class="group">${loadedRows(station, i)}
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
       ${station.belt && !station.hand ? "" : `<div class="row"><div class="grow"><p>Change rolls in a print</p><p class="muted small">Starts with what is on, and waits for the next roll when it is empty</p></div><button class="side" role="switch" aria-checked="${station.swaps}" aria-label="Change rolls in a print" data-act="swaps" data-i="${i}">${station.swaps ? "On" : "Off"}</button></div>`}
@@ -1191,7 +1211,7 @@ async function labelOf(roll, [w, h] = shop.label) {
 const labelButtons = (roll) => (shop.label && roll ? ["print", "save"].map((how) => `<button class="side" data-act="label" data-how="${how}" data-roll="${esc(roll.id)}" data-device="${roll.device ?? "?"}">${how === "print" ? "Print a label" : "Label as a picture"}</button>`).join("") : "");
 async function putLabel({ how, roll: id, device }) {
   // One that is just coming off is known to its machine first.
-  const near = shop.stations.flatMap((s) => [s.guide?.old, s.off, s.roll]).find((r) => r?.id === id), roll = findRoll({ roll: id, device }) || near;
+  const near = shop.stations.flatMap((s) => [s.guide?.old, s.off, ...spotsOf(s).map((spot) => spot.roll)]).find((r) => r?.id === id), roll = findRoll({ roll: id, device }) || near;
   if (!roll) return;
   const [width, height] = shop.label, { bytes } = await labelOf(roll);
   const answer = await askPage({ picture: bytes, name: `Roll ${id}`, width, height, how });
@@ -1224,6 +1244,7 @@ function rollSheet(d) {
 // `size` is how much is on a new roll, in grams, "other" for what a person types in, or
 // nothing if nobody says; `roll` is one that is known already.
 let choice = { kind: "PLA", colour: "", size: null, roll: null };
+let into = 0; // Which of a machine's places it is for.
 let keeps = false; // There is something left on a roll that was thought to be empty.
 // What a metre of 1.75 mm weighs of what most of a kind are, by `usual` in web/filament.
 const DENSE = { PLA: 1.24, PETG: 1.27, ABS: 1.05, ASA: 1.07, TPU: 1.21, PA: 1.15, PC: 1.2 };
@@ -1277,7 +1298,7 @@ function chosen(i) {
   return roll && roll.device === shop.stations[i].at.device ? { material, known: id } : { material, new: { id, name: short(name), size: { full, weight }, left } };
 }
 async function putOn(i, what) {
-  const { roll } = choice, to = chosen(i);
+  const { roll } = choice, to = { ...chosen(i), spot: into };
   await learn();
   const id = await filament(i, { [what]: to });
   if (roll && roll.device !== shop.stations[i].at.device) {
@@ -1315,29 +1336,29 @@ function sizes() {
 }
 let following = false; // The open sheet has shown a change that was going on.
 function materialSheet(i) {
-  const station = shop.stations[i], { guide, live } = station;
+  const station = shop.stations[i], { guide, live, said } = station, { name, loaded } = spotsOf(station)[guide?.spot ?? into] || spotsOf(station)[0];
   if (live.state === "stopped") return null;
   if (!guide && following) {
-    toast(station.loaded ? `${materialName(station.loaded)} is loaded` : "It is out");
+    toast(loaded ? `${materialName(loaded)} is loaded` : "It is out");
     return null;
   }
   following = !!guide;
   if (!guide) {
     // Its switch feels some that nobody has said anything about.
-    const { roll } = choice, inside = live.filament && !station.loaded, there = (kind) => `<button class="${kind}" data-act="loaded" data-i="${i}">It is in there already</button>`;
-    return `${heading("What are you loading?", "Cancel")}
+    const { roll } = choice, inside = said || live.filament && !loaded && !into, there = (kind) => `<button class="${kind}" data-act="loaded" data-i="${i}">It is in there already</button>`;
+    return `${heading(said ? `What is in ${esc(name) || "it"}?` : name ? `What goes into ${esc(name)}?` : "What are you loading?", "Cancel")}
       ${rolls.some((r) => !r.on) ? `<label class="field"><span>A roll that was on before: the letters on it</span><input type="text" id="roll-id" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><div id="roll-list" class="group">${rollList()}</div>${roll ? "" : `<p class="small muted" style="margin-top:1rem">Or a new one</p>`}` : ""}
       ${roll ? `<div class="actions"><button class="side" data-act="roll-none">It is another</button></div>` : `${shop.slicer ? scanLine() : ""}<div class="kinds">${[...new Set([...KINDS, choice.kind])].map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
       <p class="small muted">Colour</p><div class="kinds">${Object.entries({ ...(choice.colour && !COLOURS[choice.colour] ? { [choice.colour]: colourName(choice.colour) } : {}), ...COLOURS }).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
       ${choice.wanted?.finish || choice.finish ? `<p class="small muted">How it looks</p><div class="kinds">${["", ...new Set([choice.wanted?.finish, choice.finish].filter(Boolean))].map((f) => `<button data-act="finish" data-finish="${esc(f)}" aria-pressed="${(choice.finish || "") === f}">${f ? esc(f.replace(/^./, (c) => c.toUpperCase())) : "Plain"}</button>`).join("")}</div>` : ""}
       ${sizes()}`}
-      <div class="actions"><button class="${inside ? "side" : "main"}" data-act="load" data-i="${i}">Load ${roll ? esc(roll.id) : esc(materialName(choice))}</button>${inside ? there("main") : ""}</div>
-      <div class="actions">${inside ? "" : there("side")}${station.loaded ? `<button class="side" data-act="unload" data-i="${i}">Only take out the ${esc(materialName(station.loaded))}</button>` : ""}</div>`;
+      <div class="actions">${said ? "" : `<button class="${inside ? "side" : "main"}" data-act="load" data-i="${i}">Load ${roll ? esc(roll.id) : esc(materialName(choice))}</button>`}${said ? there("main").replace("It is in there already", `${roll ? esc(roll.id) : esc(materialName(choice))} is in it`) : inside ? there("main") : ""}</div>
+      <div class="actions">${inside ? "" : there("side")}${loaded ? `<button class="side" data-act="unload" data-i="${i}">${said ? "Nothing is in it" : `Only take out the ${esc(materialName(loaded))}`}</button>` : ""}</div>`;
   }
   const steps = guide.to ? ["take-away", "push-in", "load", "look"] : ["take-away"];
   const reached = { "heat-old": 0, unload: 0, "take-away": 0, "heat-new": 1, "push-in": 1, load: 2, look: 3 }[guide.step];
   const to = guide.to ? esc(materialName(guide.to)) : "";
-  const heat = `<p class="muted figures">${Math.round(live.heat[0])} of ${Math.round(guide.hot)} °C</p><div class="bar"><i style="width:${Math.min(100, 100 * live.heat[0] / guide.hot)}%"></i></div>`;
+  const heat = `<p class="muted figures">${Math.round((live.nozzle || live.heat)[0])} of ${Math.round(guide.hot)} °C</p><div class="bar"><i style="width:${Math.min(100, 100 * (live.nozzle || live.heat)[0] / guide.hot)}%"></i></div>`;
   // What to write on the roll that comes off, unless there is nothing on it.
   const { old, spent } = guide, asksEmpty = spent && !keeps;
   const tag = old && !asksEmpty ? ` Write this on it. Type it in when you put the roll back on, and what is left is still known.<strong class="tag large">${esc(old.id)}</strong>${old.left === undefined || spent ? "" : `${esc(materialName(old))}, ${leftWords(old)}.`}` : "";
@@ -1361,7 +1382,7 @@ function packageSheet(id) {
   const making = pack.parts.some((p) => p.making > (p.away || 0)), away = pack.parts.filter((p) => p.away), lone = pack.parts.length === 1;
   return `${heading(esc(pack.name))}${pack.guest ? `<p class="muted">Somebody added this on a printer further away, and that one keeps count of it. If you remove it here, others make it.</p>` : ""}<div class="group"><div class="row"><div class="grow">How many</div>${pack.guest ? pack.copies : stepper(pack.copies, "copies", `data-id="${id}"`)}</div>
       ${pack.parts.length > 1 ? pack.parts.map((p) => `<div class="row"><div class="grow">${esc(p.name)}<p class="muted small">in each</p></div>${stepper(p.copies, "part-copies", `data-id="${id}" data-part="${p.id}"`)}</div>`).join("") : ""}</div>
-    <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div>${file.needs.kind === "printer" ? `<button class="side" data-act="wish" data-id="${id}" data-part="${p.id}">${p.wish.any?.[0].colour || p.wish.colour || p.wish.kind ? material({ kind: file.needs.material.kind, ...(p.wish.any?.[0] || { kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) }) : "Any colour"}</button>` : ""}</div>` : ""; }).join("")}</div>
+    <div class="group">${pack.parts.map((p) => { const file = shop.files.find((f) => f.id === p.files[0]); return file ? `<div class="row"><div class="grow"><p>${esc(p.name)}</p><p class="muted small">${needsLine(file.needs)}</p></div>${file.needs.kind === "printer" ? `<button class="side" data-act="wish" data-id="${id}" data-part="${p.id}" ${file.needs.filaments ? 'aria-label="Its colours"' : ""}>${file.needs.filaments ? dots(strandsOf(p)) : p.wish.any?.[0].colour || p.wish.colour || p.wish.kind ? material({ kind: file.needs.material.kind, ...(p.wish.any?.[0] || { kind: p.wish.kind || file.needs.material.kind, colour: p.wish.colour }) }) : "Any colour"}</button>` : ""}</div>` : ""; }).join("")}</div>
     ${away.map((p) => `<div class="group"><div class="row"><div class="grow"><p>${many(p.away, "print")}${lone ? "" : ` of ${esc(p.name)}`} given to other printers</p><p class="muted small">Take them back only if those printers are gone for good. What they have begun would be made twice.</p></div><button class="side" data-act="take-back" data-id="${id}" data-part="${p.id}">Take back</button></div></div>`).join("")}
     <div class="actions">${place > 0 ? `<button class="side" data-act="first" data-id="${id}">Make it first</button>` : ""}<button class="side" data-act="hold" data-id="${id}">${pack.held ? "Let it go ahead" : "Hold it back"}</button>
     <button class="side danger" data-act="remove" data-id="${id}" ${making ? "disabled" : ""}>Remove</button></div>`;
@@ -1376,12 +1397,24 @@ function setSheet(id, k) {
     ${pack.book ? `<div class="actions"><button class="main" data-act="book" data-id="${id}" data-set="${k}">${there >= whole ? "Build it" : "Instructions"}</button></div>` : ""}`;
 }
 let spoiling = null; // What somebody has said once to be no good.
+/** What a part is printed with: each filament of the file, or what somebody wants in its place. */
+const strandsOf = (part) => (shop.files.find((f) => f.id === part.files[0])?.needs.filaments || []).map((m, k) => (part.wish.each?.[k]?.kind ? { ...m, ...part.wish.each[k] } : m));
+let strand = 0; // Which of them somebody looks at.
+function strandSheet(id, part) {
+  const own = shop.files.find((f) => f.id === part.files[0]).needs.filaments, now = strandsOf(part), at = Math.min(strand, own.length - 1);
+  // What is on a printer comes first, after what the slicer had.
+  const on = shop.stations.flatMap((s) => spotsOf(s).map((spot) => spot.loaded)).filter((m) => m?.kind === own[at].kind && m.colour).map((m) => m.colour);
+  const all = [...new Set([own[at].colour, ...on, ...Object.keys(COLOURS)].filter(Boolean))];
+  return `${heading(`${esc(part.name)}: colours`, "Done")}<div class="group">${now.map((m, k) => `<button class="row roll" data-act="strand" data-k="${k}" aria-pressed="${k === at}"><i class="dot" style="background:${colourOf(m.colour)}"></i><span class="grow">${esc(materialName(m))}</span><span class="muted small">${amount(own[k].length, weightOf(own[k].kind))}</span></button>`).join("")}</div>
+    <div class="kinds" role="group" aria-label="Print it in">${all.map((hex) => `<button class="colour" style="background:${colourOf(hex)}" data-act="wish-each" data-id="${id}" data-part="${part.id}" data-colour="${hex}" aria-pressed="${now[at].colour === hex}" aria-label="${esc(colourName(hex))}"></button>`).join("")}</div>`;
+}
 function wishSheet(id, partId) {
   const part = shop.packages.find((p) => p.id === id)?.parts.find((p) => p.id === partId);
   if (!part) return null;
+  if (strandsOf(part).length) return strandSheet(id, part);
   return `${heading(`${esc(part.name)}: colour`)}<div class="kinds"><button data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="" aria-pressed="${!part.wish.colour}">Any</button>${Object.entries(COLOURS).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="wish-set" data-id="${id}" data-part="${partId}" data-colour="${hex}" aria-pressed="${part.wish.colour === hex}" aria-label="${name}"></button>`).join("")}</div>`;
 }
-const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math.round(n.lit[3] - n.lit[1])} mm${n.sheet ? ` of ${n.sheet}` : ""}, for a laser`, n.material.kind, n.layer && `${n.layer / 1000} mm layers`, n.tools > 1 && many(n.tools, "tool"), n.seconds && duration(n.seconds)].filter(Boolean).join(" · ");
+const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math.round(n.lit[3] - n.lit[1])} mm${n.sheet ? ` of ${n.sheet}` : ""}, for a laser`, n.filaments ? `${[...new Set(n.filaments.map((m) => m.kind))].filter(Boolean).join(" and ") || "Filament"} from ${many(n.filaments.length, "roll")}, ${many(n.changes, "change")}` : n.material.kind, n.layer && `${n.layer / 1000} mm layers`, n.tools > 1 && many(n.tools, "tool"), n.seconds && duration(n.seconds)].filter(Boolean).join(" · ");
 
 // --------------------------------------------------------- adding files
 
@@ -1408,7 +1441,7 @@ async function putFile(name, bytes, said, going, stations = [], book = false) {
 async function putPackage({ name, copies, parts, book }) {
   await ask("add", { name: short(name), copies, book: book ? book % PER_DEVICE : undefined, parts: parts.map((p) => ({
     name: short(p.name), copies: p.copies, files: p.files, pieces: p.pieces,
-    wish: { kind: p.wish?.kind, any: p.wish?.any, near: p.wish?.near, asLoaded: p.wish?.asLoaded, colour: p.wish?.colour, machine: p.wish?.station === undefined || p.wish.station === null ? undefined : which(p.wish.station) },
+    wish: { kind: p.wish?.kind, any: p.wish?.any, near: p.wish?.near, asLoaded: p.wish?.asLoaded, each: p.wish?.each, byHand: p.wish?.byHand, colour: p.wish?.colour, machine: p.wish?.station === undefined || p.wish.station === null ? undefined : which(p.wish.station) },
   })) });
 }
 
@@ -1817,7 +1850,7 @@ function newBench(what) {
 // What a slicer hears of each machine, and in what words, is part of the interface.
 const machines = (by) => shop.stations.map((s) => ({
   name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, spindle: s.spindle, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
-  idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
+  idle: s.live.state === "idle", loaded: spotsOf(s).map(({ loaded: m }) => m && { kind: m.kind, colour: m.colour, called: colourName(m.colour) }).find(Boolean),
   needle: has(s, "needle") ? { turns: !!s.turns, vacuum: !!s.things?.some((thing) => thing.is === "output_pin vacuum") } : undefined,
   // From its zero, if it knows where it is and has the tool that this is about in use.
   at: s.live.homed && s.live.uses === (has(s, "needle") ? "needle" : s.kind) ? s.live.pos.map((p, k) => p - s.live.zero[k]) : undefined,
@@ -2146,7 +2179,7 @@ const ACTS = {
   },
   "lock-screen": (d) => askHere("lockScreen", +d.lock),
   guide: (d) => open(() => materialSheet(+d.i)),
-  material: (d) => { scanned = null; keeps = false; const s = shop.stations[d.i], m = s.loaded || choice; choice = { kind: m.kind, colour: m.colour, finish: m.finish || "", size: null, roll: null, wanted: s.loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  material: (d) => { scanned = null; keeps = false; into = +(d.spot || 0); const { loaded } = spotsOf(shop.stations[d.i])[into], m = loaded || shop.stations[d.i].live.due || choice; choice = { kind: m.kind, colour: m.colour, finish: m.finish || "", size: null, roll: null, wanted: loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
   label: putLabel, labels: () => { drawn = null; getRolls().catch(() => {}); open(labelSheet); },
   "label-size": (d) => ask("label", { width: d.w, height: d.h }),
   "label-other": async () => { const [w, h] = ["width", "height"].map((what) => Math.round(typedGrams(`label-${what}`) || 0)); if (!w || !h) return; if (![w, h].every((v) => v >= 10 && v <= 200)) return toast("Labels are from 10 to 200 mm"); document.activeElement?.blur?.(); await ask("label", { width: w, height: h }); },
@@ -2167,10 +2200,18 @@ const ACTS = {
   set: (d) => { spoiling = null; open(() => setSheet(+d.id, +d.set)); },
   // Twice, as it means that something is made again.
   spoilt: async (d) => { const it = `${d.id} ${d.part} ${d.set}`; if (spoiling !== it) { spoiling = it; sheet?.(); return; } spoiling = null; await changePart(d.id, d.part, { oneMoreFor: +d.set }); toast("Another is made"); },
+  "by-hand": (d) => { const { wish } = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return changePart(d.id, d.part, { wish: { ...sameWish(wish), byHand: true } }); },
+  strand: (d) => { strand = +d.k; sheet?.(); },
+  "wish-each": async (d) => {
+    const part = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part), own = shop.files.find((f) => f.id === part.files[0]).needs.filaments;
+    const each = own.map((m, k) => { const colour = k === strand ? d.colour : part.wish.each?.[k]?.colour; return colour && colour !== m.colour ? { kind: m.kind, colour } : {}; });
+    await changePart(d.id, d.part, { wish: { ...sameWish(part.wish), each: each.some((m) => m.kind) ? each : [] } });
+  },
+  next: (d) => { into = 0; return filament(d.i, { next: {} }).then(async () => { await look(); open(() => materialSheet(+d.i)); }); },
   "may-ask": (d) => { const { wish } = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return changePart(d.id, d.part, { wish: { ...sameWish(wish), asLoaded: false } }); },
   kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
-  load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "isLoaded"); close(); return done; }, unload: (d) => filament(d.i, { change: {} }),
-  "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted } = shop.stations[d.i].wants; choice = { ...wanted, size: null, roll: null, wanted }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "isLoaded"); close(); return done; }, unload: (d) => { const done = filament(d.i, { change: { spot: into } }); if (shop.stations[d.i].said) close(); return done; },
+  "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted, spot } = shop.stations[d.i].wants; into = spot; choice = { ...wanted, size: null, roll: null, wanted }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
   "guide-next": async (d) => { await filament(d.i, d.empty === undefined ? { done: {} } : { takenAway: d.empty }); keeps = false; await look(); },
   "guide-more": (d) => filament(d.i, { more: {} }), "guide-stop": (d) => { close(); return filament(d.i, { leaveIt: {} }); },
   package: (d) => open(() => packageSheet(+d.id)),
@@ -2192,7 +2233,7 @@ const ACTS = {
   "file-copies": (d) => { const f = adding.files[d.k]; f.copies = Math.max(1, f.copies + +d.by); sheet?.(); },
 };
 // What somebody asks for of a part, to send it back with something else about it.
-const sameWish = ({ kind, colour, any, near, asLoaded, device, station }) => ({ kind, colour, any, near, asLoaded, machine: device ? { device: bytesOf(device), number: station } : undefined });
+const sameWish = ({ kind, colour, any, near, asLoaded, each, byHand, device, station }) => ({ kind, colour, any, near, asLoaded, each, byHand, machine: device ? { device: bytesOf(device), number: station } : undefined });
 // A tap on + or − counts from the one before, which the device may not have told of yet.
 const asked = new Map(); // What was counted, up to where, and when.
 async function counted(what, now, next, request) {
@@ -2200,7 +2241,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

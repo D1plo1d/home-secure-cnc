@@ -1213,7 +1213,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
             ..Default::default()
         })),
     };
-    told(&mut yard, 0, &hello(4, 5));
+    told(&mut yard, 0, &hello(5, 6));
     let says = around(&mut yard);
     assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");

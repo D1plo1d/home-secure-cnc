@@ -57,7 +57,7 @@ def printers(maker, wanted, speaks):
             print("left out:", name, file=sys.stderr)
             continue
         told = {"files": "card" if name in ON_CARD else "ftp"} if speaks == "bambu" else {}
-        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), "heads": heads, **told}
+        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), **told}
 
 
 found = [*printers("BBL", lambda name: True, "bambu"), *printers("Snapmaker", lambda name: name == "Snapmaker U1", "moonraker")]

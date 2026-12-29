@@ -9,6 +9,7 @@ use hs_shop::{
     Can, Fit, Material, Needs, Never, NewRoll, On, Ons, RollId, Scanner, StationConfig, Step,
     Strand, Which, Wish, Work, fit,
 };
+use motion_sim::machine::HEADS;
 use works::{Works, package, part, printer};
 
 fn of(kind: &str, colour: &str) -> Material {
@@ -132,60 +133,6 @@ fn two_of_the_same_share_a_roll_if_they_have_to() {
     assert_eq!(fits(&[red(Some(3010.0))]), Fit::Ready);
     assert_eq!(fits(&[red(Some(3007.0))]), Fit::Load(of("PLA", RED)));
 }
-
-const HEADS: &str = "
-[printer]
-kinematics: cartesian
-max_velocity: 300
-max_accel: 3000
-max_z_velocity: 15
-max_z_accel: 350
-[stepper_x]
-rotation_distance: 40
-microsteps: 16
-endstop_pin: ^PA0
-position_endstop: 0
-position_max: 300
-homing_speed: 50
-[stepper_y]
-rotation_distance: 40
-microsteps: 16
-position_endstop: 0
-position_max: 300
-homing_speed: 50
-[stepper_z]
-rotation_distance: 8
-microsteps: 16
-position_endstop: 0
-position_max: 250
-homing_speed: 10
-[extruder]
-rotation_distance: 23.0
-microsteps: 16
-nozzle_diameter: 0.4
-sensor_type: EPCOS 100K B57560G104F
-control: pid
-pid_kp: 21.5
-pid_ki: 1.06
-pid_kd: 109
-max_temp: 280
-[home_secure]
-filament_path: 40
-[extruder1]
-step_pin: gpio55
-dir_pin: !gpio56
-rotation_distance: 23.0
-microsteps: 16
-nozzle_diameter: 0.4
-heater_pin: gpio57
-sensor_pin: gpio54
-sensor_type: EPCOS 100K B57560G104F
-control: pid
-pid_kp: 21.5
-pid_ki: 1.06
-pid_kd: 109
-max_temp: 280
-";
 
 fn config(settings: &str) -> StationConfig {
     let name = |text: &str| String::from(text);

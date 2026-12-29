@@ -15,6 +15,15 @@ use hs_shop::*;
 use motion_sim::machine::{Machine, printer_profile};
 use std::println;
 
+/// This is asked for, in the first place.
+fn want(job: Job, material: Material) -> Want {
+    Want {
+        job,
+        spot: 0,
+        material,
+    }
+}
+
 /// A machine that stands however the test says.
 struct Said {
     status: Status,
@@ -95,6 +104,8 @@ fn stage(name: &str) -> Stage {
         screws: Default::default(),
         slicing: String::new(),
         reach: None,
+        places: Vec::new(),
+        heads: false,
         settings: String::new(),
     };
     let mut shop = Shop::new([config].into(), Memory::new(1 << 20));
@@ -210,6 +221,29 @@ impl Stage {
         assert_eq!(self.drive.asked.pop(), Some(Command::BedRests(80.0)));
     }
 
+    /// Four AMSs and a holder.
+    fn has_places(&mut self) {
+        let spots = &mut self.shop.stations[0].spots;
+        let mut place = Spot::default();
+        for at in 0..17 {
+            place.name = match at {
+                16 => "Holder".into(),
+                at => format!("AMS {}{}", char::from(b'A' + at / 4), at % 4 + 1),
+            };
+            let colour = ["#ffffff", "#7a4fb3", "", "#000000"][usize::from(at) % 4];
+            place.loaded = (at % 5 != 3).then(|| Material {
+                kind: "PLA".into(),
+                colour: colour.into(),
+                finish: String::new(),
+            });
+            place.at = at;
+            match at {
+                0 => spots[0] = place.clone(),
+                _ => spots.push(place.clone()),
+            }
+        }
+    }
+
     fn says(&mut self) -> String {
         self.look().words().collect::<Vec<_>>().join(" ")
     }
@@ -217,7 +251,7 @@ impl Stage {
     /// A roll of this, on the machine.
     fn load(&mut self, kind: &str, colour: &str, left: Option<f32>) -> RollId {
         let id = self.roll(kind, colour, left);
-        assert!(self.shop.is_loaded(0, Some(id)));
+        assert!(self.shop.is_loaded(0, 0, Some(id)));
         id
     }
 
@@ -336,13 +370,13 @@ fn every(mut see: impl FnMut(&str, Stage)) {
                 colour: "#7a4fb3".into(),
                 finish: String::new(),
             };
-            s.shop.stations[0].wants = Some((s.job, wanted));
+            s.shop.stations[0].wants = Some(want(s.job, wanted));
         }),
         ("too little", |s| {
             s.load("PETG", "#7a4fb3", Some(3000.0));
             s.shop.stations[0].work = Work::Clear;
-            let wanted = s.shop.stations[0].loaded.clone().unwrap();
-            s.shop.stations[0].wants = Some((s.job, wanted));
+            let wanted = s.shop.stations[0].spots[0].loaded.clone().unwrap();
+            s.shop.stations[0].wants = Some(want(s.job, wanted));
         }),
         ("next", |s| {
             s.load("PETG", "#7a4fb3", Some(103_000.0));
@@ -368,6 +402,23 @@ fn every(mut see: impl FnMut(&str, Stage)) {
         ("cut short, warm, given up", |s| {
             s.is_cut_short_and_warm();
             s.press("Give it up");
+        }),
+        ("many places", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.has_places();
+        }),
+        ("many places, one lacks", |s| {
+            s.shop.stations[0].work = Work::Clear;
+            s.has_places();
+            let material = Material {
+                kind: "PETG".into(),
+                colour: "#7a4fb3".into(),
+                finish: String::new(),
+            };
+            s.shop.stations[0].wants = Some(Want {
+                spot: 16,
+                ..want(s.job, material)
+            });
         }),
         ("pulled out", |s| {
             let id = s.roll("PLA", "#ffffff", None);
@@ -405,13 +456,14 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             }
         }
         let mut stage = making(State::Running);
-        let id = stage.shop.stations[0].roll.unwrap();
+        let id = stage.shop.stations[0].spots[0].roll.unwrap();
         stage.shop.set_left(id, Some(1000.0));
         see("not enough for all of it", stage);
         for reason in [
             Reason::Asked,
             Reason::Program,
             Reason::Filament,
+            Reason::Feed(1),
             Reason::RanOut,
             Reason::Stuck,
             Reason::Low,
@@ -424,7 +476,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
                     let mut stage = making(State::Waiting(reason));
                     stage.shop.stations[0].bed_rests = rests;
                     if !loaded {
-                        stage.shop.stations[0].loaded = None;
+                        stage.shop.stations[0].spots[0].loaded = None;
                     }
                     see(&format!("{reason:?} {rests} {loaded}"), stage);
                 }
@@ -476,7 +528,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
         let laser = |state: State| {
             let mut s = making(state);
             let station = &mut s.shop.stations[0];
-            station.loaded = None;
+            station.spots[0].loaded = None;
             station.config.can.tools = hs_cnc::Tools::only(hs_cnc::Kind::Laser);
             let status = &mut s.drive.status;
             status.tool = hs_cnc::Kind::Laser;
@@ -534,8 +586,8 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             ] {
                 let mut stage = making(state);
                 let to = stage.roll("PETG", "#7a4fb3", Some(330_000.0));
-                assert!(stage.shop.change_roll(0, Some(to), &mut stage.drive));
-                let was = stage.shop.stations[0].roll;
+                assert!(stage.shop.change_roll(0, 0, Some(to), &mut stage.drive));
+                let was = stage.shop.stations[0].spots[0].roll;
                 let guide = stage.shop.stations[0].guide.as_mut().unwrap();
                 (guide.step, guide.spent) = (step, spent);
                 guide.old = was.filter(|_| old);
@@ -595,7 +647,7 @@ fn what_can_be_opened_is_whole() {
         colour: "#ffffff".into(),
         finish: String::new(),
     };
-    stage.shop.stations[0].wants = Some((stage.job, wanted));
+    stage.shop.stations[0].wants = Some(want(stage.job, wanted));
     stage.drive.status.heat_target = [200.0, 60.0];
     stage.press("Change the filament");
     sound("filament", &stage.look(), false);
@@ -875,4 +927,24 @@ fn nothing_is_said_of_a_machine_that_is_not_there() {
     assert!(scene.buttons.is_empty());
     assert!(stage.says().contains("with your phone"));
     let _ = (Act::Show(Page::Home), LONG.to_string());
+}
+
+#[test]
+fn filament_goes_where_somebody_says() {
+    let mut stage = stage("lamp");
+    stage.shop.stations[0].work = Work::Clear;
+    stage.has_places();
+    stage.press("Change the filament");
+    let scene = stage.look();
+    sound("places", &scene, false);
+    assert!(scene.buttons.iter().any(|b| b.label == "AMS A4: empty"));
+    for _ in 0..3 {
+        stage.press("More");
+    }
+    let scene = stage.look();
+    sound("the last places", &scene, false);
+    assert!(scene.buttons.iter().any(|b| b.label == "Holder: white PLA"));
+    // Only taken out there.
+    stage.press("Holder: white PLA");
+    sound("one of them", &stage.look(), false);
 }

@@ -2175,10 +2175,8 @@ impl<F: Files> Shop<F> {
         if to.is_some_and(|to| on.roll == Some(to) || !self.can_move(to)) {
             return false;
         }
-        // How that goes, such a printer shows on a screen of its own. And into a changer it is
-        // only put, which sees to the rest.
         let is_one = station.spots.len() == 1;
-        if station.config.reach.is_some() || !is_one && !station.config.heads {
+        if !station.is_guided() {
             return self.is_loaded(i, spot, to);
         }
         let roll = to.and_then(|id| Some((self.roll(id)?.material.clone(), id)));

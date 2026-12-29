@@ -450,6 +450,12 @@ impl Station {
         self.spots.iter().position(|s| s.at == at).unwrap_or(0)
     }
 
+    /// Whether it takes part in a change of filament, and does not only hear of it: into a
+    /// changer it is put, and a printer that keeps its own firmware sees to it itself.
+    pub fn is_guided(&self) -> bool {
+        self.config.reach.is_none() && (self.spots.len() == 1 || self.config.heads)
+    }
+
     /// Whether its sensor feels what is in the first of them, and that alone.
     pub(crate) fn feels(&self) -> bool {
         self.spots.len() == 1 || self.config.heads
@@ -557,6 +563,22 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// How much of what a machine asks for the job takes, in millimetres.
+    pub fn need(&self, want: &Want) -> f32 {
+        let Some(needs) = self.queue.file(want.job.file).map(|file| &file.needs) else {
+            return 0.0;
+        };
+        let part = self.queue.package_of(&want.job);
+        let part = part.and_then(|p| p.parts.get(want.job.part as usize));
+        let nobody = Wish::default();
+        let (wanted, _) = wanted(needs, part.map_or(&nobody, |part| &part.wish));
+        let all = needs.strands().zip(wanted);
+        all.filter(|(_, options)| options.contains(&want.material))
+            .map(|((.., length), _)| length)
+            .next()
+            .unwrap_or(needs.filament)
+    }
+
     /// Where the filaments of a job come from on a machine, as things are now.
     pub(crate) fn pairs(&self, i: usize, job: &Job) -> Option<Pairs> {
         let station = &self.stations[i];
@@ -566,6 +588,14 @@ impl<F: Files> Shop<F> {
         let of = |goes_on| pair(needs, &part.wish, &station.config.can, &on, goes_on).ok();
         // As good as it gets, if somebody wants it all the same.
         of(false).or_else(|| of(true))
+    }
+
+    /// The same, one for each filament of the file.
+    pub(crate) fn pairs_of(&self, i: usize, job: &Job) -> Vec<u8> {
+        let count = self.queue.file(job.file);
+        let count = count.map_or(0, |file| file.needs.strands().len());
+        self.pairs(i, job)
+            .map_or(Vec::new(), |pairs| pairs[..count].to_vec())
     }
 
     /// The same in the machine's words. `None` if there is nothing to say.
@@ -594,7 +624,7 @@ impl<F: Files> Shop<F> {
     }
 
     /// What a print waits for that a person changes the filament of, by its number in the file.
-    pub(crate) fn due(&self, station: &Station, status: &Status) -> Option<(u8, &Material)> {
+    pub fn due(&self, station: &Station, status: &Status) -> Option<(u8, &Material)> {
         let (State::Waiting(Reason::Feed(no)), Some(job)) = (status.state, station.work.job())
         else {
             return None;

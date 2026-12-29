@@ -660,12 +660,8 @@ impl<F: Files> Shop<F> {
                 json.object("", |j| {
                     j.count("rev", self.seen());
                     j.count("i", i as u32);
-                    let left = self.left_on(&self.stations[i]);
-                    let boards = &self.stations[i].config.boards;
-                    j.object("live", |j| {
-                        write_live(j, &drives[i].status(), left, boards, drives[i].lacks());
-                        write_beyond(j, drives[i].beyond());
-                    });
+                    let station = &self.stations[i];
+                    j.object("live", |j| self.write_live(j, station, &*drives[i]));
                 });
                 let event = json.end();
                 self.show_others(&event);
@@ -849,7 +845,6 @@ impl<F: Files> Shop<F> {
     }
 
     fn write_station(&self, j: &mut Json, i: usize, drive: &dyn Drive) {
-        let status = &drive.status();
         let station: &Station = &self.stations[i];
         let can = &station.config.can;
         j.count("no", station.no.into());
@@ -962,18 +957,20 @@ impl<F: Files> Shop<F> {
                     j.object("", |j| self.write_spot(j, station, k, spot));
                 }
             });
-            if let Some(status) = Some(status).filter(|status| status.job) {
-                j.count("feeds", station.spot_at(status.feed) as u32);
-            }
         }
-        if !station.pairs.is_empty() && matches!(station.work, Work::Making(_)) {
+        if !station.is_guided() {
+            j.yes("said", true);
+        }
+        // Where each filament of what comes next is, or of what it makes.
+        let pairs = match (&station.next, station.work) {
+            (_, Work::Making(_)) => station.pairs.clone(),
+            (Some(job), _) => self.pairs_of(i, job),
+            _ => Vec::new(),
+        };
+        if pairs.len() > 1 && station.spots.len() > 1 {
             j.list("pairs", |j| {
-                station.pairs.iter().for_each(|k| j.count("", (*k).into()));
+                pairs.iter().for_each(|k| j.count("", (*k).into()))
             });
-        }
-        if let Some((_, material)) = self.due(station, status) {
-            // It goes on with this, once a person has put that in.
-            j.object("due", |j| write_material(j, material));
         }
         j.yes("swaps", station.swaps);
         j.yes("hand", station.by_hand);
@@ -1046,28 +1043,42 @@ impl<F: Files> Shop<F> {
                 j.yes("spent", guide.spent);
             });
         }
-        if let Some(Want {
-            job,
-            spot,
-            material,
-        }) = &station.wants
-        {
+        if let Some(want) = &station.wants {
+            let Want {
+                job,
+                spot,
+                material,
+            } = want;
             j.object("wants", |j| {
                 j.count("spot", (*spot).into());
                 self.write_job(j, job, None);
                 j.object("material", |j| write_material(j, material));
-                if let Some(file) = self.queue.file(job.file) {
-                    j.number("need", needed(&file.needs, material));
-                }
+                j.number("need", self.need(want));
                 // What is on would do, if there were enough of it.
                 j.yes("short", self.is_short(station, job));
             });
         }
-        j.object("live", |j| {
-            let left = self.left_on(station);
-            write_live(j, status, left, &station.config.boards, drive.lacks());
-            write_beyond(j, drive.beyond());
-        });
+        j.object("live", |j| self.write_live(j, station, drive));
+    }
+
+    fn write_live(&self, j: &mut Json, station: &Station, drive: &dyn Drive) {
+        let status = drive.status();
+        let left = self.left_on(station);
+        write_live(j, &status, left, &station.config.boards, drive.lacks());
+        write_beyond(j, drive.beyond());
+        if station.spots.len() > 1 && status.job {
+            j.count("feeds", station.spot_at(status.feed) as u32);
+        }
+        if let (1.., [now, to, _]) = status.nozzle {
+            // Of the print head in use, if that is not the first: what it is, and what it should be.
+            j.list("nozzle", |j| {
+                [now, to].into_iter().for_each(|heat| j.number("", heat))
+            });
+        }
+        if let Some((_, material)) = self.due(station, &status) {
+            // It goes on with this, once a person has put that in.
+            j.object("due", |j| write_material(j, material));
+        }
     }
 
     fn write_spot(&self, j: &mut Json, station: &Station, k: usize, spot: &Spot) {
@@ -1249,13 +1260,6 @@ impl<F: Files> Shop<F> {
             }
         }
     }
-}
-
-/// How much of a material a file takes.
-fn needed(needs: &Needs, of: &Material) -> f32 {
-    let mut strands = needs.strands();
-    let one = strands.find(|(_, m, _)| (&m.kind, &m.colour) == (&of.kind, &of.colour));
-    one.map_or(needs.filament, |(.., length)| length)
 }
 
 fn not_taken(why: NotTaken) -> &'static str {
