@@ -58,7 +58,11 @@ impl<F: Files> Shop<F> {
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        self.request_by(&if owner { By::Owner } else { By::Someone }, request, drives)
+        self.request_by(
+            &if owner { By::Owner } else { By::Someone },
+            request,
+            drives,
+        )
     }
 
     /// The same, for whoever the fleet's admins have said something about.

@@ -19,4 +19,7 @@ hs-wire.workspace = true
 workspace = true
 
 [dev-dependencies]
+hs-access = { path = "../../home-safe/crates/hs-access", features = ["papers", "sign"] }
+hs-card = { path = "../../home-safe/crates/hs-card", features = ["sign"] }
+hs-proto = { path = "../../home-safe/crates/hs-proto" }
 motion-sim = { path = "../../tools/motion-sim" }

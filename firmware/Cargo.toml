@@ -19,7 +19,7 @@ hs-shop = { path = "../crates/hs-shop" }
 hs-shop-app = { path = "../crates/hs-shop-app" }
 hs-shop-device = { path = "../crates/hs-shop-device" }
 hs-slicer = { path = "../crates/hs-slicer" }
-hs-device = { path = "../home-safe/crates/hs-device" }
+hs-device = { path = "../home-safe/crates/hs-device", features = ["access"] }
 hs-film = { path = "../home-safe/crates/hs-film" }
 hs-uvc = { path = "../home-safe/crates/hs-uvc" }
 hs-firmware = { path = "../home-safe/firmware", features = ["esp32s31", "psram", "sd-card", "files", "records", "usb-camera"] }

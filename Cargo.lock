@@ -611,8 +611,10 @@ name = "hs-shop"
 version = "0.0.0"
 dependencies = [
  "hs-access",
+ "hs-card",
  "hs-cnc",
  "hs-macro",
+ "hs-proto",
  "hs-wire",
  "motion-sim",
 ]

@@ -254,6 +254,28 @@ number that it has there, which stays its own.
 Twice a second each machine says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev`
 changes, the app asks for everything again.
 
+## Who may do what
+
+Until an admin of the fleet says something about people, a device has an owner, who may
+everything. After that everybody has a role, and roles have permissions
+(`home-safe/docs/protocols/access.md`). There are these (`crates/hs-shop/src/access.rs`):
+
+| permission | what it is for | members have it |
+|---|---|---|
+| `printer.look` | see the queue and the printers, and stop one | usually |
+| `printer.add` | add things to make | usually |
+| `printer.queue` | change what is in the queue, and its order | usually |
+| `printer.run` | run the printers, and change filament | usually |
+| `printer.take-back` | take work back from other printers, and say that it is not being made | no: both make things twice if that is wrong |
+| `printer.settings` | set printers up, labels, whether the app shows what they see | no |
+
+Admins may everything. A slicer that nobody has signed can only be put on by an admin. A request
+that is for another device goes there with who asks, not with what they may: that device
+looks it up in its own papers, and knows nobody that they do not name. It believes the device
+that passes it on about who is asking, so a printer that somebody has broken into could ask in an
+admin's name within its fleet. The app does not show what somebody may not (`TAKES` in
+`web/shop-app/app.js`); it is the devices that refuse it.
+
 ## Printers with a device each
 
 A printer's chip drives one machine, so several printers are several devices. They
