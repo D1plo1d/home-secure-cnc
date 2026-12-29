@@ -140,8 +140,12 @@ command_find_and_dispatch(uint8_t *buf, uint_fast8_t len, uint_fast8_t *pop)
     return 1;
 }
 uint_fast8_t
+#ifdef NO_MAX
+command_encode_and_frame(uint8_t *buf, const struct command_encoder *ce, va_list args)
+#else
 command_encode_and_frame(uint8_t *buf, uint_fast8_t max, const struct command_encoder *ce
                          , va_list args)
+#endif
 {
     memcpy(buf, said, said_len);
     return said_len;
