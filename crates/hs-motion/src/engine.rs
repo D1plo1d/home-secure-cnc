@@ -82,13 +82,20 @@ impl<const N: usize> Engine<N> {
         reason = "whoever gave the room wants it back"
     )]
     pub fn with(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Result<Self, Rooms> {
-        if !config.is_sound(position) {
-            return Err(rooms);
+        match config.is_sound(position) {
+            true => Ok(Self::sound(rooms, config, position)),
+            false => Err(rooms),
         }
+    }
+
+    /// The same for settings that are known to [make sense](EngineConfig::is_sound). On its own,
+    /// and straight to where it goes, for the stack that it takes.
+    #[inline(never)]
+    pub fn sound(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Self {
         let owns = rooms.owns;
         let mut planner = Planner::with(rooms.queue, owns.plans, config.limits, position);
         planner.set_pace(config.pace());
-        Ok(Self {
+        Self {
             planner,
             renderer: Renderer::with_own(rooms.filters, owns.motors, &config.machine, position),
             start: config.start,
@@ -100,7 +107,7 @@ impl<const N: usize> Engine<N> {
             room: rooms.aside,
             sweeping: None,
             alone: 0,
-        })
+        }
     }
 
     /// Forgets every move and starts again from rest there, in units.
