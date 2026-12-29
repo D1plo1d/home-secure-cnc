@@ -178,7 +178,8 @@ rest is put away: heaters and spindle off, and the laser's pin not even connecte
 ([more](laser.md#beside-a-print-head-or-a-spindle)).
 
 With a needle, `E` is how far it is turned, in degrees against the clock, and `G4 P` waits as many
-milliseconds ([`board.md`](board.md#putting-parts-on)).
+milliseconds ([`board.md`](board.md#putting-parts-on)). `SEE_BOARD`, `SEE_TAPE`, `SEE_PART` and, on a mill, `SEE_STOCK`
+have a camera look where something is, and `LAY_STOCK` says that stock lies elsewhere ([`board.md`](board.md#by-sight)).
 
 `BED_MESH_CALIBRATE` on a mill has the tool feel how uneven what is clamped there is, by the wire of the touch plate and with
 the spindle at rest. `MESH_MIN` and `MESH_MAX` say where, from the job's zero, and from then on heights are from

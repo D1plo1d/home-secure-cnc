@@ -238,9 +238,13 @@ impl<F: Files> Shop<F> {
         self.changed();
     }
 
-    /// Says how the camera stands that is another device.
-    pub fn set_sees(&mut self, sees: Sees) {
-        let Some(through) = &mut self.through else {
+    /// Says how a camera stands that is another device.
+    pub fn set_sees(&mut self, camera: Member, sees: Sees) {
+        self.set_sight(
+            &|by| matches!(by, crate::By::Device(by, _) if *by == camera),
+            sees,
+        );
+        let Some(through) = self.through.as_mut().filter(|it| it.camera == camera) else {
             return;
         };
         if core::mem::replace(&mut through.sees, sees) != sees {

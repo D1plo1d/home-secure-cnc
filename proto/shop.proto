@@ -84,6 +84,9 @@ message Needs {
   string sheet = 16;
   // Of a mill: what its tools are called, in their order, each on a line.
   string bits = 17;
+  // Which cameras it looks through: 1 for one that looks up at the needle, 2 for one that looks
+  // down, or both added up.
+  uint32 eyes = 18;
 }
 
 message File {
@@ -263,6 +266,7 @@ message Request {
     Survey survey = 36;
     // Answered with JSON: what has come of that so far.
     uint32 surveyed = 37;
+    Sight sight = 38;
   }
 }
 
@@ -449,6 +453,28 @@ message Set {
   uint32 which = 1;
   // How fast, how much or how hot, or red, green, blue and white.
   repeated float to = 2;
+}
+
+// A camera that a machine finds its way by: `docs/camera.md`.
+message Sight {
+  uint32 machine = 1;
+  // 0: it looks up at what hangs on the needle. 1: it hangs beside the needle or the spindle, and
+  // looks down.
+  uint32 eye = 2;
+  oneof what {
+    // It is this one from now on. Without a device: the webcam that is plugged in here.
+    Through is = 3;
+    Nothing none = 4;
+    // For the one that looks down: the needle or the tool touches the middle of a round mark now.
+    Nothing touches = 5;
+    // Find out how it sees the machine, by a round mark that is so many mm wide. For the one that
+    // looks up it hangs on the needle, on a piece of paper. For the other it is what the needle has
+    // touched. It is about in the middle of the picture now, and sharp.
+    float learn = 6;
+    // Once both have learned: the needle is on a part so many mm thick that lies on something flat.
+    // It is looked at from below and, put down again, from above.
+    float exact = 7;
+  }
 }
 
 message Jog {
@@ -683,6 +709,8 @@ message Station {
   float scale = 20;
   // It has nothing to do, and there is nothing for it.
   bool idle = 21;
+  // Which cameras know how they see it, as in `Needs`.
+  uint32 eyes = 22;
 }
 
 message Key {
@@ -1183,6 +1211,28 @@ message KeptMachine {
   optional float parks = 12;
   // What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
   string variables = 13;
+  repeated KeptSight sights = 14;
+}
+
+message KeptSight {
+  // As in `Sight`.
+  uint32 eye = 1;
+  Through is = 2;
+  Learned learned = 3;
+}
+
+// How a camera sees a machine.
+message Learned {
+  // Millimetres along X for a dot to the right and for one down, and along Y.
+  repeated float map = 1;
+  // How large its pictures were.
+  uint32 width = 2;
+  uint32 height = 3;
+  repeated float at = 4;
+  repeated float dot = 5;
+  float off = 6;
+  bool turns = 7;
+  bool rough = 8;
 }
 
 message OnBed {

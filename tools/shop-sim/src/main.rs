@@ -26,7 +26,10 @@
 //! - `SHOP_TURNS`: how far X, Y, Z and the filament really go in one turn of their
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
 //! - `SHOP_CAMERA`: a camera that looks at the first machine, with pictures so wide and
-//!   high and so many a second: `1280x720x15` for H.264, `640x360x10xjpeg` for JPEGs.
+//!   high and so many a second: `1280x720x15` for H.264, `640x360x10xjpeg` for JPEGs. With
+//!   `SHOP_TABLE`, `down` is one that looks down beside the needle.
+//! - `SHOP_TABLE`: for a table with things on it that cameras see, how low the needle of the first
+//!   machine gets, such as `-60`: `table.rs`.
 //! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
 
 mod bed;
@@ -34,6 +37,7 @@ mod camera;
 mod card;
 mod left;
 mod screen;
+mod table;
 
 use bed::Bed;
 use card::Card;
@@ -199,8 +203,10 @@ struct World {
     started: Instant,
     screen: Option<screen::Screen>,
     eye: hs_shop_device::Eye,
-    /// A camera that is another device.
-    through: hs_shop_device::Through,
+    /// Cameras that are other devices, and what looks at the pictures of the webcam here.
+    cameras: hs_shop_device::Cameras,
+    sight: hs_shop_device::Sight,
+    table: Option<table::Table>,
     random: Option<fn(&mut [u8])>,
 }
 
@@ -213,7 +219,9 @@ impl World {
 
     /// Goes on by so many milliseconds of the machines' time.
     fn run(&mut self, ms: u32) {
+        let mut table = self.table.as_mut();
         for (rig, station) in self.rigs.iter_mut().zip(&self.shop.stations) {
+            let mut table = table.take();
             let belt = matches!(station.config.can.shape, Shape::Belt(_));
             rig.machine.hand = rig
                 .hand
@@ -226,6 +234,9 @@ impl World {
                 }
                 rig.machine.step();
                 rig.bed.watch(&rig.machine, belt);
+                if let Some(table) = &mut table {
+                    table.watch(&rig.machine);
+                }
             }
             // What a belt has taken away can still be looked at, until the next.
             let making = matches!(station.work, Work::Making(_));
@@ -274,6 +285,18 @@ impl World {
     fn page(&mut self, path: &str) -> Option<(&'static str, Vec<u8>)> {
         if let Some(rest) = path.strip_prefix("/screen") {
             return self.screen.as_mut()?.page(rest.trim_matches('/'));
+        }
+        if let Some(rest) = path.strip_prefix("/table") {
+            let said = self.table.as_mut()?.page(rest)?;
+            return Some(("application/json", said.into_bytes()));
+        }
+        if let Some(rest) = path.strip_prefix("/eye/") {
+            let at = self.rigs.first()?.machine.position();
+            let picture = self.table.as_mut()?.look(rest == "up.jpg", at);
+            let mut jpeg = Vec::new();
+            let to = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85);
+            picture.write_with_encoder(to).ok()?;
+            return Some(("image/jpeg", jpeg));
         }
         let mut parts = path.strip_prefix("/bed")?.trim_matches('/').split('/');
         let first = parts.next().unwrap_or("");
@@ -357,7 +380,9 @@ impl hs_device::Machine for Workshop {
             let world = &mut *self.0.lock().expect("no panics");
             let now = world.started.elapsed().as_millis() as u64;
             let random = world.random;
-            random.is_some_and(|random| world.through.tend(&mut world.shop, now, random))
+            let usb = self.1.as_ref().map(camera::Camera::is);
+            world.shop.set_usb(usb);
+            random.is_some_and(|random| world.cameras.tend(&mut world.shop, now, random))
         };
         if !looks_through {
             let is = self.1.as_ref().map(camera::Camera::is);
@@ -371,6 +396,19 @@ impl hs_device::Machine for Workshop {
             camera.take(&self.0, 0);
             let world = &mut *self.0.lock().expect("no panics");
             world.eye.tend(&mut world.shop, camera.made());
+        }
+        if let Some(camera) = &mut self.1 {
+            let looks = |world: &World| {
+                let seeks = world.shop.seeks();
+                seeks.is_some_and(|seeks| seeks.by == hs_shop::By::Usb)
+            };
+            if looks(&self.0.lock().expect("no panics")) {
+                camera.take(&self.0, 0);
+                let world = &mut *self.0.lock().expect("no panics");
+                let now = world.started.elapsed().as_millis() as u64;
+                let made = |see: &mut dyn FnMut(&mut _)| see(camera.made());
+                world.sight.tend(&mut world.shop, now, made);
+            }
         }
         let mut world = self.0.lock().expect("no panics");
         world.with(|shop, drives| shop.event(drives))
@@ -405,14 +443,14 @@ impl hs_device::Machine for Workshop {
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
         let mut world = self.0.lock().expect("no panics");
         let now = world.started.elapsed().as_millis();
-        let through = world.through.say(now as u64);
-        through.or_else(|| world.shop.say(now as u32))
+        let camera = world.cameras.say(now as u64);
+        camera.or_else(|| world.shop.say(now as u32))
     }
 
     fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
         let mut world = self.0.lock().expect("no panics");
         let now = world.started.elapsed().as_millis();
-        if !world.through.hear(now as u64, from, message) {
+        if !world.cameras.hear(now as u64, from, message) {
             world.with(|shop, drives| shop.hear(now as u32, from, message, drives));
         }
     }
@@ -539,6 +577,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             heat: [0, 1].map(|i| profile.heaters[i].map_or(0.0, |h| h.max_temp)),
             spindle: profile.spindle,
             scale: profile.laser.map_or(0.0, |laser| laser.scale),
+            eyes: 0,
         },
         laser: profile.laser,
         turns: false,
@@ -674,7 +713,9 @@ fn main() {
             .collect(),
         dir,
         eye: hs_shop_device::Eye::default(),
-        through: hs_shop_device::Through::default(),
+        cameras: hs_shop_device::Cameras::default(),
+        sight: hs_shop_device::Sight::default(),
+        table: setting("SHOP_TABLE").map(|z| table::Table::new(z.parse().expect("a height"))),
         random: None,
     }));
 
@@ -700,6 +741,7 @@ fn main() {
         app: hs_shop_app::APP,
         machine: Some(Box::new(Workshop(world, camera))),
         depot,
+        vaults: None,
         page: Some(Box::new(move |path| {
             pages.lock().expect("no panics").page(path)
         })),

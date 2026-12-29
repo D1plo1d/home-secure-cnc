@@ -12,10 +12,13 @@ publish.workspace = true
 [dependencies]
 hs-cnc.workspace = true
 hs-macro.workspace = true
+hs-see.workspace = true
 hs-wire.workspace = true
+libm.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 motion-sim = { path = "../../tools/motion-sim" }
+hs-board = { path = "../hs-board" }

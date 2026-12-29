@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 7] = [
+        let own: [(bool, &[&str]); 9] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
@@ -134,6 +134,12 @@ impl Names {
                 has("bed_mesh]") && has("exclude_object]"),
                 &["BED_MESH_CALIBRATE"],
             ),
+            // What cameras look at.
+            (
+                has("needle]"),
+                &["SEE_BEGIN", "SEE_BOARD", "SEE_TAPE", "SEE_PART"],
+            ),
+            (has("spindle]"), &["SEE_STOCK"]),
         ];
         let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);
         own.all(|name| names.add(name.as_bytes())).then_some(names)

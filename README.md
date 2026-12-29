@@ -18,7 +18,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   that the app turns into it, with your tools and a picture of what comes out
   ([`docs/mill.md`](docs/mill.md)).
 - **Circuit boards**: the Gerber files of KiCad and others become G-code for a mill, one side or both, and
-  a machine with a needle on a vacuum puts the parts on, out of their tapes, as the RetroPopulator did
+  a machine with a needle on a vacuum puts the parts on, out of their tapes, as the RetroPopulator did.
+  With cameras it finds boards, tapes and a second side by itself, and puts every part straight
   ([`docs/board.md`](docs/board.md)).
 - **Several tools on one machine**: a print head, a laser and a spindle in any combination, one at a
   time. Print a plate, then engrave it where it lies

@@ -49,6 +49,9 @@ panic = "abort"
 opt-level = 3
 [profile.release.package.hs-head]
 opt-level = 3
+# Looks at pictures while a machine waits for it.
+[profile.release.package.hs-see]
+opt-level = 3
 [profile.release.package.esp-hal]
 opt-level = 3
 [profile.release.package.esp-radio]
