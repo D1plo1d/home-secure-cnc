@@ -286,6 +286,33 @@ impl Tries {
     }
 }
 
+/// What a job says to what drives a motor: `SET_TMC_CURRENT` and the like.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drive {
+    /// Which motor: those of the four lines first, and then [`Profile::motors`].
+    ///
+    /// [`Profile::motors`]: crate::Profile
+    pub motor: u8,
+    /// That.
+    pub says: Drives,
+}
+
+/// See [`Drive`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drives {
+    /// As its settings have it.
+    AsSetUp,
+    /// All that it knows once more: `INIT_TMC`.
+    Again,
+    /// So many amperes, and while it holds, if they are to be others.
+    Amperes([Option<f32>; 2]),
+    /// This field of its registers, by [`Words::mark`](crate::Words::mark) of its name in small
+    /// letters.
+    Field(u64, i32),
+    /// The same, as the time that a step takes at so many mm/s.
+    Speed(u64, f32),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,31 +377,4 @@ mod tests {
         assert_eq!(tries.again(0.005), Ok(false));
         assert_eq!(Tries::new(0, 0.0).again(3.0), Ok(false));
     }
-}
-
-/// What a job says to what drives a motor: `SET_TMC_CURRENT` and the like.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Drive {
-    /// Which motor: those of the four lines first, and then [`Profile::motors`].
-    ///
-    /// [`Profile::motors`]: crate::Profile
-    pub motor: u8,
-    /// That.
-    pub says: Drives,
-}
-
-/// See [`Drive`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Drives {
-    /// As its settings have it.
-    AsSetUp,
-    /// All that it knows once more: `INIT_TMC`.
-    Again,
-    /// So many amperes, and while it holds, if they are to be others.
-    Amperes([Option<f32>; 2]),
-    /// This field of its registers, by [`Words::mark`](crate::Words::mark) of its name in small
-    /// letters.
-    Field(u64, i32),
-    /// The same, as the time that a step takes at so many mm/s.
-    Speed(u64, f32),
 }
