@@ -133,6 +133,7 @@ jobs:
             fetch --quiet --depth 1 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
       - name: Install Rust and QEMU
         run: |
           rustup toolchain install stable --profile minimal
