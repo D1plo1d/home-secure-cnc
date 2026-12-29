@@ -17,14 +17,14 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use hs_cnc::Command;
-use hs_shop::Reach;
+use hs_cnc::{Command, Feeds};
+use hs_shop::{Holds, Reach, SpotPlace};
 use serde_json::{Value, json};
 
 use crate::pack::Which;
 use crate::tls::{Random, Shown, Tls};
 use crate::ws::{As, Message, Reader, Request, message};
-use crate::{Doing, Language, News, PIECE, SEVERAL, Told, WIRES, Wires};
+use crate::{Doing, Language, News, PIECE, Told, WIRES, Wires};
 
 /// How long somebody has to say who it is, in milliseconds. Older printers take 11 seconds for
 /// the cryptography.
@@ -116,8 +116,10 @@ pub(crate) struct Prusa {
     host: String,
     port: u16,
     code: String,
-    /// The tool that prints, from 1. 0: those that the file says.
-    slot: u8,
+    /// Where the next file's filaments come from, of one with several tools.
+    feeds: Option<Feeds>,
+    /// It has several, and so knows how to take another than the file says.
+    maps: bool,
     shown: Option<Shown>,
     doors: [Door; WIRES],
     heard: u64,
@@ -169,7 +171,8 @@ impl Prusa {
             host: reach.host.clone(),
             port: reach.port,
             code: reach.code.clone(),
-            slot: reach.slot,
+            feeds: None,
+            maps: false,
             shown: Shown::new(&reach.key, &reach.certificate, random),
             doors: [const { Door::Shut(0) }; WIRES],
             heard: 0,
@@ -426,14 +429,18 @@ impl Prusa {
         let data = &said["data"];
         // Whatever else it says, these are about it all.
         match event {
-            "INFO" => self.is_informed(data),
+            "INFO" => {
+                self.is_informed(data);
+                told.places = tools(&data["tools"]);
+                self.maps = told.places.len() > 1;
+            }
             "STATE_CHANGED" => {
                 let text = |key: &str| data[key].as_str().unwrap_or("").trim();
                 let words = [text("title"), text("text")].join(" ");
                 self.dialog = words.trim().chars().take(200).collect();
             }
             "TRANSFER_FINISHED" if self.sending.as_ref().is_some_and(|s| s.told) => {
-                self.is_there(told);
+                self.is_there();
             }
             "TRANSFER_ABORTED" | "TRANSFER_STOPPED"
                 if self.sending.as_ref().is_some_and(|s| s.told) =>
@@ -541,22 +548,19 @@ impl Prusa {
         self.job = Some(Job { id, name });
     }
 
-    /// The file is there. It is to be printed, with the tool that has the filament.
-    fn is_there(&mut self, told: &mut Told) {
+    /// The file is there. It is to be printed, with the tools that have its filaments.
+    fn is_there(&mut self) {
         let Some(sending) = self.sending.take() else {
             return;
         };
         let mut kwargs = json!({"path": self.path(&sending.name)});
-        if self.slot > 0 {
-            // With one tool for all of it that would be something else.
-            if sending.which.are_several() {
-                told.taken = Some(Err(SEVERAL.into()));
-                return;
-            }
+        if let Some(feeds) = self.feeds.take().filter(|_| self.maps) {
             // Both are counted from 1.
-            let from = (sending.which.first() + 1).to_string();
-            let mut tools = serde_json::Map::new();
-            tools.insert(from, json!([self.slot]));
+            let tool = |no: u8| {
+                let place = feeds.from[usize::from(no)] + 1;
+                ((no + 1).to_string(), json!([place]))
+            };
+            let tools: serde_json::Map<_, _> = sending.which.all().map(tool).collect();
             kwargs["tool_mapping"] = Value::Object(tools);
         }
         self.order(Is::Print, "START_PRINT", kwargs);
@@ -580,6 +584,14 @@ impl Prusa {
         set(&mut seen.heat[0], number(said, "temp_nozzle"));
         set(&mut seen.want[0], number(said, "target_nozzle"));
         // The one that is in use, or the first if there is none.
+        if said["event"].is_null()
+            && let Some(tools) = said["tools"].as_object()
+        {
+            let mut active = tools.iter().filter(|(_, tool)| tool["active"] == true);
+            // Behind the only head there may be a changer with several.
+            let last = active.next_back().and_then(|(id, _)| id.bytes().last());
+            seen.feed = last.map_or(seen.feed, |digit| digit.wrapping_sub(b'0') % 10);
+        }
         if said["event"].is_null()
             && let Some(tools) = said["tools"].as_object()
             && let Some(tool) = tools
@@ -709,6 +721,43 @@ impl Prusa {
     }
 }
 
+/// Its tools, or the places in the changer behind its only one, and what it says is in them. They
+/// are called `0` to `7`, or `0.0` to `0.4`.
+fn tools(said: &Value) -> Vec<SpotPlace> {
+    let all = said.as_object().into_iter().flatten();
+    let all: Vec<_> = all.filter(|(_, tool)| tool.is_object()).collect();
+    let changes = all.iter().any(|(id, _)| id.contains('.'));
+    let its = all.iter().filter(|(id, _)| id.contains('.') == changes);
+    let its: Vec<_> = its
+        .filter_map(|(id, tool)| Some((id.bytes().last()?.checked_sub(b'0')?, *tool)))
+        .filter(|(at, _)| *at < 10)
+        .collect();
+    let count = its.iter().map(|(at, _)| at + 1).max().unwrap_or(1);
+    let mut places = SpotPlace::several(if changes { "MMU slot" } else { "Tool" }, count);
+    for (at, tool) in &its {
+        // An older one says nothing of that.
+        let is = &tool["material_package_instance"];
+        let known = tool.get("material_package_instance").is_some();
+        let Some(place) = places.get_mut(usize::from(*at)).filter(|_| known) else {
+            continue;
+        };
+        let of = &is["package"]["material"];
+        let colour = of["primary_color"]["color_rgba"].as_str().unwrap_or("");
+        place.holds = match is.is_object() {
+            true => crate::holds(
+                of["abbreviation"].as_str().unwrap_or(""),
+                colour.trim_start_matches('#'),
+            ),
+            false => Holds::Nothing,
+        };
+    }
+    // One that is not there now may be again.
+    if count > 1 {
+        places.retain(|place| its.iter().any(|(at, _)| *at == place.at));
+    }
+    places
+}
+
 /// Which print that is about.
 fn job_id(said: &Value) -> Option<u32> {
     said["job_id"]
@@ -728,7 +777,8 @@ impl Language for Prusa {
         }
     }
 
-    fn begin(&mut self, name: &str, len: u32) {
+    fn begin(&mut self, name: &str, len: u32, feeds: Option<Feeds>) {
+        self.feeds = feeds;
         self.sending = Some(Sending {
             name: name.into(),
             len,

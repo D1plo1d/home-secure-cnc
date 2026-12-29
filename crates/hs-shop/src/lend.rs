@@ -276,8 +276,12 @@ fn is_due(at: u32, now: u32) -> bool {
 
 /// Whether two machines are the same but for how much filament is left.
 fn is_alike(a: &w::Station, b: &w::Station) -> bool {
-    let left = a.left;
-    *a == w::Station { left, ..b.clone() }
+    let mut b = b.clone();
+    b.left = a.left;
+    for (b, a) in b.more.iter_mut().zip(&a.more) {
+        b.left = a.left;
+    }
+    *a == b
 }
 
 /// What a group calls a package that it has from another.
@@ -535,17 +539,20 @@ impl<F: Files> Shop<F> {
         let mut sorts: Vec<(w::Station, u32)> = Vec::new();
         for view in self.without_work() {
             let sort = w::Station {
-                loaded: view.loaded.map(wire::from_material),
-                left: view.left,
                 swaps: view.swaps,
                 by_hand: view.by_hand,
                 ..wire::from_can(view.can)
             };
+            let sort = crate::group::from_ons(&view.on, sort);
             // How much is left on each roll differs nearly always: the fullest counts.
             match sorts.iter().position(|(known, _)| is_alike(known, &sort)) {
                 Some(at) => {
                     let (known, count) = &mut sorts[at];
-                    known.left = known.left.zip(sort.left).map(|(a, b)| a.max(b));
+                    let most = |a: Option<f32>, b| a.zip(b).map(|(a, b): (f32, _)| a.max(b));
+                    known.left = most(known.left, sort.left);
+                    for (known, spot) in known.more.iter_mut().zip(&sort.more) {
+                        known.left = most(known.left, spot.left);
+                    }
                     *count += 1;
                 }
                 None if sorts.len() < SORTS => sorts.push((sort, 1)),

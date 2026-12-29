@@ -8,8 +8,8 @@ use crate::shop::{Files, Keeps, PARKS, Work};
 use crate::slicer::{Release, Role};
 use crate::trail::is_trail;
 use crate::{
-    By, File, HERE, Job, Key, Learned, Material, Member, Names, Package, Part, Queue, Roll, RollId,
-    Sees, Share, Shared, Shop, Sight, Size, Station, StationConfig, wire,
+    By, File, HERE, Holds, Job, Key, Learned, Material, Member, Names, Package, Part, Queue, Roll,
+    RollId, Sees, Share, Shared, Shop, Sight, Size, Spot, Station, StationConfig, wire,
 };
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -211,9 +211,17 @@ impl<F: Files> Shop<F> {
                 break;
             };
             station.no = kept.no;
-            station.loaded = kept.loaded;
             let known = |id: &RollId| self.rolls.iter().any(|roll| roll.id == *id);
-            station.roll = kept.roll.filter(known).filter(|_| station.loaded.is_some());
+            // What it has may be more, or less, by now.
+            let places: Vec<_> = station.spots.iter().map(Spot::place).collect();
+            station.spots = kept.spots;
+            let says = station.config.reach.is_some();
+            if !says || station.spots.is_empty() {
+                station.have(&places);
+            }
+            for spot in &mut station.spots {
+                spot.roll = spot.roll.filter(known).filter(|_| spot.loaded.is_some());
+            }
             (station.off, station.swaps) = (kept.off.filter(known), kept.swaps);
             (station.bed_rests, station.by_hand) = (kept.bed_rests, kept.by_hand);
             station.films = kept.films;
@@ -292,10 +300,9 @@ struct OfStation {
     no: u8,
     /// Of one that was built in, only how it stands.
     config: Option<StationConfig>,
-    loaded: Option<Material>,
+    spots: Vec<Spot>,
     resting: bool,
     on_bed: Option<(Job, Ended, Names)>,
-    roll: Option<RollId>,
     off: Option<RollId>,
     swaps: bool,
     bed_rests: f32,
@@ -423,7 +430,7 @@ fn from_station(station: &Station) -> w::KeptMachine {
             slicing: config.slicing.clone(),
             settings: config.settings.clone(),
         }),
-        loaded: station.loaded.as_ref().map(wire::from_material),
+        loaded: station.loaded().map(wire::from_material),
         resting: station.resting,
         on_bed: on_bed.map(|(job, done)| {
             let names = station.guest.clone().unwrap_or_default();
@@ -442,7 +449,11 @@ fn from_station(station: &Station) -> w::KeptMachine {
             }
         }),
         // One that is halfway on is not on.
-        roll: wire::from_roll_id(station.roll),
+        roll: wire::from_roll_id(station.roll()),
+        spots: match station.spots.len() {
+            1 if station.config.reach.is_none() => Vec::new(),
+            _ => station.spots.iter().map(from_spot).collect(),
+        },
         off: wire::from_roll_id(station.off),
         swaps: station.swaps,
         bed_rests: station.bed_rests,
@@ -461,6 +472,35 @@ fn from_station(station: &Station) -> w::KeptMachine {
             .filter_map(from_sight)
             .collect(),
     }
+}
+
+fn from_spot(spot: &Spot) -> w::KeptSpot {
+    w::KeptSpot {
+        name: wire::cut(&spot.name),
+        at: spot.at.into(),
+        alone: spot.alone,
+        loaded: spot.loaded.as_ref().map(wire::from_material),
+        roll: wire::from_roll_id(spot.roll),
+        heard: match &spot.heard {
+            Holds::This(material) => Some(wire::from_material(material)),
+            Holds::Unsaid | Holds::Nothing => None,
+        },
+    }
+}
+
+fn spot(kept: w::KeptSpot) -> Option<Spot> {
+    let material = |of: Option<w::Material>| match of {
+        None => Some(None),
+        Some(of) => wire::material(of).map(Some),
+    };
+    Some(Spot {
+        name: wire::short(kept.name)?,
+        at: u8::try_from(kept.at).ok()?,
+        alone: kept.alone,
+        loaded: material(kept.loaded)?,
+        roll: crate::roll_id(&kept.roll),
+        heard: material(kept.heard)?.map_or(Holds::Unsaid, Holds::This),
+    })
 }
 
 fn from_sight((eye, sight): (usize, &Option<Sight>)) -> Option<w::KeptSight> {
@@ -559,13 +599,19 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
     Some(OfStation {
         no: u8::try_from(kept.number).ok()?,
         config,
-        loaded: match kept.loaded {
-            None => None,
-            Some(loaded) => Some(wire::material(loaded)?),
+        spots: match kept.spots.is_empty() {
+            false => wire::all(kept.spots, spot)?,
+            true => {
+                let only = w::KeptSpot {
+                    loaded: kept.loaded,
+                    roll: kept.roll,
+                    ..w::KeptSpot::default()
+                };
+                [spot(only)?].into()
+            }
         },
         resting: kept.resting,
         on_bed,
-        roll: crate::roll_id(&kept.roll),
         off: crate::roll_id(&kept.off),
         swaps: kept.swaps,
         bed_rests: kept.bed_rests,

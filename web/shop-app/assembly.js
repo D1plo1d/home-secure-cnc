@@ -311,7 +311,7 @@ globalThis.hsAssembly = (() => {
   /** For each printer which filament it would print a material with, and whether that is on. */
   function waysOf({ any, near }) {
     return printers().map(({ s, i }) => {
-      const on = s.loaded && any.find((m) => serves(s.loaded, m, near));
+      const on = spotsOf(s).map(({ loaded }) => loaded && any.find((m) => serves(loaded, m, near))).find(Boolean);
       const can = any.find(({ kind }) => { const [nozzle, bed] = HOT[kind] || [0, 0]; return nozzle <= s.heat[0] && (!s.heat[1] || bed <= s.heat[1]); });
       return { s, i, on: !!on, kind: (on || can)?.kind };
     }).filter((w) => w.kind);
@@ -360,7 +360,7 @@ globalThis.hsAssembly = (() => {
     function filamentRow(m) {
       const ways = waysOf(m), on = ways.filter((w) => w.on), others = ways.filter((w) => !w.on), [first] = m.any, more = [...new Set(m.any.map((o) => o.kind))].slice(1);
       const stands = !printers().length ? "There is no printer here" : on.length ? `On ${name(on.map((w) => esc(w.s.name)))} now${made.asks && others.length ? `. ${name(others.map((w) => esc(w.s.name)))} may ask for it` : ""}` : !ways.length ? "No printer here gets hot enough for it" : made.asks ? `On no printer: ${others.length > 1 ? "one of them" : esc(others[0].s.name)} will ask you for it` : "On no printer: these parts wait until somebody puts it on";
-      const pick = made.changes === m.id ? `<div class="kinds" role="group" aria-label="Another filament for this">${[...shop.stations.filter((s) => s.loaded).map((s) => s.loaded), ...(m.said ? m.said.any : []), { kind: first.kind, colour: "", finish: "" }].filter((o, k, all) => all.findIndex((p) => materialName(p) === materialName(o)) === k).map((o, k) => `<button data-kit="take" data-id="${esc(m.id)}" data-kind="${esc(o.kind)}" data-colour="${esc(o.colour)}" data-finish="${esc(o.finish || "")}" aria-pressed="${m.any[0].kind === o.kind && m.any[0].colour === o.colour}">${o.colour ? material(o) : `${esc(o.kind)}, any colour`}</button>`).join("")}</div>` : "";
+      const pick = made.changes === m.id ? `<div class="kinds" role="group" aria-label="Another filament for this">${[...shop.stations.flatMap((s) => spotsOf(s).map((spot) => spot.loaded)).filter(Boolean), ...(m.said ? m.said.any : []), { kind: first.kind, colour: "", finish: "" }].filter((o, k, all) => all.findIndex((p) => materialName(p) === materialName(o)) === k).map((o, k) => `<button data-kit="take" data-id="${esc(m.id)}" data-kind="${esc(o.kind)}" data-colour="${esc(o.colour)}" data-finish="${esc(o.finish || "")}" aria-pressed="${m.any[0].kind === o.kind && m.any[0].colour === o.colour}">${o.colour ? material(o) : `${esc(o.kind)}, any colour`}</button>`).join("")}</div>` : "";
       return `<div><div class="row"><div class="grow"><p>${first.colour ? material(first) : `${esc(first.kind)}, any colour`}${more.length ? ` <span class="muted small">or ${name(more.map(esc))}</span>` : ""}</p><p class="small ${on.length ? "muted" : "hot"}">${stands}</p><p class="muted small">For ${name(using(m).map((p) => `${p.count > 1 ? `${p.count} × ` : ""}${esc(p.name)}`))}${m.why ? `. It ${esc(m.why)}` : ""}</p></div><button class="side" data-kit="change" data-id="${esc(m.id)}" aria-expanded="${made.changes === m.id}">${made.changes === m.id ? "Done" : "Change"}</button></div>${pick}</div>`;
     }
     function sheetRow(m) {

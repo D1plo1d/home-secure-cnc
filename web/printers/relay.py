@@ -66,7 +66,7 @@ def printers(maker, wanted, speaks):
             print("left out:", name, file=sys.stderr)
             continue
         told = {"files": "card" if name in ON_CARD else "ftp"} if speaks == "bambu" else {}
-        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), "heads": heads, **told}
+        yield {"model": name, "speaks": speaks, "size": [round(v, 2) for v in size], "nozzles": sorted(nozzles), **told}
 
 
 def prusas():
@@ -97,7 +97,7 @@ def prusas():
         name = about["name"].replace("&&", "&").removeprefix("Prusa ").replace("L / L+", "L & L+")
         # `One & One+ & One+ (Gen 2)` as somebody would say it.
         name = " and ".join([*[", ".join(name.split(" & ")[:-1])], name.split(" & ")[-1]]).removeprefix(" and ")
-        yield {"model": model, "name": name, "speaks": "prusa", "size": size, "nozzles": sorted({float(value(k, "nozzle_diameter").split(",")[0]) for k in of}), "heads": heads.pop()}
+        yield {"model": model, "name": name, "speaks": "prusa", "size": size, "nozzles": sorted({float(value(k, "nozzle_diameter").split(",")[0]) for k in of})}
 
 
 found = [*printers("BBL", lambda name: True, "bambu"), *printers("Snapmaker", lambda name: name == "Snapmaker U1", "moonraker"), *prusas()]

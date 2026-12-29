@@ -507,6 +507,8 @@ impl Tally {
                 any: wire::all(tally.any, wire::material)?,
                 near: wire::u16_of(tally.near),
                 as_loaded: tally.as_loaded,
+                each: wire::all(tally.each, wire::material)?,
+                by_hand: tally.changed_by_hand,
                 ..wire::wish(tally.wish.unwrap_or_default())?
             },
             counts: wire::all(tally.counts, |count| {
@@ -600,6 +602,8 @@ impl Tally {
             any: wish.any,
             near: wish.near,
             as_loaded: wish.as_loaded,
+            each: wish.each,
+            changed_by_hand: wish.by_hand,
             lots: lots.collect(),
             outside: self.outside.into(),
             outside_sets: wire::from_counts(&self.outside_sets),

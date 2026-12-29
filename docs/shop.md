@@ -137,6 +137,42 @@ is clean. The machine does what it can by itself. The same way serves in the
 middle of a print, when filament runs out or a file asks for a change; the print
 then goes on by itself.
 
+## Several filaments
+
+A machine has one or more **places** that filament comes from, each with a roll of its own:
+
+| Machine | Its places |
+|---|---|
+| a printer with one print head | one |
+| with `[extruder1]` to `[extruder3]` | its print heads |
+| with a changer (an MMU, an ERCF and the like) | one for each of the macros `T0`, `T1` and so on that its settings have |
+| a Snapmaker U1, or a Bambu Lab, behind a relay | what the printer says: four heads, or the slots of its AMSs and the holder |
+
+A file says which filaments it prints with: their numbers behind `T`, what each is and its colour
+from the slicer's comments, and how much of each by what its moves push. Before it begins, each
+gets a place. The colour in the file counts here, somewhat off (`near`, 100 unless said
+otherwise), as nobody's red is the slicer's. If nothing suits, somebody picks another colour for
+one of them, under the package's ⋯ (`each`). Two that are the same come from one roll if there
+is no second. What is missing is asked for one after the other: "Load red PLA, in Head 1".
+
+Which number of the file is which place the machine hears before it begins (`hs_cnc::Feeds`), so
+nothing has to be sliced again. In the file's own lines `T1`, `M104 T1` and `EXTRUDER=extruder1`
+become those of that place. **Lines of macros are left as they are**, and so are numbers that a
+file hands to a macro of one's own, such as `START_PRINT TOOL=1`.
+
+**With one place, by hand.** A file with three filaments does not suit a printer with one print
+head, and the queue says so. "Change them by hand, 14 times" lets it print there all the same:
+at each change it waits, says which one is next, and leads through it like any change. A roll that
+was on before in that print is taken for the same again. A printer never does that without being
+told, as it would wait for somebody all the time. Those with their maker's firmware cannot.
+
+Each metre comes off the roll that it came from. Printers of before this leave files with
+several filaments to others.
+
+**Not there:** slicing for several filaments in the app (add a file from another slicer); going
+on after a power cut in such a print; a sensor for each place, as the one there is feels what
+goes into the first print head, or behind a changer.
+
 ## A print that was cut short
 
 If the power goes in the middle of a print, or somebody presses Stop, the print can go on
@@ -354,5 +390,4 @@ one's app, it also sends that one what its machines say twice a second.
 
 ## Not built yet
 
-Several spools in one printer; printing with several
-filaments at once.
+Slicing in the app for several filaments ([what there is](#several-filaments)).

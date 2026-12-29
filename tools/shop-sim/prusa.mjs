@@ -85,7 +85,6 @@ try {
   await tap(app.locator("#more"), "Add a machine");
   await tap(sheet, "CORE One INDX - 8T");
   await tap(sheet, "0.4 mm");
-  await tap(sheet, "Tool 5");
   await picture("indx");
   await tap(sheet, "Add it");
   await sheet.getByText("Two files for a USB stick").waitFor({ timeout: 20000 });
@@ -96,12 +95,12 @@ try {
 
   for (const name of ["CORE One L+", "INDX"]) {
     await tap(card(name), "It is empty");
+    // The printer says itself what is in it.
     await about(name);
-    await tap(sheet, "Change");
-    const white = sheet.getByRole("button", { name: "white", exact: true });
-    if (await white.getAttribute("aria-pressed") !== "true") await white.click();
-    await tap(sheet, "It is in there already");
-    await card(name).getByText("white PLA").waitFor();
+    await sheet.getByText("white PLA").first().waitFor();
+    if (name === "INDX") for (const what of ["Tool 1", "orange PLA", "Tool 3", "Tool 8"]) await sheet.getByText(what).first().waitFor();
+    await picture(`loaded-${name === "INDX" ? "indx" : "plain"}`);
+    await sheet.locator("[data-act=close]").first().click();
   }
   await picture("both");
 
@@ -116,14 +115,13 @@ try {
   check(readFileSync(join(plain, "printed"), "utf8").includes(hook.code), "the printer got what was packed");
   check(readFileSync(join(indx, "printed"), "utf8") === asText(clip), "and the other all of its file");
   const { tool_mapping: mapped } = JSON.parse(readFileSync(join(indx, "printed.json"), "utf8"));
-  check(JSON.stringify(mapped) === '{"3":[5]}', `the fifth tool prints what was sliced for the third (${JSON.stringify(mapped)})`);
+  check(JSON.stringify(mapped) === '{"3":[5]}', `the fifth tool has that filament, and prints what was sliced for the third (${JSON.stringify(mapped)})`);
   for (const name of ["CORE One L+", "INDX"]) await tap(card(name), "It came out well");
   step("each gets the file that was sliced for it, and prints it with the right tool");
 
-  // It has other settings now, and does not need a new stick for them.
+  // Its settings are written again, and it does not need a new stick for them.
   await about("INDX");
   await sheet.getByRole("button", { name: /^Settings/ }).click();
-  await tap(sheet, "As the file says");
   await tap(sheet, "Save");
   await sheet.getByText("CORE One INDX - 8T is there").waitFor({ timeout: 30000 });
   await tap(sheet, "Done");

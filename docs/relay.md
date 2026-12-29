@@ -38,8 +38,8 @@ adapter.
 ## Setting one up
 
 Flash a board ([`relay/README.md`](../relay/README.md)), set it up like any Home Secure device, and
-pick the printer in the app. It asks for nothing that it could know, and for the nozzle and where
-the filament comes from it makes no guess.
+pick the printer in the app. It asks for nothing that it could know, and for the nozzle it makes no
+guess.
 
 - **Snapmaker U1, cable**: plug it in, and switch off the printer's Wi-Fi.
 - **Snapmaker U1, Wi-Fi**: its address.
@@ -66,7 +66,6 @@ way: network             # or cable
 host: 192.168.1.40       # an address or a .local name; nothing on the cable
 serial: 01P00A000000001  # Bambu Lab's
 code: 12345678           # its access code, or Moonraker's API key if it asks for one
-slot: 3                  # AMS slot, 0 for the holder; of a U1 or an INDX the head, 0 for what the file says
 port: 23456              # Prusa's: where the printer comes to this device; `host` is this device then
 key: …                   # Prusa's: what belongs to the certificate, 32 bytes in hexadecimal
 certificate: …           # Prusa's: what the printer knows this device by, DER in hexadecimal
@@ -99,6 +98,12 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
 - A job counts as begun when the printer says that it prints the file of that name, and gets
   5 minutes for that. Every job has a name that no other has.
 - If the relay goes off, the print goes on. Afterwards it asks the printer what has become of it.
+- **Several filaments**, each from its place ([how](shop.md#several-filaments)). What is in an AMS or
+  the heads of a U1 or in the tools of a Prusa with the INDX or an MMU3 the printer says, as far as it
+  knows, and otherwise somebody says it in the app. A Bambu Lab is told where each comes from with the
+  print (`ams_mapping`), a Prusa too (`tool_mapping`), and the U1 just before it
+  (`SET_PRINT_EXTRUDER_MAP`). What is on a Bambu Lab's holder does not go together with
+  what is in its AMS.
 - What somebody starts at the printer's own screen is left alone, and the queue waits.
 - *Stop everything now* switches a printer with Klipper off. The U1's Moonraker does not take that
   over HTTP, so it is sent as `M112`, which Klipper hears between two lines. Bambu Lab's and
@@ -106,16 +111,17 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
 
 ## What it does not do
 
-- One filament for each print. A file with several is refused, except on a U1, an INDX or an MMU3
-  that prints with whichever heads the file says.
 - Of Prusa's: only the CORE One family was looked at. The MK4, the XL and the MINI speak the same, but
   nobody has checked their settings here. They say no layers, only how far they are. What the printer
   asks on its screen is shown in the app, and answered at the printer. Its chamber, its filament
   sensors and leaving out one of several parts are for its screen, too.
+- Several filaments on other printers with Moonraker: nothing says how many places those have, and
+  they are taken for one.
+- An AMS HT, which has one slot: only AMSs with four are known.
 - Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D), and the A2L: how to say which nozzle prints, or
   which place of the A2L's AMS lite feeds it, is not worked out.
 - Other Snapmakers (2.0, J1, Artisan) speak something else.
-- Slicing in the app for these printers, their cameras, and filament that they know by its chip.
+- Slicing in the app for these printers, their and their cameras.
 - Files stay on the printer: its storage has to be cleared there from time to time.
 - A printer that gets another address on the Wi-Fi has to be told in the app, unless it has a
   `.local` name. Have the router keep the address.
@@ -140,5 +146,6 @@ And the USB adapter with a real Linux in an emulator, in home-safe.
 
 **To try first on real ones**, next to the printer and with a small file: whether the U1 takes the
 relay for its network adapter and gives it enough power; whether a Bambu Lab takes the
-`.gcode.3mf` that the relay packs; pause, go on, stop; and pulling the relay's plug in the middle. On a Prusa: whether *Load Settings* takes the two files,
-how long the first connection takes, and an INDX print with the tool that the app chose.
+`.gcode.3mf` that the relay packs; pause, go on, stop; a print in two colours whose places are not in the file's order;
+and pulling the relay's plug in the middle. On a Prusa: whether *Load Settings* takes the two files, how long the first
+connection takes, and an INDX print with the tools that the app chose.

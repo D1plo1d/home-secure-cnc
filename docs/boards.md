@@ -143,8 +143,8 @@ a print runs. It takes TMC drivers that have `driver_SGT`, and that X and Y home
    few millimetres may be laid down twice, and nothing is left out.
 4. If that happens three times, each within 45 seconds of the one before, it waits beside the print for a person.
 
-Before anything is on the bed it stops with everything off instead. So does a machine with several print heads or
-carriages: for these it is not known where to go on. In simulation, with Klipper's own code on the board, a small print was
+Before anything is on the bed it stops with everything off instead. So do a print with several filaments and a machine
+with several print heads or carriages: for these it is not known yet where to go on. In simulation, with Klipper's own code on the board, a small print was
 back after 9 seconds. The longer the file, the longer it takes to read again; that has not been measured on the chip.
 
 ## A belt that the nozzle feels

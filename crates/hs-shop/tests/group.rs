@@ -985,7 +985,12 @@ fn material_wishes_and_files_for_one_printer_hold_across_devices() {
     let wants: Vec<_> = (0..2)
         .map(|i| yard.shop(i).stations[0].wants.clone())
         .collect();
-    assert!(wants[0].as_ref().is_some_and(|(_, m)| m.kind == "ABS") && wants[1].is_none());
+    assert!(
+        wants[0]
+            .as_ref()
+            .is_some_and(|want| want.material.kind == "ABS")
+            && wants[1].is_none()
+    );
     let first = yard.shop(0).queue.packages[0].parts[0].clone();
     assert_eq!(
         yard.shop(0).best_fit(&first),
@@ -1031,7 +1036,7 @@ fn a_print_goes_to_the_printer_with_enough_on_its_roll() {
             ..NewRoll::default()
         };
         let roll = yard.shop(i).add_roll(material, new);
-        assert!(yard.shop(i).is_loaded(0, Some(roll)));
+        assert!(yard.shop(i).is_loaded(0, 0, Some(roll)));
         roll
     };
     roll(&mut yard, 0, END + 1.0);
@@ -1208,7 +1213,7 @@ fn a_printer_whose_software_is_too_new_is_said_to_be() {
             ..Default::default()
         })),
     };
-    told(&mut yard, 0, &hello(5, 6));
+    told(&mut yard, 0, &hello(6, 7));
     let says = around(&mut yard);
     assert!(says.contains("\"up\":false") && says.contains("\"apart\":\"newer\""));
     assert!(says.contains("\"names\":[\"Bo\"]"), "{says}");
