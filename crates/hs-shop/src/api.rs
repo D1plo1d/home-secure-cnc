@@ -2,6 +2,7 @@
 
 //! What the web app asks of the shop: `Request` in `proto/shop.proto`.
 
+use crate::access::Caller;
 use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
@@ -58,8 +59,35 @@ impl<F: Files> Shop<F> {
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
+        self.request_by(
+            &if owner {
+                Caller::Owner
+            } else {
+                Caller::Someone
+            },
+            request,
+            drives,
+        )
+    }
+
+    /// The same, for whoever the fleet's admins have said something about.
+    pub fn request_from(
+        &mut self,
+        asker: &hs_access::Asker<'_>,
+        request: &[u8],
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
+        self.request_by(&Caller::Asker(asker), request, drives)
+    }
+
+    fn request_by(
+        &mut self,
+        by: &Caller<'_>,
+        request: &[u8],
+        drives: &mut [&mut dyn Drive],
+    ) -> Vec<u8> {
         match w::Request::decode(request).and_then(|r| r.what) {
-            Some(what) => self.answer(owner, what, drives),
+            Some(what) => self.answer(by, what, drives),
             None => not_understood(),
         }
     }
@@ -67,7 +95,7 @@ impl<F: Files> Shop<F> {
     /// Does what somebody at the machine itself has pressed on its screen. What can only be
     /// answered with something to look at is of no use there.
     pub fn press(&mut self, what: What, drives: &mut [&mut dyn Drive]) -> Result<(), &'static str> {
-        match self.answer_to(false, what, drives) {
+        match self.answer_to(&Caller::Someone, what, drives) {
             Some(answer) => answer.map(|_| ()),
             None => Err("not now"),
         }
@@ -75,11 +103,11 @@ impl<F: Files> Shop<F> {
 
     pub(crate) fn answer(
         &mut self,
-        owner: bool,
+        by: &Caller<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        let what = match self.answer_to(owner, what, drives) {
+        let what = match self.answer_to(by, what, drives) {
             Some(Ok(said)) => said,
             Some(Err(why)) => Said::Refused(why.into()),
             None => return not_understood(),
@@ -90,10 +118,13 @@ impl<F: Files> Shop<F> {
     /// `None`: it makes no sense.
     fn answer_to(
         &mut self,
-        owner: bool,
+        by: &Caller<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Option<Answer> {
+        if !by.may_ask(&what) {
+            return Some(Err("may not"));
+        }
         let no = |done: bool, why| {
             Some(match done {
                 true => Ok(DONE),
@@ -101,7 +132,10 @@ impl<F: Files> Shop<F> {
             })
         };
         match what {
-            What::Look => Some(Ok(Said::Json(self.everything(drives)))),
+            What::Look => Some(Ok(Said::Json(match by.thing() {
+                Some(thing) => self.one_print(thing, drives),
+                None => self.everything(by, drives),
+            }))),
             What::BeginFile(file) => {
                 let name = wire::short(file.name)?;
                 let only = wire::all(file.only, |which| self.read_which(&which))?;
@@ -359,7 +393,7 @@ impl<F: Files> Shop<F> {
             // For another device of the group: a number to ask for the answer with.
             What::PassOn(on) => {
                 let group = on.group.map(wire::u16_of);
-                let ticket = self.pass_on(wire::member(&on.device)?, group, on.request);
+                let ticket = self.pass_on(wire::member(&on.device)?, group, on.request, by.who());
                 Some(ticket.map(number).ok_or("away"))
             }
             What::AnswerOf(ticket) => Some(match self.passed_on(ticket.number) {
@@ -370,7 +404,7 @@ impl<F: Files> Shop<F> {
             }),
             What::OfferSlicer(offer) => {
                 // Only the owner may have one that nobody has signed: `docs/slicer.md`.
-                if offer.approved && !owner {
+                if offer.approved && !by.is_admin() {
                     return Some(Err("owner"));
                 }
                 if self.is_copying() {
@@ -672,9 +706,71 @@ impl<F: Files> Shop<F> {
         None
     }
 
-    fn everything(&mut self, drives: &mut [&mut dyn Drive]) -> String {
+    /// How one thing in the queue stands, for whoever may watch that and nothing else: they
+    /// learn nothing of what else there is.
+    fn one_print(&self, key: &[u8], drives: &mut [&mut dyn Drive]) -> String {
         let mut json = Json::new();
         json.object("", |j| {
+            j.yes("guest", true);
+            let Some(package) = self.package_by(key) else {
+                return;
+            };
+            j.object("print", |j| {
+                j.text("name", &package.name);
+                j.count("copies", package.copies.into());
+                j.count("whole", package.whole().into());
+                j.yes("made", package.is_made());
+                j.yes("held", package.held);
+            });
+            j.list("on", |j| {
+                for (i, station) in self.stations.iter().enumerate() {
+                    if !self.is_making(station, key) {
+                        continue;
+                    }
+                    let Some(status) = drives.get(i).map(|drive| drive.status()) else {
+                        continue;
+                    };
+                    j.object("", |j| {
+                        j.text("name", &station.config.name);
+                        j.yes("goes", status.state == State::Running);
+                        j.count("at", status.at);
+                        j.count("len", status.len);
+                        if let Some(minutes) = status.minutes_left {
+                            j.count("left", minutes.into());
+                        }
+                        // The only one that whoever watches can be shown from here.
+                        j.yes(
+                            "seen",
+                            i == 0 && self.camera.is_some() && self.through.is_none(),
+                        );
+                    });
+                }
+            });
+            j.list("elsewhere", |j| {
+                for (at, _) in package.parts.iter().enumerate() {
+                    for (claim, there) in self.elsewhere(package, at) {
+                        j.object("", |j| {
+                            j.text("name", &claim.name);
+                            j.text("device", &hex(&claim.by.device));
+                            j.yes("up", there);
+                        });
+                    }
+                }
+            });
+        });
+        json.end()
+    }
+
+    fn everything(&mut self, by: &Caller<'_>, drives: &mut [&mut dyn Drive]) -> String {
+        let mut json = Json::new();
+        json.object("", |j| {
+            if by.shares() {
+                j.yes("shares", true);
+            }
+            // Not there: everything.
+            if let Some(may) = by.has() {
+                j.list("may", |j| may.for_each(|what| j.text("", what)));
+            }
             j.count("rev", self.seen());
             self.write_group(j);
             // There are more printers than those of this group.
@@ -1139,9 +1235,7 @@ impl<F: Files> Shop<F> {
             j.text("job", &alloc::format!("{home}-{:010}", job.no));
         }
         // Nobody but this device has it, or nobody knows, or the group has.
-        let (home, no) = package.called();
-        let home = hex(&self.group.absolute(home));
-        j.text("key", &alloc::format!("{home}-{no:010}"));
+        j.text("key", &self.key_of(package));
         j.text(
             "share",
             match package.share {
