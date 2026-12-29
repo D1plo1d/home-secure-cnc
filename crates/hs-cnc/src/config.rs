@@ -3579,7 +3579,7 @@ mod tests {
         let wrongs = [
             (
                 "kinematics: cartesian",
-                "kinematics: polar",
+                "kinematics: hexapod",
                 "printer",
                 "kinematics",
                 Why::Unsupported,
