@@ -18,7 +18,7 @@ use crate::{
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BED, BoardFault, Boards, Command, Ended, Fault, HeatFault, Kind, Reason, Refusal, Source,
+    BED, BoardFault, Boards, Command, Ended, Fault, HeatFault, Hot, Kind, Reason, Refusal, Source,
     State, Status, Told, Trouble, Why, Wrong,
 };
 use hs_wire::{self as w, AnswerWhat as Said, Message, RequestWhat as What};
@@ -1165,6 +1165,28 @@ impl<F: Files> Shop<F> {
         let status = drive.status();
         let left = self.left_on(station);
         write_live(j, &status, left, &station.config.boards, drive.lacks());
+        if status.stuck != 0 {
+            // The first two have no name.
+            let things = station
+                .config
+                .things
+                .iter()
+                .map(|thing| thing.name.as_str());
+            let names = ["fan", "nozzle fan"].into_iter().chain(things).enumerate();
+            j.list("still", |j| {
+                let still = names.filter(|(i, _)| status.stuck >> i & 1 != 0);
+                still.for_each(|(_, name)| j.text("", name));
+            });
+        }
+        if status.hot != Hot::No {
+            j.count("chamberHot", status.hot as u32);
+        }
+        if status.can_skip {
+            j.yes("canSkip", true);
+        }
+        if status.is_open {
+            j.yes("doorOpen", true);
+        }
         write_beyond(j, drive.beyond());
         if station.spots.len() > 1 && status.job && status.feed != Status::NOBODY_KNOWS {
             j.count("feeds", station.spot_at(status.feed) as u32);
@@ -1669,6 +1691,11 @@ fn write_live(
                     Reason::Height => "height",
                     Reason::Returned => "returned",
                     Reason::Crashed => "crashed",
+                    Reason::Door => "door",
+                    Reason::Dirty => "dirty",
+                    Reason::Power => "power",
+                    Reason::Still(0) => "part fan",
+                    Reason::Still(_) => "nozzle fan",
                 },
             );
         }
@@ -1687,6 +1714,7 @@ fn write_live(
                     Fault::Switch(_) => "switch",
                     Fault::Motion => "motion",
                     Fault::Crashed => "crashed",
+                    Fault::Door => "door",
                     Fault::Board(_, BoardFault::Lost) => "board lost",
                     Fault::Board(_, BoardFault::Sensor) => "board sensor",
                     Fault::Board(_, BoardFault::Late) => "board late",
@@ -1694,6 +1722,7 @@ fn write_live(
                     Fault::Board(_, BoardFault::Program) => "board program",
                     Fault::Board(_, BoardFault::Driver) => "board driver",
                     Fault::Board(_, BoardFault::Cell) => "board cell",
+                    Fault::Board(_, BoardFault::Behind(_)) => "behind",
                 },
             );
         }
@@ -1702,6 +1731,9 @@ fn write_live(
     let board = |board: u8| boards.get(usize::from(board)).map_or("", String::as_str);
     if let State::Stopped(Fault::Board(which, fault)) = status.state {
         j.text("board", board(which));
+        if let BoardFault::Behind(what) = fault {
+            j.count("behind", u32::from(what));
+        }
         if fault == BoardFault::Program
             && let Some(what) = lacks
         {
@@ -1878,6 +1910,7 @@ fn read_command(what: w::CommandWhat) -> Option<Command> {
         What::Home(which) => Command::Home(axes(which)),
         What::Here => Command::Here,
         What::LetGo => Command::LetGo,
+        What::Skip => Command::Skip,
         What::Jog(jog) => Command::Jog([jog.x, jog.y, jog.z], jog.speed),
         What::Extrude(by) => Command::Extrude(by.by, by.speed),
         What::Heat(heat) => {

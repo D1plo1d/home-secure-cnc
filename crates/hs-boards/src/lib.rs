@@ -16,6 +16,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod behind;
 #[cfg(feature = "bench")]
 pub mod bench;
 mod board;
@@ -26,6 +27,7 @@ mod clock;
 mod driver;
 mod eddy;
 mod expander;
+mod fans;
 mod lights;
 mod line;
 mod program;
@@ -37,6 +39,7 @@ mod wire;
 mod wiring;
 mod words;
 
+pub use behind::{Behinds, Print, Set};
 pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
 pub use cell::Is;

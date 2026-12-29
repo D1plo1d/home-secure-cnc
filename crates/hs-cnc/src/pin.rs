@@ -15,6 +15,9 @@ pub struct Pin<'a> {
     pub board: &'a str,
     /// Its name there.
     pub name: &'a str,
+    /// It is a switch that says by its voltage whether it is pressed, as a share of the board's supply: Klipper's
+    /// `analog_range`.
+    pub range: Option<[f32; 2]>,
     /// Klipper's `^` (1) and `~` (-1): a resistor to its supply, or to ground.
     pub pull: i8,
     /// Klipper's `!`.
@@ -27,6 +30,16 @@ pub struct Pin<'a> {
     pub hard: bool,
 }
 
+/// Boards of Prusa's that keep the firmware that they have, and hang on one of the machine's own by a wire of
+/// their own (`[puppybus]`): the one for the chamber, and behind that the one that heats a bed from the mains.
+/// Their pins are written `stock_extension:fan1`, and that is what [`Pin::name`] is then.
+pub const BEHIND: [&str; 2] = ["stock_extension", "stock_ac_controller"];
+
+/// It does not start, or does not answer.
+pub const BEHIND_LOST: u8 = 255;
+/// What heats the bed waits until somebody knows what firmware it has, and nobody does.
+pub const BEHIND_UNKNOWN: u8 = 254;
+
 /// What a pin of such a board is for, but for those of the motors and of what drives them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Does {
@@ -38,7 +51,7 @@ pub enum Does {
     /// Reads how warm the board's chip is, for this one of the sensors, which may be so hot, °C.
     Warms(u8, [f32; 2]),
     /// A chip that says by two wires how warm it is, for this one of the sensors, which may be so
-    /// hot, °C: one of [`crate::PAIRED`]. It has no pin.
+    /// hot, °C: one of [`crate::PAIRED`]. It has no pin. Or one of [`BEHIND`] says it.
     Speaks(u8, [f32; 2]),
     /// The part's fan.
     Fan,
@@ -59,6 +72,10 @@ pub enum Does {
     Chain(u8, u16, crate::Order),
     /// Is this one of the [`SWITCHES`].
     Feels(u8),
+    /// Says how fast a fan turns, of [`FANS`](crate::FANS): so many pulses each turn.
+    Turns(u8, u8),
+    /// Is on for the pin before to say it of that fan, and off for another.
+    Selects(u8),
     /// Says how hard the nozzle is pushed, or how near the bed is: what [`Probe::weighs`](crate::Probe),
     /// which stands for Z's switch (2) or the probe (3). The pin is what a load cell says that on.
     Weighs(u8),
@@ -69,8 +86,13 @@ pub enum Does {
 pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
 /// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
 pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
-/// The most buttons.
-pub const BUTTONS: usize = 8;
+/// The most buttons. The last two are none: the door (`[door_sensor]`), and what says that the power goes
+/// (`[power_panic]`).
+pub const BUTTONS: usize = CUT + 1;
+/// See [`BUTTONS`].
+pub const DOOR: usize = 6;
+/// See [`BUTTONS`].
+pub const CUT: usize = 7;
 
 /// Buttons that share a wire, each with a resistor of its own to ground: `analog_range`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,4 +149,7 @@ pub enum BoardFault {
     Driver,
     /// A load cell on it says nothing, or that the nozzle is pushed far too hard.
     Cell,
+    /// One of [`BEHIND`] is not right: [`BEHIND_LOST`], [`BEHIND_UNKNOWN`], or which fault what heats the bed
+    /// says that it has, by Prusa's numbers.
+    Behind(u8),
 }

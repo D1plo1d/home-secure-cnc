@@ -1004,6 +1004,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     static SPACE: ConstStaticCell<Space<MOVES>> = ConstStaticCell::new(Space::NEW);
     let rooms = SPACE.take().lend().and(owns());
     let mut controller = Controller::with(rooms, &Profile::nothing(), delay(&ways));
+    controller.wake();
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; FIRST_SWITCHES];
@@ -1011,6 +1012,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut probe_is_z = false;
     // The boards that it has of its own. The memory for them is the other core's.
     let mut boards: Option<Box<Boards>> = None;
+    let mut is_cut = false;
     let started = Instant::now();
     let step = Duration::from_millis(u64::from(TICK_MS));
     // Once there is a first reading.
@@ -1122,11 +1124,16 @@ fn run(parts: MotionParts, link: &'static Link) {
                 armed: None,
                 shakes,
                 weighs: None,
+                jumped: None,
+                hall: None,
+                rounds: None,
                 crash: None,
             };
             if let Some(boards) = &mut boards {
                 boards.look(micros(), (closes, &closes_more), probe_is_z, &mut inputs);
                 inputs.weighs = boards.weighs(micros());
+                inputs.jumped = boards.jumped(micros());
+                inputs.rounds = boards.rounds(controller.rounds());
                 inputs.crash = boards.crash(micros());
             }
             controller.render(&mut words, inputs);
@@ -1176,6 +1183,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             }
             link.programs(|i, program| boards.set_program(now, i, program));
+            if let Some((salt, print)) = link.say_salt(boards.wants()) {
+                boards.made_out(salt, print);
+            }
             let near = controller.is_seeking();
             boards.tend(now, near, controller.arms(), controller.coil());
             shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
@@ -1263,12 +1273,20 @@ fn run(parts: MotionParts, link: &'static Link) {
             None => asked = None,
         }
         sensors.tend(&mut powers.spare.twins);
+        if core::mem::replace(&mut is_cut, controller.is_cut()) != controller.is_cut()
+            && is_cut
+            && let Some(boards) = &mut boards
+        {
+            // There may be a tenth of a second left.
+            boards.set(micros(), &Outputs::default(), true);
+        }
         if next_look <= Instant::now() {
             next_look += step;
             let ms = started.elapsed().as_millis() as u32;
             let mut readings = sensors.read();
             if let Some(boards) = &boards {
                 boards.read(micros(), &mut readings);
+                controller.set_turns(&boards.turns(micros()));
             }
             let mut wanted = controller.tick(ms, readings);
             if let Some(boards) = &mut boards {

@@ -1648,6 +1648,8 @@ pub enum CommandWhat {
     LeaveOut(LeaveOut),
     /// Lines of G-code that somebody has typed, or the name of a macro.
     Say(String),
+    /// Goes on although something is not as warm or as cold as the job waits for.
+    Skip,
 }
 
 impl CommandWhat {
@@ -1681,6 +1683,7 @@ impl CommandWhat {
     pub const SET: u32 = 29;
     pub const LEAVE_OUT: u32 = 30;
     pub const SAY: u32 = 31;
+    pub const SKIP: u32 = 32;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1692,7 +1695,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 31;
+    pub const LAST: u32 = 32;
 }
 
 impl Owned for Command {
@@ -1805,6 +1808,7 @@ impl Owned for Command {
                 let Some(CommandWhat::Say(v)) = &mut self.what else { return None };
                 To::Text(v)
             }
+            258 => { self.what = Some(CommandWhat::Skip); return None }
             _ => return None,
         })
     }
@@ -1843,6 +1847,7 @@ impl Owned for Command {
             Some(CommandWhat::Set(v)) => { put_message(out, 29, v); }
             Some(CommandWhat::LeaveOut(v)) => { put_message(out, 30, v); }
             Some(CommandWhat::Say(v)) => { put_bytes(out, 31, v.as_bytes()); }
+            Some(CommandWhat::Skip) => put_length(out, 32, 0),
         }
     }
 }
@@ -4860,11 +4865,14 @@ pub struct Trail {
     pub heads: Vec<f32>,
     /// Where the file's filaments came from, if somebody had said so.
     pub feeds: Option<Feeds>,
+    /// How high the head itself is, and will be when its motors are switched on again, if that was
+    /// found out while the power went.
+    pub stands: Option<f32>,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 18;
+    pub const LAST: u32 = 19;
 }
 
 impl Owned for Trail {
@@ -4888,6 +4896,7 @@ impl Owned for Trail {
             128 => To::U32(&mut self.head),
             141 | 138 => To::F32s(&mut self.heads),
             146 => To::Message(self.feeds.get_or_insert_with(Default::default)),
+            157 => To::F32(self.stands.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -4911,6 +4920,7 @@ impl Owned for Trail {
         some_u64(out, 16, u64::from(self.head));
         f32::put_all(out, 17, &self.heads);
         if let Some(v) = &self.feeds { put_message(out, 18, v); }
+        if let Some(v) = &self.stands { put_fixed32(out, 19, v.to_bits()); }
     }
 }
 

@@ -458,6 +458,8 @@ message Command {
     LeaveOut leave_out = 30;
     // Lines of G-code that somebody has typed, or the name of a macro.
     string say = 31;
+    // Goes on although something is not as warm or as cold as the job waits for.
+    Nothing skip = 32;
   }
 }
 
@@ -1345,6 +1347,9 @@ message Trail {
   repeated float heads = 17;
   // Where the file's filaments came from, if somebody had said so.
   Feeds feeds = 18;
+  // How high the head itself is, and will be when its motors are switched on again, if that was
+  // found out while the power went.
+  optional float stands = 19;
 }
 
 // Where the filaments of a file come from.

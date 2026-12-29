@@ -41,6 +41,7 @@ mod sight;
 mod sizes;
 mod slicer;
 mod spots;
+mod stock;
 mod sure;
 mod talk;
 mod trail;

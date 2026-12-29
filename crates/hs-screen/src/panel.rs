@@ -1076,6 +1076,41 @@ impl<F: Files> On<'_, F> {
                     &[(Look::Main, "Carry on", resume)],
                 );
             }
+            Reason::Door => {
+                let choices = [(Look::Side, "Give up", Act::Show(Page::GiveUp))];
+                let text = "Shut it, and it carries on by itself.";
+                self.say("The door is open", text, false, &choices);
+            }
+            Reason::Power => {
+                let text = "Its nozzle is off the print. It goes on by itself if the power stays.";
+                let give_up = (Look::Side, "Give up", Act::Show(Page::GiveUp));
+                self.say("The power is going", text, false, &[give_up]);
+            }
+            Reason::Dirty => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let text = "It could not get rid of what hangs on it. Wipe it with a brass brush. It is hot.";
+                self.say("The nozzle is not clean", text, false, &choices);
+            }
+            Reason::Still(which) => {
+                let choices = [
+                    (Look::Main, "Carry on", resume),
+                    (Look::Side, "Give up", Act::Show(Page::GiveUp)),
+                ];
+                let (title, text) = match which {
+                    0 => (
+                        "The fan for the print does not turn",
+                        "Look whether something holds it.",
+                    ),
+                    _ => (
+                        "The nozzle's own fan does not turn",
+                        "The nozzle is off, so that nothing melts above it. Look whether something holds the fan.",
+                    ),
+                };
+                self.say(title, text, false, &choices);
+            }
             // Seen to above.
             Reason::Height => {}
             Reason::Crashed => {

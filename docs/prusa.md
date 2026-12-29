@@ -26,9 +26,20 @@ nothing is lost: everything that Prusa's firmware does on these printers has a l
 - For the L there is [another port](https://github.com/JsemOlik/coreone-firmware/tree/coreonel-port) with its measures and
   currents, from a real L+. That one flashes the extension board as well, which is not done here.
 
-**The L's bed is on mains power.** Its controller keeps it at the last temperature that it was told, whether or not
-anybody is there. Before PrintSpool heats it, there has to be something that switches it off when this chip, the cable or
-the xBuddy fails, and that has to have been tried on a real one, next to the plug.
+- That Klipper has to be built with `PG2` on from the start: through that the extension board gets its power.
+
+**The L's bed is on mains power,** and its controller keeps it at the temperature that it was told. What switches it off
+when nobody is there any more is Prusa's own: the extension board says to it once a second whether whoever drives the
+printer is well, and that goes by a number (`activity`) that has to have changed since. PrintSpool changes it three
+times a second, and only from the core that also looks after the heaters. If this chip, the cable or the xBuddy fails, nobody
+does, and the controller stops with its fault `HEARTBEAT_MISSING`. In the simulation the bed is off within four seconds. What the
+real controller does is not in Prusa's published source. **So before anybody heats an L's bed like this, pull the USB cable
+while it heats, next to the plug, and see that it goes off.**
+
+That controller is only listened to after somebody has shown that they know its firmware: the extension board asks for the
+SHA-256 of some salt and that firmware, which is in Prusa's `.bbf`. Its owner puts the `.bbf` of the version that the printer had last
+on the card of this chip, as `PRUSA/FIRMWARE.BBF`. With another version the extension board would want to flash the controller,
+which it cannot from here: the bed stays off, until the printer has been off and the right file is there.
 
 ## Everything that Prusa's firmware does
 
@@ -44,10 +55,10 @@ not there, **own** means that PrintSpool has its own in its place.
 | `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
 | `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | part | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. Not yet for the INDX |
-| `POWER_PANIC` | part | a print goes on after a power cut ([`machine.md`](machine.md#after-a-power-cut)). Not: noticing it before the power is gone, so that the nozzle is off the print and Z need not be shown |
+| `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
-| `INPUT_SHAPER_CALIBRATION` | part | `SHAPER_CALIBRATE`, with an ADXL345 only |
-| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | – | the One's to plug in, the L's own (LIS3DH), the one in the INDX head |
+| `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
+| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | part | the one to plug into a One, and the L's own (an LIS2DH12, spoken to as an LIS3DH). Not: the one in the INDX head |
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
 | `MOTOR_CURRENT_PROFILES` | – | stealth mode |
@@ -60,8 +71,8 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
 | `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
-| `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | – | with the door open nothing moves fast |
-| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | what a sensor does in a print is there; these sensors are not |
+| `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
+| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
 | `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
 
@@ -70,9 +81,10 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `LOCAL_BED`, `HEATBREAK_TEMP` | ✓ | the One's bed, and the sensor of the heat break |
-| `REMOTE_BED`, `AC_CONTROLLER`, `BED_FAN`, `PSU_FAN` | – | the L's bed, and the fans under it |
-| `XBUDDY_EXTENSION`, `I2C_EXPANDER` | – | the board that most of these hang on |
-| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | – | how warm the chamber is, its fans, its vents, its filter; off when it is too hot |
+| `REMOTE_BED`, `AC_CONTROLLER` | ✓ | [the L's bed](boards.md#boards-of-prusas-behind-the-board) is told how hot to be, watched as any heater, and what its controller says is wrong stops everything |
+| `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
+| `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
+| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. Not: how many hours the filter has had |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
 | `COLDPULL` | – | |
@@ -95,7 +107,7 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `PAUSE` | ✓ | |
 | `CANCEL_OBJECT` | ✓ | [something has come off](machine.md#something-has-come-off) |
-| `GCODE_COMPATIBILITY`, `HUMAN_INTERACTIONS` | own | a file is only given to the machine that it was sliced for |
+| `GCODE_COMPATIBILITY`, `HUMAN_INTERACTIONS` | own | a file is only given to the machine that it was sliced for, and [one for Prusa's firmware is printed as it is](#files-as-prusaslicer-makes-them) |
 | `SERIAL_PRINT` | own | the app |
 | `E2EE_SUPPORT`, `ESP` | own | everything is end-to-end encrypted, and this chip has the Wi-Fi |
 
@@ -104,13 +116,32 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
-| `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | – | the light in the chamber and the strip at the front |
+| `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | part | the light in the chamber and the strip can be set. Not: by themselves |
+
+### Files as PrusaSlicer makes them
+
+A file that PrusaSlicer has made for a CORE One prints as it is, with [`gcode.cfg`](../tools/printers/prusa/gcode.cfg)
+behind the settings, and `prusa_gcode: True` in `[home_secure]`. What such a file says before the print is done, and not only passed
+over:
+
+| | What it does here |
+|---|---|
+| By `G29 G` | waits until all of the bed is as warm as its sensor says, by Prusa's estimate. It can be skipped in the app |
+| By `G29 P9` | the nozzle touches the front of the bed again and again until nothing hangs on it any more. If that does not help, the app asks for a brush |
+| By `M555`, `G29 P1` | only where the print will be is measured, and where the nozzle is filled |
+| By `M302 S`, `M201 X Y`, `M572`, `M84 E`, `G27` | as Prusa's firmware does it |
+| By `M141` | also opens or closes the grille |
+| By `M591` | whether it looks for [filament that is stuck](boards.md#filament-on-the-load-cells-chip) |
+
+When a touch counts as a clean one is not Prusa's, which was learnt from many real ones, but made up here. It may ask for the brush too
+often, or not often enough.
 
 ## Settings
 
-[`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX. With it, and with
-Klipper's own code on a simulated board, it homes X and Y by their drivers and Z by its nozzle, measures its bed and
-prints. The app does not offer it yet: without what hangs on the extension board it is not finished.
+[`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX, and
+[`coreonel.cfg`](../tools/printers/prusa/coreonel.cfg) a CORE One L+. With them, and with
+Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
+print. The app does not offer it yet: without what hangs on the extension board it is not finished.
 
 ## In which order
 

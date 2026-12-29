@@ -8,7 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{BED, NOZZLE, Shaped, Stands, Told};
 
-use crate::Macros;
+use crate::{Error, Macros, fail, told};
 
 /// A section, a setting of it, and what that is now.
 pub type Finding = (String, String, String);
@@ -90,6 +90,40 @@ impl Macros {
         ));
         self.finds("input_shaper", kind, shaped.name.into());
         self.finds("input_shaper", hertz, now);
+    }
+
+    /// `FSENSOR_CALIBRATE STATE=NINS` without filament in the print head, `STATE=INS` with some, and `STATE=SAVE`.
+    /// What it says then has to be as in github.com/hyiger/coreone-indx-klipper (GPLv3), and so in Prusa's.
+    pub(crate) fn keep_hall(&mut self, line: &str, stands: &Stands) -> Result<(), Error> {
+        let mut names = self.sections.iter().map(|section| &section.name);
+        let name = names.find(|name| name.starts_with("hx71x_filament_sensor "));
+        let Some(name) = name.cloned() else {
+            return fail("There is no such sensor");
+        };
+        let state = told(line, "STATE")?.to_ascii_uppercase();
+        let key = match &*state {
+            "NINS" => "fs_ref_nins",
+            "INS" => "fs_ref_ins",
+            "SAVE" => {
+                self.saves = true;
+                return Ok(());
+            }
+            _ => return fail("STATE is NINS, INS or SAVE"),
+        };
+        let now = stands.hall.filter(|now| hs_cnc::HALL_SAYS.contains(now));
+        let Some(now) = now else {
+            return fail("What the sensor says makes no sense: is it wired?");
+        };
+        let others = self.found.iter().find(|(s, k, _)| *s == name && k != key);
+        let other = others.and_then(|(_, _, other)| other.parse::<i32>().ok());
+        if other.is_some_and(|other| other.abs_diff(now) < 100) {
+            return fail("It says the same with and without filament");
+        }
+        self.says.say(&format!(
+            "[{name}] {key}: {now}. SAVE_CONFIG writes that down"
+        ));
+        self.finds(&name, key, format!("{now}"));
+        Ok(())
     }
 
     /// `SKEW_PROFILE SAVE=name`.

@@ -5,6 +5,7 @@ mod eddy;
 mod motors;
 
 use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
+use crate::air::{self, Climate, Turning as Fans};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
@@ -15,10 +16,10 @@ use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
-    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS,
-    FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line,
-    MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set,
-    Shaping, Stands, TILTS, What, command,
+    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CUT, Colour, DOOR, Driven, EXTRAS,
+    EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault,
+    Heater, Hot, Kind, Level, Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile,
+    Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands, TILTS, UNKNOWN, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -195,6 +196,15 @@ pub enum Reason {
     Lid,
     /// The laser is not cooled any more. The beam went off at once here too.
     Cooling,
+    /// Somebody opened the machine's door: [`More::door`](crate::More). It goes on by itself once that is shut.
+    Door,
+    /// The power is going. The nozzle is off the print, and nothing is warmed. It goes on by itself if the power
+    /// stays after all.
+    Power,
+    /// The nozzle is not clean, however often it has touched the bed.
+    Dirty,
+    /// The part's fan (0) or the nozzle's own (1) gets power and does not turn. In the second case the nozzle is off.
+    Still(u8),
 }
 
 /// What makes the machine turn everything off.
@@ -213,6 +223,8 @@ pub enum Fault {
     Crashed,
     /// Something is wrong with this one of the boards that it has of its own.
     Board(u8, BoardFault),
+    /// Somebody opened its door while it moved without a job.
+    Door,
 }
 
 /// What is wrong with a job.
@@ -290,6 +302,9 @@ pub struct Place {
     /// How much higher than that it is held, and next to the print: in a pause, or since
     /// [`Controller::put_aside`]. Zero if it is on the print.
     pub raised: f32,
+    /// How high the head itself is, whatever the bed is like, and stays also when its motors are switched on again:
+    /// it was known when the power went.
+    pub stands: Option<f32>,
     /// The objects that somebody has left out, and from where in the job on.
     pub left_out: [Option<(Object, u32)>; OUT],
 }
@@ -347,6 +362,10 @@ pub enum Command {
     Pause,
     /// Hardly any filament is left: come to a pause as soon as the job lays none down.
     Low,
+    /// Whether what it makes its next job of, or this one, gives off fumes: a filter runs then, if there is one.
+    Fumes(bool),
+    /// Go on although something is not as warm or as cold as the job waits for (`TEMPERATURE_WAIT`, `M191`).
+    Skip,
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
@@ -479,6 +498,9 @@ pub enum Refusal {
     Uncooled,
 }
 
+/// Where in a round of its magnets each motor of X, Y and Z stands, in steps, and how many of those a round has.
+pub type Rounds = [Option<(u16, u16)>; 3];
+
 /// What the machine's switches say.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
@@ -512,6 +534,13 @@ pub struct Inputs {
     pub shakes: bool,
     /// The next that what [`Probe::weighs`] has said while [`Controller::is_weighing`].
     pub weighs: Option<Weighed>,
+    /// What the nozzle is pushed with has jumped so many seconds ago, as it does if filament is stuck.
+    pub jumped: Option<f32>,
+    /// What says whether there is filament in the print head, if that is on the chip of a load cell.
+    pub hall: Option<i32>,
+    /// Where in a round of its magnets each motor of X, Y and Z stands, in steps, and how many of those a round has,
+    /// once that is known after [`Controller::rounds`] has become another number.
+    pub rounds: Option<Rounds>,
     /// The motors of X and Y have stopped by themselves so many seconds ago, as the head was held up
     /// while [`Controller::arms`] was [`CRASHES`].
     pub crash: Option<f32>,
@@ -534,6 +563,8 @@ pub struct Weighed {
 pub struct Outputs {
     /// Power for the nozzle and the bed, from 0 to 1.
     pub heat: [f32; 2],
+    /// How hot the bed is to be, °C, for what sees to that by itself: `HeaterConfig::is_told`. Zero is off.
+    pub bed: f32,
     /// What the board's spare pins do, for those that have something to do:
     /// [`Extras::slots`](crate::Extras).
     pub slots: [Level; SLOTS],
@@ -624,6 +655,16 @@ pub struct Status {
     pub may_light: bool,
     /// How often the head was held up in this job, and has found its place again.
     pub crashes: u16,
+    /// Its fans that do not turn although they should, as bits of [`FANS`].
+    pub stuck: u32,
+    /// Whether its chamber is too hot, and how warm that is meant to be at most, °C, or zero.
+    pub hot: Hot,
+    /// See [`Self::hot`].
+    pub chamber: f32,
+    /// Its door is open.
+    pub is_open: bool,
+    /// Its job waits for something to be warm or cold, and [`Command::Skip`] has it go on.
+    pub can_skip: bool,
     /// Whether its lid is open, if it has one that says so.
     pub open: bool,
     /// Whether it is without cooling, if anything says so.
@@ -644,6 +685,8 @@ pub struct Status {
     /// Filament that has gone in since it was switched on, less what came out again, in
     /// millimetres, whatever for.
     pub fed: f32,
+    /// The power goes just now, or has gone and come for a moment.
+    pub cut: bool,
     /// Whether there is filament, if a switch says so.
     pub filament: Option<bool>,
     /// How often a wheel that filament turns has said that it moves, if there is one.
@@ -719,6 +762,11 @@ impl Status {
             power: 1.0,
             may_light: false,
             crashes: 0,
+            stuck: 0,
+            hot: Hot::No,
+            chamber: 0.0,
+            is_open: false,
+            can_skip: false,
             open: false,
             uncooled: false,
             boards: Boards::None,
@@ -729,6 +777,7 @@ impl Status {
             zero: [0.0; 3],
             used: 0.0,
             fed: 0.0,
+            cut: false,
             filament: None,
             wheel: None,
             moving: false,
@@ -790,6 +839,8 @@ enum Then {
     Tapped,
     /// Feels the bed for something.
     Feel(Purpose, How),
+    /// Until all of the bed is as warm as its sensor says.
+    Soak,
     /// A heater finds out its settings at this temperature.
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
@@ -849,9 +900,11 @@ enum Then {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Change {
     Fan(f32),
+    /// How the chamber is to be.
+    Air(air::Say),
     Heat(usize, f32),
     /// A laser's air.
-    Air(bool),
+    Blow(bool),
     /// One of the machine's other things.
     Extra(u8, Set),
     /// What drives a motor.
@@ -869,6 +922,8 @@ enum Hold {
     Until(u32, u32, bool),
     Heat(usize),
     HeatWithin(usize, f32, f32),
+    /// See [`Then::Soak`].
+    Soak,
     /// The nozzle still drips.
     Cool,
     Probe,
@@ -1054,7 +1109,22 @@ enum Purpose {
     Gantry(Tries),
     /// How high the nozzle is over the probe, and by how much more it is to be off then.
     Offset(f32),
+    /// Nothing: touching it again and again leaves behind what hangs on the nozzle. From where, and how many places
+    /// across and along, [`WIPES`] apart, until it has been clean a few times in a row.
+    Clean([f32; 2], [u8; 2]),
 }
+
+/// How far apart that is, in millimetres, how high the nozzle goes in between, and how often in a row it has to be
+/// clean: Prusa's.
+const WIPES: f32 = 2.0;
+const WIPE_LIFT: f32 = 2.0;
+const WIPED: u8 = 3;
+/// It is clean if the push goes away along a line as good as straight, and at the same height as the last time. How
+/// good that has to be is made up.
+const CLEAR: f32 = 0.9;
+const LEVEL: f32 = 0.05;
+/// How often a place is felt again if the nozzle did not touch it clearly.
+const UNCLEAR: u8 = 3;
 
 /// The most times that a place is felt.
 pub(crate) const SAMPLES: usize = 32;
@@ -1194,9 +1264,18 @@ struct Modes {
     /// The number behind the last `S`: turns a minute, or a laser's power.
     spindle: f32,
     lights: Lights,
+    /// `M302 S155`: how hot the nozzle has to be, °C, and `M201 X4000`: the most that it may speed up, in mm/s².
+    /// For files as Prusa's firmware wants them.
+    coldest: f32,
+    swiftest: f32,
+    /// `M591`: whether it looks if filament is stuck.
+    jumps: Option<bool>,
     /// How many seconds nobody may use it before the heaters go off, in this job.
     idle: f32,
 }
+
+/// How warm a room is, °C: a bed that is no warmer needs no time.
+const ROOM: f32 = 25.0;
 
 const FRESH: Modes = Modes {
     relative: false,
@@ -1213,6 +1292,9 @@ const FRESH: Modes = Modes {
     is_back: false,
     spindle: 0.0,
     lights: Lights::No,
+    coldest: f32::INFINITY,
+    swiftest: f32::INFINITY,
+    jumps: None,
     idle: 0.0,
 };
 
@@ -1230,6 +1312,39 @@ enum Ends {
 
 /// How fast the head goes back to where it was before a pause: Klipper's `recover_velocity`.
 const RECOVER: f32 = 50.0;
+/// The power goes, or has gone.
+#[derive(Clone, Copy, Debug)]
+struct Cut {
+    /// When that was said last.
+    last: Option<u32>,
+    /// It has been asked where the motors stand, and what has come of that.
+    asked: Option<Option<Rounds>>,
+    /// Where the motor that lifts the head stood when that was asked before.
+    was: Option<u16>,
+    /// How many steps further its rounds begin than it has counted, and how many a round has, if that is known.
+    rounds: Option<(i64, i64)>,
+    /// Where it was, and since when, and whether somebody finds that out now.
+    moved: (i64, u32),
+    measures: bool,
+    /// Since which of [`Controller::moments`] it does what it does.
+    since: u32,
+    /// See [`Place::stands`].
+    stands: Option<f32>,
+}
+
+impl Cut {
+    const NONE: Self = Self {
+        last: None,
+        asked: None,
+        was: None,
+        rounds: None,
+        moved: (0, 0),
+        measures: false,
+        since: 0,
+        stands: None,
+    };
+}
+
 /// The state that a pause saves.
 const PAUSED: &[u8] = b"RESUME NAME=PAUSE_STATE";
 
@@ -1328,6 +1443,188 @@ impl Rooms {
     }
 }
 
+/// How a machine is that has just been switched on, for a new one, or for one that becomes another. The second gets one
+/// thing after the other: all at once it would take the stack twice.
+macro_rules! switched_on {
+    ($does:ident($to:expr), $rooms:ident, $profile:ident, $delay:expr) => {
+        $does! { $to;
+        profile: *$profile,
+        // It has been looked at.
+        engine: Engine::sound($rooms.motion, &$profile.engine, Self::start($profile)),
+        // Those come once it is where it stays: [`Self::wake`].
+        heaters: [const { None }; HEATERS],
+        power: [0.0; HEATERS],
+        extras: Works::new(&$profile.extras),
+        temps: [0.0; SENSORS],
+        odd: [(0, 0); SENSORS],
+        look_in: 0,
+        state: State::Idle,
+        delay: $delay,
+        far: 0,
+        ahead: 0,
+        now: 0,
+        since: 0,
+        fresh: true,
+        fed: $rooms.fed,
+        fed_from: 0,
+        fed_to: 0,
+        line: [0; LINE],
+        line_len: 0,
+        line_no: 0,
+        names: Names::NONE,
+        script: Script::new($rooms.text),
+        ends: None,
+        called: 0,
+        began: 0,
+        jobs: 0,
+        job: false,
+        feeds: [None; 2],
+        opened: 0,
+        feed: 0,
+        soon: None,
+        len: 0,
+        ended: None,
+        trouble: None,
+        modes: FRESH,
+        saved: [None; SAVED],
+        hold: None,
+        arc: None,
+        homing: None,
+        leveling: None,
+        driven: Driven::FIRST,
+        adjust: None,
+        train: Train::new($profile),
+        how_felt: How::usual(Samples::USUAL),
+        straight: false,
+        pressed_too: 0,
+        buttons: 0,
+        climate: Climate::NEW,
+        fumes: false,
+        turns: [UNKNOWN; FANS],
+        turning_fans: Fans::NEW,
+        skips: false,
+        cut: Cut::NONE,
+        rounds: 0,
+        hall: None,
+        pushes: None,
+        went: (0, 0),
+        jumps: [None; 2],
+        soaked: -1.0,
+        clear: 0.0,
+        wiped: 0,
+        limp: 0,
+        drives: [None; DRIVES],
+        driven_anew: 0,
+        swells: Swells::new($profile.more.swelling.as_ref()),
+        lifts_anew: false,
+        given: [[f32::NAN; MESH]; MESH],
+        prepared: false,
+        anew: false,
+        within: None,
+        shifted: false,
+        shaking: None,
+        measured: false,
+        returning: None,
+        bend: Bend::NONE,
+        calls: false,
+        calling: false,
+        kept: None,
+        before: ([0.0; 3], 0.0, [0.0; HEATERS]),
+        tired: false,
+        partial: false,
+        measures: false,
+        pending: None,
+        loops: [(0, 0); LOOPS],
+        looping: 0,
+        looped: false,
+        force: None,
+        tilt: tilt_of($profile),
+        skews: $profile.more.skews.unwrap_or([None; SKEWS]),
+        told: Told::Nothing,
+        tells: 0,
+        put: None,
+        marks: [0; 2],
+        zero_before: [0.0; 3],
+        tool: $profile.tools.first(),
+        // The same place of the bed for each of them.
+        zeros: $profile.offset.map(|[x, y]| [-x, -y, 0.0]),
+        cools: None,
+        connected: 0.0,
+        mesh: None,
+        apart: false,
+        pin: None,
+        seek: None,
+        rise: weigh::Rise::new($rooms.at, $rooms.felt),
+        listen: eddy::Listen::new($rooms.heard),
+        tapped: Tapped::default(),
+        is_bare: false,
+        crashes: crash::Crashes::NONE,
+        arms: None,
+        armed: None,
+        halted: false,
+        turning: None,
+        touch_off: None,
+        pressed: [false; 3],
+        felt: false,
+        homed: $profile.known(),
+        zero: [0.0; 3],
+        speed: 1.0,
+        layer: 0,
+        layers: [0; LAYERS],
+        laying: 0,
+        lines: [0; LAYERS],
+        opens: false,
+        height: 0.0,
+        minutes_left: None,
+        waits: (0, false),
+        used_before: 0.0,
+        seen: true,
+        gone: 0,
+        watched: true,
+        wheel: (false, 0, 0),
+        due: None,
+        was: [0; AXES],
+        across: false,
+        furthest: 0,
+        pull: 0.0,
+        back: [0.0; 2],
+        laid: None,
+        fan: 0.0,
+        fans: [Fan::new($profile.fan), Fan::new($profile.nozzle_fan.fan)],
+        moments: 0,
+        paused: 0,
+        loose: false,
+        changes: [(0, Change::Fan(0.0)); CHANGES],
+        changes_waiting: 0,
+        spindle: 0.0,
+        coolant: false,
+        power_share: 1.0,
+        // Until the first look.
+        open: true,
+        uncooled: true,
+        kept_in: None,
+        burnt: None,
+        reason: Reason::Asked,
+        aside: None,
+        parked: false,
+        reheat: [0.0; HEATERS],
+        bed_rests: 0.0,
+        spindle_before: 0.0,
+        boards: Boards::None,
+        }
+    };
+}
+
+macro_rules! made {
+    ($to:expr; $($name:ident: $is:expr,)*) => { Self { $($name: $is,)* } };
+}
+
+macro_rules! remade {
+    ($to:expr; $($name:ident: $is:expr,)*) => {
+        $($to.$name = $is;)*
+    };
+}
+
 /// A 3D printer or CNC machine, with room for `N` queued moves.
 ///
 /// Call [`Self::render`] for pulses, [`Self::work`] again and again in between,
@@ -1404,6 +1701,29 @@ pub struct Controller<const N: usize> {
     /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
     pressed_too: u8,
     buttons: u8,
+    /// The chamber, and whether what is made gives off fumes.
+    climate: Climate,
+    fumes: bool,
+    /// How fast the fans turn, and which of them do not: [`Self::set_turns`].
+    turns: [u16; FANS],
+    turning_fans: Fans,
+    /// Somebody does not want to wait any longer: [`Command::Skip`].
+    skips: bool,
+    /// What becomes of it when the power goes.
+    cut: Cut,
+    rounds: u32,
+    hall: Option<i32>,
+    /// Since which of [`Self::moments`] filament has been pushed forward, if it is, and when the last two times were
+    /// that the nozzle showed that it does not go.
+    pushes: Option<u32>,
+    /// When it was looked last how far the filament is, and how far it was.
+    went: (u32, i64),
+    jumps: [Option<u32>; 2],
+    /// How warm all of the bed is, about, °C, by how long it has been that hot.
+    soaked: f32,
+    /// How clearly the nozzle touched the bed the last time, from 0 to 1, and how often in a row it was clean.
+    clear: f32,
+    wiped: u8,
     /// See [`Self::limp`].
     limp: u16,
     /// See [`Self::drive`].
@@ -1576,7 +1896,11 @@ impl<const N: usize> Controller<N> {
     /// sense.
     #[cfg(not(feature = "lent"))]
     pub fn new(profile: &Profile, delay: f32) -> Option<Self> {
-        Self::is_sound(profile, delay).then(|| Self::with(Rooms::new(N), profile, delay))
+        Self::is_sound(profile, delay).then(|| {
+            let mut new = Self::with(Rooms::new(N), profile, delay);
+            new.wake();
+            new
+        })
     }
 
     fn start(profile: &Profile) -> [f32; 3] {
@@ -1610,7 +1934,7 @@ impl<const N: usize> Controller<N> {
     #[inline(never)]
     fn renew(&mut self, profile: &Profile) {
         let rooms = self.take_rooms();
-        *self = Self::fresh(rooms, profile, self.delay);
+        self.refresh(rooms, profile);
     }
 
     #[inline(never)]
@@ -1625,172 +1949,27 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// The same as `new`, in this room, which has to be for `N` moves.
+    /// The same as `new`, in this room, which has to be for `N` moves. It is to be told to [`wake`](Self::wake)
+    /// where it stays: doing that here would take the stack twice.
     ///
     /// # Panics
     ///
     /// If the profile makes no [sense](Self::is_sound).
     #[inline(never)]
     pub fn with(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
-        let mut new = Self::fresh(rooms, profile, delay);
-        new.wake();
-        new
+        Self::fresh(rooms, profile, delay)
     }
 
     /// On its own, and straight to where it goes, for the stack that it takes.
     #[inline(never)]
     fn fresh(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
-        Self {
-            profile: *profile,
-            // It has been looked at.
-            engine: Engine::sound(rooms.motion, &profile.engine, Self::start(profile)),
-            // Those come once it is where it stays: [`Self::wake`].
-            heaters: [const { None }; HEATERS],
-            power: [0.0; HEATERS],
-            extras: Works::new(&profile.extras),
-            temps: [0.0; SENSORS],
-            odd: [(0, 0); SENSORS],
-            look_in: 0,
-            state: State::Idle,
-            delay,
-            far: 0,
-            ahead: 0,
-            now: 0,
-            since: 0,
-            fresh: true,
-            fed: rooms.fed,
-            fed_from: 0,
-            fed_to: 0,
-            line: [0; LINE],
-            line_len: 0,
-            line_no: 0,
-            names: Names::NONE,
-            script: Script::new(rooms.text),
-            ends: None,
-            called: 0,
-            began: 0,
-            jobs: 0,
-            job: false,
-            feeds: [None; 2],
-            opened: 0,
-            feed: 0,
-            soon: None,
-            len: 0,
-            ended: None,
-            trouble: None,
-            modes: FRESH,
-            saved: [None; SAVED],
-            hold: None,
-            arc: None,
-            homing: None,
-            leveling: None,
-            driven: Driven::FIRST,
-            adjust: None,
-            train: Train::new(profile),
-            how_felt: How::usual(Samples::USUAL),
-            straight: false,
-            pressed_too: 0,
-            buttons: 0,
-            limp: 0,
-            drives: [None; DRIVES],
-            driven_anew: 0,
-            swells: Swells::new(profile.more.swelling.as_ref()),
-            lifts_anew: false,
-            given: [[f32::NAN; MESH]; MESH],
-            prepared: false,
-            anew: false,
-            within: None,
-            shifted: false,
-            shaking: None,
-            measured: false,
-            returning: None,
-            bend: Bend::NONE,
-            calls: false,
-            calling: false,
-            kept: None,
-            before: ([0.0; 3], 0.0, [0.0; HEATERS]),
-            tired: false,
-            partial: false,
-            measures: false,
-            pending: None,
-            loops: [(0, 0); LOOPS],
-            looping: 0,
-            looped: false,
-            force: None,
-            tilt: tilt_of(profile),
-            skews: profile.more.skews.unwrap_or([None; SKEWS]),
-            told: Told::Nothing,
-            tells: 0,
-            put: None,
-            marks: [0; 2],
-            zero_before: [0.0; 3],
-            tool: profile.tools.first(),
-            // The same place of the bed for each of them.
-            zeros: profile.offset.map(|[x, y]| [-x, -y, 0.0]),
-            cools: None,
-            connected: 0.0,
-            mesh: None,
-            apart: false,
-            pin: None,
-            seek: None,
-            rise: weigh::Rise::new(rooms.at, rooms.felt),
-            listen: eddy::Listen::new(rooms.heard),
-            tapped: Tapped::default(),
-            is_bare: false,
-            crashes: crash::Crashes::NONE,
-            arms: None,
-            armed: None,
-            halted: false,
-            turning: None,
-            touch_off: None,
-            pressed: [false; 3],
-            felt: false,
-            homed: profile.known(),
-            zero: [0.0; 3],
-            speed: 1.0,
-            layer: 0,
-            layers: [0; LAYERS],
-            laying: 0,
-            lines: [0; LAYERS],
-            opens: false,
-            height: 0.0,
-            minutes_left: None,
-            waits: (0, false),
-            used_before: 0.0,
-            seen: true,
-            gone: 0,
-            watched: true,
-            wheel: (false, 0, 0),
-            due: None,
-            was: [0; AXES],
-            across: false,
-            furthest: 0,
-            pull: 0.0,
-            back: [0.0; 2],
-            laid: None,
-            fan: 0.0,
-            fans: [Fan::new(profile.fan), Fan::new(profile.nozzle_fan.fan)],
-            moments: 0,
-            paused: 0,
-            loose: false,
-            changes: [(0, Change::Fan(0.0)); CHANGES],
-            changes_waiting: 0,
-            spindle: 0.0,
-            coolant: false,
-            power_share: 1.0,
-            // Until the first look.
-            open: true,
-            uncooled: true,
-            kept_in: None,
-            burnt: None,
-            reason: Reason::Asked,
-            aside: None,
-            parked: false,
-            reheat: [0.0; HEATERS],
-            bed_rests: 0.0,
-            spindle_before: 0.0,
-            boards: Boards::None,
-        }
+        switched_on!(made(()), rooms, profile, delay)
+    }
+
+    /// The same for one that is there.
+    #[inline(never)]
+    fn refresh(&mut self, rooms: Rooms, profile: &Profile) {
+        switched_on!(remade(self), rooms, profile, self.delay);
     }
 
     /// The heaters are there, one after the other.
@@ -1801,7 +1980,8 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    fn wake(&mut self) {
+    /// The rest of being switched on.
+    pub fn wake(&mut self) {
         self.add_heaters();
         self.driven = self.all_together();
         self.engine.use_laser(self.tool == Kind::Laser);
@@ -1869,6 +2049,11 @@ impl<const N: usize> Controller<N> {
             power: self.power_share,
             may_light: self.may_light(),
             crashes: self.crash_count(),
+            stuck: self.turning_fans.stuck,
+            hot: self.climate.hot,
+            chamber: self.climate.target,
+            is_open: self.is_door_open(),
+            can_skip: matches!(self.hold, Some(Hold::HeatWithin(..) | Hold::Soak)),
             open: self.is_open(),
             uncooled: self.is_uncooled(),
             boards: self.boards,
@@ -1878,6 +2063,7 @@ impl<const N: usize> Controller<N> {
             zero: self.zero,
             used: e - self.used_before,
             fed: e,
+            cut: self.is_cut(),
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
             wheel: matches!(self.profile.sensor, FilamentSensor::Wheel(_)).then_some(self.wheel.1),
@@ -1983,7 +2169,33 @@ impl<const N: usize> Controller<N> {
         }
         self.is_measured(command)?;
         self.has_boards(command)?;
+        let moves = matches!(
+            command,
+            Command::Start(_)
+                | Command::Resume
+                | Command::Home(_)
+                | Command::Jog(..)
+                | Command::Nudge(..)
+                | Command::Turn(..)
+                | Command::Find(..)
+                | Command::Errand
+                | Command::Look
+        );
+        if moves && self.is_door_open() {
+            return Err(Refusal::Open);
+        }
         match command {
+            Command::Fumes(fumes) => {
+                self.fumes = fumes;
+                Ok(())
+            }
+            Command::Skip => match self.hold {
+                Some(Hold::HeatWithin(..) | Hold::Soak) => {
+                    self.skips = true;
+                    Ok(())
+                }
+                _ => Err(Refusal::Nothing),
+            },
             Command::Start(len) => {
                 // They are for this one, whether it begins or not.
                 let feeds = self.feeds[1].take();
@@ -2715,7 +2927,8 @@ impl<const N: usize> Controller<N> {
     }
 
     fn is_warm(&self) -> bool {
-        self.heaters[self.nozzle()].is_some_and(|h| h.now() >= self.profile.coldest)
+        let coldest = self.profile.coldest.min(self.modes.coldest);
+        self.heaters[self.nozzle()].is_some_and(|h| h.now() >= coldest)
     }
 
     fn is_hot(&self) -> bool {
@@ -2735,7 +2948,7 @@ impl<const N: usize> Controller<N> {
     }
 
     /// What a sensor says, °C, whether or not there is a heater to it.
-    fn temp(&self, which: usize) -> f32 {
+    pub fn temp(&self, which: usize) -> f32 {
         let heater = self.heaters.get(which).and_then(Option::as_ref);
         heater.map_or(self.temps[which], Heater::now)
     }
@@ -2943,6 +3156,7 @@ impl<const N: usize> Controller<N> {
     // ---- Jobs ----
 
     fn begin(&mut self, len: u32) {
+        self.climate.begins();
         self.forget();
         // What a job says to them counts for that job.
         self.drives = [None; DRIVES];
@@ -3144,6 +3358,9 @@ impl<const N: usize> Controller<N> {
             return false;
         }
         if self.parked {
+            if self.reason == Reason::Power && !self.stands_still() {
+                return false;
+            }
             self.state = State::Waiting(self.reason);
             self.since = self.now;
             if core::mem::take(&mut self.crashes.goes_on) {
@@ -3159,6 +3376,10 @@ impl<const N: usize> Controller<N> {
             // As far back as the job has it already.
             let back = millimetres(self.furthest - self.engine.place()[E]);
             self.back = [if back <= PULLS { back } else { 0.0 }; 2];
+            if self.reason == Reason::Power {
+                self.get_off(at);
+                return false;
+            }
             if self.has_parked(at) {
                 return false;
             }
@@ -3180,6 +3401,162 @@ impl<const N: usize> Controller<N> {
             self.spindle = 0.0;
         }
         false
+    }
+
+    /// There may be a tenth of a second left. All that is worth doing in that is to get the nozzle off the print, and
+    /// the filament out of it, in one move: as far as Prusa's firmware does.
+    fn get_off(&mut self, at: [f32; 3]) {
+        const OFF: f32 = 0.64;
+        let pull = match self.is_warm() {
+            true => self.pulls() - self.back[0],
+            false => 0.0,
+        };
+        self.back[0] += pull.max(0.0);
+        let up = self.profile.up();
+        let steps_per_mm = self.profile.engine.machine.steppers[up].steps_per_mm;
+        // To where its motor has done with a round, if that is known.
+        let off = match self.cut.rounds {
+            None => OFF,
+            Some((from, round)) => {
+                let least = (OFF * steps_per_mm) as i64;
+                let past = (self.engine.steps()[up] + least + from).rem_euclid(round);
+                let left = (round - past) % round;
+                (least + left) as f32 / steps_per_mm - self.engine.owes()[up] / steps_per_mm
+            }
+        };
+        self.step_aside(self.lifted(at, off), -pull.max(0.0), 25.0);
+        self.cut.since = self.moments;
+        (self.cut.asked, self.cut.was) = (None, None);
+    }
+
+    /// Whether it is known how high the nozzle is, and will be when the motor that lifts it is switched on again: it
+    /// goes to the beginning of the round that it is in, or of the next, whichever is nearer.
+    fn stands_still(&mut self) -> bool {
+        // The motor has to have got there, and its board to have been asked.
+        let arrives = 12 + u32::from(self.far) + (self.delay * 1000.0) as u32;
+        let waited = self.moments.wrapping_sub(self.cut.since) / MOMENTS;
+        let Some(says) = self.cut.asked else {
+            if waited >= arrives {
+                self.rounds += 1;
+                (self.cut.asked, self.cut.since) = (Some(None), self.moments);
+            }
+            return false;
+        };
+        let Some(rounds) = says else {
+            return waited > 300;
+        };
+        let up = self.profile.up();
+        let mut more = self.profile.motors.iter().flatten();
+        let is_alone = !more.any(|motor| usize::from(motor.line) == up);
+        let Some((at, round)) = rounds[up].filter(|_| is_alone) else {
+            return true;
+        };
+        // How far behind it is depends on its board, and so on. It is there once it says what it should, or, if nobody
+        // knows what that is, the same twice.
+        let should = self
+            .cut
+            .rounds
+            .map(|(from, round)| (self.engine.steps()[up] + from).rem_euclid(round) as u16);
+
+        if should != Some(at) && self.cut.was.replace(at) != Some(at) {
+            (self.cut.asked, self.cut.since) = (None, self.moments);
+            return false;
+        }
+        let steps_per_mm = self.profile.engine.machine.steppers[up].steps_per_mm;
+        let (at, round) = (f32::from(at), f32::from(round));
+        let past = if at > round / 2.0 { at - round } else { at };
+        if fabsf(past) > 0.375 * round {
+            // It might go either way.
+            let [x, y, z] = self.engine.held_at();
+            self.step_aside([x, y, z + round / 4.0 / steps_per_mm], 0.0, 25.0);
+            (self.cut.asked, self.cut.since) = (None, self.moments);
+            return false;
+        }
+        let is = self.engine.motors()[up] - self.engine.owes()[up] / steps_per_mm;
+        self.cut.stands = Some(is - past / steps_per_mm);
+        true
+    }
+
+    /// What says that the power goes has said so, or that it is there after all.
+    fn see_to_power(&mut self, rounds: Option<Rounds>) {
+        if !self.profile.more.cut || matches!(self.boards, Boards::Missing(..)) {
+            return;
+        }
+        if let (Some(says @ None), Some(_)) = (&mut self.cut.asked, rounds) {
+            *says = rounds;
+        }
+        self.see_to_rounds(rounds);
+        if self.buttons >> CUT & 1 != 0 {
+            self.cut.last = Some(self.now);
+            if matches!(self.state, State::Running | State::Resuming)
+                && self.job
+                && self.tool == Kind::Printer
+            {
+                self.cut.stands = None;
+                self.pause(Reason::Power);
+            }
+            return;
+        }
+        // It may come and go for a moment.
+        const STAYS: u32 = 3000;
+        if self
+            .cut
+            .last
+            .is_some_and(|last| self.now.wrapping_sub(last) > STAYS)
+        {
+            self.cut.last = None;
+            if self.state == State::Waiting(Reason::Power) {
+                self.cut.stands = None;
+                let _ = self.command(Command::Resume);
+            }
+        }
+    }
+
+    /// Finds out in good time where the rounds of the motor begin that lifts the head: whenever that rests for a moment,
+    /// and until somebody else moves it or it is switched off.
+    fn see_to_rounds(&mut self, rounds: Option<Rounds>) {
+        let up = self.profile.up();
+        let at = self.engine.steps()[up];
+        let lost = self.halted
+            || self.seek.is_some()
+            || self.homing.is_some()
+            || self.leveling.is_some()
+            || self.homed != [true; 3]
+            || self.limp & self.line_mask(up) != 0;
+        if lost {
+            self.cut.rounds = None;
+        }
+        if lost || core::mem::replace(&mut self.cut.moved.0, at) != at {
+            (self.cut.moved.1, self.cut.measures) = (self.moments, false);
+            return;
+        }
+        if self.cut.rounds.is_some() || self.state == State::Pausing {
+            return;
+        }
+        if !self.cut.measures {
+            if self.moments.wrapping_sub(self.cut.moved.1) > 150 * MOMENTS {
+                self.cut.measures = true;
+                self.rounds += 1;
+            }
+        } else if let Some(rounds) = rounds {
+            self.cut.measures = false;
+            self.cut.moved.1 = self.moments;
+            self.cut.rounds = rounds[up].map(|(is, round)| {
+                let round = i64::from(round);
+                ((i64::from(is) - at).rem_euclid(round), round)
+            });
+        }
+    }
+
+    /// Whether the power goes just now: everything that takes some is to be off at once, and not with the next
+    /// [`Self::tick`].
+    pub fn is_cut(&self) -> bool {
+        self.cut.last.is_some()
+    }
+
+    /// Changes whenever somebody is to find out what `Inputs::rounds` says.
+    pub fn rounds(&self) -> u32 {
+        self.rounds
     }
 
     /// Whether a macro of the machine's own for a pause has taken the head somewhere. Then
@@ -3589,7 +3966,16 @@ impl<const N: usize> Controller<N> {
                 self.hold = None;
             }
             Some(Hold::HeatWithin(which, low, high)) => {
-                if !(low..=high).contains(&self.temp(which)) {
+                let is_there = (low..=high).contains(&self.temp(which));
+                if !is_there && !core::mem::take(&mut self.skips) {
+                    return false;
+                }
+                self.hold = None;
+            }
+            Some(Hold::Soak) => {
+                let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
+                // Nobody waits for one that gets colder: that goes slowly, and everywhere.
+                if bed - self.soaked > 1.0 && bed > ROOM && !core::mem::take(&mut self.skips) {
                     return false;
                 }
                 self.hold = None;
@@ -3809,8 +4195,14 @@ impl<const N: usize> Controller<N> {
                 self.make_changes();
                 self.hold = Some(Hold::Heat(which));
             }
+            Then::Soak => {
+                self.make_changes();
+                self.skips = false;
+                self.hold = Some(Hold::Soak);
+            }
             Then::HeatWithin(which, low, high) => {
                 self.make_changes();
+                self.skips = false;
                 self.hold = Some(Hold::HeatWithin(which, low, high));
             }
             Then::Wait(reason) => match self.tool {
@@ -4246,6 +4638,7 @@ impl<const N: usize> Controller<N> {
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
             watched: self.watched,
+            hall: self.hall,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
             straight: self.straight,
@@ -4902,6 +5295,33 @@ impl<const N: usize> Controller<N> {
                 self.after(Then::Shake(axes, how));
             }
             // What feels the bed.
+            // `G29 G` of Prusa's: until all of the bed is as warm as its sensor says.
+            b"SOAK_BED" => self.after(Then::Soak),
+            // `G29 P9` of Prusa's.
+            b"TOUCH_CLEAN"
+                if self
+                    .profile
+                    .probe
+                    .is_some_and(|probe| probe.weighs && probe.eddy.is_none()) =>
+            {
+                let of = |key| within(key, -1000.0..=1000.0);
+                let ([Some(x), Some(y)], [Some(w), Some(h)]) =
+                    ([of("X")?, of("Y")?], [of("W")?, of("H")?])
+                else {
+                    return Err(Trouble::Unreadable);
+                };
+                let count = |size: f32| (size / WIPES).clamp(1.0, 100.0) as u8;
+                let from = [x + w - WIPES / 2.0, y + WIPES / 2.0];
+                self.check_homed()?;
+                let how = self
+                    .profile
+                    .probe
+                    .map_or(Samples::USUAL, |probe| probe.samples);
+                self.after(Then::Feel(
+                    Purpose::Clean(from, [count(w), count(h)]),
+                    How::usual(how),
+                ));
+            }
             b"PROBE"
             | b"PROBE_ACCURACY"
             | b"HEAR_COIL"
@@ -5254,7 +5674,7 @@ impl<const N: usize> Controller<N> {
                     };
                 }
                 (b'M', 70 | 80 | 90) if self.tool == Kind::Laser => {
-                    self.change(Change::Air(code < 90));
+                    self.change(Change::Blow(code < 90));
                 }
                 (b'M', 30 | 40) => {
                     let speed = self.modes.spindle.clamp(0.0, self.profile.spindle);
@@ -5296,6 +5716,67 @@ impl<const N: usize> Controller<N> {
                     }
                     return Ok(());
                 }
+                (b'M', 1060 | 1070)
+                    if line.number(b'P').is_some_and(|p| p >= 1.0)
+                        && self.profile.more.numbers != [None; FAN_NUMBERS] =>
+                {
+                    let numbers = &self.profile.more.numbers;
+                    let which = line.number(b'P').map_or(0, |p| p as usize);
+                    let Some(Some(fan)) = numbers.get(which).copied() else {
+                        return Ok(());
+                    };
+                    let of = |letter: u8| line.number(letter).map(|value| value as f32);
+                    let is_under = code == 1060 && b"ABC".map(of) != [None; 3];
+                    if line.has(b'R') && is_under {
+                        let how = [of(b'A').unwrap_or(255.0), of(b'B').unwrap_or(0.0)];
+                        let how = [how[0].clamp(0.0, 255.0), how[1], of(b'C').unwrap_or(0.0)];
+                        self.change(Change::Air(air::Say::UnderBed(fan, how)));
+                    } else if line.has(b'R') {
+                        self.change(Change::Air(air::Say::Itself(fan)));
+                    } else if code == 1070 || line.has(b'S') {
+                        let to = of(b'S').filter(|_| code == 1060).unwrap_or(0.0);
+                        let to = (to / 255.0).clamp(0.0, 1.0);
+                        self.change(Change::Extra(fan, Set::To([to, 0.0, 0.0, 0.0], 0)));
+                    }
+                    let ramp = b"NG".map(of);
+                    if code == 1060 && ramp != [None; 2] {
+                        let [least, slope] = ramp;
+                        let least = least.map(|least| least.clamp(0.0, 255.0));
+                        self.change(Change::Air(air::Say::Ramp(least, slope)));
+                    }
+                    return Ok(());
+                }
+                // How warm the chamber is to be at most, and waiting for that.
+                (b'M', 1410 | 1910) if self.profile.more.air.is_some() => {
+                    let air = self.profile.more.air;
+                    let to = b"SRC".map(|l| line.number(l).map(|to| to as f32));
+                    let [at_least, there, at_most] = to;
+                    let Some(to) = at_least.or(there).or(at_most) else {
+                        return Ok(());
+                    };
+                    let to = to.clamp(0.0, air.map_or(0.0, |air| air.most));
+                    self.change(Change::Air(air::Say::Target(to)));
+                    if code == 1910 && to > 0.0 {
+                        let slack = 3.0;
+                        let least = if at_most.is_some() {
+                            f32::MIN
+                        } else {
+                            to - slack
+                        };
+                        let most = if at_least.is_some() {
+                            f32::MAX
+                        } else {
+                            to + slack
+                        };
+                        let sensor = air.map_or(0, |air| usize::from(air.sensor));
+                        self.after(Then::HeatWithin(sensor, least, most));
+                    }
+                    return Ok(());
+                }
+                (b'M', 1470 | 1480) if self.profile.more.air.is_some() => {
+                    self.change(Change::Air(air::Say::Filters(code == 1470)));
+                    return Ok(());
+                }
                 (b'M', 1060 | 1070) => {
                     let to = match number(b'S')? {
                         _ if code == 1070 => 0.0,
@@ -5306,13 +5787,50 @@ impl<const N: usize> Controller<N> {
                     self.change(Change::Fan(to));
                     return Ok(());
                 }
+                (b'M', 2010) if self.profile.more.prusa => {
+                    let both = b"XY".map(|l| line.number(l).map(|to| to as f32));
+                    if let Some(most) = both[0].or(both[1]) {
+                        self.modes.swiftest = both[1].map_or(most, |y| y.min(most)).max(1.0);
+                        let pace = self.engine.pace();
+                        self.engine.set_pace(Pace {
+                            accel: pace.accel.min(self.modes.swiftest),
+                            ..pace
+                        });
+                    }
+                    return Ok(());
+                }
+                (b'M', 3020) if self.profile.more.prusa => {
+                    // Never colder than plastic of any kind is soft.
+                    if let Some(to) = line.number(b'S') {
+                        self.modes.coldest = (to as f32).max(140.0);
+                    }
+                    return Ok(());
+                }
+                (b'M', 5910) if self.profile.more.jumps.is_some() => {
+                    if let Some(on) = line.number(b'S') {
+                        self.modes.jumps = Some(on > 0.0);
+                    } else if line.has(b'R') {
+                        self.modes.jumps = None;
+                    }
+                    return Ok(());
+                }
+                // Only the filament's motor.
+                (b'M', 840 | 180)
+                    if self.profile.more.prusa
+                        && line.has(b'E')
+                        && !b"XYZ".iter().any(|letter| line.has(*letter)) =>
+                {
+                    self.after(Then::Limp(E as u8, true));
+                    return Ok(());
+                }
                 (b'M', 2040) => {
                     // As Klipper has it: the lower one if there are two.
                     let two = over(b'P')?.zip(over(b'T')?);
                     let accel = over(b'S')?.or(two.map(|(p, t)| p.min(t)));
                     let pace = self.engine.pace();
+                    let most = self.modes.swiftest;
                     self.engine.set_pace(Pace {
-                        accel: accel.map_or(pace.accel, |accel| accel as f32),
+                        accel: accel.map_or(pace.accel, |accel| (accel as f32).min(most)),
                         ..pace
                     });
                     return Ok(());
@@ -5818,12 +6336,16 @@ impl<const N: usize> Controller<N> {
     fn next_change(&mut self) {
         match self.changes[0].1 {
             Change::Fan(to) => self.fan = to,
-            Change::Air(on) => self.coolant = on,
+            Change::Blow(on) => self.coolant = on,
+            Change::Air(say) => self.climate.say(say),
             // Looked at when it was read.
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
             }
-            Change::Extra(at, set) => self.extras.set(at.into(), set),
+            Change::Extra(at, set) => {
+                self.climate.by_hand(at.into());
+                self.extras.set(at.into(), set);
+            }
             Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
@@ -5871,8 +6393,10 @@ impl<const N: usize> Controller<N> {
             return None;
         };
         let (z, end) = (self.engine.position()[2], self.engine.end()[2]);
-        let is_aside =
-            matches!(self.state, State::Waiting(_)) && self.aside.is_some() && z > end + NEAR;
+        let stands = self.cut.stands;
+        let is_aside = matches!(self.state, State::Waiting(_))
+            && self.aside.is_some()
+            && (z > end + NEAR || stands.is_some());
         Some(Place {
             at: self.marks[0].min(self.len),
             len: self.len,
@@ -5890,6 +6414,7 @@ impl<const N: usize> Controller<N> {
             made,
             z: z.min(end),
             raised: if is_aside { z - end } else { 0.0 },
+            stands,
             left_out: self.bend.out(),
         })
     }
@@ -5931,6 +6456,7 @@ impl<const N: usize> Controller<N> {
             && (1..=place.len).contains(&place.at)
             && (0.0..=1.0).contains(&place.fan)
             && (0.1..=3.0).contains(&place.speed)
+            && place.stands.is_none_or(f32::is_finite)
             && place.zero.iter().all(|z| z.is_finite());
         if !sound {
             return Err(Refusal::CannotDo);
@@ -6108,6 +6634,7 @@ impl<const N: usize> Controller<N> {
             _ => {
                 self.put = Some(Place {
                     raised: self.goes_up(&place),
+                    stands: None,
                     ..place
                 });
                 self.returning = None;
@@ -6283,8 +6810,10 @@ impl<const N: usize> Controller<N> {
             self.then(then);
             return true;
         }
-        let (Some(laid), true) = (now.laid, self.engine.is_still()) else {
-            if now.laid.is_none() {
+        // It is known how high the head is even if the first line of the print was not done.
+        let laid = now.laid.or(now.place.stands.map(|_| now.end));
+        let (Some(laid), true) = (laid, self.engine.is_still()) else {
+            if laid.is_none() {
                 // There is nothing to go on with.
                 self.fail(Trouble::CannotDo);
             }
@@ -6318,6 +6847,16 @@ impl<const N: usize> Controller<N> {
                 if !all_warm() {
                     return false;
                 }
+                if now.place.stands.is_some() && now.put.is_none() {
+                    // The filament is back already, and it has not stuck.
+                    let back = (now.furthest - now.fed) as f32;
+                    let back = if back <= PULLS { back } else { 0.0 };
+                    self.back = [self.pulls().max(back), back];
+                    self.since = self.now;
+                    now.step = Back::Grip;
+                    self.returning = Some(now);
+                    return true;
+                }
                 if let Some(raised) = now.put {
                     // It has let go already, with the filament back. All that is left is to
                     // find out how high the print is, if that is not known.
@@ -6346,6 +6885,11 @@ impl<const N: usize> Controller<N> {
                 }
                 // First of all the filament goes back as far as in a pause, so that nothing
                 // drips on the print until the nozzle is beside it.
+                if now.place.stands.is_some() {
+                    now.step = Back::Pull;
+                    self.returning = Some(now);
+                    return true;
+                }
                 let back = (now.furthest - now.fed) as f32;
                 self.back = [if back <= PULLS { back } else { 0.0 }; 2];
                 let pull = self.pulls();
@@ -6369,8 +6913,9 @@ impl<const N: usize> Controller<N> {
                 let up = (top + self.profile.lift).min(highest);
                 // Wherever it stopped, it was no lower than what it had laid down.
                 let [x, y, _] = self.engine.end();
-                self.engine.set_position([x, y, laid[2]]);
-                self.move_up(laid[2] + NEAR, 2.0);
+                let from = now.place.stands.unwrap_or(laid[2]);
+                self.engine.set_position([x, y, from]);
+                self.move_up(from + NEAR, 2.0);
                 self.move_up(up, 10.0);
                 Back::Up
             }
@@ -6383,6 +6928,11 @@ impl<const N: usize> Controller<N> {
                 return true;
             }
             Back::Home => {
+                if now.place.stands.is_some() {
+                    // Nobody has to show it how high the print is.
+                    self.homed[2] = true;
+                    self.follow_as_before();
+                }
                 if let Err(trouble) = self.ride_back(&now.riders) {
                     self.fail(trouble);
                     return true;
@@ -6456,7 +7006,11 @@ impl<const N: usize> Controller<N> {
                     true => Reason::Crashed,
                     false => Reason::Returned,
                 };
-                self.crashes.goes_on = now.crashed && self.crashes.count < crash::CRASHES_MOST;
+                self.crashes.goes_on = match now.crashed {
+                    true => self.crashes.count < crash::CRASHES_MOST,
+                    // Nothing is left to be seen to.
+                    false => now.place.stands.is_some(),
+                };
                 // It waits once the filament is back.
                 (self.parked, self.state) = (true, State::Pausing);
                 return true;
@@ -7399,6 +7953,7 @@ impl<const N: usize> Controller<N> {
             self.mesh = None;
         }
         self.prepared = false;
+        self.wiped = 0;
         self.listen.begin();
         self.leveling = Some(Leveling {
             purpose,
@@ -7449,6 +8004,14 @@ impl<const N: usize> Controller<N> {
                 let place = [x + probe.offset[0], y + probe.offset[1]];
                 (now.place == 0).then_some((place, [0; 2]))
             }
+            Purpose::Clean([x, y], [across, along]) => {
+                let (i, k) = (
+                    now.place % usize::from(*across),
+                    now.place / usize::from(*across),
+                );
+                let there = [x - WIPES * i as f32, y + WIPES * k as f32];
+                (k < usize::from(*along)).then_some((there, [0; 2]))
+            }
             Purpose::Screws(..) => of(&self.profile.more.screws),
             Purpose::Tilt => of(&self.profile.more.tilts),
             Purpose::Gantry(_) => of(&self.profile.more.gantry.as_ref()?.1),
@@ -7488,6 +8051,10 @@ impl<const N: usize> Controller<N> {
         let [height, across] = match now.purpose {
             Purpose::Mesh(bed) => bed.across,
             Purpose::Screws(..) => self.profile.more.across[0],
+            Purpose::Clean(..) => {
+                let across = self.profile.bed.map_or(50.0, |bed| bed.across[1]);
+                [WIPE_LIFT, across]
+            }
             Purpose::Tilt => self.profile.more.across[1],
             Purpose::Gantry(_) => {
                 let gantry = self.profile.more.gantry;
@@ -7615,6 +8182,9 @@ impl<const N: usize> Controller<N> {
                 if self.stops_itself() && self.armed != Some(None) {
                     return false;
                 }
+                let pushed = probe.weighs
+                    && probe.eddy.is_none()
+                    && (self.rise.is_on() || self.seek.is_some_and(|seek| seek.hit.is_some()));
                 let hit = match probe.eddy {
                     _ if !probe.weighs || now.presses() => {
                         Some(self.seek.take().and_then(|seek| seek.hit))
@@ -7629,6 +8199,31 @@ impl<const N: usize> Controller<N> {
                 let Some(hit) = hit else {
                     return false;
                 };
+                if let (Purpose::Clean(_, [across, along]), true) = (now.purpose, pushed) {
+                    let was = now.seen[0];
+                    let is_level = |hit: f32| self.wiped == 0 || fabsf(hit - was) < LEVEL;
+                    let is_clean = hit.is_some_and(is_level) && self.clear >= CLEAR;
+                    self.wiped = if is_clean { self.wiped + 1 } else { 0 };
+                    now.seen[0] = hit.unwrap_or(0.0);
+                    now.place += 1;
+                    if self.wiped >= WIPED {
+                        now.height[0][0] = 0.0;
+                        now.place = usize::from(across) * usize::from(along);
+                    }
+                    self.move_up(above, 10.0f32.max(samples.lift[1]));
+                    now.step = LevelStep::Go;
+                    self.leveling = Some(now);
+                    return true;
+                }
+                if hit.is_none() && pushed && now.tries < samples.retries.max(UNCLEAR) {
+                    // Something hangs on the nozzle, or it was shaken.
+                    now.tries += 1;
+                    now.step = LevelStep::Go;
+                    let from = self.engine.end()[up];
+                    self.move_up(from.max(above), 10.0f32.max(samples.lift[1]));
+                    self.leveling = Some(now);
+                    return true;
+                }
                 let Some(hit) = hit else {
                     // The clip is off, or this is not where the stock is. Or a coil could not make
                     // out what it has heard.
@@ -7786,6 +8381,15 @@ impl<const N: usize> Controller<N> {
                 }
                 self.go_on(now.job);
                 return true;
+            }
+            Purpose::Clean(..) => {
+                if now.height[0][0].is_nan() {
+                    self.go_on(now.job);
+                    if now.job {
+                        self.pause(Reason::Dirty);
+                    }
+                    return false;
+                }
             }
             Purpose::Here([x, y, _]) => {
                 let at = [x + probe.offset[0], y + probe.offset[1], first];
@@ -7989,6 +8593,8 @@ impl<const N: usize> Controller<N> {
             self.crashed(late);
         }
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
+        self.see_to_door();
+        self.see_to_power(inputs.rounds);
         if self.tool == Kind::Laser {
             self.keep_in();
         }
@@ -8052,6 +8658,8 @@ impl<const N: usize> Controller<N> {
         }
         self.stop_at_switch();
         self.seen |= !inputs.no_filament;
+        self.hall = inputs.hall;
+        self.see_to_jumps(inputs.jumped);
         if self.wheel.0 != inputs.wheel {
             let turns = self.wheel.1.wrapping_add(1);
             self.wheel = (inputs.wheel, turns, self.engine.place()[E]);
@@ -8076,6 +8684,73 @@ impl<const N: usize> Controller<N> {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
         };
+    }
+
+    /// Filament that does not go although it is pushed shows in how hard the nozzle is pushed: that jumps again and
+    /// again. As Prusa's `EMotorStallDetector` has it, two of those do not count, and each is forgotten after two seconds.
+    fn see_to_jumps(&mut self, jumped: Option<f32>) {
+        let Some(usual) = self.profile.more.jumps else {
+            return;
+        };
+        const FORGETS: u32 = 2000 * MOMENTS;
+        const EVERY: u32 = 20 * MOMENTS;
+        let took = self.moments.wrapping_sub(self.went.0);
+        if took >= EVERY {
+            let at = self.engine.place()[E];
+            let speed = millimetres(at - self.went.1) / took as f32 * (1000 * MOMENTS) as f32;
+            self.went = (self.moments, at);
+            let runs = self.state == State::Running && self.modes.jumps.unwrap_or(usual);
+            if !runs || self.leveling.is_some() || speed < 0.5 {
+                // What it says after this may still be from before.
+                (self.pushes, self.jumps) = (None, [None; 2]);
+            } else if self.pushes.is_none() {
+                self.pushes = Some(self.moments);
+            }
+        }
+        let (Some(since), Some(ago)) = (self.pushes, jumped) else {
+            return;
+        };
+        let when = self
+            .moments
+            .wrapping_sub((ago.clamp(0.0, 10.0) * 1000.0) as u32 * MOMENTS);
+        if when.wrapping_sub(since) as i32 <= 0 {
+            return;
+        }
+        for one in &mut self.jumps {
+            *one = one.filter(|one| when.wrapping_sub(*one) < FORGETS);
+        }
+        match self.jumps.iter_mut().find(|one| one.is_none()) {
+            Some(room) => *room = Some(when),
+            None => {
+                self.jumps = [None; 2];
+                self.pause(Reason::Stuck);
+            }
+        }
+    }
+
+    /// Whether its door is open, if it has one that says so.
+    fn is_door_open(&self) -> bool {
+        self.profile.more.door && self.buttons >> DOOR & 1 == 0
+    }
+
+    /// With the door open nothing moves. A job goes on by itself once it is shut.
+    fn see_to_door(&mut self) {
+        if !self.profile.more.door || matches!(self.boards, Boards::Missing(..)) {
+            return;
+        }
+        let is_open = self.is_door_open();
+        match self.state {
+            State::Running | State::Resuming if is_open && self.job => self.pause(Reason::Door),
+            State::Waiting(Reason::Door) if !is_open => {
+                let _ = self.command(Command::Resume);
+            }
+            State::Idle | State::Homing | State::Errand
+                if is_open && !self.job && !self.engine.is_still() =>
+            {
+                self.stop(Fault::Door);
+            }
+            _ => {}
+        }
     }
 
     /// Whether a laser's lid is open, whichever tool works.
@@ -8299,11 +8974,23 @@ impl<const N: usize> Controller<N> {
         let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         let around = self.around(looked);
+        self.see_to_air(&around);
+        let climate = &self.climate;
         let slots = self
             .extras
-            .tick(&self.profile.extras, TICK_MS, &around, &self.power);
+            .tick(&self.profile.extras, TICK_MS, &around, &self.power, |i| {
+                climate.wants(i)
+            });
+        self.see_to_fans([fan, nozzle_fan]);
+        let [fan, nozzle_fan] = match self.cut.last {
+            Some(_) => [0.0; 2],
+            None => [fan, nozzle_fan],
+        };
         Outputs {
             heat: [self.power[NOZZLE], self.power[BED]],
+            bed: self.heaters[BED]
+                .filter(|_| self.power[BED] > 0.0)
+                .map_or(0.0, |bed| bed.target()),
             slots,
             fan,
             nozzle_fan,
@@ -8319,8 +9006,76 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// The chamber.
+    fn see_to_air(&mut self, around: &Around) {
+        let config = self.profile.more.air;
+        if config.is_none() && self.profile.more.numbers == [None; FAN_NUMBERS] {
+            return;
+        }
+        let nozzles = (0..EXTRUDERS).filter_map(|i| self.nozzle_of(i));
+        let now = air::Now {
+            chamber: config.map_or(0.0, |air| around.temps[usize::from(air.sensor)]),
+            bed: [around.temps[BED], around.targets[BED]],
+            nozzle: nozzles.fold(0.0, |most: f32, i| most.max(around.temps[i])),
+            job: self.job,
+            fumes: self.fumes,
+        };
+        let before = self.climate.hot;
+        self.climate.tick(config.as_ref(), &now);
+        if self.climate.hot == Hot::FarTooHot {
+            if before != Hot::FarTooHot && self.job && self.state != State::Cancelling {
+                self.cancel();
+            }
+            // Whatever somebody asks for: it stays off until that is over.
+            self.reheat = [0.0; HEATERS];
+            for heater in self.heaters.iter_mut().flatten() {
+                heater.set(0.0);
+            }
+            self.power = [0.0; HEATERS];
+        }
+    }
+
+    /// Whether the fans turn that should. `own` is what the part's and the nozzle's own get.
+    fn see_to_fans(&mut self, own: [f32; 2]) {
+        if self.turns == [UNKNOWN; FANS] {
+            return;
+        }
+        let mut shares = [0.0; FANS];
+        shares[..2].copy_from_slice(&own);
+        for (i, share) in shares[2..].iter_mut().enumerate() {
+            *share = self.extras.gets(i);
+        }
+        let sure = self.profile.more.sure;
+        let Some(found @ 0..=1) = self.turning_fans.tick(&shares, &self.turns, sure) else {
+            return;
+        };
+        if self.job && matches!(self.state, State::Running | State::Homing) {
+            self.pause_soon(Reason::Still(found as u8));
+        }
+        if found == 1 {
+            let nozzle = self.nozzle();
+            // It is hot again when somebody has it go on.
+            if let Some(heater) = &mut self.heaters[nozzle] {
+                let was = heater.target();
+                heater.set(0.0);
+                if self.job && was > 0.0 {
+                    self.reheat[nozzle] = was;
+                }
+            }
+        }
+    }
+
+    /// Says how fast the fans turn that say so: [`UNKNOWN`], or one more than so many turns a minute.
+    pub fn set_turns(&mut self, turns: &[u16; FANS]) {
+        self.turns = *turns;
+    }
+
     /// The heaters that are to be off now, as bits: `[homing_heaters]`.
     fn hushed(&self) -> u8 {
+        if self.cut.last.is_some() {
+            // All that there still is, is for the motors.
+            return u8::MAX;
+        }
         let (Some([heaters, motors]), Some(seek)) = (self.profile.more.hushes, &self.seek) else {
             return 0;
         };
@@ -8337,6 +9092,15 @@ impl<const N: usize> Controller<N> {
             && let Some(temp) = readings[usize::from(config.sensor)]
         {
             self.swells.read(config, temp, HEAT_STEP);
+        }
+        if let Some(bed) = readings[BED].filter(|bed| *bed > 0.0) {
+            // Prusa's: some 150 s for 60 °C, and ten minutes for 100.
+            let step = (0.06 + (100.0 - bed) * 0.0015).max(0.0) * HEAT_STEP;
+            self.soaked = match self.soaked < 0.0 {
+                true if bed < ROOM => bed,
+                true => ROOM + (bed - ROOM) * 0.7,
+                false => self.soaked + (bed - self.soaked).clamp(-step, step),
+            };
         }
         let ranges = self.extras.ranges(&self.profile.extras);
         let hushed = self.hushed();
