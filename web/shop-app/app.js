@@ -1964,9 +1964,11 @@ function newBench(what) {
   return mine;
 }
 // What a slicer hears of each machine, and in what words, is part of the interface.
+const loadedWords = (m) => (m ? { kind: m.kind, colour: m.colour, called: colourName(m.colour) } : undefined);
 const machines = (by) => shop.stations.map((s) => ({
   name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, spindle: s.spindle, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
-  idle: s.live.state === "idle", loaded: spotsOf(s).map(({ loaded: m }) => m && { kind: m.kind, colour: m.colour, called: colourName(m.colour) }).find(Boolean),
+  idle: s.live.state === "idle", loaded: spotsOf(s).map((spot) => loadedWords(spot.loaded)).find(Boolean),
+  places: s.spots?.map((spot) => ({ name: spot.name, loaded: loadedWords(spot.loaded) })), shares: !!s.spots && !s.heads,
   needle: has(s, "needle") ? { turns: !!s.turns, vacuum: !!s.things?.some((thing) => thing.is === "output_pin vacuum") } : undefined,
   // Which cameras it can find its way by.
   sees: has(s, "needle") || has(s, "mill") ? { up: !!knows(s.up), down: !!knows(s.down) } : undefined,
@@ -2070,7 +2072,7 @@ async function serve(mine, m, going) {
   if (m.queue) {
     const parts = m.queue.parts.map((p) => {
       if (!p.files.every((id) => mine.sent.has(id))) throw new Error("There is no such file");
-      return { name: text(p.name), copies: p.copies, files: p.files, wish: { kind: text(p.wish?.kind), colour: text(p.wish?.colour), station: p.wish?.machine == null ? null : known(p.wish.machine) } };
+      return { name: text(p.name), copies: p.copies, files: p.files, wish: { kind: text(p.wish?.kind), colour: text(p.wish?.colour), byHand: p.wish?.byHand === true, station: p.wish?.machine == null ? null : known(p.wish.machine) } };
     });
     await putPackage({ name: text(m.queue.name), copies: m.queue.copies, parts });
     return look();

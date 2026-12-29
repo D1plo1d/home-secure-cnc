@@ -16,7 +16,7 @@ page has the same interface and slices nothing: it reads STEP files (`web/step`)
 ## Which slicers run
 
 A slicer says the oldest version of the interface that it can do with. Firmware says which
-versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.4.0): the newest that it knows of
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.5.0): the newest that it knows of
 each major version that it still speaks. A slicer runs if the app has **the same major version,
 and at least the minor and patch that the slicer needs**.
 
@@ -43,7 +43,8 @@ What a slicer does not know it passes over; the app answers what it does not kno
 `can`, `keep` with a `machine`, and `tools`, `scale` and `laser` of a machine. 1.2.0 has
 [reading other files](#reading-other-files), and what a mill needs: `spindle` of a machine, `stock` and
 `thick` in `on`, and `does` with depths and with layers. 1.3.0 has machines with a `needle`, and `at`. 1.4.0
-has `sees`: which cameras a machine finds its way by.
+has `sees`: which cameras a machine finds its way by. 1.5.0 has `places` and `shares` of a machine, and `byHand` in
+a wish.
 
 ## Which slicer a printer has
 
@@ -51,7 +52,7 @@ There is one for each thing that they do: what prints, what mills, what reads fi
 laser, what makes circuit boards, and one that does nothing and is **the lists**: 617 printers for the
 [setup](setup.md) and 13,616 filaments by barcode (`Role` in `proto/shop.proto`). All of this is the same for
 each of them. None is in the firmware, which would have no room for them, but only the releases that it was
-built with (`hs_slicer::RELEASES`), to know what to ask for: 3.9 MB in all.
+built with (`hs_slicer::RELEASES`), to know what to ask for: 4.1 MB in all.
 
 **With an SD card** the printer keeps them on it, for everybody who uses it. They get there in any of
 these ways, whichever is first:
@@ -140,7 +141,7 @@ can do with. The app looks in its own version first, and then in each minor belo
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1.4.0
+## The interface, version 1.5.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -149,7 +150,7 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: "1.4.0" }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.5.0" }, "*", [port])
 ```
 
 That is the version that the app has, of the major version that the slicer needs. Everything else
@@ -176,7 +177,7 @@ kept. The slicer says
 | `{ opened: true, can }` | it has heard `open`. Within 20 seconds, or the app takes it away. `can` is a list of what it can be opened for; without it, `["models", "profile"]` |
 | `{ closed: true, say }` | it is done; the app is seen again, and may show a sentence |
 | `{ ask, send: { name, data, machines } }` | put this G-code on the printer, a `Uint8Array`, for these machines by number (none: any). The answer is the file's number |
-| `{ ask, queue: { name, copies, parts } }` | print it. A part is `{ name, copies, files, wish }`: the numbers of files that are each one way to make it, and a wish of `{ kind, colour, machine }`, all of which may be left out |
+| `{ ask, queue: { name, copies, parts } }` | print it. A part is `{ name, copies, files, wish }`: the numbers of files that are each one way to make it, and a wish of `{ kind, colour, machine, byHand }`, all of which may be left out. With several filaments the file says which ([`shop.md`](shop.md#several-filaments)), and `byHand` that somebody changes them who knows that |
 | `{ ask, keep, machine }` | keep this text for the machine of that number, or else for the one that `open: "profile"` was about. It is given back as `profile`, and to no other slicer but the laser's, the mill's and the one for circuit boards, which share one: each leaves alone what is not its own |
 | `{ doing }`, `{ shown }`, `{ made }` | after `open: "jobs"`: [below](#many-parts-at-once) |
 
@@ -203,6 +204,8 @@ A machine is found by its place in the list:
 | `nozzle`, `finest` | the nozzle, and the thinnest layer, in µm |
 | `heat` | the hottest that the nozzle and the bed may be, in °C; 0 for none |
 | `loaded` | what is in it, if known: `{ kind, colour, called }`, such as `PLA`, `#2f6fc4`, `blue` |
+| `places` | if there are several that filament comes from: a list of `{ name, loaded }`, such as `Head 2` |
+| `shares` | all of those end in one nozzle, as with a changer; otherwise each has its own |
 | `idle` | it is doing nothing now |
 | `profile` | the text that this slicer has kept for it, or empty |
 

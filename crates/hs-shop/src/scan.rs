@@ -315,7 +315,8 @@ impl Scanner {
             "nozzle_diameter" => needs.nozzle = micrometres(first).unwrap_or(needs.nozzle),
             "filament_type" if value.len() < 400 => self.kinds = value.into(),
             "filament_colour" | "extruder_colour"
-                if value.starts_with('#') && value.len() < 400 =>
+                // Whichever colour will do has none: `;#c8372d`.
+                if value.trim_start_matches(';').starts_with('#') && value.len() < 400 =>
             {
                 self.colours = value.into();
             }
@@ -757,5 +758,21 @@ mod tests {
             (needs.filament, needs.model.as_str()),
             (2270.05, "Bambu Lab P1S")
         );
+    }
+
+    #[test]
+    fn a_filament_may_be_of_any_colour() {
+        let needs = scan(
+            ";filament_type = PLA;PLA\n;filament_colour = #ffc924;#ffc924\nT0\nG28\nM83\n\
+             G1 X10 Y10 Z0.2 E9\nT1\nG1 X20 E9\n;filament_type = PLA;PETG\n\
+             ;filament_colour = ;#C8372D\n",
+        );
+        let said: Vec<_> = needs.filaments.iter().map(|f| &f.material).collect();
+        assert_eq!(
+            (said[0].kind.as_str(), said[0].colour.as_str()),
+            ("PLA", "")
+        );
+        let second = (said[1].kind.as_str(), said[1].colour.as_str());
+        assert_eq!(second, ("PETG", "#c8372d"));
     }
 }

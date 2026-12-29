@@ -17,7 +17,7 @@ in.
 The app takes models (STL, OBJ, 3MF, STEP) as well as G-code, and slices them itself, in
 the browser: `web/slicer`, with Cura ported to WebAssembly
 ([cura-wasm](https://github.com/D1plo1d/cura-wasm)). The app gets the
-slicer when somebody has a model, 0.9 MB: from the device's SD card, which works without the
+slicer when somebody has a model, 1.1 MB: from the device's SD card, which works without the
 internet, or if there is no card from the browser, which has got it once. There is no other
 server to trust. Models never leave the browser.
 [Where the slicer is](#where-the-slicer-is) says how the device came by it.
@@ -178,7 +178,25 @@ several filaments to others.
 ([how](machine.md#after-a-power-cut)). Where one nozzle serves for all, the app and the printer's
 screen say which filament has to come out of it before somebody has it carry on.
 
-**Not there:** slicing for several filaments in the app (add a file from another slicer); a sensor for each place, as the one there is feels what
+**Slicing for several** is in the app too, with *Colour* among the buttons of a model. A model is all of one
+filament, or has others painted on it with a brush. What is loaded comes first, and then the usual colours;
+each has a kind of its own, so one can be PLA and another PETG. The layers are shown in those
+colours. The file is for printers with room for all of them, if there are any, or else for those where somebody
+changes them, and how often is said above "Print it", so nobody asks again.
+
+- With a head for each, a small tower (20 mm) is printed beside the models, where each head gets going.
+- With a changer 140 mm³ of each filament go into the tower after each change, which is what PrusaSlicer takes
+  for one. How wide that makes it goes by the layers and by how many filaments there are, up to a third of the bed.
+  The first filament is chosen once the nozzle is hot and the printer has homed, and not before anything
+  else as Cura does it.
+- By hand there is no tower: whoever changes it has pushed out what was left.
+- All of that can be changed under "More settings" (*Dual Extrusion*).
+- The tower gets a place where there is room. If there is none, the models are laid out anew, and if that does
+  not help either, the app says so.
+- Belts print with one filament at a time: Cura has no tower for them.
+
+**Not there:** colours that a 3MF file has in it already (paint them on, or add G-code from another slicer), and two files
+that belong into each other: each stands by itself; a sensor for each place, as the one there is feels what
 goes into the first print head, or behind a changer.
 
 ## A print that was cut short
@@ -432,4 +450,4 @@ one's app, it also sends that one what its machines say twice a second.
 
 ## Not built yet
 
-Slicing in the app for several filaments ([what there is](#several-filaments)).
+Reading the colours that a 3MF file already has ([what there is](#several-filaments)).

@@ -13,7 +13,7 @@ set -eu
 from="$(cd "$1" && pwd)"
 cd "$(dirname "$0")/cura"
 test -z "$(git -C "$from" status --porcelain --untracked-files=no)" || { echo "$from has changes that are not committed" >&2; exit 1; }
-for name in dom view scene tools settings core; do cp "$from/web/src/$name.js" .; done
+for name in dom view scene paint tools settings core; do cp "$from/web/src/$name.js" .; done
 cp "$from/LICENSE.md" "$from/LICENSE-AGPL-3.0" "$from/LICENSE-LGPL-3.0" .
 python3 - "$from/web/dist" <<'P'
 import json, pathlib, sys
