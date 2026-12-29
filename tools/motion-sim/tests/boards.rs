@@ -1148,7 +1148,7 @@ fn chips_say_how_warm_the_air_is() {
     assert!(reads(&machine), "{:?}", status(&machine).extras);
     // It is warmer than it may be.
     machine.blocks[5].set(80.0);
-    let hot = State::Stopped(Fault::Heat(5, hs_cnc::HeatFault::Sensor));
+    let hot = State::Stopped(Fault::Heat(5, hs_cnc::HeatFault::TooHot));
     assert!(machine.until(15, |machine| status(machine).state == hot));
 }
 
