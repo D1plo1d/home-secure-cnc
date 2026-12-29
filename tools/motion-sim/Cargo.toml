@@ -14,6 +14,7 @@ hs-motion.workspace = true
 hs-cnc.workspace = true
 hs-boards.workspace = true
 hs-macro.workspace = true
+hs-shake.workspace = true
 
 [lints]
 workspace = true

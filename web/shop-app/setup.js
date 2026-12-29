@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "display_status", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => name.startsWith("thermistor ");
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
@@ -34,13 +34,13 @@ globalThis.hsSetup = (() => {
   /** What else has lines of G-code in it, and which of its settings do. */
   const SAYS = { idle_timeout: /^gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
   /** Places that are written each on a line of its own. */
-  const PLACES = { bed_tilt: /^points$/, quad_gantry_level: /^(points|gantry_corners)$/, z_tilt: /^(points|z_positions)$/ };
+  const PLACES = { bed_tilt: /^points$/, quad_gantry_level: /^(points|gantry_corners)$/, z_tilt: /^(points|z_positions)$/, resonance_tester: /^probe_points$/ };
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
   const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|stepper_[xyz][1-7]|board_pins(\s.*)?)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -125,7 +125,9 @@ globalThis.hsSetup = (() => {
     // So are a sensor's resistors, and what drives a motor that is wired to it.
     for (const s of ["extruder", "heater_bed"]) if (out[s] && !isWhole(out, boards, out[s].sensor_pin)) { delete out[s].pullup_resistor; delete out[s].inline_resistor; }
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
-    for (const s of Object.keys(out)) if (/^stepper_[xyz]\d/.test(s) && !isThere(s) || /^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^stepper_[xyz]\d/.test(s) && !isThere(s) || /^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin)) delete out[s];
+    // Nothing measures how the head shakes but an accelerometer on such a board.
+    if (!Object.keys(out).some((s) => /^adxl345(\s|$)/.test(s))) delete out.resonance_tester;
     // Only motors of their own can make level what they lift.
     if (!out.stepper_z1) { delete out.quad_gantry_level; delete out.z_tilt; }
     // There is one pin for these, and a wheel notices more.

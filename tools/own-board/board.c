@@ -6,14 +6,15 @@
 //
 // It is started with its name, of which its number on a CAN bus is made, and what is wired to
 // it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG]` for a TMC2209 on one wire,
-// and `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, with pins by
-// their numbers.
+// `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, and `adxl=CS` for an
+// ADXL345 on the chip's own four, with pins by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
-// bits), which drivers feel that their motor is held (16 bits), whether they have power and how
-// many frames follow (8 bits each), and the frames: identifier (16 bits), length (8 bits) and 8
-// bytes. It answers with how many frames there are and the frames, and then how many pins
+// bits), which drivers feel that their motor is held (16 bits), whether they have power, how
+// many samples an ADXL345 takes now, or 255 if its wires are off (8 bits each), those samples
+// (three times 16 bits each), how many frames follow (8 bits), and the frames: identifier (16
+// bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
@@ -368,12 +369,57 @@ uint16_t gpio_adc_read(struct gpio_adc g) {
     return 4095;
 }
 void gpio_adc_cancel_sample(struct gpio_adc g) { }
+
+// An ADXL345, which keeps up to 32 samples until it is asked for them
+static struct {
+    uint8_t is_there, is_off, pin, registers[64], count;
+    int16_t kept[32][3];
+} shakes;
+
+static void
+shakes_take(int16_t *sample)
+{
+    // Bit 3 of its register for power has it measure
+    if (!shakes.is_there || !(shakes.registers[0x2d] & 8) || shakes.count >= 32)
+        return;
+    memcpy(shakes.kept[shakes.count++], sample, 6);
+}
+
+static void
+shakes_transfer(uint8_t receive_data, uint8_t len, uint8_t *data)
+{
+    uint8_t at = data[0] & 0x3f;
+    if (shakes.is_off) {
+        memset(data, 0xff, len);
+        return;
+    }
+    if (!(data[0] & 0x80)) {
+        if (len > 1)
+            shakes.registers[at] = data[1];
+        if (at == 0x2d)
+            shakes.count = 0;
+        return;
+    }
+    // From its data on, to how many samples it has left
+    shakes.registers[0] = 0xe5;
+    if (at == 0x32 && len > 6) {
+        memcpy(&shakes.registers[0x32], shakes.kept[0], 6);
+        if (shakes.count)
+            memmove(shakes.kept[0], shakes.kept[1], 6 * --shakes.count);
+    }
+    shakes.registers[0x39] = shakes.count;
+    for (int i = 1; receive_data && i < len; i++)
+        data[i] = shakes.registers[(at + i - 1) & 0x3f];
+}
+
 struct spi_config spi_setup(uint32_t bus, uint8_t mode, uint32_t rate) {
     return (struct spi_config){ };
 }
 void spi_prepare(struct spi_config config) { }
 void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
+    if (shakes.is_there && !outputs[shakes.pin] && len)
+        return shakes_transfer(receive_data, len, data);
     for (int i = 0; i < driver_count; i++) {
         struct driver *d = &drivers[i];
         if (!d->is_spi || outputs[d->pin])
@@ -520,6 +566,13 @@ exchange(void)
     get(&held, 2);
     get(&powered, 1);
     get(&count, 1);
+    shakes.is_off = count == 255;
+    for (count = shakes.is_off ? 0 : count; count; count--) {
+        int16_t sample[3];
+        get(sample, 6);
+        shakes_take(sample);
+    }
+    get(&count, 1);
     if (powered && !was) {
         for (int i = 0; i < driver_count; i++) {
             memset(drivers[i].registers, 0, sizeof(drivers[i].registers));
@@ -593,7 +646,10 @@ main(int argc, char **argv)
         struct driver *d = &drivers[driver_count];
         if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
-        else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]
+        else if (sscanf(argv[i], "adxl=%d", &p[0]) == 1) {
+            shakes.is_there = outputs[p[0]] = 1;
+            shakes.pin = p[0];
+        } else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]
                         , &p[3], &p[4]) >= 4) {
             *d = (struct driver){ .is_spi = 1, .pin = p[0], .clock = p[1]
                                   , .in = p[2], .out = p[3], .diag = p[4] };

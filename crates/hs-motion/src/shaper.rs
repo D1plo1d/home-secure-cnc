@@ -178,6 +178,11 @@ impl Shaper {
         Self { impulses }
     }
 
+    /// The parts that it makes a move in: how many seconds after the first each is, and its share.
+    pub fn impulses(&self) -> impl Iterator<Item = (f32, f32)> {
+        self.impulses.into_iter().filter(|(_, share)| *share > 0.0)
+    }
+
     /// How late the shaped motion runs on average, in samples.
     pub(crate) fn lag(&self) -> f32 {
         self.impulses

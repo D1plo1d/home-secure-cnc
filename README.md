@@ -93,6 +93,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
 | `crates/hs-boards` | what is said to boards that a printer has of its own |
+| `crates/hs-shake` | which input shaper suits a head, from what an accelerometer on it says |
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
@@ -136,10 +137,9 @@ build it.
 
 Some parts keep the licences they came with, and may be combined with the rest:
 
-- `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, `plan.rs`, `shaper.rs` and `delta.rs` in
-  `crates/hs-motion/src`, and `clock.rs`, `driver.rs`, `line.rs`, `steps.rs` and `wire.rs` in
-  `crates/hs-boards/src`, follow Klipper's code and are under
-  version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
+- `crates/hs-shake` and some files of `crates/hs-boards`, `crates/hs-cnc`, `crates/hs-macro` and
+  `crates/hs-motion` follow Klipper's code and are under
+  version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0): each says so at its top.
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
 - What reads STEP files is Open CASCADE, by way of occt-import-js, under the LGPL 2.1

@@ -204,6 +204,14 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
     }
 }
 
+/// What it does while it moves by itself to find something out.
+pub fn homes(status: &Status) -> &'static str {
+    match status.shakes {
+        Some(_) => "Finding out how it shakes",
+        None => "Finding its place",
+    }
+}
+
 pub fn trouble(trouble: Trouble) -> &'static str {
     match trouble {
         Trouble::Unreadable => "a line of the file could not be read",
@@ -216,6 +224,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Unsteady => "the probe is not steady",
         Trouble::Uneven => "the bed's screws need a turn",
         Trouble::Macro => "a macro went wrong",
+        Trouble::NoShake => "the accelerometer says nothing",
     }
 }
 

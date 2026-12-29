@@ -16,6 +16,7 @@ use hs_boards::Wiring;
 use hs_cnc::{Boards, Command, Ended, State};
 use motion_sim::board::{MAIN_UUID, Sim, UUID, built};
 use motion_sim::machine::Machine;
+use motion_sim::rings::Rings;
 
 /// Where a nozzle that is to find out how high it is presses on something.
 static PAD: OnceLock<[f64; 2]> = OnceLock::new();
@@ -85,6 +86,8 @@ fn main() {
         let corners = [[at[0], at[1]], [at[2], at[3]]];
         machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
     }
+    // And its head rings, if something on it can tell.
+    machine.rings = profile.more.shakes.map(|_| Rings::new([52.0, 37.0]));
     let belt = profile_is_belt(&config);
     let up_is = if belt { 1 } else { 2 };
     let ready = machine.until(40, |machine| {
@@ -142,7 +145,9 @@ fn main() {
         }
         last = at;
         let status = machine.controller.status();
-        let is = (status.state, status.homed, status.heat_target, status.tells);
+        let shakes = status.shakes.map(|(axis, _)| axis);
+        let told = (status.tells, shakes);
+        let is = (status.state, status.homed, status.heat_target, told);
         if before.replace(is) != Some(is) {
             println!(
                 "{:7.1} s: {:?}, homed {:?}, heats {:?}, at {:.3?}, {:?}",

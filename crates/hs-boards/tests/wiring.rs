@@ -231,3 +231,50 @@ fn several_boards_share_the_work() {
     assert_eq!(names, ["EBB", "TWO"]);
     assert!(wiring.takes().fan);
 }
+
+/// What says how the head shakes, and the bed, if that has one of its own.
+#[test]
+fn accelerometers_are_asked_by_their_boards() {
+    let with = |more: &str| {
+        let text = format!("{more}\nprobe_points: 100, 100, 20\n[home_secure]");
+        read("[home_secure]", &text)
+    };
+    let one = with("[adxl345]\ncs_pin: EBB:PB12\n[resonance_tester]\naccel_chip: adxl345").unwrap();
+    let [shakes] = &one.boards[0].shakes[..] else {
+        panic!("{:?}", one.boards[0].shakes)
+    };
+    assert_eq!(shakes.axes, [true; 2]);
+    let Wires::Spi {
+        cs,
+        soft: None,
+        bus: None,
+        speed: 5_000_000,
+        ..
+    } = &shakes.wires
+    else {
+        panic!("{shakes:?}")
+    };
+    assert_eq!(*cs, pin("PB12", 0, false));
+
+    let two = "[adxl345 head]\ncs_pin: EBB:PB12\nspi_software_sclk_pin: EBB:PB10\n\
+               spi_software_mosi_pin: EBB:PB11\nspi_software_miso_pin: EBB:PB2\n\
+               [adxl345 bed]\ncs_pin: BED:PA1\nspi_bus: spi1\n[mcu BED]\ncanbus_uuid: 112233445566\n\
+               [resonance_tester]\naccel_chip_x: adxl345 head\naccel_chip_y: adxl345 bed";
+    let two = with(two).unwrap();
+    let axes = |board: usize| two.boards[board].shakes[0].axes;
+    assert_eq!((axes(0), axes(1)), ([true, false], [false, true]));
+
+    // One that is wired to something else is not there, and one of another kind.
+    for other in ["[adxl345]\ncs_pin: rpi:None", "[lis2dw]\ncs_pin: EBB:PB12"] {
+        let chip = other[1..].split(']').next().unwrap();
+        let none = with(&format!("{other}\n[resonance_tester]\naccel_chip: {chip}")).unwrap();
+        assert_eq!(none.boards[0].shakes, []);
+    }
+    let text =
+        "[adxl345]\ncs_pin: EBB:PB12\n[resonance_tester]\naccel_chip: adxl345\n[home_secure]";
+    let missing = read("[home_secure]", text).unwrap_err();
+    assert_eq!(
+        (&*missing.0, &*missing.1),
+        ("resonance_tester", "probe_points")
+    );
+}

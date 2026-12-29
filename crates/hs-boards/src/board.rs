@@ -374,6 +374,9 @@ impl Board {
         if let Some(lights) = &mut program.lights {
             (lights.told, lights.shown, lights.asked) = (0, false, None);
         }
+        for shakes in &mut program.shakes {
+            shakes.forget();
+        }
     }
 
     /// Says something with these parts, if the board knows how.
@@ -651,6 +654,7 @@ impl Board {
             }
         }
         self.see_to_arms(now);
+        self.see_to_shakes(now);
     }
 
     /// Lets one driver after the other be told what it has to be.
@@ -686,6 +690,60 @@ impl Board {
                 }
             }
         }
+    }
+
+    /// Has an accelerometer begin to measure, or end.
+    fn see_to_shakes(&mut self, now: u64) {
+        let is_late = self.line.room() < SPARE;
+        let Some(program) = self.program.as_mut().filter(|_| !is_late) else {
+            return;
+        };
+        let mut all = program.shakes.iter_mut();
+        let Some(shakes) = all.find(|shakes| shakes.is_on != shakes.wanted) else {
+            return;
+        };
+        let ([oid, wires], on) = (shakes.oids, shakes.wanted);
+        shakes.is_on = on;
+        let rest = if on {
+            self.ticks(crate::shakes::RESTS)
+        } else {
+            0
+        };
+        for pair in crate::shakes::told(on) {
+            let last = Some(pair) == crate::shakes::told(true).last();
+            if on && last {
+                // What a Klipper of before 2024 wants to know as well.
+                let clock = self.at(now + self.way.ahead()) as u32;
+                let parts = [(P::Oid, oid), (P::Clock, clock), (P::Rest, rest)];
+                self.tell(Say::Shakes, &parts, &[]);
+            }
+            self.tell(Say::SpiSend, &[(P::Oid, wires)], &pair);
+        }
+        if !on {
+            self.tell(Say::Shakes, &[(P::Oid, oid)], &[]);
+        }
+    }
+
+    /// Has the accelerometer for this axis measure, or none. Whether there is one.
+    pub(crate) fn set_shakes(&mut self, axis: Option<u8>) -> bool {
+        let program = self.program.as_mut().filter(|_| self.step == Step::Ready);
+        let mut any = false;
+        for shakes in program.into_iter().flat_map(|program| &mut program.shakes) {
+            let mut wanted = axis.is_some_and(|axis| shakes.axes[usize::from(axis)]);
+            wanted &= !any;
+            any |= wanted;
+            if wanted && !shakes.wanted {
+                shakes.begin();
+            }
+            shakes.wanted = wanted;
+        }
+        any
+    }
+
+    /// The one of its accelerometers that measures.
+    pub(crate) fn shakes(&mut self) -> Option<&mut crate::shakes::Shakes> {
+        let program = self.program.as_mut()?;
+        program.shakes.iter_mut().find(|shakes| shakes.wanted)
     }
 
     fn see_to_lights(&mut self, now: u64) {
@@ -1229,6 +1287,14 @@ impl Board {
                 let driver = driver.filter(|driver| driver.oid == oid);
                 if driver.is_some_and(|driver| driver.hear(now, bytes).is_err()) {
                     self.fails(now, BoardFault::Driver);
+                }
+            }
+            Hear::Shakes | Hear::OldShakes => {
+                let sequence = part(P::Sequence) as u16;
+                let shakes = self.program.as_mut().map(|p| &mut p.shakes);
+                let mut shakes = shakes.into_iter().flatten();
+                if let Some(shakes) = shakes.find(|shakes| shakes.oids[0] == oid) {
+                    shakes.hear(now, sequence, bytes);
                 }
             }
             Hear::Shown => {

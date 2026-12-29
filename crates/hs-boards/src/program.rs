@@ -9,9 +9,10 @@
 //! and from what it says that it understands. The core with the motors only has to say it.
 
 use crate::driver::Driver;
+use crate::shakes::Shakes;
 use crate::wire::Text;
-use crate::wiring::{Board, Motor, Wires};
-use crate::words::{Form, Part as P, Say, Words};
+use crate::wiring::{Accelerometer, Board, Motor, Wires};
+use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Colour, Does, Order, PRESSED, SWITCHES, Thermistor};
@@ -125,7 +126,7 @@ pub(crate) struct Lights {
 /// All that a board is told.
 pub struct Program {
     pub(crate) says: [Option<Form>; Say::ALL.len()],
-    pub(crate) hears: [Option<Form>; crate::words::Hear::ALL.len()],
+    pub(crate) hears: [Option<Form>; Hear::ALL.len()],
     pub(crate) whys: [[Option<u32>; 4]; 2],
     pub(crate) speed: f32,
     pub(crate) analog: u32,
@@ -140,6 +141,7 @@ pub struct Program {
     pub(crate) sensors: Vec<Sensor>,
     pub(crate) switches: Vec<Switch>,
     pub(crate) lights: Option<Lights>,
+    pub(crate) shakes: Vec<Shakes>,
 }
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {
@@ -192,6 +194,40 @@ impl Maker<'_> {
 
     fn ticks(&self, seconds: f32) -> u32 {
         (f64::from(seconds) * f64::from(self.words.speed)) as u32
+    }
+
+    /// How something is spoken to by four wires.
+    fn wires(&mut self, oid: u32, wires: &Wires) -> Option<()> {
+        let Wires::Spi {
+            soft, bus, speed, ..
+        } = wires
+        else {
+            return Some(());
+        };
+        let words = self.words;
+        let Some([miso, mosi, clock]) = soft else {
+            let parts = [
+                (P::Oid, oid),
+                (P::Bus, words.bus(bus.as_deref())?),
+                (P::Mode, 3),
+                (P::Rate, *speed),
+            ];
+            return self.tell(Say::HardSpi, &parts, &[]);
+        };
+        let parts = [
+            (P::Oid, oid),
+            (P::Miso, words.pin(&miso.name)?),
+            (P::Mosi, words.pin(&mosi.name)?),
+            (P::Sclk, words.pin(&clock.name)?),
+            (P::Mode, 3),
+            (P::Rate, *speed),
+            (P::PulseTicks, self.ticks(1.0 / *speed as f32)),
+        ];
+        let say = match words.can(Say::SoftSpi) {
+            true => Say::SoftSpi,
+            false => Say::OldSoftSpi,
+        };
+        self.tell(say, &parts, &[])
     }
 
     fn out(&mut self, pin: u32, value: bool, at_last: bool, longest: f32) -> Option<u32> {
@@ -264,7 +300,6 @@ impl Program {
         ] {
             words.can(say).then_some(())?;
         }
-        use crate::words::Hear;
         for hear in [
             Hear::Config,
             Hear::Clock,
@@ -303,10 +338,14 @@ impl Program {
             sensors: Vec::new(),
             switches: Vec::new(),
             lights: None,
+            shakes: Vec::new(),
         };
         out.add_motors(&mut maker, &board.motors)?;
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
+        }
+        for one in &board.shakes {
+            out.add_shakes(&mut maker, one)?;
         }
         // The first says how many things there are, which nobody knew before.
         let mut first = Maker {
@@ -394,7 +433,7 @@ impl Program {
                             ];
                             maker.tell(Say::ConfigUart, &parts, &[])?;
                             words.can(Say::Uart).then_some(())?;
-                            words.tells(crate::words::Hear::Uart).then_some(())?;
+                            words.tells(Hear::Uart).then_some(())?;
                             wires.push((&driver.wires, oid));
                             oid
                         }
@@ -412,7 +451,7 @@ impl Program {
                             maker.tell(Say::ConfigSpi, &parts, &[])?;
                             words.can(Say::SpiSend).then_some(())?;
                             words.can(Say::Spi).then_some(())?;
-                            words.tells(crate::words::Hear::Spi).then_some(())?;
+                            words.tells(Hear::Spi).then_some(())?;
                             wires.push((&driver.wires, oid));
                             oid
                         }
@@ -422,38 +461,33 @@ impl Program {
             }
         }
         for (wires, oid) in wires {
-            let Wires::Spi {
-                soft, bus, speed, ..
-            } = wires
-            else {
-                continue;
-            };
-            let words = maker.words;
-            let Some([miso, mosi, clock]) = soft else {
-                let parts = [
-                    (P::Oid, oid),
-                    (P::Bus, words.bus(bus.as_deref())?),
-                    (P::Mode, 3),
-                    (P::Rate, *speed),
-                ];
-                maker.tell(Say::HardSpi, &parts, &[])?;
-                continue;
-            };
-            let parts = [
-                (P::Oid, oid),
-                (P::Miso, words.pin(&miso.name)?),
-                (P::Mosi, words.pin(&mosi.name)?),
-                (P::Sclk, words.pin(&clock.name)?),
-                (P::Mode, 3),
-                (P::Rate, *speed),
-                (P::PulseTicks, maker.ticks(1.0 / *speed as f32)),
-            ];
-            let say = match words.can(Say::SoftSpi) {
-                true => Say::SoftSpi,
-                false => Say::OldSoftSpi,
-            };
-            maker.tell(say, &parts, &[])?;
+            maker.wires(oid, wires)?;
         }
+        Some(())
+    }
+
+    /// An accelerometer. It is no reason not to print that a board does not know how to ask it.
+    fn add_shakes(&mut self, maker: &mut Maker<'_>, one: &Accelerometer) -> Option<()> {
+        let words = maker.words;
+        let says = [Hear::Shakes, Hear::OldShakes];
+        let knows = words.can(Say::ConfigShakes)
+            && words.can(Say::Shakes)
+            && words.can(Say::SpiSend)
+            && says.iter().any(|hear| words.tells(*hear));
+        let Wires::Spi { cs, .. } = &one.wires else {
+            return Some(());
+        };
+        if !knows {
+            return Some(());
+        }
+        let wires = maker.oid();
+        let pin = words.pin(&cs.name)?;
+        let parts = [(P::Oid, wires), (P::Pin, pin), (P::CsHigh, 0)];
+        maker.tell(Say::ConfigSpi, &parts, &[])?;
+        maker.wires(wires, &one.wires)?;
+        let oid = maker.oid();
+        maker.tell(Say::ConfigShakes, &[(P::Oid, oid), (P::Wires, wires)], &[])?;
+        self.shakes.push(Shakes::new([oid, wires], one.axes));
         Some(())
     }
 
@@ -521,10 +555,7 @@ impl Program {
                 };
                 if notes.is_some() {
                     maker.words.can(Say::Look).then_some(())?;
-                    maker
-                        .words
-                        .tells(crate::words::Hear::Looked)
-                        .then_some(())?;
+                    maker.words.tells(Hear::Looked).then_some(())?;
                 }
                 let oid = maker.oid();
                 maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;

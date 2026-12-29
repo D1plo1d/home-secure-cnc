@@ -57,6 +57,7 @@ impl Bench {
             motors: motors.iter().map(motor).collect(),
             jobs: Vec::new(),
             stalls: [None; 3],
+            shakes: Vec::new(),
         };
         let wiring = Wiring {
             is_bus_on_usb: false,

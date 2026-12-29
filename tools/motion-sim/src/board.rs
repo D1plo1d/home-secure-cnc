@@ -85,6 +85,8 @@ struct Own {
     inputs: [u64; 2],
     analog: [u16; 8],
     held: u16,
+    /// What its accelerometer has measured, if it has one.
+    shook: Option<Vec<[i16; 3]>>,
     /// What it has said, and is still to go over the bus or its wire.
     says: VecDeque<Frame>,
     /// When its wire is free again, there and back.
@@ -112,6 +114,8 @@ pub struct Sim {
     pub powered: bool,
     /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
+    /// Whether an accelerometer that is wired to one is there, and says anything.
+    pub has_accelerometer: bool,
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
@@ -150,6 +154,7 @@ impl Sim {
             plugged: true,
             powered: true,
             sensor_in: true,
+            has_accelerometer: true,
             loses: None,
             frames: 0,
             lacks: None,
@@ -249,6 +254,13 @@ impl Sim {
     /// What this chip knows of what their sensors read.
     pub(crate) fn read(&self, ms: u32, readings: &mut [Option<f32>]) {
         self.boards.read(u64::from(ms) * 1000, readings);
+    }
+
+    /// What an accelerometer measures in this millisecond.
+    pub(crate) fn shook(&mut self, samples: &[[i16; 3]]) {
+        for shook in self.own.iter_mut().filter_map(|own| own.shook.as_mut()) {
+            shook.extend(samples);
+        }
     }
 
     pub(crate) fn set(&mut self, ms: u32, outputs: &Outputs, holds: bool) {
@@ -476,7 +488,8 @@ impl Sim {
                 let own = &mut self.own[i];
                 let from = own.ticks(start + at);
                 let until = own.ticks(start + end);
-                let (frames, events) = own.exchange(from, until, &heard, self.powered);
+                let (frames, events) =
+                    own.exchange(from, until, &heard, (self.powered, self.has_accelerometer));
                 if core::mem::take(&mut own.anew) {
                     own.begun = start + end;
                 }
@@ -637,6 +650,11 @@ impl Own {
                 }
             });
         }
+        for one in &board.shakes {
+            if let Wires::Spi { cs, soft: None, .. } = &one.wires {
+                arguments.push(format!("adxl={}", number(&cs.name)));
+            }
+        }
         let kind = match board.at {
             At::Can(_) => "can",
             _ => "serial",
@@ -682,6 +700,7 @@ impl Own {
             inputs: [u64::MAX; 2],
             analog: [4095; 8],
             held: 0,
+            shook: (!board.shakes.is_empty()).then(Vec::new),
             says: VecDeque::new(),
             busy: [0.0; 2],
             hears: VecDeque::new(),
@@ -699,7 +718,7 @@ impl Own {
         from: u64,
         until: u64,
         heard: &[Frame],
-        powered: bool,
+        (powered, has_accelerometer): (bool, bool),
     ) -> (Vec<Frame>, Vec<(u64, u8, bool)>) {
         let mut out = Vec::new();
         out.extend(from.to_le_bytes());
@@ -712,6 +731,15 @@ impl Own {
             .for_each(|is| out.extend(is.to_le_bytes()));
         out.extend(self.held.to_le_bytes());
         out.push(u8::from(powered));
+        let shook = self.shook.iter_mut().flat_map(core::mem::take);
+        let shook: Vec<_> = shook.filter(|_| has_accelerometer).collect();
+        out.push(if has_accelerometer {
+            shook.len() as u8
+        } else {
+            255
+        });
+        let shook = shook.into_iter().flatten();
+        shook.for_each(|is| out.extend(is.to_le_bytes()));
         out.push(heard.len() as u8);
         for frame in heard {
             out.extend(frame.id.to_le_bytes());

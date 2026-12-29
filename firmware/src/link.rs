@@ -20,7 +20,9 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
 use hs_boards::{BOARDS, Boards, Program, Wiring, Words};
-use hs_cnc::{Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status};
+use hs_cnc::{
+    Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Shaken, Status,
+};
 use hs_shop::Drive;
 
 /// The most bytes of a job handed over at once.
@@ -71,6 +73,10 @@ struct Post {
     colours: [Colour; COLOURS],
     told_colours: usize,
     chain: Option<Option<(u16, Order)>>,
+    /// What an accelerometer has measured, with room for [`SHAKES`] if there is one, and whether
+    /// some of it had none. That room is the other core's to give and to take.
+    shaken: Vec<Shaken>,
+    skips: bool,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
     /// The USB port, once it is known that a board of the printer's own is on it.
@@ -87,6 +93,11 @@ enum Reading {
     /// It has been read, and the core with the motors does not know yet.
     IsRead,
 }
+
+/// How much of what an accelerometer measures waits here: more than a second of that. And what
+/// says that it begins and ends always has room.
+const SHAKES: usize = 4096;
+const ENDS: usize = 4;
 
 /// The most that lights are told at a time.
 const COLOURS: usize = 16;
@@ -127,6 +138,8 @@ impl Link {
             colours: [const { Colour::NONE }; COLOURS],
             told_colours: 0,
             chain: None,
+            shaken: Vec::new(),
+            skips: false,
             alive: false,
             port: None,
         })))
@@ -257,6 +270,25 @@ impl Link {
         });
     }
 
+    /// Takes what an accelerometer has measured: `measure` hands it on.
+    pub fn shaken(&self, measure: impl FnOnce(&mut dyn FnMut(Shaken)) -> bool) -> bool {
+        self.with(|post| {
+            let (shaken, skips) = (&mut post.shaken, &mut post.skips);
+            measure(&mut |now| {
+                let room = shaken.capacity() - shaken.len();
+                let is_sample = matches!(now, Shaken::Sample(_));
+                if room <= ENDS && is_sample || room == 0 {
+                    *skips = true;
+                    return;
+                }
+                if room > ENDS && core::mem::take(skips) {
+                    shaken.push(Shaken::Skips);
+                }
+                shaken.push(now);
+            })
+        })
+    }
+
     /// Which lights there are in a chain from now on.
     pub fn say_chain(&self, chain: Option<(u16, Order)>) {
         self.with(|post| (post.chain, post.told_colours) = (Some(chain), 0));
@@ -306,6 +338,8 @@ pub struct Remote {
     wiring: Arc<Wiring>,
     /// What one of them has not got.
     lacks: Option<String>,
+    /// Room for what its accelerometer measures while the other core has the other.
+    room: Vec<Shaken>,
 }
 
 impl Remote {
@@ -338,6 +372,7 @@ impl Remote {
             status,
             wiring: Arc::default(),
             lacks: None,
+            room: Vec::new(),
         }
     }
 
@@ -432,6 +467,13 @@ impl Drive for Remote {
         self.lacks.as_deref()
     }
 
+    fn shaken(&mut self, tell: &mut dyn FnMut(&Shaken)) {
+        self.room.clear();
+        self.link
+            .with(|post| core::mem::swap(&mut post.shaken, &mut self.room));
+        self.room.iter().for_each(tell);
+    }
+
     fn set_up(&mut self, settings: &Settings, wiring: Wiring) -> bool {
         let wiring = Arc::new(wiring);
         let settings = Box::new(*settings);
@@ -454,7 +496,15 @@ impl Drive for Remote {
         drop(left);
         let is_so = answer == Some(Ok(()));
         if is_so {
+            let shakes = wiring.boards.iter().any(|board| !board.shakes.is_empty());
             self.wiring = wiring;
+            let room = if shakes { SHAKES } else { 0 };
+            self.room = Vec::with_capacity(room);
+            let other = Vec::with_capacity(room);
+            drop(
+                self.link
+                    .with(|post| core::mem::replace(&mut post.shaken, other)),
+            );
         }
         is_so
     }

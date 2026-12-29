@@ -18,9 +18,10 @@ use alloc::vec::Vec;
 use hs_boards::Wiring;
 use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
-    SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
+    SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
 };
 use hs_macro::{Event, Finding, Macros};
+use hs_shake::Finder;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
@@ -64,6 +65,9 @@ pub trait Drive {
     fn lacks(&self) -> Option<&str> {
         None
     }
+    /// Hands over what an accelerometer has measured since it was last asked:
+    /// `hs_boards::Boards::shake`.
+    fn shaken(&mut self, _tell: &mut dyn FnMut(&Shaken)) {}
 }
 
 /// Where the files are.
@@ -297,6 +301,8 @@ pub struct StationConfig {
     pub settings: String,
 }
 
+/// How much of finding out what suits a machine's head is done at once: a few milliseconds.
+const FINDS: u32 = 12;
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
@@ -547,6 +553,8 @@ pub struct Station {
     pub(crate) installed: bool,
     /// Its macros.
     pub(crate) macros: Macros,
+    /// What finds out what suits how its head shakes.
+    finder: Finder,
     /// What was wrong with one of them last.
     pub said: Option<String>,
     /// How it stood last, for what is to happen when that changes: what it did, whether nobody
@@ -568,6 +576,7 @@ impl Station {
             no,
             installed: config.settings.is_empty(),
             macros: macros(&config),
+            finder: Finder::new(),
             said: None,
             stood: (State::Idle, false, None),
             sent: 0,
@@ -1458,7 +1467,23 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// What suits how a machine's head shakes, a little at a time.
+    fn see_to_shakes(&mut self, i: usize, drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        drive.shaken(&mut |shaken| station.finder.hear(shaken));
+        let Some((axis, shaped)) = (0..FINDS).find_map(|_| station.finder.work()) else {
+            return;
+        };
+        if drive.command(Command::Shaped(axis, shaped)).is_ok()
+            && let Some(shaped) = shaped
+        {
+            station.macros.keep_shaper(axis, &shaped);
+            self.changed();
+        }
+    }
+
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
+        self.see_to_shakes(i, drive);
         self.watch_filament(i, drive);
         self.send_on_errands(i, drive);
         self.see_to_macros(i, drive);

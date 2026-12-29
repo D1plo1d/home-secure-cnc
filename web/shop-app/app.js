@@ -231,7 +231,7 @@ const NEVER = {
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
   cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
-  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", macro: "a macro of the machine could not be worked out",
+  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", macro: "a macro of the machine could not be worked out", "no shake": "its accelerometer says nothing that anything can be made of",
 };
 const REFUSAL = {
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
@@ -287,7 +287,7 @@ function progress(station) {
 function doing(station) {
   const { live, work } = station;
   switch (live.state) {
-    case "homing": return "Finding its place";
+    case "homing": return live.shakes ? (live.shakes[1] ? `Shaking at ${Math.round(live.shakes[1])} Hz along ${"XY"[live.shakes[0]]}` : "Finding out how it shakes") : "Finding its place";
     case "errand": return "Running a macro";
     case "running": return live.heating ? "Warming up" : live.cools ? "Letting the nozzle cool, so that it does not drip" : live.uses === "printer" ? "Printing" : "Cutting";
     case "pausing": return "Coming to a pause";
@@ -952,6 +952,7 @@ function found({ screws = [], screwTurn = 0.5, live: { told } }) {
   if (told.probe) return box(`The bed is at ${mm(told.probe[2])}`, [`At X ${Math.round(told.probe[0] / 1000)}, Y ${Math.round(told.probe[1] / 1000)}`]);
   if (told.accuracy) return box(`The probe is off by ${mm(told.accuracy[4])}`, [`From ${mm(told.accuracy[1])} to ${mm(told.accuracy[0])}, ${mm(told.accuracy[2])} on average`]);
   if (told.offset !== undefined) return box(`The nozzle goes ${mm(Math.abs(told.offset))} ${told.offset < 0 ? "lower" : "higher"}`, ["That is what it found out about how high it is over its probe."]);
+  if (told.shaper) return box(`${"XY"[told.axis]}: ${told.shaper} at ${told.hertz.toFixed(1)} Hz`, [`That leaves ${told.left.toFixed(1)}% of the ringing, up to ${Math.round(told.accel / 100) * 100} mm/s².`, "It goes by that until it is switched off. SAVE_CONFIG writes it into its settings."]);
   if (told.tilt) return box("The bed leans", [`${mm(told.tilt[0] * 100)} for 100 mm to the right, ${mm(told.tilt[1] * 100)} for 100 mm to the back`, "The nozzle follows it until the machine is switched off. To keep that, write it into its settings:", `x_adjust: ${(told.tilt[0] / 1e6).toFixed(6)}, y_adjust: ${(told.tilt[1] / 1e6).toFixed(6)}, z_adjust: ${(told.tilt[2] / 1000).toFixed(4)}`]);
   if (told.skew) return box("How far its axes are from square", ["XY", "XZ", "YZ"].filter((_, k) => told.skew[k] || !k).map((name) => `${name}: ${(told.skew[["XY", "XZ", "YZ"].indexOf(name)] / 1e6).toFixed(6)}`));
   if (!told.screws) return "";

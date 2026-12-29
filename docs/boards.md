@@ -124,6 +124,29 @@ IdeaFormer changed Klipper for that; here the same settings work:
 Not there: IdeaFormer's `SET_PROTECT_ON`, which stops a print when the nozzle is felt to knock on the belt in a certain
 rhythm. It is off there too unless somebody turns it on.
 
+## How the head rings
+
+`SHAPER_CALIBRATE` shakes the head at one frequency after the other, has an accelerometer measure what comes of that, and
+sets the [input shaper](motion.md) that suits it, for X and then for Y. It takes some minutes and is loud. `AXIS=X` does one
+of them. The app has it among the macros, as "Find out how the head shakes". What it finds counts from then on, and
+[`SAVE_CONFIG`](macros.md#without-a-job) keeps it.
+
+- The accelerometer is an ADXL345 on a board of the printer's own: `[adxl345]`, or `[adxl345 name]`, with `cs_pin`, and
+  `spi_bus` or three `spi_software_…_pin`. One that is wired to this chip, or to a Raspberry Pi, is not asked.
+- `[resonance_tester]` says which that is and where the head is shaken: `accel_chip`, or `accel_chip_x` and `accel_chip_y` if
+  the bed has one too, up to four `probe_points`, and the rest as in Klipper.
+- The head goes to and fro by a few centimetres. If there is no room for that, or the accelerometer stops talking, it comes
+  to rest and says so.
+- Not there: `TEST_RESONANCES` and its files, Z, and other accelerometers.
+
+The board asks the accelerometer 3200 times a second, which takes a third of a CAN bus at 1 Mbit/s. At 250 kbit/s it does not
+fit, and nothing is found then.
+
+The core with the motors only hands the samples on. The other core (`crates/hs-shake`) adds up how much of each frequency there
+is as they come, so that a minute of them need not be kept, and then tries 2,500 shapers on that. All of it is Klipper's:
+`tools/klipper/shapers.py` makes up heads that ring at one to three frequencies and compares, and of 250 none came out
+otherwise.
+
 ## Two printers as they come
 
 `tools/own-board/makers.mjs` prints with the settings and macros that are published for these, without a change but for
@@ -139,11 +162,10 @@ printer off the mains before you do.
 | What the app asks | how each board is connected, and how far filament has to go | how the bus is connected, that, and how far the belt goes on after a part |
 
 What is checked: homing, for the SV08 without switches; levelling its gantry and finding its nozzle's height; the row
-across the IR3's belt; a print with a pause; their start and end macros. The simulated machines are crooked on purpose, and the layers
+across the IR3's belt; a print with a pause; their start and end macros; how their heads ring. The simulated machines are crooked on purpose, and the layers
 come out within 0.01 mm of where they belong.
 
-**Not there** on either: measuring for input shaping with the accelerometer on the head (`SHAPER_CALIBRATE`). The numbers in
-`[input_shaper]` are used.
+Both have an accelerometer on the head, with which they [find out how that rings](#how-the-head-rings).
 
 ## How it works
 

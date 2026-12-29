@@ -5,6 +5,7 @@ use crate::extra::{Around, Works};
 use crate::gcode::{Value, Words};
 use crate::lift::{Levels, Lifting, Next};
 use crate::script::{LINE, LINES, Script};
+use crate::shake::{Shake, Shaking, Shaped};
 use crate::{
     Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, EXTRAS, Fan, FilamentSensor, HEAT_STEP,
     HEATERS, HeatFault, Heater, Kind, Level, Line, NOZZLE, Names, PRESSED, Probe, Profile,
@@ -16,6 +17,10 @@ use hs_motion::{
     SLOTS_PER_SAMPLE, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
+
+mod shake;
+
+use shake::Shaky;
 
 /// Bytes of the job kept at hand.
 const FED: usize = 8192;
@@ -201,6 +206,8 @@ pub enum Trouble {
     Uneven,
     /// One of the machine's macros cannot be worked out, or says that something is wrong.
     Macro,
+    /// The accelerometer says nothing, or nothing that anything can be made of.
+    NoShake,
 }
 
 /// How the last job ended.
@@ -267,6 +274,8 @@ pub enum Told {
     Skew([f32; 3]),
     /// `Z_OFFSET_CALIBRATION`: how much higher or lower the nozzle goes from now on.
     Offset(f32),
+    /// `SHAPER_CALIBRATE`: what suits X, or Y.
+    Shaped(u8, Shaped),
     /// An errand came to nothing.
     Failed(Trouble),
 }
@@ -373,6 +382,9 @@ pub enum Command {
     Trim(f32),
     /// Measures how flat the bed is.
     Level,
+    /// What was found out to suit X (0) or Y from what [`Controller::shakes`] had measured, or
+    /// nothing if nothing could be.
+    Shaped(u8, Option<Shaped>),
     /// Moves the belt on by so many millimetres, for what is on it to fall off.
     Advance(f32),
     /// At [`Reason::Height`]: the nozzle just touches a sheet this thick, in millimetres,
@@ -433,6 +445,8 @@ pub struct Inputs {
     /// Which of X, Y and Z the boards stop by themselves as soon as its motor feels its end, or
     /// with [`PRESSED`](crate::PRESSED) Z as soon as the nozzle presses on something, or none; nothing at all while that is changing: [`Controller::arms`].
     pub armed: Option<Option<u8>>,
+    /// Whether an accelerometer measures what [`Controller::shakes`] says.
+    pub shakes: bool,
 }
 
 /// What to do with everything that is not a motor.
@@ -566,6 +580,9 @@ pub struct Status {
     pub tuning: [bool; HEATERS],
     /// What they have found out: `pid_kp`, `pid_ki` and `pid_kd`.
     pub tuned: [Option<[f32; 3]>; HEATERS],
+    /// Along which axis the head is shaken to find out what suits it, 0 for X, and at which
+    /// frequency, in Hz. Zero while it is not.
+    pub shakes: Option<(u8, f32)>,
     /// How often the job did not come in time, since it began, so that the head had to slow
     /// down for no other reason.
     pub waits: u32,
@@ -617,6 +634,8 @@ enum Then {
     Feel(Purpose, Samples),
     /// A heater finds out its settings at this temperature.
     Tune(usize, f32),
+    /// The head is shaken along these axes to find out what suits them.
+    Shake([bool; 2], Shake),
     /// One motor moves by itself.
     Force(Force),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
@@ -1123,6 +1142,9 @@ pub struct Controller<const N: usize> {
     arc: Option<Arc>,
     homing: Option<Homing>,
     leveling: Option<Leveling>,
+    /// The head is being shaken, and whether something measures that.
+    shaking: Option<Shaky>,
+    measured: bool,
     returning: Option<Returning>,
     /// What is done to the job's moves, one that waits, and the loops that it is in: how often
     /// each is still to be done, and where it begins.
@@ -1345,6 +1367,8 @@ impl<const N: usize> Controller<N> {
             arc: None,
             homing: None,
             leveling: None,
+            shaking: None,
+            measured: false,
             returning: None,
             bend: Bend::NONE,
             calls: false,
@@ -1507,6 +1531,7 @@ impl<const N: usize> Controller<N> {
             holds: self.holds(),
             tuning: self.heaters.map(|h| h.is_some_and(|h| h.is_tuning())),
             tuned: self.heaters.map(|h| h.and_then(|h| h.tuned())),
+            shakes: self.shaken_at(),
             waits: self.waits.0,
             least: None,
         }
@@ -1795,6 +1820,7 @@ impl<const N: usize> Controller<N> {
                     false => Err(Refusal::TooHot),
                 }
             }
+            Command::Shaped(axis, shaped) => self.shaped(axis, shaped),
             Command::Trim(by) if self.state == State::Waiting(Reason::Height) => {
                 self.trim_over_print(by)
             }
@@ -2319,6 +2345,7 @@ impl<const N: usize> Controller<N> {
         self.engine.set_dark(true);
         self.homing = None;
         self.leveling = None;
+        self.shaking = None;
         self.returning = None;
         self.seek = None;
         (self.arms, self.halted, self.lifting) = (None, false, None);
@@ -2373,6 +2400,7 @@ impl<const N: usize> Controller<N> {
         // Where a delta's head is, nobody knows until all of it has homed.
         self.homing = None;
         self.leveling = None;
+        self.shaking = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
         (self.arms, self.halted, self.lifting) = (None, false, None);
@@ -2630,6 +2658,7 @@ impl<const N: usize> Controller<N> {
             }
             State::Homing if self.lifting.is_some() => self.lift_on(),
             State::Homing if self.leveling.is_some() => self.level_on(),
+            State::Homing if self.shaking.is_some() => self.shake_on(),
             State::Homing => self.home_on(),
             State::Running | State::Errand => self.run(),
             State::Pausing => self.pause_on(),
@@ -3185,6 +3214,7 @@ impl<const N: usize> Controller<N> {
                     false => self.fail(Trouble::TooHot),
                 }
             }
+            Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
             Then::Stands(at, homed) => self.stands_at(at, homed),
             // It counts from the end of the last move, which was a little before this.
@@ -3909,6 +3939,34 @@ impl<const N: usize> Controller<N> {
                     _ => return Err(Trouble::CannotDo),
                 }
                 self.after(Then::Tune(which, to));
+            }
+            b"SHAPER_CALIBRATE" => {
+                sound()?;
+                let shakes = self.profile.more.shakes.ok_or(Trouble::CannotDo)?;
+                let axes = match words.value("AXIS") {
+                    None => shakes.axes,
+                    Some(axis) if axis.is("X") => [true, false],
+                    Some(axis) if axis.is("Y") => [false, true],
+                    Some(_) => return Err(Trouble::CannotDo),
+                };
+                if (0..2).any(|i| axes[i] && !shakes.axes[i]) || self.is_beside() {
+                    return Err(Trouble::CannotDo);
+                }
+                let mut how = shakes.how;
+                let ([from, to], [sways, round]) = (&mut how.hertz, &mut how.sway);
+                for (value, name, range) in [
+                    (from, "FREQ_START", 1.0..=300.0),
+                    (to, "FREQ_END", 1.0..=300.0),
+                    (&mut how.faster, "HZ_PER_SEC", 0.05..=2.0),
+                    (&mut how.accel, "ACCEL_PER_HZ", 0.1..=500.0),
+                    (sways, "SWEEPING_ACCEL", 0.1..=10_000.0),
+                    (round, "SWEEPING_PERIOD", 0.0..=10.0),
+                    (&mut how.smooth, "MAX_SMOOTHING", 0.05..=100.0),
+                ] {
+                    *value = within(name, range)?.unwrap_or(*value);
+                }
+                self.check_homed()?;
+                self.after(Then::Shake(axes, how));
             }
             // What feels the bed.
             b"PROBE"
@@ -6449,6 +6507,7 @@ impl<const N: usize> Controller<N> {
         self.pressed = inputs.home;
         self.felt = inputs.probe;
         self.armed = inputs.armed;
+        self.measured = inputs.shakes;
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
         if self.tool == Kind::Laser {
             self.keep_in();

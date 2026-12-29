@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::Lifts;
-use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan, SCREWS, SKEWS, Skew};
+use crate::{Extras, FanConfig, HEATERS, HeaterConfig, NozzleFan, SCREWS, SKEWS, Shakes, Skew};
 use hs_motion::{EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
@@ -180,6 +180,8 @@ pub struct More {
     pub lifts: Option<Lifts>,
     /// How it is found out how high the nozzle is over its probe.
     pub presses: Option<Presses>,
+    /// How it is found out how the head shakes, if anything measures that.
+    pub shakes: Option<Shakes>,
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
@@ -198,6 +200,7 @@ impl More {
         tilts: [None; TILTS],
         lifts: None,
         presses: None,
+        shakes: None,
         across: [[5.0, 50.0]; 2],
     };
 }
