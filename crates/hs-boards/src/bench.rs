@@ -58,6 +58,8 @@ impl Bench {
             jobs: Vec::new(),
             stalls: [None; 3],
             shakes: Vec::new(),
+            crash: false,
+            cell: None,
             pots: Vec::new(),
         };
         let wiring = Wiring {

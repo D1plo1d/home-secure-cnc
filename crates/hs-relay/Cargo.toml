@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [package]
 name = "hs-relay"
-description = "Printers that keep their maker's firmware, as machines of the queue: Moonraker's and Bambu Lab's ways of being told what to print."
+description = "Printers that keep their maker's firmware, as machines of the queue: what Moonraker, Bambu Lab's and Prusa's have to be told."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,7 +22,10 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 # TLS 1.2 is what those printers speak.
 rustls = { version = "0.23.49", default-features = false, features = ["tls12"] }
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
-p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false }
+sha1 = { version = "0.11", default-features = false }
+base64ct = { version = "1", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.11", default-features = false }
 hmac = { version = "0.13", default-features = false }
 md-5 = { version = "0.11", default-features = false }

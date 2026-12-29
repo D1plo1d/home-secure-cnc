@@ -25,6 +25,8 @@ pub const MAIN_UUID: &str = "d13b37b7eca8";
 const SENDS: usize = 4;
 /// Bits of a frame but for its data, with some that have to be put in between.
 const AROUND: u32 = 55;
+/// What a load cell counts when nothing pushes on the nozzle.
+const RESTS: f64 = 473_299.0;
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
 /// What a converter reads for ground and for all of the supply of sensors that have one of their
@@ -95,6 +97,8 @@ struct Own {
     gives: [u8; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
+    /// What its load cell counts, if it has one: a millisecond ago, and now.
+    weighs: Option<[f64; 2]>,
     /// What it has said, and is still to go over the bus or its wire.
     says: VecDeque<Frame>,
     /// When its wire is free again, there and back.
@@ -122,7 +126,7 @@ pub struct Sim {
     pub powered: bool,
     /// Whether the nozzle's sensor is in.
     pub sensor_in: bool,
-    /// Whether an accelerometer that is wired to one is there, and says anything.
+    /// Whether an accelerometer or a load cell that is wired to one is there, and says anything.
     pub has_accelerometer: bool,
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
@@ -304,6 +308,18 @@ impl Sim {
     pub(crate) fn shook(&mut self, samples: &[[i16; 3]]) {
         for shook in self.own.iter_mut().filter_map(|own| own.shook.as_mut()) {
             shook.extend(samples);
+        }
+    }
+
+    /// How hard the nozzle is pushed at the moment, in grams.
+    pub(crate) fn pushed(&mut self, grams: f64) {
+        for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
+            let (Some(weighs), Some(cell)) = (&mut own.weighs, &board.cell) else {
+                continue;
+            };
+            // Pushing it up lowers what it says, as on Prusa's.
+            let counts = RESTS - grams * f64::from(cell.per_gram);
+            *weighs = [weighs[1], counts.clamp(-8_388_608.0, 8_388_607.0)];
         }
     }
 
@@ -537,8 +553,11 @@ impl Sim {
                 let own = &mut self.own[i];
                 let from = own.ticks(start + at);
                 let until = own.ticks(start + end);
-                let (frames, events) =
-                    own.exchange(from, until, &heard, (self.powered, self.has_accelerometer));
+                let weighs = own.weighs.map_or([0; 2], |[before, now]| {
+                    [at, end].map(|at| (now + (now - before) * at / 1000.0) as i32)
+                });
+                let there = (self.powered, self.has_accelerometer);
+                let (frames, events) = own.exchange((from, until), &heard, there, weighs);
                 if core::mem::take(&mut own.anew) {
                     own.begun = start + end;
                 }
@@ -681,6 +700,10 @@ impl Own {
                 arguments.push(format!("adxl={}", number(&cs.name)));
             }
         }
+        if let Some(cell) = &board.cell {
+            let pins = [&cell.data, &cell.clock].map(|pin| number(&pin.name));
+            arguments.push(format!("hx71={},{},{}", pins[0], pins[1], cell.hertz));
+        }
         let kind = match board.at {
             At::Can(_) => "can",
             _ => "serial",
@@ -728,6 +751,7 @@ impl Own {
             held: 0,
             gives: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
+            weighs: board.cell.as_ref().map(|_| [RESTS; 2]),
             says: VecDeque::new(),
             busy: [0.0; 2],
             hears: VecDeque::new(),
@@ -742,10 +766,10 @@ impl Own {
 
     fn exchange(
         &mut self,
-        from: u64,
-        until: u64,
+        (from, until): (u64, u64),
         heard: &[Frame],
         (powered, has_accelerometer): (bool, bool),
+        weighs: [i32; 2],
     ) -> (Vec<Frame>, Vec<(u64, u8, bool)>) {
         let mut out = Vec::new();
         out.extend(from.to_le_bytes());
@@ -767,6 +791,7 @@ impl Own {
         });
         let shook = shook.into_iter().flatten();
         shook.for_each(|is| out.extend(is.to_le_bytes()));
+        weighs.iter().for_each(|is| out.extend(is.to_le_bytes()));
         out.push(heard.len() as u8);
         for frame in heard {
             out.extend(frame.id.to_le_bytes());

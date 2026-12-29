@@ -475,7 +475,7 @@ impl Language for Bambu {
         self.upload.as_ref().map_or(0, |upload| upload.room())
     }
 
-    fn feed(&mut self, bytes: &[u8]) {
+    fn feed(&mut self, _: u32, bytes: &[u8]) {
         if let Some(upload) = &mut self.upload {
             upload.pack.feed(bytes);
         }
