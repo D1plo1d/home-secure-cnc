@@ -6,7 +6,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{BED, NOZZLE, Stands, Told};
+use hs_cnc::{BED, NOZZLE, Shaped, Stands, Told};
 
 use crate::Macros;
 
@@ -54,6 +54,25 @@ impl Macros {
             ));
             self.finds(&section, key, now);
         }
+    }
+
+    /// `SHAPER_CALIBRATE` has found out what suits X (0) or Y.
+    pub fn keep_shaper(&mut self, axis: u8, shaped: &Shaped) {
+        let [axis, kind, hertz] = match axis {
+            0 => ["X", "shaper_type_x", "shaper_freq_x"],
+            _ => ["Y", "shaper_type_y", "shaper_freq_y"],
+        };
+        let now = format!("{:.1}", shaped.hertz);
+        self.says.say(&format!(
+            "{axis}: {} at {now} Hz leaves {:.1}% of the ringing, up to {:.0} mm/s². SAVE_CONFIG \
+             writes that down",
+            shaped.name,
+            100.0 * shaped.left,
+            // As Klipper says it.
+            (shaped.accel / 100.0 + 0.5) as u32 * 100
+        ));
+        self.finds("input_shaper", kind, shaped.name.into());
+        self.finds("input_shaper", hertz, now);
     }
 
     /// `SKEW_PROFILE SAVE=name`.

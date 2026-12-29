@@ -15,11 +15,13 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hs_boards::Wiring;
 use hs_cnc::{
     Answer, Ask, BED, Command, Ended, Extra, Kind, NOZZLE, Place, Profile, Reason, Refusal, Rule,
-    SCREWS, Settings, State, Status, What as Is, Wrong, extra_sections, setting,
+    SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
 };
 use hs_macro::{Event, Finding, Macros};
+use hs_shake::Finder;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
@@ -53,10 +55,19 @@ pub trait Drive {
     }
     /// Tells it: `hs_cnc::Controller::answer`.
     fn answer(&mut self, _id: u32, _answer: Answer<'_>) {}
-    /// Makes it another machine. False if it cannot be, or not now.
-    fn set_up(&mut self, _settings: &Settings) -> bool {
+    /// Makes it another machine, some of which may be wired to boards of its own. False if it
+    /// cannot be, or not now.
+    fn set_up(&mut self, _settings: &Settings, _wiring: Wiring) -> bool {
         false
     }
+    /// What one of its boards has not got that it would need: a pin, or something that its
+    /// Klipper does not know how to do.
+    fn lacks(&self) -> Option<&str> {
+        None
+    }
+    /// Hands over what an accelerometer has measured since it was last asked:
+    /// `hs_boards::Boards::shake`.
+    fn shaken(&mut self, _tell: &mut dyn FnMut(&Shaken)) {}
     /// Makes it a printer that keeps its own firmware, or tells it that this one is to be
     /// found elsewhere now. False if it can be no such thing.
     fn reach(&mut self, _to: &Reach) -> bool {
@@ -291,6 +302,8 @@ pub struct StationConfig {
     pub unmeasured: bool,
     /// Fans, lights and the like that not every machine has.
     pub things: Vec<Thing>,
+    /// What it calls the boards that it has of its own.
+    pub boards: Vec<String>,
     /// What the screws of its bed are called, and how far one goes in a turn, in millimetres:
     /// down if it is less than nothing.
     pub screws: (Vec<String>, f32),
@@ -304,6 +317,8 @@ pub struct StationConfig {
     pub settings: String,
 }
 
+/// How much of finding out what suits a machine's head is done at once: a few milliseconds.
+const FINDS: u32 = 12;
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
@@ -337,7 +352,7 @@ impl StationConfig {
             return crate::reach::read(name, model, cura, slicing, settings, FINEST);
         }
         let mut room = Box::new(None);
-        let read = Settings::read_to(&settings, &mut room)?;
+        let (read, wiring) = Wiring::read(&settings, &mut room)?;
         let limits = &read.profile.engine.limits;
         let can = Can {
             tools: read.profile.tools,
@@ -368,6 +383,7 @@ impl StationConfig {
             unchecked: read.unchecked,
             unmeasured: read.unmeasured,
             things: things(&settings, &read.profile),
+            boards: wiring.boards.into_iter().map(|board| board.name).collect(),
             screws: screws(&settings),
             reach: None,
             slicing,
@@ -563,6 +579,8 @@ pub struct Station {
     pub(crate) installed: bool,
     /// Its macros.
     pub(crate) macros: Macros,
+    /// What finds out what suits how its head shakes.
+    finder: Finder,
     /// What was wrong with one of them last.
     pub said: Option<String>,
     /// How it stood last, for what is to happen when that changes: what it did, whether nobody
@@ -584,6 +602,7 @@ impl Station {
             no,
             installed: config.settings.is_empty(),
             macros: macros(&config),
+            finder: Finder::new(),
             said: None,
             stood: (State::Idle, false, None),
             sent: 0,
@@ -1413,8 +1432,8 @@ impl<F: Files> Shop<F> {
         };
         let mut room = Box::new(None);
         let done = new.and_then(|new| {
-            let settings = Settings::read_to(&new.settings, &mut room);
-            let done = settings.is_ok_and(|settings| drive.set_up(settings));
+            let read = Wiring::read(&new.settings, &mut room);
+            let done = read.is_ok_and(|(settings, wiring)| drive.set_up(settings, wiring));
             if done {
                 station.macros.renew(macros(&new));
                 station.config = new;
@@ -1480,7 +1499,23 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// What suits how a machine's head shakes, a little at a time.
+    fn see_to_shakes(&mut self, i: usize, drive: &mut dyn Drive) {
+        let station = &mut self.stations[i];
+        drive.shaken(&mut |shaken| station.finder.hear(shaken));
+        let Some((axis, shaped)) = (0..FINDS).find_map(|_| station.finder.work()) else {
+            return;
+        };
+        if drive.command(Command::Shaped(axis, shaped)).is_ok()
+            && let Some(shaped) = shaped
+        {
+            station.macros.keep_shaper(axis, &shaped);
+            self.changed();
+        }
+    }
+
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
+        self.see_to_shakes(i, drive);
         self.watch_filament(i, drive);
         self.send_on_errands(i, drive);
         self.see_to_macros(i, drive);
@@ -1592,8 +1627,8 @@ impl<F: Files> Shop<F> {
         let station = &mut self.stations[i];
         let mut room = Box::new(None);
         if !station.installed
-            && let Ok(settings) = Settings::read_to(&station.config.settings, &mut room)
-            && drive.set_up(settings)
+            && let Ok((settings, wiring)) = Wiring::read(&station.config.settings, &mut room)
+            && drive.set_up(settings, wiring)
         {
             station.installed = true;
             // It counts from nothing again.
@@ -1684,8 +1719,9 @@ impl<F: Files> Shop<F> {
                 }
             } else {
                 let mut room = Box::new(None);
-                let settings = Settings::read_to(&config.settings, &mut room);
-                if !drives[i].set_up(settings.map_err(NotSetUp::Wrong)?) {
+                let read = Wiring::read(&config.settings, &mut room);
+                let (settings, wiring) = read.map_err(NotSetUp::Wrong)?;
+                if !drives[i].set_up(settings, wiring) {
                     return Err(NotSetUp::Busy);
                 }
             }

@@ -19,12 +19,14 @@ mod lights;
 mod link;
 mod motion;
 mod screen;
+mod usb;
 
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
+use esp_hal::peripherals::USB_HS;
 use esp_hal::time::Instant;
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
@@ -120,6 +122,12 @@ struct Printer {
     drawn: u32,
     /// The webcam on its USB port, which need not be there.
     camera: Option<UsbCamera>,
+    /// That port, until it is known whether a board of the printer's own is on it.
+    port: Option<USB_HS<'static>>,
+    spawner: Spawner,
+    /// Whether what was kept has been read, and since when it has to start anew.
+    is_restored: bool,
+    restarts: Option<u32>,
     eye: hs_shop_device::Eye,
     /// Or a camera that is another device.
     through: hs_shop_device::Through,
@@ -140,7 +148,39 @@ const ROOM: [u32; 2] = [1_000_000, 2_500_000];
 /// How often the screen is drawn anew while nobody touches it, in milliseconds.
 const DRAWS: u32 = 200;
 
+/// How long it takes at most, after it is switched on, until what was kept has been read. In
+/// milliseconds, as is how long what is new has to have been kept before it starts anew.
+const READS: u32 = 5000;
+const SETTLES: u32 = 3000;
+
 impl Printer {
+    /// Gives the USB port to whoever needs it: a board of the printer's own, or a webcam. Who has
+    /// it has it for good, as nothing in the chip's library gives it back.
+    fn see_to_port(&mut self, now: u32) {
+        let is_for_boards = self.drive.needs_usb();
+        if let Some(port) = self.port.take() {
+            match () {
+                () if is_for_boards => self.drive.give_usb(port),
+                () if self.is_restored || now > READS => {
+                    self.camera = UsbCamera::start(self.spawner, port, WANT, FILM).ok();
+                }
+                () => self.port = Some(port),
+            }
+            return;
+        }
+        // A camera has it, or was looked for, and now it is a board's. A machine that has just
+        // been set up makes nothing yet.
+        let has_changed = is_for_boards && self.camera.is_some();
+        if !has_changed || self.shop.is_busy() || self.kept != self.shop.revision() {
+            self.restarts = None;
+            return;
+        }
+        let since = *self.restarts.get_or_insert(now);
+        if now.wrapping_sub(since) > SETTLES {
+            esp_hal::system::software_reset();
+        }
+    }
+
     /// Says which camera there is, and takes the pictures of a time lapse.
     fn see_to_camera(&mut self) {
         if let Some(random) = self.random
@@ -197,6 +237,7 @@ impl hs_device::Machine for Printer {
     fn event(&mut self) -> Option<Vec<u8>> {
         self.drive.look();
         let now = now();
+        self.see_to_port(now);
         self.see_to_screen(now);
         self.see_to_camera();
         let drives: &mut [&mut dyn Drive] = &mut [&mut self.drive];
@@ -234,6 +275,7 @@ impl hs_device::Machine for Printer {
 
     fn restore(&mut self, kept: &[u8]) {
         self.shop.restore_bytes(kept);
+        self.is_restored = true;
         self.kept = self.shop.revision();
     }
 
@@ -352,10 +394,10 @@ async fn main(spawner: Spawner) -> ! {
         onboarding: board::ONBOARDING,
         machine: move || {
             // It is in external RAM, too: the other core has enough on its own.
-            motion::start(moving, core, &LINK, Box::leak(Box::new(None)));
+            motion::start(moving, core, &LINK);
             // Too much for internal memory, so it is in external RAM.
-            let list = vec![0; link::LIST].leak();
-            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak(), list);
+            let lists = vec![0; link::LISTS].leak();
+            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak(), lists);
             Some(Box::new(Printer {
                 // Until the card is found.
                 shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),
@@ -365,7 +407,11 @@ async fn main(spawner: Spawner) -> ! {
                 spares: hs_shop_device::Spares::default(),
                 panel: Panel::default(),
                 drawn: 0,
-                camera: UsbCamera::start(spawner, usb, WANT, FILM).ok(),
+                camera: None,
+                port: Some(usb),
+                spawner,
+                is_restored: false,
+                restarts: None,
                 eye: hs_shop_device::Eye::default(),
                 through: hs_shop_device::Through::default(),
             }) as Box<dyn hs_device::Machine>)

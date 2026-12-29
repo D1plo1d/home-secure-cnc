@@ -6,7 +6,7 @@ use crate::panel::Setup;
 use crate::scene::Colour;
 use alloc::format;
 use alloc::string::String;
-use hs_cnc::{BED, CHIP, Fault, HeadFault, HeatFault, NOZZLE, Status, Trouble};
+use hs_cnc::{BED, BoardFault, CHIP, Fault, HeatFault, NOZZLE, Status, Trouble};
 use hs_shop::{Material, Roll, Shape, StationConfig};
 
 /// The colours that filament is said to have.
@@ -177,23 +177,23 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                 "Check that nothing is in the way and that the switch clicks.",
             )
         }
-        Fault::Head(fault) => {
-            let off = "Everything is off. Check the cable to the print head.";
+        Fault::Board(_, fault) => {
+            let off = "Everything is off. Check the cables to the printer's own boards.";
             match fault {
-                HeadFault::Lost => ("The print head does not answer".into(), off),
-                HeadFault::Sensor => (
-                    "The nozzle sensor is not reading".into(),
-                    "Everything is off. Switch the machine off at the wall and check the sensor's wire.",
+                BoardFault::Lost => ("A board does not answer".into(), off),
+                BoardFault::Sensor => (
+                    "A sensor is not reading".into(),
+                    "Everything is off. Switch the machine off at the wall and check the sensors' wires.",
                 ),
-                HeadFault::Late => ("The print head was told too late".into(), off),
-                HeadFault::Stopped => ("The print head stopped".into(), off),
-                HeadFault::Program => (
-                    "The print head's Klipper does not suit".into(),
-                    "Flash the print head's board with a current Klipper, and check its pins.",
+                BoardFault::Late => ("A board was told too late".into(), off),
+                BoardFault::Stopped => ("A board stopped".into(), off),
+                BoardFault::Program => (
+                    "A board's Klipper does not suit".into(),
+                    "Flash the board with a current Klipper, and check its pins.",
                 ),
-                HeadFault::Driver => (
-                    "The filament's motor does not answer".into(),
-                    "Everything is off. Check the driver on the print head's board.",
+                BoardFault::Driver => (
+                    "A motor's driver does not answer".into(),
+                    "Everything is off. Check the drivers on the printer's own boards.",
                 ),
             }
         }
@@ -201,6 +201,14 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
             "The motors could not keep up".into(),
             "Everything is off. This is a fault in the software: please report it.",
         ),
+    }
+}
+
+/// What it does while it moves by itself to find something out.
+pub fn homes(status: &Status) -> &'static str {
+    match status.shakes {
+        Some(_) => "Finding out how it shakes",
+        None => "Finding its place",
     }
 }
 
@@ -216,6 +224,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Unsteady => "the probe is not steady",
         Trouble::Uneven => "the bed's screws need a turn",
         Trouble::Macro => "a macro went wrong",
+        Trouble::NoShake => "the accelerometer says nothing",
         Trouble::Itself => "the printer gave it up",
     }
 }

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The boards that a printer has of its own: over a CAN bus, a serial wire, or USB.
+//!
+//! Such a board has a Klipper on it already, and keeps it: this says to it what Klipper on a
+//! computer would. [`Boards`] is all of it, for the core with the motors. [`Wiring`], what is
+//! wired to them, and [`Program`], what each is told, are made by the other core.
+//! `docs/boards.md` explains the design.
+//!
+//! No I/O, no `unsafe`: whoever has the wires gives [`Boards`] what comes and takes what is to go.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+#[cfg(feature = "bench")]
+pub mod bench;
+mod board;
+mod boards;
+mod chips;
+mod clock;
+mod driver;
+mod line;
+mod program;
+mod shakes;
+mod steps;
+mod tmc;
+mod wire;
+mod wiring;
+mod words;
+
+pub use board::{Board, Felt, Moves};
+pub use boards::{Boards, Frame, RATES};
+pub use program::Program;
+pub use tmc::{Registers, read as driver_registers, section as driver_section};
+pub use wiring::Board as Wired;
+pub use wiring::{Accelerometer, At, BOARDS, Driver, Job, Motor, Pin, Takes, Wires, Wiring};
+pub use words::Words;

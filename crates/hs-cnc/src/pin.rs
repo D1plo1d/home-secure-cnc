@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Boards that a printer has of its own: what is said of their pins, and how they are.
+//!
+//! In a `printer.cfg` that is an `[mcu]` or an `[mcu name]` that says how to reach it, and the
+//! pins `PB3` and `name:PB3`. `hs-boards` talks to them, in Klipper's own words, so they keep
+//! the Klipper that they have.
+
+/// A pin of such a board, as it is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin<'a> {
+    /// The board's name: `mcu`, or what is behind that.
+    pub board: &'a str,
+    /// Its name there.
+    pub name: &'a str,
+    /// Klipper's `^` (1) and `~` (-1): a resistor to its supply, or to ground.
+    pub pull: i8,
+    /// Klipper's `!`.
+    pub inverted: bool,
+}
+
+/// What a pin of such a board is for, but for those of the motors and of what drives them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Does {
+    /// Switches this heater: `Outputs::heat`, or the slot of one that not every machine has.
+    Heats(u8),
+    /// Reads this one of the sensors. The share of its supply that the pin has at the highest
+    /// temperature that is allowed, and at the lowest: the board stops by itself outside of them.
+    Reads(u8, [f32; 2]),
+    /// Reads how warm the board's chip is, for this one of the sensors, which may be so hot, °C.
+    Warms(u8, [f32; 2]),
+    /// The part's fan.
+    Fan,
+    /// The nozzle's own.
+    NozzleFan,
+    /// Does what this one of [`Extras::slots`](crate::Extras) does.
+    Slot {
+        /// Which it is.
+        at: u8,
+        /// If the board stops by itself it stays on, or goes on.
+        stays: bool,
+        /// It is a heater, so it has to go off if nobody says for long that it is to be on.
+        heats: bool,
+    },
+    /// Tells so many lights in a chain their colours, in this order.
+    Chain(u16, crate::Order),
+    /// Is this one of the [`SWITCHES`].
+    Feels(u8),
+}
+
+/// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses.
+pub const SWITCHES: usize = 6;
+/// The last of [`SWITCHES`]: what feels the nozzle pressing on it, somewhere beside the bed.
+/// Those that lift the nozzle stop by themselves then.
+pub const PRESSED: u8 = 5;
+
+/// How the boards are that the machine has of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Boards {
+    /// It has none: everything is wired to this chip.
+    #[default]
+    None,
+    /// This one is being looked for, or got ready. If some other board has answered in its
+    /// place, its `canbus_uuid`.
+    Missing(u8, Option<[u8; 6]>),
+    /// They do as they are told.
+    Ready,
+}
+
+/// What is wrong with such a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardFault {
+    /// It does not answer any more.
+    Lost,
+    /// It has stopped by itself, as a sensor read what it never should.
+    Sensor,
+    /// It has stopped by itself, as something came too late.
+    Late,
+    /// It has stopped by itself for some other reason.
+    Stopped,
+    /// Its Klipper is too old or too new, or it does not have one of the pins.
+    Program,
+    /// What drives one of its motors does not answer, or has given up.
+    Driver,
+}
