@@ -1017,9 +1017,11 @@ fn run(parts: MotionParts, link: &'static Link) {
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
+                weighs: None,
             };
-            if let Some(boards) = &boards {
+            if let Some(boards) = &mut boards {
                 boards.look(micros(), (closes, &closes_more), probe_is_z, &mut inputs);
+                inputs.weighs = boards.weighs(micros());
             }
             controller.render(&mut words, inputs);
             if let Some(boards) = &mut boards {

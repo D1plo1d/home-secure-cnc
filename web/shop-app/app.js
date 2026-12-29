@@ -271,6 +271,7 @@ function stopped(live, station) {
     "board stopped": [`${board} stopped`, "Everything is off. Check the cable to it."],
     "board program": [`${board}: its Klipper does not suit`, live.lacks ? `It has no ${esc(live.lacks)}. If that is a pin, check it in the settings. If not, flash the board with a current Klipper.` : "Flash the board with a current Klipper, and check that the pins in the settings are its own."],
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
+    "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],
   }[live.why] || ["Stopped", "Everything is off."];
 }

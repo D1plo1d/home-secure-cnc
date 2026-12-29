@@ -58,7 +58,7 @@ not there, **own** means that PrintSpool has its own in its place.
 
 | In Prusa's | | Here |
 |---|---|---|
-| `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | – | the nozzle feels the bed. Without it Z does not home |
+| `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
 | `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | – | with the door open nothing moves fast |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | what a sensor does in a print is there; these sensors are not |

@@ -33,7 +33,7 @@ mod shake;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
-pub use config::{Config, Settings, Why, Wrong, feels_itself, setting, steps_per_mm};
+pub use config::{Config, LOAD_CELL, Settings, Why, Wrong, feels_itself, setting, steps_per_mm};
 #[cfg(feature = "lent")]
 pub use controller::Space;
 pub use controller::{

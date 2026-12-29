@@ -195,6 +195,10 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
                     "A motor's driver does not answer".into(),
                     "Everything is off. Check the drivers on the printer's own boards.",
                 ),
+                BoardFault::Cell => (
+                    "The nozzle's load cell is not right".into(),
+                    "Everything is off. Check that nothing pushes on the nozzle, and the cell's cable.",
+                ),
             }
         }
         Fault::Motion => (

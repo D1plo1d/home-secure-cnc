@@ -23,6 +23,7 @@ use hs_motion::{
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
 mod shake;
+mod weigh;
 
 use shake::Shaky;
 
@@ -465,6 +466,9 @@ pub struct Inputs {
     pub more_late: [f32; MORE_MOTORS],
     /// Whether an accelerometer measures what [`Controller::shakes`] says.
     pub shakes: bool,
+    /// The next that a load cell has said while [`Controller::is_weighing`]: how hard the nozzle was
+    /// pushed, in grams, and how long ago, in seconds.
+    pub weighs: Option<(f32, f32)>,
 }
 
 /// What to do with everything that is not a motor.
@@ -1303,6 +1307,8 @@ pub struct Controller<const N: usize> {
     /// Where the probe's pin was last told to be, and when.
     pin: Option<(bool, u32)>,
     seek: Option<Seek>,
+    /// The nozzle goes up again from where it was pushed.
+    rise: weigh::Rise,
     /// Which axis is to be stopped by what its motor feels: [`Self::arms`]. Whether it is by now.
     /// And whether it has, so that what is still to come is not made.
     arms: Option<u8>,
@@ -1522,6 +1528,7 @@ impl<const N: usize> Controller<N> {
             apart: false,
             pin: None,
             seek: None,
+            rise: weigh::Rise::NONE,
             arms: None,
             armed: None,
             halted: false,
@@ -2473,6 +2480,7 @@ impl<const N: usize> Controller<N> {
         self.shaking = None;
         self.returning = None;
         self.seek = None;
+        self.rise.end();
         (self.arms, self.halted) = (None, false);
         self.turning = None;
         self.touch_off = None;
@@ -2527,6 +2535,7 @@ impl<const N: usize> Controller<N> {
         self.shaking = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
+        self.rise.end();
         (self.arms, self.halted) = (None, false);
         self.forget();
         self.spindle = 0.0;
@@ -5952,6 +5961,20 @@ impl<const N: usize> Controller<N> {
         self.profile.home.iter().any(|home| home.stalls) || self.profile.more.presses.is_some()
     }
 
+    /// Where a nozzle that has just been pushed let go as it went up again: see
+    /// [`Self::rises`]. Nothing in it if it was not pushed, or that does not show.
+    fn eased(&mut self, axis: usize) -> Option<Option<f32>> {
+        let pushed = self.seek.take().is_some_and(|seek| seek.hit.is_some());
+        if !pushed && !self.rise.is_on() {
+            return Some(None);
+        }
+        let lift = self
+            .profile
+            .probe
+            .map_or([2.0, 5.0], |probe| probe.samples.lift);
+        self.rises(axis, lift)
+    }
+
     /// If its motors have stopped by themselves, that is where they are, and not where they were
     /// to go.
     fn stopped_there(&mut self, axis: usize) {
@@ -6014,7 +6037,14 @@ impl<const N: usize> Controller<N> {
         let towards = if config.at_max { 1.0 } else { -1.0 };
         let more = self.switched(axis, 1).is_some();
         let pressed = self.is_pressed(axis, Feels::Line);
-        let hit = self.seek.take().map(|seek| seek.hit);
+        let weighs = feels && self.profile.probe.is_some_and(|probe| probe.weighs);
+        let hit = match weighs && homing.step == HomeStep::Off {
+            true => match self.eased(up) {
+                None => return false,
+                Some(hit) => Some(hit),
+            },
+            false => self.seek.take().map(|seek| seek.hit),
+        };
         let mut fail = false;
         let [hop, hop_speed, over_speed] = self.profile.hop;
         homing.step = match homing.step {
@@ -6269,6 +6299,7 @@ impl<const N: usize> Controller<N> {
                 pin: false,
                 homes: false,
                 samples: Samples::USUAL,
+                weighs: false,
             }),
             _ => self.profile.probe,
         }
@@ -6388,7 +6419,9 @@ impl<const N: usize> Controller<N> {
                     if !self.set_pin(false) {
                         return false;
                     }
-                    if again {
+                    if again && probe.weighs {
+                        // It is up already.
+                    } else if again {
                         let from = self.engine.end()[up];
                         self.move_up(from + now.how.lift[0], now.how.lift[1]);
                     } else if !here {
@@ -6414,7 +6447,10 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 // The board has to know first that it is to stop the motors.
-                self.arms = presses.map(|_| PRESSED);
+                self.arms = match probe.weighs {
+                    true => Some(up as u8),
+                    false => presses.map(|_| PRESSED),
+                };
                 if self.stops_itself() && self.armed != Some(self.arms) {
                     return false;
                 }
@@ -6445,7 +6481,14 @@ impl<const N: usize> Controller<N> {
                 if self.stops_itself() && self.armed != Some(None) {
                     return false;
                 }
-                let Some(hit) = self.seek.take().and_then(|seek| seek.hit) else {
+                let hit = match probe.weighs && !now.presses() {
+                    true => match self.eased(up) {
+                        None => return false,
+                        Some(hit) => hit,
+                    },
+                    false => self.seek.take().and_then(|seek| seek.hit),
+                };
+                let Some(hit) = hit else {
                     // The clip is off, or this is not where the stock is.
                     if self.tool == Kind::Mill {
                         self.leveling = None;
@@ -6831,6 +6874,13 @@ impl<const N: usize> Controller<N> {
         self.engine.render(out);
         let samples = out.len() / SLOTS_PER_SAMPLE;
         self.moments = self.moments.wrapping_add(samples as u32);
+        if let Some((grams, ago)) = inputs.weighs {
+            self.weighs(grams, ago);
+        }
+        if self.rise.is_on() {
+            let at = self.engine.position()[self.profile.up()];
+            self.rise.note(self.moments, at);
+        }
         self.connected = match self.engine.lights() {
             true => (self.connected + out.len() as f32 / SLOT_HZ as f32).min(1.0),
             false => 0.0,
@@ -6913,12 +6963,17 @@ impl<const N: usize> Controller<N> {
 
     /// Whether what switches say matters now, or to what it does next.
     fn looks(&self) -> bool {
-        self.state == State::Homing || self.seek.is_some() || self.turning.is_some()
+        self.state == State::Homing
+            || self.seek.is_some()
+            || self.rise.is_on()
+            || self.turning.is_some()
     }
 
     /// Whether it is looking for a switch, or stops if there is one.
     pub fn is_seeking(&self) -> bool {
-        self.seek.is_some() || (self.turning.is_some() && !self.engine.is_done())
+        self.seek.is_some()
+            || self.rise.is_on()
+            || (self.turning.is_some() && !self.engine.is_done())
     }
 
     /// To be called ten times a second ([`TICK_MS`]) with the time in

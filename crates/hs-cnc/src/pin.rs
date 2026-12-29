@@ -56,6 +56,9 @@ pub enum Does {
     Chain(u16, crate::Order),
     /// Is this one of the [`SWITCHES`].
     Feels(u8),
+    /// Says how hard the nozzle is pushed: a load cell, which stands for Z's switch. The pin is what it
+    /// says that on.
+    Weighs,
 }
 
 /// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of
@@ -95,4 +98,6 @@ pub enum BoardFault {
     Program,
     /// What drives one of its motors does not answer, or has given up.
     Driver,
+    /// A load cell on it says nothing, or that the nozzle is pushed far too hard.
+    Cell,
 }

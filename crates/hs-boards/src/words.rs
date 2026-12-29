@@ -33,6 +33,13 @@ parts! {
     Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
+    Gain "gain_channel", Dout "dout_pin", Trigger "trigger_analog_oid", Filter "sos_filter_oid",
+    Sections "max_sections", Scale "scale", ScaleBits "scale_frac_bits", Auto "auto_offset",
+    Uses "n_sections", UsesBits "coeff_frac_bits", RawLeast "raw_min", RawMost "raw_max",
+    Kind "trigger_analog_type", Force "trigger_value", Wrong "error_reason",
+    Monitor "monitor_ticks", Misses "monitor_max", When "homing_clock",
+    NextSequence "next_sequence", Buffered "buffered", Takes "query_ticks",
+    Overflows "possible_overflows",
     Response "response", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
@@ -70,6 +77,12 @@ lists! {
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
     Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
+    ConfigCell "config_hx71x", JoinCell "hx71x_attach_trigger_analog", Weigh "query_hx71x",
+    AskCell "query_hx71x_status", ConfigFilter "config_sos_filter",
+    Scale "sos_filter_set_offset_scale", Filter "sos_filter_set_active",
+    ConfigTrigger "config_trigger_analog", Range "trigger_analog_set_raw_range",
+    Trigger "trigger_analog_set_trigger", WatchCell "trigger_analog_home",
+    AskTrigger "trigger_analog_query_state",
 }
 
 lists! {
@@ -79,6 +92,7 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
+    Counted "sensor_bulk_status", Pushed "trigger_analog_state",
 }
 
 /// How one of them is written.

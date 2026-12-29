@@ -287,6 +287,11 @@ impl Boards {
         says && self.shakes
     }
 
+    /// The next that a load cell on one of them has said, for `Inputs::weighs`.
+    pub fn weighs(&mut self, now: u64) -> Option<(f32, f32)> {
+        self.boards.iter_mut().find_map(|board| board.weighs(now))
+    }
+
     /// Takes away what is not for this chip, as they have it.
     pub fn leave(&self, wanted: &mut Outputs) {
         for (i, heat) in wanted.heat.iter_mut().enumerate() {

@@ -1450,6 +1450,7 @@ fn write_live(
                     Fault::Board(_, BoardFault::Stopped) => "board stopped",
                     Fault::Board(_, BoardFault::Program) => "board program",
                     Fault::Board(_, BoardFault::Driver) => "board driver",
+                    Fault::Board(_, BoardFault::Cell) => "board cell",
                 },
             );
         }

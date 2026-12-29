@@ -30,7 +30,7 @@ impl Macros {
     pub(crate) fn keep_offset(&mut self, probe: bool, stands: &Stands) {
         let offset = stands.offset[2];
         let sections: &[&str] = match probe {
-            true => &["probe", "bltouch", "smart_effector"],
+            true => &["probe", "bltouch", "smart_effector", hs_cnc::LOAD_CELL],
             false => &["stepper_z", "stepper_a", "stepper_b", "stepper_c"],
         };
         let key = if probe {

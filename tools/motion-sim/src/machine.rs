@@ -295,6 +295,11 @@ pub struct Machine<const N: usize = 128> {
     /// How high the top of what is milled is at each place, in the machine, if the tool touches
     /// it off by itself.
     pub stock: Option<fn(f64, f64) -> f64>,
+    /// How many grams it takes to push the nozzle a millimetre into the bed, for a load cell, and
+    /// the most that it was pushed.
+    pub stiff: f64,
+    /// See `stiff`.
+    pub pushed: f64,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
     /// How much higher the nozzle is when its probe feels something than the settings say.
@@ -414,6 +419,8 @@ impl<const N: usize> Machine<N> {
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
             stock: None,
+            stiff: 2000.0,
+            pushed: 0.0,
             bed: |_, _| 0.0,
             probe_off: 0.0,
             pad: None,
@@ -777,6 +784,11 @@ impl<const N: usize> Machine<N> {
             let at_end = [0, 1, 2].map(|i| self.profile.home[i].stalls && inputs.home[i]);
             let temps = core::array::from_fn(|i| self.blocks[i].now);
             boards.look(self.ms, &mut inputs, temps, at_end);
+            // The nozzle goes into the bed, and the harder it does the further it bends.
+            let below = (self.bed)(at[0], at[1]) + self.probe_off - at[2];
+            boards.pushed(self.stiff * below.max(0.0));
+            self.pushed = self.pushed.max(self.stiff * below);
+            inputs.weighs = boards.boards.weighs(u64::from(self.ms) * 1000);
             let shakes = self.controller.shakes();
             let now = u64::from(self.ms) * 1000;
             inputs.shakes = boards.boards.shake(now, shakes, |shaken| {
