@@ -1390,7 +1390,12 @@ fn wired(
     if config.has("bltouch") {
         config.found(probe, "bltouch", "sensor_pin");
         config.found(Does::ProbePin, "bltouch", "control_pin");
-    } else if !config.found(probe, "probe", "pin") {
+    } else if !AXES[..2].iter().any(|axis| {
+        // It is that axis's switch.
+        let pin = config.get(axis, "endstop_pin");
+        pin.is_some_and(|pin| pin.starts_with("probe:"))
+    }) && !config.found(probe, "probe", "pin")
+    {
         config.found(probe, "smart_effector", "pin");
     }
     if config.has("z_offset_calibration") {
