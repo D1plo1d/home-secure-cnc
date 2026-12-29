@@ -114,7 +114,12 @@ impl Macros {
             return None;
         }
         let generic = self.sections.iter().map(|section| section.name.clone());
-        let generic = generic.filter(|name| name.starts_with("heater_generic "));
+        let generic = generic.filter(|name| {
+            matches!(
+                hs_cnc::is_extra(name),
+                Some(("heater_generic" | "extruder", _))
+            )
+        });
         let mut names: Vec<String> = Vec::from(["".into(), "".into()]);
         (names[NOZZLE], names[BED]) = ("extruder".into(), "heater_bed".into());
         names.extend(generic);

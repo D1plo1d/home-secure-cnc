@@ -52,6 +52,9 @@ panic = "abort"
 opt-level = 3
 [profile.release.package.hs-boards]
 opt-level = 3
+# Looks at pictures while a machine waits for it.
+[profile.release.package.hs-see]
+opt-level = 3
 [profile.release.package.hs-usb]
 opt-level = "z"
 [profile.release.package.esp-hal]

@@ -7,7 +7,8 @@
 // tuning_tower.py (https://www.klipper3d.org), rewritten in Rust.
 
 //! What is done to a move between how a job says it and how the machine makes it: objects that
-//! are left out, and axes that are not square to each other. And a tower for finding out a
+//! are left out, stock that does not lie as the job has it, and axes that are not square to each
+//! other. And a tower for finding out a
 //! setting, which changes with the height.
 
 use crate::Words;
@@ -95,10 +96,26 @@ impl core::fmt::Write for Says {
     }
 }
 
+/// How the stock lies that a job is for: turned by an angle about where the machine is at zero,
+/// of which this is the cosine and the sine, and then moved by so much.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lies {
+    turn: [f64; 2],
+    by: [f64; 2],
+}
+
+impl Lies {
+    const STRAIGHT: Self = Self {
+        turn: [1.0, 0.0],
+        by: [0.0; 2],
+    };
+}
+
 /// All of that. Places are X, Y and Z in the machine, and how much filament has gone in since
 /// the job began, as the job has it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bend {
+    lies: Lies,
     skew: Skew,
     /// How much higher the bed is for each millimetre of X and of Y, and at zero.
     tilt: [f64; 3],
@@ -129,6 +146,7 @@ pub(crate) struct Bend {
 
 impl Bend {
     pub(crate) const NONE: Self = Self {
+        lies: Lies::STRAIGHT,
         skew: [0.0; 3],
         tilt: [0.0; 3],
         here: None,
@@ -151,6 +169,14 @@ impl Bend {
 
     /// Where the machine is if the job is there.
     fn forth(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        let Lies {
+            turn: [cos, sin],
+            by,
+        } = self.lies;
+        let [x, y] = match self.lies == Lies::STRAIGHT {
+            true => [x, y],
+            false => [x * cos - y * sin + by[0], x * sin + y * cos + by[1]],
+        };
         let [xy, xz, yz] = self.skew;
         let [x, y] = match self.skew == [0.0; 3] {
             true => [x, y],
@@ -169,9 +195,20 @@ impl Bend {
     fn back(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
         let [xy, xz, yz] = self.skew;
         let z = z - self.rises(x, y);
-        match self.skew == [0.0; 3] {
+        let [x, y] = match self.skew == [0.0; 3] {
+            true => [x, y],
+            false => [x + y * xy + z * xz, y + z * yz],
+        };
+        let Lies {
+            turn: [cos, sin],
+            by,
+        } = self.lies;
+        match self.lies == Lies::STRAIGHT {
             true => [x, y, z],
-            false => [x + y * xy + z * xz, y + z * yz, z],
+            false => {
+                let [x, y] = [x - by[0], y - by[1]];
+                [x * cos + y * sin, y * cos - x * sin, z]
+            }
         }
     }
 
@@ -325,6 +362,22 @@ impl Bend {
 
     pub(crate) fn set_skew(&mut self, skew: Skew) {
         self.skew = skew;
+        self.went = [f64::NAN; 3];
+    }
+
+    /// The stock lies so far from where the job has it, and turned by so many degrees against the
+    /// clock about `zero`, the job's.
+    pub(crate) fn lay(&mut self, zero: [f64; 2], by: [f64; 2], turn: f64) {
+        let turn = turn.to_radians();
+        let (sin, cos) = (libm::sin(turn), libm::cos(turn));
+        let [x, y] = zero;
+        self.lies = Lies {
+            turn: [cos, sin],
+            by: [
+                x + by[0] - (x * cos - y * sin),
+                y + by[1] - (x * sin + y * cos),
+            ],
+        };
         self.went = [f64::NAN; 3];
     }
 

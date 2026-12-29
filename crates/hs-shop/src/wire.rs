@@ -171,6 +171,7 @@ pub(crate) fn from_can(can: &Can) -> w::Station {
             false => can.spindle,
         },
         scale: can.scale,
+        eyes: can.eyes.into(),
         ..w::Station::default()
     }
 }
@@ -195,6 +196,7 @@ pub(crate) fn can(from: &w::Station) -> Option<Can> {
         nozzle: u16_of(from.nozzle),
         spindle: from.spindle,
         scale: if is_old { from.spindle } else { from.scale },
+        eyes: u8_of(from.eyes),
     })
 }
 
@@ -244,6 +246,7 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
             .map_or(Vec::new(), |[low, high]| [low, high].concat()),
         sheet: cut(&needs.sheet),
         bits: cut(&needs.bits),
+        eyes: needs.eyes.into(),
     }
 }
 
@@ -274,6 +277,7 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
         },
         sheet: short(from.sheet)?,
         bits: short(from.bits)?,
+        eyes: u8_of(from.eyes),
     })
 }
 

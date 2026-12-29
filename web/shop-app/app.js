@@ -141,7 +141,7 @@ const TAKES = {
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
   "printer.run": ["pause", "resume", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
-  "printer.settings": ["setup", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through"],
+  "printer.settings": ["setup", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
 const may = (what) => !shop?.may || shop.may.includes(what);
@@ -248,18 +248,18 @@ const material = (m) => `<span class="chip">${m.colour ? `<i class="dot" style="
 const NEVER = {
   kind: "No machine here can make this kind of file", model: "Made for another model of machine", elsewhere: "Its machine cannot make it",
   size: "Too big for any machine here", nozzle: "Needs another nozzle", layer: "Its layers are too thin for any machine here",
-  heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle", version: "Needs newer software than any machine here has", sliced: "Sliced for a printer that is not here. Add the model again",
+  heat: "Needs more heat than any machine here has", spindle: "Needs a faster spindle", version: "Needs newer software than any machine here has", sliced: "Sliced for a printer that is not here. Add the model again", eyes: "It looks through a camera that no machine here has, or that has not learned yet how it sees it",
 };
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
   cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
-  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", macro: "a macro of the machine could not be worked out", "no shake": "its accelerometer says nothing that anything can be made of",
+  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
 };
 const REFUSAL = {
   "may not": "That is up to an admin",
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
   "out of bounds": "That is outside the machine", "no room": "There is no room for this file on the device", "queue full": "The queue is full: remove something first", "group full": "The shared queue is full: remove what is made first", apart: "Not while more than half of the devices that share the queue cannot be reached", "no card": "The SD card is not in", "one more": "This device cannot drive another machine", cannot: "This machine cannot do that", "not measured": "Somebody has to measure first how far its motors move it", unfinished: "Say first whether the print goes on",
-  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump",
+  "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "The lid is open: shut it first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump", "no size": "Say how many mm that is", "no picture": "The camera shows nothing yet", "not touched": "First say when the tip is on the dot",
 };
 // Where a person pushes a machine that has no switches at the ends of some of its axes.
 function placeWords({ corner: ends = [], tools }) {
@@ -269,7 +269,7 @@ function placeWords({ corner: ends = [], tools }) {
   return push && `By hand, ${push}.${y ? ` If ${tools.includes("mill") ? "the table" : "the bed"} moves instead, push that: ${what} has to end up over its ${to.replace(/^(to|all the way to) the /, "")}${x ? "" : " edge"}.` : ""}`;
 }
 /** `fan_generic chamber_fan`, as people say it. */
-const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
+const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); if (/^(stepper_|extruder\d|dual_carriage$)/.test(section)) return section === "dual_carriage" ? "The second carriage" : section.startsWith("extruder") ? `Print head ${Number(section.slice(8)) + 1}` : `${section.slice(8, -1).toUpperCase()}'s motor no. ${Number(section.slice(-1)) + 1}`; return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
 /** What a sensor belongs to: the nozzle, the bed, or something that not every machine has. */
 const sensorOf = (station, which) => ["nozzle", "bed"][which] || esc(nameOf(station.things?.find((thing) => thing.sensor === which)?.is || "thing it").toLowerCase());
 /** Sensors that have read nonsense now and then. One bad reading is passed over, so nobody would know. */
@@ -369,7 +369,7 @@ function asks(station, i) {
       tool: () => box(`Put in ${bitsOf(shop.files.find((f) => f.id === work.file)?.needs)[live.tool - 1] ? `the ${esc(bitsOf(shop.files.find((f) => f.id === work.file).needs)[live.tool - 1])}` : `tool ${live.tool}`}`, "Touch it off on the plate, on the stock's top where nothing was cut, then carry on.", on(true) + act("open", "Move or touch off", "", false)),
       lid: () => box("The lid was opened", "The beam went off at once, and the head came to rest a little further on. So a short piece of a line may not be cut. Shut the lid to carry on.", on(true) + act("cancel", "Give up", "", false)),
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
-      program: () => box("The file asks you to have a look", "", on(true)),
+      program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
       returned: () => box("Ready to go on", "It knows where it was, and the nozzle is full again. Wipe it clean, then carry on.", on(true) + act("material", "Change the filament", "", false) + act("cancel", "Give up", "", false)),
       asked: () => box("Paused", station.relay ? esc(live.beyond?.says || "") : "", on(true) + act("cancel", "Give up", "", false)),
     }[live.why]?.() || "";
@@ -384,7 +384,7 @@ function asks(station, i) {
     // Of several of the same thing, which one this is for.
     const whose = work.sets > 1 ? ` and put it with <strong>${esc(work.packageName)} no. ${work.set + 1}</strong> of ${work.sets}` : "";
     if (work.ended === "done") return box(`${thing} is done`, `Take it off the ${bed}${whose}${has(station, "printer") && has(station, "laser") ? ", or leave it there for the laser" : ""}. How did it come out?`, act("clear", "It came out well", 'data-good="1"') + act("clear", "Make it again", 'data-good="0"', false));
-    const why = work.trouble === "itself" ? `${saysItself(work.said).replace(/\.$/, "")}.` : work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}${work.said ? `: ${esc(work.said)}` : ""}.` : "It was stopped before it was done.";
+    const why = work.trouble === "itself" ? `${saysItself(work.said).replace(/\.$/, "")}.` : work.ended === "failed" ? `On line ${work.line}, ${TROUBLE[work.trouble] || "something was wrong"}${work.said ? `: ${esc(work.said).replace(/[.?!]$/, "")}` : ""}.` : "It was stopped before it was done.";
     return box(`${thing} is not finished`, `${why} ${station.belt ? "Free the nozzle if something sticks to it. Then the belt takes away what there is." : "Take off what there is."}`, act("clear", station.belt ? "Take it away" : "It is empty", 'data-good="0"'), work.ended === "failed");
   }
   if (live.lost && live.state === "idle" && (work.is === "setup" || station.next)) return box("Where is it?", `It has no switches there to find out by itself. ${placeWords(station)} Its motors are off until you say that it is there.`, act("here", "It is there"));
@@ -1061,7 +1061,7 @@ function stationSheet(i) {
       ${!has(station, "mill") ? "" : `<div class="row"><div class="grow"><p>Touch off</p><p class="muted small">Lay the plate on the stock, under the tool</p></div><div style="width:5rem"><input type="number" inputmode="decimal" id="plate" value="10" aria-label="Thickness of the plate, mm"></div><button class="side" data-act="touch" data-i="${i}" ${busy || !live.homed ? "disabled" : ""}>Go</button></div>`}` : ""}</div>`}
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
-    ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
+    ${sightRows(station, i)}${!station.at.device && i === 0 || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${prints && !station.at.device && watched(station, i) ? filmed(station, i) : ""}${prints || shop.lapses ? `<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button>` : ""}</div>` : ""}
     ${shop.slicer && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
     ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
@@ -1095,7 +1095,7 @@ function eyeSheet(i) {
   return `${heading(esc(station.name))}<div class="eye"><canvas id="eye" width="${eye?.width || size.width}" height="${eye?.height || size.height}" role="img" aria-label="What the camera sees now"></canvas>${says ? `<p>${esc(says)}</p>` : ""}</div>
     <p class="muted small figures">${doing(station)}${station.live.job ? ` · ${leftLine(station)}` : ""}</p>
     ${station.live.state === "stopped" || !station.live.job && station.live.state === "idle" ? "" : `<div class="actions">${station.live.state === "running" ? `<button class="side" data-act="pause" data-i="${i}">Pause</button>` : ""}<button class="side danger" data-act="stop" data-i="${i}">Stop everything now</button></div>`}
-    ${station.at.device ? "" : `<div class="group">${filmed(station, i)}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>`}`;
+    ${station.at.device || !has(station, "printer") ? "" : `<div class="group">${filmed(station, i)}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>`}`;
 }
 // The page has the person's list of devices: it asks which of them it is to be.
 async function lookThrough(i) {
@@ -1113,6 +1113,62 @@ async function openEye(i) {
   // It may have been closed again meanwhile.
   if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, watched(shop.stations[i], i)?.id);
 }
+
+// ---- Cameras that a machine finds its way by (`docs/camera.md`): one that looks up at what hangs on
+// the needle, and one beside the needle or the spindle that looks down. What they see is looked at by
+// the camera or the printer itself; this is only for showing them their place once.
+
+const needles = (station) => has(station, "needle"), tipOf = (station) => (needles(station) ? "needle" : "tool");
+const SIGHT = { up: (s) => `Camera that looks up at the ${tipOf(s)}`, down: (s) => `Camera beside the ${needles(s) ? "needle" : "spindle"}` };
+const eyeName = (eye) => (eye.usb ? "The one plugged into it" : eye.name), knows = (eye) => eye?.learned && !eye.learned.rough;
+function sightRows(station, i) {
+  if (station.at.device || !needles(station) && !has(station, "mill")) return "";
+  const line = (which) => { const eye = station[which]; return !eye ? (which === "up" ? "Puts every part straight before it goes on" : needles(station) ? "Finds boards and tapes, wherever they lie" : "Finds a board again that was turned over") : `${esc(eyeName(eye))} · ${BLIND[eye.sees] ? "nothing to be seen" : knows(eye) ? "ready" : "not set up yet"}`; };
+  return `<div class="group">${(needles(station) ? ["up", "down"] : ["down"]).map((which) => `<button style="width:100%;text-align:left" data-act="sight" data-i="${i}" data-eye="${which}">${SIGHT[which](station)}<p class="muted small">${line(which)}</p></button>`).join("")}</div>`;
+}
+const eyesOf = (place, there = shop.webcam) => `<div class="group"><button style="width:100%;text-align:left" data-act="sight-is" data-usb="1" ${place} ${there ? "" : "disabled"}>The webcam plugged into it<p class="muted small">${there ? "On its USB port" : "None is plugged in"}</p></button><button style="width:100%;text-align:left" data-act="sight-is" ${place}>A Home Secure camera<p class="muted small">A device of its own, wherever it is fixed</p></button></div>`;
+let choosing = false, again = false, touched = false; // Whether somebody sets it up anew, and has said that the tip is on the dot.
+function sightSheet(i, which) {
+  const station = shop.stations[i], eye = station[which], title = heading(esc(SIGHT[which](station))), pump = (station.things || []).findIndex((thing) => thing.is === "output_pin vacuum"), { live } = station, tip = tipOf(station), up = which === "up";
+  const place = `data-i="${i}" data-eye="${which}"`, busy = live.state !== "idle" || station.learns, still = busy || !live.homed ? "disabled" : "";
+  if (!eye) return `${title}<p class="muted" style="margin:.8rem 0">${up ? "It stands on the jig and looks up. Every part is held over it once: it is turned and moved until it hangs right, and what is not a good part is dropped." : needles(station) ? "It is fixed beside the needle and looks down. It finds two marks on every board and the holes in the tapes, so none of them has to lie exactly." : "It is fixed beside the spindle and looks down. A board with copper on both sides needs no pins: once it is turned over, the camera finds two of its holes, and the back is cut where it belongs."}</p>
+    <p class="muted small" style="margin-bottom:.8rem">It takes a webcam that is plugged in here, or a Home Secure camera, that can be sharp from a few centimetres. The looking is done by the ${up || needles(station) ? "machine" : "mill"} or the camera itself: nobody has to have this app open.</p>${eyesOf(place)}`;
+  if (choosing) return `${title}<p class="muted" style="margin:.8rem 0">Which one is it? It learns anew what it sees.</p>${eyesOf(place)}<div class="actions"><button class="side" data-act="sight-keep" ${place}>Keep ${esc(eye.usb ? "the webcam" : eye.name)}</button></div>`;
+  if (blind && !BLIND[eye.sees]) queueMicrotask(() => openSight(i, which));
+  blind = Boolean(BLIND[eye.sees]);
+  const shown = $("eye"), says = blind ? `${eye.usb ? "The webcam" : eye.name} ${BLIND[eye.sees]}` : eyeSays, [x, y] = eye.learned?.dot || [0.5, 0.5], set = knows(eye) && !again;
+  const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${still}>${label}</button>`, step = (n, words, more = "") => `<div><p>${n}. ${words}</p>${more}</div>`;
+  const wide = (id, label, act, button) => `<div class="row" style="padding:.6rem 0 0;border:0"><div class="grow"><input type="number" inputmode="decimal" min="0.1" max="20" step="any" id="${id}" placeholder="mm" aria-label="${label}, mm"></div><button class="side" data-act="${act}" ${place} ${still}>${button}</button></div>`;
+  const compare = station.up?.learned && station.down?.learned && needles(station) && pump >= 0 && (set || eye.learned) ? `<div><p>Check one camera against the other</p><p class="muted small">${station.up.learned.rough ? "The needle does not turn, so this is needed before it can place anything." : "Better than you can see where the tip is."} Lay a flat part on something flat and bring the needle down until it touches it. It is picked up, looked at from below, put back and looked at from above.</p>${wide("thick", "How thick the part is", "sight-exact", "Check")}</div>` : "";
+  return `${title}<div class="eye stays"><canvas id="eye" width="${shown?.width || 800}" height="${shown?.height || 600}" role="img" aria-label="What the camera sees now"></canvas><i class="cross" style="left:${100 * x}%;top:${100 * y}%"></i>${says ? `<p>${esc(says)}</p>` : ""}</div>
+    ${station.learns ? `<div class="needs"><p>It is looking</p><p class="small" style="margin-top:.3rem">The machine moves by itself for a minute or so. Keep your hands away.</p></div>` : station.blind && !live.job ? `<div class="needs bad"><p>That did not work</p><p class="small" style="margin-top:.3rem">${esc(station.blind)}</p></div>` : set ? `<div class="group"><div><p>It is ready</p><p class="muted small">What it saw while it learned was at most ${eye.learned.off < 0.01 ? "0.01" : eye.learned.off} mm off. If the camera is moved, set it up again.</p></div></div>` : ""}
+    ${live.homed ? "" : `<div class="group"><div class="row"><div class="grow"><p>It does not know where it is yet</p>${live.lost ? `<p class="muted small">${placeWords(station)}</p>` : ""}</div>${live.lost ? `<button class="side" data-act="here" data-i="${i}" ${busy ? "disabled" : ""}>It is there</button>` : `<button class="side" data-act="home" data-axes="7" data-i="${i}" ${busy ? "disabled" : ""}>Home</button>`}</div></div>`}
+    <div class="group"><div><p class="muted small figures">X ${live.pos[0].toFixed(1)} · Y ${live.pos[1].toFixed(1)} · Z ${live.pos[2].toFixed(1)}</p><div class="pad">${jog("← X", -1, 0, 0)}${jog("X →", 1, 0, 0)}${jog("Z ↑", 0, 0, 1)}${jog("Z ↓", 0, 0, -1)}${jog("↑ Y", 0, 1, 0)}${jog("Y ↓", 0, -1, 0)}<button data-act="reach" style="grid-column:span 2">by ${reach} mm</button></div></div>
+      ${pump >= 0 ? `<div class="row"><div class="grow">Vacuum</div><button class="side" role="switch" aria-checked="${live.things?.[pump]?.[0] > 0}" aria-label="Vacuum" data-act="thing-switch" data-i="${i}" data-which="${pump}">${live.things?.[pump]?.[0] > 0 ? "On" : "Off"}</button></div>` : ""}
+      ${set ? "" : up ? step(1, "Print a dark round dot, 2 to 5 mm wide, on white paper. Cut it out with a wide margin and hang it on the needle, the dot below and a millimetre beside its middle") + step(2, "Bring it over the camera, until the dot is near the middle and sharp") + step(3, "How wide is the dot?", wide("dot", "How wide the dot is", "sight-learn", "Set it up"))
+        : step(1, `Lay white paper with a dark round dot on it, 1 to 4 mm wide, flat on the ${needles(station) ? "jig" : "table"}. Bring the tip of the ${tip} onto its middle, until it touches`, `<div class="actions" style="margin-top:.5rem"><button class="side" data-act="sight-touch" ${place} ${still}>${touched ? "It was there ✓" : "It is there"}</button></div>`) + step(2, "Go up, and bring the camera over the dot, until that is near the middle and sharp") + step(3, "How wide is the dot?", wide("dot", "How wide the dot is", "sight-learn", "Set it up"))}
+      ${compare}</div>
+    <div class="group">${set ? `<button style="width:100%;text-align:left" data-act="sight-again" ${place}>Set it up again</button>` : ""}<button style="width:100%;text-align:left" data-act="sight-other" ${place} ${busy ? "disabled" : ""}>Another camera</button><button class="danger" style="width:100%;text-align:left" data-act="sight-none" ${place} ${busy ? "disabled" : ""}>Do without it</button></div>
+    ${busy && live.state !== "stopped" ? `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>` : ""}`;
+}
+async function openSight(i, which) {
+  blind = false; choosing = false; again = false; touched = false;
+  open(() => sightSheet(i, which));
+  const mine = $("eye"), { live } = await script("film.js", "hsFilm");
+  if (mine && $("eye") === mine && !watching) watching = live(mine, (why) => { eyeSays = why; sheet?.(); }, shop.stations[i][which]?.id);
+}
+const tellSight = (d, what) => askHere("sight", { machine: +d.i, eye: d.eye === "up" ? 0 : 1, ...what });
+async function pickSight(d) {
+  const station = shop.stations[d.i], picked = d.usb ? { id: "", name: "" } : await askPage({ camera: { of: `${station.name}'s ${tipOf(station)}`, now: "" } });
+  if (!picked) return;
+  if (picked.id === undefined) throw new Refused("old page");
+  await tellSight(d, { is: { camera: bytesOf(picked.id), name: picked.name } });
+  leaveEye();
+  await look();
+  await openSight(+d.i, d.eye);
+}
+/** A length that somebody has typed. */
+function lengthIn(id) { const mm = Number($(id).value.replace(",", ".")); if (!(mm > 0 && mm <= 20)) throw new Refused("no size"); $(id).blur(); return mm; }
 
 let lapses = null, dropping = null; // The list, and the one that somebody may take away.
 async function getLapses() {
@@ -1843,6 +1899,8 @@ const machines = (by) => shop.stations.map((s) => ({
   name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, spindle: s.spindle, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
   idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
   needle: has(s, "needle") ? { turns: !!s.turns, vacuum: !!s.things?.some((thing) => thing.is === "output_pin vacuum") } : undefined,
+  // Which cameras it can find its way by.
+  sees: has(s, "needle") || has(s, "mill") ? { up: !!knows(s.up), down: !!knows(s.down) } : undefined,
   // From its zero, if it knows where it is and has the tool that this is about in use.
   at: s.live.homed && s.live.uses === (has(s, "needle") ? "needle" : s.kind) ? s.live.pos.map((p, k) => p - s.live.zero[k]) : undefined,
   profile: /^(Laser|Mill|Boards)$/.test(by) ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
@@ -2152,6 +2210,9 @@ const ACTS = {
   "setup-done": (d) => command(d.i, { isSetUp: {} }),
   clear: (d) => ask("clear", { machine: d.i, good: d.good }),
   rest: (d) => filament(d.i, { resting: !shop.stations[d.i].resting }),
+  sight: (d) => openSight(+d.i, d.eye), "sight-is": pickSight, "sight-other": () => { choosing = true; leaveEye(); sheet?.(); }, "sight-keep": (d) => openSight(+d.i, d.eye), "sight-again": () => { again = true; touched = false; sheet?.(); },
+  "sight-none": async (d) => { await tellSight(d, { none: {} }); leaveEye(); close(); }, "sight-touch": async (d) => { await tellSight(d, { touches: {} }); touched = true; },
+  "sight-learn": async (d) => { await tellSight(d, { learn: lengthIn("dot") }); again = false; }, "sight-exact": (d) => tellSight(d, { exact: lengthIn("thick") }),
   eye: (d) => openEye(+d.i), "look-through": (d) => lookThrough(+d.i), films: (d) => filament(d.i, { films: !shop.stations[d.i].films }),
   lapses: () => { open(lapsesSheet); return getLapses(); }, lapse: (d) => { openLapse(+d.id); },
   "lapse-save": async (d) => { const { machine, name } = lapses.find((l) => l.id === +d.id); const answer = await askPage({ picture: film.video, name: `${plain(name)} on ${machine}`, how: "save" }); if (answer?.length) throw new Refused("old page"); },
@@ -2224,7 +2285,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

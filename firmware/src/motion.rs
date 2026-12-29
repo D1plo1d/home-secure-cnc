@@ -20,7 +20,7 @@ use esp_hal::canfd::{self, CanFd, StandardId};
 use esp_hal::dma::DmaTxStreamBuf;
 use esp_hal::dma_tx_stream_buffer;
 use esp_hal::gpio::{
-    AnyPin, Flex, Input, InputConfig, Level, Output, OutputConfig, OutputSignal, Pull,
+    AnyPin, Flex, Input, InputConfig, Level, Output, OutputConfig, OutputSignal, Pull, interconnect,
 };
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
@@ -33,12 +33,13 @@ use esp_hal::system::Stack;
 use esp_hal::time::{Duration, Instant, Rate};
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_hal::tsens::TemperatureSensor;
-use esp_hal::uart::{self, Uart};
+use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    CHIP, Controller, HEATERS, Inputs, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
-    SPARE_PINS, SWITCHES, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
+    CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs,
+    Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot,
+    Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
@@ -82,8 +83,7 @@ const TELL_PIN: Duration = Duration::from_millis(400);
 pub struct MotionParts {
     pub bus: LCD_CAM<'static>,
     pub dma: DMA_AXI_CH0<'static>,
-    pub pulses: [AnyPin<'static>; 6],
-    pub extruder: [AnyPin<'static>; 2],
+    pub pulses: [[AnyPin<'static>; 2]; 4],
     pub can: TWAI0<'static>,
     pub uarts: (UART1<'static>, UART2<'static>),
     /// What has a task run on the core with the motors.
@@ -106,21 +106,24 @@ pub struct MotionParts {
     pub watchdog: TIMG1<'static>,
 }
 
-/// Where the extruder's pins are connected. What a laser's is `Spare::shine` sees to.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Last {
-    /// To the pulses: its motor is here.
-    Motor,
-    /// To nothing, as a laser works, which has the line of its steps. They are low.
-    Nothing,
-    /// To the CAN bus of the board that the motor is on.
-    Board,
-}
+/// The step and the direction of each line, of the eight that the pulses have.
+const LINES: [[OutputSignal; 2]; 4] = [
+    [OutputSignal::LCD_DATA_0, OutputSignal::LCD_DATA_1],
+    [OutputSignal::LCD_DATA_2, OutputSignal::LCD_DATA_3],
+    [OutputSignal::LCD_DATA_4, OutputSignal::LCD_DATA_5],
+    [OutputSignal::LCD_DATA_6, OutputSignal::LCD_DATA_7],
+];
 
 /// What the pins of motors are connected to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Ways {
-    last: Last,
+    /// The motors that go. Those of the four lines have their pins here.
+    driven: Driven,
+    /// It is a laser that works, which has the line of the extruder's steps. What its pin is
+    /// connected to `Spare::shine` sees to, and those of further motors `Spare::turn`.
+    lights: bool,
+    /// The extruder's are the CAN bus of a board that its motor is on.
+    can: bool,
     /// If X's motor and Y's are on boards of the printer's own, theirs may be serial wires to
     /// one, with so many bits a second.
     serial: [Option<u32>; 2],
@@ -130,8 +133,8 @@ struct Ways {
 struct Bus {
     lcd: LCD_CAM<'static>,
     dma: DMA_AXI_CH0<'static>,
-    pins: [AnyPin<'static>; 6],
-    extruder: [AnyPin<'static>; 2],
+    /// The step and the direction pin of X, Y, Z and the extruder.
+    pins: [[AnyPin<'static>; 2]; 4],
     can: TWAI0<'static>,
     uarts: (UART1<'static>, UART2<'static>),
 }
@@ -145,6 +148,19 @@ struct Wires<'a> {
 
 type Pulses<'a> = I8080Transfer<'a, DmaTxStreamBuf, Blocking>;
 
+/// A pin that is low.
+fn off(pin: AnyPin<'_>) -> Output<'_> {
+    Output::new(pin, Level::Low, OutputConfig::default())
+}
+
+/// A pin that a signal comes out of the other way round, if it is to.
+fn turned_round<'d>(
+    pin: impl Into<interconnect::OutputSignal<'d>>,
+    turned: bool,
+) -> interconnect::OutputSignal<'d> {
+    pin.into().with_output_inverter(turned)
+}
+
 impl Bus {
     /// Starts to play the pulses, beginning with nothing. `None` if the chip will not.
     fn play(&mut self, mut ahead: DmaTxStreamBuf, ways: Ways) -> Option<(Pulses<'_>, Wires<'_>)> {
@@ -156,57 +172,33 @@ impl Bus {
         // A display that is not there: its data lines are the motors' pins.
         let lcd = LcdCam::new(self.lcd.reborrow()).lcd;
         let bus = I8080::new(lcd, self.dma.reborrow(), config).ok()?;
-        let off = |pin| {
-            Output::new(pin, Level::Low, OutputConfig::default());
-        };
-        let [x_step, x_dir, y_step, y_dir, z_step, z_dir] = &mut self.pins;
-        let [e_step, e_dir] = &mut self.extruder;
-        let mut wires = Wires::default();
-        let bus = bus
-            .with_data4(z_step.reborrow())
-            .with_data5(z_dir.reborrow());
         let config = |baud| uart::Config::default().with_baudrate(baud);
-        let bus = match ways.serial[0] {
-            None => {
-                let bus = bus.with_data0(x_step.reborrow());
-                bus.with_data1(x_dir.reborrow())
+        let mut wires = Wires::default();
+        let mut uarts = [
+            ways.serial[0].map(|baud| (AnyUart::from(self.uarts.0.reborrow()), baud)),
+            ways.serial[1].map(|baud| (AnyUart::from(self.uarts.1.reborrow()), baud)),
+        ];
+        let mut can = Some(self.can.reborrow()).filter(|_| ways.can);
+        for (line, [step, dir]) in self.pins.iter_mut().enumerate() {
+            // Both are low to begin with, whatever they were connected to.
+            off(step.reborrow());
+            off(dir.reborrow());
+            if let Some((uart, baud)) = uarts.get_mut(line).and_then(Option::take) {
+                let uart = Uart::new(uart, config(baud)).ok()?;
+                let uart = uart.with_tx(step.reborrow()).with_rx(dir.reborrow());
+                wires.serial[line] = Some(Serial::new(uart, baud));
+            } else if line == 3
+                && let Some(can) = can.take()
+            {
+                let can = CanFd::new(can, canfd::Config::default()).ok()?;
+                let can = can.with_tx(step.reborrow()).with_rx(dir.reborrow());
+                wires.can = Some(Can { can, rate: 0 });
+            } else if ways.driven.has(line) && !(line == 3 && ways.lights) {
+                let turned = ways.driven.turned >> line & 1 != 0;
+                LINES[line][0].connect_to(&off(step.reborrow()));
+                LINES[line][1].connect_to(&turned_round(off(dir.reborrow()), turned));
             }
-            Some(baud) => {
-                let uart = Uart::new(self.uarts.0.reborrow(), config(baud)).ok()?;
-                let uart = uart.with_tx(x_step.reborrow()).with_rx(x_dir.reborrow());
-                wires.serial[0] = Some(Serial::new(uart, baud));
-                bus
-            }
-        };
-        let bus = match ways.serial[1] {
-            None => {
-                let bus = bus.with_data2(y_step.reborrow());
-                bus.with_data3(y_dir.reborrow())
-            }
-            Some(baud) => {
-                let uart = Uart::new(self.uarts.1.reborrow(), config(baud)).ok()?;
-                let uart = uart.with_tx(y_step.reborrow()).with_rx(y_dir.reborrow());
-                wires.serial[1] = Some(Serial::new(uart, baud));
-                bus
-            }
-        };
-        let (bus, can) = match ways.last {
-            Last::Motor => {
-                let bus = bus.with_data6(e_step.reborrow());
-                (bus.with_data7(e_dir.reborrow()), None)
-            }
-            Last::Nothing => {
-                off(e_step.reborrow());
-                off(e_dir.reborrow());
-                (bus, None)
-            }
-            Last::Board => {
-                let can = CanFd::new(self.can.reborrow(), canfd::Config::default()).ok()?;
-                let can = can.with_tx(e_step.reborrow()).with_rx(e_dir.reborrow());
-                (bus, Some(Can { can, rate: 0 }))
-            }
-        };
-        wires.can = can;
+        }
         Some((bus.send(BusCommand::<u8>::None, 0, ahead).ok()?, wires))
     }
 }
@@ -350,7 +342,7 @@ impl Can<'_> {
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
-    static STACK: StaticCell<Stack<{ 90 * 1024 }>> = StaticCell::new();
+    static STACK: StaticCell<Stack<{ 78 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
@@ -423,15 +415,15 @@ impl Sensors {
 }
 
 /// Everything that is switched on for a share of the time.
-struct Powers {
+struct Powers<'p> {
     /// The nozzle, the bed, the part's fan and the nozzle's own, with how each is shared out.
     shared: [(Output<'static>, Share); 4],
-    spare: Spare,
+    spare: Spare<'p>,
     wanted: Outputs,
     since: Instant,
 }
 
-impl Powers {
+impl Powers<'_> {
     /// To be called every millisecond or so.
     fn tend(&mut self) {
         let passed = self.since.elapsed().as_micros() as u32;
@@ -462,12 +454,14 @@ type Twins = (
 const TWINS: usize = 2;
 
 /// The pins that not every machine needs: [`SPARE_PINS`]. The settings say what for.
-struct Spare {
+struct Spare<'p> {
     twins: Twins,
     /// What the twins are at, unless they measure.
     levels: [Option<Level>; TWINS],
     /// All others.
-    pins: [Flex<'static>; SPARE_PINS.len() - TWINS],
+    pins: [Pin<'p>; SPARE_PINS.len() - TWINS],
+    /// Further motors, and which of them each has a switch.
+    motors: [Option<Motor>; MORE_MOTORS],
     slots: [Option<Slot>; SLOTS],
     shares: [(Share, u32); SLOTS],
     is_laser: bool,
@@ -475,6 +469,14 @@ struct Spare {
     /// What tells servos where to go, and how long their pulses are, in microseconds.
     servos: [Option<TxChannel<'static, Blocking>>; 2],
     told: [u16; 2],
+}
+
+/// One of them.
+enum Pin<'p> {
+    /// It is switched, or listens.
+    Any(Flex<'p>),
+    /// It tells a motor something, straight from the pulses.
+    Turns(interconnect::OutputSignal<'p>),
 }
 
 /// The signals that `Spare::servos` make, and the one that a BLTouch hears.
@@ -493,40 +495,31 @@ const PROBE_WIRE: usize = 6;
 const PROBE: usize = 7;
 const FILAMENT: usize = 8;
 
-impl Spare {
+impl<'p> Spare<'p> {
+    /// Has them do what a machine needs.
     fn new(
         twins: Twins,
-        pins: [AnyPin<'static>; SPARE_PINS.len() - TWINS],
+        pins: &'p mut [AnyPin<'static>; SPARE_PINS.len() - TWINS],
         servos: [Option<TxChannel<'static, Blocking>>; 2],
+        profile: &Profile,
     ) -> Self {
         let mut new = Self {
             twins,
             levels: [None; TWINS],
-            pins: pins.map(Flex::new),
-            slots: [None; SLOTS],
+            pins: pins
+                .each_mut()
+                .map(|pin| Pin::Any(Flex::new(pin.reborrow()))),
+            motors: profile.motors,
+            slots: profile.extras.slots,
             shares: [(Share::new(SLOW), SLOW); SLOTS],
-            is_laser: false,
+            is_laser: profile.laser.is_some(),
             air: Share::new(SLOW),
             servos,
             told: [0; 2],
         };
-        new.lay_out(0);
-        new
-    }
-
-    /// Whether there are no more servos than can be told.
-    fn can(&self, profile: &Profile) -> bool {
-        let slots = profile.extras.slots.iter().flatten();
-        slots.filter(|slot| slot.servo).count() <= SERVOS.len()
-    }
-
-    /// Has them do what a machine needs.
-    fn set_up(&mut self, profile: &Profile) {
         for told in 0..SERVOS.len() {
-            self.pulse(told, 0);
+            new.pulse(told, 0);
         }
-        self.slots = profile.extras.slots;
-        self.is_laser = profile.laser.is_some();
         let mut measures = 0;
         for extra in profile.extras.all.iter().flatten() {
             let at = match extra.what {
@@ -538,7 +531,60 @@ impl Spare {
                 measures |= 1u64 << pin;
             }
         }
-        self.lay_out(measures);
+        new.lay_out(measures);
+        // From now on these are the pulses' alone.
+        for number in new
+            .motors
+            .into_iter()
+            .flatten()
+            .flat_map(|m| m.pins)
+            .flatten()
+        {
+            let at = SPARE_PINS.iter().position(|pin| *pin == number);
+            let pin = at.and_then(|at| new.pins.get_mut(at.checked_sub(TWINS)?));
+            if let Some(pin) = pin {
+                let nothing = Pin::Turns(Level::Low.into());
+                *pin = match core::mem::replace(pin, nothing) {
+                    Pin::Any(pin) => Pin::Turns(pin.into_peripheral_output()),
+                    turns => turns,
+                };
+            }
+        }
+        new
+    }
+
+    /// Whether there are no more servos than can be told.
+    fn can(profile: &Profile) -> bool {
+        let slots = profile.extras.slots.iter().flatten();
+        slots.filter(|slot| slot.servo).count() <= SERVOS.len()
+    }
+
+    /// Connects the motors that go to their lines, and has the others stand still.
+    fn turn(&mut self, driven: Driven) {
+        for i in 0..MORE_MOTORS {
+            let Some((motor, pins)) = self.motors[i].and_then(|motor| Some((motor, motor.pins?)))
+            else {
+                continue;
+            };
+            let which = LINES.len() + i;
+            for (kind, number) in pins.into_iter().enumerate() {
+                let turned = motor.turned != (driven.turned >> which & 1 != 0);
+                let goes = driven.has(which).then_some(turned && kind == 1);
+                let signal = LINES[usize::from(motor.line)][kind];
+                let at = SPARE_PINS.iter().position(|pin| *pin == number);
+                match at {
+                    Some(0) => drop(connect(self.twins.0.pin.reborrow().into(), signal, goes)),
+                    Some(1) => drop(connect(self.twins.1.pin.reborrow().into(), signal, goes)),
+                    Some(at) => {
+                        if let Pin::Turns(pin) = &mut self.pins[at - TWINS] {
+                            let was = core::mem::replace(pin, Level::Low.into());
+                            *pin = connect(was, signal, goes);
+                        }
+                    }
+                    None => continue,
+                };
+            }
+        }
     }
 
     /// Has each pin be what it is for, and off, `measures` being those with a thermistor.
@@ -547,14 +593,24 @@ impl Spare {
             let slots = self.slots.iter().flatten();
             slots.map(|slot| slot.pins).any(|pins| pins >> pin & 1 != 0)
         };
-        let taken = SPARE_PINS.map(of_slots);
+        let of_motors = |pin: u8| {
+            let mut motors = self.motors.iter().flatten();
+            motors.any(|motor| motor.pins.is_some_and(|pins| pins.contains(&pin)))
+        };
+        let switches = |pin: u8| {
+            let mut motors = self.motors.iter().flatten();
+            motors.any(|motor| motor.switch.is_some_and(|(is, _)| is == Some(pin)))
+        };
+        let taken = SPARE_PINS.map(|pin| of_slots(pin) || of_motors(pin));
+        let felt = SPARE_PINS.map(switches);
         for at in 0..SPARE_PINS.len() {
-            let listens = !taken[at]
-                && match at {
-                    LID | COOLING => self.is_laser,
-                    PROBE | FILAMENT => true,
-                    _ => false,
-                };
+            let listens = felt[at]
+                || !taken[at]
+                    && match at {
+                        LID | COOLING => self.is_laser,
+                        PROBE | FILAMENT => true,
+                        _ => false,
+                    };
             let measures = measures >> SPARE_PINS[at] & 1 != 0;
             // Off is high for one that works the other way round.
             let mut slots = self.slots.iter().flatten();
@@ -597,14 +653,20 @@ impl Spare {
         match at {
             0 => does(&mut Flex::new(self.twins.0.pin.reborrow())),
             1 => does(&mut Flex::new(self.twins.1.pin.reborrow())),
-            _ => does(&mut self.pins[at - TWINS]),
+            _ => {
+                if let Pin::Any(pin) = &mut self.pins[at - TWINS] {
+                    does(pin);
+                }
+            }
         }
     }
 
     fn set(&mut self, at: usize, on: bool) {
         let level = Level::from(on);
         if at >= TWINS {
-            self.pins[at - TWINS].set_level(level);
+            if let Pin::Any(pin) = &mut self.pins[at - TWINS] {
+                pin.set_level(level);
+            }
         } else if self.levels[at] != Some(level) {
             self.levels[at] = Some(level);
             self.with(at, |pin| {
@@ -616,7 +678,21 @@ impl Spare {
 
     /// Whether a pin that listens is connected to ground.
     fn is_low(&self, at: usize) -> bool {
-        self.pins[at - TWINS].is_low()
+        matches!(&self.pins[at - TWINS], Pin::Any(pin) if pin.is_low())
+    }
+
+    /// Whether the switches of further motors are pressed, those that are here.
+    fn pressed(&mut self) -> [bool; MORE_MOTORS] {
+        core::array::from_fn(|i| {
+            let switch = self.motors[i].and_then(|motor| motor.switch);
+            let Some((Some(number), closes)) = switch else {
+                return false;
+            };
+            let at = SPARE_PINS.iter().position(|pin| *pin == number);
+            // The twins measure, and cannot listen.
+            at.filter(|at| *at >= TWINS)
+                .is_some_and(|at| self.is_low(at) == closes)
+        })
     }
 
     /// Lets a laser have its power, or not. How much it does is in the pulses, but if those
@@ -698,15 +774,30 @@ impl Spare {
     }
 }
 
+/// Connects a pin to a line of the pulses, turned round or not, or has it stand still.
+fn connect<'p>(
+    pin: interconnect::OutputSignal<'p>,
+    signal: OutputSignal,
+    goes: Option<bool>,
+) -> interconnect::OutputSignal<'p> {
+    // What it was connected to before is of no interest.
+    signal.disconnect_from(&pin);
+    let pin = pin.with_output_inverter(goes == Some(true));
+    if goes.is_some() {
+        signal.connect_to(&pin);
+    }
+    pin
+}
+
 /// The control wire of a BLTouch, which listens as a model's servo does.
-struct Pin {
+struct ProbePin {
     wire: TxChannel<'static, Blocking>,
     out: Option<bool>,
     since: Instant,
     last: Instant,
 }
 
-impl Pin {
+impl ProbePin {
     /// To be called every millisecond or so. The few pulses that it takes to be heard
     /// hold everything up for a millisecond and a half each, which there is time for
     /// with the machine at rest.
@@ -729,12 +820,10 @@ impl Pin {
 /// Makes the controller another machine's. On its own, for the stack that it
 /// takes.
 #[inline(never)]
-fn set_up(controller: &mut Controller<128>, settings: &Settings, powers: &mut Powers) -> bool {
-    if !powers.spare.can(&settings.profile) || !controller.become_another(&settings.profile) {
+fn become_another(controller: &mut Controller<128>, settings: &Settings) -> bool {
+    if !Spare::can(&settings.profile) || !controller.become_another(&settings.profile) {
         return false;
     }
-    powers.wanted = Outputs::default();
-    powers.spare.set_up(&settings.profile);
     controller.set_names(&settings.names);
     true
 }
@@ -744,12 +833,12 @@ fn run(parts: MotionParts, link: &'static Link) {
     // never this one.
     CurrentThreadHandle::get().set_priority(PRIORITY);
 
-    let off = |pin| Output::new(pin, Level::Low, OutputConfig::default());
     let mut adc = AdcConfig::new();
     let twins = (
         adc.enable_pin(parts.twins.0, Attenuation::_11dB),
         adc.enable_pin(parts.twins.1, Attenuation::_11dB),
     );
+    let mut spare = parts.spare;
     let mut powers = Powers {
         shared: {
             let [nozzle, bed] = parts.heaters;
@@ -760,14 +849,14 @@ fn run(parts: MotionParts, link: &'static Link) {
                 (off(parts.nozzle_fan), Share::new(QUICK)),
             ]
         },
-        spare: Spare::new(twins, parts.spare, parts.servos),
+        spare: Spare::new(twins, &mut spare, parts.servos, &Profile::nothing()),
         wanted: Outputs::default(),
         since: Instant::now(),
     };
     let mut enable = Output::new(parts.enable, Level::High, OutputConfig::default());
     let input = |pin| Input::new(pin, InputConfig::default().with_pull(Pull::Up));
     let switches = parts.switches.map(input);
-    let mut pin = parts.pin_wire.map(|wire| Pin {
+    let mut pin = parts.pin_wire.map(|wire| ProbePin {
         wire,
         out: None,
         since: Instant::now(),
@@ -795,16 +884,16 @@ fn run(parts: MotionParts, link: &'static Link) {
         lcd: parts.bus,
         dma: parts.dma,
         pins: parts.pulses,
-        extruder: parts.extruder,
         can: parts.can,
         uarts: parts.uarts,
     };
     let ahead = dma_tx_stream_buffer!(CHUNK * AHEAD, CHUNK);
     let beside = Beside::new(parts.beside);
     let mut port = usb::Wire::default();
-    let mut lights = false;
     let mut ways = Ways {
-        last: Last::Motor,
+        driven: Driven::FIRST,
+        lights: false,
+        can: false,
         serial: [None; 2],
     };
     let Some((mut pulses, mut wires)) = bus.play(ahead, ways) else {
@@ -821,7 +910,8 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
-    let mut closes = [true; SWITCHES];
+    let mut closes = [true; FIRST_SWITCHES];
+    let mut closes_more = [false; MORE_MOTORS];
     let mut probe_is_z = false;
     // The boards that it has of its own. The memory for them is the other core's.
     let mut boards: Option<Box<Boards>> = None;
@@ -845,14 +935,12 @@ fn run(parts: MotionParts, link: &'static Link) {
         // The machine rests, but its last steps may still be on their way.
         let own = boards.as_deref();
         let wanted = Ways {
-            last: match (own.and_then(Boards::rate_of_pins), controller.lights()) {
-                (Some(_), _) => Last::Board,
-                (None, true) => Last::Nothing,
-                (None, false) => Last::Motor,
-            },
+            driven: controller.driven(),
+            lights: controller.lights(),
+            can: own.is_some_and(|boards| boards.rate_of_pins().is_some()),
             serial: [0, 1].map(|wire| Some(own?.serial(wire)?.1)),
         };
-        if controller.lights() != lights || wanted != ways {
+        if wanted != ways {
             powers.spare.gate(false);
             let since = Instant::now();
             while pulses.available_bytes() < CHUNK * AHEAD && since.elapsed() < STUCK {
@@ -860,10 +948,11 @@ fn run(parts: MotionParts, link: &'static Link) {
             }
             // The last few are on their way out of the chip.
             while !pulses.is_done() && since.elapsed() < STUCK {}
-            (lights, ways) = (controller.lights(), wanted);
+            ways = wanted;
             let (_, ahead) = pulses.cancel();
             drop(wires);
             powers.spare.shine(false);
+            powers.spare.turn(ways.driven);
             let Some(again) = bus.play(ahead, ways) else {
                 // As when the pulses run dry.
                 powers.off();
@@ -874,7 +963,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             };
             (pulses, wires) = again;
             plays = micros() + ahead_us;
-            powers.spare.shine(lights);
+            powers.spare.shine(ways.lights);
             filled = Instant::now();
         }
         // Pulses come first. An empty buffer, or one that nothing leaves any more,
@@ -923,21 +1012,24 @@ fn run(parts: MotionParts, link: &'static Link) {
                 open,
                 uncooled,
                 late: [0.0; 4],
+                more: powers.spare.pressed(),
+                more_late: [0.0; MORE_MOTORS],
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
             };
             if let Some(boards) = &boards {
-                boards.look(micros(), closes, probe_is_z, &mut inputs);
+                boards.look(micros(), (closes, &closes_more), probe_is_z, &mut inputs);
             }
             controller.render(&mut words, inputs);
             if let Some(boards) = &mut boards {
                 let moves = Moves {
-                    lifts: controller.lifts(),
+                    driven: controller.driven(),
                     counts: controller.counts(),
                     lights: controller.lights(),
                 };
-                boards.play(micros(), plays, &words, moves);
+                let when = plays + 1000 * u64::from(controller.is_ahead());
+                boards.play(micros(), when, &words, moves);
             }
             plays += CHUNK as u64;
             powers.spare.gate(controller.may_light());
@@ -971,6 +1063,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             boards.tend(now, controller.is_seeking(), controller.arms());
             shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
             controller.set_boards(boards.stands());
+            controller.set_far(boards.far());
             if let Some((board, fault)) = boards.fault() {
                 controller.board_fails(board, fault);
             }
@@ -981,12 +1074,31 @@ fn run(parts: MotionParts, link: &'static Link) {
             let status = controller.status();
             let resting = matches!(status.state, State::Idle | State::Stopped(_));
             let answer = if resting && !status.moving && !status.job {
-                match set_up(&mut controller, &settings, &mut powers) {
+                match become_another(&mut controller, &settings) {
                     true => {
                         link.say_chain(settings.profile.extras.chain());
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
+                        closes_more = settings.profile.motors.map(|motor| {
+                            let switch = motor.and_then(|motor| motor.switch);
+                            switch.is_some_and(|(_, closes)| closes)
+                        });
                         probe_is_z = settings.profile.probe_is_z();
+                        // Every spare pin is let go, and gets its new use.
+                        let Powers {
+                            shared,
+                            spare: Spare { twins, servos, .. },
+                            since,
+                            ..
+                        } = powers;
+                        powers = Powers {
+                            shared,
+                            spare: Spare::new(twins, &mut spare, servos, &settings.profile),
+                            wanted: Outputs::default(),
+                            since,
+                        };
+                        powers.spare.shine(ways.lights);
+                        powers.spare.turn(ways.driven);
                         // Boards that are wired as they were go on as they did.
                         link.boards(&mut boards);
                         controller.set_boards(match &boards {
@@ -1000,6 +1112,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             } else {
                 Err(Refusal::Busy)
             };
+            link.settled(settings);
             link.answer(answer, controller.status());
         }
         if let Some(command) = link.command() {

@@ -11,7 +11,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, Does, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, Colour, Does, Driven, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +27,8 @@ pub(crate) enum Way {
 /// What there is to know about pulses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moves {
-    /// Which of the motors with Z's steps make them, as bits.
-    pub lifts: u8,
+    /// Which of the motors make the steps of their line, and which of them turned round.
+    pub driven: Driven,
     /// Whether they are made at all. They are not behind the place where a motor has stopped by
     /// itself.
     pub counts: bool,
@@ -44,6 +44,9 @@ pub struct Felt {
     /// For how long it has been like that, in seconds.
     pub for_long: f32,
 }
+
+/// The steps of all lines in a word of pulses.
+const STEPS: u16 = 0b0101_0101;
 
 /// What boards know without a list.
 const IDENTIFY: u32 = 1;
@@ -83,8 +86,15 @@ const LOOKS: f32 = 0.000_25;
 const SURE: (u32, f32) = (4, 0.000_015);
 /// How often it is said again whether a switch has changed, in case that got lost.
 const REPEATS: f32 = 0.1;
+/// How long the pulses are that tell a BLTouch to take its pin in, and to put it out, as a share
+/// of those that come fifty times a second: Klipper's.
+const PROBE_PIN: [f32; 2] = [1475.0 / 20_000.0, 650.0 / 20_000.0];
 /// Steps have to be said this long before their time, in microseconds.
 const EARLY: u64 = 1_000;
+/// How long it is put off at most to wait for a switch again, in microseconds.
+const PUT_OFF: u64 = 50_000;
+/// Less room than this for what waits means that there is more to say than gets through.
+const MUCH: usize = 3500;
 /// Bytes that are left for what cannot wait.
 const SPARE: usize = 400;
 
@@ -106,6 +116,16 @@ impl Way {
             Self::Can(rate) => [3, 10, 25][rate],
             Self::Serial => 25,
             Self::Usb => 3,
+        }
+    }
+
+    /// How many milliseconds earlier steps may be said besides, if nothing speaks against it: a
+    /// slow line takes its time if there is much to say at once.
+    pub(crate) fn far(self) -> u8 {
+        match self {
+            Self::Can(rate) => [30, 60, 100][rate],
+            Self::Serial => 100,
+            Self::Usb => 30,
         }
     }
 
@@ -175,10 +195,14 @@ pub struct Board {
     /// Bytes of its list that the other core has not got yet.
     piece: Option<(u32, [u8; PIECE as usize], usize)>,
     groups: Vec<Group>,
+    /// The motors that make steps, and when what comes next is due if it goes on.
+    driven: Driven,
+    goes_on: u64,
     /// Which driver has its turn: they do not talk at the same time.
     turn: usize,
-    /// Whether motors are to be on.
+    /// Whether motors are to be on, and when the last of what they were told is over.
     holds: bool,
+    moves_until: u64,
     /// Which of X, Y and Z is to be stopped by what its motor feels, if any.
     arms: Option<u8>,
     /// It is waited for.
@@ -211,8 +235,11 @@ impl Board {
             near: false,
             piece: None,
             groups: groups.collect(),
+            driven: Driven::FIRST,
+            goes_on: 0,
             turn: 0,
             holds: false,
+            moves_until: 0,
             arms: None,
             armed: false,
             fault: None,
@@ -360,7 +387,7 @@ impl Board {
             }
         }
         for switch in &mut program.switches {
-            (switch.high, switch.asked) = (None, None);
+            (switch.high, switch.asked, switch.again) = (None, None, None);
         }
         for out in &mut program.outs {
             (out.on, out.at, out.clock, out.cycle) = (None, 0, 0, out.usual);
@@ -451,6 +478,17 @@ impl Board {
             if lost(switch.asked) && self.line.room() > SPARE {
                 self.ask_switch(now, i);
             }
+        }
+        // Several may change at once. What is said for that is long, and steps go first.
+        let switches = self.program.as_mut().map(|p| p.switches.iter_mut());
+        let again = switches.into_iter().flatten().enumerate();
+        let mut again = again.filter(|(_, switch)| switch.again.is_some());
+        if let Some((i, switch)) = again.next()
+            && let Some((high, since)) = switch.again
+            && (self.line.is_free() || now.saturating_sub(since) > PUT_OFF)
+        {
+            switch.again = None;
+            self.watch(now, i, high, |_| false);
         }
         let count = self.program.as_ref().map_or(0, |p| p.sensors.len());
         for i in 0..count {
@@ -875,7 +913,7 @@ impl Board {
     fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
         let count = self.program.as_ref().map_or(0, |p| p.enables.len());
         for i in 0..count {
-            let holds = self.holds && wanted.is_some();
+            let holds = (self.holds || now <= self.moves_until) && wanted.is_some();
             let Some(enable) = self.program.as_mut().map(|p| &mut p.enables[i]) else {
                 return;
             };
@@ -902,6 +940,9 @@ impl Board {
                     Does::Heats(which) => wanted.heat[usize::from(which)],
                     Does::Fan => wanted.fan,
                     Does::NozzleFan => wanted.nozzle_fan,
+                    Does::ProbePin => wanted
+                        .probe_out
+                        .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
                     Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
                     _ => 0.0,
                 };
@@ -937,8 +978,11 @@ impl Board {
                 (P::Oid, out.oid),
                 (P::Clock, out.clock as u32),
                 (P::On, ticks),
+                (P::Value, ticks),
             ];
-            self.tell(Say::Power, &parts, &[]);
+            // Each takes the one that it knows.
+            let say = if out.hard { Say::Pwm } else { Say::Power };
+            self.tell(say, &parts, &[]);
         }
     }
 
@@ -949,7 +993,7 @@ impl Board {
         let Some(out) = self.program.as_mut().map(|p| &mut p.outs[i]) else {
             return false;
         };
-        if cycle == 0 || share <= 0.0 || out.cycle.abs_diff(cycle) <= cycle / 1000 {
+        if out.hard || cycle == 0 || share <= 0.0 || out.cycle.abs_diff(cycle) <= cycle / 1000 {
             return false;
         }
         if out.on != Some(0) {
@@ -977,7 +1021,7 @@ impl Board {
     /// goes to the board. The bits of each are its step and its direction, those of X lowest.
     pub(crate) fn play(&mut self, now: u64, at: u64, words: &[u16], moves: Moves) {
         let Moves {
-            lifts,
+            driven,
             counts,
             lights,
         } = moves;
@@ -987,14 +1031,23 @@ impl Board {
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;
         let together = self.way.together();
+        // If much waits, as few words as Klipper has.
+        let close = match self.line.room() < MUCH {
+            true => 25,
+            false => self.way.error(),
+        };
+        let before = core::mem::replace(&mut self.driven, driven);
         // How long there is until the first of them.
         let end = at + words.len() as u64;
+        let jumps = core::mem::replace(&mut self.goes_on, end) != at;
+        if words.iter().any(|word| word & STEPS != 0) {
+            self.moves_until = end;
+        }
         for i in 0..self.groups.len() {
             let Some(program) = &self.program else {
                 return;
             };
             let group = &mut self.groups[i];
-            group.steps.error = self.way.error();
             if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
                 group.out |= group.axis < 3;
             }
@@ -1015,52 +1068,52 @@ impl Board {
                     full |= !line.say(text);
                 }
             };
-            let theirs = || {
+            let mut say = |driven: Driven, say| {
                 let all = motors.all.iter();
-                all.filter(|(_, which, _)| group.axis != 2 || lifts >> which & 1 != 0)
-            };
-            let read = group
-                .steps
-                .read(words, bits, (clock, speed), together, &mut |say| {
-                    for (oid, _, turned) in theirs() {
-                        match say {
-                            steps::Say::Dir(high) => {
-                                let parts = [(P::Oid, *oid), (P::Dir, (high != *turned).into())];
-                                tell(Say::Dir, &parts);
-                            }
-                            steps::Say::From(clock) => {
-                                tell(Say::From, &[(P::Oid, *oid), (P::Clock, clock)]);
-                            }
-                            steps::Say::Steps {
-                                interval,
-                                count,
-                                add,
-                            } => {
-                                let parts = [
-                                    (P::Oid, *oid),
-                                    (P::Interval, interval),
-                                    (P::Count, count.into()),
-                                    (P::Add, i32::from(add) as u32),
-                                ];
-                                tell(Say::Steps, &parts);
-                            }
+                for (oid, number, turned) in
+                    all.filter(|(_, number, _)| driven.has((*number).into()))
+                {
+                    let turned = *turned != (driven.turned >> number & 1 != 0);
+                    match say {
+                        steps::Say::Dir(high) => {
+                            let parts = [(P::Oid, *oid), (P::Dir, (high != turned).into())];
+                            tell(Say::Dir, &parts);
+                        }
+                        steps::Say::From(clock) => {
+                            tell(Say::From, &[(P::Oid, *oid), (P::Clock, clock)]);
+                        }
+                        steps::Say::Steps {
+                            interval,
+                            count,
+                            add,
+                        } => {
+                            let parts = [
+                                (P::Oid, *oid),
+                                (P::Interval, interval),
+                                (P::Count, count.into()),
+                                (P::Add, i32::from(add) as u32),
+                            ];
+                            tell(Say::Steps, &parts);
                         }
                     }
+                }
+            };
+            group.steps.error = close;
+            if before != driven || jumps {
+                // Others go from here on, which have to be told all that these know; or it does not
+                // go on where it was.
+                group.steps.end(speed, &mut |text| say(before, text));
+            }
+            let read = group
+                .steps
+                .read(words, bits, (clock, speed), together, &mut |text| {
+                    say(driven, text);
                 });
             if full {
                 self.fault = Some(BoardFault::Late);
             }
             if read.is_none_or(|said| said > 0 && end < now + said as u64 + EARLY) {
                 return self.falls_behind(now);
-            }
-        }
-    }
-
-    /// Other motors of Z's make its steps from here on. Only from rest.
-    pub fn change_lifts(&mut self) {
-        for group in &mut self.groups {
-            if group.axis == 2 {
-                group.steps.begin();
             }
         }
     }
@@ -1275,7 +1328,7 @@ impl Board {
                 switch.high = Some(high);
                 // Nobody waits for a motor that has stopped to feel any more.
                 if !switch.stops {
-                    self.watch(now, i, !high, |_| false);
+                    switch.again = Some((!high, now));
                 }
             }
             Hear::Uart | Hear::Spi => {

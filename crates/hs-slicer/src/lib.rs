@@ -45,7 +45,7 @@ const PARTS: &[(&str, &[u8])] = &[
 /// The interfaces between the app and a slicer that this app has, by semantic version: of
 /// each major version that it still speaks, the newest that it knows. `docs/slicer.md` says
 /// when to raise which number.
-pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 3, 0)];
+pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 4, 0)];
 
 macro_rules! releases {
     ($($name:literal)*) => {

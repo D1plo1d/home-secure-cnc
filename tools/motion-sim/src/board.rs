@@ -5,7 +5,9 @@
 //! on them as on real ones, and on a bus one frame goes at a time.
 
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
-use hs_cnc::{Colour, Does, FilamentSensor, HEATERS, Inputs, Outputs, Settings};
+use hs_cnc::{
+    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MOTORS, Outputs, Settings,
+};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -121,12 +123,14 @@ pub struct Sim {
     frames: u32,
     /// What one of them has not got that it would need.
     pub lacks: Option<String>,
-    /// Steps that every motor has made: by its axis and which it is, forwards and all.
-    pub steps: [[(i64, u64); 4]; 4],
-    /// What has been said to a motor in this millisecond, and at which microsecond: a step, or
-    /// which way.
-    motors: [VecDeque<(usize, Option<bool>)>; 4],
-    dirs: [[bool; 4]; 4],
+    /// Steps that every motor has made, by which of the machine's it is: forwards less backwards,
+    /// and all.
+    pub steps: [(i64, u64); MOTORS],
+    /// What they have done in this millisecond: at which microsecond, which one, and whether
+    /// forwards.
+    pub took: Vec<(u32, u8, bool)>,
+    /// What each one's direction is at.
+    dirs: [bool; MOTORS],
     /// The most frames that waited here at once.
     pub waited: usize,
     /// How much of the time the bus has been busy, at most, in any tenth of a second.
@@ -158,9 +162,9 @@ impl Sim {
             loses: None,
             frames: 0,
             lacks: None,
-            steps: [[(0, 0); 4]; 4],
-            motors: Default::default(),
-            dirs: [[false; 4]; 4],
+            steps: [(0, 0); MOTORS],
+            took: Vec::new(),
+            dirs: [false; MOTORS],
             waited: 0,
             busiest: 0.0,
             busy: (0.0, 0.0),
@@ -186,6 +190,8 @@ impl Sim {
         at_end: [bool; 3],
     ) {
         let closes = self.settings.closes;
+        let more = self.settings.profile.motors;
+        let more = more.map(|m| m.and_then(|m| m.switch).is_some_and(|(_, closes)| closes));
         let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
@@ -213,11 +219,15 @@ impl Sim {
                         if board.stalls.get(i).is_some_and(Option::is_some) {
                             continue;
                         }
-                        let closes = closes[if i == 3 && probe_is_z { 2 } else { i }];
+                        let (pressed, closes) = match i.checked_sub(FIRST_SWITCHES) {
+                            None if i == 3 && probe_is_z => (pressed[3], closes[2]),
+                            None => (pressed[i], closes[i]),
+                            Some(more_of) => (inputs.more[more_of], more[more_of]),
+                        };
                         let pin = number(&job.pin.name);
                         let bit = 1 << (pin % 64);
                         let to = &mut own.inputs[usize::from(pin / 64)];
-                        let low = pressed[i] == closes;
+                        let low = pressed == closes;
                         *to = *to & !bit | if low { 0 } else { bit };
                     }
                     Does::Reads(..) => {
@@ -248,7 +258,7 @@ impl Sim {
             }
         }
         let now = u64::from(ms) * 1000;
-        self.boards.look(now, closes, probe_is_z, inputs);
+        self.boards.look(now, (closes, &more), probe_is_z, inputs);
     }
 
     /// What this chip knows of what their sensors read.
@@ -416,8 +426,8 @@ impl Sim {
         }
     }
 
-    /// Goes on by a millisecond, and has the motors that are on boards do what those say in these
-    /// pulses, whatever they were.
+    /// Goes on by a millisecond, and notes what the motors on boards do in it. In these pulses
+    /// is only left what is for the others.
     pub(crate) fn run(&mut self, ms: u32, words: &mut [u16], near: bool, arms: Option<u8>) {
         let takes = *self.boards.takes();
         for (axis, taken) in takes.motors.into_iter().enumerate() {
@@ -427,6 +437,7 @@ impl Sim {
                     .for_each(|word| *word &= !(3 << (2 * axis)));
             }
         }
+        self.took.clear();
         let start = f64::from(ms) * 1000.0;
         let mut at = 0.0;
         let mut looked = false;
@@ -530,30 +541,6 @@ impl Sim {
             self.busy.1 += 1.0;
         }
         self.waited = self.waited.max(self.comes.len());
-        for axis in (0..4).filter(|axis| takes.motors[*axis]) {
-            self.move_motor(axis, words);
-        }
-    }
-
-    /// The motor's driver sees its steps one after the other. What is read from words needs a
-    /// microsecond in between.
-    fn move_motor(&mut self, axis: usize, words: &mut [u16]) {
-        let mut from = 1;
-        let mut said = core::mem::take(&mut self.motors[axis]);
-        let mut dir = self.dirs[axis][0];
-        for (i, word) in words.iter_mut().enumerate() {
-            if i >= from && said.front().is_some_and(|(us, _)| *us <= i) {
-                match said.pop_front() {
-                    Some((_, Some(high))) => dir = high,
-                    _ => *word |= 1 << (2 * axis),
-                }
-                from = i + 2;
-            }
-            *word |= u16::from(dir) << (2 * axis + 1);
-        }
-        self.dirs[axis][0] = dir;
-        said.iter_mut().for_each(|(us, _)| *us = 0);
-        self.motors[axis] = said;
     }
 
     /// Whether a frame gets there.
@@ -571,34 +558,15 @@ impl Sim {
             match out.what {
                 On::Step(motor) if is_on => {
                     let motor = &board.motors[motor];
-                    let (axis, which) = (usize::from(motor.axis), usize::from(motor.which));
-                    let steps = &mut self.steps[axis][which];
-                    let forwards = match which {
-                        // Its way is found out below, once its turn comes.
-                        0 => {
-                            self.motors[axis].push_back((us, None));
-                            self.motors[axis]
-                                .iter()
-                                .rev()
-                                .find_map(|(_, dir)| *dir)
-                                .unwrap_or(self.dirs[axis][0])
-                        }
-                        _ => self.dirs[axis][which],
-                    };
-                    steps.0 += if forwards != motor.dir.inverted {
-                        1
-                    } else {
-                        -1
-                    };
+                    let number = usize::from(motor.number);
+                    let forwards = self.dirs[number] != motor.dir.inverted;
+                    let steps = &mut self.steps[number];
+                    steps.0 += if forwards { 1 } else { -1 };
                     steps.1 += 1;
+                    self.took.push((us.min(999) as u32, motor.number, forwards));
                 }
                 On::Dir(motor) => {
-                    let motor = &board.motors[motor];
-                    let (axis, which) = (usize::from(motor.axis), usize::from(motor.which));
-                    match which {
-                        0 => self.motors[axis].push_back((us, Some(value))),
-                        _ => self.dirs[axis][which] = value,
-                    }
+                    self.dirs[usize::from(board.motors[motor].number)] = value;
                 }
                 On::Job(_) if is_on => out.since = out.since.or(Some(when)),
                 On::Job(_) => {

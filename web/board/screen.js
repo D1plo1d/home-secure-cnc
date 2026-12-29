@@ -42,17 +42,25 @@ async function ready(host) {
 const has = (machine, tool) => (machine.tools || [machine.kind]).includes(tool);
 function keptIn(machine) { try { return JSON.parse(machine.profile || "{}"); } catch { return {}; } }
 // Nothing here is a tool's: how far something goes through, how high above it a tool travels.
-const HOW = { under: 0.2, safe: 3, near: 0.1, high: 0.6, wide: 3, apart: 40, pin: "", deep: 4, feel: "no" };
+const HOW = { under: 0.2, safe: 3, near: 0.1, high: 0.6, wide: 3, apart: 40, pin: "", deep: 4, feel: "no", finds: "camera" };
 const COPPER = { kind: "vee", width: "", angle: "", depth: "", feed: "", plunge: "", turns: "", reach: "", wide: "", over: 50 };
 const CUTTER = { width: "", depth: "", feed: "", plunge: "", turns: "", reach: "" };
 const DRILL = { width: "", depth: "", plunge: "", turns: "", reach: "" };
-const JIG = { safe: "", fast: "", slow: "", accel: "", hold: "", settle: "", press: 0, shows: true };
-const TAPE = { name: "", thick: "", even: false, x: "", y: "", z: "", way: 0, apart: 4, lies: 0, count: "" };
+const JIG = { safe: "", fast: "", slow: "", accel: "", hold: "", settle: "", press: 0, shows: true, bx: "", by: "", bz: "" };
+const TAPE = { name: "", thick: "", even: false, x: "", y: "", z: "", way: 0, apart: 4, lies: 0, count: "", tape: 8, to: 2 };
 const BASE = { x: "", y: "", z: "", turn: 0 };
 /** What is kept beside what a laser and a mill of the same machine know of their sheets: they share 3,000 bytes. */
 const board = (machine) => { const { board: b = {} } = keptIn(machine); return { thick: b.thick ?? "", copper: { ...COPPER, ...b.copper }, cutter: { ...CUTTER, ...b.cutter }, drills: b.drills?.length ? b.drills.map((d) => ({ ...DRILL, ...d })) : [{ ...DRILL }], how: { ...HOW, ...b.how } }; };
 const FLAT = Object.keys(TAPE);
-const place = (machine) => { const { place: p = {} } = keptIn(machine); return { jig: { ...JIG, ...p.jig }, tapes: (p.tapes || []).map((t) => Object.fromEntries(FLAT.map((key, k) => [key, key === "even" ? !!t[k] : t[k]]))), bases: p.bases?.length ? p.bases.map(([x, y, z, turn]) => ({ x, y, z, turn })) : [{ ...BASE }] }; };
+const place = (machine) => { const { place: p = {} } = keptIn(machine); return { jig: { ...JIG, ...p.jig }, tapes: (p.tapes || []).map((t) => Object.fromEntries(FLAT.map((key, k) => [key, key === "even" ? !!t[k] : t[k] ?? TAPE[key]]))), bases: p.bases?.length ? p.bases.map(([x, y, z, turn]) => ({ x, y, z, turn })) : [{ ...BASE }] }; };
+/** Which cameras a machine finds its way by. */
+const sees = (machine) => machine?.sees || {};
+/** How far the middle of a part is from the holes of its tape, by how wide that is, in millimetres: always the same (EIA-481). */
+const HOLES = { 8: 3.5, 12: 5.5, 16: 7.5, 24: 11.5 }, HOLE = 1.5;
+/** Where the hole beside the next part is, seen from there; on the other side if the tape's width is below zero. */
+const holeOf = (t) => { const across = HOLES[Math.abs(t.tape)]; return across ? [Number(t.to), Math.sign(t.tape) * across, HOLE] : null; };
+/** The holes are four millimetres from each other: which of them is beside the part so many further on. */
+const holeAfter = (t, used) => { const to = (((Number(t.to) - used * Number(t.apart)) % 4) + 4) % 4; return +(to > 2.5 ? to - 4 : to).toFixed(3); };
 const worth = (v) => (v === "" || typeof v === "boolean" || !Number.isFinite(Number(v)) ? v : +Number(v).toFixed(3));
 const neat = (some) => Object.fromEntries(Object.entries(some).map(([key, v]) => [key, worth(v)]));
 async function keep(host, i, what) {
@@ -86,14 +94,15 @@ const ASKS = {
   "drill.width": ["Width, mm", 0.1, 10], "drill.depth": ["At once, mm", 0.05, 20], "drill.plunge": ["Down, mm/min", 1, 50000], "drill.turns": ["Turns a minute", 1, 200000], "drill.reach": ["Length, mm", 0.5, 100],
   "how.under": ["Below the stock, mm", 0, 5], "how.safe": ["Travels above it, mm", 0.5, 100], "how.near": ["A drill may be off by, mm", 0, 0.5],
   "how.high": ["Bridges: height, mm", 0, 10], "how.wide": ["Bridges: width, mm", 0, 50], "how.apart": ["Bridges: how far apart, mm", 10, 1000],
-  "how.pin": ["Width of the pins, mm", 0.5, 10], "how.deep": ["Into what is below, mm", 0.5, 30],
+  "how.pin": ["Width of the two holes, mm", 0.5, 10], "how.deep": ["Into what is below, mm", 0.5, 30],
   "jig.safe": ["Height to go across, mm", 1, 200], "jig.fast": ["Across, mm/min", 1, 100000], "jig.slow": ["The last bit down, mm/min", 1, 20000], "jig.accel": ["Speeding up, mm/s²", 1, 50000],
-  "jig.hold": ["On a part before it takes it, ms", 0, 5000], "jig.settle": ["On the board before it leaves, ms", 0, 5000], "jig.press": ["Into the paste, mm", 0, 1],
-  "tape.thick": ["How thick a part is, mm", 0.05, 30], "tape.x": ["X, mm", -2000, 2000], "tape.y": ["Y, mm", -2000, 2000], "tape.z": ["Top of the part, Z", -200, 200], "tape.apart": ["To the next, mm", 0.5, 200], "tape.lies": ["Lies turned by, °", -360, 360], "tape.count": ["How many are left", 0, 100000],
+  "jig.hold": ["On a part before it takes it, ms", 0, 5000], "jig.settle": ["On the board before it leaves, ms", 0, 5000], "jig.press": ["Into the paste, mm", 0, 1], "jig.bx": ["X, mm", -2000, 2000], "jig.by": ["Y, mm", -2000, 2000], "jig.bz": ["Z, mm", -200, 200],
+  "mark.x": ["X, mm", 0, 1000], "mark.y": ["Y, mm", 0, 1000], "mark.wide": ["Width, mm", 0.3, 6],
+  "tape.thick": ["How thick a part is, mm", 0.05, 30], "tape.x": ["X, mm", -2000, 2000], "tape.y": ["Y, mm", -2000, 2000], "tape.z": ["Top of the part, Z", -200, 200], "tape.apart": ["To the next, mm", 0.5, 200], "tape.lies": ["Lies turned by, °", -360, 360], "tape.count": ["How many are left", 0, 100000], "tape.to": ["On to the nearest hole, mm", -2, 4],
   "base.x": ["X, mm", -2000, 2000], "base.y": ["Y, mm", -2000, 2000], "base.z": ["Top of it, Z", -200, 200], "base.turn": ["Turned by, °", -360, 360],
   "corner.0": ["X, mm", -5000, 5000], "corner.1": ["Y, mm", -5000, 5000], "size.0": ["Along X, mm", 1, 1000],
 };
-const askOf = (path) => ASKS[path] || ASKS[path.replace(/^drills\.\d+/, "drill").replace(/^tapes\.\d+/, "tape").replace(/^bases\.\d+/, "base")];
+const askOf = (path) => ASKS[path] || ASKS[path.replace(/^drills\.\d+/, "drill").replace(/^tapes\.\d+/, "tape").replace(/^bases\.\d+/, "base").replace(/^marks\.\d+/, "mark")];
 function field(made, path, more = "") {
   const [at, key] = reach(made, path);
   return `<label><span>${askOf(path)[0]}</span><input type="text" inputmode="decimal" data-at="${path}" value="${esc(at[key] ?? "")}" autocomplete="off" ${more} ${made.missed === path ? 'aria-invalid="true"' : ""}></label>`;
@@ -115,7 +124,7 @@ function openThings(host, files = null, i = null) {
   root.id = "board"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Circuit board");
   root.innerHTML = STYLE;
   const body = root.lastElementChild;
-  const made = { name: "Board", files: [], list: null, mode: "mill", i: 0, sides: "", copies: [1, 1], ...board({}), jig: { ...JIG }, tapes: [], bases: [{ ...BASE }], back: false, corner: ["", ""], size: ["", ""], problem: "", missed: "", busy: null, plan: null, done: null, more: false, picking: files === null };
+  const made = { name: "Board", files: [], list: null, mode: "mill", i: 0, sides: "", copies: [1, 1], ...board({}), jig: { ...JIG }, tapes: [], bases: [{ ...BASE }], back: false, corner: ["", ""], size: ["", ""], marks: [], problem: "", missed: "", busy: null, plan: null, done: null, more: false, picking: files === null };
   const machine = () => host.machines()[made.i], those = (tool) => host.machines().map((station, i) => ({ station, i })).filter(({ station }) => has(station, tool));
   const choose = (i) => { made.i = i; const m = machine(); if (m && made.mode === "mill") Object.assign(made, board(m)); else if (m) Object.assign(made, place(m)); };
   let shown = false;
@@ -156,9 +165,20 @@ function openThings(host, files = null, i = null) {
       const { parts, corner, size } = made.list, edge = made.files.find((f) => f.is === "edge"), known = corner || edge?.middle[0], wide = size || (edge && [0, 1].map((k) => edge.middle[1][k] - edge.middle[0][k]));
       made.corner = known ? known.map(number) : ["", ""]; made.size = wide ? wide.map(number) : ["", ""];
       made.back = parts.filter((p) => p.smd && p.back).length > parts.filter((p) => p.smd && !p.back).length;
+      findMarks();
     }
     if (!shown) { document.body.append(root); shown = true; }
     render();
+  }
+  /** The two marks that are furthest from each other: what says so in the list, or else holes. */
+  function findMarks() {
+    const wide = Number(made.size[0]) || 0, corner = made.corner.map(Number), side = (at) => { const x = at[0] - corner[0], y = at[1] - corner[1]; return [made.back ? wide - x : x, y]; };
+    const said = made.list ? made.list.parts.filter((p) => p.mark && p.back === made.back).map((p) => ({ at: side(p.at), wide: p.mark, name: p.ref })) : [];
+    const some = said.length > 1 ? said : holes().filter((h) => h.wide >= 0.5 && h.wide <= 5 && h.from.every((v, k) => v === h.to[k])).map((h) => ({ at: side(h.from), wide: h.wide, name: "" }));
+    let best = null;
+    for (const [k, a] of some.slice(0, 400).entries()) for (const b of some.slice(k + 1, 400)) { const far = Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]); if (far > (best?.far ?? 5)) best = { far, two: [a, b] }; }
+    made.marked = best ? (said.length > 1 ? `The file has ${said.length === 2 ? "two" : many(said.length, "mark")} for that: ${best.two.map((m) => m.name).join(" and ")}.` : "The file has no marks for that, so these are two of its holes.") : "";
+    made.marks = (best?.two || [{ at: ["", ""], wide: "" }, { at: ["", ""], wide: "" }]).map(({ at, wide }) => ({ x: at[0] === "" ? "" : number(at[0]), y: at[1] === "" ? "" : number(at[1]), wide: wide === "" ? "" : number(wide) }));
   }
   const idOf = (what) => made.files.find((f) => f.is === what)?.id || 0;
   const holes = () => made.files.filter((f) => f.is === "holes").flatMap((f) => f.holes);
@@ -191,7 +211,7 @@ function openThings(host, files = null, i = null) {
 
   // ----------------------------------------------------------------- milling
 
-  const isTwo = () => made.sides === "both", cuts = () => made.sides && made.sides !== "none";
+  const byEye = () => !!sees(machine()).down && made.how.finds !== "pins", isTwo = () => made.sides === "both", cuts = () => made.sides && made.sides !== "none";
   function millFields() {
     const sizes = new Map(); for (const h of holes()) { const key = `${number(h.wide)}${h.from.some((v, k) => v !== h.to[k]) ? " slot" : ""}`; sizes.set(key, (sizes.get(key) || 0) + 1); }
     const wanted = [...sizes].sort((a, b) => parseFloat(a[0]) - parseFloat(b[0])).map(([key, n]) => (key.endsWith("slot") ? `${many(n, "slot")} ${parseFloat(key)} mm wide` : `${n} of ${key} mm`)).join(", "), there = (what) => made.files.some((f) => f.is === what), c = made.copper;
@@ -208,7 +228,7 @@ function openThings(host, files = null, i = null) {
         ${made.drills.map((d, n) => `<div><div class="two" style="margin-top:0">${["width", "reach", "depth", "plunge", "turns"].map((key) => field(made, `drills.${n}.${key}`)).join("")}<button class="side" data-drop-drill="${n}">Without this one</button></div></div>`).join("")}
         <div><button class="side" data-more-drills>Add a drill</button></div></div>` : ""}
       <div class="group"><div><p>End mill</p><p class="small muted">It cuts the board out, and mills holes. Leave its width empty if there is none.</p><div class="two">${["width", "reach", "depth", "turns", "feed", "plunge"].map((key) => field(made, `cutter.${key}`)).join("")}</div></div>
-        ${isTwo() ? `<div><p>Pins to turn it over on</p><p class="small muted">Two holes beside the board, right through and into what is under it. One of the drills has to be as wide as your pins.</p><div class="two">${field(made, "how.pin")}${field(made, "how.deep")}</div></div>` : ""}
+        ${isTwo() ? `<div><p>Turning it over</p>${sees(machine()).down ? `<div class="kinds" role="group" aria-label="How it finds the board again">${chip("finds", "camera", "The camera finds it", byEye())}${chip("finds", "pins", "On pins", !byEye())}</div>` : ""}<p class="small muted" style="margin-top:.4rem">${byEye() ? "Two holes are drilled beside the board. Once it is turned over the camera looks where they are, and the back is cut where it belongs, however it lies. One of the drills has to be that wide, and wide enough to be seen: a millimetre is." : "Two holes beside the board, right through and into what is under it. One of the drills has to be as wide as your pins."}</p><div class="two">${field(made, "how.pin")}${byEye() ? "" : field(made, "how.deep")}</div></div>` : ""}
         <div><button class="link" data-more aria-expanded="${made.more}">${made.more ? "Fewer settings" : "More settings"}</button>${made.more ? `<div class="two">${["under", "safe", "near", "high", "wide", "apart"].map((key) => field(made, `how.${key}`)).join("")}</div><p class="small muted" style="margin-top:.5rem">The board hangs on bridges until you break it out. With a height of 0 there are none, and it has to be stuck down.</p>` : ""}</div></div>
       <p class="small muted" style="margin-top:.8rem">How deep and how fast is up to your tools and how stiff your machine is, so it is left to you. Whoever makes them has a table to begin with. Glass fibre dust is bad for the lungs: suck it away or keep it wet. All of this is remembered.</p>`;
   }
@@ -227,21 +247,21 @@ function openThings(host, files = null, i = null) {
     if (cuts()) paths.push(...["width", ...(made.copper.kind === "vee" ? ["angle"] : []), "depth", "wide", "turns", "feed", "plunge", "reach", "over"].map((key) => `copper.${key}`));
     for (const [, n] of drills) paths.push(...["width", "reach", "depth", "plunge", "turns"].map((key) => `drills.${n}.${key}`));
     if (cutter) paths.push(...Object.keys(CUTTER).map((key) => `cutter.${key}`));
-    paths.push(...["under", "safe", "near", "high", "wide", "apart"].map((key) => `how.${key}`), ...(isTwo() ? ["how.pin", "how.deep"] : []));
+    paths.push(...["under", "safe", "near", "high", "wide", "apart"].map((key) => `how.${key}`), ...(isTwo() ? ["how.pin", ...(byEye() ? [] : ["how.deep"])] : []));
     const bad = wrongIn(made, paths);
     if (bad) { if (/^how\.(under|safe|near|high|wide|apart)$/.test(bad[0])) made.more = true; return bad; }
     if (made.copper.kind !== "vee" && cuts() && Number(made.copper.width) < 0.05) return ["copper.width", "An end mill is at least 0.05 mm wide."];
     const most = machine().spindle;
     for (const path of paths.filter((p) => p.endsWith(".turns"))) { const [at, key] = reach(made, path); if (most && Number(at[key]) > most) return [path, `${machine().name} turns ${most} times a minute at most.`]; }
     if (!cuts() && !drills.length && !cutter) return ["cutter.width", "There has to be a tool."];
-    if (isTwo() && !drills.some(([d]) => Math.abs(d.width - made.how.pin) < 0.01)) return ["how.pin", "One of the drills has to be as wide as the pins."];
+    if (isTwo() && !drills.some(([d]) => Math.abs(d.width - made.how.pin) < 0.01)) return ["how.pin", `One of the drills has to be as wide as the ${byEye() ? "two holes" : "pins"}.`];
     return null;
   }
   async function workOut() {
-    const board = await ready(host), n = (some) => Object.fromEntries(Object.entries(some).map(([key, v]) => [key, key === "kind" ? v : Number(v)])), how = n({ ...made.how, feel: 0 });
+    const board = await ready(host), n = (some) => Object.fromEntries(Object.entries(some).map(([key, v]) => [key, key === "kind" ? v : Number(v)])), how = n({ ...made.how, feel: 0, finds: 0 });
     const plan = await board.call("mill", {
       front: ["front", "both"].includes(made.sides) ? idOf("front") : 0, back: ["back", "both"].includes(made.sides) ? idOf("back") : 0, edge: made.cutter.width === "" ? 0 : idOf("edge"), holes: made.files.filter((f) => f.is === "holes").map((f) => f.id),
-      how: { thick: Number(made.thick), under: how.under, safe: how.safe, near: how.near, copies: made.copies }, bridges: how.high > 0 && how.wide > 0 ? how : null, pins: isTwo() ? { width: how.pin, deep: how.deep } : null,
+      how: { thick: Number(made.thick), under: how.under, safe: how.safe, near: how.near, copies: made.copies }, bridges: how.high > 0 && how.wide > 0 ? how : null, pins: isTwo() ? { width: how.pin, deep: byEye() ? 0 : how.deep, seen: byEye() } : null,
       feels: cuts() && made.how.feel === "yes" ? [7, 7] : null, copper: cuts() ? { ...n(made.copper), wide: Number(made.copper.wide) >= 100 ? 1e6 : Number(made.copper.wide), over: Number(made.copper.over) / 100 } : null,
       cutter: made.cutter.width === "" ? null : n(made.cutter), drills: made.drills.filter((d) => d.width !== "").map(n),
     });
@@ -267,7 +287,7 @@ function openThings(host, files = null, i = null) {
       ${notes(words)}
       <div class="group"><div><p>About ${spell(plan.time)}</p><p class="muted small">${plan.names.map((name, k) => `${k + 1}. ${esc(name)}`).join("<br>")}</p></div>
         <div><p>The stock is at least ${Math.ceil(plan.stock[0])} × ${Math.ceil(plan.stock[1])} mm</p><p class="muted small">Zero is at its front left corner, on the copper. Touch every tool off on the copper: a tenth of a millimetre too low cuts twice as wide.${made.copies[0] * made.copies[1] > 1 ? ` There are ${made.copies[0] * made.copies[1]} boards on it.` : ""}</p></div>
-        ${plan.work.some((w) => w.turned) ? `<div><p>Two sides</p><p class="muted small">The front goes first. Then the machine waits: put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them. The zero in X and Y stays. Touch the tool off again.</p></div>` : ""}</div>`;
+        ${plan.work.some((w) => w.turned) ? `<div><p>Two sides</p><p class="muted small">The front goes first. Then the machine waits: ${byEye() ? "turn the stock over like a page, from left to right, and fix it about where it was, to within 3 mm. Blow the dust out of the two holes at the middle of the front and back edge: the camera looks for them." : "put pins into the two holes at the middle of the front and back edge, turn the stock over like a page, from left to right, and push it onto them."} The zero in X and Y stays. Touch the tool off again.</p></div>` : ""}</div>`;
   }
 
   // ------------------------------------------------------------ putting parts on
@@ -282,12 +302,14 @@ function openThings(host, files = null, i = null) {
   const here = (what) => (machine()?.at ? `<button class="side" data-here="${what}">Where the needle is now</button>` : "");
   function putFields() {
     const { sorts } = wants(), names = [...new Set([...sorts.map((s) => s.name), ...made.tapes.map((t) => t.name)])].filter(Boolean), need = new Map(sorts.map((s) => [s.name, s.refs.length * made.bases.length])), turns = needle().turns;
-    const backs = made.list?.parts.some((p) => p.back && p.smd), fronts = made.list?.parts.some((p) => !p.back && p.smd), through = made.list?.parts.filter((p) => !p.smd).length || 0;
+    const backs = made.list?.parts.some((p) => p.back && p.smd), fronts = made.list?.parts.some((p) => !p.back && p.smd), through = made.list?.parts.filter((p) => !p.smd && !p.mark).length || 0;
     const open = sorts.filter((s) => !made.tapes.some((t) => t.name === s.name));
     return `${made.list ? `<div class="group"><div><p>${many(sorts.reduce((n, s) => n + s.refs.length, 0), "part")} of ${many(sorts.length, "kind")}</p><p class="small muted">${sorts.slice(0, 40).map((s) => `${s.refs.length} × ${esc(s.name)}`).join("<br>")}${through ? `<br>${many(through, "other")} ${through === 1 ? "has" : "have"} legs or no pads, and ${through === 1 ? "is" : "are"} left to you.` : ""}</p>
           ${backs && fronts ? `<div class="kinds" role="group" aria-label="Which side is up">${chip("back", "", "Front up", !made.back)}${chip("back", "1", "Back up", made.back)}</div>` : ""}
           ${made.back && made.list.isTable ? `<p class="small muted" style="margin-top:.5rem">Programs differ in how they count the angle of what is on the back. Look at the first part of each kind before the paste is on.</p>` : ""}</div>
         <div><p>Front left corner of the board in the file</p><p class="small muted">Seen from the front. ${made.list.corner || made.files.some((f) => f.is === "edge") ? "It is where the edge of the board is drawn." : "The list does not say where the board is: look in the program that it was drawn with, or add the file with its edge."}</p><div class="three">${field(made, "corner.0")}${field(made, "corner.1")}${made.back ? field(made, "size.0") : ""}</div></div></div>` : ""}
+      ${sees(machine()).down && made.list ? `<h4 style="margin-top:1.2rem">Marks</h4><p class="small muted">${made.marked || "The file has nothing that the camera could look for."} It finds two round marks or holes on every board, so that has to lie only about where you say, to within 3 mm. Leave them empty to have the boards lie exactly there.</p>
+      <div class="group">${made.marks.map((_, n) => `<div><div class="three" style="margin-top:0">${["x", "y", "wide"].map((key) => field(made, `marks.${n}.${key}`)).join("")}</div></div>`).join("")}<p class="small muted">From the front left corner of the board, as it lies.</p></div>` : ""}
       <h4 style="margin-top:1.2rem">Boards</h4><p class="small muted">Everything here is measured from the zero of the jig, that is the plate that boards and tapes are fixed on: the needle on its front left corner, touching it.</p>
       <div class="group">${made.bases.map((b, n) => `<div><p>${made.bases.length > 1 ? `Board ${n + 1}: its` : "Its"} front left corner</p><div class="two">${["x", "y", "z", "turn"].map((key) => field(made, `bases.${n}.${key}`)).join("")}</div><div class="actions" style="margin-top:.6rem">${here(`bases.${n}`)}${made.bases.length > 1 ? `<button class="side" data-drop-base="${n}">Without this one</button>` : ""}</div></div>`).join("")}<div><button class="side" data-more-bases>Another board</button></div></div>
       <h4 style="margin-top:1.2rem">Tapes</h4><p class="small muted">Pieces of tape with the cover off, or parts laid out in a row. ${turns ? "" : "The needle of this machine does not turn, so each part has to lie as it is on the board. The same kind can be in several tapes, each turned another way."}</p>
@@ -295,12 +317,15 @@ function openThings(host, files = null, i = null) {
           <div class="three">${["x", "y", "z"].map((key) => field(made, `tapes.${n}.${key}`)).join("")}</div><p class="small muted" style="margin-top:.4rem">The middle of the next part, on top.</p><div class="actions" style="margin-top:.4rem">${here(`tapes.${n}`)}</div>
           <p style="margin-top:.7rem" class="small">The ones after that are</p><div class="kinds" role="group" aria-label="Where the next parts are">${[[0, "to the right"], [90, "behind"], [180, "to the left"], [270, "in front"]].map(([way, label]) => chip("way", `${n},${way}`, label, Number(t.way) === way)).join("")}</div>
           <div class="two">${["apart", "count", "thick", "lies"].map((key) => field(made, `tapes.${n}.${key}`)).join("")}</div>
-          <div class="kinds"><button data-even="${n}" aria-pressed="${!!t.even}">The same after half a turn</button></div><div class="actions" style="margin-top:.6rem"><button class="side" data-drop-tape="${n}">Without this one</button></div></div>`).join("")}
+          <div class="kinds"><button data-even="${n}" aria-pressed="${!!t.even}">The same after half a turn</button></div>
+          ${sees(machine()).down ? `<p style="margin-top:.7rem" class="small">How wide the tape is, for the camera to look at its holes</p><div class="kinds" role="group" aria-label="How wide the tape is">${[8, 12, 16, 24, 0].map((w) => chip("tape", `${n},${w}`, w ? `${w} mm` : "No holes", Math.abs(Number(t.tape)) === w)).join("")}</div>${Number(t.tape) ? `<div class="kinds" role="group" aria-label="Where its holes are">${[[1, "left"], [-1, "right"]].map(([side, label]) => chip("side", `${n},${side}`, `Holes on the ${label}`, Math.sign(t.tape) === side)).join("")}</div><div class="two">${field(made, `tapes.${n}.to`)}</div><p class="small muted" style="margin-top:.4rem">Seen along the way to the next part. The hole nearest to the next part is 2 mm further on in a new tape.</p>` : ""}` : ""}<div class="actions" style="margin-top:.6rem"><button class="side" data-drop-tape="${n}">Without this one</button></div></div>`).join("")}
         <div><button class="side" data-more-tapes>Add a tape</button>${open.length > 1 ? ` <button class="side" data-all-tapes>One for each of ${open.length} kinds</button>` : ""}<p class="small muted" style="margin-top:.6rem">“Lies turned by” is how it lies compared with how the program that the board was drawn with has it at 0°, against the clock.</p></div></div>
       <div class="group"><div><p>How it goes</p><div class="two">${["safe", "fast", "slow", "accel", "hold", "settle", "press"].map((key) => field(made, `jig.${key}`)).join("")}</div>
           <p class="small muted" style="margin-top:.6rem">${needle().vacuum ? "The vacuum goes on above the tape, and off on the board." : "Nothing switches the vacuum here, so it is always on: turn it down until the paste holds a part better than the needle does."}</p></div>
+        ${sees(machine()).up ? `<div><p>Where bad parts are dropped</p><p class="small muted">The camera looks at every part from below. What hangs wrong, or is another size than those before it, is dropped here, from this height. Without a place it stops and asks you.</p><div class="three">${["bx", "by", "bz"].map((key) => field(made, `jig.${key}`)).join("")}</div><div class="actions" style="margin-top:.4rem">${here("bin")}</div></div>` : ""}
         <div class="row"><div class="grow"><p>Show every place first</p><p class="small muted">It goes to the corner of each board and to each tape, and waits for you</p></div><button class="side" role="switch" aria-checked="${!!made.jig.shows}" aria-label="Show every place first" data-shows>${made.jig.shows ? "On" : "Off"}</button></div></div>`;
   }
+  const isMarked = () => made.marks.some((m) => Object.values(m).some((v) => v !== "")), isBinned = () => [made.jig.bx, made.jig.by, made.jig.bz].some((v) => v !== "");
   function wrongToPut() {
     const paths = made.list ? ["corner.0", "corner.1", ...(made.back ? ["size.0"] : [])] : [];
     made.bases.forEach((_, n) => paths.push(...["x", "y", "z", "turn"].map((key) => `bases.${n}.${key}`)));
@@ -308,12 +333,16 @@ function openThings(host, files = null, i = null) {
     if (bad) return bad;
     for (const [n, t] of made.tapes.entries()) { if (!t.name) return [`tapes.${n}.name`, "Say what is in the tape."]; const bad = wrongIn(made, ["x", "y", "z", "apart", "count", "thick", "lies"].map((key) => `tapes.${n}.${key}`), t.name); if (bad) return bad; }
     if (made.list && !made.tapes.length) return ["", "There has to be a tape, or parts laid out in a row."];
-    return wrongIn(made, ["safe", "fast", "slow", "accel", "hold", "settle", "press"].map((key) => `jig.${key}`));
+    const seen = sees(machine());
+    if (seen.down) for (const [n, t] of made.tapes.entries()) if (Number(t.tape)) { const bad = wrongIn(made, [`tapes.${n}.to`], t.name); if (bad) return bad; }
+    if (seen.down && made.list && isMarked()) { const bad = wrongIn(made, made.marks.flatMap((_, n) => ["x", "y", "wide"].map((key) => `marks.${n}.${key}`)), "The marks"); if (bad) return bad; }
+    return wrongIn(made, ["safe", "fast", "slow", "accel", "hold", "settle", "press", ...(seen.up && isBinned() ? ["bx", "by", "bz"] : [])].map((key) => `jig.${key}`));
   }
   async function putOut() {
+    const seen = sees(machine()), marks = seen.down && isMarked() ? made.marks.map((m) => [m.x, m.y, m.wide].map(Number)) : [];
     const { parts, sorts } = wants(), names = [...new Set([...sorts.map((s) => s.name), ...made.tapes.map((t) => t.name)])], of = (name) => names.indexOf(name), jig = Object.fromEntries(Object.entries(made.jig).map(([key, v]) => [key, Number(v)]));
-    const tapes = made.tapes.map((t) => ({ sort: of(t.name), at: [t.x, t.y, t.z].map(Number), way: Number(t.way), apart: Number(t.apart), lies: Number(t.lies), count: Math.floor(Number(t.count)) }));
-    const job = { name: made.name, sorts: names.map((name) => { const t = made.tapes.find((t) => t.name === name); return { name, thick: Number(t?.thick || 0), even: !!t?.even }; }), tapes, bases: made.bases.map((b) => ({ at: [b.x, b.y, b.z].map(Number), turn: Number(b.turn) })), parts: parts.map((p) => ({ sort: of(p.sort), at: p.at, turn: p.turn })), jig: { ...jig, turns: !!needle().turns, switched: !!needle().vacuum } };
+    const tapes = made.tapes.map((t) => ({ sort: of(t.name), at: [t.x, t.y, t.z].map(Number), way: Number(t.way), apart: Number(t.apart), lies: Number(t.lies), count: Math.floor(Number(t.count)), hole: seen.down ? holeOf(t) : null }));
+    const job = { name: made.name, sorts: names.map((name) => { const t = made.tapes.find((t) => t.name === name); return { name, thick: Number(t?.thick || 0), even: !!t?.even }; }), tapes, bases: made.bases.map((b) => ({ at: [b.x, b.y, b.z].map(Number), turn: Number(b.turn), marks })), parts: parts.map((p) => ({ sort: of(p.sort), at: p.at, turn: p.turn })), jig: { ...jig, turns: !!needle().turns, switched: !!needle().vacuum, up: !!seen.up, down: !!seen.down, waste: seen.up && isBinned() ? [made.jig.bx, made.jig.by, made.jig.bz].map(Number) : null } };
     made.done = { ...await (await ready(host)).call("put", job), job, parts };
   }
   function putWords() {
@@ -330,6 +359,7 @@ function openThings(host, files = null, i = null) {
     const { done } = made, words = putWords();
     return `<canvas role="img" data-jig aria-label="Where parts come from and go to, seen from above"></canvas><p class="muted small" style="margin-top:.6rem">The jig from above, with its zero at the front left. In red is what is not put on.</p>${notes(words)}
       <div class="group"><div><p>${many(done.made, "part")} in about ${spell(done.time)}</p><p class="muted small">${done.used.map((n, k) => (n ? `${n} × ${esc(made.tapes[k].name)}` : "")).filter(Boolean).join("<br>")}</p></div>
+        ${done.job.jig.up || done.job.jig.down ? `<div><p>By sight</p><p class="muted small">${[done.job.jig.down && `The camera beside the needle finds ${[done.job.bases[0]?.marks.length && "every board by its marks", done.job.tapes.some((t) => t.hole) && "the tapes by their holes"].filter(Boolean).join(" and ") || "nothing here: there are neither marks nor holes"}.`, done.job.jig.up && "The one that looks up sees every part, which is turned and moved until it hangs right."].filter(Boolean).join(" ")} You can close the app meanwhile.</p></div>` : ""}
         <div><p>The lowest parts go on first</p><p class="muted small">Zero is where the needle touches the front left corner of the jig. Once this is in the queue, the tapes here are counted on by what it takes. If you give it up half way, put the place of the next part and the number that is left right again.</p></div></div>`;
   }
   function jigged(canvas) {
@@ -383,7 +413,7 @@ function openThings(host, files = null, i = null) {
       await host.queue({ name, copies: 1, parts: [{ name, copies: 1, files: [id] }] });
     } finally { made.busy = null; }
     // The next part of each tape is where this leaves it.
-    if (made.done) made.tapes.forEach((t, k) => { const a = Number(t.way) * Math.PI / 180, by = made.done.used[k] * Number(t.apart); Object.assign(t, { x: number(Number(t.x) + by * Math.cos(a)), y: number(Number(t.y) + by * Math.sin(a)), count: Number(t.count) - made.done.used[k] }); });
+    if (made.done) made.tapes.forEach((t, k) => { const a = Number(t.way) * Math.PI / 180, by = made.done.used[k] * Number(t.apart); Object.assign(t, { x: number(Number(t.x) + by * Math.cos(a)), y: number(Number(t.y) + by * Math.sin(a)), count: Number(t.count) - made.done.used[k], to: holeAfter(t, made.done.used[k]) }); });
     // It is in the queue already, and what is remembered is only for the next time.
     leave(await keep(host, made.i, kept()).then(() => undefined, (e) => `${made.name} is in the queue. What you typed is not kept: ${e.message}`));
   }
@@ -399,7 +429,10 @@ function openThings(host, files = null, i = null) {
     else if (d.dropDrill) { made.drills.splice(+d.dropDrill, 1); if (!made.drills.length) made.drills.push({ ...DRILL }); }
     else if ("moreDrills" in d) made.drills.push({ ...made.drills.at(-1), width: "" });
     else if ("more" in d) made.more = !made.more;
-    else if ("back" in d) made.back = !!d.back;
+    else if ("back" in d) { made.back = !!d.back; findMarks(); }
+    else if (d.finds) made.how.finds = d.finds;
+    else if (d.tape) { const [n, w] = d.tape.split(",").map(Number); made.tapes[n].tape = w * (Math.sign(made.tapes[n].tape) || 1); }
+    else if (d.side) { const [n, side] = d.side.split(",").map(Number); made.tapes[n].tape = side * Math.abs(made.tapes[n].tape); }
     else if (d.dropBase) made.bases.splice(+d.dropBase, 1);
     else if ("moreBases" in d) made.bases.push({ ...made.bases.at(-1), x: "", y: "" });
     else if (d.dropTape) made.tapes.splice(+d.dropTape, 1);
@@ -408,6 +441,7 @@ function openThings(host, files = null, i = null) {
     else if (d.way) { const [n, way] = d.way.split(",").map(Number); made.tapes[n].way = way; }
     else if (d.even) made.tapes[+d.even].even = !made.tapes[+d.even].even;
     else if ("shows" in d) made.jig.shows = !made.jig.shows;
+    else if (d.here === "bin") { const now = machine()?.at; if (now) [made.jig.bx, made.jig.by, made.jig.bz] = now.map(number); }
     else if (d.here) { const [at, key] = reach(made, d.here), now = machine()?.at; if (now) Object.assign(at[key], { x: number(now[0]), y: number(now[1]), z: number(now[2]) }); }
   }
   root.addEventListener("click", async (e) => {

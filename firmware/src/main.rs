@@ -130,8 +130,10 @@ struct Printer {
     is_restored: bool,
     restarts: Option<u32>,
     eye: hs_shop_device::Eye,
-    /// Or a camera that is another device.
-    through: hs_shop_device::Through,
+    /// What looks for things in its pictures.
+    sight: hs_shop_device::Sight,
+    /// Cameras that are other devices.
+    cameras: hs_shop_device::Cameras,
 }
 
 /// What is asked of a webcam. JPEGs take ten times the bytes of H.264.
@@ -139,6 +141,11 @@ const WANT: Want = Want {
     film: (1920, 1080),
     jpeg: (1280, 720),
     rate: 30,
+};
+/// The same without H.264, in which this chip cannot look for anything.
+const STILLS: Want = Want {
+    film: (0, 0),
+    ..WANT
 };
 /// How many bytes of its pictures are kept for who watches: two seconds of 1080p.
 const FILM: usize = 2 << 20;
@@ -182,24 +189,35 @@ impl Printer {
         }
     }
 
-    /// Says which camera there is, and takes the pictures of a time lapse.
+    /// Says which camera there is, takes the pictures of a time lapse, and looks for what a machine
+    /// that finds its way by cameras wants to know the place of.
     fn see_to_camera(&mut self) {
-        if let Some(random) = self.random
-            && self.through.tend(&mut self.shop, long_now(), random)
-        {
-            return;
-        }
-        let Some(camera) = &self.camera else {
-            return;
-        };
-        self.shop.set_camera(match camera.stands() {
-            Stands::Works(agreed) => Some(hs_shop::Camera {
+        let now = long_now();
+        let usb = match self.camera.as_ref().map(UsbCamera::stands) {
+            Some(Stands::Works(agreed)) => Some(hs_shop::Camera {
                 width: agreed.way.width,
                 height: agreed.way.height,
                 is_film: agreed.way.coding == Coding::H264,
             }),
             _ => None,
+        };
+        self.shop.set_usb(usb);
+        let looks_through = self
+            .random
+            .is_some_and(|random| self.cameras.tend(&mut self.shop, now, random));
+        let Some(camera) = &self.camera else {
+            return;
+        };
+        self.sight
+            .tend(&mut self.shop, now, |see| see(&mut camera.film()));
+        camera.ask_for(match self.sight.wants_stills(now) {
+            true => STILLS,
+            false => WANT,
         });
+        if looks_through {
+            return;
+        }
+        self.shop.set_camera(usb);
         // It is only on while this asks for its pictures.
         if self.shop.is_filming() {
             self.eye.tend(&mut self.shop, &mut camera.film());
@@ -266,9 +284,7 @@ impl hs_device::Machine for Printer {
 
     fn picture_room(&self) -> Option<u32> {
         // What another device sees, that one shows.
-        self.shop
-            .camera
-            .filter(|_| self.shop.looks_through().is_none())?;
+        self.shop.shows()?;
         // What the machine needs to go on with goes first. Its own core has no part in this.
         if self.drive.is_short() {
             return Some(0);
@@ -328,12 +344,12 @@ impl hs_device::Machine for Printer {
     }
 
     fn say(&mut self) -> Option<(hs_device::Member, Vec<u8>)> {
-        let through = self.through.say(long_now());
-        through.or_else(|| self.shop.say(now()))
+        let camera = self.cameras.say(long_now());
+        camera.or_else(|| self.shop.say(now()))
     }
 
     fn hear(&mut self, from: hs_device::Member, message: &[u8]) {
-        if self.through.hear(long_now(), from, message) {
+        if self.cameras.hear(long_now(), from, message) {
             return;
         }
         self.drive.look();
@@ -432,7 +448,8 @@ async fn main(spawner: Spawner) -> ! {
                 is_restored: false,
                 restarts: None,
                 eye: hs_shop_device::Eye::default(),
-                through: hs_shop_device::Through::default(),
+                sight: hs_shop_device::Sight::default(),
+                cameras: hs_shop_device::Cameras::default(),
             }) as Box<dyn hs_device::Machine>)
         },
     };

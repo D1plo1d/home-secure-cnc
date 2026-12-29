@@ -2,7 +2,7 @@
 
 //! What the web app asks of the shop: `Request` in `proto/shop.proto`.
 
-use crate::access::By;
+use crate::access::Caller;
 use crate::agree::What as Change;
 use crate::group::{Apart, hex};
 use crate::json::Json;
@@ -11,8 +11,8 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
 use crate::{
-    Beyond, Can, Fit, HERE, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part, Roll,
-    RollId, Sees, Shape, Share, Shop, Speaks, Station, StationConfig, Step, Way, Which, Wish,
+    Beyond, By, Can, Fit, HERE, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part,
+    Roll, RollId, Sees, Shape, Share, Shop, Speaks, Station, StationConfig, Step, Way, Which, Wish,
     roll_id, roll_name, wire,
 };
 use alloc::string::String;
@@ -60,7 +60,11 @@ impl<F: Files> Shop<F> {
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
         self.request_by(
-            &if owner { By::Owner } else { By::Someone },
+            &if owner {
+                Caller::Owner
+            } else {
+                Caller::Someone
+            },
             request,
             drives,
         )
@@ -73,12 +77,12 @@ impl<F: Files> Shop<F> {
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
-        self.request_by(&By::Asker(asker), request, drives)
+        self.request_by(&Caller::Asker(asker), request, drives)
     }
 
     fn request_by(
         &mut self,
-        by: &By<'_>,
+        by: &Caller<'_>,
         request: &[u8],
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
@@ -91,7 +95,7 @@ impl<F: Files> Shop<F> {
     /// Does what somebody at the machine itself has pressed on its screen. What can only be
     /// answered with something to look at is of no use there.
     pub fn press(&mut self, what: What, drives: &mut [&mut dyn Drive]) -> Result<(), &'static str> {
-        match self.answer_to(&By::Someone, what, drives) {
+        match self.answer_to(&Caller::Someone, what, drives) {
             Some(answer) => answer.map(|_| ()),
             None => Err("not now"),
         }
@@ -99,7 +103,7 @@ impl<F: Files> Shop<F> {
 
     pub(crate) fn answer(
         &mut self,
-        by: &By<'_>,
+        by: &Caller<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Vec<u8> {
@@ -114,7 +118,7 @@ impl<F: Files> Shop<F> {
     /// `None`: it makes no sense.
     fn answer_to(
         &mut self,
-        by: &By<'_>,
+        by: &Caller<'_>,
         what: What,
         drives: &mut [&mut dyn Drive],
     ) -> Option<Answer> {
@@ -461,6 +465,7 @@ impl<F: Files> Shop<F> {
                 });
                 Some(Ok(DONE))
             }
+            What::Sight(sight) => Some(self.sight(sight, drives)?.map(|()| DONE)),
             What::LockScreen(locked) => {
                 if !self.has_screen {
                     return Some(Err("cannot"));
@@ -697,7 +702,7 @@ impl<F: Files> Shop<F> {
         None
     }
 
-    fn everything(&mut self, by: &By<'_>, drives: &mut [&mut dyn Drive]) -> String {
+    fn everything(&mut self, by: &Caller<'_>, drives: &mut [&mut dyn Drive]) -> String {
         let mut json = Json::new();
         json.object("", |j| {
             // Not there: everything.
@@ -745,20 +750,14 @@ impl<F: Files> Shop<F> {
                     j.yes("keeps", self.files.keeps() == Keeps::Lasting);
                 });
             }
+            if self.usb.is_some() {
+                j.yes("webcam", true);
+            }
             if let Some(through) = &self.through {
                 j.object("through", |j| {
                     j.text("id", &hex(&through.camera));
                     j.text("name", &through.name);
-                    j.text(
-                        "sees",
-                        match through.sees {
-                            Sees::Away => "away",
-                            Sees::Off => "off",
-                            Sees::Nothing => "nothing",
-                            Sees::Begins => "begins",
-                            Sees::Well(_) => "well",
-                        },
-                    );
+                    j.text("sees", sees(through.sees));
                     j.yes("keeps", self.files.keeps() == Keeps::Lasting);
                 });
             }
@@ -892,6 +891,7 @@ impl<F: Files> Shop<F> {
                 j.yes("cooling", laser.cooling);
             });
         }
+        write_sights(j, station);
         j.text("model", &can.model);
         j.list("size", |j| {
             (0..3).for_each(|i| j.number("", can.max[i] - can.min[i]));
@@ -1215,10 +1215,62 @@ impl<F: Files> Shop<F> {
                         Never::Spindle => "spindle",
                         Never::Sliced => "sliced",
                         Never::Version => "version",
+                        Never::Eyes => "eyes",
                     },
                 );
             }
         }
+    }
+}
+
+/// The cameras that a machine finds its way by.
+fn write_sights(j: &mut Json, station: &Station) {
+    let sights = &station.sights;
+    for (name, sight) in ["up", "down"].into_iter().zip(&sights.all) {
+        let Some(sight) = sight else {
+            continue;
+        };
+        j.object(name, |j| {
+            match &sight.by {
+                By::Usb => j.yes("usb", true),
+                By::Device(camera, name) => {
+                    j.text("id", &hex(camera));
+                    j.text("name", name);
+                }
+            }
+            j.text("sees", sees(sight.sees));
+            if let Some(learned) = &sight.learned {
+                j.object("learned", |j| {
+                    j.number("off", learned.off);
+                    if learned.rough {
+                        j.yes("rough", true);
+                    }
+                    // Where in the picture the needle turns, or what lies where it goes, as a
+                    // share of that.
+                    j.list("dot", |j| {
+                        for i in 0..2 {
+                            j.number("", learned.dot[i] / f32::from(learned.size[i]));
+                        }
+                    });
+                });
+            }
+        });
+    }
+    if sights.is_learning() {
+        j.yes("learns", true);
+    }
+    if let Some(says) = &sights.says {
+        j.text("blind", says);
+    }
+}
+
+fn sees(sees: Sees) -> &'static str {
+    match sees {
+        Sees::Away => "away",
+        Sees::Off => "off",
+        Sees::Nothing => "nothing",
+        Sees::Begins => "begins",
+        Sees::Well(_) => "well",
     }
 }
 
@@ -1410,6 +1462,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::NoTouch => "no touch",
         Trouble::Unsteady => "unsteady",
         Trouble::Uneven => "uneven",
+        Trouble::Askew => "askew",
         Trouble::Macro => "macro",
         Trouble::NoShake => "no shake",
         Trouble::Itself => "itself",

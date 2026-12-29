@@ -17,7 +17,7 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use hs_device::film::Reel;
+use hs_device::film::{Kind, Reel};
 use hs_device::{
     Fetch, FetchProblem, FileId, FileKey, FileNaming, FileRef, Outcome, Proposal, Showing,
     Standing, Version,
@@ -25,7 +25,8 @@ use hs_device::{
 use hs_look::Looker;
 use hs_mldsa::VerifyingKey;
 use hs_screen::{Panel, Setup};
-use hs_shop::{Camera, Change, Decision, Files, Member, Naming, Random, Sees, Shared, Shop};
+use hs_see::{Seeker, Sought};
+use hs_shop::{By, Camera, Change, Decision, Files, Member, Naming, Random, Sees, Shared, Shop};
 
 const _: () = assert!(FileRef::LEN == size_of::<Shared>());
 
@@ -223,48 +224,62 @@ impl Eye {
     }
 }
 
-/// A camera that is another device of the group's (`docs/protocols/look.md` in Home Secure):
-/// for `Machine::say` and `hear`, and to be tended often.
+/// The cameras that are other devices of the group's (`docs/protocols/look.md` in Home Secure): the
+/// one that the shop looks through, and those that machines find their way by. For `Machine::say`
+/// and `hear`, and to be tended often.
 #[derive(Default)]
-pub struct Through {
-    /// The one that the shop looks through, and since when.
-    now: Option<(Member, Looker, u64)>,
+pub struct Cameras {
+    /// Each with since when.
+    all: Vec<(Member, Looker, u64)>,
+    /// Whose turn it is to say something.
+    turn: usize,
+    /// What one of them is looking for, by the shop's number.
+    seeks: Option<u32>,
 }
 
 /// How long the two may take to find each other before it says that the camera is not there,
 /// in milliseconds.
 const FINDS: u64 = 30_000;
 
-impl Through {
-    /// Sees to how that camera stands, and to the pictures that the shop wants of it. `now`
-    /// in milliseconds. Whether the shop looks through one, and so has no use for another.
+impl Cameras {
+    /// Sees to how those cameras stand, and to what the shop wants of them. `now` in milliseconds.
+    /// Whether the shop looks through one, and so has no use for another.
     pub fn tend<F: Files>(&mut self, shop: &mut Shop<F>, now: u64, random: Random) -> bool {
-        let Some(camera) = shop.looks_through() else {
-            self.now = None;
+        let wanted = shop.looks_at();
+        self.all.retain(|(camera, ..)| wanted.contains(camera));
+        for camera in wanted {
+            if !self.all.iter().any(|(at, ..)| *at == camera) {
+                let mut bytes = [0; 4];
+                random(&mut bytes);
+                let looker = Looker::new(u32::from_be_bytes(bytes));
+                self.all.push((camera, looker, now));
+            }
+        }
+        for (camera, looker, since) in &mut self.all {
+            let sees = match looker.stands(now) {
+                None if now.saturating_sub(*since) < FINDS => Sees::Begins,
+                None => Sees::Away,
+                Some(stands) => match stands.eye {
+                    hs_look::Eye::OFF => Sees::Off,
+                    hs_look::Eye::BEGINS => Sees::Begins,
+                    hs_look::Eye::WORKS => Sees::Well(Camera {
+                        width: stands.width.try_into().unwrap_or(u16::MAX),
+                        height: stands.height.try_into().unwrap_or(u16::MAX),
+                        is_film: stands.film,
+                    }),
+                    _ => Sees::Nothing,
+                },
+            };
+            shop.set_sees(*camera, sees);
+        }
+        self.look(shop, now);
+        let Some(through) = shop.looks_through() else {
             return false;
         };
-        if self.now.as_ref().is_none_or(|(at, ..)| *at != camera) {
-            let mut bytes = [0; 4];
-            random(&mut bytes);
-            self.now = Some((camera, Looker::new(u32::from_be_bytes(bytes)), now));
-        }
-        let Some((_, looker, since)) = &mut self.now else {
+        let mut all = self.all.iter_mut();
+        let Some((_, looker, _)) = all.find(|(camera, ..)| *camera == through) else {
             return true;
         };
-        shop.set_sees(match looker.stands(now) {
-            None if now.saturating_sub(*since) < FINDS => Sees::Begins,
-            None => Sees::Away,
-            Some(stands) => match stands.eye {
-                hs_look::Eye::OFF => Sees::Off,
-                hs_look::Eye::BEGINS => Sees::Begins,
-                hs_look::Eye::WORKS => Sees::Well(Camera {
-                    width: stands.width.try_into().unwrap_or(u16::MAX),
-                    height: stands.height.try_into().unwrap_or(u16::MAX),
-                    is_film: stands.film,
-                }),
-                _ => Sees::Nothing,
-            },
-        });
         looker.stay_awake(shop.is_filming());
         match shop.wants_picture() {
             false => looker.enough(),
@@ -279,19 +294,115 @@ impl Through {
         true
     }
 
-    /// The next thing to say to it, if any.
-    pub fn say(&mut self, now: u64) -> Option<(Member, Vec<u8>)> {
-        let (camera, looker, _) = self.now.as_mut()?;
-        Some((*camera, looker.say(now)?))
+    /// Has one of them look for what a machine wants to know the place of.
+    fn look<F: Files>(&mut self, shop: &mut Shop<F>, now: u64) {
+        let Some(seeks) = shop.seeks() else {
+            self.seeks = None;
+            return;
+        };
+        let By::Device(camera, _) = seeks.by else {
+            return;
+        };
+        let mut all = self.all.iter_mut();
+        let Some((_, looker, _)) = all.find(|(at, ..)| *at == camera) else {
+            return;
+        };
+        if self.seeks.replace(seeks.number) != Some(seeks.number) {
+            looker.seek(now, seeks.seek);
+        } else if let Some((sought, size)) = looker.sought() {
+            shop.sought(seeks.number, sought, size);
+        }
     }
 
-    /// Something another device said. Whether it was that camera.
+    /// The next thing to say to one of them, if any.
+    pub fn say(&mut self, now: u64) -> Option<(Member, Vec<u8>)> {
+        for _ in 0..self.all.len() {
+            self.turn = (self.turn + 1) % self.all.len();
+            let (camera, looker, _) = &mut self.all[self.turn];
+            if let Some(says) = looker.say(now) {
+                return Some((*camera, says));
+            }
+        }
+        None
+    }
+
+    /// Something another device said. Whether it was one of those.
     pub fn hear(&mut self, now: u64, from: Member, message: &[u8]) -> bool {
-        let Some((_, looker, _)) = self.now.as_mut().filter(|(camera, ..)| *camera == from) else {
+        let mut all = self.all.iter_mut();
+        let Some((_, looker, _)) = all.find(|(camera, ..)| *camera == from) else {
             return false;
         };
         looker.hear(now, message);
         true
+    }
+}
+
+/// Looks for things in the JPEGs of the webcam that is plugged in here.
+#[derive(Default)]
+pub struct Sight {
+    seeker: Seeker,
+    /// What is being looked for, by the shop's number, since when, and the newest picture then.
+    seeks: Option<(u32, u64, u32)>,
+    /// Until when JPEGs are wanted.
+    stills: u64,
+}
+
+/// How long to wait for a picture, and how long JPEGs are made after the last look, in
+/// milliseconds.
+const PATIENCE: u64 = 5_000;
+const STILLS: u64 = 60_000;
+/// How many dots a picture may have: 1920 x 1200.
+const DOTS: usize = 1920 * 1200;
+
+impl Sight {
+    /// Whether a webcam that can make both should make JPEGs now: nothing can be found in H.264 on a
+    /// small chip.
+    pub fn wants_stills(&self, now: u64) -> bool {
+        now < self.stills
+    }
+
+    /// Looks for what a machine wants to know the place of, once there is a picture that was taken
+    /// after it said so. Call it often. This may take a good part of a second. `made`: what the
+    /// webcam has made lately; it is only asked for that if there is something to look for.
+    pub fn tend<F: Files>(
+        &mut self,
+        shop: &mut Shop<F>,
+        now: u64,
+        made: impl FnOnce(&mut dyn FnMut(&mut Reel)),
+    ) {
+        let seeks = shop.seeks().filter(|seeks| seeks.by == By::Usb);
+        let Some(seeks) = seeks else {
+            self.seeks = None;
+            return;
+        };
+        self.stills = now + STILLS;
+        let (mut newest, mut jpeg, mut film) = (0, None, false);
+        let since = self.seeks.filter(|(number, ..)| *number == seeks.number);
+        made(&mut |reel| {
+            let last = reel.newest();
+            newest = last.map_or(0, |frame| frame.number);
+            film = last.is_some_and(|frame| frame.kind != Kind::Jpeg);
+            // The first one had begun before.
+            let whole = since.and_then(|(.., newest)| reel.whole_after(newest + 1));
+            let whole = whole.filter(|frame| frame.kind == Kind::Jpeg);
+            jpeg = whole.map(|frame| frame.bytes.clone());
+        });
+        let Some((number, since, _)) = since else {
+            self.seeks = Some((seeks.number, now, newest));
+            return;
+        };
+        let picture = jpeg.and_then(|bytes| hs_see::jpeg::grey(&bytes, DOTS).ok());
+        let (sought, size) = match picture {
+            Some(picture) => {
+                let size = [picture.width(), picture.height()];
+                let size = size.map(|dots| u16::try_from(dots).unwrap_or(0));
+                (self.seeker.look(&seeks.seek, picture), size)
+            }
+            None if now.saturating_sub(since) < PATIENCE => return,
+            None if film => (Sought::Cannot, [0; 2]),
+            None => (Sought::Late, [0; 2]),
+        };
+        shop.sought(number, sought, size);
     }
 }
 

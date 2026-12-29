@@ -67,7 +67,7 @@ fn pins_of_the_head_are_its_own() {
     let [head] = &wiring.boards[..] else { panic!() };
     assert_eq!(head.at, At::Can([0xef, 0x8c, 0xf2, 0x4c, 0x2b, 0x30]));
     let [motor] = &head.motors[..] else { panic!() };
-    assert_eq!((motor.axis, motor.which), (3, 0));
+    assert_eq!((motor.axis, motor.number), (3, 3));
     assert_eq!(motor.step, pin("PD0", 0, false));
     assert_eq!(motor.dir, pin("PD1", 0, true));
     assert_eq!(motor.enable, Some(pin("PD2", 0, true)));
@@ -218,8 +218,15 @@ fn what_it_cannot_do_is_said() {
         "cs_pin",
         Unsupported,
     );
+}
+
+/// A BLTouch hangs on the board that is at the head, both of its wires.
+#[test]
+fn a_touch_probe_may_be_on_one() {
     let touch = "[bltouch]\nsensor_pin: EBB:PB8\ncontrol_pin: EBB:PB7\nz_offset: 1\n[home_secure]";
-    wrong("[home_secure]", touch, "bltouch", "sensor_pin", Unsupported);
+    let wiring = read("[home_secure]", touch).unwrap();
+    assert!(wiring.takes().probe_pin);
+    assert_eq!(wiring.takes().feels >> 3 & 1, 1);
 }
 
 /// A second board may have something else.

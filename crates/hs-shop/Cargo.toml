@@ -14,8 +14,10 @@ hs-access.workspace = true
 hs-boards.workspace = true
 hs-cnc.workspace = true
 hs-macro.workspace = true
+hs-see.workspace = true
 hs-shake.workspace = true
 hs-wire.workspace = true
+libm.workspace = true
 
 [lints]
 workspace = true
@@ -25,3 +27,4 @@ hs-access = { path = "../../home-safe/crates/hs-access", features = ["papers", "
 hs-card = { path = "../../home-safe/crates/hs-card", features = ["sign"] }
 hs-proto = { path = "../../home-safe/crates/hs-proto" }
 motion-sim = { path = "../../tools/motion-sim" }
+hs-board = { path = "../hs-board" }

@@ -17,7 +17,7 @@ fn main() {
                     println!(
                         "  motor {}.{} on {}, {:?}",
                         motor.axis,
-                        motor.which,
+                        motor.number,
                         motor.step.name,
                         motor.driver.map(|driver| driver.wires)
                     );

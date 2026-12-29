@@ -67,6 +67,7 @@ const HOW: How = How {
     pins: Some(Pins {
         width: 1.0,
         deep: 4.0,
+        seen: false,
     }),
 };
 
@@ -470,6 +471,115 @@ fn both_sides_meet() {
     let (text, _) = write::mill("Two sides", "FR4, 1.6 mm", &made, &HOW, Some([5, 4]));
     assert!(text.contains("; tool 3 = V-bit, 30°, after turning the stock over\n"));
     assert_eq!(text.matches("BED_MESH_CALIBRATE").count(), 2);
+    assert!(!text.contains("SEE_"));
+
+    // With a camera there are no pins: it looks for the two holes, once, when that side begins.
+    let by_eye = How {
+        pins: Some(Pins {
+            width: 1.0,
+            deep: 0.0,
+            seen: true,
+        }),
+        ..HOW
+    };
+    let tools = (&[drill(1.0)], Some(&END_MILL));
+    let seen = mill(
+        &board,
+        Some(&copper),
+        tools.0,
+        tools.1,
+        &by_eye,
+        &mut |_| {},
+    )
+    .unwrap();
+    let deepest = |moves: &[crate::Move]| moves.iter().map(|m| m.to[2]).fold(0.0, f64::min);
+    assert!((deepest(&seen.work[1].moves) + 2.1).abs() < 1e-9);
+    let (text, _) = write::mill("Two sides", "", &seen, &by_eye, Some([5, 4]));
+    let [x, y] = [made.stock[0] / 2.0, made.stock[1] - 3.5].map(crate::mill::number);
+    let line = format!(
+        "\nSEE_STOCK MARK1={x},3.5,1 MARK2={x},{y},1 SAFE=4 FAST=2400\nBED_MESH_CALIBRATE MESH_MIN=6,6 "
+    );
+    assert_eq!(text.matches(&line).count(), 1, "{line} {text}");
+    let (before, after) = text.split_once("SEE_STOCK").unwrap();
+    assert!(before.ends_with("M5\nM6 T3\nG0 Z4\n") && after.contains("M6 T4"));
+}
+
+/// With cameras the job says what is to be looked at, and the machine works out where it goes.
+#[test]
+fn what_is_done_by_sight_is_said() {
+    let sorts = [Sort {
+        thick: 0.5,
+        even: true,
+    }];
+    let tape = Tape {
+        sort: 0,
+        at: [100.0, 20.0, 2.0],
+        way: 90.0,
+        apart: 2.0,
+        lies: 0.0,
+        count: 12,
+        hole: Some([2.0, 3.5, 1.5]),
+    };
+    let base = Base {
+        at: [10.0, 5.0, 1.6],
+        turn: 90.0,
+        marks: [Some([1.0, 2.0, 1.0]), Some([30.0, 20.0, 1.0]), None, None],
+    };
+    let part = Part {
+        sort: 0,
+        at: [4.0, 6.0],
+        turn: 180.0,
+    };
+    let jig = Jig {
+        up: true,
+        down: true,
+        waste: Some([50.0, 60.0, 9.0]),
+        ..JIG
+    };
+    let write = |jig: &Jig| {
+        put(
+            "B",
+            &["R".into()],
+            &sorts,
+            &[tape],
+            &[base],
+            &[part; 3],
+            jig,
+        )
+        .unwrap()
+    };
+    let done = write(&jig);
+    let looks: Vec<&str> = done
+        .text
+        .lines()
+        .filter(|l| l.starts_with("SEE_"))
+        .collect();
+    assert_eq!(looks.len(), 6);
+    assert!(
+        looks[0].starts_with("SEE_BEGIN UP=1 PUMP=1 TURNS=1 SAFE=")
+            && looks[0].ends_with(" WASTE=50,60,9")
+    );
+    assert_eq!(
+        looks[1],
+        "SEE_BOARD BOARD=1 MARK1=1,2,1 MARK2=30,20,1 X=10 Y=5 Z=1.6 TURN=90"
+    );
+    // Seen along the tape the holes are on the left. There is one beside every other part, and the
+    // last of those is the one to look at, even though only three are wanted.
+    assert_eq!(
+        looks[2],
+        "SEE_TAPE TAPE=1 HOLE=-3.5,2,1.5 LAST=10 X=100 Y=20 Z=2 WAY=90 APART=2 LIES=0 COUNT=12"
+    );
+    assert_eq!(
+        looks[5],
+        "SEE_PART TAPE=1 PART=2 BOARD=1 X=4 Y=6 Z=1.6 TURN=180 THICK=0.5 EVEN=1"
+    );
+    assert!(done.text.contains("; room = "));
+    // The needle goes nowhere by itself.
+    assert_eq!(done.text.lines().filter(|l| l.starts_with("G1")).count(), 1);
+    let blind = write(&Jig { up: false, ..jig });
+    assert!(blind.text.contains("UP=0") && blind.text.contains("MARK1"));
+    let blind = write(&Jig { down: false, ..jig });
+    assert!(!blind.text.contains("MARK1") && !blind.text.contains("HOLE"));
 }
 
 #[test]
@@ -565,6 +675,9 @@ const JIG: Jig = Jig {
     waits: [150.0, 100.0],
     press: 0.1,
     shows: false,
+    up: false,
+    down: false,
+    waste: None,
 };
 
 /// Follows the needle with a hand that knows only the G-code: what it takes from where, by how much
@@ -587,6 +700,7 @@ fn every_part_gets_to_its_place() {
                 apart: 4.0,
                 lies: 90.0 * dice.pick(4) as f64,
                 count: dice.pick(12),
+                hole: None,
             })
             // One kind is in no tape.
             .filter(|tape| tape.sort != 4)
@@ -595,6 +709,7 @@ fn every_part_gets_to_its_place() {
             .map(|k| Base {
                 at: [30.0 * k as f64, 5.0, 1.6],
                 turn: [0.0, 90.0, 12.5][dice.pick(3)],
+                marks: [None; 4],
             })
             .collect();
         let parts: Vec<Part> = (0..1 + dice.pick(14))
@@ -731,10 +846,12 @@ fn a_jig_as_popcam_has_it() {
         apart: 4.0,
         lies: 90.0,
         count: 20,
+        hole: None,
     };
     let base = Base {
         at: [43.0 + 40.0, 47.0 + 30.0, 7.4],
         turn: 90.0,
+        marks: [None; 4],
     };
     let part = |x, y, turn| Part {
         sort: 0,
