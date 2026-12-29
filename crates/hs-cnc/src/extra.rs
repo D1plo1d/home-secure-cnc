@@ -610,7 +610,7 @@ impl Works {
     }
 
     /// Has one of them do that.
-    pub(crate) fn set(&mut self, config: &Extras, at: usize, set: Set) {
+    pub(crate) fn set(&mut self, at: usize, set: Set) {
         let Some(now) = self.now.get_mut(at) else {
             return;
         };
