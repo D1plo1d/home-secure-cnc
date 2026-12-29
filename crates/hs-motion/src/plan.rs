@@ -8,6 +8,7 @@
 // that come out are Klipper's.
 
 use crate::kinds::MIDDLE;
+use crate::own::{Along, Plans};
 use crate::room::Room;
 use crate::{AXES, E, Round, SAMPLE_HZ, Segment, Swing, TICK_HZ, UNITS_PER_MM, units};
 use libm::{fabsf, sqrtf};
@@ -283,6 +284,10 @@ pub struct Planner<const N: usize> {
     cruise2: f32,
     active: Option<Active>,
     held: bool,
+    /// Motors that go neither by the head nor by the filament.
+    pub(crate) own: Room<Plans>,
+    /// Whether any move that is queued has something for them.
+    carries: bool,
 }
 
 impl<const N: usize> Planner<N> {
@@ -291,7 +296,8 @@ impl<const N: usize> Planner<N> {
     #[cfg(not(feature = "lent"))]
     pub fn new(limits: Limits, position: [f32; 3]) -> Option<Self> {
         let room = crate::Rooms::new(N).queue;
-        Self::is_sound(&limits, position).then(|| Self::with(room, limits, position))
+        let own = Room::default();
+        Self::is_sound(&limits, position).then(|| Self::with(room, own, limits, position))
     }
 
     /// Whether the limits make sense and the position is inside them.
@@ -301,7 +307,12 @@ impl<const N: usize> Planner<N> {
 
     /// The same in `queue`, which has to have room for `N`. What it is told has to be
     /// [sound](Self::is_sound).
-    pub(crate) fn with(queue: Room<Queued>, limits: Limits, position: [f32; 3]) -> Self {
+    pub(crate) fn with(
+        queue: Room<Queued>,
+        own: Room<Plans>,
+        limits: Limits,
+        position: [f32; 3],
+    ) -> Self {
         const { assert!(N >= 3, "looking ahead takes at least two moves") };
         assert!(queue.len() == N, "as much room as it takes");
         Self {
@@ -324,12 +335,19 @@ impl<const N: usize> Planner<N> {
             cruise2: 0.0,
             active: None,
             held: false,
+            own,
+            carries: false,
         }
     }
 
     /// Lets go of its room. It is of no use after that.
     pub(crate) fn take_room(&mut self) -> Room<Queued> {
         core::mem::take(&mut self.queue)
+    }
+
+    /// The same of what is for motors that go by themselves.
+    pub(crate) fn take_own(&mut self) -> Room<Plans> {
+        core::mem::take(&mut self.own)
     }
 
     /// What counts for the moves queued next.
@@ -470,7 +488,7 @@ impl<const N: usize> Planner<N> {
         if let Some((short, _)) = self.leftover {
             wanted.extrude += short.extrude;
         }
-        if self.is_tiny(to, wanted.extrude) {
+        if self.is_tiny(to, wanted.extrude) && !self.has_more() {
             self.leftover = Some((wanted, to));
             return Ok(());
         }
@@ -599,8 +617,12 @@ impl<const N: usize> Planner<N> {
         let head_travel =
             sqrtf(travel[0] * travel[0] + travel[1] * travel[1] + travel[2] * travel[2]);
         let moves_head = head_travel > 0.0;
+        // Few machines have others.
+        let carries = self.carries || self.has_more();
         let length = if moves_head {
             head_travel
+        } else if carries {
+            fabsf(travel[E]).max(self.own[0].furthest())
         } else {
             fabsf(travel[E])
         };
@@ -661,6 +683,9 @@ impl<const N: usize> Planner<N> {
             top = top.min(limits.axis_speed[i] / share);
             accel = accel.min(limits.axis_accel[i] / share);
         }
+        if carries {
+            self.own[0].hold_back(length, moves_head, &mut top, &mut accel);
+        }
         gentle = gentle.min(accel);
 
         let lays = travel[E] > 0.0 && (travel[0] != 0.0 || travel[1] != 0.0);
@@ -692,12 +717,20 @@ impl<const N: usize> Planner<N> {
             let before = &self.queue[(self.head + self.len - 1) % N];
             let most2 = self
                 .corner(before, &queued, self.square2.min(square2))
-                .min(before.most2 + before.gain());
+                .min(before.most2 + before.gain())
+                .min(match carries {
+                    true => self.own[0].corner((self.head + self.len - 1) % N, length),
+                    false => f32::MAX,
+                });
             queued.gentle_most2 = most2.min(before.gentle_most2 + before.gentle_gain());
             queued.most2 = most2;
         }
         self.square2 = square2;
         self.queue[(self.head + self.len) % N] = queued;
+        if carries {
+            self.own[0].keep((self.head + self.len) % N, length);
+            self.carries = true;
+        }
         self.len += 1;
         self.stale = true;
         self.end = to;
@@ -794,7 +827,12 @@ impl<const N: usize> Planner<N> {
             if self.held {
                 self.brake();
             }
-            if let Some(segment) = self.active.as_mut()?.cut() {
+            let active = self.active.as_mut()?;
+            let along = active.along;
+            if let Some(segment) = active.cut() {
+                if self.carries {
+                    self.own[0].cut = along;
+                }
                 return Some(segment);
             }
             let done = self.active.take()?;
@@ -845,6 +883,7 @@ impl<const N: usize> Planner<N> {
         self.len = 0;
         self.active = None;
         self.leftover = None;
+        self.carries = false;
         self.speed2 = 0.0;
         self.cruise2 = 0.0;
         self.held = false;
@@ -872,6 +911,9 @@ impl<const N: usize> Planner<N> {
             cruise2: 0.0,
             active: None,
             held: false,
+            // Nothing but the head and the filament goes aside.
+            own: Room::default(),
+            carries: false,
         };
         aside.abandon(self.still_at());
         aside
@@ -926,7 +968,20 @@ impl<const N: usize> Planner<N> {
             gentle_most2: 0.0,
             ..done.of
         };
+        if self.carries {
+            self.own[0].put_back(self.head, done.along);
+        }
         self.stale = true;
+    }
+
+    /// What the segment that was handed out last has for motors that go by themselves.
+    pub(crate) fn along(&mut self) -> Option<Along> {
+        self.carries.then(|| self.own[0].now())
+    }
+
+    /// Whether the next move has something for those.
+    fn has_more(&self) -> bool {
+        self.own.first().is_some_and(Plans::has_next)
     }
 
     fn settle(&mut self) {
@@ -987,6 +1042,9 @@ impl<const N: usize> Planner<N> {
         });
         self.speed2 = exit2;
         self.cruise2 = cruise2;
+        if self.carries {
+            self.own[0].activate(self.head);
+        }
         self.head = (self.head + 1) % N;
         self.len -= 1;
     }

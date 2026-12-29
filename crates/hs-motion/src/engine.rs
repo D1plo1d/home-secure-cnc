@@ -5,7 +5,8 @@ use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
-use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Segment, Shaper, Share, millimetres, units};
+use crate::own::{AxisLimits, Free, Owns};
+use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +59,8 @@ pub struct Engine<const N: usize> {
     aside: Option<Planner<ASIDE>>,
     /// Room for those while there are none.
     room: Room<Queued>,
+    /// Samples for which a motor has waited for the next move to set off by itself.
+    alone: u32,
     /// The head is being shaken, and how the axes are shaped otherwise.
     sweeping: Option<(Sweeping, [Shaper; 3])>,
 }
@@ -76,11 +79,12 @@ impl<const N: usize> Engine<N> {
         if !config.is_sound(position) {
             return Err(rooms);
         }
-        let mut planner = Planner::with(rooms.queue, config.limits, position);
+        let owns = rooms.owns;
+        let mut planner = Planner::with(rooms.queue, owns.plans, config.limits, position);
         planner.set_pace(config.pace());
         Ok(Self {
             planner,
-            renderer: Renderer::with(rooms.filters, &config.machine, position),
+            renderer: Renderer::with_own(rooms.filters, owns.motors, &config.machine, position),
             start: config.start,
             patience: (config.patience * crate::SAMPLE_HZ as f32) as u32,
             waited: 0,
@@ -88,7 +92,86 @@ impl<const N: usize> Engine<N> {
             aside: None,
             room: rooms.aside,
             sweeping: None,
+            alone: 0,
         })
+    }
+
+    /// Forgets every move and starts again from rest there, in units.
+    fn abandon(&mut self, at: [i64; AXES]) {
+        self.planner.abandon(at);
+        self.own_is();
+    }
+
+    /// Has the planner know where those are that go by themselves.
+    fn own_is(&mut self) {
+        if let (Some(plans), Some(own)) = (self.planner.own.first_mut(), self.renderer.own()) {
+            plans.abandon(own.all());
+        }
+    }
+
+    // ---- Motors that go by themselves ----
+
+    /// Has a motor of [`Goes::Alone`](crate::Goes) go so far by itself, in millimetres, that fast,
+    /// and at once if `accel` is zero. It sets off when the next move does, or a little later if
+    /// there is none, or with [`Self::set_off`]. It has to have been [there](Self::is_there).
+    /// `false` if there is no room for such motors.
+    pub fn go_alone(&mut self, line: usize, by: f32, speed: f32, accel: f32) -> bool {
+        let (Some(plans), Some(own)) = (self.planner.own.first_mut(), self.renderer.own()) else {
+            return false;
+        };
+        own.free(line, Free::new(by, speed, accel));
+        plans.begin(line);
+        self.alone = 0;
+        true
+    }
+
+    /// Those that wait for the next move set off now.
+    pub fn set_off(&mut self) {
+        if let Some(own) = self.renderer.own() {
+            own.set_off();
+        }
+        if let Some(plans) = self.planner.own.first_mut() {
+            plans.takes_begins();
+        }
+    }
+
+    /// Whether such a motor is where it was to go by itself.
+    pub fn is_there(&self, line: usize) -> bool {
+        self.renderer.is_there(line)
+    }
+
+    /// Has one that is on its way come to rest, that hard, or at once if that is zero.
+    pub fn brake_alone(&mut self, line: usize, accel: f32) {
+        if let Some(own) = self.renderer.own() {
+            own.brake(line, accel);
+        }
+    }
+
+    /// Where all of those are meant to be now, in millimetres.
+    pub fn alone(&mut self) -> [f32; LINES] {
+        let own = self.renderer.own();
+        own.map_or([0.0; LINES], |own| own.all().map(millimetres))
+    }
+
+    /// Calls the place where one rests that, in millimetres. It has to be done with every move.
+    pub fn set_alone(&mut self, line: usize, at: f32) {
+        self.renderer.set_own(line, units(at));
+        self.own_is();
+    }
+
+    /// Has one be another axis of the moves, or no longer. It has to be done with every move.
+    pub fn set_axis(&mut self, line: usize, limits: Option<AxisLimits>) {
+        self.own_is();
+        if let Some(plans) = self.planner.own.first_mut() {
+            plans.set_axis(line, limits);
+        }
+    }
+
+    /// How far each of those axes goes with the move that is pushed next, in millimetres.
+    pub fn carry(&mut self, by: [f32; LINES]) {
+        if let Some(plans) = self.planner.own.first_mut() {
+            plans.set_next(by);
+        }
     }
 
     /// Lets go of its room, for another one. It is of no use after that.
@@ -98,6 +181,7 @@ impl<const N: usize> Engine<N> {
             queue: self.planner.take_room(),
             aside: core::mem::take(&mut self.room),
             filters: self.renderer.take_room(),
+            owns: Owns::new(self.planner.take_own(), self.renderer.take_own()),
         }
     }
 
@@ -184,7 +268,7 @@ impl<const N: usize> Engine<N> {
         if let Some((_, before)) = self.sweeping.take() {
             let is_held = self.planner.is_held();
             self.renderer.set_shapers(&before);
-            self.planner.abandon(self.renderer.position());
+            self.abandon(self.renderer.position());
             if is_held {
                 self.planner.hold();
             }
@@ -211,7 +295,7 @@ impl<const N: usize> Engine<N> {
         let mut at = self.renderer.position();
         at[crate::E] = fed;
         self.renderer.reset(at);
-        self.planner.abandon(at);
+        self.abandon(at);
     }
 
     /// Whether [`Self::push`] would refuse a move for want of room.
@@ -354,7 +438,7 @@ impl<const N: usize> Engine<N> {
         for i in 0..3 {
             at[i] = units(place[i]);
         }
-        self.planner.abandon(at);
+        self.abandon(at);
         self.planner.hold();
     }
 
@@ -371,7 +455,7 @@ impl<const N: usize> Engine<N> {
     pub fn clear(&mut self) {
         self.stay_there();
         self.end_shaking();
-        self.planner.abandon(self.renderer.position());
+        self.abandon(self.renderer.position());
         self.running = false;
     }
 
@@ -382,7 +466,7 @@ impl<const N: usize> Engine<N> {
     pub fn brake(&mut self, accel: f32) {
         let end = self.renderer.brake(accel);
         self.stay_there();
-        self.planner.abandon(end);
+        self.abandon(end);
         self.running = false;
     }
 
@@ -401,7 +485,7 @@ impl<const N: usize> Engine<N> {
             at[i] = units(position[i]);
         }
         self.renderer.reset(at);
-        self.planner.abandon(at);
+        self.abandon(at);
     }
 
     /// Has X, Y and Z stand for the first three motors instead of the head, for a
@@ -547,16 +631,30 @@ impl<const N: usize> Engine<N> {
                 || self.waited >= self.patience
                 || self.planner.queued_seconds() >= self.start;
         }
+        if self.planner.is_empty()
+            && self.renderer.is_settled()
+            && self.renderer.own().is_some_and(|own| own.wait())
+        {
+            self.alone += (out.len() / SLOTS_PER_SAMPLE) as u32;
+            if self.alone >= self.patience {
+                self.set_off();
+            }
+        }
         let mark = self.renderer.mark();
         let (planner, aside, running) = (&mut self.planner, &mut self.aside, self.running);
         let sweeping = &mut self.sweeping;
-        self.renderer.render(out, || -> Option<Segment> {
-            match (sweeping.as_mut(), aside.as_mut()) {
+        self.renderer.render_all(out, || {
+            let segment = match (sweeping.as_mut(), aside.as_mut()) {
                 (Some((sweeping, _)), _) => sweeping.next_segment(mark),
                 (None, Some(aside)) => aside.next_segment(),
-                (None, None) if running => planner.next_segment(),
+                (None, None) if running => {
+                    let segment = planner.next_segment();
+                    let along = segment.as_ref().and_then(|_| planner.along());
+                    return (segment, along);
+                }
                 (None, None) => None,
-            }
+            };
+            (segment, None)
         });
         let is_over = |(sweeping, _): &(Sweeping, _)| sweeping.is_over();
         if self.sweeping.as_ref().is_some_and(is_over) && self.renderer.is_settled() {

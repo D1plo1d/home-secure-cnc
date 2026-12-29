@@ -30,6 +30,7 @@ mod engine;
 mod filter;
 mod kinds;
 mod mesh;
+mod own;
 mod plan;
 mod render;
 mod room;
@@ -43,6 +44,7 @@ pub use delta::{Delta, Narrows, Round};
 pub use engine::{Engine, EngineConfig};
 pub use kinds::{Elbows, Pair, Share, Swing};
 pub use mesh::{MESH, Mesh};
+pub use own::{Along, AxisLimits, Motors, Owns, Plans};
 pub use plan::{Beam, FASTEST, Limits, Move, Pace, Planner, Refused};
 pub use render::{Faults, Goes, Kinematics, LINES, Line, MachineConfig, Renderer};
 #[cfg(feature = "lent")]

@@ -3,8 +3,9 @@
 use crate::beam::{BeamConfig, Laser};
 use crate::filter::{Shaped, Smoothed, lateness};
 use crate::kinds::{Elbows, Pair, Share, cable, holds};
+use crate::own::{Along, Motors};
 use crate::plan::MOST_ADVANCE;
-use crate::room::Filters;
+use crate::room::{Filters, Room};
 use crate::stepper::Stepper;
 use crate::{
     AXES, E, SAMPLE_HZ, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig, TICKS_PER_SAMPLE,
@@ -46,6 +47,8 @@ pub enum Kinematics {
 /// What a motor goes by that is none of the first four.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Goes {
+    /// By itself: see [`Engine::set_off`](crate::Engine::set_off).
+    Alone,
     /// So much of X, Y and Z.
     By(Share),
     /// A cable from there to the head.
@@ -309,6 +312,7 @@ impl MachineConfig {
     pub fn pulls(&self, axis: usize) -> u8 {
         let more = self.more.iter().enumerate().filter(|(_, line)| {
             line.is_some_and(|line| match line.goes {
+                Goes::Alone => false,
                 Goes::By(share) => share.of()[axis] != 0.0,
                 Goes::Cable(_) => true,
             })
@@ -365,6 +369,8 @@ pub struct Renderer {
     steppers: [Stepper; AXES],
     more: [Option<(Stepper, Goes)>; LINES],
     has_more: bool,
+    /// Those that go by themselves, if there are any.
+    own: Room<Motors>,
     /// Samples by which the pulses run behind the plan, on average.
     lag: u32,
     /// Samples by which the pulses run behind the plan, at the latest.
@@ -442,6 +448,16 @@ impl Renderer {
 
     /// The same with this room. The settings have to be sound, as `new` finds out.
     pub fn with(room: Filters, config: &MachineConfig, position: [f32; 3]) -> Self {
+        Self::with_own(room, Room::default(), config, position)
+    }
+
+    /// The same with room for motors that go by themselves.
+    pub(crate) fn with_own(
+        room: Filters,
+        own: Room<Motors>,
+        config: &MachineConfig,
+        position: [f32; 3],
+    ) -> Self {
         let [x, y, z] = position.map(units);
         let position = [x, y, z, 0];
         let (lag, longest) = lateness(&config.shapers, config.pressure_smooth);
@@ -474,6 +490,7 @@ impl Renderer {
                 Some((Stepper::new(&line.stepper)?, line.goes))
             }),
             has_more: config.more.iter().any(Option::is_some),
+            own,
             lag: lag as u32,
             tail: tail(lag, longest),
             shapers: config.shapers,
@@ -516,7 +533,10 @@ impl Renderer {
         // With the first motors by themselves these hold where they are.
         let holds = self.apart;
         for (stepper, goes) in self.more.iter_mut().flatten() {
-            stepper.reset(if holds { 0 } else { goes.at(bent) });
+            // One that goes by itself has nothing to do with any of this.
+            if *goes != Goes::Alone {
+                stepper.reset(if holds { 0 } else { goes.at(bent) });
+            }
         }
     }
 
@@ -551,7 +571,9 @@ impl Renderer {
         }
         self.kinematics = Kinematics::Mix(first);
         for (line, share) in self.more.iter_mut().zip(more) {
-            if let (Some((_, goes)), Some(share)) = (line, share) {
+            if let (Some((_, goes)), Some(share)) = (line, share)
+                && *goes != Goes::Alone
+            {
                 *goes = Goes::By(share);
             }
         }
@@ -667,7 +689,8 @@ impl Renderer {
                 .more
                 .iter()
                 .flatten()
-                .all(|(stepper, _)| stepper.is_there())
+                // Those go on whatever the rest does.
+                .all(|(stepper, goes)| *goes == Goes::Alone || stepper.is_there())
     }
 
     /// The mark of the move being made, or made last.
@@ -699,6 +722,15 @@ impl Renderer {
     pub(crate) fn halt(&mut self) {
         self.segment = None;
         self.idle = self.tail;
+        if let Some(own) = self.own.first_mut() {
+            own.halt();
+            let at = own.all();
+            for (line, at) in self.more.iter_mut().zip(at) {
+                if let Some((stepper, Goes::Alone)) = line {
+                    stepper.reset(at);
+                }
+            }
+        }
         self.reset(self.position);
     }
 
@@ -711,6 +743,9 @@ impl Renderer {
         };
         let ticks = self.ticks.min(segment.ticks);
         let speed = segment.speed_at(ticks).max(0.0);
+        if let Some(own) = self.own.first_mut() {
+            own.from_here(segment.travel(ticks));
+        }
         *segment = Segment {
             start: segment.at(ticks).0,
             speed,
@@ -743,10 +778,39 @@ impl Renderer {
     /// steps they still have to go there.
     pub fn others(&self) -> [Option<[f32; 2]>; LINES] {
         let bent = self.bent(self.position);
-        self.more.each_ref().map(|line| {
-            let (stepper, goes) = line.as_ref()?;
-            Some([millimetres(goes.at(bent)), stepper.owes()])
+        core::array::from_fn(|i| {
+            let (stepper, goes) = self.more[i].as_ref()?;
+            let at = match (goes, self.own.first()) {
+                (Goes::Alone, Some(own)) => own.all()[i],
+                _ => goes.at(bent),
+            };
+            Some([millimetres(at), stepper.owes()])
         })
+    }
+
+    /// Those that go by themselves.
+    pub(crate) fn own(&mut self) -> Option<&mut Motors> {
+        self.own.first_mut()
+    }
+
+    /// Whether one of them is where it was to go, with its last pulse out.
+    pub(crate) fn is_there(&self, line: usize) -> bool {
+        let is_there = |own: &Motors| own.is_there(line, self.lag);
+        self.own.first().is_none_or(is_there)
+            && self.more[line].as_ref().is_none_or(|(s, _)| s.is_there())
+    }
+
+    /// Calls the place where one of them rests that, in units.
+    pub(crate) fn set_own(&mut self, line: usize, at: i64) {
+        if let (Some(own), Some((stepper, Goes::Alone))) = (self.own.first_mut(), &mut self.more[line])
+        {
+            own.set(line, at);
+            stepper.reset(at);
+        }
+    }
+
+    pub(crate) fn take_own(&mut self) -> Room<Motors> {
+        core::mem::take(&mut self.own)
     }
 
     /// Fills `out` with pulses, one word for each microsecond, taking segments
@@ -755,6 +819,15 @@ impl Renderer {
     /// Only whole samples are rendered: `out` should be a multiple of
     /// [`SLOTS_PER_SAMPLE`] long, and what is over is held still too.
     pub fn render(&mut self, out: &mut [u16], mut next: impl FnMut() -> Option<Segment>) {
+        self.render_all(out, || (next(), None));
+    }
+
+    /// The same, where a segment comes with what it has for motors that go by themselves.
+    pub(crate) fn render_all(
+        &mut self,
+        out: &mut [u16],
+        mut next: impl FnMut() -> (Option<Segment>, Option<Along>),
+    ) {
         let (samples, rest) = out.as_chunks_mut::<SLOTS_PER_SAMPLE>();
         for out in samples {
             self.sample(out, &mut next);
@@ -768,7 +841,7 @@ impl Renderer {
     fn sample(
         &mut self,
         out: &mut [u16; SLOTS_PER_SAMPLE],
-        next: &mut impl FnMut() -> Option<Segment>,
+        next: &mut impl FnMut() -> (Option<Segment>, Option<Along>),
     ) {
         let (ahead, light) = self.advance(next);
 
@@ -805,8 +878,23 @@ impl Renderer {
     #[inline(never)]
     fn further(&mut self, bent: [i64; AXES], out: &mut [u16; SLOTS_PER_SAMPLE]) -> bool {
         let mut overrun = false;
-        for (stepper, goes) in self.more.iter_mut().flatten() {
-            let to = if self.apart { 0 } else { goes.at(bent) };
+        let mut own = self.own.first_mut();
+        if let Some(own) = &mut own {
+            if let Some(segment) = &self.segment {
+                own.go(segment.travel(self.ticks.min(segment.ticks)));
+            }
+            own.next(TICKS_PER_SAMPLE);
+        }
+        for (i, line) in self.more.iter_mut().enumerate() {
+            let Some((stepper, goes)) = line else {
+                continue;
+            };
+            let to = match (*goes, &own) {
+                (Goes::Alone, Some(own)) => own.at(i, self.lag),
+                (Goes::Alone, None) => continue,
+                _ if self.apart => 0,
+                (goes, _) => goes.at(bent),
+            };
             overrun |= stepper.follow(to, out);
         }
         overrun
@@ -829,7 +917,10 @@ impl Renderer {
 
     /// Goes on by one sample of the plan. Returns how far filament is to be ahead of it,
     /// in millimetres, and the light that there is on average, from 0 to 1.
-    fn advance(&mut self, next: &mut impl FnMut() -> Option<Segment>) -> (f32, f32) {
+    fn advance(
+        &mut self,
+        next: &mut impl FnMut() -> (Option<Segment>, Option<Along>),
+    ) -> (f32, f32) {
         let has_laser = self.lights;
         // Where in its segment the sample begins, and the light so far. A sample may have
         // the end of one line and the beginning of the next.
@@ -847,7 +938,12 @@ impl Renderer {
                         from = 0;
                     }
                     self.ticks -= done.ticks;
-                    self.segment = next();
+                    let along;
+                    (self.segment, along) = next();
+                    if let Some(own) = self.own.first_mut() {
+                        own.ends(done.travel(done.ticks));
+                        own.begins(along, self.ticks);
+                    }
                     if self.segment.is_none() {
                         self.position = done.at(done.ticks).0;
                         self.idle = 0;
@@ -857,7 +953,11 @@ impl Renderer {
                 Some(_) => break,
                 None => {
                     (self.ticks, from) = (0, 0);
-                    self.segment = next();
+                    let along;
+                    (self.segment, along) = next();
+                    if let Some(own) = self.own.first_mut() {
+                        own.begins(along, 0);
+                    }
                     if self.segment.is_none() {
                         break;
                     }
@@ -883,6 +983,8 @@ impl Goes {
     /// Where such a motor has to be for the head to be there, in units.
     fn at(&self, [x, y, z, _]: [i64; AXES]) -> i64 {
         match self {
+            // Where that is `Motors` knows.
+            Self::Alone => 0,
             Self::By(share) => share.at([x, y, z]),
             Self::Cable(anchor) => units(cable(anchor, [x, y, z].map(millimetres))),
         }

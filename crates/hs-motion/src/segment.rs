@@ -46,6 +46,12 @@ impl Segment {
         (position, self.speed_at(ticks) * self.direction[E])
     }
 
+    /// How far along the line it is, in millimetres.
+    pub(crate) fn travel(&self, ticks: u32) -> f32 {
+        let t = ticks as f32 * SECONDS_PER_TICK;
+        (self.speed + self.half_accel * t) * t
+    }
+
     /// How much light there is from one tick to another: the power, times the ticks.
     pub(crate) fn light(&self, from: u32, to: u32) -> f32 {
         // The speed changes evenly, so that in the middle is the average.

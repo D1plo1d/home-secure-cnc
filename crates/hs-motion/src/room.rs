@@ -26,6 +26,15 @@ pub struct Rooms {
     pub(crate) queue: Room<Queued>,
     pub(crate) aside: Room<Queued>,
     pub(crate) filters: Filters,
+    /// For motors that go by themselves, if the machine has any: see [`Self::and`].
+    pub(crate) owns: crate::Owns,
+}
+
+impl Rooms {
+    /// The same with room for motors that go by themselves.
+    pub fn and(self, owns: crate::Owns) -> Self {
+        Self { owns, ..self }
+    }
 }
 
 /// What the filters of the axes and the extruder need.
@@ -68,6 +77,7 @@ impl<const N: usize> Space<N> {
                 axes: self.axes.each_mut().map(|axis| &mut axis[..]),
                 extruder: [&mut self.past, &mut self.middle],
             },
+            owns: crate::Owns::default(),
         }
     }
 }
@@ -80,6 +90,7 @@ impl Rooms {
             queue: alloc::vec![EMPTY; count].into(),
             aside: alloc::vec![EMPTY; ASIDE].into(),
             filters: Filters::new(),
+            owns: crate::Owns::on_heap(count),
         }
     }
 }

@@ -4,7 +4,7 @@ mod crash;
 mod eddy;
 mod motors;
 
-use self::motors::{Adjust, Manual, Riders, Rides, Train};
+use self::motors::{Adjust, GcodeAxis, Manual, Riders, Rides, Train};
 use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
@@ -820,6 +820,8 @@ enum Then {
     RestoreRiders(u64, Option<f32>),
     /// A `[manual_stepper]` moves.
     Manual(Manual),
+    /// Such a motor with this line of its own is an axis of G-code from now on, or no longer.
+    Axis(u8, Option<GcodeAxis>),
     /// Go by how uneven the bed is, or no longer.
     Follow(bool),
     /// Go there by the switches alone, whatever the job counts from and however uneven the bed
@@ -860,6 +862,9 @@ enum Change {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hold {
     Moves(Then),
+    /// Until a motor that goes by itself is there. Without one until all are, and then the job is
+    /// over.
+    Alone(Option<Manual>),
     /// So many milliseconds after [`Controller::moments`] was this. The motors let go then,
     /// if that is what it is for.
     Until(u32, u32, bool),
@@ -3511,6 +3516,19 @@ impl<const N: usize> Controller<N> {
                 self.then(then);
                 return true;
             }
+            Some(Hold::Alone(mut manual)) => {
+                let is_there = self.has_come(&mut manual);
+                self.hold = Some(Hold::Alone(manual));
+                if !is_there {
+                    return false;
+                }
+                self.hold = None;
+                match manual {
+                    Some(manual) => self.then(Then::Manual(manual)),
+                    None => self.then(Then::Finish),
+                }
+                return true;
+            }
             Some(Hold::Until(from, ms, lets)) => {
                 if self.moments.wrapping_sub(from) < ms.saturating_mul(MOMENTS) {
                     return false;
@@ -3657,6 +3675,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Ride(..)
                 | Then::RestoreRiders(..)
                 | Then::Manual(_)
+                | Then::Axis(..)
                 | Then::Probe(..)
                 | Then::LetGo
                     if self.job =>
@@ -3808,6 +3827,13 @@ impl<const N: usize> Controller<N> {
                     self.fail(trouble);
                 }
             }
+            Then::Axis(line, axis) => {
+                if self.engine.is_there(line.into()) {
+                    self.axis_on(line.into(), axis);
+                } else {
+                    self.hold = Some(Hold::Moves(then));
+                }
+            }
             Then::Shape => self.shape(),
             Then::Filament(at, steps) => {
                 let before = core::mem::replace(&mut self.train.pushers[at].steps, steps);
@@ -3834,6 +3860,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
+            Then::Finish if !self.has_come(&mut None) => self.hold = Some(Hold::Alone(None)),
             Then::Finish => self.finish(Ended::Done),
         }
     }
@@ -5364,6 +5391,7 @@ impl<const N: usize> Controller<N> {
                 }
                 Then::RestoreRiders(mark, _) => self.then(Then::RestoreRiders(mark, None)),
                 Then::Manual(manual) => self.was_moved(manual),
+                Then::Axis(line, axis) => self.axis_on(line.into(), axis),
                 _ => {}
             }
             return;
@@ -5423,6 +5451,7 @@ impl<const N: usize> Controller<N> {
             extrude = ((e - self.modes.e) * self.modes.flow) as f32;
             self.modes.e = e;
         }
+        self.axes_go(line, scale)?;
         let to = self.allowed(to, extrude, self.modes.motion < 2)?;
         let feed = self.modes.feed * self.speed;
         let beam = self.beam();
@@ -5588,7 +5617,10 @@ impl<const N: usize> Controller<N> {
         };
         let done = match self.is_beside() {
             true => self.engine.push_aside(wanted),
-            false => self.engine.push_exactly(wanted, exact),
+            false => {
+                self.carry_axes();
+                self.engine.push_exactly(wanted, exact)
+            }
         };
         match done {
             Ok(()) => Ok(()),
@@ -6199,6 +6231,7 @@ impl<const N: usize> Controller<N> {
                 return true;
             }
             now.riders = self.stand_as_they_are(now.riders);
+            self.own_stand();
             let _ = self.heat(BED, now.place.heat[BED]);
             now.step = Back::Bed;
             self.returning = Some(now);
