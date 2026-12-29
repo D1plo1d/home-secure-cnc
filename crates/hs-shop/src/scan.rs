@@ -84,8 +84,15 @@ pub struct Scanner {
     is_laser: bool,
     /// Whether it says that it is from the app's own slicer for mills.
     is_mill: bool,
+    /// Whether it says that it is for a needle.
+    is_needle: bool,
     speed: f32,
     tools: [u16; 16],
+    /// The filaments that a print changes to, by their number in the slicer's list, and what
+    /// is said about each in there.
+    fed: u16,
+    kinds: String,
+    colours: String,
 }
 
 impl Default for Scanner {
@@ -136,8 +143,12 @@ impl Scanner {
             on: false,
             is_laser: false,
             is_mill: false,
+            is_needle: false,
             speed: 0.0,
             tools: [0; 16],
+            fed: 0,
+            kinds: String::new(),
+            colours: String::new(),
         }
     }
 
@@ -157,6 +168,19 @@ impl Scanner {
     pub fn finish(mut self) -> Needs {
         self.end_line();
         let mut needs = self.needs;
+        // Without a word about it, that is the first in the list.
+        let which = (self.fed.trailing_zeros() % 16) as usize;
+        let of = |list: &str| -> String {
+            let one = list.split([';', ',']).nth(which).unwrap_or("").trim();
+            one.trim_matches('"').into()
+        };
+        let (kind, colour) = (of(&self.kinds), of(&self.colours));
+        if !kind.is_empty() {
+            needs.material.kind = kind.to_ascii_uppercase();
+        }
+        if colour.len() == 7 && colour.starts_with('#') {
+            needs.material.colour = colour.to_ascii_lowercase();
+        }
         let mut room = self.laid;
         if self.spins || room.min[0] > room.max[0] {
             room = self.all;
@@ -168,6 +192,12 @@ impl Scanner {
             };
             needs.material = Material::default();
             needs.heat = [0.0; 2];
+        }
+        if self.is_needle {
+            // Where it turns its needle it lays nothing down.
+            room = self.all;
+            (needs.kind, needs.version) = (Kind::Needle, 3);
+            (needs.material, needs.heat, self.e_high) = (Material::default(), [0.0; 2], 0.0);
         }
         if needs.kind == Kind::Laser && self.lit.min[0] <= self.lit.max[0] {
             needs.lit = Some([self.lit.min, self.lit.max].map(|[x, y, _]| [x, y]));
@@ -203,6 +233,8 @@ impl Scanner {
         // LightBurn's first line, and that of the app's own.
         self.is_laser |= text.starts_with("LightBurn ") || text == "for a laser cutter";
         self.is_mill |= text == "for a mill";
+        self.is_needle |= text == "for a needle";
+        let is_ours = self.is_mill || self.is_needle;
         // `key = value` or `key: value`.
         let Some((key, value)) = text.split_once(['=', ':']) else {
             return;
@@ -224,14 +256,17 @@ impl Scanner {
                 needs.layer = micrometres(first).unwrap_or(needs.layer);
             }
             "nozzle_diameter" => needs.nozzle = micrometres(first).unwrap_or(needs.nozzle),
-            "filament_type" => needs.material.kind = first.to_ascii_uppercase(),
-            "filament_colour" | "extruder_colour" if first.len() == 7 && first.starts_with('#') => {
-                needs.material.colour = first.to_ascii_lowercase();
+            "filament_type" if value.len() < 400 => self.kinds = value.into(),
+            "filament_colour" | "extruder_colour"
+                if value.starts_with('#') && value.len() < 400 =>
+            {
+                self.colours = value.into();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
-            "sheet" if self.is_laser || self.is_mill => needs.sheet = value.into(),
-            // `tool 2 = ball nose, 3 mm`, of the app's own mill. One after the other.
-            _ if self.is_mill && key.starts_with("tool ") => {
+            "sheet" if self.is_laser || is_ours => needs.sheet = value.into(),
+            // `tool 2 = ball nose, 3 mm`, of the app's own mill, or what is in which tape of a
+            // needle's job. One after the other.
+            _ if is_ours && key.starts_with("tool ") => {
                 if needs.bits.len() + value.len() < 200 {
                     if !needs.bits.is_empty() {
                         needs.bits.push('\n');
@@ -239,7 +274,7 @@ impl Scanner {
                     needs.bits += value;
                 }
             }
-            "filament used [mm]" | "total filament used [mm]" => {
+            "filament used [mm]" | "total filament used [mm]" | "total filament length [mm]" => {
                 // One number for each extruder.
                 self.said_filament = Some(value.split(',').filter_map(|v| number(v.trim())).sum());
             }
@@ -319,6 +354,8 @@ impl Scanner {
                     self.tools[tool / 16] |= 1 << (tool % 16);
                 }
                 (b'M', _) => return,
+                // Bambu Lab's use higher ones for something else.
+                (b'T', 0..160) if line.words().len() == 1 => self.fed |= 1 << value as u16,
                 _ => {}
             }
         }
@@ -527,6 +564,21 @@ mod tests {
     }
 
     #[test]
+    fn knows_what_is_for_a_needle() {
+        let needs = scan(
+            "; for a needle\n;TIME:42\n; sheet = 2 boards and 1 tape\n; tool 3 = 8 × 10k 0603\nG21\nG90\nM82\n\
+             G92 E0\nSET_PIN PIN=vacuum VALUE=1\nG1 Z12 F6000\nG1 X100 Y20 E90 F6000\nG4 P150\nG1 Z1.5 E0\nM2",
+        );
+        assert_eq!((needs.kind, needs.version), (Kind::Needle, 3));
+        assert_eq!((needs.max, needs.min[2]), ([100.0, 20.0, 12.0], 1.5));
+        assert_eq!((needs.filament, needs.seconds), (0.0, 42));
+        assert_eq!(
+            (&*needs.sheet, &*needs.bits),
+            ("2 boards and 1 tape", "8 × 10k 0603")
+        );
+    }
+
+    #[test]
     fn knows_a_mills_job() {
         let needs = scan(
             "G21 G90\nT1 M6\nM3 S18000\nG0 Z5\nG0 X-10 Y0\nG1 Z-3 F300\nX40 Y25\nT2 M6\nS9000 M3\nG1 X0 Z-6\nM30",
@@ -536,6 +588,21 @@ mod tests {
         assert_eq!(
             (needs.min, needs.max),
             ([-10.0, 25.0, -6.0], [40.0, 25.0, 5.0])
+        );
+    }
+
+    #[test]
+    fn a_print_with_one_of_several_filaments_needs_that_one() {
+        let needs = scan(
+            "; total filament length [mm] : 2270.05\n; filament_type = PLA;PETG;ABS\n\
+             ; filament_colour = #112233;#FF8000;#000000\n; printer_model = Bambu Lab P1S\n\
+             T1000\nT1\nG28\nG1 X10 Y10 Z0.2 E1\nT255\n",
+        );
+        assert_eq!(needs.material.kind, "PETG");
+        assert_eq!(needs.material.colour, "#ff8000");
+        assert_eq!(
+            (needs.filament, needs.model.as_str()),
+            (2270.05, "Bambu Lab P1S")
         );
     }
 }

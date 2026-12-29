@@ -84,7 +84,7 @@ it runs in the locked frames that every slicer gets.
 
 ## Not there
 
-- The other side. What is cut from below takes a second file, and turning it over by eye.
+- The other side, but for [circuit boards](board.md). What is cut from below takes a second file, and turning it over by eye.
 - More than three axes, threads, drilling cycles, carving by a V-bit's width, and following the grain.
 - Knowing where the clamps are. The app says where nothing may stand.
 - Quick answers for large reliefs: one of 280 × 180 mm with a 3 mm ball takes 40 s to work out on a computer, and

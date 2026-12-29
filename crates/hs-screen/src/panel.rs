@@ -456,7 +456,7 @@ impl<F: Files> On<'_, F> {
             Kind::Laser if self.status.open => "The lid is open".into(),
             Kind::Laser if self.status.uncooled => "It is not cooled".into(),
             Kind::Laser if self.status.may_light => "The beam is on".into(),
-            Kind::Mill | Kind::Laser => String::new(),
+            _ => String::new(),
         };
         let hot = to != [0.0; 2] || heat[NOZZLE] > 50.0;
         let ink = if hot { colour::BRASS } else { colour::MUTED };
@@ -659,10 +659,18 @@ impl<F: Files> On<'_, F> {
                     ];
                     self.say(&title, text, false, &choices);
                 } else if status.homed == [true; 3] {
-                    let text =
-                        "Clamp the stock, and set the zero in the app, where the file has its own.";
+                    let (text, go) = match status.tool {
+                        Kind::Needle => (
+                            "Lay in the boards and the tapes, and set the zero in the app, at the corner of the jig.",
+                            "Start",
+                        ),
+                        _ => (
+                            "Clamp the stock, and set the zero in the app, where the file has its own.",
+                            "Start cutting",
+                        ),
+                    };
                     let start = self.command(CommandWhat::IsSetUp);
-                    self.say(&title, text, false, &[(Look::Main, "Start cutting", start)]);
+                    self.say(&title, text, false, &[(Look::Main, go, start)]);
                 } else {
                     let home = self.command(CommandWhat::Home(7));
                     let text = "First let the machine find its place.";

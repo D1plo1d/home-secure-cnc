@@ -10,8 +10,9 @@ use crate::share::number_of;
 use crate::shop::{Drive, Files, Keeps, NotSetUp, NotTaken, WORDS, Work};
 use crate::slicer::{Release, Role};
 use crate::{
-    Can, Fit, HERE, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part, Roll, RollId,
-    Sees, Shape, Share, Shop, Station, StationConfig, Step, Which, Wish, roll_id, roll_name, wire,
+    Beyond, Can, Fit, HERE, Job, Key, Material, Names, Needs, Never, NewRoll, Package, Part, Roll,
+    RollId, Sees, Shape, Share, Shop, Speaks, Station, StationConfig, Step, Way, Which, Wish,
+    roll_id, roll_name, wire,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -658,6 +659,7 @@ impl<F: Files> Shop<F> {
                     let boards = &self.stations[i].config.boards;
                     j.object("live", |j| {
                         write_live(j, &drives[i].status(), left, boards, drives[i].lacks());
+                        write_beyond(j, drives[i].beyond());
                     });
                 });
                 let event = json.end();
@@ -732,7 +734,7 @@ impl<F: Files> Shop<F> {
             j.count("lapses", self.lapses.all().count() as u32);
             for (role, name) in Role::ALL
                 .into_iter()
-                .zip(["pack", "mills", "reads", "cuts", "lists"])
+                .zip(["pack", "mills", "reads", "cuts", "lists", "boards"])
             {
                 let (here, wanted) = (self.release_here(role), self.release_wanted(role));
                 let known = self.release_known(role);
@@ -768,6 +770,8 @@ impl<F: Files> Shop<F> {
             if let Some(away) = &self.away {
                 j.count("away", away.len() as u32);
             }
+            // Setting a machine up is another matter then.
+            j.yes("relays", self.relays);
             j.list("stations", |j| {
                 for (i, drive) in drives.iter().enumerate().take(self.stations.len()) {
                     j.object("", |j| self.write_station(j, i, &**drive));
@@ -840,8 +844,8 @@ impl<F: Files> Shop<F> {
     }
 
     fn write_station(&self, j: &mut Json, i: usize, drive: &dyn Drive) {
-        let station: &Station = &self.stations[i];
         let status = &drive.status();
+        let station: &Station = &self.stations[i];
         let can = &station.config.can;
         j.count("no", station.no.into());
         j.text("name", &station.config.name);
@@ -917,6 +921,17 @@ impl<F: Files> Shop<F> {
         }
         j.count("nozzle", can.nozzle.into());
         j.list("heat", |j| can.heat.iter().for_each(|v| j.number("", *v)));
+        if let Some(reach) = &station.config.reach {
+            j.object("relay", |j| {
+                let speaks = match reach.speaks {
+                    Speaks::Moonraker => "moonraker",
+                    Speaks::Bambu => "bambu",
+                };
+                j.text("speaks", speaks);
+                j.yes("cable", reach.way == Way::Cable);
+                j.count("slot", reach.slot.into());
+            });
+        }
         j.text("cura", &station.config.cura);
         j.text("slicing", &station.config.slicing);
         j.yes("own", !station.config.settings.is_empty());
@@ -924,6 +939,9 @@ impl<F: Files> Shop<F> {
         j.count("finest", can.finest.into());
         j.number("spindle", can.spindle);
         j.number("scale", can.scale);
+        if station.config.turns {
+            j.yes("turns", true);
+        }
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
             j.object("loaded", |j| write_material(j, loaded));
@@ -956,7 +974,8 @@ impl<F: Files> Shop<F> {
                 Work::Making(job) => ("making", Some(job)),
                 Work::Done(job, ended) => {
                     write_ended(j, ended);
-                    let macro_failed = matches!(ended, Ended::Failed(Trouble::Macro, _));
+                    let macro_failed =
+                        matches!(ended, Ended::Failed(Trouble::Macro | Trouble::Itself, _));
                     if let Some(said) = station.said.as_ref().filter(|_| macro_failed) {
                         j.text("said", said);
                     }
@@ -1016,6 +1035,7 @@ impl<F: Files> Shop<F> {
         j.object("live", |j| {
             let left = self.left_on(station);
             write_live(j, status, left, &station.config.boards, drive.lacks());
+            write_beyond(j, drive.beyond());
         });
     }
 
@@ -1233,6 +1253,7 @@ fn kind(kind: Kind) -> &'static str {
         Kind::Printer => "printer",
         Kind::Mill => "mill",
         Kind::Laser => "laser",
+        Kind::Needle => "needle",
     }
 }
 
@@ -1322,6 +1343,7 @@ fn told(j: &mut Json, status: &Status) {
             }
             // Much less than a micrometre for each millimetre counts.
             Told::Tilt([x, y, z]) => all(j, "tilt", &[1000.0 * x, 1000.0 * y, z]),
+            Told::Offset(off) => j.number("offset", 1000.0 * off),
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
         }
     });
@@ -1352,6 +1374,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::Uneven => "uneven",
         Trouble::Askew => "askew",
         Trouble::Macro => "macro",
+        Trouble::Itself => "itself",
     }
 }
 
@@ -1553,6 +1576,24 @@ fn write_live(
             }
         });
     }
+}
+
+/// How it stands with a printer that keeps its own firmware.
+fn write_beyond(j: &mut Json, beyond: Option<&Beyond>) {
+    let Some(beyond) = beyond else {
+        return;
+    };
+    j.object("beyond", |j| {
+        j.yes("there", beyond.there);
+        j.yes("never", beyond.never);
+        if let Some(sent) = beyond.sent {
+            j.count("sent", sent);
+        }
+        j.yes("busy", beyond.busy);
+        if !beyond.says.is_empty() {
+            j.text("says", &beyond.says);
+        }
+    });
 }
 
 fn axes(bits: u32) -> [bool; 3] {

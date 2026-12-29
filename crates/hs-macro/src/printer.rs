@@ -305,7 +305,15 @@ impl Printer<'_> {
 
     /// What is there if `printer.cfg` has a section of that name.
     fn section(&self, name: &str) -> Option<Value> {
-        let has = |name: &str| self.macros.sections.iter().any(|s| s.name == name);
+        // There is one sensor for the filament, and the app has a name of its own for that.
+        let watches = |name: &str| {
+            name.starts_with("filament_switch_sensor ")
+                || name.starts_with("filament_motion_sensor ")
+        };
+        let has = |name: &str| {
+            let mut sections = self.macros.sections.iter();
+            sections.any(|s| s.name == name || watches(name) && watches(&s.name))
+        };
         if let Some(of) = name.strip_prefix("gcode_macro ") {
             let one = self.macros.all.iter().find(|one| one.name == of)?;
             return Some(Value::dict(one.names()));

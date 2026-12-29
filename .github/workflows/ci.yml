@@ -98,9 +98,15 @@ jobs:
           tools/own-board/build.sh 61c0c8d2ef40340781835dd53fb04cc7a454e37a target/own-board/v0.13
           for board in . v0.12 v0.13; do
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards
+            OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
       - name: Every known printer keeps its own mainboard and prints
         run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
+      # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.
+      - name: Two printers that can be bought print as they come
+        run: |
+          cargo build --release --locked -p motion-sim --example own
+          OWN_BOARD="$PWD/target/own-board" node tools/own-board/makers.mjs
       - name: What drives motors is told the same as by Klipper
         run: |
           cargo build --release --locked -p hs-boards --example drivers
@@ -202,7 +208,7 @@ jobs:
         run: >
           home-safe/firmware/check-size.py
           firmware/target/riscv32imafc-unknown-none-elf/release/hs-printer
-          firmware/partitions/16mb.csv 60
+          firmware/partitions/16mb.csv 50
       # What fills the SD card is flashed in front of the files for it, which begin a megabyte
       # further (`STAGE_AT` in `crates/hs-cardfill`).
       - name: Build what fills the SD card
@@ -211,6 +217,42 @@ jobs:
           echo 'card, app, ota_0, 0x10000, 0x100000,' > card.csv
           home-safe/firmware/check-size.py \
             firmware/card/target/riscv32imafc-unknown-none-elf/release/hs-card-writer card.csv 60
+
+  relay:
+    name: Relay firmware (ESP32-S31)
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --component llvm-tools --target riscv32imafc-unknown-none-elf
+          rustup default stable
+      - name: Build
+        run: relay/build.sh
+      - name: The stack is deep enough
+        run: |
+          PATH="$(dirname "$(find "$(rustc --print sysroot)" -name llvm-objdump)"):$PATH" \
+            firmware/check-stack.py \
+            relay/target/riscv32imafc-unknown-none-elf/release/printspool-relay
+      - name: The image fits an app slot
+        run: >
+          home-safe/firmware/check-size.py
+          relay/target/riscv32imafc-unknown-none-elf/release/printspool-relay
+          firmware/partitions/16mb.csv 100
 
   workshop:
     name: A workshop in Chrome
@@ -258,12 +300,31 @@ jobs:
           cargo clippy --release --locked --all-targets -- -D warnings
           cargo test --release --locked
           cargo build --release --locked --target wasm32-unknown-unknown
+      - name: The slicer for circuit boards builds from its source
+        working-directory: web/board/engine
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked --all-targets -- -D warnings
+          cargo build --release --locked --target wasm32-unknown-unknown
       - name: The script that flashes a printer and fills its card, without a board
         run: tools/flash-test.sh card.img
       - name: Set it up, send it files, and watch it make them
         run: |
           npm install --no-save --no-audit --no-fund playwright-core jsqr
           timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
+      # docs/relay.md: printers with a firmware of their own, behind real servers.
+      - name: Speak to a real Moonraker, and to servers as in Bambu Lab's printers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mosquitto vsftpd python3-paho-mqtt > /dev/null
+          sudo systemctl stop mosquitto vsftpd
+          # As that user, who is let in to vsftpd.
+          sudo chmod 755 "$HOME"
+          python3 -m venv moonraker
+          moonraker/bin/pip install --quiet moonraker==0.11.0
+          export MOONRAKER="$PWD/moonraker/bin/moonraker"
+          timeout 600 tools/printers/run.sh
+          timeout 400 tools/printers/run.sh node tools/shop-sim/relay.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Set it up as a phone would, from the QR code and by sound
         run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: No printer has a value that is made up
@@ -300,10 +361,16 @@ jobs:
         run: timeout 400 node tools/shop-sim/by-hand.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A router that cuts parts out of STEP and DXF files, and measure them
         run: timeout 600 node tools/shop-sim/mill.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Circuit boards, from Gerber files to a router, and a needle that puts parts on them
+        run: timeout 600 node tools/shop-sim/board.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A printer with a board on its head, on a CAN bus, and then with its own mainboard
         run: |
           tools/own-board/build.sh
           timeout 600 node tools/shop-sim/boards.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: A Sovol SV08 and an IdeaFormer IR3 V2, from the settings that are published for them
+        run: |
+          node tools/own-board/makers.mjs --fetch
+          timeout 300 node tools/shop-sim/makers.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Measure printers that nobody knows
         run: timeout 900 node tools/shop-sim/measure.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Slice models in the browser, print them, and measure what comes out

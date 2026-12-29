@@ -27,6 +27,10 @@
 //!   motors, in millimetres, for machines set up without saying so: `40,40,8,23.6`.
 //! - `SHOP_CAMERA`: a camera that looks at the first machine, with pictures so wide and
 //!   high and so many a second: `1280x720x15` for H.264, `640x360x10xjpeg` for JPEGs.
+//! - `SHOP_RELAYS`: drives nothing itself, but speaks to so many printers that keep their own
+//!   firmware (`docs/relay.md`). `SHOP_PORTS` says where those listen here, as
+//!   `7125:17125,8883:18883`, and `SHOP_MAKER` whom to believe in place of Bambu Lab: a file
+//!   that `crates/hs-relay/anchors.py` has made. What is on the USB cable is this computer.
 //! - `SHOP_ENDS`: where the switches of X and Y really are then: `-6,-3`.
 
 mod bed;
@@ -42,6 +46,7 @@ use hs_cnc::{Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Setting
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
+use hs_relay::{Relay, sockets::Sockets};
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::board::{self, Sim};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
@@ -198,6 +203,8 @@ struct World {
     /// Whether the card is in, if there is one.
     slot: Option<Arc<AtomicBool>>,
     rigs: Vec<Rig>,
+    /// In place of those, if there are any.
+    relays: Vec<(Relay, Sockets)>,
     dir: Option<PathBuf>,
     kept: u32,
     started: Instant,
@@ -210,13 +217,25 @@ struct World {
 
 impl World {
     fn with<R>(&mut self, f: impl FnOnce(&mut Shop<Store<Card>>, &mut [&mut dyn Drive]) -> R) -> R {
-        let mut drives: Vec<&mut dyn Drive> =
-            self.rigs.iter_mut().map(|r| r as &mut dyn Drive).collect();
+        let mut drives: Vec<&mut dyn Drive> = match self.relays.is_empty() {
+            true => self.rigs.iter_mut().map(|r| r as &mut dyn Drive).collect(),
+            false => (self.relays.iter_mut())
+                .map(|(relay, _)| relay as &mut dyn Drive)
+                .collect(),
+        };
         f(&mut self.shop, &mut drives)
     }
 
     /// Goes on by so many milliseconds of the machines' time.
     fn run(&mut self, ms: u32) {
+        if !self.relays.is_empty() {
+            let now = self.started.elapsed().as_millis() as u64 + 1;
+            for (relay, wires) in &mut self.relays {
+                relay.tick(now, wires);
+            }
+            self.with(|shop, drives| shop.tick(now as u32, drives));
+            return self.keep();
+        }
         for (rig, station) in self.rigs.iter_mut().zip(&self.shop.stations) {
             let belt = matches!(station.config.can.shape, Shape::Belt(_));
             rig.machine.hand = rig
@@ -545,6 +564,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
             scale: profile.laser.map_or(0.0, |laser| laser.scale),
         },
         laser: profile.laser,
+        turns: false,
         corner: hs_shop::corner(&profile),
         cura: cura.into(),
         way: 120.0,
@@ -556,6 +576,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
+        reach: None,
         settings: String::new(),
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
@@ -577,6 +598,30 @@ fn give(shop: &mut Shop<Store<Card>>, file: &[u8]) -> Result<(), &'static str> {
     }
     let mut pieces = (0..).step_by(PIECE).zip(pack.chunks(PIECE));
     pieces.try_for_each(|(at, piece)| shop.give_pack(at, piece))
+}
+
+/// What speaks to printers that keep their own firmware.
+fn relays() -> Vec<(Relay, Sockets)> {
+    let setting = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let count = setting("SHOP_RELAYS").map_or(0, |n| n.parse().expect("SHOP_RELAYS: a number"));
+    let ports = setting("SHOP_PORTS").unwrap_or_default();
+    let pair = |pair: &str| -> Option<(u16, u16)> {
+        let (there, here) = pair.split_once(':')?;
+        Some((there.parse().ok()?, here.parse().ok()?))
+    };
+    let ports: Vec<_> = ports.split(',').filter_map(pair).collect();
+    let maker = setting("SHOP_MAKER")
+        .map(|file| -> &'static [u8] { fs::read(file).expect("SHOP_MAKER: a file").leak() });
+    let relay = || {
+        let relay = Relay::new(|bytes| getrandom::fill(bytes).expect("randomness"));
+        match maker {
+            Some(maker) => relay.believing(maker),
+            None => relay,
+        }
+    };
+    std::iter::repeat_with(|| (relay(), Sockets::new("127.0.0.1", &ports)))
+        .take(count)
+        .collect()
 }
 
 fn main() {
@@ -619,7 +664,13 @@ fn main() {
     let most = setting("SHOP_MOST").map_or(configs.len().max(1), |n| {
         n.parse().expect("SHOP_MOST: a number")
     });
+    let relays = relays();
+    let most = match relays.len() {
+        0 => most,
+        count => count,
+    };
     let mut shop = Shop::new(configs, files);
+    shop.relays = !relays.is_empty();
     shop.set_most_machines(most);
     shop.set_slicer(hs_shop::Slicer {
         part: hs_slicer::part,
@@ -676,6 +727,7 @@ fn main() {
                 start: None,
             })
             .collect(),
+        relays,
         dir,
         eye: hs_shop_device::Eye::default(),
         through: hs_shop_device::Through::default(),

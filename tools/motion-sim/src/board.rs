@@ -5,7 +5,9 @@
 //! on them as on real ones, and on a bus one frame goes at a time.
 
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
-use hs_cnc::{Colour, Does, FIRST_SWITCHES, HEATERS, Inputs, MOTORS, Outputs, Settings};
+use hs_cnc::{
+    Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Inputs, MOTORS, Outputs, Settings,
+};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -129,6 +131,8 @@ pub struct Sim {
     pub waited: usize,
     /// How much of the time the bus has been busy, at most, in any tenth of a second.
     pub busiest: f64,
+    /// For how long what waited for a serial wire kept that busy, at most, in milliseconds.
+    pub backlog: f64,
     /// All of that, and how many tenths of a second.
     pub busy: (f64, f64),
     used: f64,
@@ -159,6 +163,7 @@ impl Sim {
             waited: 0,
             busiest: 0.0,
             busy: (0.0, 0.0),
+            backlog: 0.0,
             used: 0.0,
         }
     }
@@ -182,14 +187,24 @@ impl Sim {
         let closes = self.settings.closes;
         let more = self.settings.profile.motors;
         let more = more.map(|m| m.and_then(|m| m.switch).is_some_and(|(_, closes)| closes));
-        let probe_is_z = self.settings.profile.probe.is_some_and(|probe| probe.homes);
+        let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
         if probe_is_z {
             probe = home[2];
             home[2] = false;
         }
-        let pressed = [home[0], home[1], home[2], probe, !inputs.no_filament];
+        let pressed = [
+            home[0],
+            home[1],
+            home[2],
+            probe,
+            match self.settings.profile.sensor {
+                FilamentSensor::Wheel(_) => inputs.wheel,
+                _ => !inputs.no_filament,
+            },
+            inputs.presses.0,
+        ];
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
             let mut sensors = own.sensors.iter().enumerate();
             for job in &board.jobs {
@@ -384,13 +399,17 @@ impl Sim {
             };
             // What the chip keeps goes out at the pace of the wire.
             own.busy[0] = own.busy[0].max(now as f64);
-            while own.hears.len() < 16
+            while own.busy[0] < now as f64 + 1500.0
                 && let Some((data, len)) = board.say(now)
             {
                 own.busy[0] += len as f64 * 1e7 / f64::from(baud);
                 let len = len as u8;
                 own.hears
                     .push_back((own.busy[0], Frame { id: 0, data, len }));
+            }
+            if matches!(own.at, At::Serial(..)) {
+                let waits = (own.busy[0] - now as f64) / 1000.0;
+                self.backlog = self.backlog.max(waits);
             }
         }
     }

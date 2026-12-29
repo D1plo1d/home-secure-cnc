@@ -37,7 +37,7 @@ impl Grid {
     }
 
     /// The columns, or rows, from `low` to `high`: those that lie in between, and no others.
-    pub(crate) fn span(&self, axis: usize, low: f64, high: f64) -> core::ops::Range<usize> {
+    pub fn span(&self, axis: usize, low: f64, high: f64) -> core::ops::Range<usize> {
         let count = [self.nx, self.ny][axis] as f64;
         let to = |v: f64| (v - self.from[axis]) / self.step;
         let from = libm::ceil(to(low)).clamp(0.0, count) as usize;
@@ -46,7 +46,7 @@ impl Grid {
     }
 
     /// The place next to a point.
-    pub(crate) fn near(&self, p: Point) -> usize {
+    pub fn near(&self, p: Point) -> usize {
         let to = |axis: usize, count: usize| {
             let v = libm::round((p[axis] - self.from[axis]) / self.step);
             v.clamp(0.0, count as f64 - 1.0) as usize
@@ -55,7 +55,7 @@ impl Grid {
     }
 
     /// What a field is between its places.
-    pub(crate) fn between(&self, field: &[f32], p: Point) -> f64 {
+    pub fn between(&self, field: &[f32], p: Point) -> f64 {
         let x = ((p[0] - self.from[0]) / self.step).clamp(0.0, self.nx as f64 - 1.001);
         let y = ((p[1] - self.from[1]) / self.step).clamp(0.0, self.ny as f64 - 1.001);
         let (i, j) = (x as usize, y as usize);
@@ -71,7 +71,7 @@ pub(crate) const FAR: f32 = 1e9;
 
 /// How far each place is from the nearest where `is` holds, in millimetres: exact between places
 /// (Felzenszwalb and Huttenlocher, "Distance Transforms of Sampled Functions").
-pub(crate) fn distances(grid: &Grid, is: impl Fn(usize) -> bool) -> Vec<f32> {
+pub fn distances(grid: &Grid, is: impl Fn(usize) -> bool) -> Vec<f32> {
     let (nx, ny) = (grid.nx, grid.ny);
     let mut out = vec![FAR; nx * ny];
     // Along each row first: how many places to the next one.
@@ -139,19 +139,16 @@ pub(crate) fn distances(grid: &Grid, is: impl Fn(usize) -> bool) -> Vec<f32> {
 
 /// A line of the same height in a field.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Ring {
+pub struct Ring {
+    /// Where it goes.
     pub points: Vec<Point>,
+    /// Whether it goes back to where it began.
     pub closed: bool,
 }
 
 /// The lines along which a field is `level`, with what is lower to their right. Only between
 /// places that are all `within`.
-pub(crate) fn rings(
-    grid: &Grid,
-    field: &[f32],
-    level: f64,
-    within: impl Fn(usize) -> bool,
-) -> Vec<Ring> {
+pub fn rings(grid: &Grid, field: &[f32], level: f64, within: impl Fn(usize) -> bool) -> Vec<Ring> {
     let (nx, ny) = (grid.nx, grid.ny);
     let level = level as f32;
     // Each crossing lies on an edge between two places: along X (even) or along Y (odd). The next
@@ -261,7 +258,7 @@ pub(crate) fn rings(
 }
 
 /// Numbers from 1 for places that hang together, sideways, where `is` holds; and how many.
-pub(crate) fn patches(grid: &Grid, is: impl Fn(usize) -> bool) -> (Vec<u32>, usize) {
+pub fn patches(grid: &Grid, is: impl Fn(usize) -> bool) -> (Vec<u32>, usize) {
     let mut out = vec![0u32; grid.len()];
     let mut count = 0;
     let mut todo = Vec::new();

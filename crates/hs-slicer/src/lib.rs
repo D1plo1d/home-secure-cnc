@@ -9,7 +9,8 @@
 //! browser keeps, and that can be newer than the firmware: `docs/slicer.md`. The one for
 //! printers is Cura, ported to WebAssembly in <https://github.com/D1plo1d/cura-wasm>, with a
 //! screen of its own (`web/slicer`); there is one for laser cutters (`web/cutter`) and one for
-//! mills (`web/mill`), and one that reads STEP files (`web/step`).
+//! mills (`web/mill`), one for circuit boards (`web/board`), and one that reads STEP files
+//! (`web/step`).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -23,26 +24,34 @@ macro_rules! part {
     };
 }
 
-const PARTS: [(&str, &[u8]); 8] = [
+const PARTS: &[(&str, &[u8])] = &[
+    #[cfg(feature = "drives")]
     part!("setup.js"),
+    #[cfg(feature = "drives")]
+    part!("macros.js"),
+    #[cfg(feature = "drives")]
+    part!("klipper.json"),
+    #[cfg(feature = "relay")]
+    part!("relay.js"),
+    #[cfg(feature = "relay")]
+    part!("relay.json"),
     part!("scan.js"),
     part!("drawing.js"),
     part!("assembly.js"),
     part!("book.js"),
-    part!("macros.js"),
     part!("film.js"),
-    part!("klipper.json"),
 ];
 
 /// The interfaces between the app and a slicer that this app has, by semantic version: of
 /// each major version that it still speaks, the newest that it knows. `docs/slicer.md` says
 /// when to raise which number.
-pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 2, 0)];
+pub static INTERFACES: &[(u16, u16, u16)] = &[(1, 3, 0)];
 
 macro_rules! releases {
     ($($name:literal)*) => {
         /// The releases of the slicers and of the lists that this was made with, for
-        /// `hs_shop::Slicer`: for prints, mills, STEP files and lasers, and the lists.
+        /// `hs_shop::Slicer`: for prints, mills, STEP files and lasers, the lists,
+        /// and for circuit boards.
         pub static RELEASES: &[&[u8]] =
             &[$(include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".record"))),*];
 
@@ -53,7 +62,7 @@ macro_rules! releases {
             &[$(include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".slicer"))),*];
     };
 }
-releases!("cura" "mill" "step" "laser" "lists");
+releases!("cura" "mill" "step" "laser" "lists" "board");
 
 /// One of the files, compressed with gzip, by its name.
 pub fn part(name: &str) -> Option<&'static [u8]> {
@@ -79,7 +88,7 @@ mod tests {
 
     #[test]
     fn has_what_the_app_asks_for() {
-        for (name, bytes) in PARTS {
+        for &(name, bytes) in PARTS {
             assert!(bytes.starts_with(&[0x1f, 0x8b]), "{name}");
             assert_eq!(part(name), Some(bytes));
         }
@@ -110,6 +119,19 @@ mod tests {
             .output()
             .expect("sha256sum");
         let known = include_str!("../../../web/mill/engine.txt");
+        assert_eq!(std::str::from_utf8(&sums.stdout).unwrap(), known);
+    }
+
+    /// And that for circuit boards: `web/board/build.sh`.
+    #[test]
+    fn the_engine_for_boards_is_built_from_what_is_here() {
+        extern crate std;
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let sums = std::process::Command::new("web/board/sources.sh")
+            .current_dir(root)
+            .output()
+            .expect("sha256sum");
+        let known = include_str!("../../../web/board/engine.txt");
         assert_eq!(std::str::from_utf8(&sums.stdout).unwrap(), known);
     }
 

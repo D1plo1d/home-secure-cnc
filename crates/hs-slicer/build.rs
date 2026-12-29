@@ -19,7 +19,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
     let releases = Path::new("../../web/slicer/releases");
     println!("cargo:rerun-if-changed={}", releases.display());
-    for name in ["cura", "mill", "step", "laser", "lists"] {
+    for name in ["cura", "mill", "step", "laser", "lists", "board"] {
         released(releases, name, &out);
     }
 
@@ -28,6 +28,7 @@ fn main() {
     let web = Path::new("../../web");
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
+        ("relay.js", "shop-app/relay.js"),
         ("scan.js", "shop-app/scan.js"),
         ("drawing.js", "cutter/drawing.js"),
         ("assembly.js", "shop-app/assembly.js"),
@@ -35,6 +36,7 @@ fn main() {
         ("macros.js", "shop-app/macros.js"),
         ("film.js", "../home-safe/web/film/film.js"),
         ("klipper.json", "printers/klipper.json"),
+        ("relay.json", "printers/relay.json"),
     ] {
         let path = web.join(path);
         println!("cargo:rerun-if-changed={}", path.display());

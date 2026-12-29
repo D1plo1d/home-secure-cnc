@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 7] = [
+        let own: [(bool, &[&str]); 8] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
@@ -128,6 +128,8 @@ impl Names {
                     "SKEW_PROFILE",
                 ],
             ),
+            // Something of it is among what macros keep.
+            (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
             (

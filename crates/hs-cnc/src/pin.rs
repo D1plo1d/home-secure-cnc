@@ -58,11 +58,14 @@ pub enum Does {
     Feels(u8),
 }
 
-/// The switches of X, Y and Z, the probe, and the filament's. Then come those of
+/// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of
 /// [`Profile::motors`](crate::Profile).
 pub const SWITCHES: usize = FIRST_SWITCHES + MORE_MOTORS;
 /// See [`SWITCHES`].
-pub const FIRST_SWITCHES: usize = 5;
+pub const FIRST_SWITCHES: usize = 6;
+/// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that
+/// lift the nozzle stop by themselves then.
+pub const PRESSED: u8 = 5;
 
 /// How the boards are that the machine has of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

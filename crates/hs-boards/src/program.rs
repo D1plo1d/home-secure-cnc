@@ -14,7 +14,7 @@ use crate::wiring::{Board, Motor, Wires};
 use crate::words::{Form, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Colour, Does, Order, SWITCHES, Thermistor};
+use hs_cnc::{Colour, Does, Order, PRESSED, SWITCHES, Thermistor};
 
 /// In seconds. A heater goes off by itself if it is not told for so long: Klipper's.
 const HEATS: f32 = 3.0;
@@ -96,9 +96,10 @@ pub(crate) struct Switch {
     pub at: u8,
     /// What looks at it, and what says that it has changed.
     pub oids: [u32; 2],
-    /// Which of the drivers feels it, if none is there. It is only looked at when the machine
-    /// goes there then.
+    /// Which of the drivers feels it, if none is there.
     pub feels: Option<u8>,
+    /// It is only looked at when the machine goes there, and motors stop by themselves then.
+    pub stops: bool,
     /// Whether pressed is ground for that.
     pub inverted: bool,
     /// Whether its pin is high, and since when.
@@ -507,6 +508,7 @@ impl Program {
                     at,
                     oids,
                     feels,
+                    stops: feels.is_some() || at == PRESSED,
                     inverted,
                     high: None,
                     since: 0,

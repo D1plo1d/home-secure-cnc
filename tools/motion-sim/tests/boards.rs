@@ -607,7 +607,10 @@ const WAYS: [([&str; 2], u32); 4] = [
         1_000_000,
     ),
     (["serial: uart1", "serial: uart2"], 1_000_000),
-    (["serial: usb:A", "serial: usb:B"], 1_000_000),
+    (
+        ["serial: uart1\nbaud: 1000000", "serial: usb:30FF"],
+        1_000_000,
+    ),
     (["serial: uart1", "canbus_uuid: ef8cf24c2b30"], 500_000),
 ];
 
@@ -716,11 +719,47 @@ fn finds_its_end_without_switches() {
                 assert!(off.abs() < 0.04, "axis {i} is {off} mm off");
             }
         }
-        // And it goes where it is told after that, and prints.
+        // An axis that was not looked for to the end does not count for the next, and what the
+        // board says of the last time not for this one.
+        let there = |machine: &Machine, axes: &[usize]| {
+            let (at, known) = (machine.position(), status(machine).position);
+            for i in axes {
+                let off = at[*i] - f64::from(known[*i]);
+                assert!(off.abs() < 0.06, "axis {i} is {off} mm off");
+            }
+        };
+        machine.start("G90\nG1 X100 Y100 Z20 F9000\n");
+        assert!(machine.finish(60));
+        let home = |machine: &mut Machine, axes| {
+            let command = Command::Home(axes);
+            machine.controller.command(command).unwrap();
+        };
+        machine.start("G28 Y\n");
+        machine.run(700);
+        machine.controller.command(Command::Cancel).unwrap();
+        machine.run(1500);
+        assert_eq!(status(&machine).state, State::Idle);
+        home(&mut machine, [true, false, false]);
+        assert!(machine.finish(60), "{:?}", status(&machine));
+        there(&machine, &[0]);
+        for later in 0..30 {
+            machine.run(3 * later);
+            home(&mut machine, [false, true, false]);
+            assert!(machine.finish(60), "{:?}", status(&machine));
+            there(&machine, &[0, 1]);
+            machine.start("G90\nG1 Y240 F9000\n");
+            assert!(machine.finish(60), "{:?}", status(&machine));
+            assert_eq!(status(&machine).ended, Some(Ended::Done));
+        }
+        // And it goes where it is told after that, and prints. No frame lets it stand where it is
+        // now, a little beyond its end.
+        machine.start("G90\nG1 X240 Y240 F9000\n");
+        assert!(machine.finish(60), "{:?}", status(&machine));
         machine.blocks[0].set(200.0);
         machine.run(400);
         let (job, wanted) = job(1);
         let fed = print(&mut machine, &job);
+        machine.run(100);
         assert!((fed - wanted).abs() < 0.005, "{fed} mm of {wanted}");
         let (at, known) = (machine.position(), status(&machine).position);
         for i in 0..3 {
@@ -832,4 +871,117 @@ endstop_pin: ^!PD15
     assert!((went[1] - 4 * 640).abs() <= 1, "{went:?}");
     let gate = went[2] as f64 / 320.0;
     assert!((12.0..13.0).contains(&gate), "{gate} mm");
+}
+
+/// Sovol's way to find out how high the nozzle is over its probe: it presses on a pad beside the
+/// bed, and the board stops it.
+#[test]
+fn a_nozzle_finds_out_how_high_it_is() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0)
+        + "[probe_pressure]\npin: ^!PE12\nspeed: 1.0\n[z_offset_calibration]\n\
+           center_xy_position: 125, 125\nendstop_xy_position: 230, 240\nz_hop: 10\n\
+           z_hop_speed: 15\n[save_variables]\nfilename: x\n[gcode_macro KEEP]\ngcode:\n \
+           SAVE_VARIABLE VARIABLE=offsetadjust VALUE=\"'0.05'\"\n";
+    let text = text.replace(
+        "z_offset: 0.5",
+        "z_offset: 0.5\ny_offset: 10\nx_offset: -17",
+    );
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.set_macros(&text).unwrap();
+    // The probe feels metal, and that is a little below the pad's top.
+    machine.bed = |x, y| {
+        let near = (x - 230.0).abs() < 8.0 && (y - 240.0).abs() < 8.0;
+        if near { 1.2 - 0.75 } else { 0.0 }
+    };
+    machine.pad = Some(([230.0, 240.0], 1.2));
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    for (off, adjust) in [(0.13, 0.0), (-0.21, 0.05)] {
+        machine.probe_off = off;
+        let keep = if adjust > 0.0 { "KEEP\n" } else { "" };
+        machine.start(&format!(
+            "G28\n{keep}Z_OFFSET_CALIBRATION\nG1 X100 Y100 Z5 F6000\n"
+        ));
+        let mut deepest = f64::INFINITY;
+        while machine.controller.status().job {
+            machine.step();
+            let at = machine.position();
+            if (at[0] - 230.0).abs() < 1.0 && (at[1] - 240.0).abs() < 1.0 {
+                deepest = deepest.min(at[2]);
+            }
+            assert!(machine.ms < 300_000, "{:?}", status(&machine));
+        }
+        assert_eq!(
+            status(&machine).ended,
+            Some(Ended::Done),
+            "{:?}",
+            machine.said
+        );
+        machine.run(50);
+        // The nozzle really is as high as the job said, and by as much higher as somebody wants.
+        let up = machine.position()[2];
+        println!(
+            "the nozzle is at {up:.4} for 5, and pressed {:.4} deep",
+            1.2 - deepest
+        );
+        assert!((up - 5.0 - adjust).abs() < 0.01, "{up}");
+        assert!(deepest > 1.2 - 0.02, "it pressed {} deep", 1.2 - deepest);
+    }
+}
+
+/// Four motors lift the gantry, each at a corner that hangs a little higher or lower.
+#[test]
+fn a_gantry_gets_level() {
+    if built().is_none() {
+        return;
+    }
+    let mut text = all_on_boards(WAYS[0].0);
+    for (i, [step, dir, enable, uart]) in [
+        ["PD3", "PD0", "PD5", "PD2"],
+        ["PE7", "!PD6", "PD7", "PE8"],
+        ["PD11", "PD12", "PD13", "PD10"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let i = i + 1;
+        text += &format!(
+            "[stepper_z{i}]\nstep_pin: {step}\ndir_pin: {dir}\nenable_pin: !{enable}\n\
+             microsteps: 16\nrotation_distance: 8\n[tmc2209 stepper_z{i}]\nuart_pin: {uart}\n\
+             run_current: 0.6\n"
+        );
+    }
+    text += "[quad_gantry_level]\ngantry_corners:\n  -60, -10\n  310, 320\npoints:\n  30, 30\n  \
+             30, 220\n  220, 220\n  220, 30\nspeed: 200\nhorizontal_move_z: 10\n\
+             retry_tolerance: 0.02\nretries: 5\nmax_adjust: 30\n";
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.lifts = vec![
+        ([-60.0, -10.0], 0.0),
+        ([-60.0, 320.0], 2.1),
+        ([310.0, 320.0], -1.4),
+        ([310.0, -10.0], 0.9),
+    ];
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    let apart = |machine: &Machine| {
+        let places = [[30.0, 30.0], [30.0, 220.0], [220.0, 220.0], [220.0, 30.0]];
+        let heights = places.map(|at| machine.askew(at));
+        let [least, most] = [f64::min, f64::max].map(|f| heights.into_iter().reduce(f).unwrap());
+        most - least
+    };
+    let before = apart(&machine);
+    machine.start("G28\nQUAD_GANTRY_LEVEL\nG28 Z\nG1 X125 Y125 Z10 F6000\n");
+    assert!(machine.finish(200), "{:?}", status(&machine));
+    assert_eq!(status(&machine).ended, Some(Ended::Done));
+    let after = apart(&machine);
+    println!("{before:.3} mm apart before, {after:.4} mm after");
+    assert!(before > 1.0 && after < 0.02, "{after} mm apart");
+    // The motors are where the controller believes them to be, over the middle.
+    let up = machine.position()[2];
+    assert!((up - 10.0).abs() < 0.02, "{up}");
 }

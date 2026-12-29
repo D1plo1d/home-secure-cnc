@@ -28,6 +28,8 @@ pub enum Say {
 
 /// Finds the steps in pulses and puts them into words for the board.
 pub struct Steps {
+    /// See [`Self::new`].
+    pub error: u8,
     /// The steps that have not been said yet, in ticks from the start of the first piece that had
     /// one.
     held: Vec<i32>,
@@ -43,8 +45,6 @@ pub struct Steps {
     dir: Option<bool>,
     /// When its last step was, by its clock.
     last: Option<u64>,
-    /// See [`Self::set_close`].
-    close: u8,
 }
 
 /// The times that a step may be at, in ticks from the last.
@@ -151,8 +151,11 @@ fn run(times: &Times<'_>) -> (i32, i32, i32) {
 }
 
 impl Steps {
-    pub fn new() -> Self {
+    /// A step may come so many microseconds too early: with three of them nobody can tell, as
+    /// pulses are a microsecond apart at best. With more there are fewer words.
+    pub fn new(error: u8) -> Self {
         Self {
+            error,
             held: alloc::vec![0; MOST],
             len: 0,
             began: 0,
@@ -161,14 +164,7 @@ impl Steps {
             step: false,
             dir: None,
             last: None,
-            close: 3,
         }
-    }
-
-    /// How many microseconds too early a step may be from here on: the more, the fewer words it
-    /// takes.
-    pub fn set_close(&mut self, close: u8) {
-        self.close = close;
     }
 
     /// Begins again: the board's motor is at rest, and may have forgotten all that it was told.
@@ -263,7 +259,7 @@ impl Steps {
                 held: &self.held[from..self.len],
                 // Less than `FAR`, or a little less than nothing.
                 start: clock.wrapping_sub(last) as i32,
-                error: ((i64::from(self.close) * speed) >> 16) as i32,
+                error: ((i64::from(self.error) * speed) >> 16) as i32,
             };
             let (interval, count, add) = match times.at(0) {
                 // Before the last, which only a clock that was put right does.
@@ -298,7 +294,7 @@ mod tests {
             seed ^= seed << 5;
             seed % below
         };
-        let mut steps = Steps::new();
+        let mut steps = Steps::new(3);
         let speed = (64.0 * 1.000_07 * 65536.0) as u32;
         let (mut clock, mut dir) = (5_000_000_000u64, false);
         let (mut wanted, mut got) = (Vec::new(), Vec::new());

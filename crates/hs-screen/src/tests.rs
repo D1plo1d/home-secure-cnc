@@ -82,6 +82,7 @@ fn stage(name: &str) -> Stage {
             scale: 0.0,
         },
         laser: None,
+        turns: false,
         corner: [None; 3],
         cura: String::new(),
         way: 120.0,
@@ -93,6 +94,7 @@ fn stage(name: &str) -> Stage {
         boards: Vec::new(),
         screws: Default::default(),
         slicing: String::new(),
+        reach: None,
         settings: String::new(),
     };
     let mut shop = Shop::new([config].into(), Memory::new(1 << 20));

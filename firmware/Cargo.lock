@@ -1853,8 +1853,10 @@ name = "hs-printer"
 version = "0.0.0"
 dependencies = [
  "embassy-executor",
+ "embassy-futures",
  "embassy-sync 0.9.0",
  "embassy-time",
+ "embassy-usb-driver",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
@@ -1869,6 +1871,7 @@ dependencies = [
  "hs-shop-app",
  "hs-shop-device",
  "hs-slicer",
+ "hs-usb",
  "hs-uvc",
  "static_cell",
 ]
@@ -1968,6 +1971,13 @@ dependencies = [
 [[package]]
 name = "hs-softap"
 version = "0.0.0"
+
+[[package]]
+name = "hs-usb"
+version = "0.0.0"
+dependencies = [
+ "embassy-usb-driver",
+]
 
 [[package]]
 name = "hs-uvc"

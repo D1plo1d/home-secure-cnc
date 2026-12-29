@@ -134,7 +134,7 @@ fn place(row: &w::Row) -> (String, &[u8], u32) {
 impl<F: Files> Shop<F> {
     /// How a machine stands, in one word, how much of what it makes is done, and how long that
     /// takes still.
-    pub(crate) fn how(&self, i: usize, status: &Status) -> (How, u8, u32) {
+    pub(crate) fn how(&self, i: usize, status: &Status, away: bool) -> (How, u8, u32) {
         let station = &self.stations[i];
         let share = match status.len {
             0 => 0.0,
@@ -148,6 +148,10 @@ impl<F: Files> Shop<F> {
             };
             ((share * 100.0) as u8, left as u32)
         };
+        // What it is about otherwise nobody can say.
+        if away {
+            return (How::TROUBLE, 0, 0);
+        }
         let how = match (status.state, station.work) {
             (State::Stopped(_), _) => How::TROUBLE,
             (State::Waiting(reason), _) => match reason {

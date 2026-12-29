@@ -119,7 +119,8 @@ already (`as_loaded`), and it waits. If nothing here could ever make it, the que
 says why.
 
 A mill's job waits for a person to clamp the stock and set the zero, and a laser's for one to
-lay the sheet in and stay with it ([`laser.md`](laser.md#in-the-queue)).
+lay the sheet in and stay with it ([`laser.md`](laser.md#in-the-queue)). One for a machine with a needle
+waits for the boards and the tapes to be laid in ([`board.md`](board.md)).
 
 One machine can have several tools ([how](laser.md#beside-a-print-head-or-a-spindle)). It takes
 files for each of them, one after the other: its prints begin by themselves, and its cuts wait.

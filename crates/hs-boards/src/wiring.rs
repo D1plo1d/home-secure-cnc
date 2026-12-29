@@ -6,7 +6,7 @@
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, Kind, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
+use hs_cnc::{Config, Does, Kind, PRESSED, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -134,6 +134,9 @@ pub struct Wiring {
     /// Which of the first three motors have to turn for X, Y and Z each, as bits:
     /// [`Kinematics::pulls`](hs_motion::Kinematics::pulls).
     pub pulls: [u8; 3],
+    /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
+    /// is one, and not on the pins of the extruder's motor.
+    pub is_bus_on_usb: bool,
 }
 
 impl From<hs_cnc::Pin<'_>> for Pin {
@@ -297,6 +300,20 @@ fn driver(
 }
 
 impl Wiring {
+    /// The one that is on the USB port itself, and what its serial number has to have in it.
+    pub fn usb(&self) -> Option<(usize, Option<&str>)> {
+        let mut boards = self.boards.iter().enumerate();
+        boards.find_map(|(i, board)| match &board.at {
+            At::Usb(which) => Some((i, which.as_deref())),
+            _ => None,
+        })
+    }
+
+    /// Whether any of it needs the USB port, which a camera cannot have then.
+    pub fn needs_usb(&self) -> bool {
+        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some()
+    }
+
     /// Reads a `printer.cfg`: the machine that it is, and what is wired to boards of its own.
     /// [`Settings::read_to`] has more of how.
     pub fn read<'o>(
@@ -330,12 +347,25 @@ impl Wiring {
             boards,
             goes_far: false,
             pulls: [0, 1, 2].map(|i| settings.profile.engine.machine.kinematics.pulls(i)),
+            is_bus_on_usb: match config.get("home_secure", "canbus") {
+                None | Some("pins") => false,
+                Some("usb") => true,
+                Some(_) => return Err(wrong("home_secure", "canbus", Why::Unsupported)),
+            },
         };
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
             if wiring.boards[..i].iter().any(|other| other.at == board.at) {
                 return Err(wrong("mcu", "serial", Why::Clash));
             }
+        }
+        // There is one USB port, and nothing here to share it out.
+        let on_usb = wiring.boards.iter();
+        let on_usb = on_usb
+            .filter(|board| matches!(board.at, At::Usb(_)))
+            .count();
+        if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
+            return Err(wrong("mcu", "serial", Why::Unsupported));
         }
         wiring.add_motors(&config, settings)?;
         for (does, board, pin, how) in found.into_inner() {
@@ -346,6 +376,7 @@ impl Wiring {
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
             let needs = match board.at {
+                At::Can(_) if wiring.is_bus_on_usb => continue,
                 At::Can(_) => 3,
                 At::Serial(wire, _) => usize::from(wire),
                 At::Usb(_) => continue,
@@ -490,6 +521,15 @@ impl Wiring {
             });
             if apart || !feels {
                 return Err(no);
+            }
+        }
+        // So do those that lift the nozzle, if it presses on something.
+        for board in &self.boards {
+            let presses = |job: &Job| job.does == Does::Feels(PRESSED);
+            let lifts = |board: &Board| board.motors.iter().filter(|m| m.axis == 2).count();
+            let all: usize = self.boards.iter().map(lifts).sum();
+            if board.jobs.iter().any(presses) && (lifts(board) == 0 || lifts(board) != all) {
+                return Err(wrong("probe_pressure", "pin", Why::Clash));
             }
         }
         Ok(())

@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Puts slicers together, each as one file for printers: `releases/1.0/cura.slicer` for prints,
 `releases/1.2/mill.slicer` for mills (`web/mill`), `releases/1.2/laser.slicer` for laser cutters
-(`web/cutter`), and `releases/1.2/step.slicer`, which reads STEP (`web/step`). A fifth such file has
-no program in it: `releases/1.2/lists.slicer` is the printers that Cura knows, and which filament
+(`web/cutter`), `releases/1.3/board.slicer` for circuit boards (`web/board`), and
+`releases/1.2/step.slicer`, which reads STEP (`web/step`). Another such file has no program in it: `releases/1.2/lists.slicer` is the printers that Cura knows, and which filament
 a barcode is on (`web/filament`).
 
     web/slicer/pack.py release cura [<cura-wasm's web/dist>]    after any change to it
     web/slicer/pack.py release mill
     web/slicer/pack.py release step [<occt-import-js's dist>]
     web/slicer/pack.py release laser
+    web/slicer/pack.py release board
     web/slicer/pack.py release lists
     web/slicer/pack.py check                                    whether all are of what is here
 
@@ -44,8 +45,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 # The oldest version of the interface that each can do with: `docs/slicer.md`. When one needs a
 # newer one its file goes to another directory, and the last one that needed less stays.
-INTERFACES = {"cura": "1.0.0", "mill": "1.2.0", "step": "1.2.0", "laser": "1.2.0", "lists": "1.2.0"}
-ROLES = {"cura": "prints", "mill": "mills", "step": "reads", "laser": "cuts", "lists": "lists"}
+INTERFACES = {"cura": "1.0.0", "mill": "1.2.0", "step": "1.2.0", "laser": "1.2.0", "lists": "1.2.0", "board": "1.3.0"}
+ROLES = {"cura": "prints", "mill": "mills", "step": "reads", "laser": "cuts", "lists": "lists", "board": "boards"}
 FILES = {name: HERE / "releases" / needs.rpartition(".")[0] / f"{name}.slicer" for name, needs in INTERFACES.items()}
 SIGNATURE = 2420
 ROLE_LISTS = 4  # As in `proto/shop.proto`.
@@ -101,9 +102,10 @@ PAGES = {
     "mill": lambda: other("mill", "Mill", "cutter/drawing.js", "mill/models.js", "mill/screen.js"),
     "step": lambda: other("step", "STEP", "step/reader.js"),
     "laser": lambda: other("cutter", "Laser", "cutter/drawing.js", "cutter/screen.js"),
+    "board": lambda: other("board", "Boards", "board/files.js", "board/screen.js"),
 }
 # The engines that are kept built here.
-ENGINES = {"mill": ROOT / "web/mill/engine.wasm", "laser": ROOT / "web/cutter/engine.wasm"}
+ENGINES = {"mill": ROOT / "web/mill/engine.wasm", "laser": ROOT / "web/cutter/engine.wasm", "board": ROOT / "web/board/engine.wasm"}
 # What occt-import-js 0.0.23 has: `web/step/SOURCE.md`.
 OCCT = {
     "occt-import-js.js": "3fb44ce11d00611f9b3f3c5775d520ebab48930c1f08279b7b1316f05f0d3379",
@@ -292,7 +294,7 @@ def version_of(name, serial):
     if name == "cura":
         cura = re.search(r"UltiMaker Cura ([\d.]+)", (HERE / "cura/SOURCE.md").read_text())[1].rstrip(".")
         return "Cura", f"{cura}, release {serial}"
-    return {"mill": "Mill", "step": "STEP", "laser": "Laser", "lists": "Lists"}[name], f"release {serial}"
+    return {"mill": "Mill", "step": "STEP", "laser": "Laser", "lists": "Lists", "board": "Boards"}[name], f"release {serial}"
 
 
 def release(name, dist):

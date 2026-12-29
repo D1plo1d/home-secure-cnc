@@ -30,7 +30,7 @@ const release = (name) => readFileSync(join(RELEASES, name === "cura" ? "1.0" : 
 let running, other, browser, page, app, failed = false;
 const picture = (name) => shoot(page, name), wrong = () => { failed = true; };
 const inner = () => page.frames().find((f) => f.parentFrame() === page.mainFrame());
-const roles = () => inner().evaluate(async () => { await look(); return Object.fromEntries(["pack", "mills", "reads", "cuts", "lists"].map((is) => [is, !!shop[is]?.here])); });
+const roles = () => inner().evaluate(async () => { await look(); return Object.fromEntries(["pack", "mills", "reads", "cuts", "boards", "lists"].map((is) => [is, !!shop[is]?.here])); });
 const all = async (what) => {
   for (let n = 0; n < 240; n += 1) {
     if (Object.values(await roles()).every(Boolean)) return;
@@ -64,7 +64,7 @@ try {
   await setup.getByRole("button", { name: "Try again" }).click();
   await setup.locator("#su-find").fill("ender-3 pro");
   await setup.getByRole("button", { name: "Creality Ender-3 Pro" }).waitFor();
-  check(asked.length === 1 && asked[0].endsWith("/1.2/lists.slicer"), "only the lists were asked for");
+  check(asked.every((url) => url.endsWith("/lists.slicer")) && asked.at(-1).endsWith("/1.2/lists.slicer"), "only the lists were asked for");
   await setup.getByRole("button", { name: "Cancel" }).click();
   asked.shut();
   step("without the list of printers one can be set up by hand, and with the internet it is there");
@@ -126,7 +126,7 @@ try {
   running = await start(0, [], "card", { SHOP_SLICER: "none", SHOP_MACHINES: "ada" });
   ({ browser, page, app } = await visit(running, wrong, undefined, async (page) => { asked = await publish(page); }));
   await all("the app fills the card");
-  check(["lists", "cura", "laser", "mill", "step"].every((name) => asked.some((url) => url.endsWith(`/${name}.slicer`))), "each came from where it is published");
+  check(["lists", "cura", "laser", "mill", "board", "step"].every((name) => asked.some((url) => url.endsWith(`/${name}.slicer`))), "each came from where it is published");
   await stop();
   step("the app fills an empty card by itself");
 

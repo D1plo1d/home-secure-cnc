@@ -109,20 +109,16 @@ impl Boards {
             .then(|| RATES[self.rate])
     }
 
+    /// The same if that bus is on the pins of the extruder's motor.
+    pub fn rate_of_pins(&self) -> Option<u32> {
+        self.rate().filter(|_| !self.wiring.is_bus_on_usb)
+    }
+
     /// The one that is on this serial wire, 0 or 1, and its bits a second.
     pub fn serial(&self, wire: u8) -> Option<(usize, u32)> {
         let mut boards = self.wiring.boards.iter().enumerate();
         boards.find_map(|(i, board)| match board.at {
             At::Serial(at, baud) if at == wire => Some((i, baud)),
-            _ => None,
-        })
-    }
-
-    /// Those that are on USB, and what their serial number has in it.
-    pub fn usb(&self) -> impl Iterator<Item = (usize, Option<&str>)> {
-        let boards = self.wiring.boards.iter().enumerate();
-        boards.filter_map(|(i, board)| match &board.at {
-            At::Usb(which) => Some((i, which.as_deref())),
             _ => None,
         })
     }
@@ -283,7 +279,7 @@ impl Boards {
         inputs: &mut Inputs,
     ) {
         let all = self.switches(now);
-        let [x, y, z, probe, filament, ..] = all;
+        let [x, y, z, probe, filament, presses, ..] = all;
         // A press from before anybody looked for it is not late.
         let late = |felt: Felt| {
             if felt.for_long < 0.1 {
@@ -320,6 +316,7 @@ impl Boards {
                 inputs.home[i] = false;
             }
         }
+        inputs.presses = presses.map_or((false, 0.0), |felt| (felt.low == closes[5], late(felt)));
         if filament.is_none() && self.takes.feels >> 4 & 1 != 0 {
             inputs.no_filament = false;
         }

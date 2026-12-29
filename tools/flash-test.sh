@@ -54,11 +54,11 @@ says() { grep -qF -- "$1" "$dir/said" || fail "it does not say: $1"; }
 echo "/dev/null" >"$dir/ports"
 run
 [ $code = 0 ] && [ -f "$dir/runs" ] || fail "a board and a card"
-[ "$(grep -c ' is on it' "$dir/said")" = 5 ] || fail "five files"
+[ "$(grep -c ' is on it' "$dir/said")" = 6 ] || fail "six files"
 says "The printer has everything"
 grep -q -- '--partition-table firmware/partitions/16mb.csv --erase-parts otadata' "$dir/asked" || fail "partitions"
 run
-[ $code = 0 ] && [ "$(grep -c ' was there' "$dir/said")" = 5 ] || fail "a second time"
+[ $code = 0 ] && [ "$(grep -c ' was there' "$dir/said")" = 6 ] || fail "a second time"
 
 touch "$dir/no-card"
 run
@@ -87,7 +87,7 @@ run --port /dev/zero --no-card
 
 mkdir "$dir/mounted"
 run --card "$dir/mounted"
-[ $code = 0 ] && [ "$(ls "$dir/mounted/PRINTSPL" | wc -l)" = 5 ] || fail "--card"
+[ $code = 0 ] && [ "$(ls "$dir/mounted/PRINTSPL" | wc -l)" = 6 ] || fail "--card"
 run --card "$dir/nowhere"
 [ $code = 1 ] || fail "--card without one"
 if [ $# -gt 0 ]; then

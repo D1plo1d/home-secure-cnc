@@ -51,10 +51,10 @@ pub use hs_motion::{MESH, Mesh};
 pub use motor::{
     Carriages, Driven, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor, Role,
 };
-pub use pin::{BoardFault, Boards, Does, FIRST_SWITCHES, Pin, SWITCHES};
+pub use pin::{BoardFault, Boards, Does, FIRST_SWITCHES, PRESSED, Pin, SWITCHES};
 pub use profile::{
-    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Probe, Profile, Retraction, Samples,
-    Shaping, Source, TILTS, Tools,
+    BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,
+    Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Scale, Thermistor};

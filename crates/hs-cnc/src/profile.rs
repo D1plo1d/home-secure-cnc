@@ -15,11 +15,13 @@ pub enum Kind {
     Mill,
     /// A laser: burns it away with light.
     Laser,
+    /// A needle with a vacuum: picks small parts up and puts them down somewhere else.
+    Needle,
 }
 
 impl Kind {
     /// All there are, in the order of their numbers.
-    pub const ALL: [Self; 3] = [Self::Printer, Self::Mill, Self::Laser];
+    pub const ALL: [Self; 4] = [Self::Printer, Self::Mill, Self::Laser, Self::Needle];
 }
 
 /// The tools of one machine: one or more [`Kind`]s. Only one of them works at a time.
@@ -49,14 +51,16 @@ impl Tools {
     }
 
     /// The one that is in use when the machine is switched on, and that the places of the
-    /// others are measured from: the print head, or else the spindle.
+    /// others are measured from: the print head, or else the spindle, or else the laser.
     pub const fn first(self) -> Kind {
         if self.has(Kind::Printer) {
             Kind::Printer
         } else if self.has(Kind::Mill) {
             Kind::Mill
-        } else {
+        } else if self.has(Kind::Laser) {
             Kind::Laser
+        } else {
+            Kind::Needle
         }
     }
 
@@ -88,7 +92,7 @@ pub struct HomeConfig {
     pub back_off: f32,
 }
 
-/// Something at the nozzle's side that feels the bed.
+/// Something at the nozzle's side that feels the bed, or the nozzle itself, which feels a belt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Probe {
     /// Where it is, seen from the nozzle, X and Y, in millimetres.
@@ -99,7 +103,8 @@ pub struct Probe {
     pub speed: f32,
     /// Whether it has a pin that a servo signal puts out and in, as a BLTouch.
     pub pin: bool,
-    /// Whether it is Z's switch as well. If not, it is [`Inputs::probe`](crate::Inputs).
+    /// Whether it is the switch as well of the axis that it is moved along, which is
+    /// [`Profile::up`]. If not, it is [`Inputs::probe`](crate::Inputs).
     pub homes: bool,
     /// How often it feels each place.
     pub samples: Samples,
@@ -137,6 +142,25 @@ pub type Places = [Option<[f32; 2]>; TILTS];
 /// The most places to feel how the bed leans.
 pub const TILTS: usize = 9;
 
+/// How it is found out how high the nozzle is over its probe: Sovol's `[z_offset_calibration]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Presses {
+    /// Where the head goes in the end, and where the nozzle presses, in millimetres.
+    pub middle: [f32; 2],
+    /// See `middle`.
+    pub pad: [f32; 2],
+    /// How high it goes in between, and how fast.
+    pub hop: [f32; 2],
+    /// How fast it goes across, mm/s.
+    pub across: f32,
+    /// How much further the pad is from where it feels it than the bed is.
+    pub thick: f32,
+    /// How fast it presses, mm/s, and how often.
+    pub speed: f32,
+    /// See `speed`.
+    pub samples: Samples,
+}
+
 /// What some machines have in their settings for commands that others do not know.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct More {
@@ -157,6 +181,8 @@ pub struct More {
     pub tilt: Option<[f32; 3]>,
     /// See [`Self::tilt`].
     pub tilts: [Option<[f32; 2]>; TILTS],
+    /// How it is found out how high the nozzle is over its probe.
+    pub presses: Option<Presses>,
     /// How high above the bed the nozzle goes between the screws, and how fast, in millimetres
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
@@ -175,6 +201,7 @@ impl More {
         screws: [None; SCREWS],
         tilt: None,
         tilts: [None; TILTS],
+        presses: None,
         across: [[5.0, 50.0]; 2],
         gantry: None,
     };
@@ -187,7 +214,7 @@ pub struct BedArea {
     pub min: [f32; 2],
     /// The last.
     pub max: [f32; 2],
-    /// How many places each way.
+    /// How many places each way. A single row along a belt.
     pub count: [usize; 2],
     /// How high the head follows the bed whole, and from where on not at all.
     pub fade: [f32; 2],
@@ -292,7 +319,7 @@ pub struct Profile {
     /// What it makes things with.
     pub tools: Tools,
     /// Where each [`Kind`] of tool is, seen from [`Tools::first`], X and Y, in millimetres.
-    pub offset: [[f32; 2]; 3],
+    pub offset: [[f32; 2]; 4],
     /// Motors, limits and tuning.
     pub engine: EngineConfig,
     /// The order in which to home the axes.
@@ -302,6 +329,9 @@ pub struct Profile {
     pub home: [HomeConfig; 3],
     /// Where X and Y have to be to home Z, if it matters.
     pub home_z_over: Option<[f32; 2]>,
+    /// How far up it goes before anything homes, 0 for not at all, how fast that is, and how
+    /// fast it goes over [`Self::home_z_over`]. In millimetres and mm/s.
+    pub hop: [f32; 3],
     /// What feels the bed, if anything does.
     pub probe: Option<Probe>,
     /// Where the bed is measured before the first job after it is switched on, if
@@ -331,6 +361,9 @@ pub struct Profile {
     pub spindle: f32,
     /// The laser, if it has one.
     pub laser: Option<Laser>,
+    /// A motor turns its needle: the one that a print head has for filament, with a degree
+    /// against the clock for each millimetre of that.
+    pub turns: bool,
     /// What says whether there is filament.
     pub sensor: FilamentSensor,
     /// What the shapers in `engine` are made from, if a job may change them.
@@ -368,6 +401,19 @@ impl Profile {
     pub fn by_hand(&self) -> [bool; 3] {
         let known = self.known();
         [0, 1, 2].map(|i| self.home[i].by_hand && !known[i])
+    }
+
+    /// Whether Z homes by the probe, which then counts as its switch.
+    pub fn probe_is_z(&self) -> bool {
+        self.belt.is_none() && self.probe.is_some_and(|probe| probe.homes)
+    }
+
+    /// The axis that the head goes up along, away from what is made: over a belt that is Y.
+    pub fn up(&self) -> usize {
+        match self.belt {
+            Some(_) => 1,
+            None => 2,
+        }
     }
 
     /// The axes that know where they are before anything has homed.
