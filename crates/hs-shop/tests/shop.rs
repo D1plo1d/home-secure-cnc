@@ -176,17 +176,15 @@ fn walks_a_person_through_changing_the_material() {
         .unwrap();
     works.shop.clear(0, true);
     works.step();
-    let (_, wanted) = works.shop.stations[0]
-        .wants
-        .clone()
-        .expect("it asks for PETG");
+    let wanted = works.shop.stations[0].wants.clone();
+    let wanted = wanted.expect("it asks for PETG").material;
     assert_eq!(wanted.kind, "PETG");
 
     assert!(works.with(|shop, d| shop.change_material(0, Some(wanted.clone()), d[0])));
     let step = |w: &Works| w.shop.stations[0].guide.as_ref().map(|g| g.step);
     assert_eq!(step(&works), Some(Step::HeatOld));
     works.until(60, "the old is out", |w| step(w) == Some(Step::TakeAway));
-    assert!(works.shop.stations[0].loaded.is_none());
+    assert!(works.shop.stations[0].spots[0].loaded.is_none());
     let out = works.rigs[0].0.position()[3];
     assert!((out + 92.0).abs() < 0.5, "pulled back {out}");
     assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
@@ -199,7 +197,7 @@ fn walks_a_person_through_changing_the_material() {
     assert!(works.shop.guide_more(0));
     works.until(60, "some more", |w| step(w) == Some(Step::Look));
     assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
-    assert_eq!(works.shop.stations[0].loaded, Some(wanted));
+    assert_eq!(works.shop.stations[0].spots[0].loaded, Some(wanted));
     // And off it goes by itself.
     works.until(300, "the clip is done", |w| {
         matches!(w.shop.stations[0].work, Work::Done(..))
@@ -222,7 +220,7 @@ fn filament_that_runs_out_is_replaced_in_the_middle_of_a_print() {
     works.until(10, "it stops", |w| {
         w.rigs[0].status().state == State::Waiting(Reason::RanOut)
     });
-    let white = works.shop.stations[0].loaded.clone();
+    let white = works.shop.stations[0].spots[0].loaded.clone();
     assert!(works.with(|shop, d| shop.change_material(0, white, d[0])));
     let step = |w: &Works| w.shop.stations[0].guide.as_ref().map(|g| g.step);
     works.until(60, "the piece that is left is out", |w| {
@@ -300,7 +298,7 @@ fn a_roll_is_known_again_by_its_name() {
         roll_id(&String::from_utf8(id.to_vec()).unwrap().to_lowercase()),
         Some(id)
     );
-    assert!(works.shop.is_loaded(0, Some(id)));
+    assert!(works.shop.is_loaded(0, 0, Some(id)));
     let ring = works.file("ring", &gcode("PLA", 0.2, 200));
     works
         .shop
@@ -316,13 +314,16 @@ fn a_roll_is_known_again_by_its_name() {
     works.shop.clear(0, true);
 
     // It comes off for no reason. What was in the machine is on it again.
-    assert!(works.with(|shop, d| shop.change_roll(0, None, d[0])));
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, None, d[0])));
     works.until(200, "it is out", |w| step_of(w) == Some(Step::TakeAway));
     let guide = works.shop.stations[0].guide.clone().unwrap();
     assert_eq!((guide.old, guide.spent), (Some(id), false));
     assert!((left(&works, id) - (100_000.0 - used + 92.0)).abs() < 0.2);
     assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
-    assert!(works.shop.stations[0].roll.is_none() && works.shop.stations[0].loaded.is_none());
+    assert!(
+        works.shop.stations[0].spots[0].roll.is_none()
+            && works.shop.stations[0].spots[0].loaded.is_none()
+    );
 
     // The power goes, and somebody comes back with it.
     let kept = works.shop.to_bytes();
@@ -331,24 +332,24 @@ fn a_roll_is_known_again_by_its_name() {
     let before = left(&works, id);
     assert!((before - (100_000.0 - used + 92.0)).abs() < 0.2);
     assert_eq!(works.shop.roll(id).unwrap().name, "Prusament Lipstick Red");
-    assert!(works.with(|shop, d| shop.change_roll(0, Some(id), d[0])));
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, Some(id), d[0])));
     walk(&mut works, false);
     let station = &works.shop.stations[0];
-    assert_eq!(station.roll, Some(id));
-    assert_eq!(station.loaded.as_ref().unwrap().colour, "#c8372d");
+    assert_eq!(station.spots[0].roll, Some(id));
+    assert_eq!(station.spots[0].loaded.as_ref().unwrap().colour, "#c8372d");
     let pushed = before - left(&works, id);
     assert!((pushed - 140.0).abs() < 0.2, "through and clean: {pushed}");
     // Again after a restart, with the roll on.
     let kept = works.shop.to_bytes();
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     assert!(works.shop.restore_bytes(&kept));
-    assert_eq!(works.shop.stations[0].roll, Some(id));
+    assert_eq!(works.shop.stations[0].spots[0].roll, Some(id));
 
     // Pulled out by hand, without a word.
     works.until(1, "it looks", |w| w.rigs[0].0.ms > 500);
     works.rigs[0].0.no_filament = true;
     works.until(1, "it is noticed", |w| {
-        w.shop.stations[0].off == Some(id) && w.shop.stations[0].loaded.is_none()
+        w.shop.stations[0].off == Some(id) && w.shop.stations[0].spots[0].loaded.is_none()
     });
     assert!(works.shop.off_seen(0, false) && works.shop.roll(id).is_some());
 }
@@ -357,7 +358,7 @@ fn a_roll_is_known_again_by_its_name() {
 fn asks_for_another_roll_before_a_print_that_needs_more() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let id = red(&mut works, Some(END + 3.0));
-    assert!(works.shop.is_loaded(0, Some(id)));
+    assert!(works.shop.is_loaded(0, 0, Some(id)));
     // It takes 4 mm.
     let ring = works.file("ring", &gcode("PLA", 0.2, 200));
     let dot =
@@ -374,7 +375,7 @@ fn asks_for_another_roll_before_a_print_that_needs_more() {
     works.step();
     let state = |works: &mut Works| works.with(look);
     assert_eq!(works.shop.stations[0].work, Work::Clear);
-    let (_, wanted) = works.shop.stations[0].wants.clone().unwrap();
+    let wanted = works.shop.stations[0].wants.clone().unwrap().material;
     assert_eq!(wanted.kind, "PLA");
     let all = state(&mut works);
     assert!(all.contains(r#""need":4,"short":true"#), "{all}");
@@ -427,7 +428,7 @@ fn asks_for_another_roll_before_a_print_that_needs_more() {
 fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let (old, new) = (red(&mut works, Some(50_000.0)), red(&mut works, None));
-    assert!(works.shop.is_loaded(0, Some(old)));
+    assert!(works.shop.is_loaded(0, 0, Some(old)));
     let ring = works.file("ring", &gcode("PLA", 0.2, 200));
     works
         .shop
@@ -447,15 +448,15 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
     }
     assert_eq!(works.rigs[0].status().heat_target, [0.0; 2]);
     // The roll that is on cannot be put on.
-    assert!(!works.with(|shop, d| shop.change_roll(0, Some(old), d[0])));
-    assert!(works.with(|shop, d| shop.change_roll(0, Some(new), d[0])));
+    assert!(!works.with(|shop, d| shop.change_roll(0, 0, Some(old), d[0])));
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, Some(new), d[0])));
     works.until(200, "the piece that was left is out", |w| {
         step_of(w) == Some(Step::TakeAway)
     });
     assert!(works.shop.stations[0].guide.as_ref().unwrap().spent);
     walk(&mut works, true);
     assert!(works.shop.roll(old).is_none(), "nothing is on it");
-    assert_eq!(works.shop.stations[0].roll, Some(new));
+    assert_eq!(works.shop.stations[0].spots[0].roll, Some(new));
     works.until(200, "the ring is done", |w| {
         matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
     });
@@ -467,7 +468,7 @@ fn a_roll_that_runs_out_is_swapped_for_another_that_is_known() {
 fn the_bed_rests_while_a_print_waits_for_filament() {
     let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
     let (old, new) = (red(&mut works, None), red(&mut works, None));
-    assert!(works.shop.is_loaded(0, Some(old)));
+    assert!(works.shop.is_loaded(0, 0, Some(old)));
     let rests = |works: &mut Works, to: f32| {
         works.with(|shop, d| ask(shop, d, filament(0, On::BedRests(to))))
     };
@@ -527,7 +528,7 @@ fn the_bed_rests_while_a_print_waits_for_filament() {
     }
 
     // It warms up while a person changes the roll.
-    assert!(works.with(|shop, d| shop.change_roll(0, Some(new), d[0])));
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, Some(new), d[0])));
     works.step();
     assert_eq!(bed(&works), 60.0);
     // Who leaves in the middle of that finds it resting again.
@@ -548,7 +549,7 @@ fn without_a_switch_the_count_says_when_a_roll_is_empty() {
     works.rigs[0].0 = motion_sim::machine::Machine::new(profile, [30.0, 20.0, 5.0]);
     works.rigs[0].0.fed = true;
     let id = red(&mut works, Some(END + 1.0));
-    assert!(works.shop.is_loaded(0, Some(id)));
+    assert!(works.shop.is_loaded(0, 0, Some(id)));
     let ring = works.file("ring", &gcode("PLA", 0.2, 200));
     works
         .shop
@@ -675,7 +676,7 @@ fn a_restart_with_the_card_in_and_without_it() {
     let mut kept = vec![newer.len() as u8 | 128, (newer.len() >> 7) as u8];
     kept.extend(newer);
     let older = again(&kept, Store::Memory(Memory::new(1000)));
-    assert!(older.stations[0].loaded.is_some());
+    assert!(older.stations[0].spots[0].loaded.is_some());
 
     // Nonsense changes nothing, on the card neither.
     for cut in 0..before.len() {
@@ -687,7 +688,10 @@ fn a_restart_with_the_card_in_and_without_it() {
     // Without the card, what is loaded is known, and the queue waits.
     let mut shop = again(&before, Store::Memory(Memory::new(9999)));
     assert!(shop.queue.packages.is_empty() && shop.queue.files.is_empty());
-    assert_eq!(shop.stations[0].loaded, works.shop.stations[0].loaded);
+    assert_eq!(
+        shop.stations[0].spots[0].loaded,
+        works.shop.stations[0].spots[0].loaded
+    );
     assert_eq!(shop.stations[0].work, Work::Unknown);
     let other = shop.begin_file("other.gcode", 3, None).unwrap();
     assert!(other > gone, "no number is used twice");
@@ -695,12 +699,12 @@ fn a_restart_with_the_card_in_and_without_it() {
     shop.end_file(other).unwrap();
     shop.add(package("Other", 1, vec![part("other", 1, &[other])]))
         .unwrap();
-    shop.stations[0].loaded = None;
+    shop.stations[0].spots[0].loaded = None;
     let without = shop.to_bytes();
 
     // With it again, all is as it was, but for what never was in the queue.
     let mut shop = again(&without, Store::Card(card.restart()));
-    assert_eq!(shop.stations[0].loaded, None);
+    assert_eq!(shop.stations[0].spots[0].loaded, None);
     assert_eq!(card.ids(), [ring, clip, gone]);
     assert_eq!(shop.queue.packages.len(), 2);
     assert_eq!(shop.queue.files, queue.files[..3]);
@@ -809,7 +813,7 @@ fn a_full_card_and_a_full_queue() {
                 full += 1;
             }
         }
-        works.shop.stations[0].loaded = Some(Material {
+        works.shop.stations[0].spots[0].loaded = Some(Material {
             kind: long.clone(),
             colour: long.clone(),
             finish: String::new(),
@@ -1237,7 +1241,7 @@ fn a_person_can_start_every_print() {
     let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
     works.set_up(None, described("Bea", "", &belt())).unwrap();
     let id = red(&mut works, Some(END + 1.0));
-    assert!(works.shop.is_loaded(0, Some(id)));
+    assert!(works.shop.is_loaded(0, 0, Some(id)));
     let on = |works: &mut Works, what: On| works.with(|shop, d| ask(shop, d, filament(0, what)));
     assert_eq!(on(&mut works, On::ByHand(true)), DONE);
     assert_eq!(

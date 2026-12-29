@@ -53,6 +53,11 @@ message Wish {
   uint32 near = 5;
   // Only on a machine that has it on. Nobody is asked to change what is on one.
   bool as_loaded = 6;
+  // For a file that prints with several filaments: these in place of its own, in the order of
+  // `Needs.filaments`. An empty one stands for the file's.
+  repeated Material each = 7;
+  // A machine with one place for filament may make it as well: a person changes it each time.
+  bool by_hand = 8;
 }
 
 // What a file asks of a machine. Lengths in millimetres.
@@ -87,6 +92,20 @@ message Needs {
   // Which cameras it looks through: 1 for one that looks up at the needle, 2 for one that looks
   // down, or both added up.
   uint32 eyes = 18;
+  // Every filament that it prints with, in the order in which it does so first. Nothing if the
+  // file never says which.
+  repeated Strand filaments = 19;
+  // How often it goes from one to another.
+  uint32 changes = 20;
+}
+
+// One of the filaments of a file.
+message Strand {
+  // Its number in the file: that behind a `T`.
+  uint32 number = 1;
+  Material material = 2;
+  // In mm.
+  float length = 3;
 }
 
 message File {
@@ -537,6 +556,8 @@ message Filament {
     // After a power cut it takes its nozzle off the print by itself, if that is at most so
     // many °C below what it was meant to be. 0: never.
     float parks = 17;
+    // Change it to the one of its filaments that the print goes on with.
+    Nothing next = 18;
   }
 }
 
@@ -548,6 +569,8 @@ message PutOn {
     // One that it does not. Its `id`, if another device gave it one.
     Roll new = 3;
   }
+  // Where in a machine with several places for filament: 0 for the first.
+  uint32 spot = 4;
 }
 
 message SetUp {
@@ -713,6 +736,20 @@ message Station {
   bool idle = 21;
   // Which cameras know how they see it, as in `Needs`.
   uint32 eyes = 22;
+  // The other places that filament comes from, if there are several: `loaded` and `left` are
+  // of the first.
+  repeated Spot more = 23;
+  // Where `changing` goes: 0 for the first.
+  uint32 changing_at = 24;
+}
+
+// A print head, a place in a changer, or a holder.
+message Spot {
+  Material loaded = 1;
+  // In mm, if that is known.
+  optional float left = 2;
+  // Nothing from there goes into a print together with what is elsewhere.
+  bool alone = 3;
 }
 
 message Key {
@@ -769,6 +806,9 @@ message Tally {
   repeated uint32 outside_sets = 13;
   // The number of the next lot.
   uint32 next_lot = 14;
+  // The rest of `Wish`.
+  repeated Material each = 15;
+  bool changed_by_hand = 16;
 }
 
 message ClaimedFor {
@@ -1214,6 +1254,9 @@ message KeptMachine {
   // What its macros keep with `SAVE_VARIABLE`, as Python writes a dictionary.
   string variables = 13;
   repeated KeptSight sights = 14;
+  // All places that filament comes from, if there are several: then `loaded` and `roll` are of
+  // the first.
+  repeated KeptSpot spots = 15;
 }
 
 message KeptSight {
@@ -1235,6 +1278,17 @@ message Learned {
   float off = 6;
   bool turns = 7;
   bool rough = 8;
+}
+
+message KeptSpot {
+  string name = 1;
+  // What the machine calls it.
+  uint32 at = 2;
+  bool alone = 3;
+  Material loaded = 4;
+  string roll = 5;
+  // What a printer that keeps its own firmware said last that was there. Without it, nothing.
+  Material heard = 6;
 }
 
 message OnBed {

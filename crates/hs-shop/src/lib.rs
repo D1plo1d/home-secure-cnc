@@ -40,6 +40,7 @@ mod shop;
 mod sight;
 mod sizes;
 mod slicer;
+mod spots;
 mod sure;
 mod talk;
 mod trail;
@@ -64,3 +65,4 @@ pub use shop::{
 };
 pub use sight::{By, Eye, Learned, Seeks, Sight};
 pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};
+pub use spots::{Holds, Lack, On, Ons, Place as SpotPlace, Spot, Strand, Want};

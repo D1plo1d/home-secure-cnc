@@ -7,10 +7,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use hs_cnc::{Command, Ended, Fault, Reason, State, Trouble};
+use hs_cnc::{Command, Ended, FEEDS, Fault, Feeds, Reason, State, Trouble};
 use hs_relay::Relay;
 use hs_relay::sockets::Sockets;
-use hs_shop::{Drive, Reach, Speaks, Way};
+use hs_shop::{Drive, Holds, Reach, Speaks, Way};
 
 static MAKER: &[u8] = include_bytes!("maker.bin");
 
@@ -19,6 +19,8 @@ struct Printer {
     wires: Sockets,
     began: Instant,
     file: Vec<u8>,
+    /// Where the filaments of the next come from: this for all of them, but for a few.
+    feeds: Feeds,
     printed: PathBuf,
 }
 
@@ -58,6 +60,10 @@ impl Printer {
             wires,
             began: Instant::now(),
             file: Vec::new(),
+            feeds: Feeds {
+                from: [2; FEEDS],
+                ..Feeds::default()
+            },
             printed,
         }
     }
@@ -98,6 +104,7 @@ impl Printer {
         self.relay.called(name, 1000.0);
         let len = file.len() as u32;
         self.file = file;
+        self.relay.command(Command::Feeds(self.feeds)).unwrap();
         self.relay.command(Command::Start(len)).unwrap();
         assert!(self.relay.status().job);
     }
@@ -172,11 +179,31 @@ impl Printer {
         self.until("told to cool", |r| r.status().heat_target[0] == 0.0);
     }
 
-    /// With one place for its filament, a file cannot have two.
-    fn takes_one_filament(&mut self) {
-        self.start("two", gcode(8, "T3\n"));
-        assert_eq!(self.over(), Ended::Failed(Trouble::Itself, 0));
-        assert!(self.why().contains("several filaments"));
+    /// What is in each of its places, and a print that takes two of them.
+    #[allow(clippy::type_complexity)]
+    fn takes_two_filaments(&mut self, has: &[(&str, u8, Option<(&str, &str)>)]) {
+        let places = self.relay.beyond().unwrap().places.clone();
+        let found: Vec<_> = places
+            .iter()
+            .map(|place| {
+                let holds = match &place.holds {
+                    Holds::This(m) => Some((&m.kind[..], &m.colour[..])),
+                    _ => None,
+                };
+                (&place.name[..], place.at, holds)
+            })
+            .collect();
+        assert_eq!(found, has);
+        (self.feeds.from[1], self.feeds.from[3]) = (2, 0);
+        self.start("two", gcode(8, "T3\n;WAIT\n"));
+        self.until("at the third layer", |r| r.status().layer == 3);
+        self.until("from the other", |r| r.status().feed == 0);
+        self.relay.command(Command::Pause).unwrap();
+        self.until("paused", |r| {
+            r.status().state == State::Waiting(Reason::Asked)
+        });
+        self.relay.command(Command::Resume).unwrap();
+        assert_eq!(self.over(), Ended::Done);
     }
 
     /// The relay goes off in the middle of a print, and the printer goes on.
@@ -213,7 +240,6 @@ fn moonraker() -> Reach {
         host: String::new(),
         serial: String::new(),
         code: String::new(),
-        slot: 2,
         on_card: false,
     }
 }
@@ -225,7 +251,6 @@ fn bambu() -> Reach {
         host: "127.0.0.1".into(),
         serial: "01P00A000000001".into(),
         code: "12345678".into(),
-        slot: 3,
         on_card: true,
     }
 }
@@ -237,11 +262,18 @@ fn a_real_moonraker() {
     let mut printer = Printer::new(&reach, at("moonraker/printed"));
     printer.does_everything();
     printer.finds_it_again(&reach);
-    printer.takes_one_filament();
-    // Whatever filament the file was sliced for, the second head prints it.
-    let heads = fs::read_to_string(at("moonraker/heads.json")).unwrap();
-    assert!(heads.starts_with(r#"{"0": 1, "1": 1, "#), "{heads}");
-    assert_eq!(heads.matches(": 1").count(), 16);
+    // Whatever filament the file was sliced for, the third head prints it.
+    let heads = || fs::read_to_string(at("moonraker/heads.json")).unwrap();
+    assert_eq!(heads().matches(": 2").count(), 16, "{}", heads());
+    assert!(heads().contains(r#""used": "2""#));
+    printer.takes_two_filaments(&[
+        ("Head 1", 0, Some(("PLA", "#ff0000"))),
+        ("Head 2", 1, None),
+        ("Head 3", 2, Some(("PLA", "#0000ff"))),
+        ("Head 4", 3, Some(("", ""))),
+    ]);
+    assert!(heads().contains(r#""1": 2, "2": 2, "3": 0"#), "{}", heads());
+    assert!(heads().contains(r#""used": "0,2""#));
     // Everything off, and on again.
     printer.start("stopped", gcode(8, ";WAIT\n"));
     printer.until("at the third layer", |r| r.status().layer == 3);
@@ -259,11 +291,27 @@ fn real_servers_as_bambu_labs_have_them() {
     let mut printer = Printer::new(&reach, at("bambu/printed"));
     printer.does_everything();
     printer.finds_it_again(&reach);
-    printer.takes_one_filament();
     // The file prints with its second filament, and that is in the third slot.
-    let asked = fs::read_to_string(at("bambu/printed.json")).unwrap();
-    assert!(asked.contains(r#""ams_mapping": [-1, 2]"#), "{asked}");
-    assert!(asked.contains(r#""use_ams": true"#));
+    let asked = || fs::read_to_string(at("bambu/printed.json")).unwrap();
+    assert!(asked().contains(r#""ams_mapping": [-1, 2]"#), "{}", asked());
+    assert!(asked().contains(r#""use_ams": true"#));
+    printer.takes_two_filaments(&[
+        ("AMS A1", 0, Some(("PLA", "#0000ff"))),
+        ("AMS A2", 1, None),
+        ("AMS A3", 2, Some(("PLA", "#ffffff"))),
+        ("AMS A4", 3, Some(("", ""))),
+        ("Holder", 254, Some(("TPU", ""))),
+    ]);
+    assert!(
+        asked().contains(r#""ams_mapping": [-1, 2, -1, 0]"#),
+        "{}",
+        asked()
+    );
+    // From the holder.
+    printer.feeds.from = [254; FEEDS];
+    printer.start("held", gcode(3, ""));
+    assert_eq!(printer.over(), Ended::Done);
+    assert!(asked().contains(r#""use_ams": false"#), "{}", asked());
     printer.start("without-developer-mode", gcode(3, ""));
     assert_eq!(printer.over(), Ended::Failed(Trouble::Itself, 0));
     assert!(printer.why().contains("Developer Mode"));

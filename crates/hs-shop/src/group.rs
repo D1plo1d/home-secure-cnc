@@ -22,10 +22,11 @@ use crate::shop::{Drive, Files, Shop, Station, View};
 use crate::slicer::{Release, Role};
 use crate::sure::{Sure, To};
 use crate::talk::{Heard, Talk};
-use crate::{Can, Material, Shared, wire};
+use crate::{Can, Material, On, Ons, Shared, wire};
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use hs_wire::{self as w, Message};
 
@@ -34,8 +35,8 @@ use hs_wire::{self as w, Message};
 ///
 /// 2: of a part's filament there can be several kinds to choose from, colours that are only
 /// near, and nobody who is asked for it. 3: there are machines with a needle. 4: there are
-/// machines that look through cameras.
-pub(crate) const VERSION: u32 = 4;
+/// machines that look through cameras. 5: a file can print with several filaments.
+pub(crate) const VERSION: u32 = 5;
 const LOWEST: u32 = 1;
 
 /// Milliseconds between looking whether there is anything to say.
@@ -85,14 +86,15 @@ pub(crate) struct OtherStation {
     i: u8,
     pub(crate) name: String,
     can: Can,
-    loaded: Option<Material>,
-    /// How much of it there is, if that is known, and whether it matters.
-    left: Option<f32>,
+    /// Of each of its places: what is loaded, how much of it there is, and whether nothing goes
+    /// into a print together with it.
+    on: Vec<(Option<Material>, Option<f32>, bool)>,
+    /// Whether that matters.
     swaps: bool,
     by_hand: bool,
     resting: bool,
-    /// The material being put on.
-    changing: Option<Material>,
+    /// The material being put on, and in which place.
+    changing: Option<(usize, Material)>,
     /// It asks for material for this part.
     asks: Option<(Key, u32)>,
     /// It has nothing to do.
@@ -279,23 +281,39 @@ impl Group {
     }
 }
 
-fn from_station(station: &Station, left: Option<f32>) -> w::Station {
-    let changing = station.guide.as_ref().and_then(|guide| guide.to.as_ref());
-    // What only its own device knows of means nothing to others.
-    let asks = station.wants.as_ref().map(|(job, _)| job);
-    let asks = asks.filter(|job| job.home != HERE);
+/// What is in a machine's places, for others.
+pub(crate) fn from_ons(on: &Ons<'_>, of: w::Station) -> w::Station {
+    let more = on.more.iter().map(|on| w::Spot {
+        loaded: on.loaded.map(wire::from_material),
+        left: on.left,
+        alone: on.alone,
+    });
     w::Station {
+        loaded: on.first.loaded.map(wire::from_material),
+        left: on.first.left,
+        more: more.collect(),
+        ..of
+    }
+}
+
+fn from_station(station: &Station, on: &Ons<'_>) -> w::Station {
+    let guide = station.guide.as_ref();
+    let changing = guide.and_then(|guide| guide.to.as_ref());
+    // What only its own device knows of means nothing to others.
+    let asks = station.wants.as_ref().map(|want| &want.job);
+    let asks = asks.filter(|job| job.home != HERE);
+    let of = w::Station {
         number: station.no.into(),
         resting: station.resting || station.config.unchecked,
-        loaded: station.loaded.as_ref().map(wire::from_material),
         changing: changing.map(wire::from_material),
+        changing_at: guide.map_or(0, |guide| guide.spot as u32),
         asks: asks.map(|job| wire::from_part((crate::share::key_of(job), job.part))),
-        left,
         swaps: station.swaps || station.is_alone(),
         by_hand: station.by_hand,
         idle: station.idle,
         ..wire::from_can(&station.config.can)
-    }
+    };
+    from_ons(on, of)
 }
 
 pub(crate) fn read_station(name: String, from: w::Station) -> Option<OtherStation> {
@@ -307,12 +325,17 @@ pub(crate) fn read_station(name: String, from: w::Station) -> Option<OtherStatio
         i: u8::try_from(from.number).ok()?,
         name: wire::short(name)?,
         can: wire::can(&from)?,
-        loaded: material(from.loaded)?,
-        left: from.left,
+        on: {
+            let mut on = vec![(material(from.loaded)?, from.left, false)];
+            for spot in from.more {
+                on.push((material(spot.loaded)?, spot.left, spot.alone));
+            }
+            on
+        },
         swaps: from.swaps,
         by_hand: from.by_hand,
         resting: from.resting,
-        changing: material(from.changing)?,
+        changing: material(from.changing)?.map(|to| (from.changing_at as usize, to)),
         asks: match from.asks {
             None => None,
             Some(asks) => Some(wire::part(&asks)?),
@@ -321,19 +344,29 @@ pub(crate) fn read_station(name: String, from: w::Station) -> Option<OtherStatio
     })
 }
 
+fn on_of((loaded, left, alone): &(Option<Material>, Option<f32>, bool)) -> On<'_> {
+    On {
+        loaded: loaded.as_ref(),
+        left: *left,
+        alone: *alone,
+    }
+}
+
 impl OtherStation {
     /// The machine, as far as it matters for who makes what.
     pub(crate) fn view(&self, device: Member) -> View<'_> {
         View {
             which: Which { device, i: self.i },
             can: &self.can,
-            loaded: self.loaded.as_ref(),
-            left: self.left,
+            on: Ons {
+                first: on_of(&self.on[0]),
+                more: self.on[1..].iter().map(on_of).collect(),
+            },
             swaps: self.swaps,
             by_hand: self.by_hand,
             anyway: None,
             resting: self.resting,
-            changing: self.changing.as_ref(),
+            changing: self.changing.as_ref().map(|(spot, to)| (*spot, to)),
             asks: self.asks,
             idle: self.idle,
         }
@@ -485,7 +518,7 @@ impl<F: Files> Shop<F> {
             // And which slicer is here, for those that have none.
             release: self.release_here(Role::Prints).map(Release::to_wire),
             another: another.map(Release::to_wire),
-            station: station.map(|station| from_station(station, self.left_on(station))),
+            station: station.map(|station| from_station(station, &self.ons(station))),
         };
         let mut hellos: Vec<w::Hello> = self.stations.iter().map(|s| hello(Some(s))).collect();
         if hellos.is_empty() {

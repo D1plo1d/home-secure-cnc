@@ -9,8 +9,8 @@
 //! The command line is `device-sim`'s. What is about the workshop comes from the
 //! environment:
 //!
-//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo` and
-//!   `router`, with commas. None unless given: they are set up in the app.
+//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo`, `ida`,
+//!   which has two print heads, and `router`, with commas. None unless given: they are set up in the app.
 //! - `SHOP_MOST`: how many machines it can drive: one, as a printer's chip, or as
 //!   many as there are from the start.
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
@@ -55,7 +55,9 @@ use hs_device::{
 use hs_relay::{Relay, sockets::Sockets};
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::board::{self, Sim};
-use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
+use motion_sim::machine::{
+    HEADS, Machine, laser_profile, mill_profile, mixed_profile, printer_profile,
+};
 use motion_sim::rings::Rings;
 use std::fs;
 use std::path::PathBuf;
@@ -174,6 +176,10 @@ impl Drive for Rig {
         let new = (start, [22.0; 2], Vec::new());
         let (start, heat, lines) = self.left.take().unwrap_or(new);
         let mut machine = Machine::new(profile, start);
+        if profile.feeders[1].is_some() {
+            // Its nozzle is like the first.
+            machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);
+        }
         machine.blocks[0].set(heat[0]);
         machine.blocks[1].set(heat[1]);
         if let Some(steps) = self.steps {
@@ -610,6 +616,18 @@ const PIECE: usize = 1 << 15;
 
 /// `left`: where its head was when it was last on.
 fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine)> {
+    if name == "ida" {
+        // As it is set up in the app.
+        let words = ["Ida", "Homemade", "custom", "", HEADS].map(String::from);
+        let [name, model, cura, slicing, settings] = words;
+        let config = StationConfig::read(name, model, cura, slicing, settings).ok()?;
+        let mut room = Box::new(None);
+        let (settings, _) = Wiring::read(&config.settings, &mut room).ok()?;
+        let mut machine = Machine::new(settings.profile, left.unwrap_or([80.0, 60.0, 12.0]));
+        machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);
+        machine.fed = true;
+        return Some((config, machine));
+    }
     let (profile, called, model, cura, start) = match name {
         "ada" => (
             printer_profile(),
@@ -665,6 +683,8 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         screws: Default::default(),
         slicing: String::new(),
         reach: None,
+        places: Vec::new(),
+        heads: false,
         settings: String::new(),
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
@@ -728,7 +748,7 @@ fn main() {
         .map(|(i, name)| {
             let left = dir.as_ref().and_then(|dir| left::left(dir, i));
             let there = station(name.trim(), left.map(|(head, ..)| head));
-            there.expect("SHOP_MACHINES: ada, bo, router, laser and both")
+            there.expect("SHOP_MACHINES: ada, bo, ida, router, laser and both")
         })
         .unzip();
     let files = match &dir {

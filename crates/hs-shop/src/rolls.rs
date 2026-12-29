@@ -97,7 +97,8 @@ impl<F: Files> Shop<F> {
     pub(crate) fn is_on(&self, id: RollId) -> bool {
         self.stations.iter().any(|station| {
             let guide = station.guide.as_ref();
-            station.roll == Some(id) || guide.is_some_and(|guide| guide.roll == Some(id))
+            let on = station.spots.iter().any(|spot| spot.roll == Some(id));
+            on || guide.is_some_and(|guide| guide.roll == Some(id))
         })
     }
 
@@ -166,20 +167,24 @@ impl<F: Files> Shop<F> {
         true
     }
 
-    /// Takes what the motor has pushed since the last look off the roll it came from.
-    pub(crate) fn count(&mut self, i: usize, fed: f32, moving: bool) {
+    /// Takes what the motor has pushed since the last look off the roll it came from. `at`: which
+    /// place the machine says that filament is from now.
+    pub(crate) fn count(&mut self, i: usize, fed: f32, moving: bool, at: u8) {
         let station = &mut self.stations[i];
         let used = station.fed.map_or(0.0, |before| fed - before);
-        // Not in crumbs, which would be rounded off.
-        if used.abs() < 2.0 && moving && station.fed.is_some() {
+        let now = station.spot_at(at);
+        // Not in crumbs, which would be rounded off, unless what comes next is from elsewhere.
+        if used.abs() < 2.0 && moving && station.fed.is_some() && now == station.feeds {
             return;
         }
+        let spot = core::mem::replace(&mut station.feeds, now);
         station.fed = Some(fed);
         if used == 0.0 {
             return;
         }
         let of_guide = station.guide.as_ref().filter(|guide| guide.is_new_in());
-        let from = of_guide.map_or(station.roll, |guide| guide.roll);
+        let on = station.spots.get(spot).and_then(|spot| spot.roll);
+        let from = of_guide.map_or(on, |guide| guide.roll);
         station.unwritten += used.abs();
         let write = station.unwritten > WRITE_AFTER;
         if write {

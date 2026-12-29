@@ -63,6 +63,10 @@ one of them, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). 
 | `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
 | `[manual_stepper]` | a motor that goes where a line says | `MANUAL_STEPPER` |
 
+A job's filaments can come from other print heads than its lines say, or from a person's hands:
+[several filaments](shop.md#several-filaments). `Command::Feeds` says so before `Command::Start`, and
+counts for that job.
+
 They are on the printer's own mainboard, if it has one ([`boards.md`](boards.md)), or each has a driver that is
 wired to two pins of this chip's board ([`setup.md`](setup.md#pins)). How the motors have to turn for a gantry to be straight is worked out as in
 Klipper. If they cannot make it straight, the job ends and the app says so.

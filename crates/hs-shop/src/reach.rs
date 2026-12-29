@@ -4,7 +4,7 @@
 //! them files and says when to print them, the way their maker lets others do that. In the
 //! queue they are machines like any other; `docs/relay.md`.
 
-use crate::{Can, Shape, StationConfig};
+use crate::{Can, Shape, SpotPlace, StationConfig};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -43,10 +43,6 @@ pub struct Reach {
     /// `code`: what it wants to hear before it obeys. The access code of Bambu Lab's; for
     /// Moonraker its API key, if it asks for one.
     pub code: String,
-    /// `slot`: where the filament that is on comes from. Of Bambu Lab's: 0 for the holder at
-    /// the back, or a place in an AMS, from 1 on. Of Snapmaker's with several heads: which
-    /// head, from 1 on, or 0 for whichever the file says.
-    pub slot: u8,
     /// `files`: whether one of Bambu Lab's knows a file that it was sent by where its card is
     /// (`card`), as the older ones want it, or by how it came (`ftp`).
     pub on_card: bool,
@@ -100,6 +96,8 @@ pub struct Beyond {
     pub says: String,
     /// What was wrong with the last job from here, if it said so.
     pub why: String,
+    /// Where its filament comes from, and what it says is there. Empty until it has said so.
+    pub places: Vec<SpotPlace>,
 }
 
 impl Reach {
@@ -125,21 +123,12 @@ impl Reach {
             }
         };
         let is_bambu = speaks == Speaks::Bambu;
-        let slot = match get("slot") {
-            "" => 0,
-            slot => slot
-                .parse()
-                .ok()
-                .filter(|slot| *slot <= 16)
-                .ok_or(wrong("slot", Why::Number))?,
-        };
         Ok(Self {
             speaks,
             way,
             host: word("host", way == Way::Network, 253)?,
             serial: word("serial", is_bambu, 32)?,
             code: word("code", is_bambu, 64)?,
-            slot,
             on_card: match get("files") {
                 "card" => true,
                 "ftp" => false,
@@ -199,6 +188,8 @@ pub(crate) fn read(
         screws: (Vec::new(), 0.0),
         slicing,
         reach: Some(reach),
+        places: Vec::new(),
+        heads: false,
         settings,
     })
 }
@@ -210,7 +201,7 @@ mod tests {
 
     const U1: &str =
         "[relay]\nspeaks: moonraker\nway: cable\nsize: 270, 270, 270\nnozzle_diameter: 0.4\n";
-    const P1S: &str = "[relay]\nspeaks: bambu\nway: network\nhost: 192.168.1.40\nserial: 01P00A000000001\ncode: 12345678\nslot: 2\nfiles: card\nsize: 256, 256, 256\nnozzle_diameter: 0.4\n";
+    const P1S: &str = "[relay]\nspeaks: bambu\nway: network\nhost: 192.168.1.40\nserial: 01P00A000000001\ncode: 12345678\nfiles: card\nsize: 256, 256, 256\nnozzle_diameter: 0.4\n";
 
     fn config(settings: &str) -> Result<StationConfig, Wrong> {
         let text = |text: &str| text.to_string();
@@ -227,7 +218,7 @@ mod tests {
         let p1s = config(P1S).unwrap();
         assert!(p1s.can.sees_to_itself());
         let reach = p1s.reach.unwrap();
-        assert_eq!((reach.slot, reach.way), (2, Way::Network));
+        assert_eq!(reach.way, Way::Network);
         assert!(reach.on_card);
         assert!(!alloc::format!("{reach:?}").contains("12345678"));
     }
@@ -254,14 +245,7 @@ mod tests {
         for (settings, was, now, key) in [
             // None of them can have a network adapter plugged in.
             (P1S, "way: network", "way: cable", "way"),
-            (P1S, "slot: 2", "slot: 17", "slot"),
             (U1, "270, 270, 270", "270, 270", "size"),
-            (
-                U1,
-                "speaks: moonraker",
-                "speaks: moonraker\nslot: x",
-                "slot",
-            ),
             // Nothing that would end a line of what is said to a printer.
             (P1S, "12345678", "1234 5678", "code"),
             (P1S, "192.168.1.40", "a/b", "host"),

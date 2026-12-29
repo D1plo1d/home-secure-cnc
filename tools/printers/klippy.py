@@ -30,7 +30,7 @@ class Printer:
         self.bed = {"temperature": 23.0, "target": 0.0}
         self.speed = 1.0
         self.job = None
-        self.heads = {}
+        self.heads, self.used, self.head = {}, "", "extruder"
         self.clients = []
 
     def objects(self):
@@ -39,8 +39,12 @@ class Printer:
         return {
             "webhooks": {"state": state, "state_message": message},
             "print_stats": self.stats, "virtual_sdcard": self.sd,
-            "extruder": self.nozzle, "heater_bed": self.bed,
-            "gcode_move": {"speed_factor": self.speed}, "toolhead": {"extruder": "extruder"},
+            **{head: self.nozzle for head in ("extruder", "extruder1", "extruder2", "extruder3")}, "heater_bed": self.bed,
+            "gcode_move": {"speed_factor": self.speed}, "toolhead": {"extruder": self.head},
+            # As the U1 has it: red, nothing, blue, and something that it does not know.
+            "print_task_config": {"filament_exist": [True, False, True, True],
+                                  "filament_type": ["PLA", "NONE", "PLA", "NONE"],
+                                  "filament_color_rgba": ["FF0000FF", "FFFFFFFF", "0000FFFF", "FFFFFFFF"]},
             "pause_resume": {"is_paused": self.stats["state"] == "paused"},
             "display_status": {"progress": self.sd["progress"], "message": None},
             "configfile": {"config": {}, "settings": {}}, "heaters": {"available_sensors": []},
@@ -61,6 +65,9 @@ class Printer:
         with open(path, "rb") as file:
             for line in file:
                 read += line
+                if found := re.fullmatch(rb"T(\d\d?)\n", line):
+                    head = self.heads.get(int(found[1]), int(found[1]))
+                    self.head = f"extruder{head or ''}"
                 self.sd.update(file_position=len(read), progress=len(read) / size)
                 if line.startswith(b";LAYER:"):
                     self.stats["info"]["current_layer"] = int(line[7:]) + 1
@@ -74,7 +81,7 @@ class Printer:
         with open(os.path.join(FILES, "..", "printed"), "wb") as out:
             out.write(read)
         with open(os.path.join(FILES, "..", "heads.json"), "w") as out:
-            json.dump(self.heads, out)
+            json.dump({**self.heads, "used": self.used}, out)
         self.over("complete")
 
     def over(self, state, message=""):
@@ -109,11 +116,13 @@ class Printer:
                 self.resumed = False
                 self.job = asyncio.get_running_loop().create_task(self.go(found[1].strip("/")))
             elif found := re.match(r"SET_HEATER_TEMPERATURE HEATER=(\S+) TARGET=(\S+)$", line):
-                {"extruder": self.nozzle, "heater_bed": self.bed}[found[1]]["target"] = float(found[2])
+                (self.bed if found[1] == "heater_bed" else self.nozzle)["target"] = float(found[2])
             elif found := re.match(r"M220 S(\d+)$", line):
                 self.speed = int(found[1]) / 100
             elif found := re.match(r"SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=(\d+) MAP_EXTRUDER=([0-3])$", line):
                 self.heads[int(found[1])] = int(found[2])
+            elif found := re.match(r"SET_PRINT_USED_EXTRUDERS EXTRUDERS=([0-3](?:,[0-3])*)$", line):
+                self.used = found[1]
             elif line == "M112":
                 self.off()
             elif line.startswith("PAUSE") and self.job:

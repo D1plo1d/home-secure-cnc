@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::Which;
+use crate::spots::fits;
+use crate::{Ons, Strand, Which};
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{Kind, Tools};
@@ -40,6 +41,11 @@ impl Material {
             && same(&self.finish, &wanted.finish)
             && (same(&self.colour, &wanted.colour)
                 || apart(&self.colour, &wanted.colour).is_some_and(|far| far <= near.into()))
+    }
+
+    /// How far off its colour is from one that it serves for: 0 for the very same, or for any.
+    pub(crate) fn apart(&self, wanted: &Self) -> u32 {
+        apart(&self.colour, &wanted.colour).unwrap_or(0)
     }
 
     /// How hot the nozzle and the bed should be for it, °C.
@@ -97,6 +103,10 @@ pub struct Needs {
     pub heat: [f32; 2],
     /// Filament it takes, in millimetres.
     pub filament: f32,
+    /// Every filament that it prints with, if it says which.
+    pub filaments: Vec<Strand>,
+    /// How often it goes from one to another.
+    pub changes: u32,
     /// How long it takes, in seconds.
     pub seconds: u32,
     /// Fastest the spindle turns, turns a minute. Of a laser's job, the highest number behind
@@ -132,12 +142,18 @@ pub struct Wish {
     pub near: u16,
     /// Only on a machine that has it on: nobody is asked to change what is on one.
     pub as_loaded: bool,
+    /// For a file with several filaments: these in place of its own, in the order of
+    /// [`Needs::filaments`]. One without a kind stands for the file's.
+    pub each: Vec<Material>,
+    /// A machine with one place for filament may make such a file as well: a person changes it
+    /// each time.
+    pub by_hand: bool,
 }
 
 impl Wish {
     /// How many bytes of words there are in it.
     pub(crate) fn words(&self) -> usize {
-        let any = self.any.iter();
+        let any = self.any.iter().chain(&self.each);
         let any = any.map(|m| m.kind.len() + m.colour.len() + m.finish.len() + 8);
         self.kind.len() + self.colour.len() + any.sum::<usize>()
     }
@@ -148,7 +164,7 @@ impl Wish {
     }
 
     /// What will do for a file of `kind`, the best first.
-    fn options(&self, kind: &str) -> Vec<Material> {
+    pub(crate) fn options(&self, kind: &str) -> Vec<Material> {
         let or = |mine: &str| String::from(if mine.is_empty() { kind } else { mine });
         if self.any.is_empty() {
             return [Material {
@@ -259,6 +275,8 @@ pub enum Never {
     Sliced,
     /// It needs something that this machine's software does not know.
     Version,
+    /// It prints with more filaments than this machine has room for.
+    Filaments,
     /// It has not got the cameras that the file looks through, or they have not learned yet how
     /// they see it.
     Eyes,
@@ -277,14 +295,15 @@ pub enum Fit {
     Never(Never),
 }
 
-/// Whether the machine `station` can make what a file needs, with
-/// `loaded` on it.
+/// Whether the machine `station` can make what a file needs, with this in it. `goes_on`: also if
+/// there is too little of it.
 pub fn fit(
     needs: &Needs,
     wish: &Wish,
     station: Which,
     can: &Can,
-    loaded: Option<&Material>,
+    on: &Ons<'_>,
+    goes_on: bool,
 ) -> Fit {
     if let Some(why) = never(needs, wish, station, can) {
         return Fit::Never(why);
@@ -292,20 +311,7 @@ pub fn fit(
     if needs.kind != Kind::Printer {
         return Fit::Ready;
     }
-    let options = wish.options(&needs.material.kind);
-    if loaded.is_some_and(|on| options.iter().any(|m| on.serves(m, wish.near))) {
-        return Fit::Ready;
-    }
-    let Some(mut best) = options.into_iter().next() else {
-        return Fit::Never(Never::Sliced);
-    };
-    if best.kind.is_empty() {
-        best.kind = "PLA".into();
-    }
-    match wish.as_loaded {
-        true => Fit::Wait(best),
-        false => Fit::Load(best),
-    }
+    fits(needs, wish, can, on, goes_on)
 }
 
 fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never> {

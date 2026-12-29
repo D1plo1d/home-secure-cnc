@@ -216,7 +216,7 @@ impl Device {
         });
         shop.set_number(Some(group));
         shop.set_most_kept(1 << 20);
-        shop.stations[0].loaded = Some(hs_shop::Material {
+        shop.stations[0].spots[0].loaded = Some(hs_shop::Material {
             kind: "PLA".into(),
             colour: "#ffffff".into(),
             finish: String::new(),
