@@ -149,6 +149,7 @@ jobs:
             fetch --quiet --depth 1 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
       - name: Install Rust and QEMU
         run: |
           rustup toolchain install stable --profile minimal
@@ -367,6 +368,8 @@ jobs:
         run: timeout 600 node tools/shop-sim/mill.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Circuit boards, from Gerber files to a router, and a needle that puts parts on them
         run: timeout 600 node tools/shop-sim/board.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Cameras that a machine finds its way by, and boards that lie crooked
+        run: timeout 500 node tools/shop-sim/sight.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A printer with a board on its head, on a CAN bus, and then with its own mainboard
         run: |
           tools/own-board/build.sh

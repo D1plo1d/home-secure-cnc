@@ -1750,6 +1750,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-access"
+version = "0.0.0"
+dependencies = [
+ "hs-card",
+ "hs-crypto",
+ "hs-mldsa",
+ "hs-proto",
+ "sha2",
+]
+
+[[package]]
 name = "hs-boards"
 version = "0.0.0"
 dependencies = [
@@ -1820,6 +1831,7 @@ name = "hs-device"
 version = "0.0.0"
 dependencies = [
  "embedded-quic",
+ "hs-access",
  "hs-card",
  "hs-cert",
  "hs-chain",
@@ -1873,6 +1885,7 @@ version = "0.0.0"
 dependencies = [
  "hs-film",
  "hs-proto",
+ "hs-see",
 ]
 
 [[package]]
@@ -1971,6 +1984,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-see"
+version = "0.0.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "hs-session"
 version = "0.0.0"
 dependencies = [
@@ -2001,8 +2021,10 @@ dependencies = [
  "hs-boards",
  "hs-cnc",
  "hs-macro",
+ "hs-see",
  "hs-shake",
  "hs-wire",
+ "libm",
 ]
 
 [[package]]
@@ -2021,6 +2043,7 @@ dependencies = [
  "hs-look",
  "hs-mldsa",
  "hs-screen",
+ "hs-see",
  "hs-shop",
 ]
 

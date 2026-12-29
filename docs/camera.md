@@ -48,8 +48,63 @@ printer, with one tap. It has to be in the list on that phone, and on.
   and leaves the pictures out.
 
 It counts instead of a webcam that is plugged in, until **None** is picked. One camera can look
-at several printers of a group. `crates/hs-shop-device` (`Through`), and
+at several printers of a group. `crates/hs-shop-device` (`Cameras`), and
 `tools/shop-sim/through.mjs` for the test in Chrome.
+
+## Cameras that a machine finds its way by
+
+A machine that puts parts on circuit boards, or cuts one from both sides, can have one or two more:
+
+| | Looks | For |
+|---|---|---|
+| the one that **looks up** | from the jig at what hangs on the needle | every part: it is turned and moved until it hangs right, and what is no good part is dropped |
+| the one **beside the needle or the spindle** | down | the marks on boards, the holes in tapes, and the holes in a board that was turned over |
+
+What a job does with them is in [Circuit boards](board.md#by-sight). **All of it was tried on drawn pictures and
+machines that are not there, and none of it with a real camera, a real lens or real parts.**
+
+**Nobody has to have the app open.** The pictures never get to a phone for this. Who looks at them is
+
+- **the camera itself**, if that is one of Home Secure's own on an ESP32-P4: it looks at what comes from the
+  sensor, and tells the machine nothing but where something is (`home-safe/docs/protocols/look.md`);
+- **the machine's own ESP32-S31**, for a webcam that is plugged into it: on the core with the network, while the
+  machine stands still. The motors' core has no part in it. It reads JPEGs and nothing else, so a webcam that
+  makes H.264 as well is asked for JPEGs meanwhile, until a minute after the last look. One that makes nothing but
+  H.264 cannot do this, and the machine says so.
+
+There is one USB port, so of two cameras one is a device of its own at least, and both are if a board of the
+printer's own has the port ([`boards.md`](boards.md)). `bench/device` counts what a look
+takes: 1280 x 720 dots, read and searched, about 100 million instructions for a part, which on the S31 should be a third to half a
+second. The job waits for that long, several times for each part.
+
+**What to buy.** It has to be sharp from a few centimetres, which most webcams are not: a small board with a lens
+that is turned by hand and then stays. People who build such machines with OpenPnP use ELP's USB100W03M, 720p and
+MJPEG, with a lens of 6 to 8 mm looking down and a shorter one looking up, and advise against endoscopes. Not tried here. No
+autofocus: once it is set up nothing may move. Light from all round, and always the same.
+
+### Setting one up
+
+**⋯ → Camera that looks up at the needle**, or **Camera beside the needle** (or the spindle). Pick it, and then
+
+1. have it see a dark round dot on white paper, hung on the needle for the one that looks up. For the other the
+   paper lies on the jig, and the tip of the needle has to touch the dot first and say so;
+2. say how wide the dot is.
+
+The machine does the rest by itself in a minute: it tries how large the dot is in the picture, goes some
+millimetres each way, turns the needle by quarters, and works out from that which way and how far a dot in the picture
+is on the machine, and what the needle turns about. If something cannot be right it says what: a camera that is
+not straight, a needle that turns the wrong way round, a dot of another size.
+
+**Check one camera against the other**, with both there: the needle picks up a flat part, has it looked at from
+below, puts it back, and has it looked at from above. That is better than anybody sees where a tip is. If no
+motor turns the needle, as on a RetroPopulator, this is needed: without turning nothing else says where the
+needle is in the picture.
+
+It is kept with the machine. When a camera has been moved, or makes pictures of another size, it has to be done again.
+
+Code: `crates/hs-shop/src/sight.rs` works out where the machine goes, `crates/hs-shop-device` (`Cameras`, `Sight`) gets the
+pictures looked at, and `home-safe/crates/hs-see` looks. `crates/hs-shop/tests/sight.rs` has the real controller
+and the real eye put parts on boards that lie crooked, and `tools/shop-sim/sight.mjs` does so in Chrome.
 
 ## The print goes first
 

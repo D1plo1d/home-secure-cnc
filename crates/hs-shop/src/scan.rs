@@ -125,6 +125,7 @@ impl Scanner {
                 lit: None,
                 sheet: String::new(),
                 bits: String::new(),
+                eyes: 0,
             },
             said_seconds: None,
             said_filament: None,
@@ -199,6 +200,9 @@ impl Scanner {
             (needs.kind, needs.version) = (Kind::Needle, 3);
             (needs.material, needs.heat, self.e_high) = (Material::default(), [0.0; 2], 0.0);
         }
+        if needs.eyes != 0 {
+            needs.version = 4;
+        }
         if needs.kind == Kind::Laser && self.lit.min[0] <= self.lit.max[0] {
             needs.lit = Some([self.lit.min, self.lit.max].map(|[x, y, _]| [x, y]));
         }
@@ -224,6 +228,10 @@ impl Scanner {
             if let Ok(comment) = core::str::from_utf8(comment) {
                 self.comment(comment.trim());
             }
+        } else if text.starts_with(b"SEE_") {
+            let has = |what: &[u8]| text.windows(what.len()).any(|all| all == what);
+            self.needs.eyes |= u8::from(has(b" UP=1"));
+            self.needs.eyes |= 2 * u8::from(has(b" MARK1=") || has(b" HOLE="));
         } else if let Ok(line) = Line::read(text) {
             self.command(&line);
         }
@@ -263,6 +271,14 @@ impl Scanner {
                 self.colours = value.into();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
+            // Where a machine goes that finds its way by cameras: the lowest X, Y and Z, and the
+            // highest.
+            "room" if is_ours => {
+                let mut all = value.split(' ').map_while(|v| v.parse::<f64>().ok());
+                while let [Some(x), Some(y), Some(z)] = [all.next(), all.next(), all.next()] {
+                    self.all.take([x, y, z, f64::NAN]);
+                }
+            }
             "sheet" if self.is_laser || is_ours => needs.sheet = value.into(),
             // `tool 2 = ball nose, 3 mm`, of the app's own mill, or what is in which tape of a
             // needle's job. One after the other.
@@ -576,6 +592,27 @@ mod tests {
             (&*needs.sheet, &*needs.bits),
             ("2 boards and 1 tape", "8 × 10k 0603")
         );
+    }
+
+    #[test]
+    fn knows_what_is_done_by_sight() {
+        let needs = scan(
+            "; for a needle\n; room = 20 15 1.6 160 65 25\nG21\nG90\nG1 Z25 F9000\n\
+             SEE_BEGIN UP=1 PUMP=1 SAFE=25\nSEE_BOARD BOARD=1 X=10 Y=10 Z=1.6 TURN=0\n\
+             SEE_PART TAPE=2 PART=0 BOARD=1 X=30 Y=8\nM2",
+        );
+        assert_eq!(
+            (needs.kind, needs.version, needs.eyes),
+            (Kind::Needle, 4, 1)
+        );
+        assert_eq!(
+            (needs.min, needs.max),
+            ([20.0, 15.0, 1.6], [160.0, 65.0, 25.0])
+        );
+        let needs = scan("; for a needle\nG1 Z25\nSEE_TAPE TAPE=1 HOLE=2,3.5,1.5 X=1 Y=1\nM2");
+        assert_eq!((needs.version, needs.eyes), (4, 2));
+        let needs = scan("; for a mill\nSEE_STOCK MARK1=40,3.5,1 MARK2=40,46,1\nM3 S9\nG1 X9 Z-1");
+        assert_eq!((needs.kind, needs.version, needs.eyes), (Kind::Mill, 4, 2));
     }
 
     #[test]
