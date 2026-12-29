@@ -447,12 +447,15 @@ fn heaters_are_off_while_it_homes() {
         while m.controller.status().job {
             m.step();
             let seeks = usize::from(m.controller.is_seeking());
+            // What it was asked for stays so.
+            if seeks == 1 {
+                assert_eq!(m.controller.status().heat_target, [200.0, 60.0]);
+            }
             for i in 0..2 {
                 with[seeks][i] += usize::from(m.outputs.heat[i] > 0.0);
             }
         }
         assert_eq!(m.controller.status().ended, Some(Ended::Done));
-        assert_eq!(m.controller.status().heat_target, [200.0, 60.0]);
         with
     };
     let [before, seeks] = run("");
