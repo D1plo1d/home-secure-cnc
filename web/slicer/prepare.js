@@ -276,6 +276,24 @@ function dye(path, gcode, middle) {
   return Math.max(changes, 0);
 }
 
+/**
+ * Cura chooses the first filament before anything else. A changer would have to pull it in with a cold nozzle, and
+ * maybe go somewhere before it knows where it is. So that comes once it is hot and has homed, or right before the first of
+ * it is needed. Changes the bytes that it is given.
+ */
+function chooseLater(gcode) {
+  const lines = new TextDecoder().decode(gcode.subarray(0, 1 << 14)).split("\n"), from = lines.findIndex((l) => /^T\d+$/.test(l));
+  if (from < 0) return;
+  let homed = false, hot = false, to = from + 1;
+  for (; to < lines.length - 1; to += 1) {
+    if ((homed && hot) || /^G[01] .*E/.test(lines[to]) || lines[to].startsWith(";LAYER:")) break;
+    homed ||= /^G28\b/.test(lines[to]);
+    hot ||= /^M109\b/.test(lines[to]);
+  }
+  const text = lines.slice(from, to), start = lines.slice(0, from).join("\n").length + (from ? 1 : 0);
+  gcode.set(new TextEncoder().encode([...text.slice(1), text[0]].join("\n")), start);
+}
+
 // ------------------------------------------------------------- the screen
 
 /**
@@ -705,7 +723,9 @@ function prepare(host) {
         for (const [i, objects] of plates.entries()) {
           const set = sets[i], told = await setUp(g, more(g), set), on = placed(g, objects);
           const of = (key) => told.settings.find((x) => x.key === key).value, skirt = of("adhesion_type") === "skirt", changes = {};
-          const things = on.map((o) => ({ low: o.low, high: o.high })), tower = set.length > 1 && of("prime_tower_enable") ? of("prime_tower_size") : 0;
+          const things = on.map((o) => ({ low: o.low, high: o.high }));
+          let at = null;
+          const tower = set.length > 1 && of("prime_tower_enable") ? of("prime_tower_size") : 0;
           const middle = of("machine_center_is_zero") ? [0, 0] : [g.machine[0] / 2, g.machine[1] / 2];
           if (tower) {
             const [x, y] = towerAt(g, on, tower) ?? [0, 0], s = tower / 2;
@@ -723,10 +743,12 @@ function prepare(host) {
             // Of the filaments only those of this bed have a number there.
             if (picture) await engine.call("picture", { id: models.get(key).id, data: picture.data.map((dot) => (dot >> 4 ? (set.indexOf((dot >> 4) - 1) + 1) << 4 : 0)) });
           }
+          if (tower) at = things.at(-1);
           const made = await engine.call("slice", on.map((o) => ({ model: models.get(o.model).id, place: [...o.turn, ...o.at], nozzle: set.indexOf(o.nozzle) })));
           made.gcode = await engine.call("gcode");
           if (set.length > 1) {
             made.changes = dye(made.path, made.gcode, middle);
+            if (g.shares) chooseLater(made.gcode);
             // Cura has names of its own for some, and knows no colours. The queue goes by the last that is said.
             const some = set.map((k) => filaments[k]), end = new TextEncoder().encode(`;filament_type = ${some.map((f) => f.kind).join(";")}\n;filament_colour = ${some.map((f) => f.colour).join(";")}\n`), all = new Uint8Array(made.gcode.length + end.length);
             all.set(made.gcode); all.set(end, made.gcode.length);
@@ -734,12 +756,12 @@ function prepare(host) {
           }
           if (g !== group) delete made.path;
           made.height = of("layer_height");
-          results.push({ ...made, group: g, plate: i, set });
+          results.push({ ...made, group: g, plate: i, set, tower: at });
         }
       }
       stage = "done";
       look(plate);
-      view.frame();
+      frameAll();
     } catch (e) {
       if (over) return;
       stage = "edit";
@@ -748,6 +770,13 @@ function prepare(host) {
       clearInterval(ticking);
       if (!over) draw();
     }
+  }
+  /** Brings everything on the bed into view, with the tower that cleans the nozzle once it is there. */
+  function frameAll() {
+    const { tower } = results.find((r) => r.group === group && r.plate === plate) ?? {}, all = view.objects;
+    if (tower) view.objects = [...all, tower];
+    view.frame();
+    view.objects = all;
   }
   /** Shows the layers of a bed. */
   function look(i) {
@@ -905,7 +934,7 @@ function prepare(host) {
     bar();
     $("beds").hidden = plates.length < 2;
     $("beds").replaceChildren(...plates.map((_, i) => {
-      const b = el("button", { onclick: () => { if (stage === "done") look(i); else show(i); view.frame(); draw(); } }, `Bed ${i + 1}`);
+      const b = el("button", { onclick: () => { if (stage === "done") look(i); else show(i); frameAll(); draw(); } }, `Bed ${i + 1}`);
       b.setAttribute("aria-pressed", i === plate);
       return b;
     }));
@@ -970,7 +999,7 @@ function prepare(host) {
   tools.shown = shown;
   for (const b of $("tool-row").children) if (b.dataset.tool === "paint") b.style.display = severalCan() ? "" : "none";
   $("prep-close").onclick = () => close();
-  $("prep-fit").onclick = () => view.frame();
+  $("prep-fit").onclick = () => frameAll();
   $("prep-file").accept = host.accept;
   $("settings-close").onclick = () => $("settings").close();
   addEventListener("resize", room);

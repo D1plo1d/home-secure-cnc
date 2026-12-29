@@ -9,7 +9,7 @@
 //! The command line is `device-sim`'s. What is about the workshop comes from the
 //! environment:
 //!
-//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo`, `ida`,
+//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo`, `ida`, `cora`,
 //!   which has two print heads, and `router`, with commas. None unless given: they are set up in the app.
 //! - `SHOP_MOST`: how many machines it can drive: one, as a printer's chip, or as
 //!   many as there are from the start.
@@ -649,7 +649,10 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         // As they are set up in the app: with two print heads, or with one and a changer.
         let (called, settings) = match name {
             "ida" => ("Ida", HEADS.to_string()),
-            _ => ("Cora", [HEADS.split("[extruder1]").next()?, CHANGER].concat()),
+            _ => (
+                "Cora",
+                [HEADS.split("[extruder1]").next()?, CHANGER].concat(),
+            ),
         };
         let words = [called, "Homemade", "custom", ""].map(String::from);
         let [name, model, cura, slicing] = words;
@@ -781,7 +784,7 @@ fn main() {
         .map(|(i, name)| {
             let left = dir.as_ref().and_then(|dir| left::left(dir, i));
             let there = station(name.trim(), left.map(|(head, ..)| head));
-            there.expect("SHOP_MACHINES: ada, bo, ida, router, laser and both")
+            there.expect("SHOP_MACHINES: ada, bo, ida, cora, router, laser and both")
         })
         .unzip();
     let files = match &dir {
