@@ -140,7 +140,7 @@ const TAKES = {
   "printer.add": ["add-done"],
   "printer.queue": ["top", "first", "hold", "remove", "job-hold", "job-remove", "retry", "wish", "wish-each", "by-hand", "may-ask", "spoilt"],
   "printer.take-back": ["take-back", "unlend"],
-  "printer.run": ["pause", "resume", "skip", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
+  "printer.run": ["pause", "resume", "skip", "align", "cancel", "home", "here", "let-go", "level", "macros", "advance", "jog", "heat", "thing", "thing-by", "thing-switch", "light-off", "speed", "power", "frame", "laser-start", "zero", "touch", "touches", "setup-done", "clear", "clear-stop", "rest", "go-on", "give-up", "cool", "trim", "material", "load-wanted", "load", "loaded", "unload", "hand", "go", "swaps", "anyway", "carry-on", "off", "guide-next", "guide-more", "guide-stop", "films", "rests", "rests-off", "parks", "parks-off", "roll-left", "roll-forget"],
   "printer.settings": ["setup", "slicing", "jig", "unset", "forget-away", "label-size", "label-other", "lock-screen", "lapse-forget", "lapses-forget", "look-through", "sight"],
 };
 const COUNTS = ["copies", "part-copies", "job-copies"]; // Their number stays to be seen.
@@ -446,6 +446,9 @@ function asks(station, i) {
       program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
       door: () => box("The door is open", "Shut it, and it carries on by itself.", act("cancel", "Give up", "", false)),
       power: () => box("The power is going", "Its nozzle is off the print. If the power stays after all, it goes on by itself in a few seconds. If not, it can go on once that is back.", act("cancel", "Give up", "", false)),
+      sheet: () => box("Is there a sheet on the bed?", "The nozzle did not find one. Put one on, all of the way to the back, then carry on: it looks again.", on(true) + act("cancel", "Give up", "", false)),
+      uneven: () => box("The bed leans", "It is higher on one side than on the other by more than the nozzle should have to follow. It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again. Nothing may lie below it.", act("align", "Hang it straight") + on(false)),
+      ceiling: () => box("Is there room above?", "The bed goes far up again to make the next thing. What is made already may run into the lid or the filament's tube. If there is room, or the lid is off, carry on.", on(true) + act("cancel", "Give up", "", false)),
       dirty: () => box("The nozzle is not clean", "It touched the bed again and again, and something still hangs on it. Wipe it with a brass brush, and mind that it is hot. Then carry on.", on(true) + act("cancel", "Give up", "", false)),
       "part fan": () => box("The fan for the print does not turn", "It gets power, and says that it stands still. Look whether something holds it, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       "nozzle fan": () => box("The nozzle's own fan does not turn", "Without it the filament melts above the nozzle and blocks it, so the nozzle is off. Look whether something holds the fan, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
@@ -2303,7 +2306,7 @@ const ACTS = {
   pause: (d) => command(d.i, { pause: {} }), resume: (d) => command(d.i, { resume: {} }),
   cancel: (d) => { close(); return command(d.i, { cancel: {} }); },
   stop: (d) => { close(); return command(d.i, { stop: {} }); }, "clear-stop": (d) => command(d.i, { clear: {} }),
-  home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }), skip: (d) => command(d.i, { skip: {} }),
+  home: (d) => command(d.i, { home: d.axes }), here: (d) => command(d.i, { here: {} }), "let-go": (d) => command(d.i, { letGo: {} }), skip: (d) => command(d.i, { skip: {} }), align: (d) => command(d.i, { align: {} }),
   level: (d) => command(d.i, { level: {} }),
   macros: async (d) => (await script("macros.js", "hsMacros")).open(+d.i),
   "macro-open": (d) => hsMacros.toggle(+d.k), "macro-run": (d) => hsMacros.run(+d.k), say: () => hsMacros.say(),

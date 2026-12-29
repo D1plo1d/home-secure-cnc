@@ -153,3 +153,61 @@ fn filament_is_felt_in_the_print_head() {
     let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Stuck);
     assert!(m.until(30, waits), "{:?}", m.controller.status().state);
 }
+
+/// There is no sheet: at that place there is a hole.
+fn bare(x: f64, y: f64) -> f64 {
+    if x > 243.0 && y < 2.0 { -4.0 } else { 0.0 }
+}
+
+#[test]
+fn a_bed_without_a_sheet_is_noticed() {
+    let Some(mut m) = printer(ONE) else { return };
+    m.bed = bare;
+    m.start("G28\nG1 X100 Y100 F9000\n");
+    let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Sheet);
+    assert!(m.until(200, waits), "{:?}", m.controller.status());
+    // There is still none.
+    m.controller.command(Command::Resume).unwrap();
+    m.run(2000);
+    assert!(m.until(100, waits), "{:?}", m.controller.status());
+    m.bed = |_, _| 0.0;
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(100));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn a_bed_that_leans_hangs_itself_straight() {
+    let Some(mut m) = printer(ONE) else { return };
+    m.bed = |x, _| 0.01 * x;
+    m.start("G28\nBED_MESH_CALIBRATE PROBE_COUNT=3,3\nG1 X100 Y100 F9000\n");
+    let leans = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Uneven);
+    assert!(m.until(300, leans), "{:?}", m.controller.status());
+    m.controller.command(Command::Align).unwrap();
+    // As far as it goes, and somewhat further.
+    assert!(
+        m.until(100, |m| m.position()[2] > 280.0),
+        "{:?}",
+        m.position()
+    );
+    m.bed = |x, _| 0.001 * x;
+    m.run(3000);
+    m.slips(265.0);
+    assert!(m.finish(600), "{:?}", m.controller.status());
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn what_is_made_already_may_be_too_high() {
+    let Some(mut m) = printer(ONE) else { return };
+    let tall = "M104 S200\nG28\nM109 S200\nM83\nG1 X50 Y50 Z120 F6000\nG1 X60 E1\nG1 Z121\nG1 X200 Y200\n\
+                G1 Z30\nG1 X190\nG1 Z0.2\nG1 X180 E1\n";
+    m.start(tall);
+    // 90 mm are nothing, and 120 are.
+    let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Ceiling);
+    assert!(m.until(400, waits), "{:?}", m.controller.status());
+    assert!(m.position()[2] > 29.0, "{:?}", m.position());
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(200));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}

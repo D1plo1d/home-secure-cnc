@@ -118,7 +118,7 @@ enum Now {
 }
 
 /// Sections that a probe can have.
-const PROBES: [&str; 3] = ["probe", "bltouch", "smart_effector"];
+const PROBES: [&str; 4] = ["probe", "bltouch", "smart_effector", hs_cnc::LOAD_CELL];
 
 impl Macros {
     /// A number of the machine's settings.

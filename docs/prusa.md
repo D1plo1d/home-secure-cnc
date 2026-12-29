@@ -62,7 +62,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
 | `MOTOR_CURRENT_PROFILES` | – | stealth mode |
-| `CEILING_CLEARANCE` | – | not higher than the lid lets the filament's tube go |
+| `CEILING_CLEARANCE` | ✓ | `ceiling_clearance: 100`: before the bed goes far up again with something tall on it, somebody is asked, once in a print |
 | `HEATBED_SCREWS_DURING_TRANSPORT` | – | asking whether the L's screws are out, before anything moves |
 
 ### Feeling
@@ -70,7 +70,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
-| `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
+| `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | ✓ | `sheet_point`: after homing for a print the nozzle looks for the sheet where the heatbed has a hole. `uneven_bed: 2`: if the bed leans by more, the app offers to have it hang itself straight: it goes against its end until the motors slip, and is measured again. Prusa's tries that by itself first, as it feels if something is in the way; here somebody has to say so |
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |

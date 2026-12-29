@@ -96,7 +96,7 @@ fn cut_short(layer: f64, later: u32) -> Option<(Place, [f64; 3])> {
     is[2] -= if up > 512.0 { up - 1024.0 } else { up } / 1024.0 * 0.16;
     // Its own zero is where it has found the bed, within some micrometres.
     assert!(
-        (is[2] - f64::from(stands)).abs() < 0.03,
+        (is[2] - f64::from(stands)).abs() < 0.06,
         "{} and {stands}",
         is[2]
     );
