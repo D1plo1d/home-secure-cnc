@@ -85,7 +85,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660's `idle_current_percent` is not used: it always gets all |
 | What says how much they get | on older boards an AD5206, MCP4451, MCP4728 or MCP4018 in place of a screw: `[ad5206 name]` and so on |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
-| Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own |
+| Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own. And chips on two wires that measure the air around them: `BME280` and its kin (BMP180, 280, 388, BME680), `HTU21D`, `SI7013`, `SI7020`, `SI7021`, `SHT21`, `SHT3X`, `LM75`, `AHT10` to `AHT3X`. How damp the air is, or how high its pressure, they are not asked |
 | Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu`. Several chains of lights too |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
@@ -169,16 +169,19 @@ sets the [input shaper](motion.md) that suits it, for X and then for Y. It takes
 of them. The app has it among the macros, as "Find out how the head shakes". What it finds counts from then on, and
 [`SAVE_CONFIG`](macros.md#without-a-job) keeps it.
 
-- The accelerometer is an ADXL345 on a board of the printer's own: `[adxl345]`, or `[adxl345 name]`, with `cs_pin`, and
-  `spi_bus` or three `spi_software_…_pin`. One that is wired to this chip, or to a Raspberry Pi, is not asked.
+- The accelerometer is on a board of the printer's own: `[adxl345]`, `[lis2dw]`, `[lis3dh]`, `[bmi160]`, `[mpu9250]` or
+  `[icm20948]`, with a name behind that or none. By four wires it has a `cs_pin`, and `spi_bus` or three
+  `spi_software_…_pin`; by two `i2c_mcu`, `i2c_bus` and `i2c_address`, as in Klipper. An ADXL345 is only asked by four, and
+  the last two only by two. All but the ADXL345 need a Klipper on the board from after
+  December 2023, and an LIS2DW a newer one still: that of 2024 reads only one in four of its samples, which is too few. One that is wired to this chip, or to a Raspberry Pi, is not asked.
 - `[resonance_tester]` says which that is and where the head is shaken: `accel_chip`, or `accel_chip_x` and `accel_chip_y` if
   the bed has one too, up to four `probe_points`, and the rest as in Klipper.
 - The head goes to and fro by a few centimetres. If there is no room for that, or the accelerometer stops talking, it comes
   to rest and says so.
-- Not there: `TEST_RESONANCES` and its files, Z, and other accelerometers.
+- Not there: `TEST_RESONANCES` and its files, and Z.
 
-The board asks the accelerometer 3200 times a second, which takes a third of a CAN bus at 1 Mbit/s. At 250 kbit/s it does not
-fit, and nothing is found then.
+An ADXL345 measures 3200 times a second, which takes a third of a CAN bus at 1 Mbit/s; an MPU9250 or an ICM20948 takes half, and
+the others less. At 250 kbit/s it does not fit, and nothing is found then.
 
 The core with the motors only hands the samples on. The other core (`crates/hs-shake`) adds up how much of each frequency there
 is as they come, so that a minute of them need not be kept, and then tries 2,500 shapers on that. All of it is Klipper's:

@@ -436,3 +436,82 @@ gcode:
         Some(Ended::Failed(Trouble::Macro, _))
     ));
 }
+
+/// `[homing_heaters]`: what is said to be is off while it looks for its switches, and on again.
+#[test]
+fn heaters_are_off_while_it_homes() {
+    let run = |more: &str| {
+        let mut m = Machine::new(settings(more).profile, [100.0, 100.0, 20.0]);
+        m.start("M104 S200\nM140 S60\nG4 P3000\nG28\nG4 P3000\n");
+        let mut with = [[0; 2]; 2];
+        while m.controller.status().job {
+            m.step();
+            let seeks = usize::from(m.controller.is_seeking());
+            // What it was asked for stays so.
+            if seeks == 1 {
+                assert_eq!(m.controller.status().heat_target, [200.0, 60.0]);
+            }
+            for i in 0..2 {
+                with[seeks][i] += usize::from(m.outputs.heat[i] > 0.0);
+            }
+        }
+        assert_eq!(m.controller.status().ended, Some(Ended::Done));
+        with
+    };
+    let [before, seeks] = run("");
+    assert!(before.iter().chain(&seeks).all(|times| *times > 2000));
+    let [after, seeks] = run("[homing_heaters]\n");
+    // Up to a tick late.
+    assert!(seeks.iter().all(|times| *times < 1000) && after.iter().all(|times| *times > 2000));
+    let [_, seeks] =
+        run("[homing_heaters]\nheaters: heater_bed\nsteppers: stepper_x, stepper_y, stepper_z\n");
+    assert!(seeks[0] > 2000 && seeks[1] < 1000);
+    let [_, only_x] = run("[homing_heaters]\nsteppers: stepper_x\n");
+    assert!(only_x[0] > 1000);
+    let wrong = format!("{PLAIN}[homing_heaters]\nheaters: heater_generic none\n");
+    assert!(Settings::read(&wrong).is_err());
+}
+
+/// A sensor that is made of others, `temperature_combined`, and stops everything if those are too
+/// far apart.
+#[test]
+fn one_sensor_is_made_of_several() {
+    let with = |takes: &str| {
+        format!(
+            "[temperature_sensor room]\nsensor_type: Generic 3950\nsensor_pin: gpio55\n\
+             [temperature_sensor all]\nsensor_type: temperature_combined\n\
+             sensor_list: temperature_sensor room, extruder\ncombination_method: {takes}\n\
+             maximum_deviation: 60\n"
+        )
+    };
+    let wanted = [("min", 40.0), ("max", 80.0), ("mean", 60.0)];
+    for (takes, wanted) in wanted {
+        let mut m = Machine::new(settings(&with(takes)).profile, [100.0, 100.0, 20.0]);
+        let all = |m: &Machine| says(&m.controller.status(), 1);
+        for _ in 0..20 {
+            m.blocks[0].set(80.0);
+            m.blocks[3].set(40.0);
+            m.run(200);
+        }
+        assert!((all(&m) - wanted).abs() < 1.5, "{takes} {}", all(&m));
+        // One that is much hotter than the other.
+        m.blocks[0].set(150.0);
+        m.run(5000);
+        assert!(matches!(
+            m.controller.status().state,
+            State::Stopped(Fault::Heat(..))
+        ));
+    }
+    for wrong in [
+        "maximum_deviation: 60",
+        "combination_method: min",
+        "temperature_sensor room, ",
+    ] {
+        let text = format!("{PLAIN}{}", with("min"));
+        let text = match wrong.strip_suffix(", ") {
+            Some(_) => text.replace(wrong, "temperature_sensor gone, "),
+            None => text.replace(wrong, ""),
+        };
+        assert!(Settings::read(&text).is_err(), "{wrong}");
+    }
+}

@@ -65,8 +65,8 @@ pub use profile::{
     Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
-pub use sense::{CHIPS, Scale, Thermistor};
-pub use shake::{ACCELEROMETER, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
+pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};
+pub use shake::{ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
 pub use swell::{Swelling, Twist};
 
 /// The nozzle, among the heaters.

@@ -40,6 +40,20 @@ MAKE
     echo "src-y += generic/serial_irq.c" >> $chip/Makefile
   fi
   sed -i 's/default 20000000/default 64000000/' $chip/Kconfig
+  # Nor does it speak by two wires.
+  sed -i 's/select HAVE_GPIO_SPI/&\n    select HAVE_GPIO_I2C/' $chip/Kconfig
+  sed -i '$d' src/generic/gpio.h
+  grep -q "struct i2c_config" src/generic/gpio.h \
+    || echo "struct i2c_config { uint32_t cfg; };" >> src/generic/gpio.h
+  cat >> src/generic/gpio.h <<'HEAD'
+struct i2c_config i2c_setup(uint32_t bus, uint32_t rate, uint8_t addr);
+int i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write);
+int i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_len, uint8_t *read);
+#endif
+HEAD
+  sed -i '/board\/internal.h/d' src/i2c_software.c
+  # Klipper of before 2024 has no way to say that nobody is there.
+  grep -q I2C_BUS_NACK src/i2ccmds.h || echo "enum { I2C_BUS_SUCCESS, I2C_BUS_NACK };" >> src/i2ccmds.h
   echo CONFIG_MACH_SIMU=y > .config
   make olddefconfig > /dev/null
   make > make.log 2>&1 || { tail -30 make.log; exit 1; }

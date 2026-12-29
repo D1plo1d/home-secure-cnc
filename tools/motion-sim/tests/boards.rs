@@ -5,7 +5,7 @@
 //! everything; CI sets `OWN_BOARD`, and then they do not.
 
 use hs_boards::Wiring;
-use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, Settings, State, Status};
+use hs_cnc::{BoardFault, Boards, Command, Does, Ended, Fault, HeatFault, Settings, State, Status};
 use motion_sim::board::{Sim, UUID, built};
 use motion_sim::machine::Machine;
 
@@ -204,7 +204,8 @@ fn prints_with_everything_on_the_head() {
         return;
     };
     let ms = machine.ms;
-    assert!(ms < 1000, "it took {ms} ms");
+    // Most of that is the list of all that its Klipper can do.
+    assert!(ms < 1100, "it took {ms} ms");
     let (job, wanted) = job(6);
     machine.watch();
     let fed = print(&mut machine, &job);
@@ -725,7 +726,8 @@ fn finds_its_end_without_switches() {
             let (at, known) = (machine.position(), status(machine).position);
             for i in axes {
                 let off = at[*i] - f64::from(known[*i]);
-                assert!(off.abs() < 0.06, "axis {i} is {off} mm off");
+                // Where it stopped is reckoned from when: two milliseconds at 50 mm/s.
+                assert!(off.abs() < 0.1, "axis {i} is {off} mm off");
             }
         };
         machine.start("G90\nG1 X100 Y100 Z20 F9000\n");
@@ -1107,6 +1109,57 @@ fn chips_read_what_is_hot() {
         machine.run(200);
         is_off(&mut machine);
     }
+}
+
+/// Chips that say by two wires how warm it is, of which one is not there for a while.
+#[test]
+fn chips_say_how_warm_the_air_is() {
+    if built().is_none() {
+        return;
+    }
+    let air = "[temperature_sensor air]\nsensor_type: LM75\ni2c_bus: i2c1\ni2c_address: 73\n\
+               [temperature_sensor cabinet]\nsensor_type: HTU21D\ni2c_mcu: IR3\nmax_temp: 60\n\
+               [heater_bed]";
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    // These two come first.
+    let is = |machine: &Machine, wanted: f32| {
+        let mut all = status(machine).extras.into_iter();
+        all.any(|[reads, ..]| (reads - wanted).abs() < 0.01)
+    };
+    machine.blocks[4].set(31.5);
+    machine.blocks[5].set(45.2);
+    machine.run(2500);
+    assert!(is(&machine, (machine.blocks[4].now * 2.0).round() / 2.0));
+    let reads = |machine: &Machine| {
+        let mut all = status(machine).extras.into_iter();
+        all.any(|[reads, ..]| (reads - machine.blocks[5].now).abs() < 0.3 && reads > 26.0)
+    };
+    assert!(reads(&machine), "{:?}", status(&machine).extras);
+    // It is warmer than it may be.
+    machine.blocks[5].set(80.0);
+    let hot = State::Stopped(Fault::Heat(5, HeatFault::TooHot));
+    assert!(machine.until(15, |machine| status(machine).state == hot));
+
+    // Or nobody answers any more.
+    let mut machine = with_boards(&text).unwrap();
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    board(&mut machine).paired_in = false;
+    let gone = |i| State::Stopped(Fault::Heat(i, HeatFault::Sensor));
+    let is_gone = |machine: &Machine| {
+        // A board with a Klipper of 2024 stops by itself then.
+        let states = [
+            gone(4),
+            gone(5),
+            State::Stopped(Fault::Board(0, BoardFault::Stopped)),
+        ];
+        let twice = State::Stopped(Fault::Board(1, BoardFault::Stopped));
+        states.contains(&status(machine).state) || status(machine).state == twice
+    };
+    assert!(machine.until(20, is_gone), "{:?}", status(&machine));
 }
 
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.

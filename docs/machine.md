@@ -175,9 +175,9 @@ printer's own board. All are taken in but five examples of other ways to move an
   Klipper only its examples have these.
 - **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
   (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
-- **Probes and scales of a new kind**: those that measure eddy currents (`[probe_eddy_current]`), `[load_cell]`,
+- **Probes and scales of a new kind**: those that measure eddy currents (`[probe_eddy_current]`), `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
-- **Sensors on two wires** (BME280, HTU21D, SHT3X, AHT10, LM75, SGP40) and DS18B20; lights and pins on chips of their own
+- A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own
   (`[dotstar]`, `[pca9685]`, `[sx1509]` and the like); displays, as there is one here already.
 - **Buttons** that share a wire and are told apart by resistors (`analog_range`), and dials.
 - `TEST_RESONANCES`, `MEASURE_AXES_NOISE`, `ACCELEROMETER_QUERY`: `SHAPER_CALIBRATE` does what they are for. `SET_DIGIPOT`, `DUMP_TMC`, `QUERY_ADC`.

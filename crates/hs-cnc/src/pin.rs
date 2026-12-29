@@ -37,6 +37,9 @@ pub enum Does {
     Reads(u8, [f32; 2]),
     /// Reads how warm the board's chip is, for this one of the sensors, which may be so hot, °C.
     Warms(u8, [f32; 2]),
+    /// A chip that says by two wires how warm it is, for this one of the sensors, which may be so
+    /// hot, °C: one of [`crate::PAIRED`]. It has no pin.
+    Speaks(u8, [f32; 2]),
     /// The part's fan.
     Fan,
     /// The nozzle's own.

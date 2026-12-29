@@ -314,6 +314,15 @@ impl Heater {
                 && self.prev_deriv.abs() <= PID_SETTLE_SLOPE)
     }
 
+    /// Takes a reading as [`Self::step`] does while it is to be off for a moment, whatever it was
+    /// asked for.
+    pub fn step_off(&mut self, reading: Option<f32>) -> Result<f32, HeatFault> {
+        let target = core::mem::take(&mut self.target);
+        let power = self.step(reading).map(|_| 0.0);
+        self.target = target;
+        power
+    }
+
     /// Takes a reading, every [`HEAT_STEP`]. Answers with how much power to
     /// give, from 0 to 1.
     pub fn step(&mut self, reading: Option<f32>) -> Result<f32, HeatFault> {

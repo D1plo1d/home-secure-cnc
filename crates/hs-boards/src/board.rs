@@ -7,6 +7,7 @@ use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::line::Line;
 use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, text};
+use crate::shakes::Next;
 use crate::steps::{self, Steps};
 use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
@@ -397,6 +398,9 @@ impl Board {
         program.selected = None;
         for sensor in &mut program.sensors {
             (sensor.reading, sensor.begun) = (None, false);
+            if let Some(talk) = &mut sensor.talk {
+                talk.forget(0);
+            }
             sensor.anew = true;
             if let Some(notes) = &mut sensor.notes {
                 (notes.noted, notes.asked) = ([None; 2], None);
@@ -523,6 +527,19 @@ impl Board {
             return;
         };
         let sensor = &mut program.sensors[i];
+        if let Some(talk) = &mut sensor.talk {
+            let oid = sensor.oid;
+            if let Some((bytes, len, reads)) = talk.next(now) {
+                let parts = [(P::Oid, oid), (P::ReadLen, reads.into())];
+                let say = match program.says[Say::PairSend as usize].is_some() {
+                    true => Say::PairSend,
+                    false if reads > 0 => Say::OldPairRead,
+                    false => Say::OldPairSend,
+                };
+                self.tell(say, &parts, &bytes[..usize::from(len)]);
+            }
+            return;
+        }
         if let Reads::Chip(_, wires) = sensor.reads
             && core::mem::take(&mut sensor.anew)
             && !sensor.first.is_empty()
@@ -872,28 +889,47 @@ impl Board {
             return;
         };
         let mut all = program.shakes.iter_mut();
-        let Some(shakes) = all.find(|shakes| shakes.is_on != shakes.wanted) else {
+        let Some(shakes) = all.find(|shakes| shakes.is_due(now)) else {
             return;
         };
-        let ([oid, wires], on) = (shakes.oids, shakes.wanted);
-        shakes.is_on = on;
-        let rest = if on {
-            self.ticks(crate::shakes::RESTS)
-        } else {
-            0
-        };
-        for pair in crate::shakes::told(on) {
-            let last = Some(pair) == crate::shakes::told(true).last();
-            if on && last {
+        let next = shakes.next(now);
+        let ([oid, wires], is_pair) = (shakes.oids, shakes.is_pair);
+        let (on, rest, asks) = (shakes.is_on, shakes.rests(), shakes.asks());
+        match next {
+            Some(Next::Set(at, to)) if is_pair => {
+                let sends = [Say::PairSend, Say::OldPairSend];
+                let has = |say: &Say| {
+                    let program = self.program.as_ref();
+                    program.is_some_and(|p| p.says[*say as usize].is_some())
+                };
+                if let Some(say) = sends.into_iter().find(has) {
+                    self.tell(say, &[(P::Oid, wires)], &[at, to]);
+                }
+            }
+            Some(Next::Set(at, to) | Next::Four(at, to)) if !is_pair => {
+                self.tell(Say::SpiSend, &[(P::Oid, wires)], &[at, to]);
+            }
+            Some(Next::Who(at)) if is_pair => {
+                let now = self.program.as_ref();
+                let now = now.is_some_and(|p| p.says[Say::PairSend as usize].is_some());
+                let say = if now { Say::PairSend } else { Say::OldPairRead };
+                self.tell(say, &[(P::Oid, wires), (P::ReadLen, 1)], &[at]);
+            }
+            Some(Next::Who(at)) => {
+                self.tell(Say::Spi, &[(P::Oid, wires)], &[at | 0x80, 0]);
+            }
+            Some(Next::Ask) => {
                 // What a Klipper of before 2024 wants to know as well.
                 let clock = self.at(now + self.way.ahead()) as u32;
-                let parts = [(P::Oid, oid), (P::Clock, clock), (P::Rest, rest)];
-                self.tell(Say::Shakes, &parts, &[]);
+                let rest = if on { self.ticks(rest) } else { 0 };
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Clock, if on { clock } else { 0 }),
+                    (P::Rest, rest),
+                ];
+                self.tell(asks, &parts, &[]);
             }
-            self.tell(Say::SpiSend, &[(P::Oid, wires)], &pair);
-        }
-        if !on {
-            self.tell(Say::Shakes, &[(P::Oid, oid)], &[]);
+            _ => {}
         }
     }
 
@@ -1393,9 +1429,14 @@ impl Board {
         let sensors = self.program.iter().flat_map(|p| &p.sensors);
         let ready = self.step == Step::Ready || self.step == Step::Begin;
         sensors.map(move |sensor| {
+            let stale = if sensor.talk.is_some() {
+                crate::talk::STALE
+            } else {
+                STALE
+            };
             let reading = sensor
                 .reading
-                .filter(|(_, at)| ready && now.saturating_sub(*at) < STALE);
+                .filter(|(_, at)| ready && now.saturating_sub(*at) < stale);
             (usize::from(sensor.at), reading.map(|(reading, _)| reading))
         })
     }
@@ -1673,6 +1714,14 @@ impl Board {
                 }
             }
             Hear::Uart | Hear::Spi => {
+                let shakes = self.program.as_mut().map(|p| &mut p.shakes);
+                let mut shakes = shakes.into_iter().flatten();
+                let is_it = |shakes: &&mut crate::shakes::Shakes| {
+                    hear == Hear::Spi && !shakes.is_pair && shakes.oids[1] == oid
+                };
+                if let Some(shakes) = shakes.find(is_it) {
+                    return shakes.is_called(bytes.get(1).copied());
+                }
                 // They have their turns, so it is the one that was asked. A write by one wire
                 // is confirmed by nothing at all.
                 let turn = self.turn;
@@ -1695,6 +1744,32 @@ impl Board {
                 let mut shakes = shakes.into_iter().flatten();
                 if let Some(shakes) = shakes.find(|shakes| shakes.oids[0] == oid) {
                     shakes.hear(now, sequence, bytes);
+                }
+            }
+            Hear::Pair | Hear::OldPair => {
+                let is_there = part(P::WiresSay) == 0;
+                let sensors = self.program.as_mut().map(|p| &mut p.sensors);
+                let mut sensors = sensors.into_iter().flatten();
+                let sensor = sensors.find(|sensor| sensor.oid == oid && sensor.talk.is_some());
+                if let Some(sensor) = sensor {
+                    let talk = sensor.talk.as_mut();
+                    // What only was written says so, too, if that went well.
+                    if is_there && bytes.is_empty() {
+                        return;
+                    }
+                    if let Some(reading) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
+                        // The controller sees to it that this is not too warm.
+                        sensor.reading = Some((reading, now));
+                    }
+                    return;
+                }
+                let shakes = self.program.as_mut().map(|p| &mut p.shakes);
+                let mut shakes = shakes.into_iter().flatten();
+                let shakes = shakes.find(|shakes| shakes.is_pair && shakes.oids[1] == oid);
+                match shakes {
+                    Some(shakes) if part(P::WiresSay) != 0 => shakes.is_missing(),
+                    Some(shakes) if !bytes.is_empty() => shakes.is_called(bytes.first().copied()),
+                    _ => {}
                 }
             }
             Hear::Shown => {

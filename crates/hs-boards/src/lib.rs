@@ -28,6 +28,7 @@ mod line;
 mod program;
 mod shakes;
 mod steps;
+mod talk;
 mod tmc;
 mod wire;
 mod wiring;

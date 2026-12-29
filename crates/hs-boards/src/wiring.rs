@@ -116,15 +116,20 @@ pub struct Job {
     /// The pins that read the most and the least that this one can, and over how many seconds
     /// that is smoothed, if it does not go by its board's supply.
     pub scaled: Option<([Pin; 2], f32)>,
+    /// Which of [`hs_cnc::PAIRED`] it is, if it is one, what it is told of how to measure, and how
+    /// it is spoken to.
+    pub paired: Option<(u8, [u8; 2], Pair)>,
 }
 
-/// An accelerometer, an ADXL345, which says how the head shakes, or the bed.
+/// An accelerometer, which says how the head shakes, or the bed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Accelerometer {
     /// Whether it is asked about X, and about Y.
     pub axes: [bool; 2],
-    /// How it is spoken to: by four wires.
-    pub wires: Wires,
+    /// Which of [`hs_cnc::ACCELEROMETERS`] it is.
+    pub kind: u8,
+    /// How it is spoken to: by four wires, or by two.
+    pub wires: Result<Wires, Pair>,
 }
 
 /// A load cell that the nozzle is on, read by an HX711 or HX717.
@@ -405,6 +410,29 @@ fn four(
     })
 }
 
+/// Reads how something is spoken to by two wires, the usual address of which and how many bits a
+/// second are these.
+fn two(
+    config: &Config<'_>,
+    (section, kind): (&str, &'static str),
+    pin: &dyn Fn(&'static str) -> Result<Option<Pin>, Wrong>,
+    (address, speed): (u8, f32),
+) -> Result<Pair, Wrong> {
+    let or = |key, usual, range| config.number_in(section, kind, key, usual, range);
+    Ok(Pair {
+        address: or("i2c_address", address.into(), 0.0..=127.0)? as u8,
+        speed: or("i2c_speed", speed, 1e5..=1e6)? as u32,
+        bus: config.get(section, "i2c_bus").map(Into::into),
+        soft: match pin("i2c_software_scl_pin")? {
+            None => None,
+            Some(clock) => {
+                let key = "i2c_software_sda_pin";
+                Some([clock, pin(key)?.ok_or(wrong(kind, key, Why::Missing))?])
+            }
+        },
+    })
+}
+
 /// What a MAX31856 has to know: how it measures, of how many it takes the average and which kind
 /// of thermocouple it has, and that one that is off, or has a wire at a supply, is wrong.
 fn chip_31856(config: &Config<'_>, section: &str, kind: &'static str) -> Result<Vec<u8>, Wrong> {
@@ -508,6 +536,7 @@ impl Wiring {
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
+        wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
         wiring.add_scales(&config)?;
         // The wires to them are where the motors would be that are on them.
@@ -623,6 +652,7 @@ impl Wiring {
                 sensor,
                 chip: None,
                 scaled: None,
+                paired: None,
             });
         }
     }
@@ -653,6 +683,55 @@ impl Wiring {
             };
             let smooth = config.number_in(by, KIND, "smooth_time", 2.0, 0.001..=1e6)?;
             job.scaled = Some(([on("vref_pin")?, on("vssa_pin")?], smooth));
+        }
+        Ok(())
+    }
+
+    /// Finds how the chips are spoken to that say how warm it is.
+    fn add_paired(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for section in config.sections() {
+            let Some((kind, _)) = hs_cnc::is_extra(section) else {
+                continue;
+            };
+            let named = config.get(section, "sensor_type");
+            let which = hs_cnc::PAIRED.iter().position(|it| Some(*it) == named);
+            let name = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+            let mut boards = self.boards.iter_mut();
+            let board = boards.find(|board| board.name == name);
+            let (Some(which), Some(board)) = (which, board) else {
+                continue;
+            };
+            // They come in the order in which they are written down.
+            let mut jobs = board.jobs.iter_mut();
+            let is_it =
+                |job: &&mut Job| matches!(job.does, Does::Speaks(..)) && job.paired.is_none();
+            let Some(job) = jobs.find(is_it) else {
+                continue;
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == name) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let usual = match hs_cnc::PAIRED[which] {
+                "BME280" => 0x76,
+                "SHT3X" => 0x44,
+                "LM75" => 0x48,
+                "AHT10" | "AHT1X" | "AHT2X" | "AHT3X" => 0x38,
+                _ => 0x40,
+            };
+            let or = |key, usual, most| config.number_in(section, kind, key, usual, 0.0..=most);
+            let how = [
+                or("bme280_oversample_temp", 2.0, 5.0)? as u8,
+                or("bme280_iir_filter", 1.0, 7.0)? as u8,
+            ];
+            let pair = two(config, (section, kind), &pin, (usual, 1e5))?;
+            job.paired = Some((which as u8, how, pair));
         }
         Ok(())
     }
@@ -745,18 +824,8 @@ impl Wiring {
                 if usual < 0.0 && config.get(section, "i2c_address").is_none() {
                     return Err(wrong(kind, "i2c_address", Why::Missing));
                 }
-                Err(Pair {
-                    address: or("i2c_address", usual.max(least), least..=most)? as u8,
-                    speed: or("i2c_speed", 1e5, 1e5..=1e6)? as u32,
-                    bus: config.get(section, "i2c_bus").map(Into::into),
-                    soft: match pin("i2c_software_scl_pin")? {
-                        None => None,
-                        Some(clock) => {
-                            let key = "i2c_software_sda_pin";
-                            Some([clock, pin(key)?.ok_or(wrong(kind, key, Why::Missing))?])
-                        }
-                    },
-                })
+                or("i2c_address", usual.max(least), least..=most)?;
+                Err(two(config, (section, kind), &pin, (usual as u8, 1e5))?)
             };
             board.pots.push(Pot { wires, says });
         }
@@ -820,10 +889,17 @@ impl Wiring {
                 continue;
             };
             let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
-            let Some(board) = on("cs_pin").map(|pin| pin.board) else {
+            let named = section.split_ascii_whitespace().next();
+            let mut kinds = hs_cnc::ACCELEROMETERS.into_iter().enumerate();
+            let Some((which, kind)) = kinds.find(|(_, kind)| Some(*kind) == named) else {
                 continue;
             };
-            let kind = hs_cnc::ACCELEROMETER;
+            let four_wires = config.get(section, "cs_pin").is_some();
+            let board = match four_wires {
+                true => on("cs_pin").map(|pin| pin.board),
+                false => Some(config.get(section, "i2c_mcu").unwrap_or("mcu").trim()),
+            };
+            let Some(board) = board else { continue };
             let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
                 match config.get(section, key) {
                     None => Ok(None),
@@ -835,7 +911,21 @@ impl Wiring {
             };
             let new = Accelerometer {
                 axes: sections.map(|other| other == Some(section)),
-                wires: four(config, (section, kind), &pin, (5e6, 3), [1, 1])?,
+                kind: which as u8,
+                wires: match four_wires {
+                    true => {
+                        let how = if kind == "bmi160" { (1e6, 0) } else { (5e6, 3) };
+                        Ok(four(config, (section, kind), &pin, how, [1, 1])?)
+                    }
+                    false => {
+                        let usual = match kind {
+                            "lis2dw" | "lis3dh" => 0x19,
+                            "bmi160" => 0x69,
+                            _ => 0x68,
+                        };
+                        Err(two(config, (section, kind), &pin, (usual, 4e5))?)
+                    }
+                },
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
                 board.shakes.push(new);
@@ -1002,7 +1092,7 @@ impl Wiring {
     pub fn takes(&self) -> Takes {
         let heats = (0..16).filter(|i| self.does(|does| *does == Does::Heats(*i)));
         let reads = (0..16).filter(|i| {
-            self.does(|does| matches!(does, Does::Reads(at, _) | Does::Warms(at, _) if at == i))
+            self.does(|does| matches!(does, Does::Reads(at, _) | Does::Warms(at, _) | Does::Speaks(at, _) if at == i))
         });
         Takes {
             motors: self.boards.iter().flat_map(|board| &board.motors).fold(

@@ -41,7 +41,8 @@ parts! {
     NextSequence "next_sequence", Buffered "buffered", Takes "query_ticks",
     Overflows "possible_overflows",
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
-    Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
+    Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
+    ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -78,6 +79,9 @@ lists! {
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
     Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
+    ConfigLis "config_lis2dw", Lis "query_lis2dw", ConfigBmi "config_bmi160", Bmi "query_bmi160",
+    ConfigMpu "config_mpu9250", Mpu "query_mpu9250",
+    ConfigIcm "config_icm20948", Icm "query_icm20948",
     ConfigCell "config_hx71x", JoinCell "hx71x_attach_trigger_analog", Weigh "query_hx71x",
     AskCell "query_hx71x_status", ConfigFilter "config_sos_filter",
     Scale "sos_filter_set_offset_scale", Filter "sos_filter_set_active",
@@ -87,6 +91,7 @@ lists! {
     ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
+    OldPairRead "i2c_read",
 }
 
 lists! {
@@ -96,8 +101,8 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
+    Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
-    Heat "thermocouple_result",
 }
 
 /// How one of them is written.
@@ -454,6 +459,12 @@ impl Words {
         let knows = |form: &Form| form.parts.iter().flatten().all(|(part, _)| part.is_some());
         let can = self.says[say as usize].as_ref().is_some_and(knows);
         can || self.lacks::<()>(SAYS[say as usize]).is_some()
+    }
+
+    /// Whether this is among what it wants to know for that.
+    pub(crate) fn asks(&self, say: Say, part: Part) -> bool {
+        let form = self.says[say as usize].as_ref();
+        form.is_some_and(|form| form.parts.contains(&Some((Some(part), false))))
     }
 
     /// Whether it says such things.
