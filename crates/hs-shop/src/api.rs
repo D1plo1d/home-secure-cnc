@@ -739,10 +739,12 @@ impl<F: Files> Shop<F> {
                             j.count("left", minutes.into());
                         }
                         // The only one that whoever watches can be shown from here.
-                        j.yes(
-                            "seen",
-                            i == 0 && self.camera.is_some() && self.through.is_none(),
-                        );
+                        let there = i == 0 && self.camera.is_some();
+                        match &self.through {
+                            // A device of its own: that one shows itself.
+                            Some(through) if there => j.text("through", &hex(&through.camera)),
+                            _ => j.yes("seen", there),
+                        }
                     });
                 }
             });
