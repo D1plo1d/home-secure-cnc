@@ -105,7 +105,7 @@ pub const PAIRED: [&str; 13] = [
 
 /// What some of them know of the air besides how warm it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Air {
+pub struct Weather {
     /// How damp it is, in percent of what it can be.
     pub damp: Option<f32>,
     /// How high its pressure is, in hPa.

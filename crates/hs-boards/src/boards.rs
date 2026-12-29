@@ -2,6 +2,7 @@
 
 //! All boards that a printer has of its own, and the ways to them.
 
+use crate::behind::Print;
 use crate::board::{Board, Felt, Moves, Step, Way};
 use crate::program::Program;
 use crate::wiring::{At, BOARDS, LINES, Takes, Wiring};
@@ -9,8 +10,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    Air, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
-    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weighed, Weight,
+    BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weather, Weighed, Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -59,6 +60,8 @@ pub struct Boards {
     /// What is being found out.
     wanted: Option<Want>,
     shakes: bool,
+    /// See [`Self::rounds`].
+    rounds: u32,
 }
 
 impl Boards {
@@ -77,6 +80,7 @@ impl Boards {
             Board::new(i as u8, way, motors, wiring.pulls, now)
         });
         let mut out = Self {
+            rounds: 0,
             boards: boards.collect(),
             takes: wiring.takes(),
             wiring: wiring.clone(),
@@ -263,9 +267,9 @@ impl Boards {
     }
 
     /// What some of them know of the air besides, by which of the machine's sensors they are.
-    pub fn airs(&self) -> impl Iterator<Item = (usize, Air)> {
+    pub fn airs(&self) -> impl Iterator<Item = (usize, Weather)> {
         let all = self.boards.iter().flat_map(Board::airs);
-        all.filter(|(_, air)| *air != Air::default())
+        all.filter(|(_, air)| *air != Weather::default())
     }
 
     /// Has one of their accelerometers measure what `Controller::shakes` wants to know, and hands
@@ -308,6 +312,31 @@ impl Boards {
         says && self.shakes
     }
 
+    /// How fast their fans turn, for `hs_cnc::Controller::set_turns`.
+    pub fn turns(&self, now: u64) -> [u16; hs_cnc::FANS] {
+        let mut out = [hs_cnc::UNKNOWN; hs_cnc::FANS];
+        for board in &self.boards {
+            board.turns(now, &mut out);
+        }
+        out
+    }
+
+    /// The salt with which the firmware of what heats a bed from the mains is to be made out, if that waits for it:
+    /// the SHA-256 of its four bytes, the lowest first, and all of the firmware.
+    pub fn wants(&self) -> Option<u32> {
+        let mut all = self.boards.iter().filter_map(Board::behind);
+        all.find_map(|behind| behind.wants())
+    }
+
+    /// What has come of that, or that nobody has that firmware.
+    pub fn made_out(&mut self, salt: u32, print: Option<Print>) {
+        for behind in self.boards.iter_mut().filter_map(Board::behind_mut) {
+            if behind.wants() == Some(salt) {
+                behind.answer(salt, print);
+            }
+        }
+    }
+
     /// For how long the head has been held up in a print, for `Inputs::crash`.
     pub fn crash(&self, now: u64) -> Option<f32> {
         self.boards.iter().find_map(|board| board.crash(now))
@@ -332,6 +361,23 @@ impl Boards {
         }
         let want = wanted?;
         self.boards.iter_mut().find_map(|board| board.got(want))
+    }
+
+    /// For `Inputs::rounds`: where in a round of their magnets the motors of X, Y and Z stand, from the time on that
+    /// `Controller::rounds` is another number.
+    pub fn rounds(&mut self, wanted: u32) -> Option<hs_cnc::Rounds> {
+        if core::mem::replace(&mut self.rounds, wanted) != wanted {
+            self.boards.iter_mut().for_each(Board::measure);
+            return None;
+        }
+        let mut out = [None; 3];
+        let known = |board: &Board| board.rounds(&mut out);
+        (self.boards.iter().all(known) && wanted > 0).then_some(out)
+    }
+
+    /// For `Inputs::jumped`: how many seconds ago the filament has shown that it is stuck.
+    pub fn jumped(&mut self, now: u64) -> Option<f32> {
+        self.boards.iter_mut().find_map(|board| board.jumped(now))
     }
 
     /// The next that what feels the bed has said, if one of them has that, for `Inputs::weighs`.
@@ -431,6 +477,18 @@ impl Boards {
         inputs.presses = presses.map_or((false, 0.0), |felt| (felt.low == closes[5], late(felt)));
         if filament.is_none() && self.takes.feels >> 4 & 1 != 0 {
             inputs.no_filament = false;
+        }
+        let mut cells = self
+            .wiring
+            .boards
+            .iter()
+            .filter_map(|board| board.cell.as_ref());
+        if cells.any(|cell| cell.second().is_some()) {
+            // As well as a switch beside the spool, or in its place.
+            let hall = self.boards.iter().find_map(Board::hall);
+            inputs.hall = hall.map(|(says, _)| says);
+            let is_gone = hall.is_some_and(|(_, is_there)| is_there == Some(false));
+            inputs.no_filament = inputs.no_filament && filament.is_some() || is_gone;
         }
         inputs.armed = self.boards.iter().all(Board::is_armed).then_some(self.arms);
     }

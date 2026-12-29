@@ -17,6 +17,7 @@ extern crate alloc;
 extern crate std;
 
 mod ahead;
+mod air;
 mod bend;
 mod config;
 mod controller;
@@ -36,16 +37,17 @@ mod tables;
 mod want;
 
 pub use ahead::Ahead;
+pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, LOAD_CELL, Settings, Why, Wrong, eddy, ends_of, feels_itself, motors_of,
-    scale_pin, scales, sensor_of, setting, steps_per_mm,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, ends_of,
+    feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
 };
 #[cfg(feature = "lent")]
 pub use controller::Space;
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
-    Rooms, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Told, Trouble, Weighed,
+    Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Told, Trouble, Weighed,
 };
 pub use extra::{
     BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras,
@@ -62,14 +64,15 @@ pub use motor::{
     Role, Rows,
 };
 pub use pin::{
-    BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
+    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does,
+    FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
     BedArea, Eddy, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile,
     Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
-pub use sense::{Air, CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};
+pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
 pub use shake::{ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
 pub use swell::{Swelling, Twist};
 pub use want::{Gathered, Got, SCALES, Want, Weight};

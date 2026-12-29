@@ -640,7 +640,8 @@ fn prints_with_everything_on_boards() {
         let (at, known) = (machine.position(), status(&machine).position);
         for i in 0..3 {
             let off = at[i] - f64::from(known[i]);
-            assert!(off.abs() < 0.03, "axis {i} is {off} mm off");
+            // A switch is looked at once in a while: how late that is depends on when.
+            assert!(off.abs() < 0.04, "axis {i} is {off} mm off");
         }
         let mut wired = wired(&text);
         wired.blocks[0].set(200.0);
@@ -1318,7 +1319,8 @@ fn chips_have_lights_pins_and_sensors() {
         ("0 8".into(), "255".into())
     );
 
-    let pressed = |machine: &Machine| status(machine).buttons;
+    // The last two are none: a door, and the power.
+    let pressed = |machine: &Machine| status(machine).buttons & 0x3f;
     assert_eq!(pressed(&machine), 0);
     for (which, is) in [(0, 1), (1, 2)] {
         machine.buttons[which] = true;

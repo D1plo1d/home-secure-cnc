@@ -140,7 +140,9 @@ pub(crate) fn laters(sections: &[Section]) -> Result<alloc::vec::Vec<Later>, Err
 }
 
 fn is_sensor(name: &str) -> bool {
-    name.starts_with("filament_switch_sensor ") || name.starts_with("filament_motion_sensor ")
+    name.starts_with("filament_switch_sensor ")
+        || name.starts_with("filament_motion_sensor ")
+        || name.starts_with("hx71x_filament_sensor ")
 }
 
 fn milliseconds(seconds: f32) -> u32 {

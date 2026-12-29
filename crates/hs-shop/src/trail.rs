@@ -16,7 +16,9 @@ use crate::Job;
 use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
-use hs_cnc::{BED, Command, Ended, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status};
+use hs_cnc::{
+    BED, Boards, Command, Ended, Fault, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status,
+};
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
@@ -32,6 +34,11 @@ const LEAST: u32 = 200;
 /// For how long the nozzle's temperature has to be known before anything moves for it, in
 /// milliseconds.
 const SURE: u32 = 300;
+/// For how long everything has to be there again before it goes on by itself, in milliseconds, and how much colder the
+/// bed may be at most, °C: Prusa's.
+const SETTLED: u32 = 2000;
+const COLDER: f32 = 10.0;
+const PATIENT: u32 = 15_000;
 
 /// Where a print is.
 #[derive(Clone, Debug)]
@@ -43,6 +50,8 @@ pub(crate) struct Trail {
     is_off: bool,
     /// The power has just come back: the nozzle may still be hot enough to go off the print.
     is_new: bool,
+    /// The power has gone, and it was known when: it may go on by itself.
+    is_sure: bool,
     /// Since when its temperature is known.
     known: Option<u32>,
     /// How often it was written down, and when last.
@@ -64,6 +73,7 @@ impl Trail {
             is_old: false,
             is_off: false,
             is_new: false,
+            is_sure: false,
             known: None,
             count: 0,
             last: None,
@@ -83,6 +93,10 @@ impl Trail {
         let Some(last) = self.last else {
             return true;
         };
+        // The power goes, and this is where it can go on from.
+        if self.place.stands.is_some() {
+            return true;
+        }
         let since = now.wrapping_sub(last);
         // A layer that has begun may lie where the one below it ended. That is where somebody
         // would say how high the print is, and it would be one layer off.
@@ -129,6 +143,7 @@ fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
         made: place.made.concat(),
         z: place.z,
         raised: place.raised,
+        stands: place.stands,
         left_out: {
             let all = place.left_out.iter().flatten();
             all.flat_map(|(object, at)| [*object, *at]).collect()
@@ -207,6 +222,7 @@ fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
         ],
         z: trail.z,
         raised: trail.raised,
+        stands: trail.stands,
         left_out: {
             let mut all = trail.left_out.as_chunks().0.iter();
             core::array::from_fn(|_| all.next().map(|[object, at]| (*object, *at)))
@@ -225,6 +241,7 @@ impl<F: Files> Shop<F> {
         let station = &mut self.stations[i];
         let trail = station.trail.get_or_insert_with(|| Trail::new(place));
         (trail.place, trail.is_old, trail.is_off) = (place, false, false);
+        (trail.is_sure, trail.known) = (place.stands.is_some(), None);
         if self.files.keeps() != Keeps::Lasting || !trail.is_due(now, status) {
             return;
         }
@@ -291,7 +308,7 @@ impl<F: Files> Shop<F> {
         let stopped = matches!(status.state, State::Stopped(_));
         if ended != Ended::Cancelled || !(old || stopped) {
             self.forget_place(i);
-        } else if stopped {
+        } else if stopped && !self.lost_power(i, status) {
             self.let_cool(i);
         }
     }
@@ -323,7 +340,10 @@ impl<F: Files> Shop<F> {
     /// Keeps it at that. Nothing else gets warm by itself.
     pub(crate) fn rest_bed(&mut self, i: usize, drive: &mut dyn Drive) {
         let status = drive.status();
-        if matches!(status.state, State::Stopped(_)) && self.can_go_on(i) {
+        if matches!(status.state, State::Stopped(_))
+            && self.can_go_on(i)
+            && !self.lost_power(i, &status)
+        {
             // Somebody has pressed Stop, or a heater did not do as it should.
             self.let_cool(i);
         }
@@ -375,6 +395,56 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Whether a machine has stopped as its board has gone with the power, and that was known before.
+    fn lost_power(&self, i: usize, status: &Status) -> bool {
+        let trail = self.stations.get(i).and_then(|s| s.trail.as_ref());
+        matches!(status.state, State::Stopped(Fault::Board(..)))
+            && trail.is_some_and(|it| it.is_sure)
+    }
+
+    /// The power is back, and the nozzle was off the print before it went, at a height that is known. So nothing has
+    /// happened to that, and nobody is needed: it goes on by itself unless the bed has got cold, as with Prusa's firmware.
+    /// Then what is on it may have come off.
+    pub(crate) fn goes_on(&mut self, i: usize, drive: &mut dyn Drive) {
+        if !self.can_go_on(i) {
+            return;
+        }
+        let status = drive.status();
+        let is_lost = self.lost_power(i, &status);
+        let now = self.now;
+        let station = &mut self.stations[i];
+        let installed = station.installed;
+        let Some(trail) = station.trail.as_mut().filter(|trail| trail.is_sure) else {
+            return;
+        };
+        let is_there = matches!(status.boards, Boards::None | Boards::Ready) && !status.cut;
+        if !is_there || !installed || !(is_lost || status.state == State::Idle) {
+            trail.known = None;
+            return;
+        }
+        let since = now.wrapping_sub(*trail.known.get_or_insert(now));
+        if since < SETTLED {
+            return;
+        }
+        if is_lost {
+            let _ = drive.command(Command::Clear);
+            return;
+        }
+        let wanted = trail.place.heat[BED];
+        if wanted - status.heat[BED] >= COLDER {
+            // What a sensor says at first may be too low.
+            if since < PATIENT {
+                return;
+            }
+            // Somebody has to have a look.
+            trail.is_sure = false;
+            self.let_cool(i);
+        } else {
+            // With its door open, say, it is tried again.
+            let _ = self.take_up(i, drive);
+        }
+    }
+
     /// Whether the nozzle is off the print already that could go on.
     pub fn is_aside(&self, i: usize) -> bool {
         let trail = self.stations.get(i).and_then(|s| s.trail.as_ref());
@@ -419,6 +489,7 @@ impl<F: Files> Shop<F> {
                     is_old: true,
                     is_off: trail.off,
                     is_new: true,
+                    is_sure: place.stands.is_some() && !trail.off,
                     count: trail.count,
                     wrote: Some(place),
                     // This one stays until there is something in the other.
@@ -460,7 +531,10 @@ impl<F: Files> Shop<F> {
         };
         drive.return_to(&trail.place)?;
         (trail.is_old, trail.is_off, trail.is_new) = (true, false, false);
+        trail.is_sure = false;
         station.work = Work::Making(job);
+        // From now on that is not true any more.
+        trail.place.stands = None;
         if core::mem::take(&mut trail.place.raised) > 0.0 && self.files.keeps() == Keeps::Lasting {
             // It goes back over the print.
             self.write_place(i, &job);
@@ -511,6 +585,7 @@ mod tests {
                 made: [[10.0, 20.0, 0.2], [30.0, 40.0, 5.0]],
                 z: 4.8,
                 raised: 10.0,
+                stands: mesh.map(|_| 14.25),
                 left_out: core::array::from_fn(|i| (i < 2).then_some((7 + i as u32, 99))),
             };
             let bytes = write(&place, &job, 9, mesh.is_some());
@@ -524,6 +599,7 @@ mod tests {
             );
             assert_eq!((back.fan, back.speed, back.zero), (0.5, 1.2, place.zero));
             assert_eq!((back.made, back.z, back.raised), (place.made, 4.8, 10.0));
+            assert_eq!(back.stands, place.stands);
             assert_eq!(back.left_out, place.left_out);
             assert_eq!((back.head, back.heads), (place.head, place.heads));
             assert_eq!(back.feeds, place.feeds);

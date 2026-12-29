@@ -8,7 +8,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use hs_cnc::{Air, BED, Ended, NOZZLE, Stands, Told, Words};
+use hs_cnc::{BED, Ended, NOZZLE, Stands, Told, Weather, Words};
 
 use crate::Macros;
 use crate::config::typed;
@@ -318,7 +318,7 @@ impl Printer<'_> {
         let [now, ..] = *self.stands.extras.get(at)?;
         let mut airs = self.stands.airs.iter().flatten();
         let air = airs.find(|(which, _)| usize::from(*which) == at);
-        let air = air.map_or(Air::default(), |(_, air)| *air);
+        let air = air.map_or(Weather::default(), |(_, air)| *air);
         let known = |is: Option<f32>, digits: f64| {
             let is = f64::from(is.unwrap_or(0.0));
             float(libm::round(is * digits) / digits)
@@ -411,6 +411,7 @@ impl Printer<'_> {
         let watches = |name: &str| {
             name.starts_with("filament_switch_sensor ")
                 || name.starts_with("filament_motion_sensor ")
+                || name.starts_with("hx71x_filament_sensor ")
         };
         let has = |name: &str| {
             let mut sections = self.macros.sections.iter();
@@ -540,7 +541,8 @@ impl Printer<'_> {
                 }),
             ]),
             _ if name.starts_with("filament_switch_sensor ")
-                || name.starts_with("filament_motion_sensor ") =>
+                || name.starts_with("filament_motion_sensor ")
+                || name.starts_with("hx71x_filament_sensor ") =>
             {
                 Value::named([
                     (

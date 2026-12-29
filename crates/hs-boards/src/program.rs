@@ -8,9 +8,11 @@
 //! All that a board is told, put together by the core with the network from what is wired to it
 //! and from what it says that it understands. The core with the motors only has to say it.
 
+use crate::behind::Behind;
 use crate::cell::{Cell, Is};
 use crate::driver::Driver;
 use crate::expander::Expander;
+use crate::fans::{Counter, Level};
 use crate::lights::{Lights, Shines};
 use crate::scale::Chip;
 use crate::shakes::Shakes;
@@ -20,7 +22,7 @@ use crate::wiring::{self, Accelerometer, Board, Glow, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Air, Does, Ohms, PRESSED, SWITCHES, Thermistor};
+use hs_cnc::{Does, Ohms, PRESSED, SWITCHES, Thermistor, Weather};
 
 /// In seconds. A heater goes off by itself if it is not told for so long: Klipper's.
 const HEATS: f32 = 3.0;
@@ -108,7 +110,7 @@ pub(crate) struct Sensor {
     /// What it is about to be told if it speaks by two wires, which `oid` is then.
     pub talk: Option<Talk>,
     /// What that says besides how warm it is.
-    pub air: Air,
+    pub air: Weather,
 }
 
 /// What is known of a switch.
@@ -196,6 +198,11 @@ pub struct Program {
     pub(crate) cell: Option<Cell>,
     /// The other load cells.
     pub(crate) balances: Vec<Cell>,
+    /// The pins that say how fast fans turn, and switches that say it by their voltage.
+    pub(crate) counters: Vec<Counter>,
+    pub(crate) levels: Vec<Level>,
+    /// What hangs behind it.
+    pub(crate) behind: Option<Behind>,
     /// [`Board::crash`].
     pub(crate) crash: bool,
 }
@@ -504,6 +511,9 @@ impl Program {
             shakes: Vec::new(),
             cell: None,
             balances: Vec::new(),
+            counters: Vec::new(),
+            levels: Vec::new(),
+            behind: None,
             crash: board.crash,
         };
         for (bus, pins) in &board.sercoms {
@@ -541,6 +551,18 @@ impl Program {
             maker.pair(oid, &chip.pair)?;
             (words.can(Say::PairSend) || words.can(Say::OldPairSend)).then_some(())?;
             out.expanders.push(Expander::new(oid));
+        }
+        if let Some(behind) = &board.behind {
+            let (pin, level) = &behind.speaks;
+            let parts = [
+                (P::SpeaksOn, words.pin(&pin.name)?),
+                (P::Baud, behind.baud),
+                (P::SpeaksAt, u32::from(*level != pin.inverted)),
+            ];
+            maker.tell(Say::ConfigBehind, &parts, &[])?;
+            words.can(Say::Behind).then_some(())?;
+            words.tells(Hear::Behind).then_some(())?;
+            out.behind = Some(Behind::new(behind.set));
         }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;
@@ -658,7 +680,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, motor.number, driver);
+                    self.add_driver(oid, motor, driver);
                     for by in select {
                         let known = switches.iter().find(|(known, _)| *known == by.name);
                         let switch = match known {
@@ -690,7 +712,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, motor.number, driver);
+                    self.add_driver(oid, motor, driver);
                 }
             }
         }
@@ -857,6 +879,9 @@ impl Program {
         for hear in [Hear::Shakes, Hear::Counted, Hear::Pushed] {
             words.tells(hear).then_some(())?;
         }
+        if is.second().is_some() {
+            words.can(Say::Both).then_some(())?;
+        }
         let [reads, stops, filter, sync] = [(); 4].map(|()| maker.oid());
         let wires;
         match is {
@@ -913,14 +938,20 @@ impl Program {
         Some(())
     }
 
-    fn add_driver(&mut self, oid: u32, motor: u8, driver: &crate::wiring::Driver) {
+    fn add_driver(
+        &mut self,
+        oid: u32,
+        motor: &crate::wiring::Motor,
+        driver: &crate::wiring::Driver,
+    ) {
         let (address, chain) = match &driver.wires {
             Wires::Uart { address, .. } => (Some(*address), [1, 1]),
             Wires::Spi { chain, .. } => (None, *chain),
         };
         let registers = driver.registers.clone();
-        self.drivers
-            .push(Driver::new([oid, motor.into()], address, chain, registers));
+        let mut new = Driver::new([oid, motor.number.into()], address, chain, registers);
+        new.backwards = motor.dir.inverted;
+        self.drivers.push(new);
     }
 
     /// A pin that others are measured by, once for all of them. Which of the sensors that is.
@@ -945,7 +976,7 @@ impl Program {
             first: Vec::new(),
             anew: false,
             talk: None,
-            air: Air::default(),
+            air: Weather::default(),
         });
         Some(at)
     }
@@ -972,7 +1003,7 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::new(*kind, *how)),
-                air: Air::default(),
+                air: Weather::default(),
             });
             return Some(());
         }
@@ -995,7 +1026,7 @@ impl Program {
                 first: Vec::new(),
                 anew: false,
                 talk: Some(Talk::measures(converter.how)),
-                air: Air::default(),
+                air: Weather::default(),
             });
             return Some(());
         }
@@ -1024,6 +1055,11 @@ impl Program {
             });
             return Some(());
         }
+        if let Some(place) = crate::behind::place(&job.does, &job.pin.name) {
+            let behind = self.behind.as_mut()?;
+            behind.jobs.push((job.does, place, inverted));
+            return Some(());
+        }
         let pin = maker.words.pin(&job.pin.name)?;
         match job.does {
             Does::Feels(at) if let Some(ohms) = job.ohms => {
@@ -1043,6 +1079,48 @@ impl Program {
                     last: (None, 0),
                     pressed: None,
                 });
+            }
+            Does::Feels(at) if job.range.is_some() => {
+                (usize::from(at) < SWITCHES).then_some(())?;
+                maker.words.can(Say::Analog).then_some(())?;
+                let oid = maker.oid();
+                maker.tell(Say::ConfigAnalog, &[(P::Oid, oid), (P::Pin, pin)], &[])?;
+                self.levels.push(Level {
+                    at,
+                    oid,
+                    range: job.range?,
+                    begun: false,
+                    is: None,
+                });
+            }
+            Does::Turns(fan, pulses) => {
+                maker.words.can(Say::Counts).then_some(())?;
+                maker.words.tells(Hear::Counter).then_some(())?;
+                let known = self.counters.iter().position(|it| it.pin == pin);
+                let at = match known {
+                    Some(at) => at,
+                    None => {
+                        let oid = maker.oid();
+                        let parts = [
+                            (P::Oid, oid),
+                            (P::Pin, pin),
+                            (P::Pull, i32::from(job.pin.pull) as u32),
+                        ];
+                        maker.tell(Say::ConfigCounter, &parts, &[])?;
+                        self.counters.push(Counter::new(oid, pin));
+                        self.counters.len() - 1
+                    }
+                };
+                let level = job.select.as_ref().is_some_and(|select| !select.inverted);
+                if let Some(select) = &job.select
+                    && self.counters[at].select.is_none()
+                {
+                    let select = maker.words.pin(&select.name)?;
+                    maker.words.can(Say::Set).then_some(())?;
+                    self.counters[at].select = Some(maker.out(select, level, level, 0.0)?);
+                }
+                let mut fans = self.counters[at].fans.iter_mut();
+                *fans.find(|fan| fan.is_none())? = Some((fan, pulses, level));
             }
             Does::Feels(at) => {
                 (usize::from(at) < SWITCHES).then_some(())?;
@@ -1104,7 +1182,7 @@ impl Program {
                     first: first.clone(),
                     anew: true,
                     talk: None,
-                    air: Air::default(),
+                    air: Weather::default(),
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
@@ -1143,7 +1221,7 @@ impl Program {
                     first: Vec::new(),
                     anew: false,
                     talk: None,
-                    air: Air::default(),
+                    air: Weather::default(),
                 });
             }
             Does::Chain(which, count, order) => {

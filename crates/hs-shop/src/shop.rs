@@ -7,6 +7,7 @@ use crate::line::Order;
 use crate::rolls::END;
 use crate::share::key_of;
 use crate::slicer::{Beside, Giving, Held, Role, Slicer};
+use crate::stock::Stock;
 use crate::{
     Beyond, Can, File, Fit, Guide, HERE, Job, Key, Material, Names, Naming, Never, NewRoll, Ons,
     Package, Queue, Reach, Roll, RollId, Scanner, Shape, Share, Shared, Size, Spot, SpotPlace,
@@ -26,6 +27,9 @@ use hs_shake::Finder;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
 pub const PARKS: f32 = 30.0;
+
+/// What gives off fumes that a filter should take out of the air, by Prusa's list.
+const FUMES: [&str; 7] = ["ASA", "PC", "ABS", "HIPS", "PP", "FLEX", "TPU"];
 
 /// A machine, however it is reached.
 pub trait Drive {
@@ -69,6 +73,13 @@ pub trait Drive {
     /// Hands over what an accelerometer has measured since it was last asked:
     /// `hs_boards::Boards::shake`.
     fn shaken(&mut self, _tell: &mut dyn FnMut(&Shaken)) {}
+    /// The salt with which the firmware of a board of Prusa's is to be made out, if one asks for that:
+    /// `hs_boards::Boards::wants`.
+    fn wants_print(&self) -> Option<u32> {
+        None
+    }
+    /// What has come of that, or that the firmware is not here.
+    fn made_out(&mut self, _salt: u32, _print: Option<hs_boards::Print>) {}
     /// Makes it a printer that keeps its own firmware, or tells it that this one is to be
     /// found elsewhere now. False if it can be no such thing.
     fn reach(&mut self, _to: &Reach) -> bool {
@@ -776,6 +787,8 @@ pub struct Shop<F> {
     /// What others can do something about, and have not been told.
     pub(crate) happened: Vec<&'static str>,
     pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
+    /// Somebody at what a board of this machine wants to know: `see_to_stock`.
+    stock: Option<(usize, Stock)>,
     /// The machines.
     pub stations: Vec<Station>,
     /// What there is to make.
@@ -874,6 +887,7 @@ impl<F: Files> Shop<F> {
         Self {
             people: None,
             happened: Vec::new(),
+            stock: None,
             most_machines: count,
             relays: false,
             codes: Vec::new(),
@@ -1593,7 +1607,26 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Says what firmware one of its boards is to have, if that asks.
+    fn see_to_stock(&mut self, i: usize, drive: &mut dyn Drive) {
+        let mine = self.stock.take_if(|(at, _)| *at == i);
+        let Some(salt) = drive.wants_print() else {
+            return;
+        };
+        if self.stock.is_some() {
+            // One after the other.
+            return;
+        }
+        let known = mine.map(|(_, stock)| stock).filter(|it| it.salt == salt);
+        let mut stock = known.unwrap_or_else(|| Stock::new(salt, &mut self.files));
+        match stock.work(&mut self.files) {
+            Some(print) => drive.made_out(salt, print),
+            None => self.stock = Some((i, stock)),
+        }
+    }
+
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
+        self.see_to_stock(i, drive);
         if let Some(beyond) = drive.beyond().filter(|beyond| beyond.there) {
             self.hear_places(i, &beyond.places);
         }
@@ -1650,6 +1683,7 @@ impl<F: Files> Shop<F> {
         }
         self.rest_bed(i, drive);
         self.put_aside(i, drive);
+        self.goes_on(i, drive);
         let station = &mut self.stations[i];
         let Some(guide) = &mut station.guide else {
             return;
@@ -2119,6 +2153,13 @@ impl<F: Files> Shop<F> {
         if let Some(feeds) = feeds {
             drive.command(Command::Feeds(feeds))?;
         }
+        // What a filter is for, if there is one.
+        let fumes = file.needs.strands().any(|(_, material, _)| {
+            // `ABS-GF` is as ABS there.
+            let kind = material.kind.split(['-', ' ', '+']).next();
+            kind.is_some_and(|kind| FUMES.contains(&kind))
+        });
+        let _ = drive.command(Command::Fumes(fumes));
         drive.command(Command::Start(file.len))?;
         let count = file.needs.strands().count();
         let station = &mut self.stations[i];

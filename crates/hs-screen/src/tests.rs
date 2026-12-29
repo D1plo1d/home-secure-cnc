@@ -199,6 +199,7 @@ impl Stage {
             made: [[0.0; 3], [100.0, 100.0, 20.0]],
             z: 20.0,
             raised: 0.0,
+            stands: None,
             left_out: [None; hs_cnc::OUT],
         });
         let status = &mut self.drive.status;

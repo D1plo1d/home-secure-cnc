@@ -123,8 +123,10 @@ Sovol's own macros as they come.
 
 ## A nozzle that weighs what it touches
 
-With `[load_cell_probe]` and `endstop_pin: probe:z_virtual_endstop` the nozzle finds the bed by itself, with an HX711 or
-HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings are Klipper's.
+With `[load_cell_probe]` and `endstop_pin: probe:z_virtual_endstop` the nozzle finds the bed by itself, with an HX711,
+HX717, CS1237, ADS1220 or ADS131M02 (M04) on the board that Z's motors are on, as on Prusa's CORE One. The settings are
+Klipper's, and so are the commands: `LOAD_CELL_CALIBRATE` finds out what it counts for a gram, and until somebody has done
+that Z does not home by it. `LOAD_CELL_TEST_TAP` has you tap the nozzle to see that it is felt.
 
 - Before each touch it is made out how the cell stands at rest. The board stops Z by itself once it is pushed by
   `trigger_force` more.
@@ -132,7 +134,13 @@ HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings 
   just gone is where the bed is. The sums are Klipper's.
 - If the cell says nothing, or it is pushed by more than `force_safety_limit`, everything stops. That counts from
   `reference_tare_counts`, or with `force_safety_limit_from_tare: True` from how it stands before each touch.
-- Klipper's filters (`drift_filter_cutoff_frequency` and the like) are not there: settings with them are refused.
+- What makes it drift, and what buzzes, the board takes away before it looks, with Klipper's settings
+  (`drift_filter_cutoff_frequency`, `buzz_filter_cutoff_frequency`, `notch_filter_frequencies`).
+- `PROBE TRIGGER_FORCE=50`, `FORCE_SAFETY_LIMIT` and `TARE_TIME` count for that command.
+
+`[load_cell name]` is a scale by itself: under a spool, say. `LOAD_CELL_READ`, `LOAD_CELL_TARE`, `LOAD_CELL_CALIBRATE` and
+`LOAD_CELL_DIAGNOSTIC` with `LOAD_CELL=name` are Klipper's, and macros see `printer['load_cell name'].force_g`. There can
+be four.
 
 In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
 
@@ -164,6 +172,98 @@ on counts how fast. The settings and the commands are Klipper's, and so are the 
 
 In simulation, with Klipper's own code on the board, it finds the bed to 0.003 mm standing still or going past, and to
 0.01 mm by touching.
+
+## Boards of Prusa's behind the board
+
+On a Prusa CORE One the fans, the lights and the sensor of the chamber hang on a second board, and the bed of a CORE One L on
+a third behind that. Both keep Prusa's firmware. PrintSpool speaks to them through the first, on their own wire
+(RS-485, Modbus), which takes the `puppybus_txrx` of
+[coreone-indx-klipper](https://github.com/hyiger/coreone-indx-klipper) on that. In the settings:
+
+```ini
+[puppybus]
+de_pin: PB7
+port_control: False      # the board has their power on from the start
+
+[stock_extension]        # as in coreone-indx-klipper
+[fan_generic chamber_fans]
+pin: stock_extension:fan1, stock_extension:fan2
+[temperature_sensor chamber]
+sensor_type: stock_extension
+
+[stock_ac_controller]    # a CORE One L: this one is PrintSpool's own
+[heater_bed]
+heater_pin: stock_ac_controller:bed
+sensor_type: stock_ac_controller
+min_temp: 5
+max_temp: 125
+```
+
+| | What there is |
+|---|---|
+| `stock_extension:` | `fan1`, `fan2`, `fan3`, `white_led`, `led_red`, `led_green`, `led_blue`, `led_white`, `usb_power`, and as switches `filament` and `filament1` to `filament8` |
+| `stock_ac_controller:` | `bed`, `bed_fan`, `psu_fan`, `led_red`, `led_green`, `led_blue`, `led_white`, `progress` |
+
+If the second is still in its bootloader it is started, as Prusa's firmware does it. It is asked how things are four times
+a second, and told what it is to do when that changes and three times a second besides, as the third takes that for a sign
+that somebody is there. While the first speaks with one of them it hears nothing for some five milliseconds, so everything
+that has a time is told it 20 ms earlier. While the nozzle feels for the bed they are only asked every second.
+
+A bed like that has no `control`: it is told how hot to be. It is watched as any other (`[verify_heater]`).
+
+## A machine that is closed
+
+What a chamber needs is as Prusa's firmware does it, and the sections are called as in
+[coreone-indx-klipper](https://github.com/hyiger/coreone-indx-klipper). They go by fans and a sensor on whatever board.
+
+```ini
+[chamber_cooling]                 # M141 S40: how warm it is to be at most; M191 waits for that
+fans: fan_generic chamber_fans
+max_auto_speed: 0.4
+[chamber_filtration]              # for what gives off fumes, and M147
+fans: fan_generic filtration_fan
+[chamber_protection]              # all fans go from the first on, everything that heats is off from the second on
+fans: fan_generic chamber_fans, fan_generic filtration_fan
+overheating_temp: 60
+critical_temp: 65
+[door_sensor]                     # pressed while it is shut
+pin: PF5
+analog_range: 0, 3333
+analog_pullup_resistor: 10000
+[home_secure]
+fan_numbers: 3=chamber_fans, 4=filtration_fan, 5=bed_fan    # M106 P3 and so on
+```
+
+- Fans see to themselves until `M106 P3 S…` or `SET_FAN_SPEED` says otherwise, for that job, or until `M106 P3 R`. Without
+  a target they are off.
+- If the job waits for a chamber that does not get as warm as it should, the app can have it go on.
+- **A door that opens in a print pauses it**, and it goes on by itself once that is shut. If something moves without a job,
+  everything is switched off. With the door open nothing is started.
+
+**Fans that do not turn.** `tachometer_pin` and `tachometer_ppr` are Klipper's. If two fans share the pin, as on Prusa's
+xBuddy, `tachometer_select_pin` is what says whose turn it is. A fan that gets all of its power and stands still for five
+seconds is named in the app. If that is the one for the print or the nozzle's own, the print pauses, and in the second
+case the nozzle goes off. One that only gets some of its power cannot be told by its pulses, but for those behind Prusa's
+board, which counts by itself.
+
+## Filament, on the load cell's chip
+
+Prusa's print heads have a magnet that filament moves out of the way, and what feels that is on the second channel of the
+chip that the nozzle weighs with. The Klipper for the xBuddy measures both in turn, twelve times the one and once the other.
+While the nozzle feels the bed there is only the one.
+
+```ini
+[hx71x_filament_sensor extruder]
+# fs_ref_nins and fs_ref_ins: what it says without filament, and with some. Each printer has its own
+[estall_detect]                   # filament that is stuck
+detection_threshold: 700000
+```
+
+- **What it says** has to be found out once: `FSENSOR_CALIBRATE STATE=NINS` with no filament in the head, `FSENSOR_CALIBRATE STATE=INS`
+  with some, then `SAVE_CONFIG`. `FSENSOR_READ` says what it says now. Before that it counts for nothing.
+- **Stuck filament.** The motor pushes, the filament does not go, and the head is pushed up until the motor slips. That is a jump
+  in what the load cell says. Three within a few seconds, while filament is pushed forward, pause the print. How big a jump that is, and what its shape is,
+  is as in Prusa's firmware.
 
 ## The head runs into something
 

@@ -5,12 +5,19 @@
 # (`tools/klipper/setup.sh`). With a commit, of that Klipper instead, and from elsewhere if that
 # is not in Klipper's own:
 #   tools/own-board/build.sh <commit> <where to put them> [repository]
+# With "prusa" instead of a commit it is told what the one for Prusa's xBuddy is told, and is put
+# at target/own-board/prusa.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 here=$PWD
 from=target/klipper
 out=${2:-target/own-board}
-if [ -n "${1:-}" ]; then
+prusa=
+if [ "${1:-}" = prusa ]; then
+  prusa=$here/tools/own-board/two-channels.patch
+  out=target/own-board/prusa
+fi
+if [ -n "${1:-}" ] && [ -z "$prusa" ]; then
   from=target/klipper-$1
   if [ ! -d "$from" ]; then
     git init --quiet "$from"
@@ -25,6 +32,9 @@ for way in can serial; do
   mkdir -p "$to"
   cp -r "$from"/{src,lib,scripts,klippy,Makefile} "$to/"
   cd "$to"
+  if [ -n "$prusa" ]; then
+    patch --quiet -p1 < "$prusa"
+  fi
   # Klipper's own simulator has no bus. What it had for a chip stays there and is not built.
   chip=src/simulator
   cp "$here/tools/own-board/board.c" $chip/board.c

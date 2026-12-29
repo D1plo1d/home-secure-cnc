@@ -16,7 +16,7 @@
 use crate::bosch::{Bosch, Chip};
 use crate::voc::Voc;
 use Say::{Again, Long, Read, Write};
-use hs_cnc::Air;
+use hs_cnc::Weather;
 
 /// How long they may be silent until nobody goes by what they have said, in microseconds, and how
 /// long one is left alone that does not answer.
@@ -72,9 +72,9 @@ impl Reading {
     }
 
     /// What there is of that but how warm it is.
-    pub fn air(&self) -> Air {
+    pub fn air(&self) -> Weather {
         let known = |is: f64| (!is.is_nan()).then_some(is as f32);
-        Air {
+        Weather {
             damp: known(self.damp),
             press: known(self.press),
             gas: known(self.gas),

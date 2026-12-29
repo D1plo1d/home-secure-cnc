@@ -8,7 +8,7 @@
 //! ([`Answer`]).
 
 use crate::{
-    Air, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Told, Weight,
+    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Told, Weather, Weight,
 };
 use hs_motion::{AXES, Pace, Room};
 
@@ -114,7 +114,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 19] = [
+        let own: [(bool, &[&str]); 20] = [
             // What people are to see.
             (
                 true,
@@ -132,8 +132,14 @@ impl Names {
                 &["QUERY_ENDSTOPS", "M119", "QUERY_PROBE", "QUERY_BUTTON"],
             ),
             (
-                has("filament_switch_sensor ") || has("filament_motion_sensor "),
+                has("filament_switch_sensor ")
+                    || has("filament_motion_sensor ")
+                    || has("hx71x_filament_sensor "),
                 &["QUERY_FILAMENT_SENSOR", "SET_FILAMENT_SENSOR"],
+            ),
+            (
+                has("hx71x_filament_sensor "),
+                &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
             // What somebody has a hand in.
@@ -277,6 +283,8 @@ pub struct Stands {
     pub extras: [[f32; 3]; EXTRAS],
     /// Filament is not pushed through a nozzle colder than this, °C.
     pub coldest: f32,
+    /// What the filament's sensor in the print head says, if that is on the chip of a load cell.
+    pub hall: Option<i32>,
     /// The part's fan, from 0 to 1.
     pub fan: f32,
     /// The axes that know where they are.
@@ -348,7 +356,7 @@ pub struct Stands {
     pub axes: [Option<(u8, u64, f64)>; hs_motion::LINES],
     /// What some sensors know of the air besides how warm it is, by which of
     /// [`Extras::all`](crate::Extras) they are.
-    pub airs: [Option<(u8, Air)>; 4],
+    pub airs: [Option<(u8, Weather)>; 4],
     /// What load cells have said of late, by which of [`scales`](crate::scales) they are.
     pub weights: [Option<Weight>; SCALES],
 }
@@ -369,6 +377,7 @@ impl Stands {
             heat: [None; 2],
             extras: [[0.0; 3]; EXTRAS],
             coldest: 170.0,
+            hall: None,
             fan: 0.0,
             homed: [false; 3],
             reach: [[0.0; 3]; 2],

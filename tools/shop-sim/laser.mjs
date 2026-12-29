@@ -103,7 +103,7 @@ try {
   await card.getByText("the lid is open").waitFor();
   await press("Start cutting");
   await press("I am next to it: start");
-  await app.getByText("The lid is open: shut it first").waitFor();
+  await app.getByText("It is open: shut the lid or the door first").waitFor();
   await bed("/lid");
   await page.waitForTimeout(400);
   await press("Start cutting");

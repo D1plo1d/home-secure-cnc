@@ -16,8 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-/// A machine as the shop sees it.
-pub struct Rig(pub Machine);
+/// A machine as the shop sees it, and how high its head is, if it says that as the power goes.
+pub struct Rig(pub Machine, pub Option<f32>);
 
 impl Drive for Rig {
     fn status(&self) -> Status {
@@ -33,7 +33,11 @@ impl Drive for Rig {
         self.0.controller.feed(at, bytes)
     }
     fn place(&self) -> Option<Place> {
-        self.0.controller.place()
+        let place = self.0.controller.place()?;
+        Some(Place {
+            stands: self.1,
+            ..place
+        })
     }
     fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
         self.0.controller.return_to(place)
@@ -317,7 +321,7 @@ impl Works {
                     [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],
                 );
                 machine.fed = true;
-                Rig(machine)
+                Rig(machine, None)
             })
             .collect();
         let mut shop = Shop::new(stations, files);

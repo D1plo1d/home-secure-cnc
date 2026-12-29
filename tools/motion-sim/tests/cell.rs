@@ -91,11 +91,12 @@ fn machine_of(text: &str) -> Option<Machine> {
     let boards = Sim::new(&path, &settings, wiring, 0);
     let mut machine = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
     let ready = |machine: &Machine| machine.controller.status().boards == Boards::Ready;
-    assert!(
-        machine.until(20, ready),
-        "{:?}",
-        machine.boards.unwrap().lacks
-    );
+    if !machine.until(20, ready) {
+        // Prusa's has a Klipper of its own, which knows only one kind of chip.
+        let lacks = machine.boards.and_then(|boards| boards.lacks);
+        assert!(path.ends_with("prusa"), "{lacks:?}");
+        return None;
+    }
     Some(machine)
 }
 
@@ -210,7 +211,7 @@ fn any_chip_will_do() {
             continue;
         }
         let Some(mut machine) = machine_of(&text) else {
-            return;
+            continue;
         };
         machine.bed = |x, y| 0.3 + 0.001 * x - 0.0004 * y;
         assert!(

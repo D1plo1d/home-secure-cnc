@@ -14,7 +14,7 @@
 //! samples at a time, and later: when each was taken is made out from how many there have been.
 
 use crate::eddy::{self, Eddy};
-use crate::scale::{Filter, Step};
+use crate::scale::{Chip, Filter, Step};
 use crate::wiring;
 use alloc::vec::Vec;
 use hs_cnc::{Gathered, Weight};
@@ -70,6 +70,16 @@ impl Is {
     }
 }
 
+impl Is {
+    /// What the other channel of a load cell's chip is for.
+    pub(crate) fn second(&self) -> Option<wiring::Second> {
+        match self {
+            Self::Load(cell) => cell.second,
+            Self::Coil(_) => None,
+        }
+    }
+}
+
 /// What the chip of a coil is told or asked before it measures.
 pub(crate) enum Tells {
     /// To set a register.
@@ -98,6 +108,20 @@ struct Gather {
     first: Option<u64>,
     errors: [u32; 2],
 }
+
+/// Which input the other channel is for the chip (B, eight times as strong), and that every so many-th sample is of
+/// that: Prusa's.
+pub(crate) const SECOND: u32 = 4;
+pub(crate) const DUTY: u32 = 13;
+/// How a board that measures both in turn says which it was, that it has not settled again after the other, and
+/// that something is wrong.
+const OF_SECOND: u32 = 1 << 24;
+const STALE: u32 = 1 << 25;
+const NONSENSE: u32 = 3 << 30;
+/// Samples that say nothing yet after the chip was told something else.
+const SETTLES: u64 = 4;
+/// How what five samples say one after the other shows a jump: Prusa's.
+const JUMP: [f32; 5] = [-0.193_981_1, -0.592_259, 0.0, 0.592_259, 0.193_981_1];
 
 /// One of them.
 pub(crate) struct Cell {
@@ -145,6 +169,14 @@ pub(crate) struct Cell {
     errors: [u32; 2],
     late: u32,
     gathers: Option<Gather>,
+    /// It measures both channels in turn.
+    both: bool,
+    /// The last that the other has said, and whether there is filament.
+    hall: [Option<i32>; 3],
+    is_there: Option<bool>,
+    /// The last that this one has said, and which was the last that jumped.
+    last: [f32; 5],
+    jumped: Option<u64>,
 }
 
 /// What a board is told so that it stops at the right moment.
@@ -193,6 +225,22 @@ impl Cell {
             errors: [0; 2],
             late: 0,
             gathers: None,
+            both: false,
+            hall: [None; 3],
+            is_there: None,
+            last: [f32::NAN; 5],
+            jumped: None,
+        }
+    }
+
+    /// Which input the nozzle's is, and how much stronger an HX717 makes it.
+    pub fn gain(&self) -> u32 {
+        match &self.is {
+            Is::Load(cell) => match cell.chip {
+                Chip::Hx(_, _, gain) => gain.into(),
+                _ => 0,
+            },
+            Is::Coil(_) => 0,
         }
     }
 
@@ -376,19 +424,26 @@ impl Cell {
         self.wanted > 0 && now.saturating_sub(self.wanted) < LINGERS
     }
 
-    /// Whether the board is to be told to measure, or to end. `None` if it does what it should.
-    pub fn turns(&mut self, now: u64, wanted: bool) -> Option<bool> {
+    /// Whether the board is to be told to measure, or to end, and to measure both channels. `None` if it does what it
+    /// should. With something on the other channel it always measures, both in turn unless the nozzle feels something.
+    pub fn turns(&mut self, now: u64, wanted: bool, is_ready: bool) -> Option<(bool, bool)> {
         if wanted {
             self.wanted = now;
         }
-        let wants = self.is_wanted(now);
-        if wanted && self.on.is_none() && self.fails == 0 {
+        // One with nothing else to do always says something, for whoever wants to know.
+        let always = is_ready && self.chip().is_some() && self.is.second().is_none();
+        let alone = self.is_wanted(now) || always;
+        let both = self.is.second().is_some() && is_ready && !alone;
+        let wants = alone || both;
+        if wanted && (self.on.is_none() || self.both) && self.fails == 0 {
             // It has all of the time that it takes to begin.
             self.heard = now;
         }
-        if wants == self.on.is_some() || wants && self.is_new() {
+        if wants == self.on.is_some() && (!wants || both == self.both) || wants && self.is_new() {
             return None;
         }
+        self.both = both;
+        (self.hall, self.last, self.jumped) = ([None; 3], [f32::NAN; 5], None);
         self.on = wants.then_some(now);
         self.heard = now;
         (self.count, self.next, self.answered, self.exact) = (0, None, 0, None);
@@ -398,7 +453,7 @@ impl Cell {
             self.told = 0;
         }
         self.samples.clear();
-        Some(wants)
+        Some((wants, both))
     }
 
     /// Whether it says nothing any more, or only what it never should.
@@ -568,6 +623,50 @@ impl Cell {
         Some((begins + which as f64 * self.every(), is))
     }
 
+    /// When the last that jumped was taken, by the board's clock, once for each.
+    pub fn jumped(&mut self) -> Option<f64> {
+        let which = self.jumped.take()?;
+        Some(self.begins()? + which as f64 * self.every())
+    }
+
+    /// What the other channel says, and whether that means that there is filament: as Prusa's has it, nearer to what
+    /// it said with some, and as before while it is about in the middle.
+    pub fn hall(&self) -> Option<(i32, Option<bool>)> {
+        self.is.second()?;
+        Some((self.hall[0]?, self.is_there))
+    }
+
+    /// Filament's sensor has said something.
+    fn hears_second(&mut self, says: i32) {
+        self.hall = [Some(says), self.hall[0], self.hall[1]];
+        let [Some(a), Some(b), Some(c)] = self.hall else {
+            return;
+        };
+        let middle = a.max(b).min(a.min(b).max(c));
+        let Some([without, with]) = self.is.second().and_then(|second| second.knows) else {
+            return;
+        };
+        if !hs_cnc::HALL_SAYS.contains(&middle) {
+            self.is_there = None;
+            return;
+        }
+        let half = (without + with) / 2;
+        if self.is_there.is_none() || (middle - half).abs() >= (with - without).abs() / 6 {
+            self.is_there = Some((middle > half) == (with > half));
+        }
+    }
+
+    /// The nozzle was pushed so hard while filament is pushed through it.
+    fn pushes(&mut self, counts: i32) {
+        self.last.rotate_left(1);
+        self.last[4] = counts as f32;
+        let most = self.is.second().map_or(0.0, |second| second.jump);
+        let jump: f32 = self.last.iter().zip(JUMP).map(|(v, k)| v * k).sum();
+        if most != 0.0 && jump * most.signum() > most.abs() {
+            self.jumped = Some(self.count);
+        }
+    }
+
     /// Samples have come from it. Whether its wires went wrong, and it has to begin anew.
     pub fn hear(&mut self, now: u64, sequence: u16, bytes: &[u8]) -> bool {
         // One that is still from before it began anew does not count.
@@ -584,7 +683,7 @@ impl Cell {
         let every = self.every();
         let is_coil = matches!(self.is, Is::Coil(_));
         for sample in samples {
-            let counts = match is_coil {
+            let mut counts = match is_coil {
                 true => i32::from_be_bytes(*sample),
                 false => i32::from_le_bytes(*sample),
             };
@@ -599,9 +698,13 @@ impl Cell {
                 (self.on, self.next, self.told) = (None, None, 0);
                 return true;
             }
-            self.blind = 0;
+            let marks = counts as u32;
             // What has 24 bits is never more than this.
-            if !is_coil && counts.unsigned_abs() > 0x0080_0000 {
+            let is_wrong = match self.both {
+                true => marks & NONSENSE != 0,
+                false => !is_coil && counts.unsigned_abs() > 0x0080_0000,
+            };
+            if is_wrong {
                 self.errors[0] += 1;
                 self.blind += 1;
                 // Klipper has only an HX711 begin anew at once.
@@ -613,10 +716,27 @@ impl Cell {
                 (self.on, self.next, self.told, self.blind) = (None, None, 0, 0);
                 return true;
             }
+            (self.fails, self.blind) = (0, 0);
+            if self.both {
+                counts = counts << 8 >> 8;
+                match () {
+                    () if self.count < SETTLES || marks & STALE != 0 => {}
+                    () if marks & OF_SECOND != 0 => self.hears_second(counts),
+                    () => {
+                        self.keep(counts);
+                        self.pushes(counts);
+                    }
+                }
+                self.count += 1;
+                continue;
+            }
+            if self.is.second().is_some() && self.count < SETTLES {
+                self.count += 1;
+                continue;
+            }
             if !is_coil {
                 self.keep(counts);
             }
-            self.fails = 0;
             if let (Some(begins), Some(rest)) = (begins, self.rest)
                 && begins + self.count as f64 * every > rest
             {
@@ -652,6 +772,7 @@ mod tests {
             limit: 2000.0,
             rest: None,
             tare: 0.02,
+            second: None,
         };
         Cell::new([0, 1, 2, 0], Is::Load(is), 64e6)
     }
@@ -659,7 +780,7 @@ mod tests {
     #[test]
     fn it_is_known_when_a_sample_was_taken() {
         let mut cell = cell();
-        assert_eq!(cell.turns(1, true), Some(true));
+        assert_eq!(cell.turns(1, true, true), Some((true, false)));
         // It takes 323.7 a second instead, from a certain moment on.
         let (from, every) = (1.0e6, 64e6 / 323.7);
         let taken = |i: u64| from + i as f64 * every;
@@ -705,15 +826,68 @@ mod tests {
     #[test]
     fn what_goes_wrong_is_known() {
         let mut cell = cell();
-        assert_eq!(cell.turns(5, true), Some(true));
+        assert_eq!(cell.turns(5, true, true), Some((true, false)));
         assert!(!cell.is_lost(300_000) && cell.is_lost(500_000));
         for _ in 0..3 {
             assert!(!cell.is_lost(6));
             // Whatever is from before is passed over.
             assert!(!cell.hear(6, 77, &0x4000_0000_i32.to_le_bytes()));
             assert!(cell.hear(6, 0, &i32::MIN.to_le_bytes()));
-            assert_eq!(cell.turns(6, true), Some(true));
+            assert_eq!(cell.turns(6, true, true), Some((true, false)));
         }
         assert!(cell.is_lost(6));
+    }
+    #[test]
+    fn the_other_channel_is_the_filaments() {
+        let mut cell = cell();
+        let Is::Load(load) = &mut cell.is else {
+            unreachable!()
+        };
+        load.second = Some(wiring::Second {
+            knows: Some([10_000, 40_000]),
+            jump: 700_000.0,
+        });
+        assert_eq!(cell.turns(1, false, false), None);
+        assert_eq!(cell.turns(1, false, true), Some((true, true)));
+        assert_eq!(cell.hall(), None);
+        let mut sequence = 0;
+        let mut says = |cell: &mut Cell, load: [i32; 2], second: i32| {
+            for i in 0..39 {
+                let raw = match i % 13 {
+                    0 => second as u32 | OF_SECOND,
+                    // It has not settled, and says anything.
+                    1 | 2 => STALE | 0x7f_ffff,
+                    _ => load[usize::from(i > 20)] as u32 & 0xff_ffff,
+                };
+                assert!(!cell.hear(5, sequence, &raw.to_le_bytes()));
+                sequence += 1;
+            }
+        };
+        // It is below zero, and does not change. The very first says nothing yet.
+        says(&mut cell, [-400_000; 2], 39_000);
+        says(&mut cell, [-400_000; 2], 39_000);
+        cell.answers(1_000_000, 78, [0, 0]);
+        assert_eq!(
+            (cell.hall(), cell.jumped()),
+            (Some((39_000, Some(true))), None)
+        );
+        // Not far enough from the middle, then far enough.
+        says(&mut cell, [-400_000; 2], 23_000);
+        assert_eq!(cell.hall(), Some((23_000, Some(true))));
+        says(&mut cell, [-400_000; 2], 12_000);
+        assert_eq!(cell.hall(), Some((12_000, Some(false))));
+        // It jumps one way, and the other way that does not count.
+        says(&mut cell, [600_000, -400_000], 100);
+        assert_eq!(cell.hall(), Some((100, None)));
+        cell.jumped();
+        says(&mut cell, [600_000, -400_000], 100);
+        cell.last = [f32::NAN; 5];
+        cell.jumped = None;
+        says(&mut cell, [-400_000, 600_000], 40_000);
+        assert!(cell.jumped().is_some() && cell.jumped().is_none());
+        // It feels something, on its own.
+        assert_eq!(cell.turns(9, true, true), Some((true, false)));
+        assert_eq!(cell.turns(10, false, true), None);
+        assert_eq!(cell.turns(9 + LINGERS, false, true), Some((true, true)));
     }
 }

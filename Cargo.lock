@@ -816,6 +816,7 @@ dependencies = [
  "hs-wire",
  "libm",
  "motion-sim",
+ "sha2",
 ]
 
 [[package]]

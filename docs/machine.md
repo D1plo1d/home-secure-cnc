@@ -218,8 +218,7 @@ Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/kl
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
-  `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
+- **Sensors of a new kind**: `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
@@ -336,6 +335,29 @@ power went at random moments of prints on four kinds of machine, with walls, arc
 what was on the bed in the end was what is there without that, within 0.06 mm in height and
 0.35 mm sideways, where a line begins from rest instead of on the way
 (`tools/motion-sim/tests/power.rs`).
+
+### A board that says when the power goes
+
+A Prusa xBuddy has a pin that says that the mains are gone, a moment before its own supply is empty:
+
+```ini
+[power_panic]
+pin: !PG0
+```
+
+1. Everything that heats or blows is **off at once**, so that what is left is for the motors.
+2. The head stops, pulls the filament back and goes up by some 0.7 mm, in one move. It ends **where a round of the
+   motor's magnets does**: four whole steps, 0.16 mm there. A driver that is switched on again begins with a round, so
+   the motor stays where it is and does not jump.
+3. The driver is asked where in a round it is (`MSCNT`, as Klipper does). If that is right the height is known for sure,
+   and written down at once.
+4. Once the power is back and its boards have answered for two seconds, the print **goes on by itself**: up, X and Y
+   home, the nozzle is filled beside the print, and down again. Nobody has to show it how high the print is. If the bed is 10 °C or more
+   below what the print has it at, what is on it may have come off, and a person is asked first. That is Prusa's limit.
+
+If the power was only away for a moment it goes on three seconds after it is back. In simulation the head is off the print,
+and that is known, 0.35 seconds after the pin has said so. How long a real supply lasts nobody has measured here. **This chip needs
+power of its own for that time**: if it goes out with the printer, or before the height is known, it is as above, and a person shows it.
 
 **A nozzle that is still hot** does not wait for a person: it would stick, or drip on the
 print. If it is at most 30 °C below what the print had it at (that can be changed, or switched

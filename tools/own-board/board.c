@@ -24,10 +24,14 @@
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
 // many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), what each of four load cells reads, or the first an LDC1612, from when and until when that is
-// (32 bits each), how many frames follow (8 bits), and the frames: identifier (16
+// (32 bits each), what the first reads on its other channel (32 bits), what has come back on the wire for what hangs behind it (how
+// long that is, or 255 for not yet, and 52
+// bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
-// much each of eight drivers gives its motor, from 0 to 31 (8 bits each). 255 frames
+// much each of eight drivers gives its motor, from 0 to 31 (8 bits each), where in a round of its magnets each has
+// its motor, from 0 to 1023 (16 bits each), and what it says to what hangs behind it (how
+// long that is, or 0, and 52 bytes). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
@@ -88,6 +92,49 @@ static struct { uint64_t at; uint8_t pin, value; } events[EVENTS];
 static uint32_t event_count;
 static uint8_t outputs[128];
 
+// The wire for what hangs behind it, as the Klipper of github.com/hyiger/coreone-indx-klipper speaks on it. That
+// one waits until the answer is there and does nothing else meanwhile, which this does not
+#define BEHIND 52
+#define NONE 255
+static struct {
+    uint8_t is_there, says_len, says[BEHIND], heard_len, heard[BEHIND], waits;
+} behind;
+
+void
+command_config_puppybus_bus(uint32_t *args)
+{
+    if (behind.is_there)
+        shutdown("puppybus already configured");
+    behind.is_there = 1;
+}
+DECL_COMMAND(command_config_puppybus_bus, "config_puppybus_bus de_pin=%u baud=%u de_tx_level=%u");
+
+void
+command_puppybus_txrx(uint32_t *args)
+{
+    if (!behind.is_there)
+        shutdown("puppybus not configured");
+    // The other end is told one thing at a time
+    if (args[0] > BEHIND || behind.waits)
+        shutdown("puppybus write too large");
+    behind.says_len = args[0];
+    memcpy(behind.says, command_decode_ptr(args[1]), args[0]);
+    behind.waits = 1;
+    behind.heard_len = NONE;
+}
+DECL_COMMAND(command_puppybus_txrx, "puppybus_txrx write=%*s read_timeout=%u gap=%u");
+DECL_CONSTANT("PUPPYBUS_TXRX_MAX", BEHIND);
+
+void
+behind_task(void)
+{
+    if (!behind.waits || behind.heard_len == NONE)
+        return;
+    behind.waits = 0;
+    sendf("puppybus_response read=%*s", behind.heard_len, behind.heard);
+}
+DECL_TASK(behind_task);
+
 static struct canbus_msg outgoing[3];
 static uint32_t outgoing_count;
 
@@ -119,7 +166,6 @@ put(const void *from, size_t len)
  ****************************************************************/
 
 #define BIT (CONFIG_CLOCK_FREQ / 40000)
-#define NONE 255
 
 static struct driver {
     uint32_t registers[128];
@@ -132,6 +178,9 @@ static struct driver {
     uint64_t shifts;
     uint32_t last;
     uint8_t bits, asked, last_out;
+    // The pins that have it make a step and say which way, and where in a round it is: 256 of a step
+    uint8_t has_steps, step, dir;
+    uint16_t round;
 } drivers[8];
 static uint8_t driver_count;
 
@@ -365,6 +414,9 @@ static struct cell {
     int32_t reads[2];
     uint64_t from;
     uint32_t seed;
+    // The other channel, how often its clock went after the last bit, which says what is next, and what was
+    int32_t second;
+    uint8_t extra, is_second, was_second;
 } cells[4];
 static uint8_t cell_count;
 
@@ -406,6 +458,16 @@ set(uint8_t pin, uint8_t value)
             events[event_count++].value = value;
         }
     }
+    if (value && !outputs[pin])
+        for (int i = 0; i < driver_count; i++) {
+            struct driver *d = &drivers[i];
+            if (!d->has_steps || d->step != pin)
+                continue;
+            // As Klipper has it: high is down
+            uint16_t by = 1 << (d->registers[0x6c] >> 24 & 15);
+            d->round = (d->round + (outputs[d->dir] ? 1024 - by : by)) & 1023;
+            d->registers[0x6a] = d->round;
+        }
     outputs[pin] = value;
 }
 
@@ -731,6 +793,15 @@ cell_take(struct cell *c)
     c->seed = c->seed * 1103515245 + 12345;
     int32_t noise = (int)(c->seed >> 16 & 127) - 64;
     c->value = c->reads[0] + part * (c->reads[1] - c->reads[0]) + noise;
+    c->is_second = c->kind == HX717 && c->extra == 4;
+    c->extra = 0;
+    if (c->is_second) {
+        c->value = c->second + noise / 8;
+        c->was_second = 2;
+    } else if (c->was_second) {
+        // It takes some to be right again
+        c->value -= 20000 * c->was_second--;
+    }
     c->is_ready = 1;
     c->bits = 0;
 }
@@ -751,17 +822,22 @@ cell_clock(struct cell *c, uint8_t value)
         if (now - c->high_since > CONFIG_CLOCK_FREQ / 1000000 * 60) {
             c->is_ready = c->bits = 0;
             c->ready_at = now + 4 * c->period;
+            c->extra = c->was_second = 0;
         }
         return;
     }
     c->high_since = now;
-    if (!c->is_ready && !(c->kind == CS1237 && c->bits >= 27))
+    if (!c->is_ready && !(c->kind == CS1237 && c->bits >= 27)) {
+        c->extra += !!c->extra;
         return;
+    }
     c->bits++;
     c->last_out = c->bits > 24 || c->value >> (24 - c->bits) & 1;
     if (c->kind == HX717) {
-        if (c->bits > 24)
+        if (c->bits > 24) {
+            c->extra = 1;
             cell_taken(c);
+        }
         return;
     }
     // Whether it does as it was told, and nothing
@@ -1094,6 +1170,11 @@ exchange(void)
                 : d->registers[0x10] >> 8 & 0x1f;
             put(&gives, 1);
         }
+        for (int i = 0; i < 8; i++)
+            put(&drivers[i].round, 2);
+        put(&behind.says_len, 1);
+        put(behind.says, BEHIND);
+        behind.says_len = 0;
         for (size_t at = 0; at < answer_len;) {
             ssize_t ret = write(STDOUT_FILENO, &answer[at], answer_len - at);
             if (ret <= 0)
@@ -1122,6 +1203,14 @@ exchange(void)
     for (int i = 0; i < 4; i++) {
         get(cells[i].reads, sizeof(cells[i].reads));
         cells[i].from = from;
+    }
+    get(&cells[0].second, sizeof(cells[0].second));
+    uint8_t heard, bytes[BEHIND];
+    get(&heard, 1);
+    get(bytes, BEHIND);
+    if (heard != NONE && behind.waits) {
+        behind.heard_len = heard;
+        memcpy(behind.heard, bytes, BEHIND);
     }
     get(&count, 1);
     if (powered && !was) {
@@ -1167,8 +1256,8 @@ void
 command_reset(uint32_t *args)
 {
     // It is gone at once, and says no more. What it had switched on goes off.
-    uint8_t nothing[13] = { 0xff };
-    if (write(STDOUT_FILENO, nothing, 13) == 13)
+    uint8_t nothing[13 + 16 + 1 + BEHIND] = { 0xff };
+    if (write(STDOUT_FILENO, nothing, sizeof(nothing)) == sizeof(nothing))
         execv("/proc/self/exe", arguments);
     exit(1);
 }
@@ -1195,7 +1284,13 @@ main(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         int p[5] = { 0, 0, 0, 0, NONE };
         struct driver *d = &drivers[driver_count];
-        if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
+        if (sscanf(argv[i], "steps=%d,%d", &p[0], &p[1]) == 2) {
+            // Of the driver before this
+            d--;
+            d->has_steps = 1;
+            d->step = p[0];
+            d->dir = p[1];
+        } else if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
         else if (sscanf(argv[i], "cell=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4]) == 5) {
             struct cell *c = &cells[cell_count++];

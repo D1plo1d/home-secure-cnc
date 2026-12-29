@@ -19,7 +19,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
-use hs_boards::{BOARDS, Boards, Program, Wiring, Words};
+use hs_boards::{BOARDS, Boards, Print, Program, Wiring, Words};
 use hs_cnc::{
     Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Shaken, Status,
 };
@@ -79,6 +79,10 @@ struct Post {
     /// some of it had none. That room is the other core's to give and to take.
     shaken: Vec<Shaken>,
     skips: bool,
+    /// The salt with which the firmware of one of its boards is to be made out, if that asks, and what came of
+    /// another: `hs_boards::Boards::wants`.
+    salt: Option<u32>,
+    print: Option<(u32, Option<Print>)>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
     /// The USB port, once it is known that a board of the printer's own is on it.
@@ -143,6 +147,8 @@ impl Link {
             orders: Vec::new(),
             shaken: Vec::new(),
             skips: false,
+            salt: None,
+            print: None,
             alive: false,
             port: None,
         })))
@@ -279,6 +285,14 @@ impl Link {
                 }
             }
         });
+    }
+
+    /// Says for which salt the firmware of one of its boards is to be made out, and takes what came of that.
+    pub fn say_salt(&self, salt: Option<u32>) -> Option<(u32, Option<Print>)> {
+        self.with(|post| {
+            post.salt = salt;
+            post.print.take()
+        })
     }
 
     /// Takes what an accelerometer has measured: `measure` hands it on.
@@ -472,6 +486,16 @@ impl Drive for Remote {
         let answer = self.answer(ANSWER);
         self.link.with(|post| post.command = None);
         answer.unwrap_or(Err(Refusal::Busy))
+    }
+
+    fn wants_print(&self) -> Option<u32> {
+        // Not while what was made out is still on its way.
+        let post = |post: &mut Post| post.salt.filter(|_| post.print.is_none());
+        self.link.with(post)
+    }
+
+    fn made_out(&mut self, salt: u32, print: Option<Print>) {
+        self.link.with(|post| post.print = Some((salt, print)));
     }
 
     fn lacks(&self) -> Option<&str> {

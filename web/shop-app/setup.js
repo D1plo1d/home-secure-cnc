@@ -49,7 +49,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|load_cell(\s+\S.*)?|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -155,7 +155,7 @@ globalThis.hsSetup = (() => {
     }
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || s === "load_cell_probe" && !isWhole(out, boards, out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s]) || /^(ads1x1x|sx1509)\s/.test(s) && !isPaired(boards, out[s]) || s.startsWith("samd_sercom ") && !isWhole(out, boards, out[s].tx_pin) || s.startsWith("static_pwm_clock ") && !isWhole(out, boards, out[s].pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^(tmc\d|crash_detect\s)/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s])) || /^load_cell(_probe$|\s|$)/.test(s) && !isWhole(out, boards, out[s].data_ready_pin ?? out[s].dout_pin) || isCoil(s) && !isPaired(boards, out[s]) || /^(ads1x1x|sx1509)\s/.test(s) && !isPaired(boards, out[s]) || s.startsWith("samd_sercom ") && !isWhole(out, boards, out[s].tx_pin) || s.startsWith("static_pwm_clock ") && !isWhole(out, boards, out[s].pin)) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
     if (!Object.keys(out).some((s) => SHAKES.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.
