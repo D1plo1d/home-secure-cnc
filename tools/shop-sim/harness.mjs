@@ -154,6 +154,10 @@ export async function tryMotors(app, motors) {
 /** Tries the motors and switches of machine `i` as a person would, and lets it find its place. */
 export async function tryOut(app, port, i, { motors = 4, right = [0, 1, 2, 3], paper = true } = {}) {
   await fetch(`http://localhost:${port}/bed/${i}/switches`);
+  if (await app.locator("#setup").getByText("Filament switch").count()) for (let n = 0; n < 2; n += 1) {
+    await fetch(`http://localhost:${port}/bed/${i}/filament`);
+    await new Promise((r) => setTimeout(r, 1500));
+  }
   // Until it has let go of them.
   await new Promise((r) => setTimeout(r, 2200));
   await tryMotors(app, right.filter((k) => k < motors));
