@@ -30,8 +30,8 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
   and a hand through changing filament ([`docs/screen.md`](docs/screen.md)).
 - A camera, a USB webcam or one of Home Secure's own: the print live in the app, and a time
   lapse of every one, which other printers of the group keep copies of ([`docs/camera.md`](docs/camera.md)).
-- **A print head on a CAN bus**, such as with an EBB36: its board keeps the Klipper that it has
-  ([`docs/head.md`](docs/head.md)).
+- **The boards that a printer has already**, over a CAN bus, serial wires or USB: they keep the Klipper that they have
+  and everything that is wired to them ([`docs/boards.md`](docs/boards.md)).
 - **Printers that keep their maker's firmware**: a chip beside a Snapmaker U1, a Bambu Lab or anything
   with Moonraker gives it your queue and app. On a U1's USB socket it is the only thing that the printer
   is connected to ([`docs/relay.md`](docs/relay.md)).
@@ -95,7 +95,8 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 |---|---|
 | `crates/hs-motion` | planning and step pulses |
 | `crates/hs-cnc` | one machine |
-| `crates/hs-head` | what is said to a board on the print head |
+| `crates/hs-boards` | what is said to boards that a printer has of its own |
+| `crates/hs-shake` | which input shaper suits a head, from what an accelerometer on it says |
 | `crates/hs-shop` | several, and what they make |
 | `crates/hs-screen` | what is on the printer's own screen |
 | `web/shop-app` | the app, served by the device |
@@ -110,7 +111,7 @@ lists of printers and filaments ([more](firmware/README.md#flashing)). Nobody ha
 | `tools/motion-sim`, `tools/shop-sim` | machines that are not there |
 | `tools/drawings`, `tools/board`, `tools/step` | compares how DXF and Gerber files are read, and makes STEP files for the tests |
 | `tools/klipper` | compares every step with those of Klipper |
-| `tools/head-board` | a print head's board that is not there, with Klipper's own code on it |
+| `tools/own-board` | a printer's own boards that are not there, with Klipper's own code on them |
 | `web/printers`, `web/filament` | Klipper's settings for known printers, and what is on a spool by its barcode |
 | `firmware` | a printer on an ESP32-S31 |
 | `relay`, `crates/hs-relay` | beside printers that keep their own firmware |
@@ -141,10 +142,9 @@ build it.
 
 Some parts keep the licences they came with, and may be combined with the rest:
 
-- `heat.rs` and `sense.rs` in `crates/hs-cnc/src`, `plan.rs`, `shaper.rs` and `delta.rs` in
-  `crates/hs-motion/src`, and `clock.rs`, `driver.rs`, `line.rs`, `steps.rs` and `wire.rs` in
-  `crates/hs-head/src`, follow Klipper's code and are under
-  version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0).
+- `crates/hs-shake` and some files of `crates/hs-boards`, `crates/hs-cnc`, `crates/hs-macro` and
+  `crates/hs-motion` follow Klipper's code and are under
+  version 3 alone of the [GNU General Public License](LICENSE-GPL-3.0): each says so at its top.
 - The slicer in `web/slicer/cura` is a port of UltiMaker Cura, under the AGPL 3
   and the LGPL 3 ([details](web/slicer/cura/SOURCE.md)).
 - What reads STEP files is Open CASCADE, by way of occt-import-js, under the LGPL 2.1

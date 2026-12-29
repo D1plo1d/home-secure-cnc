@@ -14,7 +14,7 @@ publish = false
 [dependencies]
 hs-motion = { path = "../../crates/hs-motion" }
 hs-cnc = { path = "../../crates/hs-cnc" }
-hs-head = { path = "../../crates/hs-head", features = ["bench"] }
+hs-boards = { path = "../../crates/hs-boards", features = ["bench"] }
 libm = "0.2"
 
 [target.'cfg(target_os = "none")'.dependencies]

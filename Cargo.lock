@@ -376,6 +376,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-usb-driver"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "709b49b63e9d407dec4a3fb227d212f0469d885ecf0496fb7a2dc1dbbdd678c7"
+
+[[package]]
 name = "embedded-hal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -634,6 +640,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-boards"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "libm",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "hs-card"
 version = "0.0.0"
 dependencies = [
@@ -688,15 +703,6 @@ name = "hs-cut"
 version = "0.0.0"
 dependencies = [
  "libm",
-]
-
-[[package]]
-name = "hs-head"
-version = "0.0.0"
-dependencies = [
- "hs-cnc",
- "libm",
- "miniz_oxide 0.8.9",
 ]
 
 [[package]]
@@ -774,14 +780,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-shake"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-shop"
 version = "0.0.0"
 dependencies = [
  "hs-access",
+ "hs-boards",
  "hs-card",
  "hs-cnc",
  "hs-macro",
  "hs-proto",
+ "hs-shake",
  "hs-wire",
  "motion-sim",
 ]
@@ -801,6 +818,13 @@ dependencies = [
  "hs-cnc",
  "hs-shop-app",
  "serde_json",
+]
+
+[[package]]
+name = "hs-usb"
+version = "0.0.0"
+dependencies = [
+ "embassy-usb-driver",
 ]
 
 [[package]]
@@ -1027,10 +1051,11 @@ name = "motion-sim"
 version = "0.0.0"
 dependencies = [
  "hs-board",
+ "hs-boards",
  "hs-cnc",
- "hs-head",
  "hs-macro",
  "hs-motion",
+ "hs-shake",
  "serde_json",
 ]
 

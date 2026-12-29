@@ -86,7 +86,7 @@ The controller turns everything off, and stays so until a person clears it, when
 | It loses heat | 120 °C·s spent more than 5 °C under the target |
 | An axis misses its switch, or the switch is stuck | it goes 110% of its way, or the switch stays pressed |
 | The motion goes wrong | the plan ran dry while moving, or steps did not fit |
-| The board on the print head does not answer, or stops | [`head.md`](head.md#what-stops-it) |
+| A board of the printer's own does not answer, or stops | [`boards.md`](boards.md#what-stops-it) |
 | Somebody presses stop | at once, wherever it is |
 
 This is as safe as Klipper, and no safer: a transistor that fails closed heats
@@ -141,7 +141,7 @@ What was different by accident, and is as with Klipper now:
 ### What Klipper has and this does not
 
 A print goes on without them, as it does with Klipper if they are not in `printer.cfg`:
-`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[z_tilt]`, `[quad_gantry_level]`, `[gcode_button]`,
+`SET_STEPPER_ENABLE`, `SYNC_EXTRUDER_MOTION`, `[gcode_button]`,
 `activate_gcode` of a probe, lights and pins on chips of their own (`[dotstar]`, `[pca9685]`
 and the like) and a second extruder. One that heats something there is not ends the print. What was found out is kept from the app, or
 by [`SAVE_CONFIG`](macros.md#without-a-job).
@@ -158,7 +158,8 @@ anywhere agrees to 0.04 mm.
 - A **delta**'s three carriages go up together until the first closes its switch;
   then each looks for its own, and goes no further than it can have hung below the
   others.
-- A **belt** has no home. Each job begins where the belt is.
+- A **belt** has no home. Each job begins where the belt is. The nozzle may [feel it](boards.md#a-belt-that-the-nozzle-feels).
+- With `z_hop` in `[safe_z_home]` it goes up before anything homes, wherever it is.
 
 ## A bed that is not flat
 
@@ -335,5 +336,5 @@ still made.
 ## Not built yet
 
 Tool length tables, `G54` to `G59`, tuning by itself (`DELTA_CALIBRATE`,
-resonance, pressure advance), several nozzles, several motors for
-Z, a print head that is connected by USB.
+resonance, pressure advance), several nozzles. Several motors for Z only go on
+[boards of the printer's own](boards.md#a-gantry-that-gets-level).

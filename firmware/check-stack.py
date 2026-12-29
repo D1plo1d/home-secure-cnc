@@ -15,7 +15,7 @@ import sys
 
 # What each core's stack has room for, in bytes: `STACK` in src/motion.rs, and what the
 # firmware's build has to leave (check-size.py).
-MOTION, HOME = 84 * 1024, 60 * 1024
+MOTION, HOME = 90 * 1024, 50 * 1024
 RELAY = 100 * 1024
 # What Home Secure is at when it calls the printer: its task, and what that is called from.
 ABOVE = 16 * 1024
@@ -98,8 +98,15 @@ def main():
         most = sum(levels) + INTERRUPT + ABOVE
         print(f"The relay: {most / 1024:.1f} of {RELAY / 1024:.0f} kB of stack ({', '.join(f'{one / 1024:.1f}' for one in levels)})")
         return int(most > RELAY)
+    # What runs beside the motors, by an interrupt that comes on top of whatever they are at. That
+    # may be interrupted itself.
+    beside = [at for at, name in names.items()
+              if name.startswith("<embassy_executor::raw::TaskStorage<hs_printer::usb::")]
+    if not beside:
+        raise SystemExit("nothing is found that runs beside the motors")
+    port = INTERRUPT + max(deepest(at, takes, calls)[0] for at in beside)
     for what, is_root, above, room in (
-        ("motors", lambda name: name == "hs_printer::motion::run", INTERRUPT, MOTION),
+        ("motors", lambda name: name == "hs_printer::motion::run", INTERRUPT + port, MOTION),
         ("network", lambda name: name.startswith(printer), INTERRUPT + ABOVE, HOME),
     ):
         roots = [at for at, name in names.items() if is_root(name)]

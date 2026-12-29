@@ -55,7 +55,8 @@ pub fn on_screen(x: u16, y: u16) -> (u16, u16) {
     (y, 239_u16.saturating_sub(x))
 }
 
-/// The chip, shared out: Home Secure, the motion, the screen, the lights in a chain, the port for a camera, and what
+/// The chip, shared out: Home Secure, the motion, the screen, the lights in a chain, the USB port for a
+/// camera or a board, and what
 /// starts the other core.
 type Shared = (
     Parts,
@@ -125,11 +126,15 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
             p.GPIO18.into(),
             p.GPIO19.into(),
         ],
-        // And of the extruder. If its motor is wired to a board on the print head, these go to
+        // And of the extruder. If its motor is wired to a board of the printer's own, these go to
         // a CAN transceiver instead: TXD and RXD.
         extruder: [p.GPIO12.into(), p.GPIO13.into()],
         can: p.TWAI0,
+        // Those of X and Y may be serial wires to such boards, if their motors are on them: what
+        // this chip says first, and then what it hears.
+        uarts: (p.UART1, p.UART2),
         // The drivers' enable pin: low for on.
+        beside: p.FROM_CPU_INTR2,
         enable: p.GPIO11.into(),
         // What not every machine needs. What they are for the settings say: a laser, a probe, a
         // switch for the filament, and whatever `printer.cfg` names by their numbers, which are
@@ -194,6 +199,7 @@ pub fn parts(p: esp_hal::peripherals::Peripherals) -> Shared {
         finger_data: p.GPIO2.into(),
         finger_clock: p.GPIO3.into(),
     };
-    // A webcam goes on the chip's own high-speed USB pins, which can be nothing else.
+    // A webcam, or a board of the printer's own, goes on the chip's own high-speed USB pins, which
+    // can be nothing else.
     (home, motion, screen, lights, p.USB_HS, p.CPU_CTRL)
 }
