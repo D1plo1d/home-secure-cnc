@@ -51,7 +51,9 @@ FILES = {name: HERE / "releases" / needs.rpartition(".")[0] / f"{name}.slicer" f
 SIGNATURE = 2420
 ROLE_LISTS = 4  # As in `proto/shop.proto`.
 # Cura's own modules, in the order they need each other.
-MODULES = ["dom", "view", "scene", "tools", "settings", "core"]
+MODULES = ["dom", "view", "scene", "paint", "tools", "settings", "core"]
+# These have names of their own that others have too, and give only this.
+APART = {"tools": "Tools"}
 
 
 def slim(text):
@@ -81,9 +83,12 @@ def cura():
     read = lambda name: (HERE / name).read_text()
     script = '"use strict";\n'
     for module in MODULES:
+        gives = APART.get(module)
+        script += f"const {gives} = (() => {{\n" if gives else ""
         for line in read(f"cura/{module}.js").splitlines():
             if not (line.startswith("import ") and line.endswith(";")):
                 script += line.removeprefix("export ") + "\n"
+        script += f"return {gives};\n}})();\n" if gives else ""
     screen = json.dumps(slim(read("prepare.html")), ensure_ascii=False)
     script += f"const PAGE = {screen};\n" + read("unpack.js") + read("engine.js") + read("prepare.js") + read("frame.js")
     return page_of("Cura", script)

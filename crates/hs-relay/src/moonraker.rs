@@ -126,7 +126,7 @@ impl Renames {
         let len = self.line.len();
         // As much longer as two numbers can be.
         self.line.resize(len + 8, 0);
-        let (len, takes) = renumbered(&mut self.line, len, &self.feeds).unwrap_or((len, None));
+        let (len, takes) = renumbered(&mut self.line, len, &mut self.feeds).unwrap_or((len, None));
         out.extend_from_slice(&self.line[..len]);
         self.line.clear();
         if let Some(takes) = takes.filter(|_| self.takes.len() < TAKES) {

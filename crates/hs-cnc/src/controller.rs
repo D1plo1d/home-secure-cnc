@@ -3872,8 +3872,11 @@ impl<const N: usize> Controller<N> {
 
     /// Reads a line of a job whose filaments are somewhere else than the file says.
     fn read_for(&mut self, line: &mut [u8], len: usize, feeds: Feeds) {
-        // One nozzle for all of them is as hot as the one that is in wants it.
+        // A nozzle for several of them is as hot as the one that is in wants it: that of the only
+        // print head, or of one that two of the file come from.
         let is_one = self.nozzle_of(1).is_none();
+        let from = |which: u8| feeds.from[usize::from(which)];
+        let has_that_in = |which: u8| which != feeds.first && from(which) == from(feeds.first);
         let as_it_is = Feeds::default();
         let said = match feeds.by_hand {
             true => renumber(line, len, &as_it_is),
@@ -3886,24 +3889,24 @@ impl<const N: usize> Controller<N> {
             Says::Takes(which) => {
                 if let Some((of, to)) = self.soon.take()
                     && of == which
-                    && let Err(trouble) = self.heat_later(NOZZLE, to)
+                    && let nozzle = self.nozzle_of(from(which).into()).unwrap_or(NOZZLE)
+                    && let Err(trouble) = self.heat_later(nozzle, to)
                 {
                     return self.fail(trouble);
                 }
                 if let Some(feeds) = &mut self.feeds[0] {
                     feeds.first = which;
                 }
-                let from = |which: u8| feeds.from[usize::from(which)];
                 if feeds.by_hand {
                     if from(which) != from(feeds.first) {
                         self.after(Then::Wait(Reason::Feed(which)));
                     }
                     return;
                 }
-                self.feed = feeds.from[usize::from(which)];
+                self.feed = from(which);
             }
-            Says::Heats(which, from, to) if is_one => {
-                line[from..to].fill(b' ');
+            Says::Heats(which, at, to) if is_one || has_that_in(which) => {
+                line[at..to].fill(b' ');
                 if which != feeds.first {
                     // For one that is not in yet, or out again.
                     let said = Line::read(line[..len].trim_ascii()).ok();

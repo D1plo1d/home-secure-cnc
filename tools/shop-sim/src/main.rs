@@ -614,12 +614,45 @@ impl hs_device::Machine for Workshop {
 /// Bytes of the slicer taken in at once.
 const PIECE: usize = 1 << 15;
 
+/// Four places for filament and one nozzle.
+const CHANGER: &str = "
+[gcode_macro T0]
+gcode:
+    CHANGE TO=0
+[gcode_macro T1]
+gcode:
+    CHANGE TO=1
+[gcode_macro T2]
+gcode:
+    CHANGE TO=2
+[gcode_macro T3]
+gcode:
+    CHANGE TO=3
+[gcode_macro CHANGE]
+variable_is: -1
+gcode:
+    {% if params.TO|int != is|int %}
+        SAVE_GCODE_STATE NAME=change
+        M83
+        {% if is|int >= 0 %}
+            G1 E-30 F2400
+        {% endif %}
+        SET_GCODE_VARIABLE MACRO=CHANGE VARIABLE=is VALUE={params.TO}
+        G1 E30 F2400
+        RESTORE_GCODE_STATE NAME=change
+    {% endif %}
+";
+
 /// `left`: where its head was when it was last on.
 fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine)> {
-    if name == "ida" {
-        // As it is set up in the app.
-        let words = ["Ida", "Homemade", "custom", "", HEADS].map(String::from);
-        let [name, model, cura, slicing, settings] = words;
+    if name == "ida" || name == "cora" {
+        // As they are set up in the app: with two print heads, or with one and a changer.
+        let (called, settings) = match name {
+            "ida" => ("Ida", HEADS.to_string()),
+            _ => ("Cora", [HEADS.split("[extruder1]").next()?, CHANGER].concat()),
+        };
+        let words = [called, "Homemade", "custom", ""].map(String::from);
+        let [name, model, cura, slicing] = words;
         let config = StationConfig::read(name, model, cura, slicing, settings).ok()?;
         let mut room = Box::new(None);
         let (settings, _) = Wiring::read(&config.settings, &mut room).ok()?;

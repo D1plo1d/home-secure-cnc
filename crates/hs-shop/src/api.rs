@@ -1043,6 +1043,8 @@ impl<F: Files> Shop<F> {
                 j.object(name, |j| write_roll(j, roll));
             }
         }
+        // Each of its places ends in a nozzle of its own.
+        j.yes("heads", station.config.heads);
         if station.spots.len() > 1 {
             // The first is there once more.
             j.list("spots", |j| {

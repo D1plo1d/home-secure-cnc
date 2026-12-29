@@ -12,6 +12,7 @@ addEventListener("message", function begin(e) {
   // if the app asks for it.
   if (e.source !== parent || !/^1\./.test(e.data?.homeSecureSlicer)) return;
   removeEventListener("message", begin);
+  const has = e.data.homeSecureSlicer.split(".").map(Number);
   const [port] = e.ports, waiting = new Map(), pieces = [];
   let next = 1, machines = [], screen = null, broken = "", all = 0, more = () => {};
   const ask = (what, sent = () => {}) => new Promise((ok, no) => { waiting.set(next, { ok, no, sent }); port.postMessage({ ask: next++, ...what }); });
@@ -29,7 +30,9 @@ addEventListener("message", function begin(e) {
   const host = {
     pack,
     machines: () => machines,
-    colour: (hex) => machines.map((m) => m.loaded).find((l) => l?.colour === hex)?.called ?? hex,
+    /** Whether the app has that version of the interface, or a newer one that it can take the place of. */
+    has: (major, minor) => has[0] === major && has[1] >= minor,
+    colour: (hex) => machines.flatMap((m) => [m.loaded, ...(m.places ?? []).map((p) => p.loaded)]).find((l) => l?.colour === hex)?.called ?? hex,
     accept: ACCEPT,
     send: (name, data, said, on) => ask({ send: { name, data, machines: on } }, said),
     queue: (what) => ask({ queue: what }),

@@ -376,3 +376,22 @@ fn with_one_head_a_person_changes_the_filament() {
     close(m.motors.height(3), 6.0);
     close(m.position()[0], 95.0);
 }
+
+#[test]
+fn two_filaments_from_one_head_keep_it_hot() {
+    // As Cura has it: the one that is not in use waits at 100 °C.
+    let job = "T0\nM104 S200\nM104 T1 S100\nM109 S200\nM109 T1 S100\nM83\nG1 X60 Y50 Z0.3 E1.5 F1200\n\
+        M104 T1 S190\nT1\nM109 S190\nM104 T0 S100\nG1 X70 E2 F1200\nT0\nM109 S190\nG1 X80 E1\n";
+    for (place, pushed) in [(0, [4.5, 0.0]), (1, [0.0, 4.5])] {
+        let mut m = homed(&format!("{COMMON}{SECOND}"));
+        let feeds = Feeds {
+            from: [place; hs_cnc::FEEDS],
+            ..Feeds::default()
+        };
+        m.controller.command(Command::Feeds(feeds)).unwrap();
+        let ended = does(&mut m, job);
+        assert_eq!(ended, Some(Ended::Done), "head {place}");
+        close(m.motors.height(3), pushed[0]);
+        close(m.motors.height(4), pushed[1]);
+    }
+}

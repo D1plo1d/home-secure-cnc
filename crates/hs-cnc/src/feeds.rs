@@ -156,8 +156,11 @@ pub(crate) fn renumber(line: &mut [u8], len: usize, feeds: &Feeds) -> Option<(us
 /// The same for a line without its end on its way to a machine that does not do that itself:
 /// `line` has to have some room behind the first `len` bytes. How long it is then, and which
 /// filament comes from now on, by the machine's number, if it says that. `None` if there is no
-/// room.
-pub fn renumbered(line: &mut [u8], len: usize, feeds: &Feeds) -> Option<(usize, Option<u8>)> {
+/// room. `first` of `feeds` is then the one that is in use.
+///
+/// Two filaments of the file may come from one print head. That stays as hot as the one that is
+/// in use wants it, so what is said of the other meanwhile is only a comment.
+pub fn renumbered(line: &mut [u8], len: usize, feeds: &mut Feeds) -> Option<(usize, Option<u8>)> {
     let from = line[..len].len() - line[..len].trim_ascii_start().len();
     let text = line[from..len].trim_ascii_end().len();
     let rest = len - from - text;
@@ -175,8 +178,16 @@ pub fn renumbered(line: &mut [u8], len: usize, feeds: &Feeds) -> Option<(usize, 
         line[from..from + new].copy_from_slice(&own[..new]);
         (new, says)
     };
+    let place = |which: u8| feeds.from[usize::from(which)];
     let takes = match says {
-        Says::Takes(which) => Some(feeds.from[usize::from(which)]),
+        Says::Takes(which) => {
+            feeds.first = which;
+            Some(feeds.from[usize::from(which)])
+        }
+        Says::Heats(which, ..) if which != feeds.first && place(which) == place(feeds.first) => {
+            line[from] = b';';
+            None
+        }
         _ => None,
     };
     Some((from + new + rest, takes))
@@ -263,11 +274,35 @@ mod tests {
         ] {
             let mut line = [b'x'; 60];
             line[..text.len()].copy_from_slice(text.as_bytes());
-            let (len, found) = renumbered(&mut line, text.len(), &feeds).unwrap();
+            let (len, found) = renumbered(&mut line, text.len(), &mut feeds).unwrap();
             assert_eq!(std::str::from_utf8(&line[..len]).unwrap(), new);
             assert_eq!(found, takes, "{text}");
         }
-        assert_eq!(renumbered(&mut b"T0".clone(), 2, &feeds), None);
+        assert_eq!(renumbered(&mut b"T0".clone(), 2, &mut feeds), None);
+    }
+
+    #[test]
+    fn a_head_for_two_filaments_stays_as_hot_as_one_wants_it() {
+        let (mut feeds, mut all) = (Feeds::default(), String::new());
+        (feeds.from[0], feeds.from[1]) = (3, 3);
+        for text in [
+            "M104 S200",
+            "M104 T1 S100",
+            "T1",
+            "M109 T1 S190",
+            "M104 T0 S100",
+            "M104 T2 S9",
+        ] {
+            let mut line = [0; 40];
+            line[..text.len()].copy_from_slice(text.as_bytes());
+            let (len, _) = renumbered(&mut line, text.len(), &mut feeds).unwrap();
+            all += std::str::from_utf8(&line[..len]).unwrap();
+            all += "\n";
+        }
+        assert_eq!(
+            all,
+            "M104 S200\n;104 T3 S100\nT3\nM109 T3 S190\n;104 T3 S100\nM104 T2 S9\n"
+        );
     }
 
     #[test]
