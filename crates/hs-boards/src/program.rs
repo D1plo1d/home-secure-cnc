@@ -65,6 +65,8 @@ pub(crate) enum Reads {
     Curve(Thermistor),
     /// So hot with nothing, and so much more with all of its supply.
     Line(f32, f32),
+    /// By a chip that says it in numbers, and what the wires to that are called.
+    Chip(Thermistor, u32),
 }
 
 /// A board's chip knows for itself what its sensor says at certain temperatures: how that is
@@ -91,6 +93,9 @@ pub(crate) struct Sensor {
     pub reading: Option<(f32, u64)>,
     /// It has been asked for.
     pub begun: bool,
+    /// What its chip is told first, and again if that finds something wrong.
+    pub first: Vec<u8>,
+    pub anew: bool,
 }
 
 /// What is known of a switch.
@@ -559,6 +564,33 @@ impl Program {
                     again: None,
                 });
             }
+            Does::Reads(at, limits) if job.chip.is_some() => {
+                let (wires, first) = job.chip.as_ref()?;
+                let kind = hs_cnc::CHIPS[usize::from(job.sensor.is_chip()?)];
+                let kind = maker.words.sensor(kind)?;
+                for say in [Say::AskHeat, Say::SpiSend] {
+                    maker.words.can(say).then_some(())?;
+                }
+                maker.words.tells(Hear::Heat).then_some(())?;
+                let to = maker.oid();
+                let parts = [(P::Oid, to), (P::Pin, pin), (P::CsHigh, 0)];
+                maker.tell(Say::ConfigSpi, &parts, &[])?;
+                maker.wires(to, wires)?;
+                let oid = maker.oid();
+                let parts = [(P::Oid, oid), (P::Wires, to), (P::Kind, kind)];
+                maker.tell(Say::ConfigHeat, &parts, &[])?;
+                self.sensors.push(Sensor {
+                    at,
+                    oid,
+                    reads: Reads::Chip(job.sensor, to),
+                    notes: None,
+                    limits,
+                    reading: None,
+                    begun: false,
+                    first: first.clone(),
+                    anew: true,
+                });
+            }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
                 let (reads, notes) = match job.does {
                     Does::Warms(..) => {
@@ -581,6 +613,8 @@ impl Program {
                     limits,
                     reading: None,
                     begun: false,
+                    first: Vec::new(),
+                    anew: false,
                 });
             }
             Does::Chain(count, order) => {

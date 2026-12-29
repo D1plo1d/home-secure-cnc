@@ -7,7 +7,8 @@
 // It is started with its name, of which its number on a CAN bus is made, and what is wired to
 // it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG]` for a TMC2209 on one wire,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
-// TMC2660, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
+// TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
+// gets the first 16 bits of what it says, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
@@ -56,6 +57,9 @@ static uint64_t now, until;
 static uint64_t inputs[2];
 static uint16_t analog[8];
 static uint8_t analog_pins[8], analog_count;
+// Which chip reads that sensor and says it in numbers, from one on, as in Klipper's
+// thermocouple.c, and what it has been told
+static uint8_t chips[8], chip_told[8][4];
 static uint16_t held;
 static uint8_t powered;
 
@@ -386,7 +390,7 @@ struct gpio_adc gpio_adc_setup(uint8_t pin) {
 uint32_t gpio_adc_sample(struct gpio_adc g) { return 0; }
 uint16_t gpio_adc_read(struct gpio_adc g) {
     for (int i = 0; i < analog_count; i++)
-        if (analog_pins[i] == g.pin)
+        if (analog_pins[i] == g.pin && !chips[i])
             return analog[i];
     return 4095;
 }
@@ -434,6 +438,29 @@ shakes_transfer(uint8_t receive_data, uint8_t len, uint8_t *data)
         data[i] = shakes.registers[(at + i - 1) & 0x3f];
 }
 
+static void
+chip_transfer(int i, uint8_t receive_data, uint8_t len, uint8_t *data)
+{
+    uint8_t kind = chips[i] - 1, at = data[0], says[4] = { analog[i] >> 8, analog[i] };
+    // Two that have registers, of which the first says whether it measures at all
+    uint8_t has = kind == 1 || kind == 2;
+    if (has && at & 0x80) {
+        for (int k = 1; k < len; k++)
+            if ((at & 0x7f) + k - 1 < 4)
+                chip_told[i][(at & 0x7f) + k - 1] = data[k];
+        return;
+    }
+    if (!receive_data)
+        return;
+    memset(data, 0, len);
+    if (!powered || (has && !(chip_told[i][0] & 0x80)))
+        return;
+    if (!has)
+        memcpy(data, says, len < 4 ? len : 4);
+    else if (at == (kind == 1 ? 0x0c : 0x01))
+        memcpy(&data[1], says, len > 3 ? 3 : len - 1);
+}
+
 struct spi_config spi_setup(uint32_t bus, uint8_t mode, uint32_t rate) {
     return (struct spi_config){ };
 }
@@ -442,6 +469,9 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
     if (shakes.is_there && !outputs[shakes.pin] && len)
         return shakes_transfer(receive_data, len, data);
+    for (int i = 0; i < analog_count; i++)
+        if (chips[i] && !outputs[analog_pins[i]] && len)
+            return chip_transfer(i, receive_data, len, data);
     for (int i = 0; i < driver_count; i++) {
         struct driver *d = &drivers[i];
         if (!d->is_spi || outputs[d->pin])
@@ -674,7 +704,11 @@ main(int argc, char **argv)
         struct driver *d = &drivers[driver_count];
         if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
-        else if (sscanf(argv[i], "adxl=%d", &p[0]) == 1) {
+        else if (sscanf(argv[i], "heat=%d,%d", &p[0], &p[1]) == 2) {
+            chips[analog_count] = p[0] + 1;
+            analog_pins[analog_count++] = p[1];
+            outputs[p[1]] = 1;
+        } else if (sscanf(argv[i], "adxl=%d", &p[0]) == 1) {
             shakes.is_there = outputs[p[0]] = 1;
             shakes.pin = p[0];
         } else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]

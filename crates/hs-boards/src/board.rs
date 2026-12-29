@@ -82,6 +82,8 @@ const READS: f32 = 0.3;
 const APART: u64 = 10_000;
 /// How often in a row a sensor may read what it never should.
 const CHECKS: u32 = 4;
+/// The same of a chip that says it in numbers.
+const CHIP_CHECKS: u32 = 3;
 /// A reading older than this is none, in microseconds.
 const STALE: u64 = 1_500_000;
 /// A switch is looked at so often, and so many times in a row, this far apart: Klipper's.
@@ -391,6 +393,7 @@ impl Board {
         };
         for sensor in &mut program.sensors {
             (sensor.reading, sensor.begun) = (None, false);
+            sensor.anew = true;
             if let Some(notes) = &mut sensor.notes {
                 (notes.noted, notes.asked) = ([None; 2], None);
             }
@@ -513,6 +516,14 @@ impl Board {
             return;
         };
         let sensor = &mut program.sensors[i];
+        if let Reads::Chip(_, wires) = sensor.reads
+            && core::mem::take(&mut sensor.anew)
+            && !sensor.first.is_empty()
+        {
+            let first = sensor.first.clone();
+            self.tell(Say::SpiSend, &[(P::Oid, wires)], &first);
+            return;
+        }
         if sensor.begun {
             return;
         }
@@ -537,7 +548,20 @@ impl Board {
             sensor.reads = notes.line();
         }
         sensor.begun = true;
+        let is_chip = matches!(sensor.reads, Reads::Chip(..));
         let (oid, [low, high]) = (sensor.oid, sensor.shares());
+        if is_chip {
+            let after = 2 * self.way.ahead() + i as u64 * APART;
+            let parts = [
+                (P::Oid, oid),
+                (P::Clock, self.at(now + after) as u32),
+                (P::Rest, self.ticks(READS)),
+                (P::Least, low as u32),
+                (P::Most, high as u32),
+                (P::Invalid, CHIP_CHECKS),
+            ];
+            return self.tell(Say::AskHeat, &parts, &[]);
+        }
         let share = |share: f32| (share * whole).clamp(0.0, 65535.0);
         let after = 2 * self.way.ahead() + i as u64 * APART;
         let parts = [
@@ -1310,6 +1334,20 @@ impl Board {
                     sensor.reading = Some((sensor.reads.at(share), now));
                 }
             }
+            Hear::Heat => {
+                let sensors = self.program.as_mut().map(|p| &mut p.sensors);
+                let mut sensors = sensors.into_iter().flatten();
+                if let Some(sensor) = sensors.find(|sensor| sensor.oid == oid)
+                    && let Reads::Chip(chip, _) = sensor.reads
+                {
+                    if part(P::Fault) == 0 {
+                        sensor.reading = Some((chip.said(part(P::Value)), now));
+                    } else {
+                        // What it found stays so until it is told to look again.
+                        sensor.anew = true;
+                    }
+                }
+            }
             Hear::Looked => {
                 let sensors = self.program.as_mut().map(|p| &mut p.sensors);
                 let mut notes = sensors
@@ -1443,7 +1481,7 @@ impl Sensor {
     /// The least and the most that its voltage may be, as shares of the supply.
     fn shares(&self) -> [f32; 2] {
         match self.reads {
-            Reads::Curve(_) => self.limits,
+            Reads::Curve(_) | Reads::Chip(..) => self.limits,
             Reads::Line(none, more) => {
                 let [a, b] = self
                     .limits
@@ -1457,7 +1495,7 @@ impl Sensor {
 impl Reads {
     fn at(&self, share: f32) -> f32 {
         match self {
-            Self::Curve(sensor) => sensor.read(share),
+            Self::Curve(sensor) | Self::Chip(sensor, _) => sensor.read(share),
             Self::Line(none, more) => none + share * more,
         }
     }

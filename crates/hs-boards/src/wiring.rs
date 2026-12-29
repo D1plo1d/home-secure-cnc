@@ -107,6 +107,9 @@ pub struct Job {
     pub hard: bool,
     /// What a sensor reads.
     pub sensor: Thermistor,
+    /// How it is spoken to if that is a chip, which says it in numbers, and what that is told
+    /// first.
+    pub chip: Option<(Wires, Vec<u8>)>,
 }
 
 /// An accelerometer, an ADXL345, which says how the head shakes, or the bed.
@@ -317,13 +320,39 @@ fn four(
         ]),
     };
     Ok(Wires::Spi {
-        cs: needs("cs_pin")?,
+        cs: match pin("cs_pin")? {
+            None if config.get(section, "sensor_pin").is_some() => needs("sensor_pin")?,
+            cs => cs.ok_or(wrong(kind, "cs_pin", Why::Missing))?,
+        },
         soft,
         bus: config.get(section, "spi_bus").map(Into::into),
         speed: config.number_in(section, kind, "spi_speed", speed, 1e5..=2e7)? as u32,
         mode,
         chain,
     })
+}
+
+/// What a MAX31856 has to know: how it measures, of how many it takes the average and which kind
+/// of thermocouple it has, and that one that is off, or has a wire at a supply, is wrong.
+fn chip_31856(config: &Config<'_>, section: &str, kind: &'static str) -> Result<Vec<u8>, Wrong> {
+    const KINDS: [&str; 8] = ["B", "E", "J", "K", "N", "R", "S", "T"];
+    let is = config.get(section, "tc_type").unwrap_or("K");
+    let is = KINDS
+        .iter()
+        .position(|known| is.eq_ignore_ascii_case(known));
+    let is = is.ok_or(wrong(kind, "tc_type", Why::Unsupported))? as u8;
+    let count = config.number_in(section, kind, "tc_averaging_count", 1.0, 1.0..=16.0)?;
+    let average = [
+        (1.0, 0x00),
+        (2.0, 0x10),
+        (4.0, 0x20),
+        (8.0, 0x30),
+        (16.0, 0x70),
+    ];
+    let average = average.into_iter().find(|(known, _)| *known == count);
+    let (_, average) = average.ok_or(wrong(kind, "tc_averaging_count", Why::Number))?;
+    let filter = u8::from(config.is_yes(section, "tc_use_50Hz_filter"));
+    Ok(Vec::from([0x80, 0x80 | filter, average | is, 0x03]))
 }
 
 impl Wiring {
@@ -401,6 +430,7 @@ impl Wiring {
         }
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
+        wiring.add_chips(&config)?;
         // The wires to them are where the motors would be that are on them.
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
@@ -512,8 +542,58 @@ impl Wiring {
                 cycle: cycle.unwrap_or(usual),
                 hard,
                 sensor,
+                chip: None,
             });
         }
+    }
+
+    /// Finds how the chips are spoken to that read a sensor.
+    fn add_chips(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for section in config.sections() {
+            let kind = match section {
+                "extruder" => "extruder",
+                "heater_bed" => "heater_bed",
+                _ => hs_cnc::is_extra(section).map_or("", |(kind, _)| kind),
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let Some(select) = on("sensor_pin").filter(|_| !kind.is_empty()) else {
+                continue;
+            };
+            let mut jobs = self.boards.iter_mut();
+            let board = jobs.find(|board| board.name == select.board);
+            let mut jobs = board.into_iter().flat_map(|board| &mut board.jobs);
+            let job = jobs.find(|job| {
+                job.pin.name == select.name
+                    && matches!(job.does, Does::Reads(..))
+                    && job.sensor.is_chip().is_some()
+            });
+            let Some(job) = job else { continue };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == select.board) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let chip = job.sensor.is_chip().unwrap_or(0);
+            // Which way round its clock goes, and what it has to know.
+            let (mode, first) = match hs_cnc::CHIPS[usize::from(chip)] {
+                "MAX31856" => (1, chip_31856(config, section, kind)?),
+                "MAX31865" => {
+                    let wires = config.number_in(section, kind, "rtd_num_of_wires", 2.0, 2.0..=4.0);
+                    let mut is = 0xc2;
+                    is |= u8::from(config.is_yes(section, "rtd_use_50Hz_filter"));
+                    is |= u8::from(wires? == 3.0) << 4;
+                    (1, Vec::from([0x80, is]))
+                }
+                _ => (0, Vec::new()),
+            };
+            let wires = four(config, (section, kind), &pin, (4e6, mode), [1, 1])?;
+            job.chip = Some((wires, first));
+        }
+        Ok(())
     }
 
     /// Finds the accelerometers that somebody is going to ask.

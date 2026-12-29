@@ -252,7 +252,12 @@ impl Sim {
                             true => 1.0,
                             false => job.sensor.share_at(temps[*at]),
                         };
-                        own.analog[k] = (share * 4095.0).round() as u16;
+                        own.analog[k] = match job.sensor.is_chip() {
+                            // The first of what it says. One that is off says nothing.
+                            Some(_) if *at == 0 && !self.sensor_in => 0,
+                            Some(kind) => (share as u32 >> [16, 8, 0, 0][usize::from(kind)]) as u16,
+                            None => (share * 4095.0).round() as u16,
+                        };
                     }
                     Does::Warms(..) => {
                         // 40 °C, as this chip has written that down.
@@ -609,7 +614,11 @@ impl Own {
         let mut sensors = Vec::new();
         for job in &board.jobs {
             if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
-                arguments.push(format!("adc={}", number(&job.pin.name)));
+                let pin = number(&job.pin.name);
+                arguments.push(match job.sensor.is_chip() {
+                    Some(kind) => format!("heat={kind},{pin}"),
+                    None => format!("adc={pin}"),
+                });
                 sensors.push(usize::from(at));
             }
         }

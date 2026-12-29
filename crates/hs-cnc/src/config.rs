@@ -2310,6 +2310,19 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
+    let ohms = |key, usual| or(key, usual, 1.0..=1e6);
+    let ohms = [
+        ohms("rtd_nominal_r", 100.0)?,
+        ohms("rtd_reference_r", 430.0)?,
+    ];
+    if let Some(chip) = Thermistor::chip(name, ohms[0], ohms[1]) {
+        // This chip has no wires for one.
+        let on = config.get(section, "sensor_pin");
+        return match on.is_some_and(|pin| config.is_on_board(pin)) {
+            true => Ok(chip),
+            false => Err(wrong(known, "sensor_type", Why::Unsupported)),
+        };
+    }
     let sensor = thermistor(config, section, name, f64::from(pull_up)).ok_or(wrong(
         known,
         "sensor_type",
@@ -3151,10 +3164,11 @@ mod tests {
             assert_eq!(with(from, to), Err(wrong(section, key, why)), "{to}");
         }
         assert!(Settings::read("").is_err());
-        assert_eq!(
-            with("EPCOS 100K B57560G104F", "PT999").unwrap_err().why,
-            Why::Unsupported
-        );
+        // This chip has no wires for what a board of the printer's own can have.
+        for sensor in ["PT999", "MAX6675"] {
+            let wrong = with("EPCOS 100K B57560G104F", sensor).unwrap_err();
+            assert_eq!(wrong.why, Why::Unsupported, "{sensor}");
+        }
     }
 
     #[test]

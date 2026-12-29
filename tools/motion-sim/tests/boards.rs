@@ -1066,3 +1066,45 @@ fn drivers_are_told_what_a_job_says() {
     assert!(machine.until(3, |machine| stopped(machine).is_some()));
     assert_eq!(stopped(&machine), Some(BoardFault::Driver));
 }
+
+/// Thermocouples and platinum that chips read on the board, which say it in numbers.
+#[test]
+fn chips_read_what_is_hot() {
+    if built().is_none() {
+        return;
+    }
+    for (kind, more) in [
+        ("MAX31855", ""),
+        ("MAX31856", "tc_type: J\ntc_averaging_count: 4\n"),
+        ("MAX31865", "rtd_num_of_wires: 3\n"),
+        ("MAX6675", ""),
+    ] {
+        let text = all_on_boards(WAYS[0].0);
+        let was = "sensor_type: ATC Semitec 104GT-2\nsensor_pin: IR3:PA3\n";
+        assert!(text.contains(was));
+        let now = format!("sensor_type: {kind}\nsensor_pin: IR3:PA4\nspi_bus: spi1\n{more}");
+        let text = text
+            .replace(was, &now)
+            .replace("min_temp: -200", "min_temp: 0");
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        assert!(
+            machine.until(20, is_ready),
+            "{kind}: {:?}",
+            status(&machine)
+        );
+        machine.run(1000);
+        let heat = status(&machine).heat[0];
+        assert!((heat - machine.blocks[0].now).abs() < 0.3, "{kind}: {heat}");
+        machine.controller.command(Command::Heat(0, 210.0)).unwrap();
+        assert!(machine.until(200, |m| (status(m).heat[0] - 210.0).abs() < 0.5));
+        let is = machine.blocks[0].now;
+        assert!((is - 210.0).abs() < 2.0, "{kind}: {is}");
+        // It comes off, or its chip does.
+        board(&mut machine).sensor_in = false;
+        assert!(machine.until(5, |m| matches!(status(m).state, State::Stopped(_))));
+        machine.run(200);
+        is_off(&mut machine);
+    }
+}

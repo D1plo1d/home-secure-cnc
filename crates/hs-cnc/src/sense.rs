@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2016-2019  Kevin O'Connor <kevin@koconnor.net>
 //
-// The thermistors are Klipper's, from klippy/extras/thermistor.py, adc_temperature.py and
+// The thermistors are Klipper's, from klippy/extras/thermistor.py, adc_temperature.py,
+// spi_temperature.py and
 // temperature_sensors.cfg (https://www.klipper3d.org), rewritten in Rust.
 
 use crate::tables::{self, Table};
@@ -40,7 +41,23 @@ enum Curve {
     Volts([(f32, f32); POINTS], u8, Volts),
     /// Or its resistance.
     Ohms([(f32, f32); POINTS], u8),
+    /// A chip that says it in numbers: which of [`CHIPS`], and for platinum how much of its
+    /// resistance at zero one of those is.
+    Chip(u8, f32),
 }
+
+/// Chips that read a sensor and say so by four wires, as Klipper calls them.
+pub const CHIPS: [&str; 4] = ["MAX31855", "MAX31856", "MAX31865", "MAX6675"];
+
+/// Of each how many bits come before the temperature, how many are that, and how much one is, °C.
+const BITS: [(u32, u32, f32); 4] = [
+    (18, 13, 0.25),
+    (5, 18, 0.007_812_5),
+    (1, 15, 0.0),
+    (3, 13, 0.25),
+];
+/// How platinum resists the more the hotter it is.
+const PLATINUM: [f64; 2] = [3.9083e-3, -5.775e-7];
 
 /// Klipper's `adc_voltage`, what the pin reads as all, and `voltage_offset`, what it reads as
 /// nothing.
@@ -49,7 +66,7 @@ pub(crate) type Volts = [f32; 2];
 /// What platinum resists at so many times ten °C, if it is `at_zero` at zero.
 fn platinum(at_zero: f64, i: usize) -> Option<(f64, f64)> {
     let t = 10.0 * i as f64;
-    (i < 50).then(|| (t, at_zero * (1.0 + 3.9083e-3 * t - 5.775e-7 * t * t)))
+    (i < 50).then(|| (t, at_zero * (1.0 + PLATINUM[0] * t + PLATINUM[1] * t * t)))
 }
 
 /// The temperature for `key`, straight between places, which are the lowest key first, and
@@ -156,6 +173,53 @@ impl Thermistor {
         Some(Self::of(Curve::Table(table, volts), pull_up))
     }
 
+    /// A chip of [`CHIPS`], with so many ohms of platinum at zero and so many to compare that
+    /// with, if it is for that.
+    pub(crate) fn chip(name: &str, at_zero: f32, reference: f32) -> Option<Self> {
+        let kind = CHIPS.iter().position(|chip| *chip == name)?;
+        let part = reference / 32_768.0 / at_zero;
+        Some(Self::of(Curve::Chip(kind as u8, part), 4_700.0))
+    }
+
+    /// Which of [`CHIPS`] it is, if it is one. What it says is for [`Self::said`], and
+    /// [`Self::share_at`] is what it says.
+    pub fn is_chip(&self) -> Option<u8> {
+        match self.curve {
+            Curve::Chip(kind, _) => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// The temperature, °C, for what such a chip says.
+    pub fn said(&self, value: u32) -> f32 {
+        let Curve::Chip(kind, part) = self.curve else {
+            return f32::NAN;
+        };
+        let (before, bits, each) = BITS[usize::from(kind)];
+        let value = value >> before;
+        if each == 0.0 {
+            let [a, b] = PLATINUM;
+            let ohms = f64::from(value) * f64::from(part);
+            return ((-a + libm::sqrt(a * a - 4.0 * b * (1.0 - ohms))) / (2.0 * b)) as f32;
+        }
+        let below = value >> bits & 1 != 0;
+        let value = (value & ((1 << bits) - 1)) as f32;
+        each * if below { -(value + 1.0) } else { value }
+    }
+
+    /// What it says at a temperature.
+    fn says_at(&self, kind: u8, part: f32, temp: f32) -> f32 {
+        let (before, bits, each) = BITS[usize::from(kind)];
+        let value = if each == 0.0 {
+            let ([a, b], t) = (PLATINUM, f64::from(temp).min(1768.3));
+            ((1.0 + a * t + b * t * t) / f64::from(part)) as f32
+        } else {
+            temp / each
+        };
+        let value = libm::roundf(value).clamp(0.0, ((1u32 << bits) - 1) as f32) as u32;
+        (value << before) as f32
+    }
+
     /// One of one's own, by what it gives, in volts, or resists, in ohms, at some temperatures.
     /// `None` if two of them are the same, or there are too few.
     pub(crate) fn own(
@@ -199,6 +263,7 @@ impl Thermistor {
         let resists = |at_zero| (0..).map_while(move |i| platinum(at_zero, i));
         let found = match &self.curve {
             Curve::Hart => return None,
+            Curve::Chip(..) => return Some(self.said(share as u32).into()),
             Curve::Platinum(at_zero) => between(resists(f64::from(*at_zero)), ohms),
             Curve::Amplified(volts) => {
                 let amplified = |(t, r)| (t, 50.0 * r / (4400.0 + r));
@@ -239,6 +304,9 @@ impl Thermistor {
 
     /// The pin's share of the supply voltage at a temperature, °C: the other way round.
     pub fn share_at(&self, temperature: f32) -> f32 {
+        if let Curve::Chip(kind, part) = self.curve {
+            return self.says_at(kind, part, temperature);
+        }
         // A thermistor is the lower the hotter it is, and others are not. Twenty halvings are finer than any converter.
         let rises = self.read(0.75) > self.read(0.25);
         let (mut low, mut high) = (0.0f32, 1.0f32);
@@ -332,6 +400,28 @@ mod tests {
         assert!((falls.share_at(100.0) - 0.5).abs() < 1e-4);
         assert!(Thermistor::own([(1.0, 1.0)].into_iter(), 1.0, None).is_none());
         assert!(Thermistor::own([(1.0, 1.0), (2.0, 1.0)].into_iter(), 1.0, None).is_none());
+    }
+
+    #[test]
+    fn reads_what_chips_say() {
+        // As Klipper works it out.
+        for (name, temp, says) in [
+            ("MAX31855", 215.0, 860 << 18),
+            ("MAX31856", 215.0, 27_520 << 5),
+            ("MAX31865", 215.0, 13_820 << 1),
+            ("MAX6675", 215.0, 860 << 3),
+        ] {
+            let chip = Thermistor::chip(name, 100.0, 430.0).unwrap();
+            assert_eq!(chip.share_at(temp), says as f32, "{name}");
+            assert!(
+                (chip.said(says) - temp).abs() < 0.02,
+                "{name}: {}",
+                chip.said(says)
+            );
+        }
+        let cold = Thermistor::chip("MAX31855", 100.0, 430.0).unwrap();
+        assert_eq!(cold.said(0x3fff << 18), -0.25);
+        assert_eq!(cold.share_at(-40.0), 0.0);
     }
 
     /// The ESP32-S31's converter reads about 2198 for ground and 4393 at most,
