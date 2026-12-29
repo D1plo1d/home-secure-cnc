@@ -51,6 +51,7 @@ pub fn printer_profile() -> Profile {
             home(0.0, 8.0, 2.0),
         ],
         home_z_over: Some([125.0, 125.0]),
+        hop: [0.0, 15.0, 50.0],
         probe: None,
         bed: None,
         belt: None,
@@ -567,10 +568,19 @@ impl<const N: usize> Machine<N> {
         left + share[0] * (right - left)
     }
 
+    /// The axis that the head goes away from the bed along.
+    fn up(&self) -> usize {
+        if self.profile.belt.is_some() { 1 } else { 2 }
+    }
+
     /// Whether the probe feels the bed, with the head at `at`.
     fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
         let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
-        let up = self.height([there[0], there[1]], at[2]);
+        let up = match self.up() {
+            // How far the nozzle is from a belt.
+            1 => at[1],
+            _ => self.height([there[0], there[1]], at[2]),
+        };
         let touches =
             up - f64::from(probe.height) - self.probe_off <= (self.bed)(there[0], there[1]);
         if !probe.pin {
@@ -632,7 +642,7 @@ impl<const N: usize> Machine<N> {
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);
             if probe.homes {
-                inputs.home[2] = felt;
+                inputs.home[self.up()] = felt;
             } else {
                 inputs.probe |= felt;
             }

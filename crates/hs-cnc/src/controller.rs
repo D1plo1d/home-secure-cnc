@@ -759,6 +759,8 @@ fn since(gone: f32, speed: f32, accel: f32, time: f32) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HomeStep {
+    /// Up a little first, as the head may be anywhere.
+    Hop,
     /// The carriages of a delta go up together until the first is there.
     Together,
     /// That one's switch has closed.
@@ -770,11 +772,15 @@ enum HomeStep {
     Back,
     Touch,
     Off,
+    /// Not lower than that when all have homed.
+    Stay,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Homing {
     axes: [bool; 3],
+    /// Whether Z was asked for, though a belt has none to look for.
+    z: bool,
     axis: usize,
     step: HomeStep,
     /// Whether a job asked for it.
@@ -831,6 +837,8 @@ struct Leveling {
     /// How many places have been seen to.
     place: usize,
     step: LevelStep,
+    /// Where the head is to be when that is done.
+    back: Option<[f32; 3]>,
     /// What is known so far; not a number where it could not be felt.
     height: [[f32; MESH]; MESH],
     job: bool,
@@ -1786,15 +1794,15 @@ impl<const N: usize> Controller<N> {
                 if self.homed != [true; 3] {
                     return Err(Refusal::NotHomed);
                 }
-                let mut to = self.engine.end();
-                to[2] += by;
+                let (mut to, up) = (self.engine.end(), self.profile.up());
+                to[up] += by;
                 if by.is_nan() || fabsf(by) > 1.0 {
                     return Err(Refusal::CannotDo);
                 }
-                if to[2] < self.profile.engine.limits.min[2] - BELOW {
+                if to[up] < self.profile.engine.limits.min[up] - BELOW {
                     return Err(Refusal::OutOfBounds);
                 }
-                self.move_z(to[2], 2.0);
+                self.move_up(to[up], 2.0);
                 self.since = self.now;
                 Ok(())
             }
@@ -1822,7 +1830,15 @@ impl<const N: usize> Controller<N> {
                     return Err(Refusal::Busy);
                 }
                 self.belt_starts_here();
-                self.move_z(by, self.profile.engine.limits.axis_speed[2]);
+                let [x, y, _] = self.engine.end();
+                let _ = self.engine.push_anywhere(Move {
+                    to: [x, y, by],
+                    extrude: 0.0,
+                    speed: self.profile.engine.limits.axis_speed[2],
+                    beam: Beam::Off,
+                    mark: self.engine.mark(),
+                });
+                self.engine.go();
                 self.since = self.now;
                 Ok(())
             }
@@ -2801,7 +2817,7 @@ impl<const N: usize> Controller<N> {
             if returning.is_some_and(|r| r.step == Back::Height) {
                 // Nobody knows how high it is, but up is the way off.
                 let up = self.engine.end()[2] + 0.5 * self.profile.lift;
-                self.move_z(up.min(self.profile.engine.limits.max[2]), 10.0);
+                self.move_up(up.min(self.profile.engine.limits.max[2]), 10.0);
             } else if self.homed == [true; 3] && self.tool != Kind::Laser {
                 let at = self.engine.end();
                 let way = self.out_of_the_way(at);
@@ -3673,7 +3689,7 @@ impl<const N: usize> Controller<N> {
                     // Only where the probe gets to.
                     let limits = &self.profile.engine.limits;
                     let mut area = area;
-                    for i in 0..2 {
+                    for i in 0..self.profile.up() {
                         area.min[i] = area.min[i].max(limits.min[i] + probe.offset[i]);
                         area.max[i] = area.max[i].min(limits.max[i] + probe.offset[i]);
                     }
@@ -4944,8 +4960,8 @@ impl<const N: usize> Controller<N> {
             Back::Pull if !self.is_delta() => {
                 let [x, y, _] = self.engine.end();
                 self.engine.set_position([x, y, place.z]);
-                self.move_z(place.z + NEAR, 2.0);
-                self.move_z(place.z + self.goes_up(&place), 10.0);
+                self.move_up(place.z + NEAR, 2.0);
+                self.move_up(place.z + self.goes_up(&place), 10.0);
                 Back::Up
             }
             // A delta goes straight up to its switches all by itself.
@@ -5201,8 +5217,8 @@ impl<const N: usize> Controller<N> {
                 // Wherever it stopped, it was no lower than what it had laid down.
                 let [x, y, _] = self.engine.end();
                 self.engine.set_position([x, y, laid[2]]);
-                self.move_z(laid[2] + NEAR, 2.0);
-                self.move_z(up, 10.0);
+                self.move_up(laid[2] + NEAR, 2.0);
+                self.move_up(up, 10.0);
                 Back::Up
             }
             Back::Up => {
@@ -5217,7 +5233,7 @@ impl<const N: usize> Controller<N> {
             Back::Home => {
                 let up = self.engine.end()[2];
                 let _ = self.push_quietly([laid[0], laid[1], up], 100.0);
-                self.move_z(laid[2] + NEAR, 10.0);
+                self.move_up(laid[2] + NEAR, 10.0);
                 Back::Height
             }
             Back::Height => {
@@ -5327,7 +5343,7 @@ impl<const N: usize> Controller<N> {
         if !(lowest..=self.profile.engine.limits.max[2]).contains(&to) {
             return Err(Refusal::OutOfBounds);
         }
-        self.move_z(to, 2.0);
+        self.move_up(to, 2.0);
         Ok(())
     }
 
@@ -5365,7 +5381,10 @@ impl<const N: usize> Controller<N> {
         if self.is_delta() {
             // All or nothing.
             (axes, step) = ([true; 3], HomeStep::Together);
+        } else if self.profile.hop[0] > 0.0 && !self.profile.by_hand()[self.profile.up()] {
+            step = HomeStep::Hop;
         }
+        let z = axes[2];
         if self.profile.known()[2] {
             // A belt begins wherever it is, and what does not move is there.
             axes[2] = false;
@@ -5375,6 +5394,7 @@ impl<const N: usize> Controller<N> {
         }
         self.homing = Some(Homing {
             axes,
+            z,
             axis: 0,
             step,
             job,
@@ -5417,11 +5437,12 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// Moves Z to a height, inside the machine or not.
-    fn move_z(&mut self, to: f32, speed: f32) {
-        let [x, y, _] = self.engine.end();
+    /// Moves Z to a height, inside the machine or not, or Y over a belt.
+    fn move_up(&mut self, height: f32, speed: f32) {
+        let mut to = self.engine.end();
+        to[self.profile.up()] = height;
         let _ = self.engine.push_anywhere(Move {
-            to: [x, y, to],
+            to,
             extrude: 0.0,
             speed,
             beam: Beam::Off,
@@ -5648,7 +5669,8 @@ impl<const N: usize> Controller<N> {
             return false;
         }
         // With a pin, it is in while the head goes anywhere, and out to feel.
-        let feels = axis == 2 && self.profile.probe.is_some_and(|probe| probe.homes);
+        let up = self.profile.up();
+        let feels = axis == up && self.profile.probe.is_some_and(|probe| probe.homes);
         let ready = match homing.step {
             HomeStep::Seek | HomeStep::Touch if feels => self.set_pin(true),
             HomeStep::Next | HomeStep::GoOver => self.set_pin(false),
@@ -5662,7 +5684,33 @@ impl<const N: usize> Controller<N> {
         let pressed = self.pressed[axis];
         let hit = self.seek.take().map(|seek| seek.hit);
         let mut fail = false;
+        let [hop, hop_speed, over_speed] = self.profile.hop;
         homing.step = match homing.step {
+            HomeStep::Hop => {
+                let by = match self.homed[up] {
+                    true => hop - self.engine.end()[up],
+                    false => hop,
+                };
+                if by > 0.0 {
+                    self.home_move(up, by, hop_speed);
+                }
+                HomeStep::Next
+            }
+            HomeStep::Stay => {
+                let mut to = self.engine.end();
+                if up == 1
+                    && self.homed[0]
+                    && let Some(place) = self.profile.home_z_over
+                {
+                    to[..2].copy_from_slice(&place);
+                }
+                to[up] = to[up].max(hop);
+                let speed = if up == 1 { over_speed } else { hop_speed };
+                let _ = self.push(to, 0.0, speed, Beam::Off);
+                self.engine.go();
+                (homing.z, homing.axis) = (false, 0);
+                HomeStep::Next
+            }
             HomeStep::Together => {
                 self.part();
                 if self.pressed == [false; 3] {
@@ -5702,10 +5750,15 @@ impl<const N: usize> Controller<N> {
                     .into_iter()
                     .find(|&axis| homing.axes[axis]);
                 let Some(axis) = next else {
+                    if homing.z && self.homed[up] && hop > 0.0 && !self.apart {
+                        homing.step = HomeStep::Stay;
+                        self.homing = Some(homing);
+                        return true;
+                    }
                     self.homed_all(homing.job);
                     return true;
                 };
-                if axis == 2 {
+                if axis == up {
                     self.unfollow();
                 }
                 homing.axis = axis;
@@ -5814,7 +5867,13 @@ impl<const N: usize> Controller<N> {
         let (Some(bed), Some(probe)) = (self.profile.bed, self.profile.probe) else {
             return false;
         };
-        self.feel(Purpose::Mesh(bed), probe.samples, job)
+        let back = self.engine.end();
+        let feels = self.feel(Purpose::Mesh(bed), probe.samples, job);
+        // The job knows nothing of it, and goes on from where it was.
+        if let (true, Some(leveling)) = (job, &mut self.leveling) {
+            leveling.back = Some(back);
+        }
+        feels
     }
 
     /// Feels the bed for something. `false` if nothing can.
@@ -5836,6 +5895,7 @@ impl<const N: usize> Controller<N> {
             place: 0,
             step: LevelStep::Go,
             height: [[f32::NAN; MESH]; MESH],
+            back: None,
             job,
         });
         self.state = State::Homing;
@@ -5862,7 +5922,7 @@ impl<const N: usize> Controller<N> {
                     _ => across - 1 - now.place % across,
                 };
                 let place = |i: usize, axis: usize| {
-                    let share = i as f32 / (bed.count[axis] - 1) as f32;
+                    let share = i as f32 / (bed.count[axis] - 1).max(1) as f32;
                     bed.min[axis] + share * (bed.max[axis] - bed.min[axis])
                 };
                 (k < along).then(|| ([place(i, 0), place(k, 1)], [k, i]))
@@ -5912,6 +5972,7 @@ impl<const N: usize> Controller<N> {
                 .map_or([5.0, 50.0], |lifts| lifts.across),
             _ => self.profile.bed.map_or([5.0, 50.0], |bed| bed.across),
         };
+        let up = self.profile.up();
         let above = height.max(probe.height + 1.0);
         let Some((place, [k, i])) = self.place_to_feel(&now) else {
             self.leveling = None;
@@ -5919,11 +5980,11 @@ impl<const N: usize> Controller<N> {
         };
         match now.step {
             LevelStep::Go => {
-                let to = [
-                    place[0] - probe.offset[0],
-                    place[1] - probe.offset[1],
-                    above,
-                ];
+                let mut to = self.engine.end();
+                for i in 0..up {
+                    to[i] = place[i] - probe.offset[i];
+                }
+                to[up] = above;
                 let again = now.sample > 0;
                 let here = matches!(now.purpose, Purpose::Here(_) | Purpose::Accuracy(..));
                 if here || again || self.engine.reaches(to) {
@@ -5931,10 +5992,10 @@ impl<const N: usize> Controller<N> {
                         return false;
                     }
                     if again {
-                        let from = self.engine.end()[2];
-                        self.move_z(from + now.how.lift[0], now.how.lift[1]);
+                        let from = self.engine.end()[up];
+                        self.move_up(from + now.how.lift[0], now.how.lift[1]);
                     } else if !here {
-                        self.move_z(above, 10.0f32.max(now.how.lift[1]));
+                        self.move_up(above, 10.0f32.max(now.how.lift[1]));
                         let _ = self.push(to, 0.0, across, Beam::Off);
                     }
                     now.step = LevelStep::Feel;
@@ -5962,29 +6023,29 @@ impl<const N: usize> Controller<N> {
                 }
                 let (feels, to, speed) = match (presses, probe.homes) {
                     (Some(presses), _) => {
-                        let low = self.profile.engine.limits.min[2];
+                        let low = self.profile.engine.limits.min[up];
                         (Feels::Pressed, low, presses.speed)
                     }
                     (_, true) => (Feels::Switch, probe.height - BELOW, probe.speed),
                     (_, false) => (Feels::Probe, probe.height - BELOW, probe.speed),
                 };
                 self.seek = Some(Seek {
-                    axis: 2,
+                    axis: up,
                     feels,
                     speed: -speed,
-                    from: self.engine.end()[2],
+                    from: self.engine.end()[up],
                     hit: None,
                 });
-                self.move_z(to, speed);
+                self.move_up(to, speed);
                 now.step = LevelStep::Note;
             }
             LevelStep::Note => {
-                self.stopped_there(2);
+                self.stopped_there(up);
                 if self.stops_itself() && self.armed != Some(None) {
                     return false;
                 }
                 let Some(hit) = self.seek.take().and_then(|seek| seek.hit) else {
-                    self.stop(Fault::Switch(2));
+                    self.stop(Fault::Switch(up));
                     return false;
                 };
                 now.seen[usize::from(now.sample)] = hit - probe.height;
@@ -6014,8 +6075,8 @@ impl<const N: usize> Controller<N> {
                     }
                     (now.tries, now.sample) = (now.tries + 1, 0);
                     // Up again, but not across.
-                    let from = self.engine.end()[2];
-                    self.move_z(from + now.how.lift[0], now.how.lift[1]);
+                    let from = self.engine.end()[up];
+                    self.move_up(from + now.how.lift[0], now.how.lift[1]);
                 } else if now.sample >= count {
                     now.height[k][i] = match now.how.median {
                         true if len % 2 == 1 => seen[len / 2],
@@ -6026,10 +6087,10 @@ impl<const N: usize> Controller<N> {
                         // It stays where it touches.
                         Purpose::Here(_) => {}
                         Purpose::Accuracy(..) => {
-                            let from = self.engine.end()[2];
-                            self.move_z(from + now.how.lift[0], now.how.lift[1]);
+                            let from = self.engine.end()[up];
+                            self.move_up(from + now.how.lift[0], now.how.lift[1]);
                         }
-                        _ => self.move_z(above, 10.0f32.max(now.how.lift[1])),
+                        _ => self.move_up(above, 10.0f32.max(now.how.lift[1])),
                     }
                     (now.sample, now.tries) = (0, 0);
                     now.place += 1;
@@ -6066,7 +6127,7 @@ impl<const N: usize> Controller<N> {
             if gap > 0.0 {
                 let from = self.engine.end()[2];
                 let speed = self.leveling.map_or(5.0, |leveling| leveling.how.lift[1]);
-                self.move_z(from + gap, speed);
+                self.move_up(from + gap, speed);
             }
             return true;
         }
@@ -6143,6 +6204,13 @@ impl<const N: usize> Controller<N> {
                 }
                 self.engine.set_mesh(mesh);
                 self.partial = self.profile.bed != Some(bed);
+                if let Some(back) = now.back {
+                    let up = self.profile.up();
+                    let mut over = back;
+                    over[up] = over[up].max(self.engine.end()[up]);
+                    let _ = self.push(over, 0.0, bed.across[1], Beam::Off);
+                    let _ = self.push(back, 0.0, bed.across[1], Beam::Off);
+                }
                 self.go_on(now.job);
                 return true;
             }
@@ -6743,16 +6811,23 @@ fn part_of(bed: BedArea, words: &Words<'_>) -> Result<BedArea, Trouble> {
     }
     area.min = pair("MESH_MIN")?.unwrap_or(area.min);
     area.max = pair("MESH_MAX")?.unwrap_or(area.max);
-    if let Some(count) = count {
+    if let Some(mut count) = count {
+        if bed.count[1] == 1 {
+            // As many as asked for in the one row that a belt has.
+            count[1] = 3.0;
+        }
         if count.iter().any(|count| !(3.0..=1000.0).contains(count)) {
             return Err(Trouble::CannotDo);
         }
         area.count = count.map(|count| (count as usize).min(MESH));
     }
-    if let Some([height, _]) = pair("HORIZONTAL_MOVE_Z")? {
+    if bed.count[1] == 1 {
+        (area.count[1], area.min[1], area.max[1]) = (1, bed.min[1], bed.min[1]);
+    }
+    if let Some([height, _]) = pair("HORIZONTAL_MOVE_Z")?.or(pair("HORIZONTAL_MOVE_Y")?) {
         area.across[0] = height.max(1.0);
     }
-    match (0..2).all(|i| area.max[i] - area.min[i] >= 1.0) {
+    match (0..area.count[1].min(2)).all(|i| area.max[i] - area.min[i] >= 1.0) {
         true => Ok(area),
         false => Err(Trouble::CannotDo),
     }

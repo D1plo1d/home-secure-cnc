@@ -359,7 +359,13 @@ impl Settings {
         if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
-        let probe = probe(config)?;
+        let mut probe = probe(config)?;
+        // The nozzle feels the belt that it is pushed against, and Y homes by that.
+        let feels_belt = config.get(AXES[1], "endstop_pin");
+        let feels_belt = feels_belt.is_some_and(|pin| pin.contains("y_virtual_endstop"));
+        if let Some((probe, _)) = &mut probe {
+            probe.homes |= belt.is_some() && feels_belt;
+        }
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
                 (min[2], max[2]) = (-50.0, BELT.0);
@@ -410,6 +416,7 @@ impl Settings {
         }
         profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
+            None if belt.is_some() => None,
             None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
                 [0, 1].map(|i| {
                     let middle = (min[i] + max[i]) / 2.0 - probe.offset[i];
@@ -419,10 +426,16 @@ impl Settings {
             place => place,
         };
         if let Some((probe, _)) = probe {
-            profile.bed = bed(config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max, belt.is_some())?;
             profile.probe = Some(probe);
         }
         profile.belt = belt;
+        let hop = |key, usual, range| config.number_or("safe_z_home", key, usual, range);
+        profile.hop = [
+            hop("z_hop", 0.0, 0.0..=100.0)?,
+            hop("z_hop_speed", 15.0, 0.1..=500.0)?,
+            hop("speed", 50.0, 0.1..=5000.0)?,
+        ];
         // The filament's is known already.
         closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
@@ -609,6 +622,7 @@ impl Settings {
                     back_off: 4.0,
                 }; 3],
                 home_z_over: None,
+                hop: [0.0, 15.0, 50.0],
                 probe: None,
                 bed: None,
                 belt: None,
@@ -748,7 +762,7 @@ impl Settings {
             };
             closes[3] = on;
             profile.probe = Some(probe);
-            profile.bed = bed(config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max, false)?;
         }
         // The filament's is known already.
         closes[4..].copy_from_slice(&all.closes[4..]);
@@ -1074,6 +1088,7 @@ fn bed(
     probe: &Probe,
     low: [f32; 3],
     high: [f32; 3],
+    is_belt: bool,
 ) -> Result<Option<BedArea>, Wrong> {
     let section = "bed_mesh";
     if !config.has(section) {
@@ -1099,14 +1114,18 @@ fn bed(
     };
     // Only where the probe gets to.
     let (mut from, mut to) = (min, max);
-    for i in 0..2 {
+    // Along a belt there is nothing to measure, as that goes on for ever.
+    if is_belt && count[1] != 1.0 {
+        return Err(wrong(section, "probe_count", Why::Unsupported));
+    }
+    for i in 0..if is_belt { 1 } else { 2 } {
         from[i] = min[i].max(low[i] + probe.offset[i]);
         to[i] = max[i].min(high[i] + probe.offset[i]);
         if to[i] - from[i] < 10.0 {
             return Err(wrong(section, "mesh_max", Why::Clash));
         }
     }
-    if count.iter().any(|count| *count < 2.0) {
+    if count[0] < 2.0 || count[1] < 2.0 && !is_belt {
         return Err(wrong(section, "probe_count", Why::Number));
     }
     // Klipper's 0 is to follow it all the way up.
@@ -1120,7 +1139,12 @@ fn bed(
         across: [
             // The probe is not always out of the way before it is up.
             config
-                .number_or(section, "horizontal_move_z", 5.0, 0.1..=100.0)?
+                .number_or(
+                    section,
+                    ["horizontal_move_z", "horizontal_move_y"][usize::from(is_belt)],
+                    5.0,
+                    0.1..=100.0,
+                )?
                 .max(1.0),
             config.number_or(section, "speed", 50.0, 0.1..=2000.0)?,
         ],
@@ -1312,7 +1336,11 @@ fn wired(
         if config.pins("bltouch", "sensor_pin").next().is_some() {
             return Err(wrong("bltouch", "sensor_pin", Why::Unsupported));
         }
-    } else if !config.found(probe, "probe", "pin") {
+    } else if !AXES[..2].iter().any(|axis| {
+        let pin = config.get(axis, "endstop_pin");
+        pin.is_some_and(|pin| pin.starts_with("probe:"))
+    }) && !config.found(probe, "probe", "pin")
+    {
         config.found(probe, "smart_effector", "pin");
     }
     if config.has("z_offset_calibration") {
@@ -1609,7 +1637,9 @@ fn switch_pin<'a>(config: &Config<'a>, axis: &str) -> Option<&'a str> {
     }
     let probe = ["probe", "smart_effector"].iter().find_map(|section| {
         let pin = config.get(section, "pin")?;
-        config.is_on_board(pin).then_some(pin)
+        // Over a belt it is wired as any switch of Y's would be.
+        let is_belt = config.get("home_secure", "belt_clear").is_some();
+        (is_belt || config.is_on_board(pin)).then_some(pin)
     });
     probe.or(pin)
 }

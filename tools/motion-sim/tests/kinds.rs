@@ -177,6 +177,7 @@ fn the_nozzle_follows_an_uneven_bed() {
         let zero = warped(147.5 - 30.0, 112.5 + 5.0);
         let line = laid(&m);
         assert!(line.len() > 500, "{}", line.len());
+        assert!((line[0][0] - 30.0).abs() < 1.0 && (line[0][1] - 30.0).abs() < 1.0);
         for [x, y, z, _] in line {
             let gap = z - warped(x, y);
             assert!(
@@ -454,6 +455,99 @@ fn a_belt_goes_on_and_on() {
             .command(Command::Advance(9.0)),
         Err(Refusal::CannotDo)
     );
+}
+
+/// IdeaFormer's IR3 V2: the nozzle feels the belt, along Y, and measures one row across it.
+#[test]
+fn a_nozzle_feels_the_belt() {
+    let text = BELT.replace(
+        "[stepper_z]",
+        "endstop_pin: probe:y_virtual_endstop\nposition_min: -5\nhoming_speed: 10\n\
+         second_homing_speed: 3\n[stepper_z]",
+    );
+    let text = text.replace(
+        "position_endstop: 0\nposition_max: 240\nhoming_speed: 50\n",
+        { "position_endstop: 0\nposition_max: 240\n" },
+    );
+    let text = format!(
+        "{text}[smart_effector]\npin: ^PC2\nspeed: 1\nz_offset: 0\nsamples: 2\n\
+         sample_retract_dist: 3\nlift_speed: 20\nsamples_tolerance_retries: 2\n\
+         [bed_mesh]\nspeed: 20\nhorizontal_move_y: 3\nmesh_min: 0,3\nmesh_max: 220,3\n\
+         probe_count: 6,1\nalgorithm: lagrange\n\
+         [safe_z_home]\nhome_xy_position: 0,5\nspeed: 20\nz_hop: 3\nz_hop_speed: 3\n\
+         [gcode_macro CALIBRATE]\ngcode:\n BED_MESH_CALIBRATE\n{HOT}"
+    );
+    let belt = |x: f64, _: f64| 0.4 * (x / 220.0) - 0.1;
+    let mut m = machine(&text, [70.0, 1.0, 0.0]);
+    m.bed = belt;
+    m.watch();
+    m.controller.command(ALL).unwrap();
+    assert!(m.finish(120), "{:?}", m.controller.status().state);
+    // It goes away from the belt before it goes across it, and stays off it at the end.
+    let path = m.path.as_ref().unwrap();
+    let across = path.iter().find(|at| (at[0] - 70.0).abs() > 0.1).unwrap();
+    assert!(across[1] > 3.9, "{across:?}");
+    let at = m.controller.status().position;
+    assert!(at[0].abs() < 0.01 && (at[1] - 5.0).abs() < 0.01, "{at:?}");
+
+    let mut job = String::from("G28\nG90\nM83\nM109 S200\n");
+    for layer in 0..8 {
+        let z = f64::from(layer) * 0.283;
+        job += &format!("G1 Z{z:.3} F600\nG1 X190 Y0.2 F9000\nG1 X30 E8 F6000\n");
+        job += "G1 Y20 F9000\nG1 X190 E8 F6000\n";
+    }
+    for calibrates in [false, true] {
+        m.watch();
+        let own = job.replace("M83\n", "M83\nCALIBRATE\n");
+        m.start(if calibrates { &own } else { &job });
+        assert!(m.finish(900), "{:?}", m.controller.status().state);
+        assert_eq!(m.controller.status().ended, Some(Ended::Done));
+        let [low, high] = m.controller.status().bed.unwrap();
+        assert!((high - low - 0.4).abs() < 0.01, "{low} {high}");
+        // Where it homes the belt is at zero.
+        let zero = belt(5.0, 0.0);
+        let line = laid(&m);
+        assert!(line.len() > 5000, "{}", line.len());
+        for [x, y, _, _] in &line {
+            let gap = y - belt(*x, 0.0);
+            let off = (gap - 0.2).abs().min((gap - 20.0).abs());
+            assert!(off < 0.02, "{gap} from the belt at {x}; {zero}");
+        }
+        // The first line begins where it should, though the belt was measured just before.
+        assert!((line[0][0] - 190.0).abs() < 1.0, "{:?}", line[0]);
+        sound(&m);
+    }
+    // A bed on a belt has one row.
+    let wrong = Settings::read(&text.replace("6,1", "6,4")).unwrap_err();
+    assert_eq!((wrong.section, wrong.key), ("bed_mesh", "probe_count"));
+}
+
+/// Klipper's `z_hop`.
+#[test]
+fn it_goes_up_before_it_homes() {
+    let text = format!(
+        "{SLINGER}[bltouch]\nx_offset: -40\nz_offset: 1.2\n\
+         [safe_z_home]\nhome_xy_position: 120, 100\nz_hop: 9\nz_hop_speed: 7\n{HOT}"
+    );
+    let mut m = machine(&text, [80.0, 30.0, 2.0]);
+    for higher in [9.0, 0.0] {
+        m.watch();
+        let before = m.position()[2];
+        m.controller.command(ALL).unwrap();
+        assert!(m.finish(120), "{:?}", m.controller.status().state);
+        let path = m.path.as_ref().unwrap();
+        let from = path[0];
+        let went = path
+            .iter()
+            .find(|at| (at[0] - from[0]).abs() > 0.1)
+            .unwrap();
+        assert!(
+            (went[2] - before - higher).abs() < 0.05,
+            "{went:?} from {before}"
+        );
+        near(&m, [120.0, 100.0, 9.0], 0.05);
+    }
+    sound(&m);
 }
 
 #[test]

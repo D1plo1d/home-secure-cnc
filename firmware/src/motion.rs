@@ -961,7 +961,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                         link.say_chain(settings.profile.extras.chain());
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
-                        probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
+                        probe_is_z = settings.profile.probe_is_z();
                         // Boards that are wired as they were go on as they did.
                         link.boards(&mut boards);
                         controller.set_boards(match &boards {

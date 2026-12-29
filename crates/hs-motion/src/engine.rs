@@ -347,18 +347,21 @@ impl<const N: usize> Engine<N> {
     /// height that the head is at is another one from then on. It has to be done
     /// with every move.
     pub fn set_mesh(&mut self, mesh: Option<Mesh>) {
+        let up = |mesh: &Mesh| if mesh.is_belt() { 1 } else { 2 };
         let [x, y, z, _] = self.position();
         let before = self.renderer.mesh().map_or(0.0, |mesh| mesh.add(x, y, z));
-        let really = z + before;
-        let mut now = really;
+        let mut now = [x, y, z];
+        now[self.renderer.mesh().map_or(2, up)] += before;
         if let Some(mesh) = &mesh {
+            let really = now[up(mesh)];
             // How much is added depends on the height it is added to, a little.
             for _ in 0..4 {
-                now = really - mesh.add(x, y, now);
+                let [x, y, z] = now;
+                now[up(mesh)] = really - mesh.add(x, y, z);
             }
         }
         self.renderer.set_mesh(mesh);
-        self.set_position([x, y, now]);
+        self.set_position(now);
     }
 
     /// The bed that is being followed.

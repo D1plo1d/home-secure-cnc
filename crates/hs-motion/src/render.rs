@@ -523,9 +523,13 @@ fn motors(
     if apart {
         return position;
     }
-    let [x, y, mut z, e] = position;
+    let [x, mut y, mut z, e] = position;
     if let Some(mesh) = mesh {
-        z += units(mesh.add(millimetres(x), millimetres(y), millimetres(z)));
+        let by = units(mesh.add(millimetres(x), millimetres(y), millimetres(z)));
+        match mesh.is_belt() {
+            true => y += by,
+            false => z += by,
+        }
     }
     let position = [x, y, z, e];
     match kinematics {

@@ -5,7 +5,7 @@
 //! on them as on real ones, and on a bus one frame goes at a time.
 
 use hs_boards::{At, Boards, Frame, Moves, Program, Wires, Wiring, Words};
-use hs_cnc::{Colour, Does, HEATERS, Inputs, Outputs, Settings};
+use hs_cnc::{Colour, Does, FilamentSensor, HEATERS, Inputs, Outputs, Settings};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -181,7 +181,7 @@ impl Sim {
         at_end: [bool; 3],
     ) {
         let closes = self.settings.closes;
-        let probe_is_z = self.settings.profile.probe.is_some_and(|probe| probe.homes);
+        let probe_is_z = self.settings.profile.probe_is_z();
         let mut home = inputs.home;
         let mut probe = inputs.probe;
         if probe_is_z {
@@ -193,7 +193,10 @@ impl Sim {
             home[1],
             home[2],
             probe,
-            !inputs.no_filament,
+            match self.settings.profile.sensor {
+                FilamentSensor::Wheel(_) => inputs.wheel,
+                _ => !inputs.no_filament,
+            },
             inputs.presses.0,
         ];
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {

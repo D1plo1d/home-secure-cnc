@@ -32,6 +32,11 @@ fn bed(x: f64, y: f64) -> f64 {
 
 const PAD_TOP: f64 = 1.2;
 
+/// Whether what it prints on is a belt, which Y goes away from.
+fn profile_is_belt(config: &str) -> bool {
+    numbers(config, "stepper_z", "position_max").is_some_and(|most| most[0] >= 10_000.0)
+}
+
 /// The numbers behind a key.
 fn numbers(config: &str, section: &str, key: &str) -> Option<Vec<f64>> {
     let (_, rest) = config.split_once(&format!("\n[{section}]\n"))?;
@@ -80,6 +85,8 @@ fn main() {
         let corners = [[at[0], at[1]], [at[2], at[3]]];
         machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
     }
+    let belt = profile_is_belt(&config);
+    let up_is = if belt { 1 } else { 2 };
     let ready = machine.until(40, |machine| {
         machine.controller.status().boards == Boards::Ready
     });
@@ -88,6 +95,10 @@ fn main() {
         "ready: {ready} after {} ms, lacks {:?}",
         machine.ms, boards.lacks
     );
+    // It has had a lot to say of itself.
+    if let Some(boards) = &mut machine.boards {
+        (boards.busiest, boards.busy) = (0.0, (0.0, 0.0));
+    }
     machine.start(&job);
     let mut before = None;
     let mut last = machine.position();
@@ -115,8 +126,16 @@ fn main() {
         }
         let at = machine.position();
         let across = (at[0] - last[0]).hypot(at[1] - last[1]);
-        if at[3] > last[3] && across > 0.001 && (at[2] - last[2]).abs() < 0.01 {
-            let up = machine.height([at[0], at[1]], at[2]) - bed(at[0], at[1]);
+        if at[3] > last[3]
+            && at[3] > 0.5
+            && across > 0.001
+            && (at[up_is] - last[up_is]).abs() < 0.0005
+        {
+            let up = match belt {
+                true => at[1],
+                false => machine.height([at[0], at[1]], at[2]),
+            };
+            let up = up - bed(at[0], at[1]);
             let by = up - (up / 0.2).round() * 0.2;
             (off, laid) = ([off[0].min(by), off[1].max(by)], laid + 1);
         }
@@ -156,7 +175,8 @@ fn main() {
         );
     }
     println!(
-        "the bus is busy {:.0}% at most, a serial wire {:.1} ms behind",
+        "the bus is busy {:.0}% on average, {:.0}% at most, a serial wire {:.1} ms behind",
+        100.0 * boards.busy.0 / boards.busy.1,
         100.0 * boards.busiest,
         boards.backlog
     );

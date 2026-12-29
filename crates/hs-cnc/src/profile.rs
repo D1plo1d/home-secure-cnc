@@ -86,7 +86,7 @@ pub struct HomeConfig {
     pub back_off: f32,
 }
 
-/// Something at the nozzle's side that feels the bed.
+/// Something at the nozzle's side that feels the bed, or the nozzle itself, which feels a belt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Probe {
     /// Where it is, seen from the nozzle, X and Y, in millimetres.
@@ -97,7 +97,8 @@ pub struct Probe {
     pub speed: f32,
     /// Whether it has a pin that a servo signal puts out and in, as a BLTouch.
     pub pin: bool,
-    /// Whether it is Z's switch as well. If not, it is [`Inputs::probe`](crate::Inputs).
+    /// Whether it is the switch as well of the axis that it is moved along, which is
+    /// [`Profile::up`]. If not, it is [`Inputs::probe`](crate::Inputs).
     pub homes: bool,
     /// How often it feels each place.
     pub samples: Samples,
@@ -204,7 +205,7 @@ pub struct BedArea {
     pub min: [f32; 2],
     /// The last.
     pub max: [f32; 2],
-    /// How many places each way.
+    /// How many places each way. A single row along a belt.
     pub count: [usize; 2],
     /// How high the head follows the bed whole, and from where on not at all.
     pub fade: [f32; 2],
@@ -319,6 +320,9 @@ pub struct Profile {
     pub home: [HomeConfig; 3],
     /// Where X and Y have to be to home Z, if it matters.
     pub home_z_over: Option<[f32; 2]>,
+    /// How far up it goes before anything homes, 0 for not at all, how fast that is, and how
+    /// fast it goes over [`Self::home_z_over`]. In millimetres and mm/s.
+    pub hop: [f32; 3],
     /// What feels the bed, if anything does.
     pub probe: Option<Probe>,
     /// Where the bed is measured before the first job after it is switched on, if
@@ -379,6 +383,19 @@ impl Profile {
     pub fn by_hand(&self) -> [bool; 3] {
         let known = self.known();
         [0, 1, 2].map(|i| self.home[i].by_hand && !known[i])
+    }
+
+    /// Whether Z homes by the probe, which then counts as its switch.
+    pub fn probe_is_z(&self) -> bool {
+        self.belt.is_none() && self.probe.is_some_and(|probe| probe.homes)
+    }
+
+    /// The axis that the head goes up along, away from what is made: over a belt that is Y.
+    pub(crate) fn up(&self) -> usize {
+        match self.belt {
+            Some(_) => 1,
+            None => 2,
+        }
     }
 
     /// The axes that know where they are before anything has homed.
