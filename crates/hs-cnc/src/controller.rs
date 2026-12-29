@@ -1601,17 +1601,28 @@ impl<const N: usize> Controller<N> {
         if !Self::is_sound(profile, self.delay) {
             return false;
         }
-        let rooms = Rooms {
+        self.renew(profile);
+        self.wake();
+        true
+    }
+
+    /// On its own, as there are two of them for a moment.
+    #[inline(never)]
+    fn renew(&mut self, profile: &Profile) {
+        let rooms = self.take_rooms();
+        *self = Self::fresh(rooms, profile, self.delay);
+    }
+
+    #[inline(never)]
+    fn take_rooms(&mut self) -> Rooms {
+        Rooms {
             motion: self.engine.take_rooms(),
             fed: core::mem::take(&mut self.fed),
             text: self.script.take_room(),
             at: core::mem::take(&mut self.rise.at),
             felt: core::mem::take(&mut self.rise.felt),
             heard: core::mem::take(&mut self.listen.heard),
-        };
-        *self = Self::fresh(rooms, profile, self.delay);
-        self.wake();
-        true
+        }
     }
 
     /// The same as `new`, in this room, which has to be for `N` moves.
@@ -1629,11 +1640,12 @@ impl<const N: usize> Controller<N> {
     /// On its own, and straight to where it goes, for the stack that it takes.
     #[inline(never)]
     fn fresh(rooms: Rooms, profile: &Profile, delay: f32) -> Self {
-        let engine = Engine::with(rooms.motion, &profile.engine, Self::start(profile));
         Self {
             profile: *profile,
-            engine: engine.expect("it is sound"),
-            heaters: profile.heaters.map(|h| h.map(Heater::new)),
+            // It has been looked at.
+            engine: Engine::sound(rooms.motion, &profile.engine, Self::start(profile)),
+            // Those come once it is where it stays: [`Self::wake`].
+            heaters: [const { None }; HEATERS],
             power: [0.0; HEATERS],
             extras: Works::new(&profile.extras),
             temps: [0.0; SENSORS],
@@ -1781,7 +1793,16 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// The heaters are there, one after the other.
+    #[inline(never)]
+    fn add_heaters(&mut self) {
+        for (to, config) in self.heaters.iter_mut().zip(&self.profile.heaters) {
+            *to = config.map(Heater::new);
+        }
+    }
+
     fn wake(&mut self) {
+        self.add_heaters();
         self.driven = self.all_together();
         self.engine.use_laser(self.tool == Kind::Laser);
         // Nothing may light before there is a job.
@@ -1829,7 +1850,9 @@ impl<const N: usize> Controller<N> {
             heat_again: [self.reheat[NOZZLE], self.reheat[BED]],
             bed_rests: self.bed_rests,
             tired: self.tired,
-            extras: self.extras.says(&self.around(false), &self.power),
+            extras: self
+                .extras
+                .says(&self.profile.extras, &self.around(false), &self.power),
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
@@ -2349,7 +2372,7 @@ impl<const N: usize> Controller<N> {
                     return self.command(Command::Heat(heater.into(), to[0]));
                 }
                 let set = Works::told(&what, to).ok_or(Refusal::CannotDo)?;
-                self.extras.set(at.into(), set);
+                self.extras.set(&self.profile.extras, at.into(), set);
                 Ok(())
             }
             Command::Light(at, light, to) => {
@@ -2358,7 +2381,11 @@ impl<const N: usize> Controller<N> {
                 match what.map(|extra| extra.what) {
                     Some(What::Chain(count, ..)) if sound && (1..=count).contains(&light) => {
                         let colour = to.map(|v| (v * 255.0 + 0.5) as u8);
-                        self.extras.set(at.into(), Set::Colour(light, colour, true));
+                        self.extras.set(
+                            &self.profile.extras,
+                            at.into(),
+                            Set::Colour(light, colour, true),
+                        );
                         Ok(())
                     }
                     _ => Err(Refusal::CannotDo),
@@ -2732,7 +2759,7 @@ impl<const N: usize> Controller<N> {
     /// nothing more, after every [`Self::tick`].
     /// `here`: those of the chain on this chip's own pin, or of all others.
     pub fn colour(&mut self, here: bool) -> Option<Colour> {
-        self.extras.colour(here)
+        self.extras.colour(&self.profile.extras, here)
     }
 
     /// What a driver of a motor is told next, if anything. To be asked as [`Self::colour`] is.
@@ -4201,7 +4228,9 @@ impl<const N: usize> Controller<N> {
             speed: self.speed,
             flow: self.modes.flow,
             relative: [self.modes.relative, self.modes.relative_e],
-            extras: self.extras.says(&self.around(false), &self.power),
+            extras: self
+                .extras
+                .says(&self.profile.extras, &self.around(false), &self.power),
             heat: [NOZZLE, BED].map(|i| {
                 let heater = self.heaters[i].as_ref()?;
                 let target = target(i).unwrap_or(heater.target());
@@ -4259,7 +4288,9 @@ impl<const N: usize> Controller<N> {
                 "extruder" => Ok(NOZZLE),
                 "heater_bed" => Ok(BED),
                 name => {
-                    let sensor = self.extras.sensor(name, key == "HEATER");
+                    let sensor = self
+                        .extras
+                        .sensor(&self.profile.extras, name, key == "HEATER");
                     sensor.ok_or(Trouble::CannotDo)
                 }
             }
@@ -4957,7 +4988,7 @@ impl<const N: usize> Controller<N> {
             b"CANCEL_PRINT" if self.script.is_on => self.ends = Some(Ends::Cancels),
             b"CANCEL_PRINT" => self.after(Then::Cancel),
             _ => {
-                if let Some((at, set)) = self.extras.read(words)? {
+                if let Some((at, set)) = self.extras.read(&self.profile.extras, words)? {
                     self.change(Change::Extra(at, set));
                 }
             }
@@ -5761,7 +5792,7 @@ impl<const N: usize> Controller<N> {
             // The nozzle, the bed and the part's fan are known. What it had everything else do
             // is found out like this.
             match change {
-                Change::Extra(at, set) => self.extras.set(at.into(), set),
+                Change::Extra(at, set) => self.extras.set(&self.profile.extras, at.into(), set),
                 Change::Heat(which, to) => {
                     match (0..EXTRUDERS).find(|i| self.nozzle_of(*i) == Some(which)) {
                         // They get warm when it is their turn.
@@ -5796,7 +5827,7 @@ impl<const N: usize> Controller<N> {
             Change::Heat(which, to) => {
                 let _ = self.heat(which, to);
             }
-            Change::Extra(at, set) => self.extras.set(at.into(), set),
+            Change::Extra(at, set) => self.extras.set(&self.profile.extras, at.into(), set),
             Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
@@ -8272,7 +8303,9 @@ impl<const N: usize> Controller<N> {
         let nozzle_fan = own.step(if warm { nozzle.speed } else { 0.0 }, TICK_MS);
         let air = is_laser && self.coolant && !matches!(self.state, State::Waiting(_));
         let around = self.around(looked);
-        let slots = self.extras.tick(TICK_MS, &around, &self.power);
+        let slots = self
+            .extras
+            .tick(&self.profile.extras, TICK_MS, &around, &self.power);
         Outputs {
             heat: [self.power[NOZZLE], self.power[BED]],
             slots,
@@ -8309,7 +8342,7 @@ impl<const N: usize> Controller<N> {
         {
             self.swells.read(config, temp, HEAT_STEP);
         }
-        let ranges = self.extras.ranges();
+        let ranges = self.extras.ranges(&self.profile.extras);
         let hushed = self.hushed();
         for i in 0..SENSORS {
             let Some(Some(heater)) = self.heaters.get_mut(i) else {
