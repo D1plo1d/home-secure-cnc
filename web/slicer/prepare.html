@@ -62,13 +62,13 @@
   .quiet { background: var(--sunk); min-height: 2.6rem; padding: 0 1rem; border-radius: .7rem; font-weight: 600; }
   .field, #find-setting { font: inherit; color: inherit; background: var(--sunk); border: 0; border-radius: .6rem; min-height: 2.6rem; padding: 0 .65rem; text-align: right; width: 6.5rem; }
 
-  #settings { border: 0; padding: 0 1rem; background: var(--ground); color: var(--ink); border-radius: 1.4rem 1.4rem 0 0; width: 100%; max-width: 34rem; margin: auto auto 0; height: calc(100dvh - 1.5rem); max-height: none; flex-direction: column; }
-  #settings[open] { display: flex; }
-  #settings::backdrop { background: rgb(0 0 0 / .4); }
-  #settings header { display: flex; align-items: center; gap: .6rem; padding: 1rem 0 .7rem; }
-  #settings header h3 { flex: 1; }
+  #prepare dialog { border: 0; padding: 0 1rem; background: var(--ground); color: var(--ink); border-radius: 1.4rem 1.4rem 0 0; width: 100%; max-width: 34rem; margin: auto auto 0; height: calc(100dvh - 1.5rem); max-height: none; flex-direction: column; }
+  #prepare dialog[open] { display: flex; }
+  #prepare dialog::backdrop { background: rgb(0 0 0 / .4); }
+  #prepare dialog header { display: flex; align-items: center; gap: .6rem; padding: 1rem 0 .7rem; }
+  #prepare dialog header h3 { flex: 1; }
   #find-setting { width: 100%; text-align: left; flex: none; min-height: 2.9rem; }
-  #setting-list { overflow: auto; flex: 1; min-height: 0; margin: .5rem -1rem 0; padding: 0 1rem calc(1.4rem + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  #setting-list, #given-list { overflow: auto; flex: 1; min-height: 0; margin: .5rem -1rem 0; padding: 0 1rem calc(1.4rem + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
   #setting-list summary { list-style: none; display: flex; align-items: center; min-height: 3.1rem; font-weight: 650; border-bottom: 1px solid var(--line); cursor: pointer; position: sticky; top: 0; background: var(--ground); z-index: 1; }
   #setting-list summary::-webkit-details-marker { display: none; }
   #setting-list summary::after { content: ""; width: .5rem; height: .5rem; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; margin: -.25rem .4rem 0 auto; }
@@ -84,6 +84,13 @@
   .setting .undo { color: var(--spruce); font-weight: 600; font-size: .88rem; min-height: 2.3rem; padding: 0 .25rem; }
   .setting .bad { color: var(--brick); font-size: .85rem; }
   .setting input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--spruce); }
+  .from { display: flex; align-items: center; min-height: 2.6rem; margin-bottom: -.4rem; text-align: left; font-weight: 600; font-size: .92rem; color: var(--spruce); }
+  .from::after { content: ""; width: .42rem; height: .42rem; border: solid; border-width: 0 2px 2px 0; rotate: -45deg; margin-left: .5rem; }
+  #given-list .part { border-bottom: 1px solid var(--line); min-height: 3.1rem; }
+  #given-list h3 + .part, #given-list .part:first-child { margin-top: 0; } #given-list .part { margin-top: .9rem; }
+  #given-list h4 { margin: 0; font-size: 1rem; } #given-list .part + p { padding-top: .5rem; }
+  #given-list .said { padding: .55rem 0; border-bottom: 1px solid var(--line); } #given-list .said .figures { display: block; }
+  #given-list input { width: 1.4rem; height: 1.4rem; accent-color: var(--spruce); flex: none; margin: 0 .2rem; }
   .none { color: var(--muted); padding: 1.5rem 0; }
 
   @media (min-width: 860px) {
@@ -91,7 +98,7 @@
     #prep-body { flex: 1; }
     #prep-top { right: 23.75rem; } #tools { right: 23rem; bottom: 1.2rem; } #scrub { bottom: 1.2rem; width: 7rem; }
     .choose .kinds { flex-wrap: wrap; }
-    #settings { margin: 0 0 0 auto; width: 30rem; height: 100dvh; border-radius: 0; }
+    #prepare dialog { margin: 0 0 0 auto; width: 30rem; height: 100dvh; border-radius: 0; }
   }
 </style>
 <canvas id="prep-view" aria-label="The bed, in three dimensions"></canvas>
@@ -122,4 +129,8 @@
   <input type="search" id="find-setting" placeholder="Search settings" autocomplete="off" aria-label="Search settings">
   <div id="setting-list"></div>
   <p class="muted" style="font-size:.78rem;padding:.5rem 0 calc(.6rem + env(safe-area-inset-bottom))">A port of UltiMaker Cura, free software under the AGPL 3 and LGPL 3: github.com/D1plo1d/cura-wasm</p>
+</dialog>
+<dialog id="given" aria-label="Settings from the file">
+  <header><h3 class="big" style="margin:0">From the file</h3><button class="side" id="given-close">Done</button></header>
+  <div id="given-list"></div>
 </dialog>
