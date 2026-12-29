@@ -224,11 +224,15 @@ mod tests {
                     .map(|(x, y)| (mesh.at(x, y) - bowl(x / 200.0, y / 200.0)).abs())
                     .fold(0.0, f32::max)
             };
-            assert!(
-                off(&mesh.curved()) < 0.0031,
-                "{count:?} {}",
-                off(&mesh.curved())
-            );
+            let curved = mesh.curved();
+            // What is left are the straight pieces between the more places that there are now.
+            let left: f32 = curved
+                .count
+                .iter()
+                .map(|n| 0.075 / ((n - 1) * (n - 1)) as f32)
+                .sum();
+            assert!(curved.count.iter().all(|n| *n >= 7), "{count:?}");
+            assert!(off(&curved) < left + 1e-6, "{count:?} {}", off(&curved));
             assert_eq!(mesh.curved().parts().0, mesh.parts().0);
         }
         let row = [[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]; MESH];
