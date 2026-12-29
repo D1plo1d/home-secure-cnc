@@ -6,8 +6,8 @@
 //
 // It is started with its name, of which its number on a CAN bus is made, and what is wired to
 // it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG]` for a TMC2209 on one wire,
-// `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, and `adxl=CS` for an
-// ADXL345 on the chip's own four, with pins by their numbers.
+// `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
+// TMC2660, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
@@ -15,7 +15,8 @@
 // many samples an ADXL345 takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
-// changed (32 bits) and for each when (64 bits), which one and to what (8 bits each). 255 frames
+// changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
+// much each of eight drivers gives its motor, from 0 to 31 (8 bits each). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
@@ -100,7 +101,7 @@ static struct driver {
     uint32_t registers[128];
     uint8_t written, address;
     // On four wires what picks it out, or on one that
-    uint8_t is_spi, pin, clock, in, out, diag;
+    uint8_t is_spi, is_short, pin, clock, in, out, diag;
     // What comes in, and what goes out
     uint64_t shifts;
     uint32_t last;
@@ -249,6 +250,17 @@ wire_read(struct wire *w)
     return bit < w->reply_bits ? w->reply[bit] : 1;
 }
 
+// How many bits it is told at a time, of which a short one takes the last twenty
+static uint8_t width(struct driver *d) { return d->is_short ? 24 : 40; }
+
+// How a TMC2660 is: how much it gives its motor, and that this stands still
+static uint32_t
+is_well(struct driver *d)
+{
+    uint32_t what = d->registers[0xe] >> 4 & 3;
+    return (what == 2 ? (d->registers[0xc] & 0x1f) << 14 : 0) | 0x800;
+}
+
 // Four wires: what was asked last comes out while the next goes in
 static void
 picked(struct driver *d, uint8_t is)
@@ -256,12 +268,18 @@ picked(struct driver *d, uint8_t is)
     if (is) {
         // Of what it was told it says just that
         uint32_t value = d->asked & 0x80 ? d->last : d->registers[d->asked];
-        d->shifts = powered ? value : 0;
+        d->shifts = !powered ? 0 : d->is_short ? is_well(d) : value;
         d->bits = 0;
         return;
     }
-    if (d->bits != 40 || !powered)
+    if (d->bits != width(d) || !powered)
         return;
+    if (d->is_short) {
+        uint8_t reg = d->shifts >> 19 & 1 ? d->shifts >> 16 & 0xe : 0;
+        d->registers[reg] = d->shifts & (reg ? 0x1ffff : 0x3ffff);
+        d->written++;
+        return;
+    }
     uint8_t reg = d->shifts >> 32;
     if (reg & 0x80)
         is_told(d, reg & 0x7f, d->shifts);
@@ -279,8 +297,9 @@ spi_pin(uint8_t pin, uint8_t value)
         if (pin == d->pin)
             picked(d, !value);
         else if (pin == d->clock && value && !outputs[d->pin]) {
-            d->last_out = d->shifts >> 39 & 1;
-            d->shifts = (d->shifts << 1 | outputs[d->in]) & 0xffffffffff;
+            uint64_t all = (1ull << width(d)) - 1;
+            d->last_out = d->shifts >> (width(d) - 1) & 1;
+            d->shifts = (d->shifts << 1 | outputs[d->in]) & all;
             d->bits++;
         }
     }
@@ -430,8 +449,8 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
         for (; len; len--, data++) {
             uint8_t in = *data;
             if (receive_data)
-                *data = d->shifts >> 32;
-            d->shifts = (d->shifts << 8 | in) & 0xffffffffff;
+                *data = d->shifts >> (width(d) - 8);
+            d->shifts = (d->shifts << 8 | in) & ((1ull << width(d)) - 1);
             d->bits += 8;
         }
     }
@@ -550,6 +569,12 @@ exchange(void)
             put(&events[i].pin, 1);
             put(&events[i].value, 1);
         }
+        for (int i = 0; i < 8; i++) {
+            struct driver *d = &drivers[i];
+            uint8_t gives = d->is_short ? d->registers[0xc] & 0x1f
+                : d->registers[0x10] >> 8 & 0x1f;
+            put(&gives, 1);
+        }
         for (size_t at = 0; at < answer_len;) {
             ssize_t ret = write(STDOUT_FILENO, &answer[at], answer_len - at);
             if (ret <= 0)
@@ -619,8 +644,8 @@ void
 command_reset(uint32_t *args)
 {
     // It is gone at once, and says no more. What it had switched on goes off.
-    uint8_t nothing[5] = { 0xff };
-    if (write(STDOUT_FILENO, nothing, 5) == 5)
+    uint8_t nothing[13] = { 0xff };
+    if (write(STDOUT_FILENO, nothing, 13) == 13)
         execv("/proc/self/exe", arguments);
     exit(1);
 }
@@ -653,8 +678,10 @@ main(int argc, char **argv)
             shakes.is_there = outputs[p[0]] = 1;
             shakes.pin = p[0];
         } else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]
-                        , &p[3], &p[4]) >= 4) {
-            *d = (struct driver){ .is_spi = 1, .pin = p[0], .clock = p[1]
+                        , &p[3], &p[4]) >= 4
+                   || sscanf(argv[i], "short=%d,%d,%d,%d", &p[0], &p[1]
+                             , &p[2], &p[3]) == 4) {
+            *d = (struct driver){ .is_spi = 1, .is_short = *argv[i] == 's' && argv[i][1] == 'h', .pin = p[0], .clock = p[1]
                                   , .in = p[2], .out = p[3], .diag = p[4] };
             outputs[p[0]] = outputs[p[1]] = 1;
             driver_count++;

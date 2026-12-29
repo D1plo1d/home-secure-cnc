@@ -88,6 +88,8 @@ struct Own {
     inputs: [u64; 2],
     analog: [u16; 8],
     held: u16,
+    /// How much each of its drivers gives its motor, from 0 to 31.
+    gives: [u8; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
     /// What it has said, and is still to go over the bus or its wire.
@@ -144,6 +146,12 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// How much each driver on a board gives its motor, from 0 to 31, in the order of its
+    /// motors.
+    pub fn gives(&self, board: usize) -> [u8; 8] {
+        self.own[board].gives
+    }
+
     /// The boards of a machine that is set up like this, and has been on for `ms` milliseconds.
     pub fn new(path: &Path, settings: &Settings, wiring: Wiring, ms: u32) -> Self {
         let wiring = Arc::new(wiring);
@@ -284,6 +292,10 @@ impl Sim {
     }
 
     /// Tells the lights that are on them.
+    pub(crate) fn set_drive(&mut self, drive: &hs_cnc::Drive) {
+        self.boards.set_drive(drive);
+    }
+
     pub(crate) fn set_light(&mut self, colour: &Colour) {
         self.boards.set_light(colour);
     }
@@ -620,7 +632,9 @@ impl Own {
                         Some(soft) => [0, 1, 2].map(|i| number(&soft[i].name)),
                         None => [126, 125, 124],
                     };
-                    format!("spi={},{clock},{mosi},{miso}{diag}", number(&cs.name))
+                    let kind = hs_boards::KINDS[usize::from(driver.registers.kind)];
+                    let kind = if kind == "tmc2660" { "short" } else { "spi" };
+                    format!("{kind}={},{clock},{mosi},{miso}{diag}", number(&cs.name))
                 }
             });
         }
@@ -674,6 +688,7 @@ impl Own {
             inputs: [u64::MAX; 2],
             analog: [4095; 8],
             held: 0,
+            gives: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             says: VecDeque::new(),
             busy: [0.0; 2],
@@ -748,6 +763,8 @@ impl Own {
         self.from.read_exact(&mut count).expect("its pins");
         let mut events = vec![0; 10 * u32::from_le_bytes(count) as usize];
         self.from.read_exact(&mut events).expect("its pins");
+        let gives = &mut self.gives;
+        self.from.read_exact(gives).expect("its drivers");
         let events = events.as_chunks::<10>().0.iter().map(|bytes| {
             let mut when = [0; 8];
             when.copy_from_slice(&bytes[..8]);

@@ -7,6 +7,7 @@ use crate::bend::{Bend, OUT, Object, SKEWS, Skew, plane, skew_of};
 use crate::extra::{Around, Works};
 use crate::gcode::{Value, Words};
 use crate::motor::Tries;
+use crate::motor::{Drive, Drives};
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
@@ -91,6 +92,8 @@ const FRAME: f32 = 100.0;
 /// How long a probe's pin takes to go out or in, in milliseconds: Klipper's
 /// `pin_move_time`.
 const PIN_MOVES: u32 = 700;
+/// The most that drivers of motors are told at once.
+const DRIVES: usize = 12;
 /// How far below the bed the nozzle may go to find it, in millimetres.
 const BELOW: f32 = 4.0;
 /// How far askew what several motors move may be, each with a switch of its own, in
@@ -776,6 +779,8 @@ enum Change {
     Air(bool),
     /// One of the machine's other things.
     Extra(u8, Set),
+    /// What drives a motor.
+    Drive(Drive),
 }
 
 /// What a job waits for before its next line.
@@ -1278,6 +1283,10 @@ pub struct Controller<const N: usize> {
     buttons: u8,
     /// See [`Self::limp`].
     limp: u16,
+    /// See [`Self::drive`].
+    drives: [Option<Drive>; DRIVES],
+    /// The motors, as bits, whose drivers have been told something since a job began.
+    driven_anew: u16,
     swells: Swells,
     lifts_anew: bool,
     /// How high the bed is as somebody has found out, for `BED_MESH_CALIBRATE METHOD=given`.
@@ -1531,6 +1540,8 @@ impl<const N: usize> Controller<N> {
             pressed_too: 0,
             buttons: 0,
             limp: 0,
+            drives: [None; DRIVES],
+            driven_anew: 0,
             swells: Swells::new(profile.more.swelling.as_ref()),
             lifts_anew: false,
             given: [[f32::NAN; MESH]; MESH],
@@ -2508,6 +2519,20 @@ impl<const N: usize> Controller<N> {
         self.extras.colour()
     }
 
+    /// What a driver of a motor is told next, if anything. To be asked as [`Self::colour`] is.
+    pub fn drive(&mut self) -> Option<Drive> {
+        let first = self.drives[0].take();
+        self.drives.rotate_left(1);
+        first
+    }
+
+    fn say_drive(&mut self, drive: Drive) {
+        self.driven_anew |= 1 << drive.motor;
+        if let Some(free) = self.drives.iter_mut().find(|drive| drive.is_none()) {
+            *free = Some(drive);
+        }
+    }
+
     // ---- Stopping ----
 
     /// Turns everything off, now.
@@ -2675,6 +2700,17 @@ impl<const N: usize> Controller<N> {
 
     fn begin(&mut self, len: u32) {
         self.forget();
+        // What a job says to them counts for that job.
+        self.drives = [None; DRIVES];
+        let before = core::mem::take(&mut self.driven_anew);
+        for motor in (0..AXES + MORE_MOTORS).filter(|motor| before >> motor & 1 != 0) {
+            let says = Drives::AsSetUp;
+            self.say_drive(Drive {
+                motor: motor as u8,
+                says,
+            });
+        }
+        self.driven_anew = 0;
         self.watched = true;
         self.odd = self.odd.map(|(times, _)| (times, 0));
         let heaters = self.heaters.iter_mut().flatten();
@@ -4274,6 +4310,40 @@ impl<const N: usize> Controller<N> {
                 let on = number("ENABLE")?.unwrap_or(1.0) != 0.0;
                 self.after(Then::Limp(motor as u8, !on));
             }
+            b"SET_TMC_CURRENT" | b"SET_TMC_FIELD" | b"INIT_TMC" => {
+                sound()?;
+                let motor = words
+                    .value("STEPPER")
+                    .and_then(|name| self.motor_named(name));
+                let motor = motor.ok_or(Trouble::CannotDo)? as u8;
+                let says = match &*name {
+                    b"INIT_TMC" => Drives::Again,
+                    b"SET_TMC_CURRENT" => {
+                        let amperes = |key| within(key, 0.0..=100.0);
+                        let both = [amperes("CURRENT")?, amperes("HOLDCURRENT")?];
+                        if both == [None; 2] {
+                            return Ok(());
+                        }
+                        Drives::Amperes(both)
+                    }
+                    _ => {
+                        let field = words.value("FIELD").ok_or(Trouble::CannotDo)?;
+                        let mut small = [0; 24];
+                        let len = field.bytes().count();
+                        let small = small.get_mut(..len).ok_or(Trouble::CannotDo)?;
+                        for (to, byte) in small.iter_mut().zip(field.bytes()) {
+                            *to = byte.to_ascii_lowercase();
+                        }
+                        let field = Words::mark(small);
+                        match (number("VALUE")?, within("VELOCITY", 0.0..=1e6)?) {
+                            (Some(value), None) => Drives::Field(field, value as i32),
+                            (None, Some(speed)) => Drives::Speed(field, speed),
+                            _ => return Err(Trouble::CannotDo),
+                        }
+                    }
+                };
+                self.change(Change::Drive(Drive { motor, says }));
+            }
             b"SYNC_EXTRUDER_MOTION" => {
                 sound()?;
                 let at = self.pusher_named(words.value("EXTRUDER"))?;
@@ -5294,6 +5364,7 @@ impl<const N: usize> Controller<N> {
                 let _ = self.heat(which, to);
             }
             Change::Extra(at, set) => self.extras.set(at.into(), set),
+            Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
         self.changes_waiting -= 1;

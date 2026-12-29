@@ -205,7 +205,11 @@ impl Maker<'_> {
     /// How something is spoken to by four wires.
     fn wires(&mut self, oid: u32, wires: &Wires) -> Option<()> {
         let Wires::Spi {
-            soft, bus, speed, ..
+            soft,
+            bus,
+            speed,
+            mode,
+            ..
         } = wires
         else {
             return Some(());
@@ -215,7 +219,7 @@ impl Maker<'_> {
             let parts = [
                 (P::Oid, oid),
                 (P::Bus, words.bus(bus.as_deref())?),
-                (P::Mode, 3),
+                (P::Mode, u32::from(*mode)),
                 (P::Rate, *speed),
             ];
             return self.tell(Say::HardSpi, &parts, &[]);
@@ -225,7 +229,7 @@ impl Maker<'_> {
             (P::Miso, words.pin(&miso.name)?),
             (P::Mosi, words.pin(&mosi.name)?),
             (P::Sclk, words.pin(&clock.name)?),
-            (P::Mode, 3),
+            (P::Mode, u32::from(*mode)),
             (P::Rate, *speed),
             (P::PulseTicks, self.ticks(1.0 / *speed as f32)),
         ];
@@ -451,7 +455,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, driver);
+                    self.add_driver(oid, motor.number, driver);
                 }
                 Wires::Spi { cs, .. } => {
                     let same = |known: &Wires| matches!(known, Wires::Spi { cs: other, .. } if other.name == cs.name);
@@ -469,7 +473,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, driver);
+                    self.add_driver(oid, motor.number, driver);
                 }
             }
         }
@@ -504,19 +508,14 @@ impl Program {
         Some(())
     }
 
-    fn add_driver(&mut self, oid: u32, driver: &crate::wiring::Driver) {
+    fn add_driver(&mut self, oid: u32, motor: u8, driver: &crate::wiring::Driver) {
         let (address, chain) = match &driver.wires {
             Wires::Uart { address, .. } => (Some(*address), [1, 1]),
             Wires::Spi { chain, .. } => (None, *chain),
         };
-        let registers = &driver.registers;
-        let mut all = Vec::with_capacity(registers.all.len() + 1);
-        // What it has noticed so far.
-        all.push((0x01, 7));
-        all.extend_from_slice(&registers.all);
-        let [feel, rest] = registers.feels.clone();
+        let registers = driver.registers.clone();
         self.drivers
-            .push(Driver::new(oid, address, chain, [all, feel, rest]));
+            .push(Driver::new([oid, motor.into()], address, chain, registers));
     }
 
     fn add_job(

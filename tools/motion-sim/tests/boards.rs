@@ -1011,3 +1011,58 @@ fn one_motor_is_let_go_of() {
     assert_eq!(status(&machine).ended, Some(Ended::Done));
     assert!((machine.position()[0] - 60.0).abs() < 0.05);
 }
+
+/// Z's driver is one that is told twenty bits at a time, and a job has them give more and less.
+#[test]
+fn drivers_are_told_what_a_job_says() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let short = "[tmc2660 stepper_z]\nsense_resistor: 0.051\ncs_pin: PB12\nspi_software";
+    let text = text.replace("[tmc2240 stepper_z]\ncs_pin: PB12\nspi_software", short);
+    assert!(text.contains(short));
+    let text = text.replacen("run_current: 0.6\n", "run_current: 1.1\n", 1);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.run(100);
+    // As Klipper works them out.
+    let gives = |machine: &mut Machine| {
+        let boards = board(machine);
+        let [x, y, z, ..] = boards.gives(0);
+        ([x, y, z], boards.gives(1)[0])
+    };
+    let usual = ([31, 31, 14], 20);
+    assert_eq!(gives(&mut machine), usual);
+    let (job, _) = job(1);
+    machine.blocks[0].set(200.0);
+    machine.run(400);
+    let less = "SET_TMC_CURRENT STEPPER=stepper_x CURRENT=0.5\n\
+                SET_TMC_CURRENT STEPPER=stepper_z CURRENT=0.7\n\
+                SET_TMC_FIELD STEPPER=extruder FIELD=irun VALUE=9\nG28\nG90\nG1 X20 F6000\nG4 P400\n";
+    machine.start(&format!("{less}M400\nG4 P20000\n"));
+    assert!(
+        machine.until(60, |m| (status(m).position[0] - 20.0).abs() < 0.01),
+        "{:?}",
+        status(&machine)
+    );
+    machine.run(500);
+    assert_eq!(
+        gives(&mut machine),
+        ([15, 31, 9], 9),
+        "{:?}",
+        status(&machine)
+    );
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    // What a job has said counts for that one.
+    print(&mut machine, &job);
+    assert_eq!(gives(&mut machine), usual);
+    // One that has forgotten everything stops it.
+    board(&mut machine).powered = false;
+    machine.run(3);
+    board(&mut machine).powered = true;
+    assert!(machine.until(3, |machine| stopped(machine).is_some()));
+    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+}

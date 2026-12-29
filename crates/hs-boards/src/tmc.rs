@@ -2,19 +2,21 @@
 // Copyright (C) 2018-2023  Kevin O'Connor <kevin@koconnor.net>
 //
 // What goes into the registers of what drives a motor, from Klipper's klippy/extras/tmc.py,
-// tmc2130.py, tmc2208.py, tmc2209.py, tmc2240.py and tmc5160.py (https://www.klipper3d.org),
+// tmc2130.py, tmc2208.py, tmc2209.py, tmc2240.py, tmc5160.py and tmc2660.py (https://www.klipper3d.org),
 // rewritten in Rust. `chips.rs` has what is different from chip to chip, taken from there, and
 // `tools/klipper/drivers.py compare` sets up made-up ones with both.
 
 use crate::chips::TABLES;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Why, Wrong};
+use hs_cnc::{Config, Drives, Why, Words, Wrong};
 
 /// How a chip is told anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
     /// By four wires.
     Spi,
+    /// By four, twenty bits at a time, and nothing can be read back.
+    Short,
     /// By one, which it may share with others up to this address.
     Uart(u8),
     /// By either.
@@ -37,7 +39,9 @@ pub struct Table {
 }
 
 /// Klipper's names for them, in the order of [`TABLES`].
-pub const KINDS: [&str; 5] = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160"];
+pub const KINDS: [&str; 6] = [
+    "tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660",
+];
 
 /// A chip that drives a motor, and what it is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +53,194 @@ pub struct Registers {
     /// What it is told before its motor runs until it is stopped, and after that. Only for one
     /// that can feel that, by a pin that it has.
     pub feels: [Vec<(u8, u32)>; 2],
+    /// How much it gives its motor.
+    pub power: Power,
+}
+
+/// How much a chip gives its motor, and what that goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Power {
+    /// Its resistor, in ohms.
+    sense: f64,
+    /// Amperes while it runs, and while it holds.
+    run: f64,
+    hold: f64,
+    /// The most.
+    most: f64,
+    /// How far a 256th of a whole step goes, in millimetres.
+    part: f64,
+}
+
+impl Registers {
+    /// Does what a job says, and hands back which registers are others then.
+    pub fn change(&mut self, says: Drives) -> Vec<(u8, u32)> {
+        let mut out = Vec::new();
+        match says {
+            Drives::AsSetUp | Drives::Again => {}
+            Drives::Amperes([run, hold]) => {
+                let most = self.power.most;
+                let new =
+                    |new: Option<f32>, was: f64| new.map_or(was, |new| f64::from(new).min(most));
+                self.power.run = new(run, self.power.run);
+                self.power.hold = new(hold, self.power.hold);
+                for (name, value) in self.amperes() {
+                    self.put(name, value, &mut out);
+                }
+            }
+            Drives::Field(mark, value) => {
+                let all = TABLES[usize::from(self.kind)].fields.iter();
+                let mut all = all.filter(|field| Words::mark(field.0.as_bytes()) == mark);
+                if let Some((name, ..)) = all.next() {
+                    self.put(name, value as u32, &mut out);
+                }
+            }
+            Drives::Speed(mark, speed) => {
+                let table = &TABLES[usize::from(self.kind)];
+                let mut all = table.fields.iter();
+                let name = all.find(|field| Words::mark(field.0.as_bytes()) == mark);
+                if let Some((name, ..)) = name.filter(|_| table.hertz > 0.0) {
+                    let ticks = ticks(table.hertz, self.power.part, speed.into());
+                    self.put(name, ticks, &mut out);
+                }
+            }
+        }
+        out
+    }
+
+    /// The fields that say how much it gives its motor.
+    fn amperes(&self) -> Vec<(&'static str, u32)> {
+        let Power {
+            sense, run, hold, ..
+        } = self.power;
+        match KINDS[usize::from(self.kind)] {
+            "tmc2240" => {
+                let range = self.get("current_range") as usize;
+                let (scale, run, hold) = scaled(full(range, sense), run, hold);
+                Vec::from([
+                    ("globalscaler", scale),
+                    ("ihold", hold as u32),
+                    ("irun", run as u32),
+                ])
+            }
+            "tmc5160" => {
+                let (scale, run, hold) = scaled(FULL / sense, run, hold);
+                Vec::from([
+                    ("globalscaler", scale),
+                    ("ihold", hold as u32),
+                    ("irun", run as u32),
+                ])
+            }
+            "tmc2660" => {
+                let (fine, run) = short_current(sense, run);
+                Vec::from([("cs", run as u32), ("vsense", fine.into())])
+            }
+            _ => {
+                let (fine, run, hold) = current(sense, run, hold);
+                Vec::from([
+                    ("vsense", fine.into()),
+                    ("ihold", hold as u32),
+                    ("irun", run as u32),
+                ])
+            }
+        }
+    }
+
+    /// What is in a register.
+    pub fn of(&self, register: u8) -> u32 {
+        let is = self.all.iter().find(|(at, _)| *at == register);
+        is.map_or(0, |(_, value)| *value)
+    }
+
+    fn field(&self, name: &str) -> Option<(u8, u32)> {
+        let table = &TABLES[usize::from(self.kind)];
+        let field = table.fields.iter().find(|field| field.0 == name)?;
+        Some((table.registers[usize::from(field.1)], field.2))
+    }
+
+    fn get(&self, name: &str) -> u32 {
+        let Some((register, mask)) = self.field(name) else {
+            return 0;
+        };
+        let is = self.all.iter().find(|(at, _)| *at == register);
+        is.map_or(0, |(_, value)| (value & mask) >> mask.trailing_zeros())
+    }
+
+    /// Puts it into all that it is told, and what is another then into `out` as well.
+    fn put(&mut self, name: &str, value: u32, out: &mut Vec<(u8, u32)>) {
+        let Some((register, mask)) = self.field(name) else {
+            return;
+        };
+        let value = value << mask.trailing_zeros() & mask;
+        // While it feels its end, these are for that.
+        if !FEELS.contains(&name) {
+            let feels = self.feels.iter_mut().flatten();
+            for (_, is) in feels.filter(|(at, _)| *at == register) {
+                *is = *is & !mask | value;
+            }
+        }
+        let at = self.all.iter().position(|(at, _)| *at == register);
+        let at = at.unwrap_or_else(|| {
+            self.all.push((register, 0));
+            self.all.len() - 1
+        });
+        let is = &mut self.all[at].1;
+        let new = *is & !mask | value;
+        if core::mem::replace(is, new) == new {
+            return;
+        }
+        match out.iter_mut().find(|(at, _)| *at == register) {
+            Some(told) => told.1 = new,
+            None => out.push((register, new)),
+        }
+    }
+}
+
+/// What is another while a chip feels whether its motor is at its end.
+const FEELS: [&str; 7] = [
+    "tpwmthrs",
+    "en_spreadcycle",
+    "en_pwm_mode",
+    "diag0_stall",
+    "diag1_stall",
+    "tcoolthrs",
+    "thigh",
+];
+
+/// The amperes of a TMC5160 at its most, times its resistor.
+const FULL: f64 = 0.325 / core::f64::consts::SQRT_2;
+
+/// Those of a TMC2240 in one of its ranges, with a resistor of so many ohms.
+fn full(range: usize, resistor: f64) -> f64 {
+    [11_750.0, 24_000.0, 36_000.0, 36_000.0][range & 3] / resistor / core::f64::consts::SQRT_2
+}
+
+/// How long a chip takes for `part` of a step at a speed, as it counts.
+fn ticks(hertz: f32, part: f64, speed: f64) -> u32 {
+    if speed <= 0.0 {
+        return 0xf_ffff;
+    }
+    (f64::from(hertz) * part / speed + 0.5).min(1_048_575.0) as u32
+}
+
+/// How a TMC2660 is told how much: `vsense` and `cs`.
+fn short_current(sense: f64, run: f64) -> (bool, i32) {
+    let volts = |fine| if fine { 0.165 } else { 0.310 };
+    let bits = |fine| {
+        let bits = 32.0 * sense * run * core::f64::consts::SQRT_2 / volts(fine);
+        ((bits + 0.5) as i32 - 1).clamp(0, 31)
+    };
+    let amperes = |bits: i32, fine| {
+        f64::from(bits + 1) * volts(fine) / (32.0 * sense * core::f64::consts::SQRT_2)
+    };
+    let fine = bits(true);
+    if fine == 31 && amperes(31, true) < run {
+        let coarse = bits(false);
+        let off = |amperes: f64| libm::fabs(run - amperes);
+        if off(amperes(coarse, false)) < off(amperes(31, true)) {
+            return (false, coarse);
+        }
+    }
+    (true, fine)
 }
 
 /// The section of what drives the motor of this one, and which kind it is.
@@ -198,7 +390,7 @@ pub fn read(
     };
     let by_wire = match table.wire {
         Wire::Uart(_) => true,
-        Wire::Spi => false,
+        Wire::Spi | Wire::Short => false,
         Wire::Either(_) => config.get(section, "uart_pin").is_some(),
     };
     if matches!(table.wire, Wire::Uart(_)) {
@@ -214,6 +406,13 @@ pub fn read(
         "tmc2240" => {
             let resistor = f64::from(or("rref", 12_000.0, 12_000.0..=60_000.0)?);
             (resistor, 36_000.0 / resistor / core::f64::consts::SQRT_2)
+        }
+        "tmc2660" => {
+            if config.get(section, "sense_resistor").is_none() {
+                return Err(wrong(known, "sense_resistor", Why::Missing));
+            }
+            let resistor = or("sense_resistor", 0.05, 0.001..=10.0)?;
+            (f64::from(resistor), f64::from(table.most))
         }
         "tmc5160" => (
             f64::from(or("sense_resistor", 0.075, 0.001..=10.0)?),
@@ -241,9 +440,7 @@ pub fn read(
     };
     match known {
         "tmc2240" => {
-            let full = |range: usize| {
-                [11_750.0, 24_000.0, 36_000.0, 36_000.0][range] / sense / core::f64::consts::SQRT_2
-            };
+            let full = |range: usize| full(range, sense);
             let range = (0..4).find(|range| run <= full(*range)).unwrap_or(3);
             fields.set("current_range", range as u32);
             let (scale, run, hold) = scaled(full(range), run, hold);
@@ -251,10 +448,15 @@ pub fn read(
             put(&mut fields, run, hold);
         }
         "tmc5160" => {
-            let full = 0.325 / core::f64::consts::SQRT_2 / sense;
-            let (scale, run, hold) = scaled(full, run, hold);
+            let (scale, run, hold) = scaled(FULL / sense, run, hold);
             fields.set("globalscaler", scale);
             put(&mut fields, run, hold);
+        }
+        "tmc2660" => {
+            let (fine, run) = short_current(sense, run);
+            fields.set("sdoff", 0);
+            fields.set("cs", run as u32);
+            fields.set("vsense", fine.into());
         }
         _ => {
             let (fine, run, hold) = current(sense, run, hold);
@@ -289,15 +491,7 @@ pub fn read(
             return Ok((false, usual));
         };
         let speed = f64::from(or(key, 0.0, 0.0..=1e9)?);
-        let ticks = f64::from(table.hertz) * part / speed + 0.5;
-        Ok((
-            true,
-            if speed <= 0.0 {
-                0xf_ffff
-            } else {
-                ticks.min(1_048_575.0) as u32
-            },
-        ))
+        Ok((true, ticks(table.hertz, part, speed)))
     };
     let (quiet, below) = at_speed("stealthchop_threshold", 0xf_ffff)?;
     fields.set("tpwmthrs", below);
@@ -307,13 +501,17 @@ pub fn read(
         ("tcoolthrs", "coolstep_threshold"),
         ("thigh", "high_velocity_threshold"),
     ] {
-        if known != "tmc2208" && fields.find(name).is_some() {
+        if !matches!(known, "tmc2208" | "tmc2660") && fields.find(name).is_some() {
             let (_, ticks) = at_speed(key, 0)?;
             fields.set(name, ticks);
         }
     }
     for (name, usual) in table.usual.iter().filter(|(name, _)| !is_table(name)) {
         fields.from(config, here, name, *usual)?;
+    }
+    if known == "tmc2660" && fields.get("chm") == 0 && fields.get("hstrt") + fields.get("hend") > 15
+    {
+        return Err(wrong(known, "driver_", Why::Clash));
     }
     let all = fields.all.clone();
     // What Klipper calls a virtual endstop.
@@ -360,12 +558,19 @@ pub fn read(
         tell(&mut after, is);
     }
     let feels = match known {
-        "tmc2208" => [Vec::new(), Vec::new()],
+        "tmc2208" | "tmc2660" => [Vec::new(), Vec::new()],
         _ => [told, after],
     };
     Ok(Registers {
         kind: at as u8,
         all,
         feels,
+        power: Power {
+            sense,
+            run,
+            hold,
+            most,
+            part,
+        },
     })
 }

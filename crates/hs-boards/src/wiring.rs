@@ -58,6 +58,8 @@ pub enum Wires {
         bus: Option<String>,
         /// Bits a second.
         speed: u32,
+        /// Which way round its clock goes, and when what is said counts: 0 to 3.
+        mode: u8,
         /// How many there are behind each other, and which of them it is, from 1.
         chain: [u8; 2],
     },
@@ -249,9 +251,9 @@ fn driver(
 ) -> Result<Option<Driver>, Wrong> {
     if config.sections().any(|section| {
         let kind = section.split_once(' ');
-        kind.is_some_and(|(kind, of)| matches!(kind, "tmc2660" | "tmc5262") && of.trim() == motor)
+        kind.is_some_and(|(kind, of)| kind == "tmc5262" && of.trim() == motor)
     }) {
-        return Err(wrong("tmc2660", "cs_pin", Why::Unsupported));
+        return Err(wrong("tmc5262", "cs_pin", Why::Unsupported));
     }
     let Some((section, at)) = tmc::section(config, motor) else {
         return Ok(None);
@@ -287,10 +289,11 @@ fn driver(
             address: or("uart_address", 0.0, 0.0..=f32::from(most))? as u8,
         },
         (tmc::Wire::Uart(_), None) => return Err(wrong(kind, "uart_pin", Why::Missing)),
+        (tmc::Wire::Short, _) => four(config, (section, kind), &pin, (4e6, 0), [1, 1])?,
         _ => {
             let long = or("chain_length", 1.0, 1.0..=CHAIN)?;
             let chain = [long as u8, or("chain_position", 1.0, 1.0..=long)? as u8];
-            four(config, (section, kind), &pin, 4e6, chain)?
+            four(config, (section, kind), &pin, (4e6, 3), chain)?
         }
     };
     Ok(Some(Driver { wires, registers }))
@@ -301,7 +304,7 @@ fn four(
     config: &Config<'_>,
     (section, kind): (&str, &'static str),
     pin: &dyn Fn(&'static str) -> Result<Option<Pin>, Wrong>,
-    speed: f32,
+    (speed, mode): (f32, u8),
     chain: [u8; 2],
 ) -> Result<Wires, Wrong> {
     let needs = |key| pin(key)?.ok_or(wrong(kind, key, Why::Missing));
@@ -318,6 +321,7 @@ fn four(
         soft,
         bus: config.get(section, "spi_bus").map(Into::into),
         speed: config.number_in(section, kind, "spi_speed", speed, 1e5..=2e7)? as u32,
+        mode,
         chain,
     })
 }
@@ -535,7 +539,7 @@ impl Wiring {
             };
             let new = Accelerometer {
                 axes: sections.map(|other| other == Some(section)),
-                wires: four(config, (section, kind), &pin, 5e6, [1, 1])?,
+                wires: four(config, (section, kind), &pin, (5e6, 3), [1, 1])?,
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
                 board.shakes.push(new);

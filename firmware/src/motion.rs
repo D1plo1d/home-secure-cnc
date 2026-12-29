@@ -1172,6 +1172,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 boards.set(micros(), &wanted, controller.status().holds);
                 // What is there is not here, whatever may be connected to these pins.
                 boards.leave(&mut wanted);
+                while let Some(drive) = controller.drive() {
+                    boards.set_drive(&drive);
+                }
                 if boards.takes().lights {
                     for _ in 0..COLOURS {
                         let Some(colour) = controller.colour() else {

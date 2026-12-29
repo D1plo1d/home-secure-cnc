@@ -11,7 +11,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, Does, Driven, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, Colour, Does, Drive, Driven, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -730,6 +730,11 @@ impl Board {
                     let parts = [(P::Oid, oid), (P::Read, back.into())];
                     return self.tell(Say::Uart, &parts, &bytes[..len]);
                 }
+                Some(Ask::Short(bytes)) => {
+                    // What comes back is about what was said before that.
+                    self.tell(Say::SpiSend, &[(P::Oid, oid)], &bytes);
+                    return self.tell(Say::Spi, &[(P::Oid, oid)], &bytes);
+                }
                 Some(Ask::Spi(first, second)) => {
                     // The first five go through to the last of them.
                     let mut bytes = [0; 40];
@@ -825,6 +830,14 @@ impl Board {
     pub fn set_light(&mut self, colour: &Colour) {
         if let Some(lights) = self.program.as_mut().and_then(|p| p.lights.as_mut()) {
             lights.set(colour);
+        }
+    }
+
+    /// Tells what drives a motor what a job says, if that is here.
+    pub fn set_drive(&mut self, drive: &Drive) {
+        let drivers = self.program.iter_mut().flat_map(|p| &mut p.drivers);
+        for driver in drivers.filter(|driver| driver.motor == drive.motor) {
+            driver.change(drive.says);
         }
     }
 

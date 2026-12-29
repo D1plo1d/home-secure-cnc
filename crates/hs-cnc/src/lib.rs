@@ -52,7 +52,8 @@ pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use motor::{
-    Carriages, Driven, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor, Role,
+    Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor,
+    Role,
 };
 pub use pin::{
     BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES, MORE_SWITCHES, PRESSED, Pin, SWITCHES,

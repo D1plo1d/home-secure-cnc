@@ -9,8 +9,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES, Outputs,
-    SWITCHES, Shaken, Shaking,
+    BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
+    Outputs, SWITCHES, Shaken, Shaking,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -218,6 +218,13 @@ impl Boards {
     pub fn set(&mut self, now: u64, outputs: &Outputs, holds: bool) {
         for board in &mut self.boards {
             board.set(now, outputs, holds);
+        }
+    }
+
+    /// Tells what drives a motor what a job says, if that is on one of them.
+    pub fn set_drive(&mut self, drive: &Drive) {
+        for board in &mut self.boards {
+            board.set_drive(drive);
         }
     }
 
