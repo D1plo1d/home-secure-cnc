@@ -45,7 +45,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|smart_effector|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -55,6 +55,8 @@ globalThis.hsSetup = (() => {
   const isOn = (boards, pin) => pin.trim() !== "" && !/^none$/i.test(pin.trim()) && boards.has(placeOf(pin));
   /** Whether a pin is on them, or all of several that go together are. */
   const isWhole = (config, boards, pin = "") => { const many = /multi_pin:\s*(\S+)/.exec(pin), pins = many ? config[Object.keys(config).find((s) => s.startsWith("multi_pin ") && s.slice(10).trim() === many[1])]?.pins ?? "" : pin; return pins !== "" && pins.split(",").every((one) => isOn(boards, one)); };
+  /** What measures how the head shakes, and whether something is spoken to by two wires of a board of the printer's own. */
+  const SHAKES = /^(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s|$)/, isPaired = (boards, { i2c_mcu: board = "mcu" }) => boards.has(board.trim());
   /** Whether the nozzle itself feels the belt that it prints on, and Y goes away from that. */
   const feelsBelt = (config) => isBelt(config) && /y_virtual_endstop/.test(config.stepper_y?.endstop_pin || "");
   /** Whether any board of its own is on a CAN bus. */
@@ -136,9 +138,9 @@ globalThis.hsSetup = (() => {
     const isThere = (s) => isWhole(out, boards, out[s]?.step_pin);
     // A motor that goes with others may have their switch, and one that feels its end does so with its driver.
     for (const s of Object.keys(out)) if (MOTOR.test(s) && !isThere(s)) { delete out[s].enable_pin; if (/virtual_endstop/.test(ends[s] ?? "") || ends[s] === ends[s.replace(/\d$/, "")]) delete out[s].endstop_pin; }
-    for (const s of Object.keys(out)) if (/^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || /^adxl345(\s|$)/.test(s) && !isWhole(out, boards, out[s].cs_pin)) delete out[s];
+    for (const s of Object.keys(out)) if (/^tmc\d/.test(s) && !isThere(s.replace(/^\S+\s+/, "")) || (s === "smart_effector" || s === "probe_pressure") && !isWhole(out, boards, out[s].pin) || SHAKES.test(s) && !(out[s].cs_pin ? isWhole(out, boards, out[s].cs_pin) : isPaired(boards, out[s]))) delete out[s];
     // Nothing measures how the head shakes but an accelerometer on such a board.
-    if (!Object.keys(out).some((s) => /^adxl345(\s|$)/.test(s))) delete out.resonance_tester;
+    if (!Object.keys(out).some((s) => SHAKES.test(s))) delete out.resonance_tester;
     // There is one pin for these, and a wheel notices more.
     if (out[WHEEL]) { delete out[FILAMENT]; out[WHEEL].detection_length ??= "7"; }
     return out;
@@ -157,8 +159,10 @@ globalThis.hsSetup = (() => {
   const SENSORS = ["EPCOS 100K B57560G104F", "Generic 3950", "NTC 100K beta 3950", "ATC Semitec 104GT-2", "ATC Semitec 104NT-4-R025H42G", "Honeywell 100K 135-104LAG-J01", "NTC 100K MGB18-104F39050L32", "SliceEngineering 450", "TDK NTCG104LH104JT1"];
   /** And what is no thermistor: amplifiers and platinum, and chips that only a board of the printer's own can have. */
   const OTHERS = ["PT1000", "PT100 INA826", "AD595", "AD597", "AD8494", "AD8495", "AD8496", "AD8497"], CHIPS = /^MAX(31855|31856|31865|6675)$/;
+  /** Those that measure the air around them and say so by two wires. */
+  const PAIRED = /^(BME280|HTU21D|SI70(13|20|21)|SHT21|SHT3X|LM75|AHT(10|[123]X))$/;
   /** Whether the firmware can read it. */
-  const reads = (config, boards, { sensor_type: type, sensor_pin: pin = "" }) => SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || /^temperature_(mcu|host)$/.test(type);
+  const reads = (config, boards, section) => { const { sensor_type: type, sensor_pin: pin = "" } = section; return SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || PAIRED.test(type) && isPaired(boards, section) || /^temperature_(mcu|host)$/.test(type); };
   /** Whether it is the nozzle's own fan, which has a pin of its own. */
   const isNozzleFan = (config, s) => s.startsWith("heater_fan ") && (config[s].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder") && s === Object.keys(config).find((other) => other.startsWith("heater_fan ") && (config[other].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder"));
   /** The pins of something, by what the settings call them. */
@@ -188,6 +192,7 @@ globalThis.hsSetup = (() => {
     for (const s of Object.keys(config).filter((s) => boards.size && isExtra(s) && !isNozzleFan(config, s) && !isTheirs(s))) {
       if (pinsOf(config, s).some(([key]) => config[s][key].split(",").some((pin) => isOn(boards, pin)) || isWhole(config, boards, config[s][key]))) { left.push([s, "apart"]); delete config[s]; }
     }
+    for (const s of Object.keys(config).filter((s) => isExtra(s) && isTheirs(s) && config[s].sensor_type !== undefined && !reads(config, boards, config[s]))) { left.push([s, "sensor"]); delete config[s]; }
     const all = Object.keys(config).filter((s) => isExtra(s) && !isTheirs(s)).sort((a, b) => b.startsWith("multi_pin ") - a.startsWith("multi_pin "));
     const bare = (pin) => pin.trim().replace(/^[\^~! ]+/, ""), turned = (pin) => (/^[\^~ ]*!/.test(pin.trim()) ? "!" : "");
     const ours = (pin, from) => { const n = Number(/^gpio(\d+)$/.exec(bare(pin))?.[1] ?? NaN); return PINS[from].includes(n) && free.has(n) ? n : null; };

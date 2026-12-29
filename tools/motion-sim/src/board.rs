@@ -27,6 +27,8 @@ const SENDS: usize = 4;
 const AROUND: u32 = 55;
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
+/// Which of `hs_cnc::PAIRED` is not taken for an LM75.
+const HTU21D: u8 = 1;
 /// What a converter reads for ground and for all of the supply of sensors that have one of their
 /// own.
 const SCALED: [f32; 2] = [45.0, 3920.0];
@@ -124,6 +126,8 @@ pub struct Sim {
     pub sensor_in: bool,
     /// Whether an accelerometer that is wired to one is there, and says anything.
     pub has_accelerometer: bool,
+    /// Whether those are there that say by two wires how warm it is.
+    pub paired_in: bool,
     /// Every how manyth frame gets lost, if any do.
     pub loses: Option<u32>,
     frames: u32,
@@ -171,6 +175,7 @@ impl Sim {
             powered: true,
             sensor_in: true,
             has_accelerometer: true,
+            paired_in: true,
             loses: None,
             frames: 0,
             lacks: None,
@@ -272,6 +277,17 @@ impl Sim {
                             Some(_) if *at == 0 && !self.sensor_in => 0,
                             Some(kind) => (share as u32 >> [16, 8, 0, 0][usize::from(kind)]) as u16,
                             None => (ends[0] + share * (ends[1] - ends[0])).round() as u16,
+                        };
+                    }
+                    Does::Speaks(..) => {
+                        let Some((k, at)) = sensors.next() else {
+                            continue;
+                        };
+                        let temp = temps[*at];
+                        own.analog[k] = match job.paired {
+                            _ if !self.paired_in => u16::MAX,
+                            Some((HTU21D, ..)) => ((temp + 46.85) / 0.002_681).round() as u16,
+                            _ => ((temp * 2.0).round() as i16 * 128) as u16,
                         };
                     }
                     Does::Warms(..) => {
@@ -632,6 +648,11 @@ impl Own {
                 arguments.extend(pins.iter().map(|pin| format!("adc={}", number(&pin.name))));
                 // None of the machine's.
                 sensors.extend([usize::MAX; 2]);
+            }
+            if let (Does::Speaks(at, _), Some((kind, _, pair))) = (job.does, &job.paired) {
+                let is_htu = u8::from(*kind == HTU21D);
+                arguments.push(format!("warm={is_htu},{}", pair.address));
+                sensors.push(usize::from(at));
             }
             if let Does::Reads(at, _) | Does::Warms(at, _) = job.does {
                 let pin = number(&job.pin.name);

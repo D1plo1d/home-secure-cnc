@@ -395,6 +395,9 @@ impl Board {
         program.selected = None;
         for sensor in &mut program.sensors {
             (sensor.reading, sensor.begun) = (None, false);
+            if let Some(talk) = &mut sensor.talk {
+                talk.forget(0);
+            }
             sensor.anew = true;
             if let Some(notes) = &mut sensor.notes {
                 (notes.noted, notes.asked) = ([None; 2], None);
@@ -518,6 +521,19 @@ impl Board {
             return;
         };
         let sensor = &mut program.sensors[i];
+        if let Some(talk) = &mut sensor.talk {
+            let oid = sensor.oid;
+            if let Some((bytes, len, reads)) = talk.next(now) {
+                let parts = [(P::Oid, oid), (P::ReadLen, reads.into())];
+                let say = match program.says[Say::PairSend as usize].is_some() {
+                    true => Say::PairSend,
+                    false if reads > 0 => Say::OldPairRead,
+                    false => Say::OldPairSend,
+                };
+                self.tell(say, &parts, &bytes[..usize::from(len)]);
+            }
+            return;
+        }
         if let Reads::Chip(_, wires) = sensor.reads
             && core::mem::take(&mut sensor.anew)
             && !sensor.first.is_empty()
@@ -639,7 +655,8 @@ impl Board {
             program
                 .sensors
                 .iter()
-                .all(|sensor| sensor.reading.is_some())
+                // One that has not answered yet, or never does, keeps nobody waiting.
+                .all(|sensor| sensor.reading.is_some() || sensor.talk.is_some())
                 && program.switches.iter().all(known)
                 && program
                     .drivers
@@ -1208,9 +1225,14 @@ impl Board {
         let sensors = self.program.iter().flat_map(|p| &p.sensors);
         let ready = self.step == Step::Ready || self.step == Step::Begin;
         sensors.map(move |sensor| {
+            let stale = if sensor.talk.is_some() {
+                crate::talk::STALE
+            } else {
+                STALE
+            };
             let reading = sensor
                 .reading
-                .filter(|(_, at)| ready && now.saturating_sub(*at) < STALE);
+                .filter(|(_, at)| ready && now.saturating_sub(*at) < stale);
             (usize::from(sensor.at), reading.map(|(reading, _)| reading))
         })
     }
@@ -1465,7 +1487,23 @@ impl Board {
                     shakes.hear(now, sequence, bytes);
                 }
             }
-            Hear::Pair => {
+            Hear::Pair | Hear::OldPair => {
+                let is_there = part(P::WiresSay) == 0;
+                let sensors = self.program.as_mut().map(|p| &mut p.sensors);
+                let mut sensors = sensors.into_iter().flatten();
+                let sensor = sensors.find(|sensor| sensor.oid == oid && sensor.talk.is_some());
+                if let Some(sensor) = sensor {
+                    let talk = sensor.talk.as_mut();
+                    // What only was written says so, too, if that went well.
+                    if is_there && bytes.is_empty() {
+                        return;
+                    }
+                    if let Some(reading) = talk.and_then(|talk| talk.hear(now, is_there, bytes)) {
+                        // The controller sees to it that this is not too warm.
+                        sensor.reading = Some((reading, now));
+                    }
+                    return;
+                }
                 let shakes = self.program.as_mut().map(|p| &mut p.shakes);
                 let mut shakes = shakes.into_iter().flatten();
                 let shakes = shakes.find(|shakes| shakes.is_pair && shakes.oids[1] == oid);

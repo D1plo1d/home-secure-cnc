@@ -8,7 +8,8 @@
 // it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG[,SELECT,IS]]` for a TMC2209 on one wire, connected
 // to it while a pin is so,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
-// TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
+// TMC2660, `warm=IS_HTU,ADDRESS` for an LM75 or an HTU21D on two wires, which says the 16 bits that it gets and is
+// not there if those are all set, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
 // gets the first 16 bits of what it says, and `shakes=KIND,CS,ADDRESS` for an accelerometer,
 // of `hs_cnc::ACCELEROMETERS`, on the chip's own four, or on two if CS is 255. Pins are by their numbers.
 //
@@ -62,6 +63,8 @@ static uint8_t analog_pins[8], analog_count;
 // Which chip reads that sensor and says it in numbers, from one on, as in Klipper's
 // thermocouple.c, and what it has been told
 static uint8_t chips[8], chip_told[8][4];
+// Those that say by two wires how warm it is: their addresses, or 0
+static uint8_t warm[8], warm_is_htu[8];
 static uint16_t held;
 static uint8_t powered;
 
@@ -396,7 +399,7 @@ struct gpio_adc gpio_adc_setup(uint8_t pin) {
 uint32_t gpio_adc_sample(struct gpio_adc g) { return 0; }
 uint16_t gpio_adc_read(struct gpio_adc g) {
     for (int i = 0; i < analog_count; i++)
-        if (analog_pins[i] == g.pin && !chips[i])
+        if (analog_pins[i] == g.pin && !chips[i] && !warm[i])
             return analog[i];
     return 4095;
 }
@@ -549,9 +552,21 @@ i2c_setup(uint32_t bus, uint32_t rate, uint8_t addr)
     return (struct i2c_config){ .cfg = addr };
 }
 
+// One of those, if somebody is there: it says 0xffff if not
+static int
+warm_at(uint8_t address)
+{
+    for (int i = 0; i < analog_count; i++)
+        if (warm[i] && warm[i] == address)
+            return powered && analog[i] != 0xffff ? i : -1;
+    return -1;
+}
+
 int
 i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
 {
+    if (warm_at(config.cfg) >= 0)
+        return I2C_BUS_SUCCESS;
     if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
         return I2C_BUS_NACK;
     if (write_len > 1)
@@ -562,6 +577,16 @@ i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
 int
 i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_len, uint8_t *read)
 {
+    int i = warm_at(config.cfg);
+    if (i >= 0) {
+        uint8_t says[3] = { analog[i] >> 8, analog[i] };
+        for (int k = 0; k < 16; k++)
+            says[2] = (says[2] ^ (k & 7 ? 0 : says[k >> 3])) << 1
+                ^ ((says[2] ^ (k & 7 ? 0 : says[k >> 3])) & 0x80 ? 0x31 : 0);
+        memcpy(read, says, read_len < 3 ? read_len : 3);
+        // An HTU21D has no registers
+        return warm_is_htu[i] && reg_len ? I2C_BUS_NACK : I2C_BUS_SUCCESS;
+    }
     if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
         return I2C_BUS_NACK;
     uint8_t at = reg[0] & 0x7f, goes_on = shakes.kind != LIS3DH || reg[0] & 0x80;
@@ -841,6 +866,10 @@ main(int argc, char **argv)
             chips[analog_count] = p[0] + 1;
             analog_pins[analog_count++] = p[1];
             outputs[p[1]] = 1;
+        } else if (sscanf(argv[i], "warm=%d,%d", &p[0], &p[1]) == 2) {
+            warm_is_htu[analog_count] = p[0];
+            warm[analog_count] = p[1];
+            analog_pins[analog_count++] = NONE;
         } else if (sscanf(argv[i], "shakes=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
             shakes.is_there = 1;
             shakes.kind = p[0];

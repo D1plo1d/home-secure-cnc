@@ -78,6 +78,7 @@ lists! {
     ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
+    OldPairRead "i2c_read",
 }
 
 lists! {
@@ -87,7 +88,7 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
-    Heat "thermocouple_result", Pair "i2c_response",
+    Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
 }
 
 /// How one of them is written.

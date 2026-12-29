@@ -1558,13 +1558,18 @@ fn wired(
         let at = sense(config, section, kind)?;
         let limit = |key, usual| config.number_in(section, kind, key, usual, -1000.0..=1e9);
         let limits = [limit("min_temp", -273.15)?, limit("max_temp", 1e9)?];
-        if config.get(section, "sensor_pin").is_none() {
-            let board = config.get(section, "sensor_mcu").unwrap_or("mcu").trim();
+        let speaks = is_paired(config, section);
+        if speaks || config.get(section, "sensor_pin").is_none() {
+            let key = if speaks { "i2c_mcu" } else { "sensor_mcu" };
+            let board = config.get(section, key).unwrap_or("mcu").trim();
             if let (Some(each), Some((board, _))) =
                 (config.1, config.boards().find(|(it, _)| *it == board))
             {
                 each(
-                    Does::Warms(at as u8, limits),
+                    match speaks {
+                        true => Does::Speaks(at as u8, limits),
+                        false => Does::Warms(at as u8, limits),
+                    },
                     Pin {
                         board,
                         name: "ADC_TEMPERATURE",
@@ -1593,6 +1598,12 @@ fn window(sensor: &Thermistor, [least, most]: [f32; 2]) -> [f32; 2] {
     [a.min(b), a.max(b)]
 }
 
+/// Whether its sensor is a chip that says by two wires how warm it is.
+fn is_paired(config: &Config<'_>, section: &str) -> bool {
+    let kind = config.get(section, "sensor_type");
+    kind.is_some_and(|kind| crate::PAIRED.contains(&kind))
+}
+
 /// Whether what has a sensor has one that is on a board of the machine's own.
 fn has_sensor(config: &Config<'_>, section: &str) -> bool {
     match config.get(section, "sensor_type") {
@@ -1601,6 +1612,10 @@ fn has_sensor(config: &Config<'_>, section: &str) -> bool {
             config.boards().any(|(board, _)| board == of)
         }
         Some("temperature_host") => false,
+        _ if is_paired(config, section) => {
+            let of = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+            config.boards().any(|(board, _)| board == of)
+        }
         _ => config
             .get(section, "sensor_pin")
             .is_some_and(|pin| config.is_on_board(pin)),
@@ -2358,6 +2373,13 @@ fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<The
         config
             .get(section, "sensor_type")
             .ok_or(wrong(known, "sensor_type", Why::Missing))?;
+    if is_paired(config, section) {
+        // What it says needs nothing made of it.
+        return match has_sensor(config, section) {
+            true => Ok(Thermistor::epcos()),
+            false => Err(wrong(known, "sensor_type", Why::Unsupported)),
+        };
+    }
     let ohms = |key, usual| or(key, usual, 1.0..=1e6);
     let ohms = [
         ohms("rtd_nominal_r", 100.0)?,

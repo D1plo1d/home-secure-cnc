@@ -1109,6 +1109,49 @@ fn chips_read_what_is_hot() {
     }
 }
 
+/// Chips that say by two wires how warm it is, of which one is not there for a while.
+#[test]
+fn chips_say_how_warm_the_air_is() {
+    if built().is_none() {
+        return;
+    }
+    let air = "[temperature_sensor air]\nsensor_type: LM75\ni2c_bus: i2c1\ni2c_address: 73\n\
+               [temperature_sensor cabinet]\nsensor_type: HTU21D\ni2c_mcu: IR3\nmax_temp: 60\n\
+               [heater_bed]";
+    let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", air);
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    // These two come first.
+    let is = |machine: &Machine, wanted: f32| {
+        let mut all = status(machine).extras.into_iter();
+        all.any(|[reads, ..]| (reads - wanted).abs() < 0.01)
+    };
+    machine.blocks[4].set(31.5);
+    machine.blocks[5].set(45.2);
+    machine.run(2500);
+    assert!(is(&machine, (machine.blocks[4].now * 2.0).round() / 2.0));
+    let reads = |machine: &Machine| {
+        let mut all = status(machine).extras.into_iter();
+        all.any(|[reads, ..]| (reads - machine.blocks[5].now).abs() < 0.3 && reads > 26.0)
+    };
+    assert!(reads(&machine), "{:?}", status(&machine).extras);
+    // Nobody answers for a while, which stops nothing.
+    board(&mut machine).paired_in = false;
+    machine.run(12_000);
+    assert!(!reads(&machine), "{:?}", status(&machine).extras);
+    assert!(is_ready(&machine));
+    board(&mut machine).paired_in = true;
+    machine.blocks[5].set(40.0);
+    machine.run(4_000);
+    assert!(reads(&machine), "{:?}", status(&machine).extras);
+    // It is warmer than it may be.
+    machine.blocks[5].set(80.0);
+    let hot = State::Stopped(Fault::Heat(5, hs_cnc::HeatFault::Sensor));
+    assert!(machine.until(15, |machine| status(machine).state == hot));
+}
+
 /// As on Duet's boards: the bed's sensor has a supply of its own, and two pins read what that is.
 #[test]
 fn sensors_are_measured_by_their_own_supply() {

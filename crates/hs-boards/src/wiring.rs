@@ -116,6 +116,9 @@ pub struct Job {
     /// The pins that read the most and the least that this one can, and over how many seconds
     /// that is smoothed, if it does not go by its board's supply.
     pub scaled: Option<([Pin; 2], f32)>,
+    /// Which of [`hs_cnc::PAIRED`] it is, if it is one, what it is told of how to measure, and how
+    /// it is spoken to.
+    pub paired: Option<(u8, [u8; 2], Pair)>,
 }
 
 /// An accelerometer, which says how the head shakes, or the bed.
@@ -503,6 +506,7 @@ impl Wiring {
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
         wiring.add_chips(&config)?;
+        wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
         wiring.add_scales(&config)?;
         // The wires to them are where the motors would be that are on them.
@@ -618,6 +622,7 @@ impl Wiring {
                 sensor,
                 chip: None,
                 scaled: None,
+                paired: None,
             });
         }
     }
@@ -648,6 +653,55 @@ impl Wiring {
             };
             let smooth = config.number_in(by, KIND, "smooth_time", 2.0, 0.001..=1e6)?;
             job.scaled = Some(([on("vref_pin")?, on("vssa_pin")?], smooth));
+        }
+        Ok(())
+    }
+
+    /// Finds how the chips are spoken to that say how warm it is.
+    fn add_paired(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for section in config.sections() {
+            let Some((kind, _)) = hs_cnc::is_extra(section) else {
+                continue;
+            };
+            let named = config.get(section, "sensor_type");
+            let which = hs_cnc::PAIRED.iter().position(|it| Some(*it) == named);
+            let name = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+            let mut boards = self.boards.iter_mut();
+            let board = boards.find(|board| board.name == name);
+            let (Some(which), Some(board)) = (which, board) else {
+                continue;
+            };
+            // They come in the order in which they are written down.
+            let mut jobs = board.jobs.iter_mut();
+            let is_it =
+                |job: &&mut Job| matches!(job.does, Does::Speaks(..)) && job.paired.is_none();
+            let Some(job) = jobs.find(is_it) else {
+                continue;
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == name) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let usual = match hs_cnc::PAIRED[which] {
+                "BME280" => 0x76,
+                "SHT3X" => 0x44,
+                "LM75" => 0x48,
+                "AHT10" | "AHT1X" | "AHT2X" | "AHT3X" => 0x38,
+                _ => 0x40,
+            };
+            let or = |key, usual, most| config.number_in(section, kind, key, usual, 0.0..=most);
+            let how = [
+                or("bme280_oversample_temp", 2.0, 5.0)? as u8,
+                or("bme280_iir_filter", 1.0, 7.0)? as u8,
+            ];
+            let pair = two(config, (section, kind), &pin, (usual, 1e5))?;
+            job.paired = Some((which as u8, how, pair));
         }
         Ok(())
     }
@@ -912,7 +966,7 @@ impl Wiring {
     pub fn takes(&self) -> Takes {
         let heats = (0..16).filter(|i| self.does(|does| *does == Does::Heats(*i)));
         let reads = (0..16).filter(|i| {
-            self.does(|does| matches!(does, Does::Reads(at, _) | Does::Warms(at, _) if at == i))
+            self.does(|does| matches!(does, Does::Reads(at, _) | Does::Warms(at, _) | Does::Speaks(at, _) if at == i))
         });
         Takes {
             motors: self.boards.iter().flat_map(|board| &board.motors).fold(

@@ -49,6 +49,12 @@ enum Curve {
 /// Chips that read a sensor and say so by four wires, as Klipper calls them.
 pub const CHIPS: [&str; 4] = ["MAX31855", "MAX31856", "MAX31865", "MAX6675"];
 
+/// Chips that measure how warm it is themselves and say so by two wires, as Klipper calls them.
+pub const PAIRED: [&str; 12] = [
+    "BME280", "HTU21D", "SI7013", "SI7020", "SI7021", "SHT21", "SHT3X", "LM75", "AHT10", "AHT1X",
+    "AHT2X", "AHT3X",
+];
+
 /// Of each how many bits come before the temperature, how many are that, and how much one is, °C.
 const BITS: [(u32, u32, f32); 4] = [
     (18, 13, 0.25),

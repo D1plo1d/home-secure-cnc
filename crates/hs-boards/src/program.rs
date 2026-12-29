@@ -10,6 +10,7 @@
 
 use crate::driver::Driver;
 use crate::shakes::Shakes;
+use crate::talk::Talk;
 use crate::wire::Text;
 use crate::wiring::{Accelerometer, Board, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
@@ -100,6 +101,8 @@ pub(crate) struct Sensor {
     /// What its chip is told first, and again if that finds something wrong.
     pub first: Vec<u8>,
     pub anew: bool,
+    /// What it is about to be told if it speaks by two wires, which `oid` is then.
+    pub talk: Option<Talk>,
 }
 
 /// What is known of a switch.
@@ -663,6 +666,7 @@ impl Program {
             scaled: None,
             first: Vec::new(),
             anew: false,
+            talk: None,
         });
         Some(at)
     }
@@ -673,6 +677,30 @@ impl Program {
         board: &Board,
         job: &crate::wiring::Job,
     ) -> Option<()> {
+        if let (Does::Speaks(at, limits), Some((kind, how, pair))) = (job.does, &job.paired) {
+            let words = maker.words;
+            let now = words.can(Say::PairSend) && words.tells(Hear::Pair);
+            let before = words.can(Say::OldPairSend)
+                && words.can(Say::OldPairRead)
+                && words.tells(Hear::OldPair);
+            (now || before).then_some(())?;
+            let oid = maker.oid();
+            maker.pair(oid, pair)?;
+            self.sensors.push(Sensor {
+                at,
+                oid,
+                reads: Reads::Share(0.0),
+                notes: None,
+                limits,
+                reading: None,
+                begun: false,
+                scaled: None,
+                first: Vec::new(),
+                anew: false,
+                talk: Some(Talk::new(*kind, *how)),
+            });
+            return Some(());
+        }
         let pin = maker.words.pin(&job.pin.name)?;
         let inverted = job.pin.inverted;
         match job.does {
@@ -734,6 +762,7 @@ impl Program {
                     scaled: None,
                     first: first.clone(),
                     anew: true,
+                    talk: None,
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
@@ -771,6 +800,7 @@ impl Program {
                     scaled,
                     first: Vec::new(),
                     anew: false,
+                    talk: None,
                 });
             }
             Does::Chain(which, count, order) => {
