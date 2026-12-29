@@ -8,7 +8,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use hs_cnc::{BED, Ended, NOZZLE, Stands, Told};
+use hs_cnc::{BED, Ended, NOZZLE, Stands, Told, Words};
 
 use crate::Macros;
 use crate::config::typed;
@@ -62,6 +62,12 @@ fn short(value: f32) -> Value {
 
 fn place(at: [f64; 4]) -> Value {
     Value::Place(Rc::new(at.map(float).into()))
+}
+
+/// The same, with those of motors that are axes besides.
+fn whole_place(at: [f64; 4], now: &Stands) -> Value {
+    let more = now.axes.iter().flatten().map(|(_, _, at)| *at);
+    Value::Place(Rc::new(at.into_iter().chain(more).map(float).collect()))
 }
 
 impl Printer<'_> {
@@ -128,7 +134,21 @@ impl Printer<'_> {
                     ("stalls", Value::Int(0)),
                     ("estimated_print_time", float(now.seconds)),
                     ("extruder", Value::text(head(now.extruder.into()))),
-                    ("position", place(now.at)),
+                    ("position", whole_place(now.at, now)),
+                    ("extra_axes", {
+                        let named = |mark| {
+                            let mut all = self.macros.sections.iter().map(|one| &*one.name);
+                            all.find(|name| Words::mark(name.as_bytes()) == mark)
+                        };
+                        let more = now.axes.iter().flatten();
+                        let more = more.map(|(_, mark, _)| named(*mark).unwrap_or("").to_string());
+                        let all = core::iter::once(head(now.extruder.into())).chain(more);
+                        let all = all.zip(3..);
+                        Value::dict(
+                            all.map(|(name, at)| (Value::text(name), Value::Int(at)))
+                                .collect(),
+                        )
+                    }),
                     ("max_velocity", short(now.pace.speed)),
                     ("max_accel", short(now.pace.accel)),
                     ("minimum_cruise_ratio", short(now.pace.cruise_ratio)),
@@ -145,8 +165,14 @@ impl Printer<'_> {
                     "homing_origin",
                     Value::Place(Rc::new(now.offset.map(short).into())),
                 ),
-                ("position", place(now.at)),
-                ("gcode_position", place(now.said)),
+                ("position", whole_place(now.at, now)),
+                ("gcode_position", whole_place(now.said, now)),
+                ("axis_map", {
+                    let more = now.axes.iter().flatten().map(|(letter, _, _)| *letter);
+                    let all = b"XYZE".iter().copied().chain(more).zip(0..);
+                    let named = |(letter, at)| (Value::text(char::from(letter)), Value::Int(at));
+                    Value::dict(all.map(named).collect())
+                }),
             ]),
             "extruder" => {
                 let mut all = self.heater(NOZZLE)?;

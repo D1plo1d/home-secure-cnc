@@ -329,6 +329,9 @@ pub struct Stands {
     pub ended: Option<Ended>,
     /// See [`Self::makes`].
     pub tired: bool,
+    /// Motors that are axes of G-code besides: their letters, the marks of their sections as
+    /// [`Motor::marks`](crate::Motor), and where they are to go.
+    pub axes: [Option<(u8, u64, f64)>; hs_motion::LINES],
 }
 
 impl Stands {
@@ -370,6 +373,7 @@ impl Stands {
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
+            axes: [None; hs_motion::LINES],
             pressed: [false; 3],
             pressed_too: 0,
             felt: false,

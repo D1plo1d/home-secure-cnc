@@ -62,7 +62,27 @@ one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Whi
 | `[extruder1]` to `[extruder3]` | more print heads, each with its heater | `T0` to `T3`, `ACTIVATE_EXTRUDER`, `M104 T1` and the like |
 | `[extruder_stepper]` | another motor that pushes the same filament | `SYNC_EXTRUDER_MOTION` |
 | `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
-| `[manual_stepper]` | a motor that goes where a line says | `MANUAL_STEPPER` |
+| `[manual_stepper]` | a motor that goes where a line says, or [by itself](#motors-that-go-by-themselves) while a print goes on, or with the head as another axis | `MANUAL_STEPPER` |
+
+### Motors that go by themselves
+
+A motor of `[manual_stepper]` is what a changer for filament, a turntable or a wiper is moved by.
+
+- `MANUAL_STEPPER STEPPER=name MOVE=50 SPEED=20` waits until it is there. With `SYNC=0` nothing waits: it sets off with
+  the next move of the head, which comes to rest for that as it does with Klipper, and the print goes on
+  meanwhile. `SYNC=1` without a `MOVE` waits for it. A job is over once all of them are there.
+- With `STOP_ON_ENDSTOP` it stops at its switch, that hard if it has an `ACCEL`, and at once otherwise.
+- `GCODE_AXIS=A` makes it an axis of the moves: `G1 X50 A12` has both begin and end together. Any letter will do but
+  X, Y, Z, E, F and N. `LIMIT_VELOCITY`, `LIMIT_ACCEL` and `INSTANTANEOUS_CORNER_VELOCITY` hold the head back for its sake,
+  `position_min` and `position_max` say where it may go, and `GCODE_AXIS=` makes it one that goes by itself again. As
+  everything that a job changes, it is for that job only.
+- There are four lines besides those of X, Y, Z and the filament, and each such motor has one as long as there are any:
+  machines [that move in ways that few do](#machines-that-move-in-ways-that-few-do), and those with two carriages, need some for
+  themselves. One that comes too late goes by the filament's line instead: then everything waits for it, and it cannot be
+  an axis.
+- After a pause it goes on from where it was. After the power was gone it is taken to be where the file had it last.
+
+`tools/klipper/manual.py` compares when they step with Klipper.
 
 A job's filaments can come from other print heads than its lines say, or from a person's hands:
 [several filaments](shop.md#several-filaments). `Command::Feeds` says so before `Command::Start`, and
@@ -198,8 +218,6 @@ Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/kl
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
-  (`GCODE_AXIS`).
 - **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
 - A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own

@@ -744,7 +744,7 @@ impl Renderer {
         let ticks = self.ticks.min(segment.ticks);
         let speed = segment.speed_at(ticks).max(0.0);
         if let Some(own) = self.own.first_mut() {
-            own.from_here(segment.travel(ticks));
+            own.goes_on(segment.travel(ticks));
         }
         *segment = Segment {
             start: segment.at(ticks).0,
@@ -811,7 +811,8 @@ impl Renderer {
 
     /// Calls the place where one of them rests that, in units.
     pub(crate) fn set_own(&mut self, line: usize, at: i64) {
-        if let (Some(own), Some((stepper, Goes::Alone))) = (self.own.first_mut(), &mut self.more[line])
+        if let (Some(own), Some((stepper, Goes::Alone))) =
+            (self.own.first_mut(), &mut self.more[line])
         {
             own.set(line, at);
             stepper.reset(at);

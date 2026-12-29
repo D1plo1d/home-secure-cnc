@@ -7,8 +7,8 @@
 //! What a machine does that has more than one motor for something: [`crate::Driven`].
 
 use super::{Controller, E, Feels, Hold, Pace, Purpose, Seek, Then, Trouble};
-use crate::motor::{LIFTS, Tries, straighten};
 use crate::gcode::Line;
+use crate::motor::{LIFTS, Tries, straighten};
 use crate::{Carriages, Driven, EXTRUDERS, Gantry, MORE_MOTORS, Profile, Role, Value, Words};
 use hs_motion::{AXES, AxisLimits, Beam, Move};
 use libm::fabsf;
@@ -606,6 +606,7 @@ impl<const N: usize> Controller<N> {
     /// Everything is as the settings have it: what a job has changed was for that job. The
     /// machine rests.
     pub(super) fn first_again(&mut self) {
+        self.drop_axes();
         let riders = self.train.riders;
         let places = self.train.pushers.map(|pusher| pusher.at);
         let _ = self.activate(0);
@@ -972,7 +973,9 @@ impl<const N: usize> Controller<N> {
                             speed: limit("LIMIT_VELOCITY")?.min(most),
                             accel: limit("LIMIT_ACCEL")?,
                             alone: usual[1],
-                            jump: number("INSTANTANEOUS_CORNER_VELOCITY")?.unwrap_or(1.0).max(0.0),
+                            jump: number("INSTANTANEOUS_CORNER_VELOCITY")?
+                                .unwrap_or(1.0)
+                                .max(0.0),
                         },
                     })
                 }
@@ -1083,7 +1086,11 @@ impl<const N: usize> Controller<N> {
     /// The line of its own that a `[manual_stepper]` has, after the first four, if this is one:
     /// a bit of [`Driven`].
     pub(super) fn own_line(&self, motor: usize) -> Option<usize> {
-        let motor = self.profile.motors.get(motor.checked_sub(AXES)?)?.as_ref()?;
+        let motor = self
+            .profile
+            .motors
+            .get(motor.checked_sub(AXES)?)?
+            .as_ref()?;
         let line = usize::from(motor.line).checked_sub(AXES);
         line.filter(|_| matches!(motor.role, Role::Manual(..)))
     }
@@ -1188,6 +1195,15 @@ impl<const N: usize> Controller<N> {
                 self.axis_on(line, None);
             }
         }
+    }
+
+    /// For macros: see [`Stands::axes`](crate::Stands).
+    pub(super) fn gcode_axes(&self) -> [Option<(u8, u64, f64)>; hs_motion::LINES] {
+        self.train.axes.map(|axis| {
+            let axis = axis?;
+            let motor = self.profile.motors[usize::from(axis.motor)]?;
+            Some((axis.letter, motor.marks[0], axis.to))
+        })
     }
 
     /// Whether a line says anything of these axes.

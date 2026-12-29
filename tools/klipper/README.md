@@ -24,6 +24,9 @@ tools/klipper/compare.py job printer.cfg job.gcode 100 100 10
   `SET_GCODE_OFFSET`, `G10`, `G11`, `SET_RETRACTION`, states that are saved and restored,
   commands that nobody knows, macros (`MACROS`), and places and filament said from zero or from where it is.
 
+`manual.py 1 50` compares motors of `[manual_stepper]` in the same way, by themselves while the head goes on and as axes of
+its moves. 50 jobs with 6.4 million steps are the same to within two fifths of a step. A pause may be a millisecond longer or shorter.
+
 `compare.py ways 1 10` does the same with machines that few people have: CoreXZ, the hybrids, `rotary_delta`,
 `deltesian`, `polar`, `winch` and `generic_cartesian`. `ways.py` has how the motors of each go, written down once more. The
 polar one keeps away from the middle of its bed, where Klipper is slower on purpose here (`docs/machine.md`).

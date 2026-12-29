@@ -134,6 +134,8 @@ jobs:
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py bends 1 30
       - name: Every step on machines that few have
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py ways 1 5
+      - name: Motors that go by themselves, and as axes of the moves
+        run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/manual.py 1 20
       - name: Eighty made-up heaters and sensors
         run: venv/bin/python tools/klipper/heat.py 1 80
       - name: What Klipper makes of chips on two wires is still what is written down

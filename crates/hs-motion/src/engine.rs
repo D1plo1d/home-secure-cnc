@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use crate::own::{AxisLimits, Free, Owns};
 use crate::plan::Queued;
 use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
-use crate::own::{AxisLimits, Free, Owns};
 use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
 
 /// Settings of an [`Engine`].
@@ -45,7 +45,7 @@ impl EngineConfig {
 /// Moves are settled only as the renderer comes to them, so each has all the
 /// look-ahead there is by then. That puts the planner's work inside
 /// [`Self::render`]; a device whose rendering must never wait keeps the two
-/// apart, with a short ring of [`Segment`]s between them (`docs/motion.md`).
+/// apart, with a short ring of [`Segment`](crate::Segment)s between them (`docs/motion.md`).
 #[derive(Debug)]
 #[cfg_attr(not(feature = "lent"), derive(Clone))]
 pub struct Engine<const N: usize> {
@@ -77,6 +77,10 @@ impl<const N: usize> Engine<N> {
 
     /// The same with this room, which has to be for `N` moves. Without sense in the settings
     /// it comes back.
+    #[expect(
+        clippy::result_large_err,
+        reason = "whoever gave the room wants it back"
+    )]
     pub fn with(rooms: Rooms, config: &EngineConfig, position: [f32; 3]) -> Result<Self, Rooms> {
         if !config.is_sound(position) {
             return Err(rooms);

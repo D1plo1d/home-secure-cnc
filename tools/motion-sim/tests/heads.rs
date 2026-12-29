@@ -208,7 +208,7 @@ fn two_carriages_go_by_themselves_and_together() {
 
 #[test]
 fn a_motor_goes_where_a_line_says() {
-    let manual = "[manual_stepper picker]\nstep_pin: gpio7\ndir_pin: gpio8\nendstop_pin: ^gpio9\nrotation_distance: 8\nmicrosteps: 16\nvelocity: 20\naccel: 100\nposition_max: 60\n";
+    let manual = "[manual_stepper picker]\nstep_pin: gpio7\ndir_pin: gpio8\nendstop_pin: ^gpio9\nrotation_distance: 8\nmicrosteps: 16\nvelocity: 20\naccel: 100\nposition_max: 60\n[force_move]\nenable_force_move: True\n";
     let mut m = homed(&format!("{COMMON}{manual}"));
     let job = "M109 S200\nM83\nG1 X60 E1.5 F1200\nMANUAL_STEPPER STEPPER=picker SET_POSITION=5 MOVE=25 SPEED=10\nG1 X70 E1\nMANUAL_STEPPER STEPPER=picker MOVE=15\n";
     let before = m.controller.status().used;
@@ -236,6 +236,116 @@ fn a_motor_goes_where_a_line_says() {
         matches!(ended, Some(Ended::Failed(Trouble::OutOfBounds, _))),
         "{ended:?}"
     );
+}
+
+/// One that nobody waits for goes while the head does, and the job is over once it is there.
+#[test]
+fn a_motor_goes_while_the_head_does() {
+    let manual = "[manual_stepper picker]\nstep_pin: gpio7\ndir_pin: gpio8\nendstop_pin: ^gpio9\nrotation_distance: 8\nmicrosteps: 16\nvelocity: 20\naccel: 100\nposition_max: 60\n[force_move]\nenable_force_move: True\n";
+    let text = format!("{COMMON}{manual}");
+    let takes = |job: &str| {
+        let mut m = homed(&text);
+        let before = m.ms;
+        assert_eq!(does(&mut m, job), Some(Ended::Done), "{job}");
+        (f64::from(m.ms - before) / 1000.0, m)
+    };
+    // 4 s of the head, and 2.7 s of the motor: 50 mm at 20 mm/s, and as long as it takes to get
+    // that fast.
+    let moves = "G1 X50 F3000\nPICK\nG1 X150 F1500\n";
+    let pick = |more: &str| {
+        let line = format!("MANUAL_STEPPER STEPPER=picker MOVE=50{more}");
+        moves.replace("PICK", &line)
+    };
+    let (after, m) = takes(&pick(""));
+    close(m.motors.height(4), 50.0);
+    let (beside, m) = takes(&pick(" SYNC=0"));
+    close(m.motors.height(4), 50.0);
+    close(m.position()[0], 150.0);
+    assert!((2.6..2.9).contains(&(after - beside)), "{after} {beside}");
+    // The job is not over before it is there, even if the head has long been.
+    let (only, m) = takes("G1 X50 F3000\nMANUAL_STEPPER STEPPER=picker MOVE=50 SYNC=0\n");
+    close(m.motors.height(4), 50.0);
+    assert!(only > 2.7, "{only}");
+    // Two after one another wait for one another, whoever else goes on.
+    let two = "MANUAL_STEPPER STEPPER=picker MOVE=50 SYNC=0\nG1 X60\nMANUAL_STEPPER STEPPER=picker MOVE=10 SYNC=0\nG1 X70\nMANUAL_STEPPER STEPPER=picker SYNC=1\nFORCE_MOVE STEPPER=\"manual_stepper picker\" DISTANCE=3 VELOCITY=5\n";
+    let (_, m) = takes(two);
+    close(m.motors.height(4), 13.0);
+    // Everybody takes it to be where it was before that.
+    let mut m = m;
+    does(&mut m, "MANUAL_STEPPER STEPPER=picker MOVE=0\n");
+    close(m.motors.height(4), 3.0);
+
+    // A stop is one for all of them.
+    let mut m = homed(&text);
+    m.start("MANUAL_STEPPER STEPPER=picker MOVE=50 SYNC=0\nG1 X150 F1500\n");
+    m.run(1500);
+    m.controller.command(Command::Stop).unwrap();
+    m.run(100);
+    let at = m.motors.height(4);
+    m.run(1000);
+    assert_eq!(m.motors.height(4), at);
+}
+
+/// `GCODE_AXIS`: one is an axis of the moves.
+#[test]
+fn a_motor_is_an_axis_of_the_moves() {
+    let manual = "[manual_stepper turner]\nstep_pin: gpio7\ndir_pin: gpio8\nrotation_distance: 40\nmicrosteps: 16\nposition_min: -20\nposition_max: 60\n[gcode_macro SAY]\ngcode:\n RESPOND MSG=\"{printer.gcode_move.position[4]} {printer.gcode_move.axis_map.A} {printer.toolhead.extra_axes['manual_stepper turner']}\"\n";
+    let text = format!("{COMMON}{manual}");
+    let mut m = homed(&text);
+    m.set_macros(&text).unwrap();
+    let on = "MANUAL_STEPPER STEPPER=turner GCODE_AXIS=a\n";
+    let job = format!(
+        "{on}G90\nG1 X100 A10 F3000\nG1 A-5\nSAY\nG91\nG1 X5 A7\nG90\nG1 X110\nSAY\nMANUAL_STEPPER STEPPER=turner GCODE_AXIS=\nG1 X100 A50\n"
+    );
+    assert_eq!(does(&mut m, &job), Some(Ended::Done));
+    close(m.motors.height(4), 2.0);
+    let said: Vec<&str> = m.macros.says().lines.iter().map(|s| &**s).collect();
+    assert_eq!(said, ["-5.0 4 4", "2.0 4 4"]);
+    // It was one for that job alone, and goes by lines of its own again, from where it is.
+    assert_eq!(
+        does(&mut m, "G1 X50 A40\nMANUAL_STEPPER STEPPER=turner MOVE=4\n"),
+        Some(Ended::Done)
+    );
+    close(m.motors.height(4), 4.0);
+    // It is held to what it can do, and to where it may go.
+    let begin = m.ms;
+    let slow = format!("{on}G1 X51 A24\n").replace("=a\n", "=A LIMIT_VELOCITY=10\n");
+    assert_eq!(does(&mut m, &slow), Some(Ended::Done));
+    assert!(m.ms - begin > 2000, "{}", m.ms - begin);
+    for (line, why) in [
+        ("G1 A61", Trouble::OutOfBounds),
+        ("MANUAL_STEPPER STEPPER=turner MOVE=1", Trouble::CannotDo),
+        (
+            "MANUAL_STEPPER STEPPER=turner GCODE_AXIS=B",
+            Trouble::CannotDo,
+        ),
+    ] {
+        let ended = does(&mut m, &format!("{on}{line}\n"));
+        assert!(
+            matches!(ended, Some(Ended::Failed(is, _)) if is == why),
+            "{line}: {ended:?}"
+        );
+    }
+    let ended = does(&mut m, &on.replace("=a", "=X"));
+    assert!(
+        matches!(ended, Some(Ended::Failed(Trouble::CannotDo, _))),
+        "{ended:?}"
+    );
+
+    // A pause leaves it where it is, and it goes on from there.
+    let mut m = homed(&text);
+    m.start(&format!("{on}G1 X50 F3000\nG1 X150 A50 F1500\n"));
+    m.run(3500);
+    m.controller.command(Command::Pause).unwrap();
+    m.run(4000);
+    let at = m.motors.height(4);
+    assert!((5.0..45.0).contains(&at), "{at}");
+    m.run(1000);
+    assert_eq!(m.motors.height(4), at);
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(60));
+    close(m.motors.height(4), 50.0);
+    close(m.position()[0], 150.0);
 }
 
 /// Filament that is said to go the other way is pushed the other way, with one head too.

@@ -178,7 +178,9 @@ impl Plans {
             return 0.0;
         }
         for i in 0..LINES {
-            let Some(limits) = &self.axes[i] else { continue };
+            let Some(limits) = &self.axes[i] else {
+                continue;
+            };
             let bend = fabsf(self.along[before].way[i] - self.next[i] / length);
             if bend > 1e-6 {
                 fastest = fastest.min(limits.jump / bend);
@@ -366,7 +368,10 @@ pub struct Motors {
 impl Motors {
     /// With [`Owns::PAST`] numbers for each.
     pub fn new(past: [Room<i32>; LINES]) -> Self {
-        assert!(past.iter().all(|past| past.len() == KEPT), "as much room as it takes");
+        assert!(
+            past.iter().all(|past| past.len() == KEPT),
+            "as much room as it takes"
+        );
         Self {
             all: past.map(|past| Motor {
                 at: 0,
@@ -513,7 +518,7 @@ impl Motors {
     }
 
     /// What the segment has goes on from here on, whatever is left of it.
-    pub(crate) fn from_here(&mut self, travel: f32) {
+    pub(crate) fn goes_on(&mut self, travel: f32) {
         self.along = self.along.map(|along| along.after(travel));
     }
 }

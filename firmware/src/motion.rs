@@ -41,7 +41,7 @@ use hs_cnc::{
     Motor, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
     Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
-use hs_motion::SLOT_HZ;
+use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::link::{Link, PIECE, micros};
@@ -49,6 +49,8 @@ use crate::usb::{self, Beside};
 
 /// Pulse words rendered at a time: a millisecond.
 const CHUNK: usize = 1000;
+/// Moves that there is room for in the queue.
+const MOVES: usize = 128;
 /// Milliseconds of pulses ahead: as long as anything on this core may take. Half as many with
 /// motors here that go by further lines, as each microsecond takes two bytes then.
 const AHEAD: usize = 12;
@@ -367,6 +369,24 @@ pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
     static STACK: StaticCell<Stack<{ 78 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
+}
+
+/// So many of something in the memory outside the chip, for good.
+fn outside<T>(all: impl ExactSizeIterator<Item = T>) -> &'static mut [T] {
+    let mut room = allocator_api2::vec::Vec::with_capacity_in(all.len(), esp_alloc::ExternalMemory);
+    room.extend(all);
+    room.leak()
+}
+
+/// Room for motors that go by themselves, as few machines have.
+#[inline(never)]
+fn owns() -> Owns {
+    let past = core::array::from_fn(|_| outside((0..Owns::PAST).map(|_| 0)));
+    let along = outside((0..MOVES).map(|_| Along::NONE));
+    Owns::new(
+        outside(core::iter::once(Plans::new(along))),
+        outside(core::iter::once(Motors::new(past))),
+    )
 }
 
 /// Reads the thermistors, and how warm the chip is.
@@ -957,8 +977,9 @@ fn run(parts: MotionParts, link: &'static Link) {
 
     let delay = |ways: &Ways| (ways.ahead() * CHUNK) as f32 / SLOT_HZ as f32;
     // No machine, and so no heat, until somebody has said what this drives.
-    static SPACE: ConstStaticCell<Space<128>> = ConstStaticCell::new(Space::NEW);
-    let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay(&ways));
+    static SPACE: ConstStaticCell<Space<MOVES>> = ConstStaticCell::new(Space::NEW);
+    let rooms = SPACE.take().lend().and(owns());
+    let mut controller = Controller::with(rooms, &Profile::nothing(), delay(&ways));
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; FIRST_SWITCHES];

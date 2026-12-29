@@ -34,6 +34,9 @@ embassy-sync = "0.9"
 embassy-time = "0.5.2"
 embassy-usb-driver = "0.3"
 static_cell = "2"
+# Memory outside the chip, for what few machines need.
+esp-alloc = "0.12.0"
+allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
 
 # With a way to read a USB camera: `home-safe/vendor/README.md`.
 [patch.crates-io]

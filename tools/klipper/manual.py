@@ -73,8 +73,12 @@ def made(seed):
     def goes():
         nonlocal x, y
         far = dice.choice([0.4, 3, 20, 60])
+        before = x, y
         x = min(max(x + dice.uniform(-far, far), 5), 240)
         y = min(max(y + dice.uniform(-far, far), 5), 240)
+        if (x, y) == before:
+            # Next to nothing is joined to what comes next (docs/motion.md).
+            x -= 1
         said = f"G1 X{x:.3f} Y{y:.3f}"
         if dice.random() < 0.6:
             said += f" E{dice.uniform(0.01, 0.04) * far:.4f}"

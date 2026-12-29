@@ -4181,6 +4181,7 @@ impl<const N: usize> Controller<N> {
         });
         let limits = &self.profile.engine.limits;
         Stands {
+            axes: self.gcode_axes(),
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
@@ -6847,7 +6848,7 @@ impl<const N: usize> Controller<N> {
             now.moves = false;
             self.force = (now.left > 0).then_some(now);
             if now.left > 0 {
-                self.hold = Some(self.waits(BUZZ.3[usize::from(now.left % 2 == 0)]));
+                self.hold = Some(self.waits(BUZZ.3[usize::from(now.left.is_multiple_of(2))]));
                 self.force = Some(Force {
                     by: -now.by,
                     left: now.left - 1,
@@ -6941,7 +6942,7 @@ impl<const N: usize> Controller<N> {
                 ..now
             });
             if now.left > 0 {
-                self.hold = Some(self.waits(BUZZ.3[usize::from(now.left % 2 == 0)]));
+                self.hold = Some(self.waits(BUZZ.3[usize::from(now.left.is_multiple_of(2))]));
             }
             return;
         }

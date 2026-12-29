@@ -179,7 +179,7 @@ That was by accident, and is as with Klipper now:
 | `M220` | any | 10 to 300% |
 | A line within 5 mm of the middle of a `polar` bed | all of it as slow as where it is nearest | cut, and slow only there |
 | `pressure_advance_smooth_time` | up to 0.2 s | up to 0.05 s, in steps of 0.2 ms |
-| `G4`, `M400`, pressure advance on or off, `SET_INPUT_SHAPER` | go on at once | wait for the motors to rest first, some hundredths of a second |
+| `G4`, `M400`, `MANUAL_STEPPER` that is waited for, pressure advance on or off, `SET_INPUT_SHAPER` | go on at once | wait for the motors to rest first, some hundredths of a second |
 | `G2`, `G3` | pieces of 1 mm, by `I` and `J` | pieces that are at most 0.005 mm off, by `R` too |
 | An uneven bed | moves are split | followed every 100 µs |
 | Outside the machine | an error | an error if filament is laid down; otherwise it stops at the edge |
