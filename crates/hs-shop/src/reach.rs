@@ -230,6 +230,7 @@ pub(crate) fn read(
         heat: Can::ITS_OWN,
         spindle: 0.0,
         scale: 0.0,
+        eyes: 0,
     };
     Ok(StationConfig {
         name,

@@ -221,22 +221,22 @@ try {
   // interface that this one does not have is passed over for the newest that it can do with.
   const front3 = "https://raw.githubusercontent.com/D1plo1d/home-secure-cnc/main/web/slicer/releases/";
   await page.route(`${front3}*/cura.slicer`, (r) => r.fulfill({ status: 404, headers: cors }));
-  for (const [place, needs] of [["1.3", "1.3.1"], ["1.2", "1.2.7"], ["1.0", "1.0.0"]]) {
+  for (const [place, needs] of [["1.4", "1.4.1"], ["1.2", "1.2.7"], ["1.0", "1.0.0"]]) {
     const body = tool(901, `for ${needs}`, Buffer.from("not opened"), `for-${needs}.slicer`, "Cura", needs);
     await page.route(`${front3}${place}/cura.slicer`, (r) => r.fulfill({ body, headers: cors }));
   }
   const semantic = await inner().evaluate(async () => {
     const was = shop.interfaces, runs = {}, found = {};
-    for (const has of [["1.0.0"], ["1.3.0"], ["1.3.0", "2.1.0"]]) {
+    for (const has of [["1.0.0"], ["1.4.0"], ["1.4.0", "2.1.0"]]) {
       shop.interfaces = has;
-      runs[has] = ["0.9.0", "1.0.0", "1.0.1", "1.1.0", "1.2.9", "1.3.0", "1.3.1", "1.10.0", "2.0.0", "2.1.0", "2.2.0", "3.0.0"].filter((needs) => interfaceFor(needs)).join(" ");
+      runs[has] = ["0.9.0", "1.0.0", "1.0.1", "1.1.0", "1.2.9", "1.4.0", "1.4.1", "1.10.0", "2.0.0", "2.1.0", "2.2.0", "3.0.0"].filter((needs) => interfaceFor(needs)).join(" ");
       found[has] = [readSlicer(await fetchSlicer(true)).version, readSlicer(await fetchSlicer(false)).version].join();
     }
     shop.interfaces = was;
     return { runs, found };
   });
-  check(JSON.stringify(semantic.runs) === JSON.stringify({ "1.0.0": "1.0.0", "1.3.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.3.0", "1.3.0,2.1.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.3.0 2.0.0 2.1.0" }), JSON.stringify(semantic.runs));
-  check(JSON.stringify(semantic.found) === JSON.stringify({ "1.0.0": "for 1.0.0,for 1.0.0", "1.3.0": "for 1.2.7,for 1.2.7", "1.3.0,2.1.0": "for 1.2.7,for 1.2.7" }), JSON.stringify(semantic.found));
+  check(JSON.stringify(semantic.runs) === JSON.stringify({ "1.0.0": "1.0.0", "1.4.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.4.0", "1.4.0,2.1.0": "1.0.0 1.0.1 1.1.0 1.2.9 1.4.0 2.0.0 2.1.0" }), JSON.stringify(semantic.runs));
+  check(JSON.stringify(semantic.found) === JSON.stringify({ "1.0.0": "for 1.0.0,for 1.0.0", "1.4.0": "for 1.2.7,for 1.2.7", "1.4.0,2.1.0": "for 1.2.7,for 1.2.7" }), JSON.stringify(semantic.found));
   step("slicers run by the rules of semantic versions, and the newest that does is found");
 
   // Any other slicer that speaks as docs/slicer.md says. This one makes a line of whatever it is given.
@@ -265,8 +265,8 @@ try {
   const other = tool(1, "0.1", Buffer.concat([front, page2, Buffer.from("and what else there is in the file")]), "lines.slicer", "Lines");
   other[200] ^= 1; // Nobody has signed that.
   await about();
-  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.4.0"));
-  await sheet.getByText("needs newer printer software: version 1.4.0 of the slicer interface, and this printer has 1.3.0").waitFor();
+  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.5.0"));
+  await sheet.getByText("needs newer printer software: version 1.5.0 of the slicer interface, and this printer has 1.4.0").waitFor();
   await choose(other);
   await sheet.getByText("It is not signed by whoever makes this printer's software").waitFor();
   await picture("slicer-unsigned");
@@ -274,7 +274,7 @@ try {
   await sheet.locator(".big", { hasText: "Lines 0.1" }).waitFor({ timeout: 30000 });
   await sheet.getByRole("button", { name: "Done" }).click();
   await app.locator("#files").setInputFiles(hook);
-  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.3.0").waitFor({ timeout: 30000 });
+  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.4.0").waitFor({ timeout: 30000 });
   await picture("another-slicer");
   await slicer.getByRole("button", { name: "Print" }).click();
   await app.locator("#toast").getByText("The net is shut, the app is shut, There is no such file").waitFor({ timeout: 30000 });

@@ -16,15 +16,15 @@ page has the same interface and slices nothing: it reads STEP files (`web/step`)
 ## Which slicers run
 
 A slicer says the oldest version of the interface that it can do with. Firmware says which
-versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.3.0): the newest that it knows of
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.4.0): the newest that it knows of
 each major version that it still speaks. A slicer runs if the app has **the same major version,
 and at least the minor and patch that the slicer needs**.
 
 | The app has | It runs slicers that need | and not |
 |---|---|---|
 | 1.0.0 | 1.0.0 | 1.0.1, 1.1.0, 2.0.0 |
-| 1.3.0 | 1.0.0 to 1.3.0 | 1.3.1, 1.4.0, 2.0.0 |
-| 1.3.0 and 2.1.0 | 1.0.0 to 1.3.0, and 2.0.0 to 2.1.0 | 2.2.0, 3.0.0 |
+| 1.4.0 | 1.0.0 to 1.4.0 | 1.4.1, 1.5.0, 2.0.0 |
+| 1.4.0 and 2.1.0 | 1.0.0 to 1.4.0, and 2.0.0 to 2.1.0 | 2.2.0, 3.0.0 |
 
 So a slicer should ask for no more than it needs, and may use what is newer if it is told on
 opening that the app has it. Raise, in `INTERFACES` and in the heading below,
@@ -42,7 +42,8 @@ What a slicer does not know it passes over; the app answers what it does not kno
 **The versions so far.** 1.0.0 was the first. 1.1.0 has [many parts at once](#many-parts-at-once),
 `can`, `keep` with a `machine`, and `tools`, `scale` and `laser` of a machine. 1.2.0 has
 [reading other files](#reading-other-files), and what a mill needs: `spindle` of a machine, `stock` and
-`thick` in `on`, and `does` with depths and with layers. 1.3.0 has machines with a `needle`, and `at`.
+`thick` in `on`, and `does` with depths and with layers. 1.3.0 has machines with a `needle`, and `at`. 1.4.0
+has `sees`: which cameras a machine finds its way by.
 
 ## Which slicer a printer has
 
@@ -139,7 +140,7 @@ can do with. The app looks in its own version first, and then in each minor belo
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1.3.0
+## The interface, version 1.4.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -148,7 +149,7 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: "1.3.0" }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.4.0" }, "*", [port])
 ```
 
 That is the version that the app has, of the major version that the slicer needs. Everything else
@@ -191,6 +192,7 @@ A machine is found by its place in the list:
 | `tools` | all of those that it is, if it has several tools: `["printer", "laser"]` |
 | `spindle` | of a mill: the most turns a minute, 0 if nobody said |
 | `needle` | of a machine with one: `{ turns, vacuum }`, whether a motor turns it and whether its vacuum can be switched |
+| `sees` | of a mill or a needle: `{ up, down }`, whether it finds its way by a camera that looks up at the needle, and by one beside the needle or the spindle: [`docs/board.md`](board.md) |
 | `at` | of a mill or a needle that knows where it is: where the tool is now, from its zero, in mm: `[x, y, z]` |
 | `scale`, `laser` | of a laser: the number behind `S` that is full power, and `{ type }`, `diode` or `co2` |
 | `cura` | the name of its definition in Cura, `custom` if it has none there, or empty |

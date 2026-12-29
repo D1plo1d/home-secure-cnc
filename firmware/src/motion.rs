@@ -37,9 +37,9 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs, Profile, Refusal, Rule,
-    SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS,
-    Thermistor, What,
+    CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs,
+    Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot,
+    Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
