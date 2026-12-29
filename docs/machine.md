@@ -167,8 +167,8 @@ What was different by accident, and is as with Klipper now:
 Of the 205 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
 printer's own board. All are taken in but five examples of other ways to move and one board for a small computer. What is missing:
 
-- **Other ways to move**: `polar`, `deltesian`, `rotary_delta`, `winch` and `generic_cartesian`. No printer that is sold and that Klipper
-  knows has one of these.
+- **Other ways to move**: `polar`, `deltesian`, `rotary_delta`, `winch` and `generic_cartesian`. Of the settings that come with
+  Klipper only its examples have these.
 - **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
   (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
 - **Probes and scales of a new kind**: those that measure eddy currents (`[probe_eddy_current]`), `[load_cell]`,
