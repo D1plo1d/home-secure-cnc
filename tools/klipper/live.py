@@ -227,8 +227,10 @@ def run(klipper, task):
     find out its settings; `until`, how long it goes on at least."""
     import gcode
     import reactor
-    from extras import heaters, motion_queuing
+    from extras import adc_temperature, heaters, motion_queuing
     from klippy import Printer
+
+    adc_temperature.LinearInterpolate = straight(adc_temperature.LinearInterpolate)
 
     motion_queuing.MOVE_HISTORY_EXPIRE = 1e9
     if task.get("exact", True):
@@ -397,6 +399,30 @@ def run(klipper, task):
     out["end"] = toolhead.print_time if toolhead else None
     out["now"] = main.now
     return out
+
+
+def straight(klippers):
+    """Klipper's lines between the places of a table, all of them.
+
+    Where three places are on one line it forgets the second and the third, and draws the next
+    line from the first: up to 0.2 °C off. Print Secure does not."""
+
+    if hasattr(klippers, "is_straight"):
+        return klippers
+
+    class Straight(klippers):
+        is_straight = True
+
+        def __init__(self, samples):
+            samples = sorted(samples)
+            super().__init__(samples)
+            pairs = list(zip(samples, samples[1:]))
+            slopes = [(b - a) / (y - x) for (x, a), (y, b) in pairs]
+            self.keys = [y for _, (y, _) in pairs] + [9999999999999.0]
+            self.slopes = [(k, b - y * k) for k, (_, (y, b)) in zip(slopes, pairs)]
+            self.slopes.append(self.slopes[-1])
+
+    return Straight
 
 
 def main():

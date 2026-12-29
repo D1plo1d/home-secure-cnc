@@ -362,6 +362,8 @@ jobs:
         run: timeout 900 node tools/shop-sim/farm.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: One queue over several groups of printers
         run: timeout 500 node tools/shop-sim/fleet.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
+      - name: Somebody else uses the printers, as their role says, in a real browser
+        run: timeout 300 node tools/shop-sim/people.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: A delta, a belt and a probe
         run: timeout 600 node tools/shop-sim/kinds.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: More fans, lights, a chamber heater, and a loose thermistor

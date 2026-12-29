@@ -16,9 +16,11 @@ extern crate alloc;
 
 mod bed;
 mod config;
+mod delta;
 mod errand;
 mod eval;
 mod filters;
+mod hand;
 mod number;
 mod parse;
 mod printer;
@@ -38,6 +40,7 @@ use config::Section;
 use errand::{Errand, Later};
 pub use errand::{Event, Says};
 use filters::Given;
+use hand::Guide;
 use printer::Printer;
 pub use save::{Finding, edited};
 use show::Shown;
@@ -85,6 +88,8 @@ pub struct Macros {
     /// `SAVE_VARIABLE`'s, as Python writes them.
     kept: Vec<(String, String)>,
     levels: Vec<Level>,
+    /// What it said last, all of it.
+    gave: Vec<u8>,
     /// The job that variables are of.
     job: u32,
     /// What is to be run that no job calls, and what will have to be.
@@ -100,6 +105,20 @@ pub struct Macros {
     showed: u32,
     /// How the machine stood last.
     seen: Option<Stands>,
+    /// Which of its buttons are pressed, as bits, and what was asked of its switches last:
+    /// whether they were.
+    presses: u8,
+    asked: Vec<(String, bool)>,
+    /// Of which job it was said how many layers it has, and which one it is at.
+    layers: (u32, [Option<u32>; 2]),
+    touched: bool,
+    /// Whether the machine stands still since something was asked of it.
+    rests: bool,
+    /// What somebody is in the middle of.
+    guide: Option<Guide>,
+    /// Works out how a delta's settings have to be, and what somebody has measured for that.
+    solves: Option<alloc::boxed::Box<delta::Solve>>,
+    object: delta::Object,
     /// What was found out about the machine, and whether that is to be written down.
     found: Vec<Finding>,
     saves: bool,
@@ -109,7 +128,13 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 7] = [
+    const LOOK: [&str; 26] = [
+        "QUERY_FILAMENT_SENSOR",
+        "GET_RETRACTION",
+        "QUERY_ENDSTOPS",
+        "M119",
+        "QUERY_PROBE",
+        "QUERY_BUTTON",
         "Z_OFFSET_APPLY_PROBE",
         "Z_OFFSET_APPLY_ENDSTOP",
         "SKEW_PROFILE",
@@ -117,10 +142,58 @@ fn looks(line: &str) -> bool {
         "M105",
         "M114",
         "GET_POSITION",
+        "MANUAL_PROBE",
+        "Z_ENDSTOP_CALIBRATE",
+        "PROBE_CALIBRATE",
+        "AXIS_TWIST_COMPENSATION_CALIBRATE",
+        "BED_SCREWS_ADJUST",
+        "DELTA_CALIBRATE",
+        "DELTA_ANALYZE",
+        "BED_MESH_CALIBRATE",
+        "TESTZ",
+        "ACCEPT",
+        "ADJUSTED",
+        "ABORT",
+        "GUIDE_ON",
     ];
     let name = command(line.as_bytes());
     LOOK.iter()
         .any(|look| name.eq_ignore_ascii_case(look.as_bytes()))
+}
+
+/// Whether a line is something for people to see.
+fn is_said(line: &str) -> bool {
+    let name = command(line.as_bytes());
+    ["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]
+        .iter()
+        .any(|say| name.eq_ignore_ascii_case(say.as_bytes()))
+}
+
+/// Whether nothing goes on until what a line says is done: only then is what comes next said.
+fn blocks(line: &str) -> bool {
+    const BLOCK: [&str; 17] = [
+        "PROBE_READY",
+        "G28",
+        "G29",
+        "M109",
+        "M190",
+        "M400",
+        "TEMPERATURE_WAIT",
+        "PROBE",
+        "PROBE_ACCURACY",
+        "BED_MESH_CALIBRATE",
+        "BED_TILT_CALIBRATE",
+        "SCREWS_TILT_CALCULATE",
+        "Z_TILT_ADJUST",
+        "QUAD_GANTRY_LEVEL",
+        "PID_CALIBRATE",
+        "SHAPER_CALIBRATE",
+        "Z_OFFSET_CALIBRATION",
+    ];
+    let name = command(line.as_bytes());
+    BLOCK
+        .iter()
+        .any(|block| name.eq_ignore_ascii_case(block.as_bytes()))
 }
 
 const ERRAND: usize = usize::MAX;
@@ -248,7 +321,9 @@ impl Macros {
             self.job = stands.job;
             self.begin();
         }
-        if let Some(line) = call {
+        if let Some(line) = call.filter(|line| line.starts_with(b"PROBE_PREPARE ")) {
+            self.prepare(&String::from_utf8_lossy(line), stands)?;
+        } else if let Some(line) = call {
             self.levels.clear();
             self.placed = false;
             if line.is_empty() {
@@ -258,6 +333,7 @@ impl Macros {
                 self.obey(&line, stands, out)?;
             }
         }
+        let mut waits = false;
         while let Some(level) = self.levels.last_mut() {
             let rest = &level.lines[level.at..];
             if rest.is_empty() {
@@ -266,16 +342,53 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.is_called(&line).is_some() || looks(&line);
+            let calls = self.is_called(&line).is_some() || looks(&line) || waits && is_said(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
+                self.gave.clone_from(out);
                 return Ok(false);
             }
             if let Some(level) = self.levels.last_mut() {
                 level.at = (level.at + end + 1).min(level.lines.len());
             }
+            waits |= blocks(&line);
             self.obey(&line, stands, out)?;
         }
+        self.gave.clone_from(out);
         Ok(true)
+    }
+
+    /// The probe is about to feel something, or has: its `activate_gcode` or `deactivate_gcode`
+    /// comes next, and then what was said last and not read yet.
+    fn prepare(&mut self, line: &str, stands: &Stands) -> Result<(), Error> {
+        let number = |key| {
+            told(line, key)?
+                .parse::<usize>()
+                .map_err(|_| Error(line.into()))
+        };
+        let (out, inside, left) = (number("OUT")?, number("INSIDE")?, number("LEFT")?);
+        if inside == 0 {
+            self.levels.clear();
+        } else {
+            let from = self.gave.len().saturating_sub(left);
+            let rest = String::from_utf8_lossy(&self.gave[from..]).into_owned();
+            self.then(rest);
+        }
+        let key = ["deactivate_gcode", "activate_gcode"][out.min(1)];
+        let probe = self.sections.iter().find(|section| section.name == "probe");
+        let gcode = probe.and_then(|probe| probe.get(key)).unwrap_or("");
+        let wrong = |why: Error| Error(format!("[probe] {key}: {}", why.0));
+        let nodes = parse::template(gcode).map_err(wrong)?;
+        let names = Vec::from([
+            ("params".into(), Value::dict(Vec::new())),
+            ("rawparams".into(), Value::text("")),
+            ("printer".into(), Value::Printer),
+        ]);
+        let (lines, stops) = self.render(&nodes, names, stands).map_err(wrong)?;
+        self.then(match stops {
+            true => "M112".into(),
+            false => lines + "\nPROBE_READY",
+        });
+        Ok(())
     }
 
     fn which(&self, line: &str) -> Option<usize> {
@@ -412,11 +525,69 @@ impl Macros {
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
+            "QUERY_ENDSTOPS" | "M119" | "QUERY_PROBE" => {
+                // Once it is where it goes.
+                if core::mem::replace(&mut self.rests, true) {
+                    self.rests = false;
+                    self.query(&name, stands);
+                } else {
+                    self.then(format!("M400\n{line}"));
+                }
+            }
+            "SET_FILAMENT_SENSOR" | "QUERY_FILAMENT_SENSOR" => {
+                let sensor = told(line, "SENSOR")?;
+                if !self.has_sensor(&sensor) {
+                    return fail(format!("The value '{sensor}' is not valid for SENSOR"));
+                }
+                if name.starts_with("SET") {
+                    return give(line);
+                }
+                let there = match stands.filament {
+                    Some(false) => "not detected",
+                    _ => "detected",
+                };
+                self.says
+                    .say(&format!("Filament Sensor {sensor}: filament {there}"));
+            }
+            "SET_PRINT_STATS_INFO" => self.count_layers(line, stands.job)?,
+            "QUERY_BUTTON" => {
+                let button = told(line, "BUTTON")?;
+                let Some(is) = self.is_down(&button) else {
+                    return fail(format!("The value '{button}' is not valid for BUTTON"));
+                };
+                self.says.say(&format!("{button}: {}", stands_for(is)));
+            }
             "SKEW_PROFILE" => match told(line, "SAVE") {
                 Ok(name) => self.keep_skew(&name, stands),
                 Err(_) => give(line)?,
             },
-            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "HELP" | "STATUS" => {
+            "MANUAL_PROBE"
+            | "Z_ENDSTOP_CALIBRATE"
+            | "PROBE_CALIBRATE"
+            | "AXIS_TWIST_COMPENSATION_CALIBRATE"
+            | "DELTA_CALIBRATE"
+            | "BED_SCREWS_ADJUST"
+            | "TESTZ"
+            | "ACCEPT"
+            | "NEXT"
+            | "ADJUSTED"
+            | "ABORT"
+            | "GUIDE_ON" => {
+                let line = line.trim();
+                if !self.by_hand(&name, line, stands)? {
+                    return fail(format!("Unknown command:\"{name}\""));
+                }
+            }
+            "DELTA_ANALYZE" => {
+                if core::mem::replace(&mut self.rests, true) {
+                    self.rests = false;
+                    self.analyze(line, stands)?;
+                } else {
+                    self.then(format!("M400\n{line}"));
+                }
+            }
+            "M105" | "M114" | "GET_POSITION" | "GET_GCODE_OFFSET" | "GET_RETRACTION" | "HELP"
+            | "STATUS" => {
                 self.answer(&name, stands);
             }
             // By how much somebody wants it to be off is kept, as with Sovol's own.
@@ -430,6 +601,7 @@ impl Macros {
                     adjust.unwrap_or(0.0)
                 ))?;
             }
+            "BED_MESH_CALIBRATE" if self.is_by_hand(line) => self.mesh_by_hand(line)?,
             "BED_MESH_CALIBRATE" => match self.adapted(line) {
                 Some(line) => give(&line)?,
                 None => give(line)?,
@@ -481,6 +653,15 @@ impl Macros {
             },
         }
         Ok(())
+    }
+
+    /// These lines come next.
+    fn then(&mut self, lines: String) {
+        self.levels.push(Level {
+            which: ERRAND,
+            lines,
+            at: 0,
+        });
     }
 
     /// Works a macro out. Its lines come next.
@@ -615,6 +796,14 @@ fn params(name: &str, line: &str) -> Result<(Vec<(Value, Value)>, String), Error
         put(&mut out, Value::text(key), Value::text(value));
     }
     Ok((out, rest.into()))
+}
+
+/// How Klipper calls a button that is pressed, or not.
+fn stands_for(pressed: bool) -> &'static str {
+    match pressed {
+        true => "PRESSED",
+        false => "RELEASED",
+    }
 }
 
 /// Without a printer.

@@ -19,6 +19,7 @@
 
 extern crate alloc;
 
+mod access;
 mod agree;
 mod api;
 mod farm;
@@ -45,6 +46,7 @@ mod talk;
 mod trail;
 mod wire;
 
+pub use access::{AGAIN, Caller, EVENTS, NEEDS, PERMISSIONS, Permission};
 pub use agree::{Change, Decision, Origin, Version, merge};
 pub use group::Names;
 pub use guide::{Guide, Step};

@@ -31,6 +31,8 @@ mod profile;
 mod script;
 mod sense;
 mod shake;
+mod swell;
+mod tables;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
@@ -52,16 +54,20 @@ pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
 pub use hs_motion::{MESH, Mesh};
 pub use motor::{
-    Carriages, Driven, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor, Role,
+    Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor,
+    Role,
 };
-pub use pin::{BoardFault, Boards, Does, FIRST_SWITCHES, PRESSED, Pin, SWITCHES};
+pub use pin::{
+    BUTTONS, BoardFault, Boards, Does, FIRST_SWITCHES, MORE_SWITCHES, PRESSED, Pin, SWITCHES,
+};
 pub use profile::{
     BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,
     Samples, Shaping, Source, TILTS, Tools,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
-pub use sense::{Scale, Thermistor};
+pub use sense::{CHIPS, Scale, Thermistor};
 pub use shake::{ACCELEROMETER, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
+pub use swell::{Swelling, Twist};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

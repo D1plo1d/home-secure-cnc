@@ -674,6 +674,8 @@ message Question {
     // A `Request` of the other device's app.
     bytes passed_on = 1;
   }
+  // Whose: `hs_access::Who`.
+  bytes by = 2;
 }
 
 // Every few seconds, and whenever something changes; one for each machine.
@@ -746,7 +748,7 @@ message Spot {
   Material loaded = 1;
   // In mm, if that is known.
   optional float left = 2;
-  // Nothing from there goes into a print together with what is elsewhere.
+  // It goes into a print together with what is elsewhere only if somebody changes it by hand.
   bool alone = 3;
 }
 

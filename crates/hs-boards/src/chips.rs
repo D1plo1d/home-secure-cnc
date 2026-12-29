@@ -7,7 +7,7 @@
 use crate::tmc::{Table, Wire};
 
 /// By `hs_cnc::Chip`.
-pub const TABLES: [Table; 5] = [
+pub const TABLES: [Table; 6] = [
     Table {
         wire: Wire::Spi,
         hertz: 13200000.0,
@@ -547,6 +547,63 @@ pub const TABLES: [Table; 5] = [
             ("pwm_reg", 0x4),
             ("pwm_lim", 0xc),
             ("tpowerdown", 0xa),
+        ],
+    },
+    Table {
+        wire: Wire::Short,
+        hertz: 0.0,
+        most: 2.4,
+        registers: &[
+            0x00, // DRVCTRL
+            0x08, // CHOPCONF
+            0x0a, // SMARTEN
+            0x0c, // SGCSCONF
+            0x0e, // DRVCONF
+        ],
+        fields: &[
+            ("mres", 0, 0xf, false),
+            ("intpol", 0, 0x200, false),
+            ("toff", 1, 0xf, false),
+            ("hstrt", 1, 0x70, false),
+            ("hend", 1, 0x780, false),
+            ("hdec", 1, 0x1800, false),
+            ("rndtf", 1, 0x2000, false),
+            ("chm", 1, 0x4000, false),
+            ("tbl", 1, 0x18000, false),
+            ("semin", 2, 0xf, false),
+            ("seup", 2, 0x60, false),
+            ("semax", 2, 0xf00, false),
+            ("sedn", 2, 0x6000, false),
+            ("seimin", 2, 0x8000, false),
+            ("cs", 3, 0x1f, false),
+            ("sgt", 3, 0x7f00, true),
+            ("sfilt", 3, 0x10000, false),
+            ("vsense", 4, 0x40, false),
+            ("sdoff", 4, 0x80, false),
+            ("ts2g", 4, 0x300, false),
+            ("diss2g", 4, 0x400, false),
+            ("slpl", 4, 0x3000, false),
+            ("slph", 4, 0xc000, false),
+        ],
+        usual: &[
+            ("tbl", 0x2),
+            ("rndtf", 0x0),
+            ("hdec", 0x0),
+            ("chm", 0x0),
+            ("hend", 0x3),
+            ("hstrt", 0x3),
+            ("toff", 0x4),
+            ("seimin", 0x0),
+            ("sedn", 0x0),
+            ("semax", 0x0),
+            ("seup", 0x0),
+            ("semin", 0x0),
+            ("sfilt", 0x0),
+            ("sgt", 0x0),
+            ("slph", 0x0),
+            ("slpl", 0x0),
+            ("diss2g", 0x0),
+            ("ts2g", 0x3),
         ],
     },
 ];

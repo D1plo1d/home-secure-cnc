@@ -1498,3 +1498,278 @@ fn halves_that_went_on_apart_agree_on_what_each_has_made_for_which() {
         one
     );
 }
+
+/// Two printers whose admin has said that members may do what they usually may, and helpers
+/// only add things; asked for through the first of them.
+#[test]
+fn members_do_what_their_role_says_on_every_printer() {
+    use hs_access::make::{Somebody, Told, access};
+    use hs_access::{Here, People, Who};
+    use hs_proto::access::For;
+
+    let one = |n: u8, name| Somebody {
+        seed: [n; 32],
+        identity: [n; 32],
+        name,
+    };
+    let (ann, sam, kid) = (one(1, "Ann"), one(2, "Sam"), one(3, "Kid"));
+    let key = hs_card::FleetKey::from_seed(&ann.seed).public();
+    let usual: Vec<&str> = hs_shop::PERMISSIONS
+        .iter()
+        .filter(|(_, _, usual)| *usual)
+        .map(|(what, ..)| *what)
+        .collect();
+    assert_eq!(
+        usual,
+        [
+            "printer.look",
+            "printer.add",
+            "printer.queue",
+            "printer.run"
+        ]
+    );
+    let paper = access(
+        &Told {
+            fleet: key.id().0,
+            serial: 1,
+            roles: &[
+                (1, For::PEOPLE, &usual),
+                (2, For::PEOPLE, &["printer.look", "printer.add"]),
+            ],
+            people: &[(ann, 0, &[]), (sam, 1, &[]), (kid, 2, &[])],
+            ..Told::default()
+        },
+        &ann,
+    );
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    let mut papers = Vec::new();
+    for i in 0..2 {
+        let here = Here {
+            device: id(i),
+            cell: 5,
+        };
+        let mut people = People::new(&key, here, 8);
+        people.take(&paper).unwrap();
+        yard.shop(i).set_people(Some(&people));
+        papers.push(people);
+    }
+    yard.run(8);
+    let asked = |yard: &mut Yard, who: &Somebody, what: What| -> Said {
+        let asker = papers[0].asker(papers[0].admits(&who.identity, None).unwrap(), None);
+        let (asker, what) = (asker.unwrap(), w::Request { what: Some(what) });
+        let answer = yard.devices[0]
+            .with(|shop, drives| shop.request_from(&asker, &what.to_bytes(), drives));
+        w::Answer::decode(&answer).unwrap().what.unwrap()
+    };
+    // Asked of Bo, through Ada.
+    let there = |yard: &mut Yard, who: &Somebody, what: What| -> Said {
+        let on = What::PassOn(w::PassOn {
+            device: id(1).into(),
+            group: None,
+            request: w::Request { what: Some(what) }.to_bytes(),
+        });
+        let Said::Number(number) = asked(yard, who, on) else {
+            panic!("it is passed on");
+        };
+        for _ in 0..2000 {
+            yard.step();
+            match asked(yard, who, What::AnswerOf(w::Ticket { number })) {
+                Said::Refused(why) if why == "not yet" => {}
+                Said::PassedOn(answer) => return w::Answer::decode(&answer).unwrap().what.unwrap(),
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no answer");
+    };
+    let refused = Said::Refused("may not".into());
+    let part = |what| {
+        What::ChangePart(w::ChangePart {
+            package: 1,
+            part: 1,
+            what: Some(what),
+        })
+    };
+    let rest = || {
+        What::Filament(w::Filament {
+            machine: 0,
+            what: Some(w::FilamentWhat::Resting(true)),
+        })
+    };
+    type Ask<'a> = &'a dyn Fn(&mut Yard, &Somebody, What) -> Said;
+    for ask in [&asked as Ask<'_>, &there] {
+        // Work is only taken back, or said not to be made, by an admin.
+        for what in [OfPart::TakeBack, OfPart::NotBeingMade] {
+            assert_eq!(ask(&mut yard, &sam, part(what.clone())), refused);
+            assert_ne!(ask(&mut yard, &ann, part(what)), refused);
+        }
+        assert_ne!(ask(&mut yard, &sam, part(OfPart::GoOn)), refused);
+        assert_eq!(ask(&mut yard, &kid, part(OfPart::GoOn)), refused);
+        assert_eq!(ask(&mut yard, &kid, rest()), refused);
+        assert_eq!(
+            ask(&mut yard, &sam, What::TakeAway(w::OfMachine { machine: 9 })),
+            refused
+        );
+        // Whoever sees that something goes wrong can stop it.
+        assert_ne!(
+            ask(&mut yard, &kid, command(0, w::CommandWhat::Stop)),
+            refused
+        );
+        // The app is told what not to offer, and an admin that they may everything.
+        let may = |said: Said| match said {
+            Said::Json(json) => json.split_once("\"may\":[").map(|(_, may)| {
+                let (may, _) = may.split_once(']').unwrap();
+                may.to_string()
+            }),
+            other => panic!("{other:?}"),
+        };
+        let kids = may(ask(&mut yard, &kid, What::Look));
+        assert_eq!(kids.unwrap(), "\"printer.look\",\"printer.add\"");
+        assert_eq!(may(ask(&mut yard, &ann, What::Look)), None);
+    }
+    assert_ne!(there(&mut yard, &sam, rest()), refused);
+
+    // One that Bo has not heard of may nothing there, whatever Ada says.
+    let mut fewer = People::new(&key, papers[1].here(), 8);
+    let told = Told {
+        fleet: key.id().0,
+        serial: 2,
+        people: &[(ann, 0, &[])],
+        ..Told::default()
+    };
+    fewer.take(&access(&told, &ann)).unwrap();
+    yard.shop(1).set_people(Some(&fewer));
+    assert_eq!(there(&mut yard, &sam, What::Look), refused);
+    assert_eq!(
+        papers[0].admits(&sam.identity, None),
+        Some(Who::Person(sam.identity))
+    );
+}
+
+/// Whoever may watch one thing sees how that stands, on whichever printer makes it, and
+/// nothing of what else there is.
+#[test]
+fn a_guest_watches_one_print_and_learns_of_no_other() {
+    use hs_access::make::{Somebody, Told, access, pass};
+    use hs_access::{Here, Pass, People, Sort};
+    use hs_proto::Repeated;
+    use hs_proto::access::{Grant, Place};
+
+    let one = |n: u8, name| Somebody {
+        seed: [n; 32],
+        identity: [n; 32],
+        name,
+    };
+    let (ann, guest) = (one(1, "Ann"), one(9, "Vase"));
+    let key = hs_card::FleetKey::from_seed(&ann.seed).public();
+    let mut yard = Yard::printers(&["Ada", "Bo"]);
+    yard.run(8);
+    let long = layers(300);
+    for name in ["ring", "vase"] {
+        let file = yard.devices[0].file(name, &long);
+        let parts = vec![part(name, 1, &[file])];
+        yard.shop(0).add(package(name, 1, parts)).unwrap();
+    }
+    yard.until(120, "both print", |y| y.is_making(0) && y.is_making(1));
+    yard.run(20);
+    let told = Told {
+        fleet: key.id().0,
+        serial: 1,
+        people: &[(ann, 0, &[])],
+        ..Told::default()
+    };
+    let paper = access(&told, &ann);
+    let look = |yard: &mut Yard, i: usize, thing: &[u8], what: What| -> Said {
+        let here = Here {
+            device: id(i),
+            cell: 5,
+        };
+        let mut people = People::new(&key, here, 8);
+        people.take(&paper).unwrap();
+        let grants = [Grant {
+            what: "printer.look",
+            under: &[],
+        }];
+        let place = [Place {
+            device: &[],
+            cell: 5,
+        }];
+        let given = Pass {
+            id: &[1; 16],
+            serial: 1,
+            by: &ann.identity,
+            name: "Vase",
+            sort: Sort::GUEST,
+            holder: &guest.identity,
+            may: Repeated::Of(&grants),
+            place: Repeated::Of(&place),
+            thing,
+            ..Pass::default()
+        };
+        people.take(&pass(key.id().0, given, &ann)).unwrap();
+        let asker = people.asker(people.admits(&guest.identity, None).unwrap(), None);
+        let request = w::Request { what: Some(what) }.to_bytes();
+        let answer = yard.devices[i]
+            .with(|shop, drives| shop.request_from(&asker.unwrap(), &request, drives));
+        w::Answer::decode(&answer).unwrap().what.unwrap()
+    };
+    // As the app has it, which says it when it asks for a pass.
+    let Said::Json(all) = yard.devices[0].with(|shop, drives| ask(shop, drives, What::Look)) else {
+        panic!("it is JSON");
+    };
+    let known = yard.shop(0).can_repeat();
+    let (_, vase) = known.iter().find(|(name, _)| name == "vase").unwrap();
+    let vase = String::from_utf8(vase.clone()).unwrap();
+    assert!(all.contains(&format!("\"key\":\"{vase}\"")));
+    let mut shown = 0;
+    for i in 0..2 {
+        let Said::Json(json) = look(&mut yard, i, vase.as_bytes(), What::Look) else {
+            panic!("it is JSON");
+        };
+        assert!(
+            json.contains("\"name\":\"vase\"") && !json.contains("ring"),
+            "{json}"
+        );
+        shown += json.matches("\"goes\":true").count();
+        // Another one is not even known to be there, nor is one that there never was.
+        let Said::Json(none) = look(&mut yard, i, b"00-0000000009", What::Look) else {
+            panic!("it is JSON");
+        };
+        assert_eq!(none, "{\"guest\":true}");
+    }
+    assert_eq!(shown, 1, "one of them makes it");
+    let on = What::PassOn(w::PassOn {
+        device: id(1).into(),
+        group: None,
+        request: w::Request {
+            what: Some(What::Look),
+        }
+        .to_bytes(),
+    });
+    let refused = Said::Refused("may not".into());
+    for what in [
+        on,
+        What::AnswerOf(w::Ticket { number: 1 }),
+        What::Lapses,
+        What::Rolls,
+        command(0, w::CommandWhat::Stop),
+    ] {
+        assert_eq!(look(&mut yard, 0, vase.as_bytes(), what), refused);
+    }
+
+    // Others hear that something is done, once, and one more can be made of it.
+    yard.until(2000, "they are done", |y| {
+        (0..2).all(|i| matches!(y.work(i), Work::Done(..)))
+    });
+    for i in 0..2 {
+        assert_eq!(yard.shop(i).happened(), Some("printer.done"));
+        assert_eq!(yard.shop(i).happened(), None);
+    }
+    let again = yard.shop(0).can_repeat();
+    let (_, with) = again.iter().find(|(name, _)| name == "vase").unwrap();
+    assert_eq!(*with, vase.as_bytes());
+    assert!(yard.shop(0).again(with) && !yard.shop(0).again(b"gone"));
+    yard.run(20);
+    let packages = &yard.shop(0).queue.packages;
+    let copies = packages.iter().find(|p| p.name == "vase").unwrap().copies;
+    assert_eq!(copies, 2);
+}

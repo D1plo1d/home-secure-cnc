@@ -14,7 +14,7 @@ use crate::Macros;
 pub type Finding = (String, String, String);
 
 impl Macros {
-    fn finds(&mut self, section: &str, key: &str, value: String) {
+    pub(crate) fn finds(&mut self, section: &str, key: &str, value: String) {
         self.found
             .retain(|(s, k, _)| (&**s, &**k) != (section, key));
         self.found.push((section.into(), key.into(), value));
@@ -54,6 +54,15 @@ impl Macros {
             ));
             self.finds(&section, key, now);
         }
+    }
+
+    /// Something was found out that is a number of millimetres.
+    pub(crate) fn will_be(&mut self, section: &str, key: &str, now: f64) {
+        let now = format!("{now:.3}");
+        self.says.say(&format!(
+            "{section}: {key}: {now}. SAVE_CONFIG writes that down"
+        ));
+        self.finds(section, key, now);
     }
 
     /// `SHAPER_CALIBRATE` has found out what suits X (0) or Y.
@@ -110,7 +119,8 @@ impl Macros {
     /// What is to be written down now, if `SAVE_CONFIG` has said so. `tuned`: what every heater
     /// has found out about itself.
     pub fn take_findings(&mut self, tuned: &[Option<[f32; 3]>]) -> Option<Vec<Finding>> {
-        if !core::mem::take(&mut self.saves) {
+        // It may be finding out more just now.
+        if self.solves.is_some() || !core::mem::take(&mut self.saves) {
             return None;
         }
         let generic = self.sections.iter().map(|section| section.name.clone());

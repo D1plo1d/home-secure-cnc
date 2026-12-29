@@ -11,7 +11,7 @@ use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, Does, Driven, Outputs, SWITCHES};
+use hs_cnc::{BoardFault, Colour, Does, Drive, Driven, Outputs, SWITCHES};
 
 /// How a board is reached, as far as that matters for when to say something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,9 @@ pub struct Moves {
     pub counts: bool,
     /// Whether those of the filament are a laser's light instead.
     pub lights: bool,
+    /// The motors that somebody has switched off by themselves, as bits:
+    /// [`Controller::limp`](hs_cnc::Controller::limp).
+    pub limp: u16,
 }
 
 /// A switch on a board.
@@ -81,6 +84,8 @@ const READS: f32 = 0.3;
 const APART: u64 = 10_000;
 /// How often in a row a sensor may read what it never should.
 const CHECKS: u32 = 4;
+/// The same of a chip that says it in numbers.
+const CHIP_CHECKS: u32 = 3;
 /// A reading older than this is none, in microseconds.
 const STALE: u64 = 1_500_000;
 /// A switch is looked at so often, and so many times in a row, this far apart: Klipper's.
@@ -204,9 +209,13 @@ pub struct Board {
     turn: usize,
     /// Whether motors are to be on, and when the last of what they were told is over.
     holds: bool,
+    /// See [`Moves::limp`].
+    limp: u16,
     moves_until: u64,
     /// Which of X, Y and Z is to be stopped by what its motor feels, if any.
     arms: Option<u8>,
+    /// See [`Wiring::pulls`](crate::Wiring).
+    pulls: [u8; 3],
     /// It is waited for.
     armed: bool,
     fault: Option<BoardFault>,
@@ -214,7 +223,7 @@ pub struct Board {
 
 impl Board {
     /// One that is reached like this, with these of the machine's motors on it.
-    pub(crate) fn new(number: u8, way: Way, motors: [bool; 4], now: u64) -> Self {
+    pub(crate) fn new(number: u8, way: Way, motors: [bool; 4], pulls: [u8; 3], now: u64) -> Self {
         let groups = (0..4u8).filter(|axis| motors[usize::from(*axis)]);
         let groups = groups.map(|axis| Group {
             axis,
@@ -241,8 +250,10 @@ impl Board {
             goes_on: 0,
             turn: 0,
             holds: false,
+            limp: 0,
             moves_until: 0,
             arms: None,
+            pulls,
             armed: false,
             fault: None,
         };
@@ -382,8 +393,10 @@ impl Board {
         let Some(program) = &mut self.program else {
             return;
         };
+        program.selected = None;
         for sensor in &mut program.sensors {
             (sensor.reading, sensor.begun) = (None, false);
+            sensor.anew = true;
             if let Some(notes) = &mut sensor.notes {
                 (notes.noted, notes.asked) = ([None; 2], None);
             }
@@ -400,7 +413,7 @@ impl Board {
         for driver in &mut program.drivers {
             driver.forget();
         }
-        if let Some(lights) = &mut program.lights {
+        for lights in &mut program.lights {
             (lights.told, lights.shown, lights.asked) = (0, false, None);
         }
         for shakes in &mut program.shakes {
@@ -506,6 +519,14 @@ impl Board {
             return;
         };
         let sensor = &mut program.sensors[i];
+        if let Reads::Chip(_, wires) = sensor.reads
+            && core::mem::take(&mut sensor.anew)
+            && !sensor.first.is_empty()
+        {
+            let first = sensor.first.clone();
+            self.tell(Say::SpiSend, &[(P::Oid, wires)], &first);
+            return;
+        }
         if sensor.begun {
             return;
         }
@@ -530,7 +551,20 @@ impl Board {
             sensor.reads = notes.line();
         }
         sensor.begun = true;
+        let is_chip = matches!(sensor.reads, Reads::Chip(..));
         let (oid, [low, high]) = (sensor.oid, sensor.shares());
+        if is_chip {
+            let after = 2 * self.way.ahead() + i as u64 * APART;
+            let parts = [
+                (P::Oid, oid),
+                (P::Clock, self.at(now + after) as u32),
+                (P::Rest, self.ticks(READS)),
+                (P::Least, low as u32),
+                (P::Most, high as u32),
+                (P::Invalid, CHIP_CHECKS),
+            ];
+            return self.tell(Say::AskHeat, &parts, &[]);
+        }
         let share = |share: f32| (share * whole).clamp(0.0, 65535.0);
         let after = 2 * self.way.ahead() + i as u64 * APART;
         let parts = [
@@ -554,6 +588,11 @@ impl Board {
         program.switches[i].asked = Some(now);
         let oid = program.switches[i].oids[0];
         self.tell(Say::AskSwitch, &[(P::Oid, oid)], &[]);
+    }
+
+    /// The motors that go to what is looked for, as bits: what the nozzle presses is Z's.
+    fn pulled(&self, arms: u8) -> u8 {
+        self.pulls[usize::from(arms).min(2)]
     }
 
     /// Waits for a switch's pin to become `high`, or low. These motors stop then.
@@ -723,8 +762,20 @@ impl Board {
                 // It has nothing to say.
                 None => self.turn = (self.turn + 1) % count,
                 Some(Ask::Uart(bytes, len, back)) => {
+                    let turns = !driver.select.is_empty();
+                    if turns && program.selected.replace(self.turn) != Some(self.turn) {
+                        for (switch, high) in driver.select.clone() {
+                            let parts = [(P::Oid, switch), (P::Value, high.into())];
+                            self.tell(Say::Set, &parts, &[]);
+                        }
+                    }
                     let parts = [(P::Oid, oid), (P::Read, back.into())];
                     return self.tell(Say::Uart, &parts, &bytes[..len]);
+                }
+                Some(Ask::Short(bytes)) => {
+                    // What comes back is about what was said before that.
+                    self.tell(Say::SpiSend, &[(P::Oid, oid)], &bytes);
+                    return self.tell(Say::Spi, &[(P::Oid, oid)], &bytes);
                 }
                 Some(Ask::Spi(first, second)) => {
                     // The first five go through to the last of them.
@@ -798,12 +849,13 @@ impl Board {
         if self.line.room() < SPARE {
             return;
         }
-        let Some(lights) = self.program.as_mut().and_then(|p| p.lights.as_mut()) else {
+        let waits = |lights: &crate::program::Lights| {
+            lights.asked.is_some_and(|at| now.saturating_sub(at) < CALL)
+        };
+        let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+        let Some(lights) = all.find(|lights| !lights.shown && !waits(lights)) else {
             return;
         };
-        if lights.asked.is_some_and(|at| now.saturating_sub(at) < CALL) {
-            return;
-        }
         let oid = lights.oid;
         if let Some((from, to)) = lights.next() {
             let mut bytes = [0; 32];
@@ -817,10 +869,19 @@ impl Board {
         }
     }
 
-    /// Tells the lights in its chain a colour.
+    /// Tells the lights in one of its chains a colour.
     pub fn set_light(&mut self, colour: &Colour) {
-        if let Some(lights) = self.program.as_mut().and_then(|p| p.lights.as_mut()) {
+        let all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+        for lights in all.filter(|lights| lights.which == colour.thing) {
             lights.set(colour);
+        }
+    }
+
+    /// Tells what drives a motor what a job says, if that is here.
+    pub fn set_drive(&mut self, drive: &Drive) {
+        let drivers = self.program.iter_mut().flat_map(|p| &mut p.drivers);
+        for driver in drivers.filter(|driver| driver.motor == drive.motor) {
+            driver.change(drive.says);
         }
     }
 
@@ -907,7 +968,8 @@ impl Board {
         (switch.high, switch.since) = (Some(!high), 0);
         // What is still to be answered is of before.
         switch.asked = None;
-        self.watch(now, i, high, |axis| (axis < 2) == (arms < 2) && axis < 3);
+        let pulls = self.pulled(arms);
+        self.watch(now, i, high, |axis| pulls >> axis & 1 != 0);
         self.armed = true;
     }
 
@@ -920,13 +982,17 @@ impl Board {
         }
     }
 
-    fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
+    /// Switches the motors on that are to hold, and the others off.
+    fn see_to_motors(&mut self, now: u64, may: bool) {
         let count = self.program.as_ref().map_or(0, |p| p.enables.len());
         for i in 0..count {
-            let holds = (self.holds || now <= self.moves_until) && wanted.is_some();
+            let holds = (self.holds || now <= self.moves_until) && may;
+            let limp = self.limp;
             let Some(enable) = self.program.as_mut().map(|p| &mut p.enables[i]) else {
                 return;
             };
+            // One pin may be for several, and is for any of them.
+            let holds = holds && enable.motors & !limp != 0;
             if enable.is_on != holds {
                 enable.is_on = holds;
                 let parts = [
@@ -936,6 +1002,10 @@ impl Board {
                 self.tell(Say::Set, &parts, &[]);
             }
         }
+    }
+
+    fn see_to_power(&mut self, now: u64, wanted: Option<&Outputs>) {
+        self.see_to_motors(now, wanted.is_some());
         let ahead = self.way.ahead();
         let count = self.program.as_ref().map_or(0, |p| p.outs.len());
         for i in 0..count {
@@ -1034,9 +1104,13 @@ impl Board {
             driven,
             counts,
             lights,
+            limp,
         } = moves;
         if self.step != Step::Ready {
             return;
+        }
+        if core::mem::replace(&mut self.limp, limp) != limp {
+            self.see_to_motors(now, true);
         }
         let (clock, speed) = (self.at(at), self.clock.speed());
         let speed = (speed * 65536e-6) as u32;
@@ -1053,14 +1127,13 @@ impl Board {
         if words.iter().any(|word| word & STEPS != 0) {
             self.moves_until = end;
         }
+        let pulls = self.arms.map_or(0, |arms| self.pulled(arms));
         for i in 0..self.groups.len() {
             let Some(program) = &self.program else {
                 return;
             };
             let group = &mut self.groups[i];
-            if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
-                group.out |= group.axis < 3;
-            }
+            group.out |= !counts && pulls >> group.axis & 1 != 0;
             // The filament's steps may be a laser's light instead.
             if group.out || (lights && group.axis == 3) {
                 continue;
@@ -1275,10 +1348,41 @@ impl Board {
                     _ => part(P::Value),
                 };
                 let share = value as f32 / self.whole();
+                let Some(sensors) = self.program.as_mut().map(|p| &mut p.sensors) else {
+                    return;
+                };
+                let Some(i) = sensors.iter().position(|sensor| sensor.oid == oid) else {
+                    return;
+                };
+                let share = match (sensors[i].reads, sensors[i].scaled) {
+                    (Reads::Share(smooth), _) => {
+                        let (was, at) = sensors[i].reading.unwrap_or((share, now));
+                        let part = now.saturating_sub(at) as f32 * 1e-6 / smooth;
+                        was + (share - was) * part.min(1.0)
+                    }
+                    (_, Some(by)) => {
+                        let by = by.map(|by| sensors[usize::from(by)].reading);
+                        let [Some((most, _)), Some((least, _))] = by else {
+                            return;
+                        };
+                        (share - least) / (most - least)
+                    }
+                    _ => share,
+                };
+                sensors[i].reading = Some((sensors[i].reads.at(share), now));
+            }
+            Hear::Heat => {
                 let sensors = self.program.as_mut().map(|p| &mut p.sensors);
                 let mut sensors = sensors.into_iter().flatten();
-                if let Some(sensor) = sensors.find(|sensor| sensor.oid == oid) {
-                    sensor.reading = Some((sensor.reads.at(share), now));
+                if let Some(sensor) = sensors.find(|sensor| sensor.oid == oid)
+                    && let Reads::Chip(chip, _) = sensor.reads
+                {
+                    if part(P::Fault) == 0 {
+                        sensor.reading = Some((chip.said(part(P::Value)), now));
+                    } else {
+                        // What it found stays so until it is told to look again.
+                        sensor.anew = true;
+                    }
                 }
             }
             Hear::Looked => {
@@ -1361,8 +1465,8 @@ impl Board {
                 }
             }
             Hear::Shown => {
-                let lights = self.program.as_mut().and_then(|p| p.lights.as_mut());
-                if let Some(lights) = lights
+                let mut all = self.program.iter_mut().flat_map(|p| &mut p.lights);
+                if let Some(lights) = all.find(|lights| lights.oid == oid)
                     && lights.asked.take().is_some()
                 {
                     lights.shown = part(P::Success) != 0;
@@ -1414,7 +1518,7 @@ impl Sensor {
     /// The least and the most that its voltage may be, as shares of the supply.
     fn shares(&self) -> [f32; 2] {
         match self.reads {
-            Reads::Curve(_) => self.limits,
+            Reads::Curve(_) | Reads::Chip(..) | Reads::Share(_) => self.limits,
             Reads::Line(none, more) => {
                 let [a, b] = self
                     .limits
@@ -1428,7 +1532,8 @@ impl Sensor {
 impl Reads {
     fn at(&self, share: f32) -> f32 {
         match self {
-            Self::Curve(sensor) => sensor.read(share),
+            Self::Curve(sensor) | Self::Chip(sensor, _) => sensor.read(share),
+            Self::Share(_) => share,
             Self::Line(none, more) => none + share * more,
         }
     }

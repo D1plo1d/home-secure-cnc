@@ -75,7 +75,7 @@ on one device or one packet. If there is nothing left after all, `Taken` says so
 dropped.
 
 **Nothing runs out by itself.** Nobody can know whether a group that has gone quiet is still
-printing. Its lot stays its own until it says how it came out, or a person says "Take back". That is
+printing. Its lot stays its own until it says how it came out, or an admin (or whoever they let) says "Take back". That is
 for printers that are gone for good: what they had begun is then made twice.
 
 How many are made goes back along the way that the lot came. The group where a job was added has

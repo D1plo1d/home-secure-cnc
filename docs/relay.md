@@ -101,9 +101,12 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
 - **Several filaments**, each from its place ([how](shop.md#several-filaments)). What is in an AMS or
   the heads of a U1 or in the tools of a Prusa with the INDX or an MMU3 the printer says, as far as it
   knows, and otherwise somebody says it in the app. A Bambu Lab is told where each comes from with the
-  print (`ams_mapping`), a Prusa too (`tool_mapping`), and the U1 just before it
-  (`SET_PRINT_EXTRUDER_MAP`). What is on a Bambu Lab's holder does not go together with
-  what is in its AMS.
+  print, in both of the ways that Bambu Studio says it (`ams_mapping`, and `ams_mapping2`, which the
+  newer ones go by), a Prusa too (`tool_mapping`), and the U1 just before it
+  (`SET_PRINT_EXTRUDER_MAP`).
+- **A Bambu Lab's holder together with its AMS** goes if somebody agrees to it for that part, as Bambu
+  Studio allows it on all of these: at each change to or from the holder the printer waits for a
+  person to pull the one filament out, or to push the other in. The app passes on which.
 - What somebody starts at the printer's own screen is left alone, and the queue waits.
 - *Stop everything now* switches a printer with Klipper off. The U1's Moonraker does not take that
   over HTTP, so it is sent as `M112`, which Klipper hears between two lines. Bambu Lab's and
@@ -117,7 +120,8 @@ is, was read in [its firmware](https://github.com/prusa3d/Prusa-Firmware-Buddy),
   sensors and leaving out one of several parts are for its screen, too.
 - Several filaments on other printers with Moonraker: nothing says how many places those have, and
   they are taken for one.
-- An AMS HT, which has one slot: only AMSs with four are known.
+- Several filaments one after the other on a Bambu Lab's holder, without an AMS, which newer firmware of
+  theirs can do.
 - Bambu Lab's with two nozzles (H2D, H2D Pro, H2C, X2D), and the A2L: how to say which nozzle prints, or
   which place of the A2L's AMS lite feeds it, is not worked out.
 - Other Snapmakers (2.0, J1, Artisan) speak something else.
