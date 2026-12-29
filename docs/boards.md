@@ -85,7 +85,6 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What drives them | TMC2130, 2208, 2209, 2240 and 5160, by one wire or four, also several on the same wires. `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A TMC2660 is not supported |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
 | Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu` |
-| More motors for Z | `[stepper_z1]` to `[stepper_z3]`, with [`[quad_gantry_level]` or `[z_tilt]`](#a-gantry-that-gets-level) |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
 | `[board_pins]` | other names for pins |
@@ -107,7 +106,7 @@ are the printer's own, and those of its maker fit.
 With `[quad_gantry_level]` or `[z_tilt]` in the settings, `QUAD_GANTRY_LEVEL` and `Z_TILT_ADJUST` feel the bed at the
 `points`, and each of Z's motors then goes as far as its corner has to, one set after another, until what is felt is
 within `retry_tolerance`. The sums are Klipper's. It is given up with more than `max_adjust` or if it gets worse. A macro
-sees `printer.quad_gantry_level.applied`. More than one motor for Z has to be on boards of the printer's own: here there are pins for one.
+sees `printer.quad_gantry_level.applied`. It works with motors that are wired to this chip's board as well.
 
 ## A nozzle that finds out how high it is
 

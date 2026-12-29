@@ -15,7 +15,7 @@ import sys
 
 # What each core's stack has room for, in bytes: `STACK` in src/motion.rs, and what the
 # firmware's build has to leave (check-size.py).
-MOTION, HOME = 90 * 1024, 50 * 1024
+MOTION, HOME = 78 * 1024, 60 * 1024
 # What Home Secure is at when it calls the printer: its task, and what that is called from.
 ABOVE = 16 * 1024
 # What an interrupt may put on top.

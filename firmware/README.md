@@ -49,7 +49,7 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
-- **Stacks.** Core 1 has 90 kB, and what is large (the plan, what the filters remember) is in a
+- **Stacks.** Core 1 has 78 kB, and what is large (the plan, what the filters remember) is in a
   `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
   get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
