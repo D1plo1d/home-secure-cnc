@@ -3,7 +3,7 @@
 //! `SHAPER_CALIBRATE`: the head goes to where it is to be shaken, and is, while something
 //! measures that. Then it waits for what the other core makes of it: [`Command::Shaped`].
 
-use super::{Beam, Controller, Refusal, Shake, Shaking, Shaped, State, TICK_MS, Told, Trouble};
+use super::{Beam, Controller, Refusal, Shake, Shaking, Shaped, State, Told, Trouble};
 use hs_motion::Sweep;
 
 /// How long it rests before it is shaken, so that nothing rings any more; how long an
@@ -90,7 +90,7 @@ impl<const N: usize> Controller<N> {
             return self.end_shaking(Trouble::CannotDo);
         };
         let is_done = self.engine.is_done();
-        let waited = self.now.wrapping_sub(now.since) * TICK_MS;
+        let waited = self.now.wrapping_sub(now.since);
         let next = match now.step {
             Step::Go if is_done => {
                 let place = shakes.places.get(now.place).copied().flatten();

@@ -37,9 +37,9 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs,
-    Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot,
-    Space, State, TICK_MS, Thermistor, What,
+    BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
+    Motor, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
+    Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
@@ -462,6 +462,8 @@ struct Spare<'p> {
     pins: [Pin<'p>; SPARE_PINS.len() - TWINS],
     /// Further motors, and which of them each has a switch.
     motors: [Option<Motor>; MORE_MOTORS],
+    /// [`Profile::buttons`].
+    buttons: [Option<(Option<u8>, bool)>; BUTTONS],
     slots: [Option<Slot>; SLOTS],
     shares: [(Share, u32); SLOTS],
     is_laser: bool,
@@ -510,6 +512,7 @@ impl<'p> Spare<'p> {
                 .each_mut()
                 .map(|pin| Pin::Any(Flex::new(pin.reborrow()))),
             motors: profile.motors,
+            buttons: profile.buttons,
             slots: profile.extras.slots,
             shares: [(Share::new(SLOW), SLOW); SLOTS],
             is_laser: profile.laser.is_some(),
@@ -600,6 +603,11 @@ impl<'p> Spare<'p> {
         let switches = |pin: u8| {
             let mut motors = self.motors.iter().flatten();
             motors.any(|motor| motor.switch.is_some_and(|(is, _)| is == Some(pin)))
+                || self
+                    .buttons
+                    .iter()
+                    .flatten()
+                    .any(|(is, _)| *is == Some(pin))
         };
         let taken = SPARE_PINS.map(|pin| of_slots(pin) || of_motors(pin));
         let felt = SPARE_PINS.map(switches);
@@ -685,14 +693,24 @@ impl<'p> Spare<'p> {
     fn pressed(&mut self) -> [bool; MORE_MOTORS] {
         core::array::from_fn(|i| {
             let switch = self.motors[i].and_then(|motor| motor.switch);
-            let Some((Some(number), closes)) = switch else {
-                return false;
-            };
-            let at = SPARE_PINS.iter().position(|pin| *pin == number);
-            // The twins measure, and cannot listen.
-            at.filter(|at| *at >= TWINS)
-                .is_some_and(|at| self.is_low(at) == closes)
+            self.is_pressed(switch)
         })
+    }
+
+    /// Whether somebody presses the buttons that are here.
+    fn buttons(&mut self) -> [bool; BUTTONS] {
+        let all = self.buttons;
+        all.map(|button| self.is_pressed(button))
+    }
+
+    fn is_pressed(&mut self, switch: Option<(Option<u8>, bool)>) -> bool {
+        let Some((Some(number), closes)) = switch else {
+            return false;
+        };
+        let at = SPARE_PINS.iter().position(|pin| *pin == number);
+        // The twins measure, and cannot listen.
+        at.filter(|at| *at >= TWINS)
+            .is_some_and(|at| self.is_low(at) == closes)
     }
 
     /// Lets a laser have its power, or not. How much it does is in the pulses, but if those
@@ -911,7 +929,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
     let mut closes = [true; FIRST_SWITCHES];
-    let mut closes_more = [false; MORE_MOTORS];
+    let mut closes_more = [false; MORE_SWITCHES];
     let mut probe_is_z = false;
     // The boards that it has of its own. The memory for them is the other core's.
     let mut boards: Option<Box<Boards>> = None;
@@ -1014,6 +1032,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 late: [0.0; 4],
                 more: powers.spare.pressed(),
                 more_late: [0.0; MORE_MOTORS],
+                buttons: powers.spare.buttons(),
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
@@ -1027,6 +1046,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                     driven: controller.driven(),
                     counts: controller.counts(),
                     lights: controller.lights(),
+                    limp: controller.limp(),
                 };
                 let when = plays + 1000 * u64::from(controller.is_ahead());
                 boards.play(micros(), when, &words, moves);
@@ -1079,10 +1099,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                         link.say_chain(settings.profile.extras.chain());
                         sensors.thermistors = settings.sensors;
                         closes = settings.closes;
-                        closes_more = settings.profile.motors.map(|motor| {
-                            let switch = motor.and_then(|motor| motor.switch);
-                            switch.is_some_and(|(_, closes)| closes)
-                        });
+                        closes_more = settings.profile.closes_more();
                         probe_is_z = settings.profile.probe_is_z();
                         // Every spare pin is let go, and gets its new use.
                         let Powers {
@@ -1159,9 +1176,12 @@ fn run(parts: MotionParts, link: &'static Link) {
                 boards.set(micros(), &wanted, controller.status().holds);
                 // What is there is not here, whatever may be connected to these pins.
                 boards.leave(&mut wanted);
+                while let Some(drive) = controller.drive() {
+                    boards.set_drive(&drive);
+                }
                 if boards.takes().lights {
                     for _ in 0..COLOURS {
-                        let Some(colour) = controller.colour() else {
+                        let Some(colour) = controller.colour(false) else {
                             break;
                         };
                         boards.set_light(&colour);
@@ -1169,7 +1189,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             }
             powers.wanted = wanted;
-            link.say_colours(|| controller.colour());
+            link.say_colours(|| controller.colour(true));
             link.say_place(controller.place());
             enable.set_level(Level::from(!controller.status().holds));
             if link.is_other_alive() {

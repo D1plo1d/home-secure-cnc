@@ -1414,6 +1414,7 @@ impl<F: Files> Shop<F> {
         let busy = self.can_go_on(i) || self.stations[i].guide.is_some();
         let station = &mut self.stations[i];
         station.macros.tick(self.now);
+        station.macros.press(status.buttons);
         let was = core::mem::replace(
             &mut station.stood,
             (status.state, status.tired, status.filament),

@@ -330,3 +330,109 @@ fn settings_that_do_not_go_together_are_refused() {
     machine.run(300);
     assert_eq!(pin(&machine, &profile.extras, 8).share, 1.0);
 }
+
+/// What asks how something stands, and what somebody presses.
+#[test]
+fn it_says_what_is_pressed() {
+    let more = "
+[gcode_button lamp]
+pin: ^!gpio49
+press_gcode:
+  SET_PIN PIN=lamp VALUE=1
+  RESPOND MSG=\"on {printer['gcode_button lamp'].state}\"
+release_gcode: SET_PIN PIN=lamp VALUE=0
+[output_pin lamp]
+pin: gpio57
+[gcode_macro ASK]
+gcode:
+  G1 X50 F3000
+  QUERY_ENDSTOPS
+  G1 X0
+  QUERY_ENDSTOPS
+  AFTER
+[gcode_macro AFTER]
+gcode:
+  RESPOND MSG=\"{printer.query_endstops.last_query.x}\"
+  QUERY_BUTTON BUTTON=lamp
+";
+    let settings = settings(more);
+    let extras = settings.profile.extras;
+    let mut m = Machine::new(settings.profile, [100.0, 100.0, 20.0]);
+    m.set_macros(&format!("{PLAIN}{more}")).unwrap();
+    assert_eq!(ended(&mut m, "G28\nASK\n"), Some(Ended::Done));
+    let said: Vec<&str> = m.macros.says().lines.iter().map(|line| &**line).collect();
+    // Its switches are where zero is.
+    let wanted = [
+        "x:open y:open z:open",
+        "x:TRIGGERED y:open z:open",
+        "1",
+        "lamp: RELEASED",
+    ];
+    assert_eq!(said, wanted);
+    m.buttons[0] = true;
+    m.run(500);
+    assert_eq!(pin(&m, &extras, 57).share, 1.0);
+    assert_eq!(m.macros.says().lines.back().unwrap(), "on PRESSED");
+    m.buttons[0] = false;
+    m.run(500);
+    assert_eq!(pin(&m, &extras, 57).share, 0.0);
+    // There are pins that only measure.
+    let wrong = format!("{PLAIN}{more}").replace("gpio49", "gpio54");
+    let why = Settings::read(&wrong).unwrap_err();
+    assert_eq!((why.section, why.key), ("gcode_button", "pin"));
+}
+
+/// What macros ask of filament sensors, and switch off while they take filament out.
+#[test]
+fn a_filament_sensor_is_switched_off() {
+    let more = "
+[firmware_retraction]
+[filament_switch_sensor end]
+switch_pin: gpio4
+[gcode_macro ASK]
+gcode:
+  RESPOND MSG=\"{printer['filament_switch_sensor end'].enabled}\"
+  RESPOND MSG=\"{printer.print_stats.info.current_layer}\"
+";
+    let run = |enable: &str| {
+        let settings = settings(more);
+        let mut m = Machine::new(settings.profile, [100.0, 100.0, 20.0]);
+        m.set_macros(&format!("{PLAIN}{more}")).unwrap();
+        let lay = "G1 X50 E10 F600\nG1 X10 E20\nG0 Z20\nG1 X50 E30\nG1 X10 E40\nG0 Z30\n";
+        let job = format!(
+            "G28\nSET_PRINT_STATS_INFO TOTAL_LAYER=5\nSET_PRINT_STATS_INFO CURRENT_LAYER=7\n\
+             SET_FILAMENT_SENSOR SENSOR=end ENABLE={enable}\nASK\n\
+             QUERY_FILAMENT_SENSOR SENSOR=end\nGET_RETRACTION\nM109 S200\nG90\nM82\nG92 E0\n\
+             {lay}G1 X100 F1200\nG1 X10\n"
+        );
+        m.no_filament = true;
+        m.start(&job);
+        assert!(m.until(600, |m| {
+            let status = m.controller.status();
+            matches!(status.state, State::Waiting(_)) || !status.job
+        }));
+        let said = m.macros.says().lines.iter().map(ToString::to_string);
+        (m.controller.status().state, said.collect::<Vec<_>>())
+    };
+    let (state, said) = run("0");
+    assert_eq!(state, State::Idle);
+    assert_eq!(said[..2], ["False", "5"]);
+    assert_eq!(said[2], "Filament Sensor end: filament not detected");
+    assert!(said[3].starts_with("RETRACT_LENGTH=0.00000 RETRACT_SPEED=20.00000"));
+    assert!(matches!(run("1").0, State::Waiting(_)));
+    // One that is called something else is not there, but for what the app calls it.
+    let ends = |own: &str| {
+        let more = format!("[filament_switch_sensor {own}]\nswitch_pin: gpio4\n");
+        let mut m = Machine::new(settings(&more).profile, [100.0, 100.0, 20.0]);
+        m.set_macros(&format!(
+            "{PLAIN}{more}[gcode_macro NONE]\ngcode:\n  M400\n"
+        ))
+        .unwrap();
+        ended(&mut m, "SET_FILAMENT_SENSOR SENSOR=encoder ENABLE=0\n")
+    };
+    assert_eq!(ends("filament"), Some(Ended::Done));
+    assert!(matches!(
+        ends("other"),
+        Some(Ended::Failed(Trouble::Macro, _))
+    ));
+}

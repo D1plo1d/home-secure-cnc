@@ -8,13 +8,15 @@ use crate::extra::{Around, Works};
 use crate::feeds::{Says, renumber};
 use crate::gcode::{Value, Words};
 use crate::motor::Tries;
+use crate::motor::{Drive, Drives};
 use crate::script::{LINE, LINES, Script};
 use crate::shake::{Shake, Shaking, Shaped};
+use crate::swell::{Swells, Twist};
 use crate::{
-    Answer, Ask, BED, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, FEEDS, Fan, Feeds,
-    FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS, NOZZLE,
-    Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping, Stands,
-    TILTS, What, command,
+    Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, FEEDS, Fan,
+    Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line, MORE_MOTORS,
+    NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set, Shaping,
+    Stands, TILTS, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -91,6 +93,8 @@ const FRAME: f32 = 100.0;
 /// How long a probe's pin takes to go out or in, in milliseconds: Klipper's
 /// `pin_move_time`.
 const PIN_MOVES: u32 = 700;
+/// The most that drivers of motors are told at once.
+const DRIVES: usize = 12;
 /// How far below the bed the nozzle may go to find it, in millimetres.
 const BELOW: f32 = 4.0;
 /// How far askew what several motors move may be, each with a switch of its own, in
@@ -476,6 +480,8 @@ pub struct Inputs {
     pub more: [bool; MORE_MOTORS],
     /// See [`Self::more`].
     pub more_late: [f32; MORE_MOTORS],
+    /// Whether somebody presses [`Profile::buttons`].
+    pub buttons: [bool; BUTTONS],
     /// Whether an accelerometer measures what [`Controller::shakes`] says.
     pub shakes: bool,
 }
@@ -601,6 +607,8 @@ pub struct Status {
     pub pressed: [bool; 3],
     /// Whether a probe that is not Z's switch feels something.
     pub felt: bool,
+    /// Which of [`Profile::buttons`] somebody presses, as bits.
+    pub buttons: u8,
     /// The bed's lowest and highest place, in millimetres, once it is measured.
     pub bed: Option<[f32; 2]>,
     /// How many turns the last [`Command::Turn`] has made so far.
@@ -675,6 +683,7 @@ impl Status {
             moving: false,
             pressed: [false; 3],
             felt: false,
+            buttons: 0,
             bed: None,
             turned: 0.0,
             found: None,
@@ -736,6 +745,8 @@ enum Then {
     Force(Force),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
     Stands([Option<f32>; 3], [Option<bool>; 3]),
+    /// A motor by itself is switched off, or on again.
+    Limp(u8, bool),
     /// Another pressure advance for a motor, smoothed over another window.
     Press(usize, f32, f32),
     /// The axes are shaped as `Modes::shaping` says.
@@ -758,6 +769,21 @@ enum Then {
     Manual(Manual),
     /// Go by how uneven the bed is, or no longer.
     Follow(bool),
+    /// Go there by the switches alone, whatever the job counts from and however uneven the bed
+    /// is, so fast.
+    Go([Option<f32>; 3], f32),
+    /// Go by how uneven the bed is as somebody has found out.
+    Given(BedArea),
+    /// The probe's own lines have been gone through.
+    Prepared,
+    /// It is there. Whether it followed the bed before.
+    Gone(bool),
+    /// How twisted the gantry is along an axis: how many places, from where, and to where.
+    Twists(u8, u8, [f32; 2]),
+    /// And by how much it is at one of them.
+    Twisted(u8, u8, f32),
+    /// Look that up for a nozzle that is somewhere else.
+    Shift([Option<f32>; 3]),
     Cancel,
     Finish,
     /// An errand is over.
@@ -773,6 +799,8 @@ enum Change {
     Air(bool),
     /// One of the machine's other things.
     Extra(u8, Set),
+    /// What drives a motor.
+    Drive(Drive),
 }
 
 /// What a job waits for before its next line.
@@ -1276,8 +1304,28 @@ pub struct Controller<const N: usize> {
     train: Train,
     how_felt: Samples,
     straight: bool,
-    /// Which switches of [`Profile::motors`] are pressed, as bits.
+    /// Which switches of [`Profile::motors`] are pressed, as bits, and which buttons.
     pressed_too: u8,
+    buttons: u8,
+    /// See [`Self::limp`].
+    limp: u16,
+    /// See [`Self::drive`].
+    drives: [Option<Drive>; DRIVES],
+    /// The motors, as bits, whose drivers have been told something since a job began.
+    driven_anew: u16,
+    swells: Swells,
+    lifts_anew: bool,
+    /// How high the bed is as somebody has found out, for `BED_MESH_CALIBRATE METHOD=given`.
+    given: [[f32; MESH]; MESH],
+    /// Whether what a probe needs before it feels something has been done, by lines of its own.
+    prepared: bool,
+    /// It has to be done anew for the touch that comes.
+    anew: bool,
+    /// Such lines are gone through now: whether they are those before, where the head was, and
+    /// whether a macro waits for them.
+    within: Option<(bool, [f32; 3], bool)>,
+    /// Whether a job has the mesh looked up for another nozzle.
+    shifted: bool,
     /// The head is being shaken, and whether something measures that.
     shaking: Option<Shaky>,
     measured: bool,
@@ -1519,6 +1567,17 @@ impl<const N: usize> Controller<N> {
             how_felt: Samples::USUAL,
             straight: false,
             pressed_too: 0,
+            buttons: 0,
+            limp: 0,
+            drives: [None; DRIVES],
+            driven_anew: 0,
+            swells: Swells::new(profile.more.swelling.as_ref()),
+            lifts_anew: false,
+            given: [[f32::NAN; MESH]; MESH],
+            prepared: false,
+            anew: false,
+            within: None,
+            shifted: false,
             shaking: None,
             measured: false,
             returning: None,
@@ -1683,6 +1742,7 @@ impl<const N: usize> Controller<N> {
             moving: !self.engine.is_still(),
             pressed: self.pressed,
             felt: self.felt && !self.profile.probe.is_none_or(|probe| probe.homes),
+            buttons: self.buttons,
             bed: self.engine.mesh().map(Mesh::range),
             turned: self
                 .turning
@@ -2530,8 +2590,23 @@ impl<const N: usize> Controller<N> {
 
     /// What the lights in a chain are told next, if anything. To be asked until there is
     /// nothing more, after every [`Self::tick`].
-    pub fn colour(&mut self) -> Option<Colour> {
-        self.extras.colour()
+    /// `here`: those of the chain on this chip's own pin, or of all others.
+    pub fn colour(&mut self, here: bool) -> Option<Colour> {
+        self.extras.colour(here)
+    }
+
+    /// What a driver of a motor is told next, if anything. To be asked as [`Self::colour`] is.
+    pub fn drive(&mut self) -> Option<Drive> {
+        let first = self.drives[0].take();
+        self.drives.rotate_left(1);
+        first
+    }
+
+    fn say_drive(&mut self, drive: Drive) {
+        self.driven_anew |= 1 << drive.motor;
+        if let Some(free) = self.drives.iter_mut().find(|drive| drive.is_none()) {
+            *free = Some(drive);
+        }
     }
 
     // ---- Stopping ----
@@ -2599,6 +2674,7 @@ impl<const N: usize> Controller<N> {
         // Where a delta's head is, nobody knows until all of it has homed.
         self.homing = None;
         self.leveling = None;
+        self.within = None;
         self.shaking = None;
         self.pin = self.pin.map(|_| (false, self.now));
         self.seek = None;
@@ -2700,6 +2776,17 @@ impl<const N: usize> Controller<N> {
 
     fn begin(&mut self, len: u32) {
         self.forget();
+        // What a job says to them counts for that job.
+        self.drives = [None; DRIVES];
+        let before = core::mem::take(&mut self.driven_anew);
+        for motor in (0..AXES + MORE_MOTORS).filter(|motor| before >> motor & 1 != 0) {
+            let says = Drives::AsSetUp;
+            self.say_drive(Drive {
+                motor: motor as u8,
+                says,
+            });
+        }
+        self.driven_anew = 0;
         self.watched = true;
         self.odd = self.odd.map(|(times, _)| (times, 0));
         let heaters = self.heaters.iter_mut().flatten();
@@ -2732,6 +2819,10 @@ impl<const N: usize> Controller<N> {
         self.saved = [None; SAVED];
         self.bend = Bend::NONE;
         self.bend.set_tilt(self.tilt);
+        self.bend.set_lifts(self.swells.lifts);
+        if core::mem::take(&mut self.shifted) {
+            self.shift_mesh([Some(0.0); 3]);
+        }
         (self.looping, self.looped) = (0, false);
         // What the job before this one asked for was for that one.
         let engine = &self.profile.engine;
@@ -2860,6 +2951,7 @@ impl<const N: usize> Controller<N> {
                 }
                 false
             }
+            State::Homing if self.within.is_some() => self.run(),
             State::Homing if self.leveling.is_some() => self.level_on(),
             State::Homing if self.adjust.is_some() => self.adjust_on(),
             State::Homing if self.shaking.is_some() => self.shake_on(),
@@ -3229,6 +3321,21 @@ impl<const N: usize> Controller<N> {
     }
 
     fn fail(&mut self, trouble: Trouble) {
+        // What a probe needs before it can feel something.
+        if let Some((.., inside)) = self.within.take() {
+            let job = self.leveling.take().map(|now| now.job);
+            let job = job.or(self.homing.take().map(|now| now.job));
+            (self.homing, self.seek) = (None, None);
+            if !inside {
+                self.script.forget();
+            }
+            self.follow_as_before();
+            self.go_on(job.unwrap_or(false));
+            if job != Some(true) {
+                self.tell(Told::Failed(trouble));
+                return;
+            }
+        }
         if self.calling || self.state == State::Errand {
             return self.fail_errand(trouble);
         }
@@ -3386,6 +3493,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Level
                 | Then::Feel(..)
                 | Then::Force(_)
+                | Then::Go(..)
                 | Then::Stands(..)
                 | Then::Activate(_)
                 | Then::Sync(..)
@@ -3403,6 +3511,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Filament(..)
                 | Then::SaveRiders(_)
                 | Then::Follow(_)
+                | Then::Shift(_)
                     if self.job =>
                 {
                     return;
@@ -3414,6 +3523,10 @@ impl<const N: usize> Controller<N> {
             Then::Nothing => {}
             Then::Done => self.end_errand(),
             Then::Cool => self.hold = Some(Hold::Cool),
+            // Not within one another.
+            Then::Home(_) | Then::Level | Then::Feel(..) if self.within.is_some() => {
+                self.fail(Trouble::CannotDo);
+            }
             Then::Home(axes) => self.home(axes, true),
             Then::Level => {
                 self.level(true);
@@ -3433,7 +3546,42 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
+            Then::Go(to, speed) => {
+                if let Err(trouble) = self.go_by_hand(to, speed) {
+                    self.fail(trouble);
+                }
+            }
+            Then::Given(bed) => {
+                let given = core::mem::replace(&mut self.given, [[f32::NAN; MESH]; MESH]);
+                let height = filled(given, bed.count);
+                let mesh = Mesh::new(bed.min, bed.max, bed.count, height, bed.fade);
+                match mesh.map(Mesh::curved) {
+                    Some(mesh) => {
+                        self.unfollow();
+                        self.measures = false;
+                        self.engine.set_mesh(Some(mesh));
+                        self.partial = self.profile.bed != Some(bed);
+                        self.bend.moved();
+                    }
+                    None => self.fail(Trouble::Uneven),
+                }
+            }
+            Then::Prepared => {
+                if let Err(trouble) = self.is_prepared() {
+                    self.fail(trouble);
+                }
+            }
+            Then::Gone(follows) => {
+                if follows {
+                    self.follow_as_before();
+                }
+                self.bend.moved();
+            }
             Then::Stands(at, homed) => self.stands_at(at, homed),
+            Then::Limp(motor, limp) => {
+                self.limp &= !(1 << motor);
+                self.limp |= u16::from(limp) << motor;
+            }
             // It counts from the end of the last move, which was a little before this.
             Then::Dwell(ms) => {
                 let gone = (self.engine.tail() * 1000.0) as u32;
@@ -3510,6 +3658,20 @@ impl<const N: usize> Controller<N> {
             }
             Then::Follow(true) => self.follow_again(true),
             Then::Follow(false) => self.unfollow(),
+            Then::Twists(axis, count, [from, to]) => {
+                self.profile.more.twists[usize::from(axis)] = (count > 0).then_some(Twist {
+                    from,
+                    to,
+                    count,
+                    by: [0.0; MESH],
+                });
+            }
+            Then::Twisted(axis, at, by) => {
+                if let Some(twist) = &mut self.profile.more.twists[usize::from(axis)] {
+                    twist.by[usize::from(at)] = by;
+                }
+            }
+            Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
             Then::Finish => self.finish(Ended::Done),
         }
@@ -3543,7 +3705,7 @@ impl<const N: usize> Controller<N> {
         match self.mesh.take() {
             Some(mesh) => self.engine.set_mesh(Some(mesh)),
             // The job is going to say so itself.
-            None if job && self.profile.bed.is_some() && self.will_measure() => {
+            None if job && self.can_measure() && self.will_measure() => {
                 self.measures = true;
             }
             None if job => {
@@ -3551,6 +3713,10 @@ impl<const N: usize> Controller<N> {
             }
             None => {}
         }
+    }
+
+    fn can_measure(&self) -> bool {
+        self.profile.bed.is_some() && self.profile.probe.is_some()
     }
 
     /// Whether what the job is about to say, or a macro of the machine's, has the bed measured.
@@ -3818,6 +3984,7 @@ impl<const N: usize> Controller<N> {
                 E => self.modes.e,
                 _ => at[i] - f64::from(self.zero[i]),
             }),
+            bare: self.engine.bare_end(),
             offset: self.modes.offset,
             feed: self.modes.feed,
             speed: self.speed,
@@ -3842,12 +4009,24 @@ impl<const N: usize> Controller<N> {
             used: used as f32,
             filament: (self.profile.sensor == FilamentSensor::Switch)
                 .then_some(self.gone < GONE_FOR),
+            watched: self.watched,
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
             straight: self.straight,
             extruder: self.train.extruder,
             press: self.train.presses(),
             rides: self.profile.carriages.map(|_| self.train.rides()),
+            pressed: self.pressed,
+            pressed_too: self.pressed_too,
+            felt: match self.profile.probe_is_z() {
+                true => self.pressed[self.profile.up()],
+                false => self.felt,
+            },
+            limp: self.limp,
+            swells: (
+                [self.swells.now, self.swells.from, self.swells.lifts as f32],
+                self.swells.is_on,
+            ),
         }
     }
 
@@ -4036,6 +4215,10 @@ impl<const N: usize> Controller<N> {
                     self.modes.e -= f64::from(by[E]) / self.modes.flow;
                 }
             }
+            b"SET_FILAMENT_SENSOR" => {
+                sound()?;
+                self.watched = number("ENABLE")?.is_none_or(|is| is != 0.0);
+            }
             b"SET_RETRACTION" => {
                 let Some(now) = self.modes.retraction else {
                     return Ok(());
@@ -4056,7 +4239,11 @@ impl<const N: usize> Controller<N> {
                     Kind::Mill => Some(STOCK),
                     _ => self.profile.bed,
                 };
-                if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
+                let given = words.value("METHOD").is_some_and(|how| how.is("given"));
+                if let Some(bed) = bed.filter(|_| given) {
+                    let area = part_of(bed, words)?;
+                    self.after(Then::Given(area));
+                } else if let (Some(bed), Some(probe)) = (bed, self.feeler()) {
                     let mut area = part_of(bed, words)?;
                     // What is milled is wherever somebody has fixed it.
                     if self.tool == Kind::Mill {
@@ -4075,6 +4262,15 @@ impl<const N: usize> Controller<N> {
                     let how = how_often(probe.samples, words)?;
                     self.after(Then::Feel(Purpose::Mesh(area), how));
                 }
+            }
+            b"SET_HEIGHT" => {
+                sound()?;
+                let at = |key| {
+                    let at = within(key, 0.0..=(MESH - 1) as f32)?;
+                    at.ok_or(Trouble::CannotDo)
+                };
+                let (row, column) = (at("ROW")? as usize, at("COLUMN")? as usize);
+                self.given[row][column] = number("Z")?.ok_or(Trouble::CannotDo)?;
             }
             b"BED_MESH_CLEAR" => {
                 self.measures = false;
@@ -4241,6 +4437,93 @@ impl<const N: usize> Controller<N> {
                 let extruder = Self::extruder_named(name).ok_or(Trouble::CannotDo)?;
                 self.nozzle_of(extruder.into()).ok_or(Trouble::CannotDo)?;
                 self.after(Then::Activate(extruder));
+            }
+            b"PROBE_READY" => {
+                sound()?;
+                self.after(Then::Prepared);
+            }
+            b"GO_BY_HAND" => {
+                sound()?;
+                let to = [number("X")?, number("Y")?, number("Z")?];
+                let speed = within("SPEED", f32::MIN_POSITIVE..=1e4)?;
+                self.after(Then::Go(to, speed.ok_or(Trouble::CannotDo)?));
+            }
+            b"SET_TWIST" => {
+                sound()?;
+                let whole = |key, most: usize| {
+                    let n = within(key, 0.0..=most as f32)?;
+                    Ok::<_, Trouble>(n.map(|n| n as u8))
+                };
+                let axis = whole("AXIS", 1)?.ok_or(Trouble::CannotDo)?;
+                match (whole("COUNT", MESH)?, whole("AT", MESH - 1)?) {
+                    (Some(count), _) => {
+                        let [from, to] = [number("FROM")?, number("TO")?];
+                        let ends = [from.unwrap_or(0.0), to.unwrap_or(0.0)];
+                        self.after(Then::Twists(axis, count, ends));
+                    }
+                    (None, Some(at)) => {
+                        let by = number("BY")?.ok_or(Trouble::CannotDo)?;
+                        self.after(Then::Twisted(axis, at, by));
+                    }
+                    _ => return Err(Trouble::CannotDo),
+                }
+            }
+            b"BED_MESH_OFFSET" => {
+                sound()?;
+                self.after(Then::Shift([number("X")?, number("Y")?, number("ZFADE")?]));
+            }
+            b"SET_Z_THERMAL_ADJUST" if self.profile.more.swelling.is_some() => {
+                sound()?;
+                if let Some(from) = number("REF_TEMP")? {
+                    self.swells.from = from;
+                }
+                if let Some(by) = within("TEMP_COEFF", -1.0..=1.0)? {
+                    self.swells.by = by;
+                }
+                if let Some(is_on) = within("ENABLE", 0.0..=1.0)? {
+                    self.swells.is_on = is_on != 0.0;
+                }
+            }
+            b"SET_STEPPER_ENABLE" => {
+                sound()?;
+                let motor = words.value("STEPPER").ok_or(Trouble::CannotDo)?;
+                let motor = self.motor_named(motor).ok_or(Trouble::CannotDo)?;
+                let on = number("ENABLE")?.unwrap_or(1.0) != 0.0;
+                self.after(Then::Limp(motor as u8, !on));
+            }
+            b"SET_TMC_CURRENT" | b"SET_TMC_FIELD" | b"INIT_TMC" => {
+                sound()?;
+                let motor = words
+                    .value("STEPPER")
+                    .and_then(|name| self.motor_named(name));
+                let motor = motor.ok_or(Trouble::CannotDo)? as u8;
+                let says = match &*name {
+                    b"INIT_TMC" => Drives::Again,
+                    b"SET_TMC_CURRENT" => {
+                        let amperes = |key| within(key, 0.0..=100.0);
+                        let both = [amperes("CURRENT")?, amperes("HOLDCURRENT")?];
+                        if both == [None; 2] {
+                            return Ok(());
+                        }
+                        Drives::Amperes(both)
+                    }
+                    _ => {
+                        let field = words.value("FIELD").ok_or(Trouble::CannotDo)?;
+                        let mut small = [0; 24];
+                        let len = field.bytes().count();
+                        let small = small.get_mut(..len).ok_or(Trouble::CannotDo)?;
+                        for (to, byte) in small.iter_mut().zip(field.bytes()) {
+                            *to = byte.to_ascii_lowercase();
+                        }
+                        let field = Words::mark(small);
+                        match (number("VALUE")?, within("VELOCITY", 0.0..=1e6)?) {
+                            (Some(value), None) => Drives::Field(field, value as i32),
+                            (None, Some(speed)) => Drives::Speed(field, speed),
+                            _ => return Err(Trouble::CannotDo),
+                        }
+                    }
+                };
+                self.change(Change::Drive(Drive { motor, says }));
             }
             b"SYNC_EXTRUDER_MOTION" => {
                 sound()?;
@@ -4857,6 +5140,7 @@ impl<const N: usize> Controller<N> {
     /// Switches the motors off as soon as everything rests. What has a switch has to home again.
     fn let_go(&mut self) {
         self.loose = true;
+        self.limp = 0;
         self.straight = false;
         match self.is_delta() {
             true => self.part(),
@@ -5020,6 +5304,13 @@ impl<const N: usize> Controller<N> {
                 });
                 return Ok(());
             }
+        }
+        if let Some(config) = &self.profile.more.swelling
+            && self.swells.is_on
+            && from[..2] != to[..2]
+        {
+            let step = 1.0 / self.profile.engine.machine.steppers[2].steps_per_mm;
+            self.bend.set_lifts(self.swells.lift(config, to[2], step));
         }
         match self.bend.take(to, f64::from(extrude)) {
             Some((to, extrude)) => {
@@ -5253,6 +5544,7 @@ impl<const N: usize> Controller<N> {
                 let _ = self.heat(which, to);
             }
             Change::Extra(at, set) => self.extras.set(at.into(), set),
+            Change::Drive(drive) => self.say_drive(drive),
         }
         self.changes.rotate_left(1);
         self.changes_waiting -= 1;
@@ -5896,6 +6188,8 @@ impl<const N: usize> Controller<N> {
         for (axis, by_hand) in axes.iter_mut().zip(self.profile.by_hand()) {
             *axis &= !by_hand;
         }
+        self.lifts_anew = axes[2];
+        self.prepared = false;
         self.homing = Some(Homing {
             axes,
             z,
@@ -5927,6 +6221,52 @@ impl<const N: usize> Controller<N> {
 
     /// Goes on without regard to the bed being uneven, and remembers it. The machine
     /// rests.
+    /// `BED_MESH_OFFSET`. The machine rests.
+    fn shift_mesh(&mut self, by: [Option<f32>; 3]) {
+        self.shifted = by != [Some(0.0); 3];
+        let follows = self.engine.mesh().is_some();
+        self.unfollow();
+        if let Some(mesh) = &mut self.mesh {
+            mesh.shift(by);
+        }
+        if let Some(mesh) = self.mesh.take_if(|_| follows) {
+            self.engine.set_mesh(Some(mesh));
+        }
+    }
+
+    /// Goes there as it would without a job: [`Then::Go`]. The machine rests.
+    fn go_by_hand(&mut self, by: [Option<f32>; 3], speed: f32) -> Result<(), Trouble> {
+        let limits = self.profile.engine.limits;
+        for (i, _) in by.iter().enumerate().filter(|(_, to)| to.is_some()) {
+            if !self.homed[i] || self.apart {
+                return Err(Trouble::NotHomed);
+            }
+        }
+        let follows = self.engine.mesh().is_some();
+        self.unfollow();
+        self.hold = Some(Hold::Moves(Then::Gone(follows)));
+        let end = self.engine.end();
+        let to = [0, 1, 2].map(|i| by[i].unwrap_or(end[i]));
+        // Down to where the nozzle touches the bed, wherever that is, as in the app.
+        let mut inside = to;
+        let up = self.profile.up();
+        if to[up] < limits.min[up] && to[up] >= limits.min[up] - BELOW {
+            inside[up] = limits.min[up];
+        }
+        if !self.engine.reaches(inside) {
+            return Err(Trouble::OutOfBounds);
+        }
+        let there = self.engine.push_anywhere(Move {
+            to,
+            extrude: 0.0,
+            speed,
+            beam: Beam::Off,
+            mark: self.engine.mark(),
+        });
+        self.engine.go();
+        there.map_err(|_| Trouble::OutOfBounds)
+    }
+
     fn unfollow(&mut self) {
         if let Some(mesh) = self.engine.mesh() {
             self.mesh = Some(*mesh);
@@ -5959,6 +6299,15 @@ impl<const N: usize> Controller<N> {
 
     /// Has the probe's pin go out or in. Whether it is there: always, if it has none.
     fn set_pin(&mut self, out: bool) -> bool {
+        if let Some(each) = self
+            .profile
+            .more
+            .prepares
+            .filter(|_| self.tool != Kind::Mill)
+        {
+            // Once for all, it stays ready until the end.
+            return !out && !each || self.prepare(out);
+        }
         if !self.profile.probe.is_some_and(|probe| probe.pin) {
             return true;
         }
@@ -5971,9 +6320,49 @@ impl<const N: usize> Controller<N> {
         }
     }
 
+    /// Has the probe's own lines gone through: those that come before it feels something, or
+    /// those after. Whether that is done.
+    fn prepare(&mut self, out: bool) -> bool {
+        if self.profile.more.prepares.is_none() || self.prepared == out {
+            return true;
+        }
+        let left = self.script.left();
+        self.within = Some((out, self.engine.end(), left.is_some()));
+        // What a macro has said that is not read yet comes back after that.
+        let digits = left.unwrap_or(0);
+        let mut line = *b"PROBE_PREPARE OUT=0 INSIDE=0 LEFT=0000";
+        line[18] += u8::from(out);
+        line[27] += u8::from(left.is_some());
+        for (i, power) in [1000, 100, 10, 1].into_iter().enumerate() {
+            line[34 + i] += (digits / power % 10) as u8;
+        }
+        self.call(&line);
+        false
+    }
+
+    /// They are.
+    fn is_prepared(&mut self) -> Result<(), Trouble> {
+        let Some((out, from, inside)) = self.within else {
+            return Err(Trouble::Unreadable);
+        };
+        // It would feel another place than it should.
+        if (0..3).any(|i| fabsf(self.engine.end()[i] - from[i]) > 0.01) {
+            return Err(Trouble::CannotDo);
+        }
+        (self.within, self.prepared) = (None, out);
+        if !inside {
+            self.script.forget();
+        }
+        Ok(())
+    }
+
     /// Everything has homed: goes on with the job, or rests.
     fn homed_all(&mut self, job: bool) {
         self.homing = None;
+        if core::mem::take(&mut self.lifts_anew) {
+            self.swells.homed();
+            self.bend.set_lifts(0.0);
+        }
         if self.apart
             && let Kinematics::Delta(delta) = self.profile.engine.machine.kinematics
         {
@@ -5992,7 +6381,7 @@ impl<const N: usize> Controller<N> {
         // Once after it is switched on, before the first thing is made.
         let measured = self.engine.mesh().is_some() || self.homed != [true; 3];
         let wants = job && self.job && !measured && self.follows_bed();
-        if wants && self.profile.bed.is_some() && self.will_measure() {
+        if wants && self.can_measure() && self.will_measure() {
             self.measures = true;
         } else if wants && self.level(true) {
             return;
@@ -6082,25 +6471,19 @@ impl<const N: usize> Controller<N> {
             to = [a, b, c];
             self.engine.set_position(to);
         }
-        let extrude = match (line, &self.profile.engine.machine.kinematics) {
-            (E, _) => now.by,
-            // One goes both ways at once: X + Y, and X - Y.
-            (0 | 1, Kinematics::CoreXy) => {
-                to[0] += 0.5 * now.by;
-                to[1] += if line == 0 { 0.5 } else { -0.5 } * now.by;
-                0.0
+        let (mut extrude, mut speed) = (0.0, now.speed);
+        if line == E {
+            extrude = now.by;
+        } else if towers {
+            to[line] += now.by;
+        } else {
+            // One by itself may move the head along two axes at once.
+            let goes = self.profile.engine.machine.kinematics.alone(line);
+            for (to, goes) in to.iter_mut().zip(goes) {
+                *to += goes * now.by;
             }
-            _ => {
-                to[line] += now.by;
-                0.0
-            }
-        };
-        let speed = match extrude == 0.0 && line < 2 && !towers {
-            true if self.profile.engine.machine.kinematics == Kinematics::CoreXy => {
-                now.speed * core::f32::consts::FRAC_1_SQRT_2
-            }
-            _ => now.speed,
-        };
+            speed *= libm::sqrtf(goes.iter().map(|goes| goes * goes).sum());
+        }
         let pace = self.engine.pace();
         now.paces = pace.accel;
         if now.accel > 0.0 {
@@ -6181,16 +6564,28 @@ impl<const N: usize> Controller<N> {
         let up = self.profile.up();
         let feels = axis == up && self.profile.probe.is_some_and(|probe| probe.homes);
         let ready = match homing.step {
-            HomeStep::Seek | HomeStep::Touch if feels => self.set_pin(true),
-            HomeStep::Next | HomeStep::GoOver => self.set_pin(false),
+            HomeStep::Seek | HomeStep::Touch if feels => {
+                if self.anew && !self.prepare(false) {
+                    return false;
+                }
+                self.anew = false;
+                self.set_pin(true)
+            }
+            HomeStep::Next | HomeStep::GoOver => {
+                self.set_pin(false) && (self.tool == Kind::Mill || self.prepare(false))
+            }
             _ => true,
         };
         if !ready {
             return false;
         }
-        let config = self.profile.home[axis];
+        let mut config = self.profile.home[axis];
         let towards = if config.at_max { 1.0 } else { -1.0 };
         let more = self.switched(axis, 1).is_some();
+        if more {
+            // Each motor touches by itself after that.
+            config.back_off = config.back_off.max(1.0);
+        }
         let pressed = self.is_pressed(axis, Feels::Line);
         let hit = self.seek.take().map(|seek| seek.hit);
         let mut fail = false;
@@ -6315,7 +6710,12 @@ impl<const N: usize> Controller<N> {
             }
             HomeStep::Free => {
                 if pressed {
-                    self.home_move(axis, -towards * 2.0 * config.back_off, config.fast);
+                    let by = if config.back_off == 0.0 {
+                        5.0
+                    } else {
+                        config.back_off
+                    };
+                    self.home_move(axis, -towards * 2.0 * by, config.fast);
                 }
                 HomeStep::Seek
             }
@@ -6338,8 +6738,8 @@ impl<const N: usize> Controller<N> {
                 });
                 homing.group = 0;
                 self.home_move(axis, towards * all, config.fast);
-                // Klipper goes back and touches again only if it has somewhere to go.
-                match stalls && config.back_off == 0.0 {
+                // As with Klipper it goes back and touches again only if it has somewhere to go.
+                match config.back_off == 0.0 {
                     true => HomeStep::Off,
                     false => HomeStep::Back,
                 }
@@ -6411,6 +6811,8 @@ impl<const N: usize> Controller<N> {
                 HomeStep::Next
             }
         };
+        let each = self.profile.more.prepares == Some(true);
+        self.anew = each && matches!(homing.step, HomeStep::Touch);
         self.homing = Some(homing);
         if fail {
             self.stop(Fault::Switch(axis));
@@ -6462,6 +6864,7 @@ impl<const N: usize> Controller<N> {
             self.measures = false;
             self.mesh = None;
         }
+        self.prepared = false;
         self.leveling = Some(Leveling {
             purpose,
             how,
@@ -6550,6 +6953,9 @@ impl<const N: usize> Controller<N> {
         let up = self.profile.up();
         let above = height.max(probe.height + 1.0);
         let Some((place, [k, i])) = self.place_to_feel(&now) else {
+            if !self.prepare(false) {
+                return false;
+            }
             self.leveling = None;
             return self.felt_all(&now, &probe);
         };
@@ -6669,6 +7075,11 @@ impl<const N: usize> Controller<N> {
                         true => (seen[len / 2 - 1] + seen[len / 2]) / 2.0,
                         false => seen.iter().sum::<f32>() / len as f32,
                     };
+                    // The nozzle itself feels what the pad does.
+                    if !matches!(now.purpose, Purpose::Offset(_)) {
+                        let [x, y, _] = self.engine.end();
+                        now.height[k][i] += self.twists([x + probe.offset[0], y + probe.offset[1]]);
+                    }
                     match now.purpose {
                         // It stays where it touches.
                         Purpose::Here(_) => {}
@@ -6691,6 +7102,14 @@ impl<const N: usize> Controller<N> {
     fn set_off(&mut self, to: f32) {
         let by = to - core::mem::replace(&mut self.modes.offset[2], to);
         self.zero[2] += by;
+    }
+
+    /// How much higher the bed is there than the probe says, as the gantry is twisted.
+    fn twists(&self, at: [f32; 2]) -> f32 {
+        let twists = self.profile.more.twists.iter().zip(at);
+        twists
+            .map(|(twist, at)| twist.map_or(0.0, |twist| twist.at(at)))
+            .sum()
     }
 
     /// Goes by how uneven the bed is, if it did until it was looked at for something else.
@@ -6728,7 +7147,7 @@ impl<const N: usize> Controller<N> {
                     self.stop(Fault::Switch(2));
                     return false;
                 }
-                self.engine.set_mesh(mesh);
+                self.engine.set_mesh(mesh.map(Mesh::curved));
                 self.partial = self.profile.bed != Some(bed);
                 if let Some(back) = now.back {
                     let up = self.profile.up();
@@ -6932,6 +7351,7 @@ impl<const N: usize> Controller<N> {
         }
         self.pressed = inputs.home;
         self.pressed_too = (0..MORE_MOTORS).fold(0, |all, i| all | u8::from(inputs.more[i]) << i);
+        self.buttons = (0..BUTTONS).fold(0, |all, i| all | u8::from(inputs.buttons[i]) << i);
         self.felt = inputs.probe;
         self.armed = inputs.armed;
         self.measured = inputs.shakes;
@@ -7007,6 +7427,9 @@ impl<const N: usize> Controller<N> {
             self.follow();
         }
         self.engine.render(out);
+        if self.limp != 0 {
+            self.wake_up(out);
+        }
         let samples = out.len() / SLOTS_PER_SAMPLE;
         self.moments = self.moments.wrapping_add(samples as u32);
         self.connected = match self.engine.lights() {
@@ -7081,6 +7504,23 @@ impl<const N: usize> Controller<N> {
     /// [`Inputs::armed`] once that is so, and once it no longer is.
     pub fn arms(&self) -> Option<u8> {
         self.arms
+    }
+
+    /// The motors that somebody has switched off by themselves, `SET_STEPPER_ENABLE`, and that
+    /// have not had to move since, as bits like those of [`Driven`].
+    pub fn limp(&self) -> u16 {
+        self.limp
+    }
+
+    /// Motors that have to move hold again.
+    fn wake_up(&mut self, words: &[u16]) {
+        for line in 0..AXES {
+            let step = 1 << self.profile.engine.machine.steppers[line].step_bit;
+            let all = self.line_mask(line) & self.driven.on & self.limp;
+            if all != 0 && words.iter().any(|word| word & step != 0) {
+                self.limp &= !all;
+            }
+        }
     }
 
     /// Whether the motors make what was rendered last. They do not if they have stopped by
@@ -7226,6 +7666,11 @@ impl<const N: usize> Controller<N> {
 
     /// Looks at the heaters, every [`HEAT_STEP`].
     fn look(&mut self, readings: [Option<f32>; SENSORS]) {
+        if let Some(config) = &self.profile.more.swelling
+            && let Some(temp) = readings[usize::from(config.sensor)]
+        {
+            self.swells.read(config, temp, HEAT_STEP);
+        }
         let ranges = self.extras.ranges();
         for i in 0..SENSORS {
             let Some(Some(heater)) = self.heaters.get_mut(i) else {

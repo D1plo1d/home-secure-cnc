@@ -56,6 +56,8 @@ which input shaper the two find to suit them (`cargo build --release -p hs-shake
 These run Klipper as on a printer (`live.py`), with a clock that is not real and with heaters that are
 simulated as Print Secure's are, where `reference.py` runs it without.
 
+- `node tools/klipper/all.mjs target/release/examples/reads` (after `cargo build --release -p hs-boards --examples`) takes every
+  `printer.cfg` that comes with Klipper through the app and into the firmware's own reading of it, and says which are refused.
 - `heat.py 1 100` makes up heaters, sensors and what those read, also when something is wrong, and
   compares every reading: the power, when it is there, what is noticed, what `PID_CALIBRATE` comes to. It
   needs `target/release/heat`, which is built with `steps`.

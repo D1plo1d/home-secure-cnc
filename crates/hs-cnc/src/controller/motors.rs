@@ -228,7 +228,7 @@ impl<const N: usize> Controller<N> {
     }
 
     /// The motors of a line, as bits.
-    fn line_mask(&self, line: usize) -> u16 {
+    pub(super) fn line_mask(&self, line: usize) -> u16 {
         self.motors_of(line).fold(0, |all, motor| all | 1 << motor)
     }
 

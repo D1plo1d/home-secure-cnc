@@ -119,7 +119,8 @@ pub enum What {
     Light([Option<u8>; 4], [f32; 4]),
     /// `[neopixel]`: how many there are, in which order each wants its colours, and what they
     /// are at first.
-    Chain(u16, Order, [f32; 4]),
+    /// Whether they are on this chip's own pin for that comes last.
+    Chain(u16, Order, [f32; 4], bool),
     /// `[servo]`: a slot, its shortest and longest pulse, how far that takes it, and its first
     /// pulse, in seconds.
     Servo(u8, [f32; 2], f32, f32),
@@ -158,14 +159,14 @@ impl Extras {
         slots: [None; SLOTS],
     };
 
-    /// The lights in a chain, if there are any: how many, and in which order they want their
+    /// The lights in a chain on this chip's pin, if there are any: how many, and in which order they want their
     /// colours.
     pub fn chain(&self) -> Option<(u16, Order)> {
         self.all
             .iter()
             .flatten()
             .find_map(|extra| match extra.what {
-                What::Chain(count, order, _) => Some((count, order)),
+                What::Chain(count, order, _, true) => Some((count, order)),
                 _ => None,
             })
     }
@@ -198,6 +199,10 @@ pub fn is_extra(section: &str) -> Option<(&'static str, &str)> {
         .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
     {
         return Some(("extruder", section));
+    }
+    // There is one, and it needs no name.
+    if section == "z_thermal_adjust" {
+        return Some(("temperature_sensor", section));
     }
     let (kind, name) = section.split_once(char::is_whitespace)?;
     let kind = KINDS.into_iter().find(|known| *known == kind)?;
@@ -234,6 +239,8 @@ pub enum Set {
 /// See [`Set::Colour`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Colour {
+    /// Which of [`Extras::all`] the chain is that it is in.
+    pub thing: u8,
     /// Which light, from one on, or zero for all.
     pub light: u16,
     /// Red, green, blue and white.
@@ -245,6 +252,7 @@ pub struct Colour {
 impl Colour {
     /// Dark, and nobody is to see to it.
     pub const NONE: Self = Self {
+        thing: 0,
         light: 0,
         colour: [0; 4],
         shows: false,
@@ -359,7 +367,7 @@ impl Works {
             let what = extra.map(|extra| extra.what);
             let to = match what {
                 Some(What::Pin(_, _, _, [start, _])) => [start, 0.0, 0.0, 0.0],
-                Some(What::Light(_, start) | What::Chain(_, _, start)) => start,
+                Some(What::Light(_, start) | What::Chain(_, _, start, _)) => start,
                 Some(What::Servo(.., start)) => [start / SERVO, 0.0, 0.0, 0.0],
                 _ => [0.0; 4],
             };
@@ -401,9 +409,14 @@ impl Works {
             colours: [Colour::default(); COLOURS],
             waiting: 0,
         };
-        for extra in config.all.iter().flatten() {
-            if let What::Chain(_, _, start) = extra.what {
+        for (thing, extra) in config.all.iter().enumerate() {
+            if let Some(Extra {
+                what: What::Chain(_, _, start, _),
+                ..
+            }) = extra
+            {
                 new.say(Colour {
+                    thing: thing as u8,
                     light: 0,
                     colour: start.map(byte),
                     shows: true,
@@ -596,6 +609,7 @@ impl Works {
                 now.cooler.speed = [least.unwrap_or(was_least), most.unwrap_or(was_most)];
             }
             Set::Colour(light, colour, shows) => self.say(Colour {
+                thing: at as u8,
                 light,
                 colour,
                 shows,
@@ -611,14 +625,18 @@ impl Works {
         }
     }
 
-    /// What a light is told next.
-    pub(crate) fn colour(&mut self) -> Option<Colour> {
-        let first = self.colours[0];
-        (self.waiting > 0).then(|| {
-            self.colours.rotate_left(1);
-            self.waiting -= 1;
-            first
-        })
+    /// What a light is told next: one of those on this chip's pin, or of the others.
+    pub(crate) fn colour(&mut self, here: bool) -> Option<Colour> {
+        let is_it = |colour: &Colour| {
+            let extra = self.config.all.get(usize::from(colour.thing));
+            let extra = extra.and_then(Option::as_ref);
+            extra.is_some_and(|extra| matches!(extra.what, What::Chain(.., is) if is == here))
+        };
+        let at = self.colours[..self.waiting].iter().position(is_it)?;
+        let first = self.colours[at];
+        self.colours[at..].rotate_left(1);
+        self.waiting -= 1;
+        Some(first)
     }
 
     /// What each pin does from now on. To be called every `ms` milliseconds, and `power` is

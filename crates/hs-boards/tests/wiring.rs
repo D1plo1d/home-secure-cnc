@@ -83,7 +83,7 @@ fn pins_of_the_head_are_its_own() {
     assert_eq!(at, pin("PA3", 0, false));
     assert!(0.0 < hot && hot < cold && cold < 1.0, "{hot} {cold}");
     let driver = motor.driver.as_ref().unwrap();
-    assert!(matches!(&driver.wires, Wires::Uart { rx, tx, address: 0 } if rx == tx));
+    assert!(matches!(&driver.wires, Wires::Uart { rx, tx, address: 0, .. } if rx == tx));
     let takes = wiring.takes();
     assert_eq!(takes.motors, [false, false, false, true]);
     assert_eq!((takes.heats, takes.reads, takes.feels), (1, 1, 1));
@@ -213,8 +213,8 @@ fn what_it_cannot_do_is_said() {
     );
     wrong(
         "[tmc2209 extruder]",
-        "[tmc2660 extruder]",
-        "tmc2660",
+        "[tmc5262 extruder]",
+        "tmc5262",
         "cs_pin",
         Unsupported,
     );

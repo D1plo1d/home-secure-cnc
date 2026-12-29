@@ -119,6 +119,8 @@ pub(crate) struct Bend {
     skew: Skew,
     /// How much higher the bed is for each millimetre of X and of Y, and at zero.
     tilt: [f64; 3],
+    /// How much higher the head goes, as the frame is warmer than when it homed.
+    lifts: f64,
     /// The object that the job is at, and those that are left out, each with where in the job
     /// that was said.
     here: Option<Object>,
@@ -149,6 +151,7 @@ impl Bend {
         lies: Lies::STRAIGHT,
         skew: [0.0; 3],
         tilt: [0.0; 3],
+        lifts: 0.0,
         here: None,
         out: [None; OUT],
         active: false,
@@ -188,7 +191,7 @@ impl Bend {
     /// How much higher the bed is there.
     fn rises(&self, x: f64, y: f64) -> f64 {
         let [by_x, by_y, at_zero] = self.tilt;
-        x * by_x + y * by_y + at_zero
+        x * by_x + y * by_y + at_zero + self.lifts
     }
 
     /// The other way round.
@@ -351,6 +354,16 @@ impl Bend {
             if object.is_none_or(|object| out.is_some_and(|(out, _)| out == object)) {
                 *out = None;
             }
+        }
+    }
+
+    // ---- Heat ----
+
+    /// How much higher the head goes from the next move on.
+    pub(crate) fn set_lifts(&mut self, lifts: f64) {
+        if self.lifts != lifts {
+            self.lifts = lifts;
+            self.went = [f64::NAN; 3];
         }
     }
 
