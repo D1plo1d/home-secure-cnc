@@ -63,6 +63,8 @@ const RESTART: u64 = 300_000;
 const PATIENCE: [u64; 2] = [5_000_000, 20_000_000];
 /// How long a board may be silent that has been asked something.
 const SILENT: u64 = 500_000;
+/// So long it never is while it is asked something.
+const MUTE: u64 = 400_000;
 /// The same while the machine looks for a switch that is on it.
 const SILENT_NEAR: u64 = 50_000;
 /// How often its clock is asked for, while that is made out, later, and near a switch.
@@ -704,7 +706,15 @@ impl Board {
         for _ in 0..count {
             let driver = &mut program.drivers[self.turn];
             let ask = match driver.say(now) {
-                Err(()) => return self.fails(now, BoardFault::Driver),
+                Err(()) => {
+                    // It has been asked again and again, and a board says each time that it has
+                    // heard that. If it does not, it is not the driver that is gone.
+                    let fault = match now.saturating_sub(self.heard) > MUTE {
+                        true => BoardFault::Lost,
+                        false => BoardFault::Driver,
+                    };
+                    return self.fails(now, fault);
+                }
                 Ok(ask) => ask,
             };
             let (oid, chain) = (driver.oid, driver.chain);
