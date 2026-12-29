@@ -13,6 +13,16 @@ const PLACES: &str = "125, 125, 20";
 
 /// A printer whose head has a board with the extruder's motor and an accelerometer.
 fn machine(wire: &str, places: &str, more: &str) -> Option<Machine> {
+    with(
+        "adxl345 head",
+        wire,
+        places,
+        &format!("cs_pin: EBB:PB12\n{more}"),
+    )
+}
+
+/// The same with an accelerometer of a kind.
+fn with(chip: &str, wire: &str, places: &str, more: &str) -> Option<Machine> {
     let path = built()?;
     let text = format!(
         "[mcu]
@@ -65,11 +75,10 @@ filament_path: 60
 [input_shaper]
 shaper_freq_x: 80
 shaper_freq_y: 80
-[adxl345 head]
-cs_pin: EBB:PB12
+[{chip}]
 {more}
 [resonance_tester]
-accel_chip: adxl345 head
+accel_chip: {chip}
 probe_points: {places}
 min_freq: 15
 max_freq: 80
@@ -133,6 +142,40 @@ fn finds_out_how_the_head_rings() {
             "{at:?}"
         );
         assert_eq!(machine.motors.bad_pulses, 0);
+    }
+}
+
+/// All kinds of them, by four wires or by two, come to the same.
+#[test]
+fn whatever_measures_it() {
+    let by_two = "i2c_mcu: EBB";
+    for (chip, more, hertz) in [
+        ("lis2dw", "cs_pin: EBB:PB12", 1631.0),
+        ("lis2dw", "i2c_mcu: EBB\ni2c_bus: i2c1", 1580.0),
+        ("lis3dh", "cs_pin: EBB:PB12", 1344.0),
+        ("lis3dh", "i2c_mcu: EBB\ni2c_address: 24", 1360.0),
+        ("bmi160 head", "cs_pin: EBB:PB12", 1600.0),
+        ("bmi160", by_two, 1590.0),
+        ("mpu9250", by_two, 4010.0),
+        ("icm20948", by_two, 4490.0),
+    ] {
+        let wire = format!("canbus_uuid: {UUID}");
+        let Some(mut machine) = with(chip, &wire, PLACES, more) else {
+            return;
+        };
+        machine.rings.as_mut().unwrap().samples_a_second = hertz;
+        let found = runs(&mut machine, "SHAPER_CALIBRATE\n");
+        println!("{chip} {more:?}");
+        assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+        suits(found[0], 52.0);
+        suits(found[1], 37.0);
+        // And once more.
+        suits(runs(&mut machine, "SHAPER_CALIBRATE AXIS=X\n")[0], 52.0);
+        // Nobody answers.
+        machine.boards.as_mut().unwrap().has_accelerometer = false;
+        runs(&mut machine, "SHAPER_CALIBRATE\n");
+        let ended = machine.controller.status().ended;
+        assert_eq!(ended, Some(Ended::Failed(Trouble::NoShake, 1)), "{chip}");
     }
 }
 

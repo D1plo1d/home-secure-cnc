@@ -9,12 +9,13 @@
 // to it while a pin is so,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
 // TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
-// gets the first 16 bits of what it says, and `adxl=CS` for an ADXL345 on the chip's own four, with pins by their numbers.
+// gets the first 16 bits of what it says, and `shakes=KIND,CS,ADDRESS` for an accelerometer,
+// of `hs_cnc::ACCELEROMETERS`, on the chip's own four, or on two if CS is 255. Pins are by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
 // bits), which drivers feel that their motor is held (16 bits), whether they have power, how
-// many samples an ADXL345 takes now, or 255 if its wires are off (8 bits each), those samples
+// many samples an accelerometer takes now, or 255 if its wires are off (8 bits each), those samples
 // (three times 16 bits each), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
@@ -401,47 +402,174 @@ uint16_t gpio_adc_read(struct gpio_adc g) {
 }
 void gpio_adc_cancel_sample(struct gpio_adc g) { }
 
-// An ADXL345, which keeps up to 32 samples until it is asked for them
+// An accelerometer, which keeps some samples until it is asked for them. Its kinds are those of
+// `hs_cnc::ACCELEROMETERS`
+enum { ADXL345, LIS2DW, LIS3DH, BMI160, MPU9250, ICM20948 };
 static struct {
-    uint8_t is_there, is_off, pin, registers[64], count;
-    int16_t kept[32][3];
+    uint8_t is_there, is_off, pin, address, kind, registers[4][128], count, at;
+    int16_t kept[64][3];
+    // A BMI160: whether it knows that there are four wires, and when it was woken
+    uint8_t knows;
+    uint64_t woken;
 } shakes;
+
+// Whether what it was told has it measure
+static uint8_t
+shakes_measure(void)
+{
+    uint8_t *r = shakes.registers[0];
+    switch (shakes.kind) {
+    case ADXL345:
+        return r[0x2d] & 8;
+    case LIS2DW:
+        return r[0x20] == 0x94 && r[0x25] == 0x34 && r[0x2e] >> 5 == 6;
+    case LIS3DH:
+        return r[0x20] == 0x97 && r[0x23] == 0x38 && r[0x24] & 0x40 && r[0x2e] >> 6 == 2;
+    case BMI160:
+        return shakes.woken && r[0x40] == 0x2c && r[0x41] == 0x0c && r[0x47] & 0x40;
+    case MPU9250:
+        return !(r[0x6b] & 0x40) && r[0x1c] == 0x10 && r[0x6a] & 0x40 && r[0x23] & 8;
+    default:
+        return !(r[0x06] & 0x40) && shakes.registers[2][0x14] == 6 && r[0x03] & 0x40
+            && r[0x67] & 0x10;
+    }
+}
 
 static void
 shakes_take(int16_t *sample)
 {
-    // Bit 3 of its register for power has it measure
-    if (!shakes.is_there || !(shakes.registers[0x2d] & 8) || shakes.count >= 32)
+    uint8_t most = shakes.kind <= LIS3DH ? 32 : 64;
+    if (!shakes.is_there || !shakes_measure() || shakes.count >= most)
         return;
-    memcpy(shakes.kept[shakes.count++], sample, 6);
+    // The others have finer steps than an ADXL345
+    for (int i = 0; i < 3; i++)
+        shakes.kept[shakes.count][i] = sample[i] * (shakes.kind == ADXL345 ? 1 : 8);
+    shakes.count++;
+}
+
+static uint8_t
+shakes_bank(uint8_t at)
+{
+    return shakes.kind == ICM20948 && at != 0x7f ? shakes.registers[0][0x7f] >> 4 & 3 : 0;
+}
+
+static void
+shakes_set(uint8_t at, uint8_t to)
+{
+    if (shakes.kind == BMI160 && at == 0x7e) {
+        if (to == 0x11)
+            shakes.woken = now;
+        else if (to == 0x10)
+            shakes.woken = 0;
+        else if (to == 0xb0)
+            shakes.count = 0;
+        return;
+    }
+    // It takes 50 ms to wake up
+    if (shakes.kind == BMI160 && (!shakes.woken || now - shakes.woken < CONFIG_CLOCK_FREQ / 20))
+        return;
+    shakes.registers[shakes_bank(at)][at] = to;
+    if (!shakes_measure())
+        shakes.count = 0;
+}
+
+static uint8_t
+shakes_get(uint8_t at)
+{
+    static const uint8_t firsts[] = { 0x32, 0x28, 0x28, 0x24, 0x74, 0x72 };
+    uint8_t kind = shakes.kind, first = firsts[kind];
+    // All of a sample come from one place if that is where all of them wait
+    uint8_t is_one = kind >= BMI160, is_high = kind >= MPU9250;
+    if (!shakes_bank(at) && at >= first && at < first + (is_one ? 1 : 6)) {
+        uint8_t i = is_one ? shakes.at : at - first;
+        uint8_t byte = (uint16_t)shakes.kept[0][i / 2] >> ((i & 1) != is_high ? 8 : 0);
+        shakes.at = is_one ? (i + 1) % 6 : 0;
+        if (i == 5 && shakes.count)
+            memmove(shakes.kept[0], shakes.kept[1], 6 * --shakes.count);
+        return byte;
+    }
+    uint16_t bytes = shakes.count * 6;
+    if (kind == ADXL345 && at == 0x39)
+        return shakes.count;
+    if ((kind == LIS2DW || kind == LIS3DH) && at == 0x2f)
+        return shakes.count == 32 ? 0x40 | 31 : shakes.count;
+    if (kind == BMI160 && (at == 0x22 || at == 0x23))
+        return at == 0x22 ? bytes : bytes >> 8;
+    if (is_high && !shakes_bank(at) && (at == first - 2 || at == first - 1))
+        return at == first - 2 ? bytes >> 8 : bytes;
+    return shakes.registers[shakes_bank(at)][at];
+}
+
+// From one place on it goes from register to register, and round again where samples are
+static uint8_t
+shakes_next(uint8_t at)
+{
+    uint8_t kind = shakes.kind;
+    if ((kind == LIS2DW || kind == LIS3DH) && at == 0x2d)
+        return 0x28;
+    if ((kind == BMI160 && at == 0x24) || (kind == MPU9250 && at == 0x74)
+        || (kind == ICM20948 && at == 0x72 && !shakes_bank(at)))
+        return at;
+    return at + 1;
 }
 
 static void
 shakes_transfer(uint8_t receive_data, uint8_t len, uint8_t *data)
 {
-    uint8_t at = data[0] & 0x3f;
+    uint8_t kind = shakes.kind, first = data[0], at = first & 0x7f, goes_on = 1;
     if (shakes.is_off) {
         memset(data, 0xff, len);
         return;
     }
-    if (!(data[0] & 0x80)) {
-        if (len > 1)
-            shakes.registers[at] = data[1];
-        if (at == 0x2d)
-            shakes.count = 0;
+    // Two have a bit that says whether it goes on to the next one
+    if (kind == ADXL345 || kind == LIS3DH) {
+        at &= 0x3f;
+        goes_on = first >> 6 & 1;
+    }
+    if (kind == BMI160 && !shakes.knows) {
+        shakes.knows = 1;
         return;
     }
-    // From its data on, to how many samples it has left
-    shakes.registers[0] = 0xe5;
-    if (at == 0x32 && len > 6) {
-        memcpy(&shakes.registers[0x32], shakes.kept[0], 6);
-        if (shakes.count)
-            memmove(shakes.kept[0], shakes.kept[1], 6 * --shakes.count);
+    if (!(first & 0x80)) {
+        if (len > 1)
+            shakes_set(at, data[1]);
+        return;
     }
-    shakes.registers[0x39] = shakes.count;
-    for (int i = 1; receive_data && i < len; i++)
-        data[i] = shakes.registers[(at + i - 1) & 0x3f];
+    for (int i = 1; receive_data && i < len; i++, at = goes_on ? shakes_next(at) : at)
+        data[i] = shakes_get(at);
 }
+
+#if CONFIG_WANT_I2C
+#include "i2ccmds.h"
+DECL_ENUMERATION("i2c_bus", "i2c1", 0);
+
+struct i2c_config
+i2c_setup(uint32_t bus, uint32_t rate, uint8_t addr)
+{
+    return (struct i2c_config){ .cfg = addr };
+}
+
+int
+i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
+{
+    if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
+        return I2C_BUS_NACK;
+    if (write_len > 1)
+        shakes_set(write[0] & 0x7f, write[1]);
+    return I2C_BUS_SUCCESS;
+}
+
+int
+i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_len, uint8_t *read)
+{
+    if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
+        return I2C_BUS_NACK;
+    uint8_t at = reg[0] & 0x7f, goes_on = shakes.kind != LIS3DH || reg[0] & 0x80;
+    for (int i = 0; i < read_len; i++, at = goes_on ? shakes_next(at) : at)
+        read[i] = shakes_get(at);
+    return I2C_BUS_SUCCESS;
+}
+#endif
 
 static void
 chip_transfer(int i, uint8_t receive_data, uint8_t len, uint8_t *data)
@@ -472,7 +600,7 @@ struct spi_config spi_setup(uint32_t bus, uint8_t mode, uint32_t rate) {
 void spi_prepare(struct spi_config config) { }
 void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
-    if (shakes.is_there && !outputs[shakes.pin] && len)
+    if (shakes.is_there && shakes.pin != NONE && !outputs[shakes.pin] && len)
         return shakes_transfer(receive_data, len, data);
     for (int i = 0; i < analog_count; i++)
         if (chips[i] && !outputs[analog_pins[i]] && len)
@@ -713,9 +841,13 @@ main(int argc, char **argv)
             chips[analog_count] = p[0] + 1;
             analog_pins[analog_count++] = p[1];
             outputs[p[1]] = 1;
-        } else if (sscanf(argv[i], "adxl=%d", &p[0]) == 1) {
-            shakes.is_there = outputs[p[0]] = 1;
-            shakes.pin = p[0];
+        } else if (sscanf(argv[i], "shakes=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
+            shakes.is_there = 1;
+            shakes.kind = p[0];
+            shakes.pin = p[1];
+            shakes.address = p[2];
+            if (p[1] != NONE)
+                outputs[p[1]] = 1;
         } else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]
                         , &p[3], &p[4]) >= 4
                    || sscanf(argv[i], "short=%d,%d,%d,%d", &p[0], &p[1]

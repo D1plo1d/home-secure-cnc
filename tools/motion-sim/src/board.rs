@@ -677,9 +677,12 @@ impl Own {
             });
         }
         for one in &board.shakes {
-            if let Wires::Spi { cs, soft: None, .. } = &one.wires {
-                arguments.push(format!("adxl={}", number(&cs.name)));
-            }
+            let (cs, address) = match &one.wires {
+                Ok(Wires::Spi { cs, soft: None, .. }) => (number(&cs.name), 0),
+                Err(pair) if pair.soft.is_none() => (255, pair.address),
+                _ => continue,
+            };
+            arguments.push(format!("shakes={},{cs},{address}", one.kind));
         }
         let kind = match board.at {
             At::Can(_) => "can",

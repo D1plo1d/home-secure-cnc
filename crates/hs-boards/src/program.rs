@@ -11,7 +11,7 @@
 use crate::driver::Driver;
 use crate::shakes::Shakes;
 use crate::wire::Text;
-use crate::wiring::{Accelerometer, Board, Motor, Pot, Wires};
+use crate::wiring::{Accelerometer, Board, Motor, Pair, Pot, Wires};
 use crate::words::{Form, Hear, Part as P, Say, Words};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -255,29 +255,9 @@ impl Maker<'_> {
         self.tell(say, &parts, &[])
     }
 
-    /// Tells something once and for all how much motors get.
-    fn pot(&mut self, pot: &Pot) -> Option<()> {
-        let oid = self.oid();
+    /// Has something be spoken to by two wires.
+    fn pair(&mut self, oid: u32, pair: &Pair) -> Option<()> {
         let words = self.words;
-        let pair = match &pot.wires {
-            Ok(wires) => {
-                let Wires::Spi { cs, .. } = wires else {
-                    return None;
-                };
-                let parts = [
-                    (P::Oid, oid),
-                    (P::Pin, words.pin(&cs.name)?),
-                    (P::CsHigh, 0),
-                ];
-                self.tell(Say::ConfigSpi, &parts, &[])?;
-                self.wires(oid, wires)?;
-                for say in &pot.says {
-                    self.tell(Say::SpiSend, &[(P::Oid, oid)], say)?;
-                }
-                return Some(());
-            }
-            Err(pair) => pair,
-        };
         self.tell(Say::ConfigPair, &[(P::Oid, oid)], &[])?;
         let address = (P::Address2, pair.address.into());
         match &pair.soft {
@@ -307,6 +287,33 @@ impl Maker<'_> {
                 self.tell(say, &parts, &[])?;
             }
         }
+        Some(())
+    }
+
+    /// Tells something once and for all how much motors get.
+    fn pot(&mut self, pot: &Pot) -> Option<()> {
+        let oid = self.oid();
+        let words = self.words;
+        let pair = match &pot.wires {
+            Ok(wires) => {
+                let Wires::Spi { cs, .. } = wires else {
+                    return None;
+                };
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Pin, words.pin(&cs.name)?),
+                    (P::CsHigh, 0),
+                ];
+                self.tell(Say::ConfigSpi, &parts, &[])?;
+                self.wires(oid, wires)?;
+                for say in &pot.says {
+                    self.tell(Say::SpiSend, &[(P::Oid, oid)], say)?;
+                }
+                return Some(());
+            }
+            Err(pair) => pair,
+        };
+        self.pair(oid, pair)?;
         let say = match words.can(Say::PairSend) {
             true => Say::PairSend,
             false => Say::OldPairSend,
@@ -584,24 +591,44 @@ impl Program {
     fn add_shakes(&mut self, maker: &mut Maker<'_>, one: &Accelerometer) -> Option<()> {
         let words = maker.words;
         let says = [Hear::Shakes, Hear::OldShakes];
-        let knows = words.can(Say::ConfigShakes)
-            && words.can(Say::Shakes)
-            && words.can(Say::SpiSend)
-            && says.iter().any(|hear| words.tells(*hear));
-        let Wires::Spi { cs, .. } = &one.wires else {
-            return Some(());
+        let (configs, asks) = Shakes::words(one.kind);
+        let by = match one.wires {
+            Ok(_) => &[Say::SpiSend][..],
+            Err(_) => &[Say::PairSend, Say::OldPairSend],
         };
+        let knows = words.can(configs)
+            && words.can(asks)
+            && by.iter().any(|say| words.can(*say))
+            && says.iter().any(|hear| words.tells(*hear));
         if !knows {
             return Some(());
         }
         let wires = maker.oid();
-        let pin = words.pin(&cs.name)?;
-        let parts = [(P::Oid, wires), (P::Pin, pin), (P::CsHigh, 0)];
-        maker.tell(Say::ConfigSpi, &parts, &[])?;
-        maker.wires(wires, &one.wires)?;
-        let oid = maker.oid();
-        maker.tell(Say::ConfigShakes, &[(P::Oid, oid), (P::Wires, wires)], &[])?;
-        self.shakes.push(Shakes::new([oid, wires], one.axes));
+        match &one.wires {
+            Ok(four) => {
+                let Wires::Spi { cs, .. } = four else {
+                    return None;
+                };
+                let pin = words.pin(&cs.name)?;
+                let parts = [(P::Oid, wires), (P::Pin, pin), (P::CsHigh, 0)];
+                maker.tell(Say::ConfigSpi, &parts, &[])?;
+                maker.wires(wires, four)?;
+            }
+            Err(pair) => maker.pair(wires, pair)?,
+        }
+        let (oid, is_pair) = (maker.oid(), one.wires.is_err());
+        // What it is spoken to by has had several names, and so have the two kinds of one.
+        let parts = [
+            (P::Oid, oid),
+            (P::Wires, wires),
+            (P::Wires2, wires),
+            (P::Wires3, wires),
+            (P::WiresAre, is_pair.into()),
+            (P::ChipIs, (one.kind == 2).into()),
+        ];
+        maker.tell(configs, &parts, &[])?;
+        let new = Shakes::new((one.kind, is_pair), [oid, wires], one.axes);
+        self.shakes.push(new);
         Some(())
     }
 

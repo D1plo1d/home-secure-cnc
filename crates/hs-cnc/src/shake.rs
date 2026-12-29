@@ -9,8 +9,11 @@ use crate::config::{Config, Why, Wrong, places, wrong};
 
 /// The most places at which the head is shaken.
 pub const SHAKES: usize = 4;
-/// The only accelerometer that is known.
-pub const ACCELEROMETER: &str = "adxl345";
+/// The accelerometers that are known. All but the first can be asked by two wires, too, and the
+/// last two only by two.
+pub const ACCELEROMETERS: [&str; 6] = [
+    "adxl345", "lis2dw", "lis3dh", "bmi160", "mpu9250", "icm20948",
+];
 
 /// Klipper's `[resonance_tester]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,9 +95,18 @@ pub fn accelerometer<'a>(config: &Config<'a>, axis: usize) -> Option<&'a str> {
     let name = config
         .get(section, key)
         .or_else(|| config.get(section, "accel_chip"))?;
-    let is_known = name.split_ascii_whitespace().next() == Some(ACCELEROMETER);
-    let on = |name| config.get(name, "cs_pin");
-    let is_here = is_known && on(name).is_some_and(|pin| config.is_on_board(pin));
+    let kind = name.split_ascii_whitespace().next()?;
+    if !ACCELEROMETERS.contains(&kind) || !config.has(name) {
+        return None;
+    }
+    let is_here = match config.get(name, "cs_pin") {
+        Some(pin) => config.is_on_board(pin),
+        // By two wires, which most of them can.
+        None => {
+            let board = config.get(name, "i2c_mcu").unwrap_or("mcu").trim();
+            kind != "adxl345" && config.boards().any(|(it, _)| it == board)
+        }
+    };
     is_here.then_some(name)
 }
 

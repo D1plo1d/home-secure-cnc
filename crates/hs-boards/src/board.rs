@@ -6,6 +6,7 @@ use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::line::Line;
 use crate::program::{Program, Reads, SAMPLE, SAMPLES, Sensor, text};
+use crate::shakes::Next;
 use crate::steps::{self, Steps};
 use crate::wire::{Blocks, CONTENT, Reader, Text};
 use crate::words::{Hear, Part as P, Say};
@@ -788,28 +789,38 @@ impl Board {
             return;
         };
         let mut all = program.shakes.iter_mut();
-        let Some(shakes) = all.find(|shakes| shakes.is_on != shakes.wanted) else {
+        let Some(shakes) = all.find(|shakes| shakes.is_due(now)) else {
             return;
         };
-        let ([oid, wires], on) = (shakes.oids, shakes.wanted);
-        shakes.is_on = on;
-        let rest = if on {
-            self.ticks(crate::shakes::RESTS)
-        } else {
-            0
-        };
-        for pair in crate::shakes::told(on) {
-            let last = Some(pair) == crate::shakes::told(true).last();
-            if on && last {
+        let next = shakes.next(now);
+        let ([oid, wires], is_pair) = (shakes.oids, shakes.is_pair);
+        let (on, rest, asks) = (shakes.is_on, shakes.rests(), shakes.asks());
+        match next {
+            Some(Next::Set(at, to)) if is_pair => {
+                let sends = [Say::PairSend, Say::OldPairSend];
+                let has = |say: &Say| {
+                    let program = self.program.as_ref();
+                    program.is_some_and(|p| p.says[*say as usize].is_some())
+                };
+                if let Some(say) = sends.into_iter().find(has) {
+                    self.tell(say, &[(P::Oid, wires)], &[at, to]);
+                }
+            }
+            Some(Next::Set(at, to) | Next::Four(at, to)) if !is_pair => {
+                self.tell(Say::SpiSend, &[(P::Oid, wires)], &[at, to]);
+            }
+            Some(Next::Ask) => {
                 // What a Klipper of before 2024 wants to know as well.
                 let clock = self.at(now + self.way.ahead()) as u32;
-                let parts = [(P::Oid, oid), (P::Clock, clock), (P::Rest, rest)];
-                self.tell(Say::Shakes, &parts, &[]);
+                let rest = if on { self.ticks(rest) } else { 0 };
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Clock, if on { clock } else { 0 }),
+                    (P::Rest, rest),
+                ];
+                self.tell(asks, &parts, &[]);
             }
-            self.tell(Say::SpiSend, &[(P::Oid, wires)], &pair);
-        }
-        if !on {
-            self.tell(Say::Shakes, &[(P::Oid, oid)], &[]);
+            _ => {}
         }
     }
 
@@ -1452,6 +1463,14 @@ impl Board {
                 let mut shakes = shakes.into_iter().flatten();
                 if let Some(shakes) = shakes.find(|shakes| shakes.oids[0] == oid) {
                     shakes.hear(now, sequence, bytes);
+                }
+            }
+            Hear::Pair => {
+                let shakes = self.program.as_mut().map(|p| &mut p.shakes);
+                let mut shakes = shakes.into_iter().flatten();
+                let shakes = shakes.find(|shakes| shakes.is_pair && shakes.oids[1] == oid);
+                if let Some(shakes) = shakes.filter(|_| part(P::WiresSay) != 0) {
+                    shakes.is_missing();
                 }
             }
             Hear::Shown => {

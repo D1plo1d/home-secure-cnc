@@ -251,13 +251,13 @@ fn accelerometers_are_asked_by_their_boards() {
         panic!("{:?}", one.boards[0].shakes)
     };
     assert_eq!(shakes.axes, [true; 2]);
-    let Wires::Spi {
+    let Ok(Wires::Spi {
         cs,
         soft: None,
         bus: None,
         speed: 5_000_000,
         ..
-    } = &shakes.wires
+    }) = &shakes.wires
     else {
         panic!("{shakes:?}")
     };
@@ -271,8 +271,27 @@ fn accelerometers_are_asked_by_their_boards() {
     let axes = |board: usize| two.boards[board].shakes[0].axes;
     assert_eq!((axes(0), axes(1)), ([true, false], [false, true]));
 
+    // Others can be asked by two wires, too.
+    let pair = "[mpu9250]\ni2c_mcu: EBB\ni2c_software_scl_pin: EBB:PB3\n\
+                i2c_software_sda_pin: EBB:PB4\n[resonance_tester]\naccel_chip: mpu9250";
+    let pair = with(pair).unwrap();
+    let shakes = &pair.boards[0].shakes[0];
+    let wires = shakes.wires.as_ref().unwrap_err();
+    assert_eq!(
+        (shakes.kind, wires.address, wires.speed),
+        (4, 0x68, 400_000)
+    );
+    assert_eq!(
+        wires.soft,
+        Some([pin("PB3", 0, false), pin("PB4", 0, false)])
+    );
+
     // One that is wired to something else is not there, and one of another kind.
-    for other in ["[adxl345]\ncs_pin: rpi:None", "[lis2dw]\ncs_pin: EBB:PB12"] {
+    for other in [
+        "[adxl345]\ncs_pin: rpi:None",
+        "[lis2dw]\ni2c_mcu: rpi",
+        "[adxl345]\ni2c_mcu: EBB",
+    ] {
         let chip = other[1..].split(']').next().unwrap();
         let none = with(&format!("{other}\n[resonance_tester]\naccel_chip: {chip}")).unwrap();
         assert_eq!(none.boards[0].shakes, []);

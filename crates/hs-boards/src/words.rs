@@ -34,7 +34,8 @@ parts! {
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
-    Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
+    Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
+    ChipIs "lis_chip_type", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
 }
 
 /// How many parts something has at most.
@@ -71,6 +72,9 @@ lists! {
     HardSpi "spi_set_bus", SpiSend "spi_send", Spi "spi_transfer",
     ConfigLights "config_neopixel", Lights "neopixel_update", ShowLights "neopixel_send",
     Look "debug_read", ConfigShakes "config_adxl345", Shakes "query_adxl345",
+    ConfigLis "config_lis2dw", Lis "query_lis2dw", ConfigBmi "config_bmi160", Bmi "query_bmi160",
+    ConfigMpu "config_mpu9250", Mpu "query_mpu9250",
+    ConfigIcm "config_icm20948", Icm "query_icm20948",
     ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",
@@ -83,7 +87,7 @@ lists! {
     Analog "analog_in_state", Switch "endstop_state", Synced "trsync_state",
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
-    Heat "thermocouple_result",
+    Heat "thermocouple_result", Pair "i2c_response",
 }
 
 /// How one of them is written.
