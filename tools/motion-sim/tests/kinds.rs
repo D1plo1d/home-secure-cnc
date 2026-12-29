@@ -550,3 +550,38 @@ fn only_the_part_of_the_bed_that_is_used_is_measured() {
     assert!(m.finish(60));
     assert!(m.controller.status().bed.is_none());
 }
+
+/// Belts that go by two axes at once: CoreXZ, and the hybrids that Klipper has.
+#[test]
+fn belts_go_by_two_axes() {
+    for (kinematics, first_alone) in [
+        ("corexz", [2.0, 0.0, 2.0]),
+        ("hybrid_corexy", [4.0, 0.0, 0.0]),
+        ("hybrid_corexz", [4.0, 0.0, 0.0]),
+    ] {
+        let text = format!("{SLINGER}{HOT}[force_move]\nenable_force_move: True\n")
+            .replace("cartesian", kinematics)
+            .replace("rotation_distance: 8\n", "rotation_distance: 40\n")
+            .replace("probe:z_virtual_endstop", "^PA1\nposition_endstop: 0");
+        let settings = Settings::read(&text).unwrap_or_else(|why| panic!("{kinematics}: {why:?}"));
+        let mut m = Machine::new(settings.profile, [80.0, 60.0, 12.0]);
+        m.controller.command(ALL).unwrap();
+        assert!(m.finish(300), "{kinematics}: {:?}", m.controller.status());
+        m.start("G1 X100 Y50 Z20 F6000\nG1 X120 Y90 Z30\nG1 Z25\nG1 X110\nG1 Y70\n");
+        assert!(m.finish(300));
+        assert_eq!(m.controller.status().ended, Some(Ended::Done));
+        let at = m.position();
+        for (is, wanted) in at.into_iter().zip([110.0, 70.0, 25.0]) {
+            assert!((is - wanted).abs() < 0.05, "{kinematics}: {at:?}");
+        }
+        // One motor by itself, wherever that takes the head.
+        m.start("FORCE_MOVE STEPPER=stepper_x DISTANCE=4 VELOCITY=20\n");
+        assert!(m.finish(300));
+        let now = m.position();
+        for i in 0..3 {
+            let went = now[i] - at[i];
+            assert!((went - first_alone[i]).abs() < 0.03, "{kinematics}: {went}");
+        }
+        assert_eq!(m.motors.bad_pulses, 0);
+    }
+}

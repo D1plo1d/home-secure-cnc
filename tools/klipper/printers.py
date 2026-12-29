@@ -2,6 +2,7 @@
 """Printers and jobs to compare on, made up from a seed or for one thing each."""
 
 import math
+import os
 import random
 
 REST = "G4 P2000"
@@ -54,9 +55,10 @@ def printer(
         for name, turns, size, homing in (
             ("x", turn, 250, 60),
             ("y", turn, 250, 60),
-            ("z", z_turn, 200, 8),
+            # A belt that goes by two axes is as fine for both.
+            ("z", turn if "xz" in kinematics else z_turn, 200, 8),
         ):
-            text += motor(f"stepper_{name}", turns, microsteps if name != "z" else 16)
+            text += motor(f"stepper_{name}", turns, microsteps if name != "z" or "xz" in kinematics else 16)
             text += (
                 f"endstop_pin: ^{next(pins)}\nposition_endstop: 0\nposition_max: {size}\n"
                 f"homing_speed: {homing}\n"
@@ -514,6 +516,7 @@ def made_up(seed):
     """A printer, a place to begin at and a job."""
     dice = random.Random(seed)
     kinematics = dice.choice(["cartesian", "cartesian", "corexy", "corexy", "delta"])
+    kinematics = os.environ.get("KINEMATICS", kinematics)
     speed, accel = round(spread(dice, 60, 600)), round(spread(dice, 500, 20000))
     delta = kinematics == "delta"
     if dice.random() < 0.3:

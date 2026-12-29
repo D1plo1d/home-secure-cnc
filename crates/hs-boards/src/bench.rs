@@ -61,6 +61,7 @@ impl Bench {
         let wiring = Wiring {
             boards: motors.iter().enumerate().map(board).collect(),
             goes_far: false,
+            pulls: [3, 3, 4],
         };
         let mut boards = Boards::new(&Arc::new(wiring.clone()), now);
         let words = Words::only(SAYS);

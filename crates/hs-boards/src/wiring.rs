@@ -131,6 +131,9 @@ pub struct Wiring {
     /// Nothing goes by the pulses of this chip, neither a motor nor a beam:
     /// [`Controller::set_far`](hs_cnc::Controller::set_far).
     pub goes_far: bool,
+    /// Which of the first three motors have to turn for X, Y and Z each, as bits:
+    /// [`Kinematics::pulls`](hs_motion::Kinematics::pulls).
+    pub pulls: [u8; 3],
 }
 
 impl From<hs_cnc::Pin<'_>> for Pin {
@@ -326,6 +329,7 @@ impl Wiring {
         let mut wiring = Self {
             boards,
             goes_far: false,
+            pulls: [0, 1, 2].map(|i| settings.profile.engine.machine.kinematics.pulls(i)),
         };
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
@@ -464,7 +468,8 @@ impl Wiring {
             let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
             let (_, _, number) = motor(settings, of).ok_or(no)?;
             let feels = |motor: &Motor| motor.number == number;
-            let moves = |motor: &Motor| (motor.axis < 2) == (i < 2) && motor.axis < 3;
+            let pulls = self.pulls[i];
+            let moves = |motor: &Motor| pulls >> motor.axis & 1 != 0;
             for board in &mut self.boards {
                 let Some(at) = board.motors.iter().position(feels) else {
                     continue;

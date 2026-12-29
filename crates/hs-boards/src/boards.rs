@@ -66,7 +66,7 @@ impl Boards {
             for motor in &board.motors {
                 motors[usize::from(motor.axis)] = true;
             }
-            Board::new(i as u8, way, motors, now)
+            Board::new(i as u8, way, motors, wiring.pulls, now)
         });
         let mut out = Self {
             boards: boards.collect(),

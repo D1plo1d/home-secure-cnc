@@ -198,6 +198,9 @@ impl Printer {
         match self.machine.kinematics {
             Kinematics::Cartesian => [a, b, z, e],
             Kinematics::CoreXy => [(a + b) / 2.0, (a - b) / 2.0, z, e],
+            Kinematics::CoreXz => [(a + z) / 2.0, b, (a - z) / 2.0, e],
+            Kinematics::HybridCoreXy => [a + b, b, z, e],
+            Kinematics::HybridCoreXz => [a + z, b, z, e],
             Kinematics::Delta(delta) => {
                 let [x, y, z] = delta.head(self.carriages().map(|up| up as f32));
                 let [x0, y0, z0] = self.hung;

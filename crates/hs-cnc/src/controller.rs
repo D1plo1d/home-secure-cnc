@@ -5693,25 +5693,19 @@ impl<const N: usize> Controller<N> {
             to = [a, b, c];
             self.engine.set_position(to);
         }
-        let extrude = match (line, &self.profile.engine.machine.kinematics) {
-            (E, _) => now.by,
-            // One goes both ways at once: X + Y, and X - Y.
-            (0 | 1, Kinematics::CoreXy) => {
-                to[0] += 0.5 * now.by;
-                to[1] += if line == 0 { 0.5 } else { -0.5 } * now.by;
-                0.0
+        let (mut extrude, mut speed) = (0.0, now.speed);
+        if line == E {
+            extrude = now.by;
+        } else if towers {
+            to[line] += now.by;
+        } else {
+            // One by itself may move the head along two axes at once.
+            let goes = self.profile.engine.machine.kinematics.alone(line);
+            for (to, goes) in to.iter_mut().zip(goes) {
+                *to += goes * now.by;
             }
-            _ => {
-                to[line] += now.by;
-                0.0
-            }
-        };
-        let speed = match extrude == 0.0 && line < 2 && !towers {
-            true if self.profile.engine.machine.kinematics == Kinematics::CoreXy => {
-                now.speed * core::f32::consts::FRAC_1_SQRT_2
-            }
-            _ => now.speed,
-        };
+            speed *= libm::sqrtf(goes.iter().map(|goes| goes * goes).sum());
+        }
         let pace = self.engine.pace();
         now.paces = pace.accel;
         if now.accel > 0.0 {

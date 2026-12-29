@@ -19,8 +19,58 @@ pub enum Kinematics {
     /// The first two motors turn a belt each: X is half their sum, Y half
     /// their difference.
     CoreXy,
+    /// The same of X and Z: X is half the sum of the first and the third, Z half their
+    /// difference.
+    CoreXz,
+    /// The second motor moves Y by itself, and the first has to go back as far for X to stay
+    /// where it is.
+    HybridCoreXy,
+    /// The same of X and Z.
+    HybridCoreXz,
     /// The motors move three carriages up and down, from which the head hangs.
     Delta(Delta),
+}
+
+impl Kinematics {
+    /// What each of the first three motors goes by: X, Y and Z, forwards or backwards. A delta
+    /// has nothing like that.
+    pub fn mix(&self) -> Option<[[i8; 3]; 3]> {
+        const X: [i8; 3] = [1, 0, 0];
+        const Y: [i8; 3] = [0, 1, 0];
+        const Z: [i8; 3] = [0, 0, 1];
+        Some(match self {
+            Self::Cartesian => [X, Y, Z],
+            Self::CoreXy => [[1, 1, 0], [1, -1, 0], Z],
+            Self::CoreXz => [[1, 0, 1], Y, [1, 0, -1]],
+            Self::HybridCoreXy => [[1, -1, 0], Y, Z],
+            Self::HybridCoreXz => [[1, 0, -1], Y, Z],
+            Self::Delta(_) => return None,
+        })
+    }
+
+    /// How far X, Y and Z go when one of the first three motors goes a millimetre and the
+    /// others stand still.
+    pub fn alone(&self, motor: usize) -> [f32; 3] {
+        let mut out = [0.0; 3];
+        match (self, motor) {
+            (Self::CoreXy, 0) => out = [0.5, 0.5, 0.0],
+            (Self::CoreXy, 1) => out = [0.5, -0.5, 0.0],
+            (Self::CoreXz, 0) => out = [0.5, 0.0, 0.5],
+            (Self::CoreXz, 2) => out = [0.5, 0.0, -0.5],
+            (Self::HybridCoreXy, 1) => out = [1.0, 1.0, 0.0],
+            (Self::HybridCoreXz, 2) => out = [1.0, 0.0, 1.0],
+            _ => out[motor] = 1.0,
+        }
+        out
+    }
+
+    /// The motors that have to turn for an axis to move, as bits.
+    pub fn pulls(&self, axis: usize) -> u8 {
+        self.mix().map_or(0b111, |mix| {
+            let mine = mix.iter().enumerate().filter(|(_, by)| by[axis] != 0);
+            mine.fold(0, |all, (motor, _)| all | 1 << motor)
+        })
+    }
 }
 
 /// The machine, as the renderer needs to know it.
@@ -535,5 +585,8 @@ fn motors(
         }
         Kinematics::Cartesian => position,
         Kinematics::CoreXy => [x + y, x - y, z, e],
+        Kinematics::CoreXz => [x + z, y, x - z, e],
+        Kinematics::HybridCoreXy => [x - y, y, z, e],
+        Kinematics::HybridCoreXz => [x - z, y, z, e],
     }
 }

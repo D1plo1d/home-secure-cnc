@@ -324,6 +324,9 @@ impl Settings {
         let kinematics = match config.get("printer", "kinematics") {
             Some("cartesian") => Kinematics::Cartesian,
             Some("corexy") => Kinematics::CoreXy,
+            Some("corexz") if prints => Kinematics::CoreXz,
+            Some("hybrid_corexy") if prints => Kinematics::HybridCoreXy,
+            Some("hybrid_corexz") if prints => Kinematics::HybridCoreXz,
             Some("delta") if prints => return Self::delta(config, out),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
@@ -469,13 +472,17 @@ impl Settings {
         // How much faster than the head a motor may have to go.
         let most = match kinematics {
             Kinematics::Cartesian => FASTEST,
-            Kinematics::CoreXy => {
-                let finest = steppers[0].steps_per_mm.max(steppers[1].steps_per_mm);
-                MOST_STEPS / (core::f32::consts::SQRT_2 * finest)
-            }
             Kinematics::Delta(_) => {
                 let finest = steppers[..3].iter().map(|m| m.steps_per_mm);
                 MOST_STEPS / (Round::STEEPEST * finest.fold(0.0, f32::max))
+            }
+            // Those that go by two axes, when both of these go as fast.
+            _ => {
+                let mix = kinematics.mix().unwrap_or_default();
+                let both = |by: &[i8; 3]| by.iter().filter(|by| **by != 0).count() > 1;
+                let all = mix.iter().zip(&steppers).filter(|(by, _)| both(by));
+                let finest = all.fold(0.0, |most: f32, (_, motor)| most.max(motor.steps_per_mm));
+                MOST_STEPS / (core::f32::consts::SQRT_2 * finest)
             }
         };
         let speed = max_speed.min(FASTEST).min(most);
@@ -1381,8 +1388,14 @@ fn unmeasured(config: &Config<'_>, kinematics: Kinematics) -> Result<[Option<f32
             *out = Some(turn(steps_in_a_turn(config, section)?));
         }
     }
-    // Both motors of a CoreXY move the head together: that goes for both or for none.
-    if matches!(kinematics, Kinematics::CoreXy) && out[0].is_some() != out[1].is_some() {
+    // Both motors of a CoreXY or CoreXZ move the head together: that goes for both or for none.
+    let one = |a: usize, b: usize| out[a].is_some() != out[b].is_some();
+    let clash = match kinematics {
+        Kinematics::CoreXy => one(0, 1),
+        Kinematics::CoreXz => one(0, 2),
+        _ => false,
+    };
+    if clash {
         return Err(wrong("home_secure", "unmeasured", Why::Clash));
     }
     Ok(out)

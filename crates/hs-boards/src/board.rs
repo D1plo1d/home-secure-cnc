@@ -205,6 +205,8 @@ pub struct Board {
     moves_until: u64,
     /// Which of X, Y and Z is to be stopped by what its motor feels, if any.
     arms: Option<u8>,
+    /// See [`Wiring::pulls`](crate::Wiring).
+    pulls: [u8; 3],
     /// It is waited for.
     armed: bool,
     fault: Option<BoardFault>,
@@ -212,7 +214,7 @@ pub struct Board {
 
 impl Board {
     /// One that is reached like this, with these of the machine's motors on it.
-    pub(crate) fn new(number: u8, way: Way, motors: [bool; 4], now: u64) -> Self {
+    pub(crate) fn new(number: u8, way: Way, motors: [bool; 4], pulls: [u8; 3], now: u64) -> Self {
         let groups = (0..4u8).filter(|axis| motors[usize::from(*axis)]);
         let groups = groups.map(|axis| Group {
             axis,
@@ -241,6 +243,7 @@ impl Board {
             holds: false,
             moves_until: 0,
             arms: None,
+            pulls,
             armed: false,
             fault: None,
         };
@@ -826,7 +829,8 @@ impl Board {
         let high = !switch.inverted;
         // It is not at its end before it has gone there.
         (switch.high, switch.since) = (Some(!high), 0);
-        self.watch(now, i, high, |axis| (axis < 2) == (arms < 2) && axis < 3);
+        let pulls = self.pulls[usize::from(arms)];
+        self.watch(now, i, high, |axis| pulls >> axis & 1 != 0);
         self.armed = true;
     }
 
@@ -977,9 +981,8 @@ impl Board {
                 return;
             };
             let group = &mut self.groups[i];
-            if !counts && self.arms.is_some_and(|arms| (arms < 2) == (group.axis < 2)) {
-                group.out |= group.axis < 3;
-            }
+            let pulls = self.arms.map_or(0, |arms| self.pulls[usize::from(arms)]);
+            group.out |= !counts && pulls >> group.axis & 1 != 0;
             // The filament's steps may be a laser's light instead.
             if group.out || (lights && group.axis == 3) {
                 continue;
