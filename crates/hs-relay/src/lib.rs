@@ -28,8 +28,8 @@ pub mod tls;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use hs_cnc::{Command, Ended, Fault, Kind, Reason, Refusal, State, Status, Trouble};
-use hs_shop::{Beyond, Drive, Reach, Speaks, Way};
+use hs_cnc::{Command, Ended, Fault, Feeds, Kind, Reason, Refusal, State, Status, Trouble};
+use hs_shop::{Beyond, Drive, Holds, Material, Reach, Speaks, SpotPlace, Way};
 pub use tls::Random;
 
 /// How many connections a printer takes at most. They are numbered from 0.
@@ -86,8 +86,26 @@ fn json(bytes: &[u8]) -> serde_json::Value {
 }
 const DEEPEST: i32 = 16;
 
-/// Which of them come from where, there is no saying yet.
-const SEVERAL: &str = "The file prints with several filaments, and here it can be one.";
+/// What a printer says is in one of its places: `kind` as its maker calls it, and the colour with
+/// how much shines through behind it, as `RRGGBBAA`.
+fn holds(kind: &str, colour: &str) -> Holds {
+    let kind = kind.trim().to_ascii_uppercase();
+    if kind.is_empty() || kind == "NONE" {
+        return Holds::This(Material::default());
+    }
+    let is_colour = colour.len() >= 6 && colour.bytes().all(|b| b.is_ascii_hexdigit());
+    // Nothing of it can be seen.
+    let is_clear = colour.get(6..8) == Some("00");
+    let colour = match is_colour && !is_clear {
+        true => alloc::format!("#{}", colour[..6].to_ascii_lowercase()),
+        false => String::new(),
+    };
+    Holds::This(Material {
+        kind,
+        colour,
+        finish: String::new(),
+    })
+}
 
 /// What a printer does, by what it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -128,6 +146,8 @@ struct Seen {
     /// Filament that the print has taken, in millimetres, if it counts that.
     used: Option<f32>,
     speed: f32,
+    /// Which of its places the filament comes from now.
+    feed: u8,
     /// The number of its error, if it has numbers for them.
     error: u64,
     says: String,
@@ -149,14 +169,17 @@ struct Told {
     refused: Option<String>,
     /// It has said at least what it does.
     known: bool,
+    /// Where its filament comes from, as far as it says.
+    places: Vec<SpotPlace>,
 }
 
 /// One of the languages.
 trait Language: Send {
     /// Goes on with everything. `now` in milliseconds.
     fn tick(&mut self, now: u64, wires: &mut dyn Wires, told: &mut Told);
-    /// A file of that name and length is about to come. When it is there, it is to be printed.
-    fn begin(&mut self, name: &str, len: u32);
+    /// A file of that name and length is about to come. When it is there, it is to be printed,
+    /// with its filaments from there: without a word about it, from the only place.
+    fn begin(&mut self, name: &str, len: u32, feeds: Option<Feeds>);
     /// How many bytes of it there is room for now.
     fn room(&self) -> usize;
     /// The next of it.
@@ -198,6 +221,7 @@ pub struct Relay {
     now: u64,
     name: String,
     filament: f32,
+    feeds: Option<Feeds>,
     len: u32,
     /// How far the last one got.
     got: u32,
@@ -222,6 +246,7 @@ impl Relay {
             now: 0,
             name: String::new(),
             filament: 0.0,
+            feeds: None,
             len: 0,
             got: 0,
             phase: Phase::None,
@@ -263,6 +288,9 @@ impl Relay {
             true => &told.seen.says,
             false => &told.problem,
         };
+        if self.beyond.places != told.places {
+            self.beyond.places.clone_from(&told.places);
+        }
         if self.beyond.says != *says {
             self.beyond.says.clone_from(says);
         }
@@ -421,6 +449,7 @@ impl Drive for Relay {
                 || begun && (0..2).any(|i| seen.heat[i] < seen.want[i] - 5.0),
             speed: if seen.speed > 0.0 { seen.speed } else { 1.0 },
             used,
+            feed: seen.feed,
             fed: self.fed + used,
             ..Status::at_rest(Kind::Printer)
         }
@@ -438,12 +467,17 @@ impl Drive for Relay {
         };
         match command {
             Command::Take(Kind::Printer) => Ok(()),
+            Command::Feeds(feeds) => {
+                self.feeds = Some(feeds);
+                Ok(())
+            }
             Command::Start(len) => {
+                let feeds = self.feeds.take();
                 let free = there && state == State::Idle && !self.told.seen.doing.is_at_work();
                 if !free || self.name.is_empty() {
                     return Err(Refusal::Busy);
                 }
-                language.begin(&self.name, len);
+                language.begin(&self.name, len, feeds);
                 (self.len, self.phase, self.ended) = (len, Phase::Sending(0), None);
                 (self.told.taken, self.told.refused) = (None, None);
                 Ok(())

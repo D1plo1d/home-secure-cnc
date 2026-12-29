@@ -2,7 +2,7 @@
 
 //! Several print heads, two carriages on one axis, and motors that a line says where to go.
 
-use hs_cnc::{Block, Command, Ended, Settings, Trouble};
+use hs_cnc::{Block, Command, Ended, Feeds, Reason, Refusal, Settings, State, Trouble};
 use motion_sim::machine::Machine;
 
 const ALL: Command = Command::Home([true; 3]);
@@ -283,4 +283,96 @@ fn macros_know_which_head_is_in_use() {
     let said = &m.macros.says().lines;
     let wanted = ["INACTIVE PRIMARY", "COPY PRIMARY", "PRIMARY INACTIVE"];
     assert!(said.iter().eq(wanted), "{said:?}");
+}
+
+/// Where the filaments of a file come from: all others from the first.
+fn feeds(from: &[(usize, u8)]) -> Feeds {
+    let mut feeds = Feeds {
+        from: [0; hs_cnc::FEEDS],
+        ..Feeds::default()
+    };
+    from.iter().for_each(|(file, at)| feeds.from[*file] = *at);
+    feeds
+}
+
+#[test]
+fn filaments_come_from_where_they_are() {
+    let mut m = homed(&format!("{COMMON}{SECOND}"));
+    // The file has them the other way round, and one of them far down its list.
+    let map = feeds(&[(0, 1), (5, 0)]);
+    let job = "M104 T0 S240\nM104 T5 S200\nM109 T0 S240\nM109 T5 S200\nG1 X50 Y50 Z0.3 F6000\nM83\n\
+        T0\nG1 X60 E1.5 F1200\nT5\nG1 X70 E2\nACTIVATE_EXTRUDER EXTRUDER=extruder\nG1 X80 E1\n";
+    m.controller.command(Command::Feeds(map)).unwrap();
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    close(m.motors.height(3), 2.0);
+    close(m.motors.height(4), 2.5);
+    assert_eq!(m.controller.status().feed, 1);
+    // That was for one job, and a file that says nothing begins with what it is told.
+    let map = Feeds {
+        opens: true,
+        ..feeds(&[(0, 1)])
+    };
+    m.controller.command(Command::Feeds(map)).unwrap();
+    let ended = does(&mut m, "M109 S240\nM83\nG1 X10 E1 F1200\n");
+    assert_eq!(ended, Some(Ended::Done));
+    close(m.motors.height(4), 3.5);
+    assert_eq!(
+        does(&mut m, "M109 S200\nM83\nG1 X20 E1 F1200\n"),
+        Some(Ended::Done)
+    );
+    close(m.motors.height(3), 3.0);
+    let none = feeds(&[(3, 2)]);
+    let refused = m.controller.command(Command::Feeds(none));
+    assert_eq!(refused, Err(Refusal::CannotDo));
+}
+
+#[test]
+fn a_person_fills_either_head() {
+    let mut m = homed(&format!("{COMMON}{SECOND}"));
+    m.controller.command(Command::Head(1)).unwrap();
+    let (heater, _) = m.controller.status().nozzle;
+    m.controller
+        .command(Command::Heat(heater.into(), 230.0))
+        .unwrap();
+    assert!(m.controller.command(Command::Extrude(10.0, 5.0)).is_err());
+    m.run(120_000);
+    assert!(m.controller.status().nozzle.1[0] > 225.0);
+    m.controller.command(Command::Extrude(10.0, 5.0)).unwrap();
+    m.run(5_000);
+    close(m.motors.height(4), 10.0);
+    close(m.motors.height(3), 0.0);
+    assert_eq!(
+        m.controller.command(Command::Head(2)),
+        Err(Refusal::CannotDo)
+    );
+}
+
+#[test]
+fn with_one_head_a_person_changes_the_filament() {
+    let mut m = homed(COMMON);
+    let map = Feeds {
+        first: 1,
+        by_hand: true,
+        // Number 2 is the same as number 0.
+        ..feeds(&[(1, 1), (0, 5), (2, 5)])
+    };
+    m.controller.command(Command::Feeds(map)).unwrap();
+    // Two print heads in the file, which warms the next one up before it is due.
+    m.start(
+        "M104 T1 S200\nM109 T1 S200\nT1\nG1 X50 Y50 Z0.3 F6000\nM83\nG1 X60 E1.5 F1200\n\
+        M104 T0 S230\nG1 X70 E1.5\nT0\nM109 T0 S230\nM104 T1 S0\nG1 X80 E1\nT2\nG1 X90 E1\nT1\nG1 X95 E1\n",
+    );
+    assert!(!m.finish(600));
+    let status = m.controller.status();
+    assert_eq!(status.state, State::Waiting(Reason::Feed(0)));
+    assert_eq!(status.heat_target[0], 230.0);
+    m.controller.command(Command::Resume).unwrap();
+    assert!(!m.finish(600));
+    let status = m.controller.status();
+    assert_eq!(status.state, State::Waiting(Reason::Feed(1)));
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(600));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+    close(m.motors.height(3), 6.0);
+    close(m.position()[0], 95.0);
 }

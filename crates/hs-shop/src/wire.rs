@@ -6,7 +6,8 @@
 //! checked here; the rest stands for nothing if it is not there.
 
 use crate::{
-    Can, HERE, Key, Material, Member, Needs, Piece, Roll, RollId, Shape, Shared, Size, Which,
+    Can, HERE, Key, Material, Member, Needs, Piece, Roll, RollId, Shape, Shared, Size, Strand,
+    Which,
 };
 use crate::{Wish, group::VERSION, roll_id, roll_name};
 use alloc::string::String;
@@ -208,6 +209,8 @@ pub(crate) fn from_wish(wish: &Wish) -> w::Wish {
         any: wish.any.iter().map(from_material).collect(),
         near: wish.near.into(),
         as_loaded: wish.as_loaded,
+        each: wish.each.iter().map(from_material).collect(),
+        by_hand: wish.by_hand,
     }
 }
 
@@ -222,6 +225,24 @@ pub(crate) fn wish(from: w::Wish) -> Option<Wish> {
         any: all(from.any, material)?,
         near: u16_of(from.near),
         as_loaded: from.as_loaded,
+        each: all(from.each, material)?,
+        by_hand: from.by_hand,
+    })
+}
+
+fn from_strand(strand: &Strand) -> w::Strand {
+    w::Strand {
+        number: strand.no.into(),
+        material: Some(from_material(&strand.material)),
+        length: strand.length,
+    }
+}
+
+fn strand(from: w::Strand) -> Option<Strand> {
+    Some(Strand {
+        no: u8::try_from(from.number).ok()?,
+        material: material(from.material.unwrap_or_default())?,
+        length: from.length,
     })
 }
 
@@ -246,6 +267,8 @@ pub(crate) fn from_needs(needs: &Needs) -> w::Needs {
             .map_or(Vec::new(), |[low, high]| [low, high].concat()),
         sheet: cut(&needs.sheet),
         bits: cut(&needs.bits),
+        filaments: needs.filaments.iter().map(from_strand).collect(),
+        changes: needs.changes,
         eyes: needs.eyes.into(),
     }
 }
@@ -277,6 +300,8 @@ pub(crate) fn needs(from: w::Needs) -> Option<Needs> {
         },
         sheet: short(from.sheet)?,
         bits: short(from.bits)?,
+        filaments: all(from.filaments, strand)?,
+        changes: from.changes,
         eyes: u8_of(from.eyes),
     })
 }

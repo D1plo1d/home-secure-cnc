@@ -4,7 +4,7 @@
 
 use crate::code::Code;
 use crate::font::Font;
-use crate::scene::{Look, Rect, Scene, colour};
+use crate::scene::{Colour, Look, Rect, Scene, colour};
 use crate::words;
 use alloc::format;
 use alloc::string::String;
@@ -12,7 +12,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{BED, Ended, Kind, NOZZLE, Reason, State, Status};
 use hs_shop::{
-    Drive, END, Files, Keeps, Material, Names, Shape, Shop, Station, Step, Work, roll_name,
+    Drive, END, Files, Keeps, Material, Names, Shape, Shop, Spot, Station, Step, Want, Work,
+    roll_name,
 };
 use hs_wire::{self as w, CommandWhat, FilamentWhat, RequestWhat};
 
@@ -37,6 +38,10 @@ pub enum Page {
     /// How the machine stands, and what it needs of a person.
     #[default]
     Home,
+    /// Where in the machine, if there are several places: from this one on.
+    Places(usize),
+    /// What filament to put in there.
+    Into(usize),
     /// What filament to put in.
     Filament,
     /// Rolls that were on before, from this one on.
@@ -90,8 +95,9 @@ const TOP: i32 = 52;
 #[derive(Debug, Default)]
 pub struct Panel {
     page: Page,
-    /// Which of the machines it shows.
+    /// Which of the machines it shows, and where in it somebody puts filament.
     machine: usize,
+    spot: Option<usize>,
     scene: Scene,
     /// Where a finger went down, and where it was last.
     finger: Option<Finger>,
@@ -184,6 +190,7 @@ impl Panel {
     ) {
         self.says = None;
         match act {
+            Act::Show(Page::Into(spot)) => (self.spot, self.page) = (Some(spot), Page::Filament),
             Act::Show(page) => self.page = page,
             Act::Next => (self.machine, self.page) = (self.machine + 1, Page::Home),
             Act::Ask(what) => {
@@ -226,6 +233,9 @@ impl Panel {
                     // What the machine does by itself, or has stopped for, is what matters.
                     self.page = Page::Home;
                 }
+                if self.page == Page::Home {
+                    self.spot = None;
+                }
                 if status.state != State::Idle || station.guide.is_some() {
                     // It is on for as long as there is something going on.
                     self.busy = now;
@@ -235,6 +245,11 @@ impl Panel {
                     station,
                     status: &status,
                     i: self.machine,
+                    spot: match (self.spot, &station.wants) {
+                        (Some(spot), _) => spot.min(station.spots.len() - 1),
+                        (_, Some(want)) if !status.job => want.spot.into(),
+                        _ => station.spot_at(status.feed),
+                    },
                     scene: &mut scene,
                     says: self.says.map(|(why, _)| why),
                 };
@@ -313,11 +328,30 @@ struct On<'a, F> {
     station: &'a Station,
     status: &'a Status,
     i: usize,
+    /// The place in it that filament goes into, or comes from now.
+    spot: usize,
     scene: &'a mut Scene,
     says: Option<&'static str>,
 }
 
 impl<F: Files> On<'_, F> {
+    fn on(&self) -> &Spot {
+        &self.station.spots[self.spot]
+    }
+
+    fn roll(&self) -> Option<&hs_shop::Roll> {
+        self.on().roll.and_then(|id| self.shop.roll(id))
+    }
+
+    /// Where somebody begins to change what is in it.
+    fn change(&self) -> Act {
+        let asks = self.station.wants.is_some() || self.status.job;
+        Act::Show(match self.station.spots.len() > 1 && !asks {
+            true => Page::Places(0),
+            false => Page::Filament,
+        })
+    }
+
     fn machine(&self) -> u32 {
         self.i as u32
     }
@@ -353,8 +387,9 @@ impl<F: Files> On<'_, F> {
                 self.top();
                 self.home();
             }
+            Page::Places(from) => self.choose_place(from),
             Page::Filament if self.is_new() => self.choose_kind(),
-            Page::Filament => self.choose_filament(),
+            Page::Filament | Page::Into(_) => self.choose_filament(),
             Page::Rolls(from) => self.choose_roll(from),
             Page::Kinds => self.choose_kind(),
             Page::Colours(kind) => self.choose_colour(kind),
@@ -523,10 +558,26 @@ impl<F: Files> On<'_, F> {
         job.map(|job| self.names(&job).part).unwrap_or_default()
     }
 
-    /// What is loaded: a dot of its colour and its name.
+    /// A dot of this colour, or a ring for none.
+    fn dot(&mut self, x: i32, y: i32, ink: Option<Colour>) {
+        self.scene.block(Rect::new(x, y, 14, 14), 7, colour::MUTED);
+        let within = Rect::new(x + 1, y + 1, 12, 12);
+        self.scene.block(within, 6, ink.unwrap_or(colour::GROUND));
+    }
+
+    /// What is loaded: a dot of its colour and its name. If there are several places, a dot for
+    /// each, unless it is at work and uses one.
     fn loaded(&mut self, y: i32) {
         let station = self.station;
-        let Some(loaded) = &station.loaded else {
+        if station.spots.len() > 1 && !self.status.job {
+            for (k, spot) in station.spots.iter().enumerate() {
+                let loaded = spot.loaded.as_ref();
+                let ink = loaded.map(|it| words::colour(&it.colour).unwrap_or(colour::INK));
+                self.dot(SIDE + 17 * k as i32, y + 3, ink);
+            }
+            return;
+        }
+        let Some(loaded) = self.on().loaded.clone() else {
             self.scene.text(
                 SIDE,
                 y,
@@ -539,14 +590,11 @@ impl<F: Files> On<'_, F> {
         };
         let mut x = SIDE;
         if let Some(ink) = words::colour(&loaded.colour) {
-            self.scene
-                .block(Rect::new(x, y + 3, 14, 14), 7, colour::MUTED);
-            self.scene.block(Rect::new(x + 1, y + 4, 12, 12), 6, ink);
+            self.dot(x, y + 3, Some(ink));
             x += 22;
         }
-        let mut words = words::material(loaded);
-        let roll = station.roll.and_then(|id| self.shop.roll(id));
-        if let Some(left) = roll.and_then(words::left) {
+        let mut words = words::material(&loaded);
+        if let Some(left) = self.roll().and_then(words::left) {
             words = format!("{words}, {left}");
         }
         let wide = SIDE + FULL - x;
@@ -705,17 +753,14 @@ impl<F: Files> On<'_, F> {
     fn ready(&mut self) {
         let (station, status) = (self.station, self.status);
         let is_printer = station.config.can.tools.has(Kind::Printer);
-        let change = (Look::Main, "Change the filament", Act::Show(Page::Filament));
-        if let Some((job, material)) = &station.wants {
+        let change = (Look::Main, "Change the filament", self.change());
+        if let Some(want) = &station.wants {
+            let Want { job, material, .. } = want;
             let names = self.names(job);
             let name = or(&names.part, "The next part");
-            let need = self
-                .shop
-                .queue
-                .file(job.file)
-                .map_or(0.0, |f| f.needs.filament);
+            let need = self.shop.need(want);
             if self.shop.is_short(station, job) && status.filament != Some(false) {
-                let roll = station.roll.and_then(|id| self.shop.roll(id));
+                let roll = self.roll();
                 let weight = roll.map_or(0.0, |roll| roll.size.weight);
                 let left = roll.and_then(words::left);
                 let left = left.map_or(String::new(), |left| format!(", and this roll has {left}"));
@@ -736,7 +781,11 @@ impl<F: Files> On<'_, F> {
                 );
             }
             let title = format!("Load {}", words::material(material));
-            return self.say(&title, &format!("{name} needs it."), false, &[change]);
+            let text = match self.on().name.as_str() {
+                "" => format!("{name} needs it."),
+                place => format!("{name} needs it. It goes into {place}."),
+            };
+            return self.say(&title, &text, false, &[change]);
         }
         if station.next.is_some() && status.lost {
             return self.push_it();
@@ -752,7 +801,7 @@ impl<F: Files> On<'_, F> {
             let label = if is_printer { "Print" } else { "Set it up" };
             let mut choices = Vec::from([(Look::Main, label, go)]);
             if is_printer {
-                choices.push((Look::Side, "Filament", Act::Show(Page::Filament)));
+                choices.push((Look::Side, "Filament", self.change()));
             }
             self.say(&title, &text, false, &choices);
             if is_printer {
@@ -760,7 +809,8 @@ impl<F: Files> On<'_, F> {
             }
             return;
         }
-        if is_printer && status.filament == Some(true) && station.loaded.is_none() {
+        let one = station.spots.len() == 1;
+        if is_printer && status.filament == Some(true) && one && station.loaded().is_none() {
             let text = "Say what it is, and it can print with it.";
             let act = Act::Show(Page::Filament);
             return self.say(
@@ -792,12 +842,12 @@ impl<F: Files> On<'_, F> {
         };
         let mut choices = Vec::new();
         if is_printer {
-            let label = if station.loaded.is_some() {
+            let label = if !one || station.loaded().is_some() {
                 "Change the filament"
             } else {
                 "Put filament in"
             };
-            choices.push((Look::Side, label, Act::Show(Page::Filament)));
+            choices.push((Look::Side, label, self.change()));
         }
         self.say(title, &text, false, &choices);
         if is_printer {
@@ -859,7 +909,7 @@ impl<F: Files> On<'_, F> {
         self.scene.bar(Rect::new(SIDE, 140, FULL, 8), done);
         let short = self.short();
         if short > 0.0 {
-            let roll = station.roll.and_then(|id| self.shop.roll(id));
+            let roll = self.roll();
             let short = words::amount(short, roll.map_or(0.0, |roll| roll.size.weight));
             let text = format!("About {short} short: it will wait for more");
             self.scene
@@ -880,7 +930,9 @@ impl<F: Files> On<'_, F> {
         let job = self.station.work.job();
         let file = job.and_then(|job| self.shop.queue.file(job.file));
         match (file, self.shop.left_on(self.station)) {
-            (Some(file), Some(left)) => file.needs.filament - self.status.used - left,
+            (Some(file), Some(left)) if !file.needs.has_several() => {
+                file.needs.filament - self.status.used - left
+            }
             _ => 0.0,
         }
     }
@@ -920,7 +972,21 @@ impl<F: Files> On<'_, F> {
                 &choices,
             );
         }
-        if is_printer && !ran_out && (station.loaded.is_none() || status.filament == Some(false)) {
+        if let Some((_, material)) = self.shop.due(station, status) {
+            let title = format!("Now {}", words::material(material));
+            let next = self.filament(FilamentWhat::Next);
+            return self.say(
+                &title,
+                &format!("The print goes on with that. {waits}"),
+                false,
+                &[
+                    (Look::Main, "Change it", next),
+                    (Look::Side, "Another roll", Act::Show(Page::Filament)),
+                ],
+            );
+        }
+        let is_out = status.filament == Some(false) && self.spot == 0;
+        if is_printer && !ran_out && (self.on().loaded.is_none() || is_out) {
             return self.say(
                 "There is no filament in it",
                 &format!("The print waits for it. {waits}"),
@@ -946,8 +1012,8 @@ impl<F: Files> On<'_, F> {
                 &[change, (Look::Side, "It has not", carry_on)],
             ),
             Reason::Low => {
-                let roll = station.roll.and_then(|id| self.shop.roll(id));
-                let left = roll
+                let left = self
+                    .roll()
                     .and_then(words::left)
                     .unwrap_or("hardly anything left".into());
                 let text = format!("By the count there is {left}. The print waits. {waits}");
@@ -958,7 +1024,7 @@ impl<F: Files> On<'_, F> {
                     &[change, (Look::Side, "There is more", carry_on)],
                 );
             }
-            Reason::Filament => {
+            Reason::Filament | Reason::Feed(_) => {
                 let text = format!("The print asks for a change here. {waits}");
                 self.say(
                     "Time for another filament",
@@ -1030,7 +1096,7 @@ impl<F: Files> On<'_, F> {
                 );
                 let mut choices = Vec::from([(Look::Main, "Carry on", resume)]);
                 if is_printer {
-                    choices.push((Look::Side, "Filament", Act::Show(Page::Filament)));
+                    choices.push((Look::Side, "Filament", self.change()));
                 }
                 choices.push((Look::Side, "Give up", Act::Show(Page::GiveUp)));
                 self.say("Paused", &text, false, &choices);
@@ -1098,7 +1164,10 @@ impl<F: Files> On<'_, F> {
         let leave = (Look::Side, "Leave it", self.filament(FilamentWhat::LeaveIt));
         let next = self.filament(FilamentWhat::Done);
         let old = guide.old.and_then(|id| self.shop.roll(id));
-        let hot = self.status.heat[NOZZLE];
+        let hot = match self.status.nozzle {
+            (0, _) => self.status.heat[NOZZLE],
+            (_, [now, ..]) => now,
+        };
         let mut warming = None;
         match guide.step {
             Step::HeatOld | Step::HeatNew => {
@@ -1217,7 +1286,8 @@ impl<F: Files> On<'_, F> {
     fn is_there(&self) -> bool {
         let status = self.status;
         status.filament == Some(true)
-            && self.station.loaded.is_none()
+            && self.spot == 0
+            && self.on().loaded.is_none()
             && status.state == State::Idle
     }
 
@@ -1229,7 +1299,12 @@ impl<F: Files> On<'_, F> {
             finish: it.finish,
         });
         let roll = roll.map(w::PutOnRoll::Known);
-        let to = w::PutOn { material, roll };
+        let spot = self.spot as u32;
+        let to = w::PutOn {
+            material,
+            roll,
+            spot,
+        };
         self.filament(match self.is_there() {
             true => FilamentWhat::IsLoaded(to),
             false => FilamentWhat::Change(to),
@@ -1257,13 +1332,52 @@ impl<F: Files> On<'_, F> {
 
     /// Whether there is nothing to choose from but what a new roll is made of.
     fn is_new(&self) -> bool {
-        self.station.wants.is_none() && self.station.loaded.is_none() && self.rolls().is_empty()
+        self.wanted().is_none() && self.on().loaded.is_none() && self.rolls().is_empty()
+    }
+
+    /// What it asks for in this place.
+    fn wanted(&self) -> Option<&Want> {
+        let wants = self.station.wants.as_ref();
+        wants.filter(|want| usize::from(want.spot) == self.spot)
+    }
+
+    fn choose_place(&mut self, from: usize) {
+        self.heading(Page::Home, "Which one?");
+        let spots = &self.station.spots;
+        let last = spots.len() <= from + 5;
+        let many = if last { 5 } else { 4 };
+        let mut rows: Vec<_> = (0..spots.len())
+            .skip(from)
+            .take(many)
+            .map(|k| {
+                let what = spots[k].loaded.as_ref().map(words::material);
+                let what = what.unwrap_or("empty".into());
+                (
+                    format!("{}: {what}", spots[k].name),
+                    Act::Show(Page::Into(k)),
+                )
+            })
+            .collect();
+        if !last {
+            rows.push(("More".into(), Act::Show(Page::Places(from + many))));
+        }
+        self.rows(rows);
     }
 
     fn choose_filament(&mut self) {
-        let (station, there) = (self.station, self.is_there());
+        let (wants, there) = (self.wanted().cloned(), self.is_there());
+        let loaded = self.on().loaded.clone();
+        let back = match self.station.spots.len() > 1 && !self.status.job {
+            true => {
+                // The last page has one more.
+                let from = self.spot / 4 * 4;
+                let is_last = from > 0 && self.station.spots.len() == from + 1;
+                Page::Places(from - if is_last { 4 } else { 0 })
+            }
+            false => Page::Home,
+        };
         self.heading(
-            Page::Home,
+            back,
             if there {
                 "What is in it?"
             } else {
@@ -1271,7 +1385,12 @@ impl<F: Files> On<'_, F> {
             },
         );
         let mut rows = Vec::new();
-        if let Some((job, wanted)) = &station.wants {
+        if let Some(Want {
+            job,
+            material: wanted,
+            ..
+        }) = &wants
+        {
             let name = self.names(job).part;
             let label = format!(
                 "{}, for {}",
@@ -1280,8 +1399,8 @@ impl<F: Files> On<'_, F> {
             );
             rows.push((label, self.put_on(Some(wanted.clone()), None)));
         }
-        if let Some(loaded) = &station.loaded {
-            let same = station.wants.as_ref().is_some_and(|(_, it)| it == loaded);
+        if let Some(loaded) = &loaded {
+            let same = wants.as_ref().is_some_and(|want| want.material == *loaded);
             if !same {
                 let label = format!("More {}", words::material(loaded));
                 rows.push((label, self.put_on(Some(loaded.clone()), None)));
@@ -1294,7 +1413,7 @@ impl<F: Files> On<'_, F> {
             ));
         }
         rows.push(("Another: say what it is".into(), Act::Show(Page::Kinds)));
-        if let Some(loaded) = &station.loaded {
+        if let Some(loaded) = &loaded {
             let label = format!("Only take out the {}", words::material(loaded));
             rows.push((label, self.put_on(None, None)));
         }
@@ -1304,12 +1423,13 @@ impl<F: Files> On<'_, F> {
     /// Rolls that are on no machine: first those that are wanted, then those used last.
     fn rolls(&self) -> Vec<&hs_shop::Roll> {
         let on = |id| {
-            let mut all = self.shop.stations.iter();
-            all.any(|station| station.roll == Some(id))
+            let stations = self.shop.stations.iter();
+            let mut all = stations.flat_map(|station| &station.spots);
+            all.any(|spot| spot.roll == Some(id))
         };
         let rolls = self.shop.rolls().iter().rev();
         let mut rolls: Vec<_> = rolls.filter(|roll| !on(roll.id)).collect();
-        let wanted = self.station.wants.as_ref().map(|(_, material)| material);
+        let wanted = self.wanted().map(|want| &want.material);
         rolls.sort_by_key(|roll| {
             let kind = wanted.is_some_and(|it| it.kind == roll.material.kind);
             let colour = wanted.is_some_and(|it| it.colour == roll.material.colour);

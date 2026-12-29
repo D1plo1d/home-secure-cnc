@@ -9,8 +9,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use hs_cnc::Command;
-use hs_shop::Reach;
+use hs_cnc::{Command, Feeds};
+use hs_shop::{Holds, Reach, SpotPlace};
 use serde_json::{Value, json};
 
 use crate::ftp::Upload;
@@ -36,6 +36,10 @@ const SILENT: u64 = 65_000;
 const EVERYTHING: u64 = 5 * 60_000;
 /// Its error when a person has pressed Stop on it.
 const PRESSED_STOP: u64 = 0x0300_400c;
+/// What it calls the holder at its back.
+const HOLDER: u8 = 254;
+/// How many slots an AMS has.
+const SLOTS: u8 = 4;
 /// How fast it is at each of its four speeds.
 const SPEEDS: [f32; 4] = [0.5, 1.0, 1.24, 1.66];
 
@@ -43,7 +47,7 @@ pub(crate) struct Bambu {
     host: String,
     serial: String,
     code: String,
-    slot: u8,
+    feeds: Option<Feeds>,
     on_card: bool,
     /// One for what is said, and one for files: each server only knows its own sessions.
     trust: Option<[Trust; 2]>,
@@ -72,7 +76,7 @@ impl Bambu {
             host: reach.host.clone(),
             serial: reach.serial.clone(),
             code: reach.code.clone(),
-            slot: reach.slot,
+            feeds: None,
             on_card: reach.on_card,
             trust: trust().zip(trust()).map(|(a, b)| [a, b]),
             client: format!("printspool-{:02x}{:02x}{:02x}", own[0], own[1], own[2]),
@@ -202,9 +206,19 @@ impl Bambu {
                     told.taken = Some(Err(why.into()));
                     return;
                 }
-                // Of the file's filaments the one that it prints with comes from that slot.
-                let mut from = alloc::vec![-1; usize::from(upload.pack.filament())];
-                from.push(i32::from(self.slot) - 1);
+                // For each of the file's filaments up to the last that it uses where it comes from.
+                let mut from: Vec<i32> = Vec::new();
+                let of = |no: u8| {
+                    self.feeds
+                        .map_or(HOLDER, |feeds| feeds.from[usize::from(no)])
+                };
+                let mut use_ams = false;
+                for no in upload.pack.which.all() {
+                    from.resize(usize::from(no), -1);
+                    let at = Some(of(no)).filter(|at| *at != HOLDER);
+                    use_ams |= at.is_some();
+                    from.push(at.map_or(-1, i32::from));
+                }
                 let name = &upload.name;
                 let place = match self.on_card {
                     true => "file:///sdcard/",
@@ -227,7 +241,7 @@ impl Bambu {
                     "extrude_cali_flag": 0,
                     "vibration_cali": true,
                     "layer_inspect": false,
-                    "use_ams": self.slot > 0,
+                    "use_ams": use_ams,
                     "ams_mapping": from,
                 }}));
                 told.taken = Some(Ok(()));
@@ -236,6 +250,71 @@ impl Bambu {
                 upload.hang_up(wires);
                 told.taken = Some(Err(why));
             }
+        }
+    }
+}
+
+/// Which filament is where: `ams` is all that it says of its AMSs, of which it may say less than
+/// there is, and `holder` what is at its back.
+fn hear_places(ams: &Value, holder: &Value, places: &mut Vec<SpotPlace>) {
+    let text = |of: &Value, key: &str| of[key].as_str().unwrap_or("").trim().to_string();
+    if places.is_empty() {
+        places.push(SpotPlace {
+            name: String::new(),
+            at: HOLDER,
+            alone: true,
+            holds: Holds::Unsaid,
+        });
+    }
+    let units = ams["ams"].as_array();
+    // As bits: which slots have something in them, whether it knows what or not.
+    let there = u32::from_str_radix(&text(ams, "tray_exist_bits"), 16).ok();
+    for unit in units.into_iter().flatten() {
+        // One with a single slot has a higher number, and is not for these.
+        let Some(no) = text(unit, "id").parse::<u8>().ok().filter(|no| *no < 4) else {
+            continue;
+        };
+        for slot in 0..SLOTS {
+            let at = SLOTS * no + slot;
+            let place = match places.iter().position(|place| place.at == at) {
+                Some(place) => place,
+                None => {
+                    let next = places.iter().position(|place| place.at > at);
+                    let next = next.unwrap_or(places.len());
+                    let name = format!("AMS {}{}", char::from(b'A' + no), slot + 1);
+                    let new = SpotPlace {
+                        name,
+                        at,
+                        ..SpotPlace::default()
+                    };
+                    places.insert(next, new);
+                    next
+                }
+            };
+            let trays = unit["tray"].as_array();
+            let id = slot.to_string();
+            let Some(tray) = trays.and_then(|all| all.iter().find(|t| text(t, "id") == id)) else {
+                continue;
+            };
+            let kind = text(tray, "tray_type");
+            places[place].holds = match there {
+                Some(there) if there & 1 << at == 0 => Holds::Nothing,
+                None if kind.is_empty() => Holds::Nothing,
+                _ => crate::holds(&kind, &text(tray, "tray_color")),
+            };
+        }
+    }
+    let several = places.len() > 1;
+    if let Some(back) = places.iter_mut().find(|place| place.at == HOLDER) {
+        back.name = if several {
+            "Holder".into()
+        } else {
+            String::new()
+        };
+        let kind = text(holder, "tray_type");
+        // It does not feel whether anything is on it.
+        if !kind.is_empty() {
+            back.holds = crate::holds(&kind, &text(holder, "tray_color"));
         }
     }
 }
@@ -292,6 +371,15 @@ fn hear(print: &Value, told: &mut Told) {
     if let Some(speed) = number("spd_mag") {
         seen.speed = speed / 100.0;
     }
+    hear_places(&print["ams"], &print["vt_tray"], &mut told.places);
+    let now = print["ams"]["tray_now"].as_str();
+    // 255 for none, which it is in between.
+    if let Some(now) = now
+        .and_then(|now| now.parse().ok())
+        .filter(|now| *now < 255)
+    {
+        seen.feed = now;
+    }
     if let Some(name) = print["subtask_name"].as_str() {
         seen.name = name.into();
     }
@@ -335,7 +423,8 @@ impl Language for Bambu {
         }
     }
 
-    fn begin(&mut self, name: &str, len: u32) {
+    fn begin(&mut self, name: &str, len: u32, feeds: Option<Feeds>) {
+        self.feeds = feeds;
         let trust = self.trust.as_ref().map(|[_, files]| files.clone());
         self.upload = Some(Box::new(Upload::new(name, len, trust)));
     }
