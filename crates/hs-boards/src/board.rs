@@ -109,12 +109,12 @@ impl Way {
         }
     }
 
-    /// How many microseconds too early a step may be. Klipper has 25. Pulses are a microsecond
-    /// apart at best, and nobody sees where in a hair's breadth filament comes out.
-    fn close(self) -> u8 {
+    /// How much too early a step may come, in microseconds, so that there is less to say: up to
+    /// what Klipper allows.
+    fn error(self) -> u8 {
         match self {
-            Self::Can(rate) => [3, 6, 12][rate],
-            Self::Serial => 12,
+            Self::Can(rate) => [3, 10, 25][rate],
+            Self::Serial => 25,
             Self::Usb => 3,
         }
     }
@@ -216,7 +216,7 @@ impl Board {
         let groups = (0..4u8).filter(|axis| motors[usize::from(*axis)]);
         let groups = groups.map(|axis| Group {
             axis,
-            steps: Steps::new(),
+            steps: Steps::new(way.error()),
             out: false,
         });
         let mut out = Self {
@@ -467,7 +467,7 @@ impl Board {
             let switch = &self.program.as_ref().map(|p| &p.switches[i]);
             let Some(switch) = switch else { continue };
             // What a motor feels is of no interest while nobody looks for its end.
-            let wanted = switch.feels.is_none() && switch.high.is_none();
+            let wanted = !switch.stops && switch.high.is_none();
             let lost = |asked: Option<u64>| match asked {
                 Some(asked) => now.saturating_sub(asked) > CALL,
                 None => wanted,
@@ -592,8 +592,7 @@ impl Board {
 
     fn is_all_known(&self) -> bool {
         self.program.as_ref().is_some_and(|program| {
-            let known =
-                |switch: &crate::program::Switch| switch.high.is_some() || switch.feels.is_some();
+            let known = |switch: &crate::program::Switch| switch.high.is_some() || switch.stops;
             program
                 .sensors
                 .iter()
@@ -761,27 +760,25 @@ impl Board {
     pub fn set_arms(&mut self, arms: Option<u8>) {
         let stalls = |i: u8| {
             let mut switches = self.program.iter().flat_map(|p| &p.switches);
-            switches.any(|switch| switch.at == i && switch.feels.is_some())
+            switches.any(|switch| switch.at == i && switch.stops)
         };
         let arms = arms.filter(|i| self.step == Step::Ready && stalls(*i));
         if arms == self.arms {
             return;
         }
-        let which = arms.or(self.arms);
-        self.arms = arms;
-        self.armed = false;
+        let before = core::mem::replace(&mut self.arms, arms);
+        if core::mem::take(&mut self.armed) {
+            self.disarm(before);
+        }
         let Some(program) = &mut self.program else {
             return;
         };
-        let switch = program
-            .switches
-            .iter()
-            .find(|switch| Some(switch.at) == which);
-        if let Some(driver) = switch.and_then(|switch| switch.feels) {
-            program.drivers[usize::from(driver)].tell(match arms {
-                Some(_) => List::Feel,
-                None => List::Rest,
-            });
+        for (which, list) in [(before, List::Rest), (arms, List::Feel)] {
+            let mut switches = program.switches.iter();
+            let switch = switches.find(|switch| which == Some(switch.at));
+            if let Some(driver) = switch.and_then(|switch| switch.feels) {
+                program.drivers[usize::from(driver)].tell(list);
+            }
         }
         if arms.is_none() {
             // Those that stopped by themselves go on from here.
@@ -791,6 +788,20 @@ impl Board {
                 }
             }
         }
+    }
+
+    /// Nobody looks for that end any more, whether it was found or not. The board keeps in mind
+    /// which motors are to stop then, and would not take them for another end as well.
+    fn disarm(&mut self, before: Option<u8>) {
+        let mut switches = self.program.iter().flat_map(|p| &p.switches);
+        let switch = switches.find(|switch| before == Some(switch.at));
+        let Some([looks, says]) = switch.map(|switch| switch.oids) else {
+            return;
+        };
+        // Never to look, and nothing that anybody waits for. All that is not said is nothing.
+        self.tell(Say::Watch, &[(P::Oid, looks), (P::Sync, says)], &[]);
+        let parts = [(P::Oid, says), (P::Expired, 255)];
+        self.tell(Say::Sync, &parts, &[]);
     }
 
     /// Whether what its motors feel is waited for, or no longer, as was asked for.
@@ -820,12 +831,14 @@ impl Board {
         let driver = switch
             .feels
             .map(|driver| &program.drivers[usize::from(driver)]);
-        if driver.is_none_or(|driver| driver.is_told() != Some(List::Feel)) {
+        if driver.is_some_and(|driver| driver.is_told() != Some(List::Feel)) {
             return;
         }
         let high = !switch.inverted;
         // It is not at its end before it has gone there.
         (switch.high, switch.since) = (Some(!high), 0);
+        // What is still to be answered is of before.
+        switch.asked = None;
         self.watch(now, i, high, |axis| (axis < 2) == (arms < 2) && axis < 3);
         self.armed = true;
     }
@@ -963,7 +976,7 @@ impl Board {
         // If much waits, as few words as Klipper has.
         let close = match self.line.room() < MUCH {
             true => 25,
-            false => self.way.close(),
+            false => self.way.error(),
         };
         let before = core::mem::replace(&mut self.driven, driven);
         // How long there is until the first of them.
@@ -1027,7 +1040,7 @@ impl Board {
                     }
                 }
             };
-            group.steps.set_close(close);
+            group.steps.error = close;
             if before != driven || jumps {
                 // Others go from here on, which have to be told all that these know; or it does not
                 // go on where it was.
@@ -1065,7 +1078,7 @@ impl Board {
         let mut out = [None; SWITCHES];
         for switch in self.program.iter().flat_map(|p| &p.switches) {
             // What a motor feels while nobody goes there is nothing.
-            if switch.feels.is_some() && self.arms != Some(switch.at) {
+            if switch.stops && self.arms != Some(switch.at) {
                 continue;
             }
             if let Some(high) = switch.high {
@@ -1222,7 +1235,9 @@ impl Board {
                 let turned = part(P::CanTrigger) == 0
                     && part(P::Reason) == u32::from(switch.turn)
                     && switch.asked.is_none();
-                if turned {
+                // It says so again and again, and of one that is not looked for any more.
+                let counts = !switch.stops || self.armed && switch.high == Some(switch.inverted);
+                if turned && counts {
                     self.ask_switch(now, i);
                 }
             }
@@ -1254,7 +1269,7 @@ impl Board {
                 };
                 switch.high = Some(high);
                 // Nobody waits for a motor that has stopped to feel any more.
-                if switch.feels.is_none() {
+                if !switch.stops {
                     switch.again = Some((!high, now));
                 }
             }

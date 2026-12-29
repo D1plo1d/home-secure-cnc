@@ -46,3 +46,14 @@ MAKE
   cp out/klipper.elf "../$way"
   cd "$here"
 done
+# And only what a board is on USB, for `crates/hs-usb`.
+mkdir -p "$out/usb"
+touch "$out/usb/autoconf.h"
+for way in "port" "bridge -DBRIDGE"; do
+  read -r name how <<< "$way"
+  # Older ones did not say how much room there is.
+  grep -A2 "command_encode_and_frame(" "$to/src/command.h" | grep -q "bus_size" || how+=" -DNO_MAX"
+  # shellcheck disable=SC2086
+  cc -O1 -w -DCONFIG_MACH_SIMU=1 $how -I"$out/usb" -I"$to/src" -I"$to/out" \
+    -I"$to/out/board-generic" tools/own-board/usb.c -o "$out/usb-$name"
+done

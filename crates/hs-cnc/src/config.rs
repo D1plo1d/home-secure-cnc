@@ -8,8 +8,8 @@
 //! connects to ground when it is pressed, or while there is filament for a
 //! `[filament_switch_sensor]`; which way round a `[filament_motion_sensor]` is does not
 //! matter. Three sections are not Klipper's:
-//! `[spindle]` with `max_speed`, `[laser]` ([`laser`] has what is in it), which with
-//! `[extruder]` say what the machine makes things with: one of them or several; and
+//! `[spindle]` with `max_speed`, `[laser]` ([`laser`] has what is in it) and `[needle]`
+//! ([`NEEDLE`]), which with `[extruder]` say what the machine makes things with: one of them or several; and
 //! `[home_secure]` with
 //! `filament_path`, in millimetres, and `belt_clear`: this printer's bed is a belt
 //! that Z moves, and goes on by so many millimetres when something is done. In
@@ -31,9 +31,9 @@ use crate::extra::{
 use crate::{
     BED, BedArea, Carriages, Control, Cooling, Does, EXTRUDERS, Extra, Extras, FIRST_SWITCHES,
     FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS,
-    Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, Pin, Probe, Profile,
-    Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping,
-    Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
+    Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin, Presses, Probe,
+    Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
+    Shaping, Slot, Source, TILTS, Thermistor, Tools, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -51,7 +51,7 @@ pub struct Settings {
     /// Whether the switch of X, Y and Z connects its pin to ground when it is
     /// pressed, and not when it is let go; then the same of a probe that is not Z's
     /// switch, and of the filament's switch while there is filament.
-    pub closes: [bool; 5],
+    pub closes: [bool; FIRST_SWITCHES],
     /// Width of the nozzle, in millimetres. Zero for a mill.
     pub nozzle: f32,
     /// How far filament goes from where it is pushed in to the nozzle, in
@@ -341,6 +341,7 @@ impl Settings {
             // The engine has four, whether or not there is a fourth.
             match prints {
                 true => stepper(config, "extruder", 3)?,
+                false if turns(config) => stepper(config, NEEDLE, 3)?,
                 false => motor(3, 100.0, false),
             },
         ];
@@ -354,7 +355,7 @@ impl Settings {
             slow: 2.0,
             back_off: 4.0,
         }; 3];
-        let mut closes = [false; 5];
+        let mut closes = [false; FIRST_SWITCHES];
         let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
         let belt = match config.get("home_secure", "belt_clear") {
             None if !endless => None,
@@ -362,10 +363,17 @@ impl Settings {
             _ => Some(config.number("home_secure", "belt_clear", 1.0..=5000.0)?),
         };
         // Where on a belt a beam or a cutter is to begin nobody can say.
-        if belt.is_some() && (tools.is_mixed() || tools.has(Kind::Laser)) {
+        if belt.is_some() && tools != Tools::only(Kind::Printer) && tools != Tools::only(Kind::Mill)
+        {
             return Err(wrong("home_secure", "belt_clear", Why::Unsupported));
         }
-        let probe = probe(config)?;
+        let mut probe = probe(config)?;
+        // The nozzle feels the belt that it is pushed against, and Y homes by that.
+        let feels_belt = config.get(AXES[1], "endstop_pin");
+        let feels_belt = feels_belt.is_some_and(|pin| pin.contains("y_virtual_endstop"));
+        if let Some((probe, _)) = &mut probe {
+            probe.homes |= belt.is_some() && feels_belt;
+        }
         for (i, axis) in AXES.into_iter().enumerate() {
             if i == 2 && belt.is_some() {
                 (min[2], max[2]) = (-50.0, BELT.0);
@@ -400,6 +408,14 @@ impl Settings {
                 _ => switch(config, axis, min[i], max[i])?,
             };
         }
+        if let Some((probe, _)) = &mut probe
+            && belt.is_some()
+            && probe.homes
+        {
+            // Where Y is when it feels the belt, for homing and for measuring that.
+            home[1].at += probe.height;
+            probe.height = home[1].at;
+        }
         if let Some((probe, on)) = probe
             && !probe.homes
         {
@@ -416,6 +432,7 @@ impl Settings {
         }
         profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
+            None if belt.is_some() => None,
             None => probe.filter(|(probe, _)| probe.homes).map(|(probe, _)| {
                 [0, 1].map(|i| {
                     let middle = (min[i] + max[i]) / 2.0 - probe.offset[i];
@@ -425,12 +442,18 @@ impl Settings {
             place => place,
         };
         if let Some((probe, _)) = probe {
-            profile.bed = bed(config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max, belt.is_some())?;
             profile.probe = Some(probe);
         }
         profile.belt = belt;
+        let hop = |key, usual, range| config.number_or("safe_z_home", key, usual, range);
+        profile.hop = [
+            hop("z_hop", 0.0, 0.0..=100.0)?,
+            hop("z_hop_speed", 15.0, 0.1..=500.0)?,
+            hop("speed", 50.0, 0.1..=5000.0)?,
+        ];
         // The filament's is known already.
-        closes[4] = all.closes[4];
+        closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
         Ok(all)
     }
@@ -454,8 +477,8 @@ impl Settings {
             true => Some(laser(config)?),
             false => None,
         };
-        let mut offset = [[0.0; 2]; 3];
-        for (kind, section) in [(Kind::Mill, "spindle"), (Kind::Laser, "laser")] {
+        let mut offset = [[0.0; 2]; 4];
+        for (kind, section) in OTHERS {
             if tools.has(kind) && tools.first() != kind {
                 for (to, key) in offset[kind as usize]
                     .iter_mut()
@@ -483,6 +506,7 @@ impl Settings {
         let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
         let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
         let e = "extruder";
+        let turns = turns(config);
         // What Klipper has an extruder do by itself unless it is told: as much as when the
         // head goes as fast as it can and lays down a line four nozzles wide and high.
         let alone = match prints {
@@ -530,22 +554,29 @@ impl Settings {
                     speed,
                     speed,
                     z_speed.min(speed),
-                    config
-                        .number_or(
-                            e,
-                            "max_extrude_only_velocity",
-                            max_speed * alone,
-                            0.1..=100_000.0,
-                        )?
-                        .min(FASTEST),
+                    match turns {
+                        // Once round in a second, unless it is said.
+                        true => config.number_or(NEEDLE, "max_velocity", 360.0, 1.0..=FASTEST)?,
+                        false => config
+                            .number_or(
+                                e,
+                                "max_extrude_only_velocity",
+                                max_speed * alone,
+                                0.1..=100_000.0,
+                            )?
+                            .min(FASTEST),
+                    },
                 ],
                 axis_accel: [
                     accel,
                     accel,
                     z_accel.min(accel),
-                    config
-                        .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
-                        .min(HARDEST),
+                    match turns {
+                        true => config.number_or(NEEDLE, "max_accel", 3600.0, 1.0..=HARDEST)?,
+                        false => config
+                            .number_or(e, "max_extrude_only_accel", accel * alone, 0.1..=1e9)?
+                            .min(HARDEST),
+                    },
                 ],
                 feed: FASTEST.min(MOST_FEED / steppers[3].steps_per_mm),
                 corner_speed: config.number_or(
@@ -648,6 +679,7 @@ impl Settings {
                     back_off: 4.0,
                 }; 3],
                 home_z_over: None,
+                hop: [0.0, 15.0, 50.0],
                 probe: None,
                 bed: None,
                 belt: None,
@@ -664,6 +696,7 @@ impl Settings {
                     false => 0.0,
                 },
                 laser: laser.map(|(_, laser)| laser),
+                turns,
                 sensor: filament.0,
                 shaping: config.has("input_shaper").then_some(shaping),
                 retraction: retraction(config)?,
@@ -681,7 +714,14 @@ impl Settings {
                 carriages,
             },
             sensors,
-            closes: [false, false, false, false, filament.1],
+            closes: [
+                false,
+                false,
+                false,
+                false,
+                filament.1,
+                is_reversed(config.get("probe_pressure", "pin")),
+            ],
             nozzle: match prints {
                 false => 0.0,
                 true => config.number(e, "nozzle_diameter", 0.05..=3.0)?,
@@ -708,7 +748,7 @@ impl Settings {
         let mut ends = [0.0; 3];
         let mut angles = [210.0, 330.0, 90.0];
         let mut home = [None; 3];
-        let mut closes = [false; 5];
+        let mut closes = [false; FIRST_SWITCHES];
         for (i, tower) in TOWERS.into_iter().enumerate() {
             // Those of the first count for the others, unless they say otherwise.
             arms[i] = match i {
@@ -786,10 +826,10 @@ impl Settings {
             };
             closes[3] = on;
             profile.probe = Some(probe);
-            profile.bed = bed(config, &probe, min, max)?;
+            profile.bed = bed(config, &probe, min, max, false)?;
         }
         // The filament's is known already.
-        closes[4] = all.closes[4];
+        closes[4..].copy_from_slice(&all.closes[4..]);
         all.closes = closes;
         if !profile.engine.is_sound([0.0, 0.0, low.max(0.0)]) {
             return Err(wrong(p, "delta_radius", Why::Clash));
@@ -798,10 +838,29 @@ impl Settings {
     }
 }
 
-/// What a machine has, by its sections: `[extruder]`, `[spindle]` and `[laser]`, in any
+/// The sections of all tools but the print head.
+const OTHERS: [(Kind, &str); 3] = [
+    (Kind::Mill, "spindle"),
+    (Kind::Laser, "laser"),
+    (Kind::Needle, NEEDLE),
+];
+
+/// `[needle]`: a needle with a vacuum. Its settings are those of the motor that turns it, if one
+/// does: `microsteps`, `full_steps_per_rotation`, `gear_ratio`, `dir_pin`, and `rotation_distance`
+/// in degrees, which is 360 if the motor turns it itself; `max_velocity` and `max_accel` in degrees
+/// a second. It is wired to where a print head has its extruder, so there is one of the two. What
+/// switches the vacuum is an `[output_pin vacuum]`.
+const NEEDLE: &str = "needle";
+
+/// Whether a motor turns the needle.
+fn turns(config: &Config<'_>) -> bool {
+    config.get(NEEDLE, "rotation_distance").is_some() && !config.has("extruder")
+}
+
+/// What a machine has, by its sections: `[extruder]`, `[spindle]`, `[laser]` and `[needle]`, in any
 /// combination. One with none of them is a printer whose extruder has been forgotten.
 fn tools(config: &Config<'_>) -> Tools {
-    [(Kind::Mill, "spindle"), (Kind::Laser, "laser")]
+    OTHERS
         .into_iter()
         .filter(|(_, section)| config.has(section))
         .fold(None, |all: Option<Tools>, (kind, _)| {
@@ -1023,7 +1082,39 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         more.tilts = places(config, tilt, "points")?;
         more.across[1] = across(tilt)?;
     }
+    more.presses = presses(config)?;
     Ok(more)
+}
+
+/// How it is found out how high the nozzle is over its probe: Sovol's `[z_offset_calibration]`, with
+/// a pad beside the bed that feels being pressed, `[probe_pressure]`. That has to be on a board of
+/// the machine's own, which stops the motors that press.
+fn presses(config: &Config<'_>) -> Result<Option<Presses>, Wrong> {
+    let (section, pad) = ("z_offset_calibration", "probe_pressure");
+    let is_there = config
+        .get(pad, "pin")
+        .is_some_and(|pin| config.is_on_board(pin));
+    if !config.has(section) || !is_there {
+        return Ok(None);
+    }
+    let at = |key| {
+        let at = config.pair(section, key, false)?;
+        at.ok_or(wrong(section, key, Why::Missing))
+    };
+    let or = |key, usual, range| config.number_or(section, key, usual, range);
+    let speed = config.number_or(pad, "speed", 5.0, 0.1..=20.0)?;
+    Ok(Some(Presses {
+        middle: at("center_xy_position")?,
+        pad: at("endstop_xy_position")?,
+        hop: [
+            or("z_hop", 10.0, 1.0..=100.0)?,
+            or("z_hop_speed", 5.0, 0.1..=100.0)?,
+        ],
+        across: or("speed", 180.0, 0.1..=1000.0)?,
+        thick: or("internalendstopoffset", 0.75, -10.0..=10.0)?,
+        speed,
+        samples: samples(config, pad)?,
+    }))
 }
 
 /// Where to measure the bed, if it is to be.
@@ -1032,6 +1123,7 @@ fn bed(
     probe: &Probe,
     low: [f32; 3],
     high: [f32; 3],
+    is_belt: bool,
 ) -> Result<Option<BedArea>, Wrong> {
     let section = "bed_mesh";
     if !config.has(section) {
@@ -1057,14 +1149,18 @@ fn bed(
     };
     // Only where the probe gets to.
     let (mut from, mut to) = (min, max);
-    for i in 0..2 {
+    // Along a belt there is nothing to measure, as that goes on for ever.
+    if is_belt && count[1] != 1.0 {
+        return Err(wrong(section, "probe_count", Why::Unsupported));
+    }
+    for i in 0..if is_belt { 1 } else { 2 } {
         from[i] = min[i].max(low[i] + probe.offset[i]);
         to[i] = max[i].min(high[i] + probe.offset[i]);
         if to[i] - from[i] < 10.0 {
             return Err(wrong(section, "mesh_max", Why::Clash));
         }
     }
-    if count.iter().any(|count| *count < 2.0) {
+    if count[0] < 2.0 || count[1] < 2.0 && !is_belt {
         return Err(wrong(section, "probe_count", Why::Number));
     }
     // Klipper's 0 is to follow it all the way up.
@@ -1078,7 +1174,12 @@ fn bed(
         across: [
             // The probe is not always out of the way before it is up.
             config
-                .number_or(section, "horizontal_move_z", 5.0, 0.1..=100.0)?
+                .number_or(
+                    section,
+                    ["horizontal_move_z", "horizontal_move_y"][usize::from(is_belt)],
+                    5.0,
+                    0.1..=100.0,
+                )?
                 .max(1.0),
             config.number_or(section, "speed", 50.0, 0.1..=2000.0)?,
         ],
@@ -1291,6 +1392,9 @@ fn wired(
         config.found(Does::ProbePin, "bltouch", "control_pin");
     } else if !config.found(probe, "probe", "pin") {
         config.found(probe, "smart_effector", "pin");
+    }
+    if config.has("z_offset_calibration") {
+        config.found(Does::Feels(PRESSED), "probe_pressure", "pin");
     }
     let filament = config.sections().find(|name| {
         let kind = name.split_ascii_whitespace().next();
@@ -1946,7 +2050,9 @@ fn switch_pin<'a>(config: &Config<'a>, axis: &str) -> Option<&'a str> {
     }
     let probe = ["probe", "smart_effector"].iter().find_map(|section| {
         let pin = config.get(section, "pin")?;
-        config.is_on_board(pin).then_some(pin)
+        // Over a belt it is wired as any switch of Y's would be.
+        let is_belt = config.get("home_secure", "belt_clear").is_some();
+        (is_belt || config.is_on_board(pin)).then_some(pin)
     });
     probe.or(pin)
 }
@@ -2732,7 +2838,7 @@ mod tests {
         assert_eq!((bed.max_temp, bed.verify), (130.0, Verify::BED));
         assert_eq!(s.sensors, [Thermistor::epcos(); HEATERS]);
         assert_eq!(s.profile.home[0].fast, 50.0);
-        assert_eq!((s.nozzle, s.closes), (0.4, [false; 5]));
+        assert_eq!((s.nozzle, s.closes), (0.4, [false; FIRST_SWITCHES]));
         assert_eq!(s.profile.tools, Tools::only(Kind::Printer));
     }
 

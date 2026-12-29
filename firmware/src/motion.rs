@@ -25,8 +25,8 @@ use esp_hal::gpio::{
 use esp_hal::lcd_cam::LcdCam;
 use esp_hal::lcd_cam::lcd::i8080::{Command as BusCommand, Config, I8080, I8080Transfer};
 use esp_hal::peripherals::{
-    ADC2, CPU_CTRL, DMA_AXI_CH0, GPIO50, GPIO51, GPIO52, GPIO53, GPIO54, GPIO55, LCD_CAM, TIMG1,
-    TSENS, TWAI0, UART1, UART2,
+    ADC2, CPU_CTRL, DMA_AXI_CH0, FROM_CPU_INTR2, GPIO50, GPIO51, GPIO52, GPIO53, GPIO54, GPIO55,
+    LCD_CAM, TIMG1, TSENS, TWAI0, UART1, UART2,
 };
 use esp_hal::rmt::{LoopMode, PulseCode, TxChannel};
 use esp_hal::system::Stack;
@@ -37,7 +37,7 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    CHIP, Controller, Driven, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs, Profile, Refusal, Rule,
+    CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Motor, Outputs, Profile, Refusal, Rule,
     SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS,
     Thermistor, What,
 };
@@ -45,6 +45,7 @@ use hs_motion::SLOT_HZ;
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::link::{Link, PIECE, micros};
+use crate::usb::{self, Beside};
 
 /// Pulse words rendered at a time: a millisecond.
 const CHUNK: usize = 1000;
@@ -85,6 +86,8 @@ pub struct MotionParts {
     pub pulses: [[AnyPin<'static>; 2]; 4],
     pub can: TWAI0<'static>,
     pub uarts: (UART1<'static>, UART2<'static>),
+    /// What has a task run on the core with the motors.
+    pub beside: FROM_CPU_INTR2<'static>,
     pub enable: AnyPin<'static>,
     pub switches: [AnyPin<'static>; 3],
     pub pin_wire: Option<TxChannel<'static, Blocking>>,
@@ -284,7 +287,9 @@ impl Can<'_> {
     /// Takes what has come to `boards`, and sends what those say. To be called every millisecond
     /// or so: the chip keeps some twenty frames, which take two and a half to come.
     fn tend(&mut self, boards: &mut Boards) {
-        let Some(rate) = boards.rate() else { return };
+        let Some(rate) = boards.rate_of_pins() else {
+            return;
+        };
         if self.rate != rate {
             self.rate = rate;
             // Sixteen parts of a bit, of which the last three come after it is looked at.
@@ -337,7 +342,7 @@ impl Can<'_> {
 /// Starts the motion on the second core. The scheduler has to be running.
 pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     // What is large is in `SPACE`. `check-stack.py` adds up how deep it gets.
-    static STACK: StaticCell<Stack<{ 72 * 1024 }>> = StaticCell::new();
+    static STACK: StaticCell<Stack<{ 90 * 1024 }>> = StaticCell::new();
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
@@ -883,6 +888,8 @@ fn run(parts: MotionParts, link: &'static Link) {
         uarts: parts.uarts,
     };
     let ahead = dma_tx_stream_buffer!(CHUNK * AHEAD, CHUNK);
+    let beside = Beside::new(parts.beside);
+    let mut port = usb::Wire::default();
     let mut ways = Ways {
         driven: Driven::FIRST,
         lights: false,
@@ -903,7 +910,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
-    let mut closes = [true; 5];
+    let mut closes = [true; FIRST_SWITCHES];
     let mut closes_more = [false; MORE_MOTORS];
     let mut probe_is_z = false;
     // The boards that it has of its own. The memory for them is the other core's.
@@ -928,7 +935,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         let wanted = Ways {
             driven: controller.driven(),
             lights: controller.lights(),
-            can: own.is_some_and(|boards| boards.rate().is_some()),
+            can: own.is_some_and(|boards| boards.rate_of_pins().is_some()),
             serial: [0, 1].map(|wire| Some(own?.serial(wire)?.1)),
         };
         if wanted != ways {
@@ -973,6 +980,20 @@ fn run(parts: MotionParts, link: &'static Link) {
         least = least.min(ready as u8);
         if let Some(boards) = &mut boards {
             wires.tend(boards);
+            if let Some(port) = link.port() {
+                // Without one the boards on it do not answer, and the app says so.
+                let _ = beside.start(port);
+            }
+            if boards.wiring().is_bus_on_usb {
+                port.tend_bus(boards, micros());
+            } else {
+                let wiring = boards.wiring().clone();
+                if let Some((i, which)) = wiring.usb()
+                    && let Some(board) = boards.board(i)
+                {
+                    port.tend(board, which, micros());
+                }
+            }
         }
         while pulses.available_bytes() >= CHUNK {
             filled = Instant::now();
@@ -991,6 +1012,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 late: [0.0; 4],
                 more: powers.spare.pressed(),
                 more_late: [0.0; MORE_MOTORS],
+                presses: (false, 0.0),
                 armed: None,
             };
             if let Some(boards) = &boards {
@@ -1057,7 +1079,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                             let switch = motor.and_then(|motor| motor.switch);
                             switch.is_some_and(|(_, closes)| closes)
                         });
-                        probe_is_z = settings.profile.probe.is_some_and(|probe| probe.homes);
+                        probe_is_z = settings.profile.probe_is_z();
                         // Every spare pin is let go, and gets its new use.
                         let Powers {
                             shared,

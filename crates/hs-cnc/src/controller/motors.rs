@@ -369,7 +369,7 @@ impl<const N: usize> Controller<N> {
         match order.get(joined + 1) {
             Some((next, _)) => {
                 let to = self.engine.end()[2] + (next - offset);
-                self.move_z(to, now.speed);
+                self.move_up(to, now.speed);
                 self.adjust = Some(now);
                 true
             }
@@ -908,6 +908,7 @@ impl<const N: usize> Controller<N> {
                     false => Feels::Not(now.motor),
                 },
                 speed: if by < 0.0 { -now.speed } else { now.speed },
+                from: self.engine.position()[E],
                 hit: None,
             });
         }

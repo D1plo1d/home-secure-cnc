@@ -366,6 +366,11 @@ function asks(station, i) {
     return box(title, `${has(station, "printer") ? "For something that was printed here, leave it where it is: the file cuts at the same place of the bed as a print has it. For a sheet, lay it in" : "Lay the sheet in"}${needs?.sheet ? `: <strong>${esc(needs.sheet)}</strong>. Then` : ","} take the head to where the file has its zero${needs?.sheet ? ", its front left" : ""}, and set it. The edge it shows without the beam. ${station.laser?.lid === false ? `Goggles on, everybody in the room: made for ${station.laser.type === "co2" ? "10,600 nm" : "the wavelength on the laser"}.` : "Then shut the lid."}${strongest}${live.heat[0] > 100 ? " The print head is still hot: it cools at the side first, so that it does not drip on the sheet." : ""}</p><p class="small"><strong>Stay with it while it cuts.</strong> What it cuts can catch fire, and an app cannot put that out.`,
       act("laser-start", sure ? "I am next to it: start" : "Start cutting", `data-file="${work.file}"`) + act("frame", "Show the edge", "", false) + act("open", "Move or set the zero", "", false));
   }
+  if (work.is === "setup" && toolOf(station) === "needle") {
+    const { needs } = shop.files.find((f) => f.id === work.file) || {};
+    return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? `Lay in what it says: ${esc(needs?.sheet || "the boards and the tapes")}.${bitsOf(needs).length ? `</p><p class="small">${bitsOf(needs).map(esc).join("<br>")}</p><p class="small">` : " "}The zero is where the needle touches the front left corner of the jig.` : "First let the machine find its place.",
+      (live.homed ? act("setup-done", "Start") : act("home", "Home", 'data-axes="7"')) + act("open", "Move or set the zero", "", false));
+  }
   if (work.is === "setup") {
     const { needs } = shop.files.find((f) => f.id === work.file) || {}, [bit, ...later] = bitsOf(needs);
     return box(`Set up for ${esc(work.name || "the next job")}`, live.homed ? `Clamp the stock${needs?.sheet ? `: <strong>${esc(needs.sheet)}</strong>` : ""}${bit ? `, and put in the <strong>${esc(bit)}</strong>. The file has its zero at the front left corner of the stock, on top: set it there.${later.length ? ` Later it asks for the ${later.map(esc).join(", and the ")}.` : ""}` : ", and set the zero where the file has its own."}` : "First let the machine find its place.",
@@ -946,6 +951,7 @@ function found({ screws = [], screwTurn = 0.5, live: { told } }) {
   const mm = (v) => `${(v / 1000).toFixed(3)} mm`, box = (title, lines) => `<div class="group" id="told"><div><p>${title}</p>${lines.map((line) => `<p class="muted small figures">${line}</p>`).join("")}</div></div>`;
   if (told.probe) return box(`The bed is at ${mm(told.probe[2])}`, [`At X ${Math.round(told.probe[0] / 1000)}, Y ${Math.round(told.probe[1] / 1000)}`]);
   if (told.accuracy) return box(`The probe is off by ${mm(told.accuracy[4])}`, [`From ${mm(told.accuracy[1])} to ${mm(told.accuracy[0])}, ${mm(told.accuracy[2])} on average`]);
+  if (told.offset !== undefined) return box(`The nozzle goes ${mm(Math.abs(told.offset))} ${told.offset < 0 ? "lower" : "higher"}`, ["That is what it found out about how high it is over its probe."]);
   if (told.tilt) return box("The bed leans", [`${mm(told.tilt[0] * 100)} for 100 mm to the right, ${mm(told.tilt[1] * 100)} for 100 mm to the back`, "The nozzle follows it until the machine is switched off. To keep that, write it into its settings:", `x_adjust: ${(told.tilt[0] / 1e6).toFixed(6)}, y_adjust: ${(told.tilt[1] / 1e6).toFixed(6)}, z_adjust: ${(told.tilt[2] / 1000).toFixed(4)}`]);
   if (told.skew) return box("How far its axes are from square", ["XY", "XZ", "YZ"].filter((_, k) => told.skew[k] || !k).map((name) => `${name}: ${(told.skew[["XY", "XZ", "YZ"].indexOf(name)] / 1e6).toFixed(6)}`));
   if (!told.screws) return "";
@@ -984,13 +990,13 @@ function behind(live) {
 }
 
 function stationSheet(i) {
-  const station = shop.stations[i], { live } = station, prints = has(station, "printer"), mill = !prints, laser = has(station, "laser"), cuts = laser || has(station, "mill"), flat = !station.size[2];
-  const free = live.state === "idle" || (live.state === "waiting" && live.uses === "mill"), busy = !free || station.guide;
+  const station = shop.stations[i], { live } = station, prints = has(station, "printer"), mill = !prints, laser = has(station, "laser"), picks = has(station, "needle"), cuts = laser || has(station, "mill") || picks, flat = !station.size[2];
+  const free = live.state === "idle" || (live.state === "waiting" && /mill|needle/.test(live.uses)), busy = !free || station.guide;
   const jog = (label, x, y, z) => `<button data-act="jog" data-i="${i}" data-by="${x},${y},${z}" ${busy || !live.homed ? "disabled" : ""}>${label}</button>`;
   const heat = (name, which) => `<div class="row"><div class="grow"><p>${name}</p><p class="muted small figures">${Math.round(live.heat[which])} °C${live.want[which] ? `, set to ${Math.round(live.want[which])}` : ""}</p></div>
     <div style="width:5.5rem"><input type="number" inputmode="numeric" min="0" max="300" id="heat${which}" placeholder="°C" aria-label="${name}, °C"></div><button class="side" data-act="heat" data-i="${i}" data-which="${which}">Set</button></div>`;
   const place = live.pos.map((p, k) => (p - live.zero[k]).toFixed(1));
-  return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && "3D printer", laser && "laser cutter", has(station, "mill") && "CNC machine"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
+  return `${heading(esc(station.name))}<p class="muted small">${esc(station.tools.length < 2 && station.model || [prints && "3D printer", laser && "laser cutter", has(station, "mill") && "CNC machine", picks && "pick and place"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()))} · ${sizeWords(station)}${mill ? "" : ` · ${station.nozzle / 1000} mm nozzle`}</p>
     ${mill ? "" : `<div class="group"><div class="row"><div class="grow"><p>Loaded</p><p class="muted small">${station.loaded ? material(station.loaded) : "Nothing"}${station.roll ? ` · ${esc(station.roll.id)}` : ""}${live.roll === undefined || !station.roll ? "" : ` · about ${amount(live.roll, station.roll.weight)} left`}</p></div><button class="side" data-act="material" data-i="${i}" ${live.state === "running" ? "disabled" : ""}>Change</button></div>
       <div><p>Starting the next print</p><div class="kinds" style="margin:.5rem 0" role="group" aria-label="Starting the next print">${[[0, "By itself"], [1, "When I press Print"]].map(([hand, words]) => `<button data-act="hand" data-i="${i}" data-hand="${hand}" aria-pressed="${station.hand === !!hand}">${words}</button>`).join("")}</div>
         <p class="muted small">${station.belt ? (station.hand ? "Each print stays on the belt until you have seen it, and the next one waits for you." : "Each print goes off the end of the belt, and the next one starts. It needs you for filament when a roll is empty, and if something goes wrong.") : station.hand ? "Every print waits for you." : "The next one starts as soon as you say that the bed is empty."}</p></div>
@@ -1012,9 +1018,9 @@ function stationSheet(i) {
     <div class="group"><div class="row"><div class="grow"><p>Rest</p><p class="muted small">Gets nothing new to make</p></div><button class="side" role="switch" aria-checked="${station.resting}" aria-label="Rest" data-act="rest" data-i="${i}">${station.resting ? "On" : "Off"}</button></div>
       ${shop.screen && !station.at.device ? `<div class="row"><div class="grow"><p>Buttons on its screen</p><p class="muted small">${shop.screen === "open" ? laser && !prints ? "Whoever stands there can start, pause and stop it" : "Whoever stands there can pause a print and change the filament" : "Only Stop works there"}</p></div><button class="side" role="switch" aria-checked="${shop.screen === "open"}" aria-label="Buttons on its screen" data-act="lock-screen" data-lock="${+(shop.screen === "open")}">${shop.screen === "open" ? "On" : "Off"}</button></div>` : ""}</div>
     ${!station.at.device && i === 0 && station.kind === "printer" || shop.lapses && !station.at.device ? `<div class="group">${!station.at.device && i === 0 ? `<button style="width:100%;text-align:left" data-act="look-through" data-i="${i}">Camera<p class="muted small">${shop.through ? esc(shop.through.name) : shop.camera ? "The one plugged into it" : "Have a Home Secure camera look at it"}</p></button>` : ""}${!station.at.device && watched(station, i) ? filmed(station, i) : ""}<button style="width:100%;text-align:left" data-act="lapses">Time lapses<p class="muted small">${shop.lapses ? many(shop.lapses, "print") : "None yet"}</p></button></div>` : ""}
-    ${shop.slicer && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
+    ${shop.slicer && !station.at.device ? `<div class="group">${[prints && ["print", "Slicer"], laser && ["cut", "Slicer for the laser"], has(station, "mill") && ["mill", "Slicer for the mill"], (picks || has(station, "mill")) && ["board", "Circuit boards"], !(cuts && !prints && !has(station, "mill")) && ["step", "STEP files"], ["lists", "Printers and filaments"]].filter(Boolean).map(([what, label]) => `<button style="width:100%;text-align:left" data-act="slicer" data-what="${what}">${label}<p class="muted small">${slicerLine(what)}</p></button>`).join("")}</div>` : ""}
     ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
-    ${station.own ? `<div class="group">${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
+    ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
@@ -1362,7 +1368,8 @@ const needsLine = (n) => [n.lit && `${Math.round(n.lit[2] - n.lit[0])} × ${Math
 const GCODE = ".gcode,.gco,.g,.nc,.ngc,.cnc,.tap", MODELS = ".stl,.obj,.3mf,.step,.stp";
 // Phones that do not know these endings go by the kind of file.
 const hasOne = (tool) => !!shop?.stations.some((s) => has(s, tool));
-const accept = () => (hasOne("laser") || hasOne("mill") ? ".svg,.dxf,image/svg+xml,image/vnd.dxf," : "") + (shop?.slicer ? `.assembly,application/zip,${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
+const BOARD = /\.(gbr|ger|pho|g[tb][lspo]|gko|gm[l\d]?|cmp|sol|drl|drd|xln|exc|brd|kicad_pcb|pos|csv)$/i;
+const accept = () => (hasOne("mill") || hasOne("needle") ? ".gbr,.ger,.gtl,.gbl,.gko,.gm1,.drl,.xln,.brd,.kicad_pcb,.pos,.csv," : "") + (hasOne("laser") || hasOne("mill") ? ".svg,.dxf,image/svg+xml,image/vnd.dxf," : "") + (shop?.slicer ? `.assembly,application/zip,${MODELS},${GCODE},model/stl,model/obj,model/3mf,application/octet-stream,text/plain` : GCODE);
 
 // A machine by its number here, as devices name it to each other.
 const which = (i) => { const { device, no: number } = shop.stations[i].at; return { device: bytesOf(device || shop.group?.me || "0".repeat(16)), number }; };
@@ -1466,6 +1473,7 @@ const SLICERS = {
   step: { role: 2, is: () => shop.reads, part: "reader.pack", file: "step", id: "reader", none: "What reads STEP files is not here yet", does: "It makes a STEP file into a model that can be printed or milled.", called: "What reads STEP files" },
   cut: { role: 3, is: () => shop.cuts, part: "laser.pack", file: "laser", id: "cutter", none: "There is no slicer for lasers here yet", does: "It makes drawings into something that a laser can cut.", called: "The slicer for lasers" },
   lists: { role: 4, is: () => shop.lists, part: "lists.pack", file: "lists", id: "lists", none: "The lists are not here yet", does: "They are the printers that a setup can begin with, and the filaments that have a barcode.", called: "Printers and filaments" },
+  board: { role: 5, is: () => shop.boards, part: "board.pack", file: "board", id: "boarder", none: "What makes circuit boards is not here yet", does: "It makes the files of a circuit board into something that a mill can cut, and lists of parts into something that a needle can put on.", called: "The slicer for circuit boards" },
 };
 const packs = new Map(); // What this browser has, by its SHA-256, as far as it has been looked at.
 /** Looks whether the browser has kept it from another time. */
@@ -1700,7 +1708,7 @@ async function stock() {
   const quiet = async () => { while (document.hidden || typeof getting?.part === "number" || shop.stations.some((s) => !s.at.device && !["idle", "waiting", "stopped"].includes(s.live.state))) await pause(3000); };
   try {
     // First those that are here already.
-    for (const what of new Set([...taken.keys(), "lists", "print", "cut", "mill", "step"])) {
+    for (const what of new Set([...taken.keys(), "lists", "print", "cut", "mill", "step", "board"])) {
       const { is } = SLICERS[what];
       for (let tries = 0; tries < 3; tries += 1) {
         await quiet();
@@ -1751,7 +1759,7 @@ function chooseSlicer() {
 // takes a moment to unpack.
 
 const FENCE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:">`;
-const benches = { print: null, cut: null, mill: null, step: null }; // The frame, which slicer is in it, and what it is open for.
+const benches = { print: null, cut: null, mill: null, step: null, board: null }; // The frame, which slicer is in it, and what it is open for.
 function newBench(what) {
   benches[what]?.element.remove();
   const { sha, name, interface: needs } = SLICERS[what].is(), element = document.createElement("iframe"), { port1: port, port2 } = new MessageChannel();
@@ -1790,7 +1798,10 @@ function newBench(what) {
 const machines = (by) => shop.stations.map((s) => ({
   name: s.name, kind: s.kind, tools: s.tools, scale: s.scale, spindle: s.spindle, laser: s.laser, model: s.model, cura: s.cura, size: s.size, min: s.min, area: s.area, round: s.round, belt: s.belt, nozzle: s.nozzle, finest: s.finest, heat: s.heat,
   idle: s.live.state === "idle", loaded: s.loaded && { kind: s.loaded.kind, colour: s.loaded.colour, called: colourName(s.loaded.colour) },
-  profile: by === "Laser" || by === "Mill" ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
+  needle: has(s, "needle") ? { turns: !!s.turns, vacuum: !!s.things?.some((thing) => thing.is === "output_pin vacuum") } : undefined,
+  // From its zero, if it knows where it is and has the tool that this is about in use.
+  at: s.live.homed && s.live.uses === (has(s, "needle") ? "needle" : s.kind) ? s.live.pos.map((p, k) => p - s.live.zero[k]) : undefined,
+  profile: /^(Laser|Mill|Boards)$/.test(by) ? s.sheets : profileBy(s.slicing)[0] === by ? profileBy(s.slicing)[1] : "",
 }));
 // Every slicer has its own way to say how a machine is sliced for, so its name is in front: that was Cura before there were others.
 function profileBy(slicing = "") { const at = slicing.indexOf("\n"); return at < 0 ? ["Cura", slicing] : [slicing.slice(0, at), slicing.slice(at + 1)]; }
@@ -1904,7 +1915,7 @@ async function serve(mine, m, going) {
 }
 
 /** How models are sliced for one printer, whatever they are. */
-function profile(i) { if (hasSlicer(() => profile(i))) return openBench("print", { open: "profile", machine: i }); }
+function profile(i, what = "print") { if (hasSlicer(() => profile(i, what), what)) return openBench(what, { open: "profile", machine: i }); }
 async function prepare(files, what = "print") {
   if (!hasSlicer(() => prepare(files, what), what)) return;
   let models = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
@@ -1935,7 +1946,14 @@ function makeWith(files, ways, none) {
 
 let adding = null;
 async function add(list) {
-  const every = [...list].filter((f) => f.size > 0), kits = every.filter((f) => /\.(assembly|zip)$/i.test(f.name)), all = every.filter((f) => !kits.includes(f));
+  const every = [...list].filter((f) => f.size > 0), makes = hasOne("mill") || hasOne("needle"), boards = [], kits = [];
+  for (const f of every) {
+    // An archive is an assembly if it says so, and else what a program for circuit boards has written.
+    const packed = /\.(assembly|zip)$/i.test(f.name), kit = packed && (!makes || /assembly$/i.test(f.name) || new TextDecoder("latin1").decode(await f.arrayBuffer()).includes("assembly.json"));
+    if (kit) kits.push(f); else if (packed || makes && (BOARD.test(f.name) || /\.txt$/i.test(f.name) && every.some((other) => BOARD.test(other.name)))) boards.push(f);
+  }
+  const all = every.filter((f) => !kits.includes(f) && !boards.includes(f));
+  if (boards.length) await makeWith(boards, [["board"]]);
   if (kits.length) {
     try { await (await script("assembly.js", "hsAssembly")).open(kits[0]); if (kits.length > 1) toast("One assembly at a time: add the other afterwards"); } catch (error) { toast(`${kits[0].name}: ${error.message}`); }
   }
@@ -2043,7 +2061,7 @@ const ACTS = {
   "job-remove": async (d) => { if (dropping !== d.key) { dropping = d.key; sheet?.(); return; } const { name } = findJob(d.key); dropping = null; close(); await changeJob(d.key, { remove: {} }); toast(`${name} is removed`); },
   open: (d) => { leaving = null; open(() => stationSheet(+d.i)); },
   setup: async (d) => { close(); toast("One moment…"); await (await script("setup.js", "hsSetup")).open(d.i === undefined ? null : +d.i, d.at); $("toast").classList.remove("on"); },
-  slicing: (d) => profile(+d.i),
+  slicing: (d) => profile(+d.i), jig: (d) => profile(+d.i, "board"),
   "make-with": async (d) => { const { files } = making; making = null; close(); await prepare(files, d.what); },
   slicer: (d) => aboutSlicer(null, d.what), "slicer-get": () => getSlicer(), "slicer-new": () => giveSlicer(() => fetchSlicer(false)), "slicer-file": chooseSlicer,
   "slicer-anyway": () => { const { doubt } = getting; return giveSlicer(async () => doubt.file, true); }, "slicer-leave": () => { getting.doubt = null; sheet?.(); },
@@ -2153,7 +2171,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

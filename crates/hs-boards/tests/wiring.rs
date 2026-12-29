@@ -123,6 +123,25 @@ fn a_mainboard_keeps_everything() {
     assert_eq!(side, [pin("PB10", 0, true)]);
 }
 
+/// The pins of the bus are free then, also for the filament's own motor.
+#[test]
+fn a_bus_can_be_behind_the_usb_port() {
+    let wiring = read("filament_path: 80", "canbus: usb").unwrap();
+    assert!(wiring.is_bus_on_usb && wiring.needs_usb() && wiring.usb().is_none());
+    let motor = |text: &str| {
+        let text = text.replace("filament_path: 80", "filament_path: 80\ncanbus: usb");
+        let text = text.replace("step_pin: EBB:PD0", "step_pin: PD0");
+        let text = text.replace("dir_pin: !EBB: PD1", "dir_pin: PD1");
+        let text = text.replace("enable_pin: !EBB:PD2", "enable_pin: PD2");
+        text.replace("uart_pin: EBB:PB9", "uart_pin: PB9")
+    };
+    let wiring = read_text(&motor(&printer())).unwrap();
+    assert!(!wiring.takes().motors[3]);
+    let one = read("canbus_uuid: ef8cf24c2b30", "serial: usb:30FF").unwrap();
+    assert_eq!(one.usb(), Some((0, Some("30FF"))));
+    assert!(one.needs_usb() && !read("80", "81").unwrap().needs_usb());
+}
+
 #[test]
 fn what_it_cannot_do_is_said() {
     let wrong = |from: &str, to: &str, section: &str, key: &str, why: Why| {
@@ -157,6 +176,19 @@ fn what_it_cannot_do_is_said() {
         "mcu",
         "serial",
         Clash,
+    );
+    // There is one USB port, for one board or for an adapter to the bus.
+    let usb = "[mcu TWO]\nserial: usb\n[mcu EBB]\nserial: usb:30FF\n";
+    let is = "[mcu EBB]\ncanbus_uuid: ef8cf24c2b30\n";
+    wrong(is, usb, "mcu", "serial", Unsupported);
+    let both = "canbus: usb\nfilament_path: 80\n[mcu TWO]\nserial: usb";
+    wrong("filament_path: 80", both, "mcu", "serial", Unsupported);
+    wrong(
+        "filament_path: 80",
+        "canbus: can0",
+        "home_secure",
+        "canbus",
+        Unsupported,
     );
     // Two boards at one place, and more than there is room for.
     let two = "[mcu TWO]\ncanbus_uuid: ef8cf24c2b30\n[mcu EBB]";

@@ -42,7 +42,7 @@ pub fn printer_profile() -> Profile {
     engine.machine.pressure_smooth = 0.04;
     Profile {
         tools: Tools::only(Kind::Printer),
-        offset: [[0.0; 2]; 3],
+        offset: [[0.0; 2]; 4],
         engine,
         home_order: [0, 1, 2],
         home: [
@@ -51,6 +51,7 @@ pub fn printer_profile() -> Profile {
             home(0.0, 8.0, 2.0),
         ],
         home_z_over: Some([125.0, 125.0]),
+        hop: [0.0, 15.0, 50.0],
         probe: None,
         bed: None,
         belt: None,
@@ -93,6 +94,7 @@ pub fn printer_profile() -> Profile {
         retract: 2.0,
         spindle: 0.0,
         laser: None,
+        turns: false,
         sensor: FilamentSensor::Switch,
         shaping: None,
         retraction: None,
@@ -288,8 +290,15 @@ pub struct Machine<const N: usize = 128> {
     pub outputs: Outputs,
     /// How high what the probe touches is, in the machine.
     pub plate: f64,
+    /// How high the top of what is milled is at each place, in the machine, if the tool touches
+    /// it off by itself.
+    pub stock: Option<fn(f64, f64) -> f64>,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
+    /// How much higher the nozzle is when its probe feels something than the settings say.
+    pub probe_off: f64,
+    /// Where something feels the nozzle pressing on it, and how high that is.
+    pub pad: Option<([f64; 2], f64)>,
     /// Whether the probe's pin is out, when it was told to be last, and how long the
     /// touch it felt still shows.
     pin: (bool, bool, u32),
@@ -395,7 +404,10 @@ impl<const N: usize> Machine<N> {
             powers: VecDeque::new(),
             outputs: Outputs::default(),
             plate: f64::NEG_INFINITY,
+            stock: None,
             bed: |_, _| 0.0,
+            probe_off: 0.0,
+            pad: None,
             pin: (false, false, 0),
             dragged: 0,
             before: [start[0], start[1]],
@@ -613,10 +625,22 @@ impl<const N: usize> Machine<N> {
         self.controller.put_aside(place, warm)
     }
 
+    /// The axis that the head goes away from the bed along.
+    fn up(&self) -> usize {
+        if self.profile.belt.is_some() { 1 } else { 2 }
+    }
+
     /// Whether the probe feels the bed, with the head at `at`.
     fn feel(&mut self, probe: Probe, at: [f64; 4]) -> bool {
         let there = [0, 1].map(|i| at[i] + f64::from(probe.offset[i]));
-        let touches = at[2] - f64::from(probe.height) <= (self.bed)(there[0], there[1]);
+        let up = match self.up() {
+            // How far the nozzle is from a belt.
+            1 => at[1],
+            // Where the probe is a gantry may be higher than where the nozzle is.
+            _ => at[2] + self.askew(there) - self.askew([at[0], at[1]]),
+        };
+        let touches =
+            up - f64::from(probe.height) - self.probe_off <= (self.bed)(there[0], there[1]);
         if !probe.pin {
             return touches;
         }
@@ -649,7 +673,7 @@ impl<const N: usize> Machine<N> {
         }
         self.fed_before = at[3];
         let mut inputs = Inputs {
-            probe: at[2] <= self.plate,
+            probe: at[2] <= self.plate || self.stock.is_some_and(|top| at[2] <= top(at[0], at[1])),
             no_filament: self.no_filament,
             // The pin changes every 3 mm, as those that can be bought do.
             wheel: self.went_by % 6.0 >= 3.0,
@@ -704,10 +728,14 @@ impl<const N: usize> Machine<N> {
             let end = self.ends[line];
             inputs.more[i] = self.switches && if home.at_max { at >= end } else { at <= end };
         }
+        if let Some((place, height)) = self.pad {
+            let near = (0..2).all(|i| (at[i] - place[i]).abs() < 4.0);
+            inputs.presses.0 = near && at[2] <= height;
+        }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);
             if probe.homes {
-                inputs.home[2] = felt;
+                inputs.home[self.up()] = felt;
             } else {
                 inputs.probe |= felt;
             }

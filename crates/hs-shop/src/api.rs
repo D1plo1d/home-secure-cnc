@@ -732,7 +732,7 @@ impl<F: Files> Shop<F> {
             j.count("lapses", self.lapses.all().count() as u32);
             for (role, name) in Role::ALL
                 .into_iter()
-                .zip(["pack", "mills", "reads", "cuts", "lists"])
+                .zip(["pack", "mills", "reads", "cuts", "lists", "boards"])
             {
                 let (here, wanted) = (self.release_here(role), self.release_wanted(role));
                 let known = self.release_known(role);
@@ -924,6 +924,9 @@ impl<F: Files> Shop<F> {
         j.count("finest", can.finest.into());
         j.number("spindle", can.spindle);
         j.number("scale", can.scale);
+        if station.config.turns {
+            j.yes("turns", true);
+        }
         j.yes("resting", station.resting);
         if let Some(loaded) = &station.loaded {
             j.object("loaded", |j| write_material(j, loaded));
@@ -1233,6 +1236,7 @@ fn kind(kind: Kind) -> &'static str {
         Kind::Printer => "printer",
         Kind::Mill => "mill",
         Kind::Laser => "laser",
+        Kind::Needle => "needle",
     }
 }
 
@@ -1322,6 +1326,7 @@ fn told(j: &mut Json, status: &Status) {
             }
             // Much less than a micrometre for each millimetre counts.
             Told::Tilt([x, y, z]) => all(j, "tilt", &[1000.0 * x, 1000.0 * y, z]),
+            Told::Offset(off) => j.number("offset", 1000.0 * off),
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
         }
     });

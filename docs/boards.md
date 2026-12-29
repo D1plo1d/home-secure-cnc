@@ -20,14 +20,24 @@ wired to this chip yet.
 | | 120 Ω between CANH and CANL | at both ends. Most head boards have it as a jumper, and most small transceiver boards have it soldered on |
 | Serial wire 1 | what the board hears on, and what it says on | GPIO14 and GPIO15 |
 | Serial wire 2 | the same of another board | GPIO16 and GPIO17 |
+| USB | a board's own cable, or an adapter's | the USB socket that is called USB@HS |
 | All | ground | of this chip's board, the other boards and the power supply together |
+
+There is one USB port, for one board or for one adapter to the CAN bus, and no webcam goes on it then. It gives out no 5 V: a
+board has its own power, and an adapter needs it from elsewhere. If the port changes hands, from a webcam to a board,
+the printer starts anew by itself.
+
+**A CAN bus over USB** needs no transceiver here. It is behind an adapter that Linux would call `gs_usb`
+(candleLight, CANable with that firmware, BTT's U2C), or behind a mainboard whose Klipper was made as a "USB to CAN bus
+bridge". The app asks which it is.
 
 These are pins of motors: GPIO12 and 13 of the extruder's, 14 and 15 of X's, 16 and 17 of Y's. So a way can only be
 used if that motor is on one of the printer's own boards.
 
 A board needs a Klipper for the way that it is wired, as for any printer with Klipper
 ([CAN](https://www.klipper3d.org/CANBUS.html)). For a serial wire that is one for the port whose pins are
-used, at 250,000 baud. How fast a CAN bus is does not have to be said: 1,000,000, 500,000
+used, at 250,000 baud or as fast as it goes: with four motors for Z on one wire 250,000 are too few, and the app
+takes 1,000,000 unless told otherwise (`baud`). How fast a CAN bus is does not have to be said: 1,000,000, 500,000
 and 250,000 bits a second are tried one after another.
 
 ## Settings
@@ -64,6 +74,8 @@ uart_pin: EBB:PA15
 run_current: 0.65
 ```
 
+`canbus: usb` in `[home_secure]` says that the CAN bus is over USB.
+
 A board is used if it has a `canbus_uuid`, or one of these for its `serial`: `uart1`, `uart2`, `usb`, or `usb:` and a
 part of its serial number. Any other `serial` is another computer's, and the pins without a name are this chip's then.
 
@@ -73,6 +85,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What drives them | TMC2130, 2208, 2209, 2240 and 5160, by one wire or four, also several on the same wires. `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A TMC2660 is not supported |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
 | Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu` |
+| More motors for Z | `[stepper_z1]` to `[stepper_z3]`, with [`[quad_gantry_level]` or `[z_tilt]`](#a-gantry-that-gets-level) |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
 | `[board_pins]` | other names for pins |
@@ -89,6 +102,53 @@ others have of the way that is left would push the head against the frame. So th
 `driver_SGTHRS` (`driver_SGT` for some) says how hard it has to be held, and `homing_speed` how fast it goes. Both
 are the printer's own, and those of its maker fit.
 
+## A gantry that gets level
+
+With `[quad_gantry_level]` or `[z_tilt]` in the settings, `QUAD_GANTRY_LEVEL` and `Z_TILT_ADJUST` feel the bed at the
+`points`, and each of Z's motors then goes as far as its corner has to, one set after another, until what is felt is
+within `retry_tolerance`. The sums are Klipper's. It is given up with more than `max_adjust` or if it gets worse. A macro
+sees `printer.quad_gantry_level.applied`. More than one motor for Z has to be on boards of the printer's own: here there are pins for one.
+
+## A nozzle that finds out how high it is
+
+Sovol's `[probe_pressure]` and `[z_offset_calibration]`: the nozzle presses on a pad beside the bed, twice, and then the
+probe feels the same place. The difference is how high the nozzle is over the probe. `Z_OFFSET_CALIBRATION` does it, and
+Sovol's own macros as they come.
+
+## A belt that the nozzle feels
+
+IdeaFormer's IR3 V2 has a print head that goes away from its belt along Y, at 45°, and whose nozzle feels that it touches.
+IdeaFormer changed Klipper for that; here the same settings work:
+
+- Y homes by `endstop_pin: probe:y_virtual_endstop`, with `[smart_effector]` or `[probe]`.
+- `[bed_mesh]` has one row across the belt (`probe_count: 6,1`, `horizontal_move_y`), and Y follows it all along.
+- `z_hop` of `[safe_z_home]` goes away from the belt, along Y, before anything homes.
+- `z_offset` is where Y is when the nozzle is felt. The app finds that out with a sheet of paper.
+
+Not there: IdeaFormer's `SET_PROTECT_ON`, which stops a print when the nozzle is felt to knock on the belt in a certain
+rhythm. It is off there too unless somebody turns it on.
+
+## Two printers as they come
+
+`tools/own-board/makers.mjs` prints with the settings and macros that are published for these, without a change but for
+what is said here, in simulation and beside Klipper's own code. **Nobody has wired one of them up yet.** Take the
+printer off the mains before you do.
+
+| | Sovol SV08 | IdeaFormer IR3 V2 |
+|---|---|---|
+| Its boards | a mainboard with X, Y, Z's four motors and the bed; one on the head | a mainboard with X, Y, the belt and its heater; one on the head |
+| How they were connected | both on a `serial` of its computer | both on one CAN bus |
+| Here | the mainboard on serial wire 1, the head's own USB cable in the USB socket | the CAN bus, with a transceiver or an adapter |
+| To do first | Klipper for the mainboard, made for the serial port whose pins you can get at, at 1000000 baud | if its mainboard was the bridge between USB and the bus, Klipper for it that is on the bus itself |
+| What the app asks | how each board is connected, and how far filament has to go | how the bus is connected, that, and how far the belt goes on after a part |
+
+What is checked: homing, for the SV08 without switches; levelling its gantry and finding its nozzle's height; the row
+across the IR3's belt; a print with a pause; their start and end macros. The simulated machines are crooked on purpose, and the layers
+come out within 0.01 mm of where they belong.
+
+**Not there** on either: measuring for input shaping with the accelerometer on the head (`SHAPER_CALIBRATE`). The numbers in
+`[input_shaper]` are used.
+
 ## How it works
 
 `crates/hs-boards` is all of what is said, without I/O.
@@ -98,6 +158,9 @@ are the printer's own, and those of its maker fit.
   every version of Klipper.
 - `Program` is made out of both: everything that the board is told at first, and what it calls each thing.
 - `Boards` is on the core with the motors, and says it. It neither asks for memory nor gives any back.
+
+`crates/hs-usb` is what a board or an adapter is on USB. That runs on the core with the motors as well
+(`firmware/src/usb.rs`), by an interrupt, so that no step is late because the other core is busy.
 
 **Clocks.** A board has its own, and it does not run quite as fast as ours. How the two go together is made
 out from questions and answers all the time, the way Klipper does.
@@ -136,6 +199,7 @@ the cable is cut or this chip hangs.
 `tools/own-board/build.sh` builds Klipper's own code for boards for this computer, with a chip, a CAN bus, a serial wire
 and drivers that are not there. `tools/motion-sim/tests/boards.rs` runs them beside the simulated machine, with clocks that are
 37 parts in a million off, and measures what their pins do. CI does so with Klipper v0.12.0 (2023), v0.13.0 (2025) and that of December 2026.
+`crates/hs-usb/tests/klipper.rs` greets Klipper's own USB code, as a serial port and as a bridge.
 `tools/klipper/drivers.py` sets up a thousand made-up drivers with Klipper's code and with this.
 
 | | |

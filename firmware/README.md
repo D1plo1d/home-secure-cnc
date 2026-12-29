@@ -49,7 +49,7 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
-- **Stacks.** Core 1 has 84 kB, and what is large (the plan, what the filters remember) is in a
+- **Stacks.** Core 1 has 90 kB, and what is large (the plan, what the filters remember) is in a
   `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
   get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB
@@ -98,10 +98,10 @@ transistors.
 
 | Pin | To |
 |---|---|
-| GPIO14, 15 | X: step, direction |
-| GPIO16, 17 | Y: step, direction |
+| GPIO14, 15 | X: step, direction. Or a serial wire to a board of the printer's own |
+| GPIO16, 17 | Y: step, direction. Or another such wire |
 | GPIO18, 19 | Z: step, direction |
-| GPIO12, 13 | Extruder: step, direction. With [a print head on a CAN bus](../docs/boards.md#wiring): TXD and RXD of its transceiver |
+| GPIO12, 13 | Extruder: step, direction. With [boards on a CAN bus](../docs/boards.md#wiring): TXD and RXD of its transceiver |
 | GPIO11 | All drivers' enable, low for on |
 | GPIO4, 5, 6 | Switches of X, Y and Z, closed to ground |
 | GPIO7 | The filament's switch or wheel |
@@ -118,7 +118,8 @@ transistors.
 | On the board | The holder for an SD card (GPIO20 to 25), and KEY (GPIO43) as the button |
 
 GPIO58 and 59 are on the small header for a serial adapter, as TX0 and RX0. Flash the board over
-its USB@FS port. Its other one, USB@HS, is where a webcam goes; it gives out no 5 V, which the
+its USB@FS port. Its other one, USB@HS, is where a webcam goes, or
+[a board of the printer's own](../docs/boards.md#wiring); it gives out no 5 V, which the
 webcam needs from elsewhere.
 
 Without a laser, a probe or a switch for the filament their pins can do something else, which
