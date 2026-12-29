@@ -498,6 +498,11 @@ fn is_cut(kind: Kind, z: &str, job: &str, times: usize) -> [usize; 2] {
     let mut heads = [0; 2];
     for n in 0..times {
         random = random.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        // One after the other, where there are two.
+        let in_use = |i: &usize| whole.places[*i].map(|place| usize::from(place.head));
+        let own = known.iter().copied().filter(|i| in_use(i) == Some(n % 2));
+        let own: Vec<usize> = own.collect();
+        let known = if own.len() > 100 { &own } else { &known };
         let at = known[(random >> 8) as usize % (known.len() - 11)];
         // What was written down last is up to a second old.
         let ms = at * 100 + (random >> 4) as usize % 1000;
