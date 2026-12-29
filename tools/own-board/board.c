@@ -495,11 +495,16 @@ shakes_get(uint8_t at)
     if (kind == ADXL345 && at == 0x39)
         return shakes.count;
     if ((kind == LIS2DW || kind == LIS3DH) && at == 0x2f)
-        return shakes.count == 32 ? 0x40 | 31 : shakes.count;
+        return shakes.count == 32 ? 0x40 | 31
+            : kind == LIS3DH && !shakes.count ? 0x20 : shakes.count;
     if (kind == BMI160 && (at == 0x22 || at == 0x23))
         return at == 0x22 ? bytes : bytes >> 8;
     if (is_high && !shakes_bank(at) && (at == first - 2 || at == first - 1))
         return at == first - 2 ? bytes >> 8 : bytes;
+    static const uint8_t ids[][2] = { { 0x00, 0xe5 }, { 0x0f, 0x44 }, { 0x0f, 0x33 }
+                                      , { 0x00, 0xd1 }, { 0x75, 0x71 }, { 0x00, 0xea } };
+    if (!shakes_bank(at) && at == ids[kind][0])
+        return ids[kind][1];
     return shakes.registers[shakes_bank(at)][at];
 }
 
@@ -730,10 +735,15 @@ void irq_enable(void) { }
 irqstatus_t irq_save(void) { return 0; }
 void irq_restore(irqstatus_t flag) { }
 
+static void exchange(void);
+
 void
 irq_poll(void)
 {
     now += 4;
+    // Klipper of 2024 asks an LIS2DW without a rest as long as that has nothing to say
+    if (now > until + CONFIG_CLOCK_FREQ / 1000 && until)
+        exchange();
     if (!timer_is_before(now, next_wake))
         next_wake = timer_dispatch_many();
 }

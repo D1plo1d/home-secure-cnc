@@ -139,7 +139,8 @@ of them. The app has it among the macros, as "Find out how the head shakes". Wha
 - The accelerometer is on a board of the printer's own: `[adxl345]`, `[lis2dw]`, `[lis3dh]`, `[bmi160]`, `[mpu9250]` or
   `[icm20948]`, with a name behind that or none. By four wires it has a `cs_pin`, and `spi_bus` or three
   `spi_software_…_pin`; by two `i2c_mcu`, `i2c_bus` and `i2c_address`, as in Klipper. An ADXL345 is only asked by four, and
-  the last two only by two. One that is wired to this chip, or to a Raspberry Pi, is not asked.
+  the last two only by two. All but the ADXL345 need a Klipper on the board from after
+  December 2023, and an LIS2DW a newer one still: that of 2024 reads only one in four of its samples, which is too few. One that is wired to this chip, or to a Raspberry Pi, is not asked.
 - `[resonance_tester]` says which that is and where the head is shaken: `accel_chip`, or `accel_chip_x` and `accel_chip_y` if
   the bed has one too, up to four `probe_points`, and the rest as in Klipper.
 - The head goes to and fro by a few centimetres. If there is no room for that, or the accelerometer stops talking, it comes

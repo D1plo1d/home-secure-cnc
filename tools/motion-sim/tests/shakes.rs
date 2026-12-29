@@ -164,10 +164,11 @@ fn whatever_measures_it() {
         let knows = std::fs::read_to_string(path.join("klipper-can/out/klipper.dict")).unwrap();
         let needs = match chip.split(' ').next().unwrap() {
             "lis3dh" => "lis_chip_type",
-            "lis2dw" if more.starts_with("i2c") => "lis_chip_type",
+            // That of 2024 only reads one in four of its samples. A newer one knows this one, too.
+            "lis2dw" => "config_bmi160",
             kind => &format!("config_{kind}"),
         };
-        if !knows.contains(needs) {
+        if !knows.contains(needs) || !knows.contains("sensor_bulk_data") {
             continue;
         }
         let wire = format!("canbus_uuid: {UUID}");
@@ -175,10 +176,9 @@ fn whatever_measures_it() {
             return;
         };
         machine.rings.as_mut().unwrap().samples_a_second = hertz;
-        let found = runs(&mut machine, "SHAPER_CALIBRATE\n");
+        let found = runs(&mut machine, "SHAPER_CALIBRATE AXIS=Y\n");
         println!("{chip} {more:?}");
         assert_eq!(machine.controller.status().ended, Some(Ended::Done));
-        suits(found[0], 52.0);
         suits(found[1], 37.0);
         // And once more.
         suits(runs(&mut machine, "SHAPER_CALIBRATE AXIS=X\n")[0], 52.0);
@@ -186,7 +186,13 @@ fn whatever_measures_it() {
         machine.boards.as_mut().unwrap().has_accelerometer = false;
         runs(&mut machine, "SHAPER_CALIBRATE\n");
         let ended = machine.controller.status().ended;
-        assert_eq!(ended, Some(Ended::Failed(Trouble::NoShake, 1)), "{chip}");
+        // A board of 2024 stops by itself if nobody answers on two wires.
+        let stops = more.starts_with("i2c") && !knows.contains("i2c_transfer");
+        let wanted = match stops {
+            true => Ended::Cancelled,
+            false => Ended::Failed(Trouble::NoShake, 1),
+        };
+        assert_eq!(ended, Some(wanted), "{chip}");
     }
 }
 

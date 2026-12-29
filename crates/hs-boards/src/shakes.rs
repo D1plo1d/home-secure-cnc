@@ -16,6 +16,8 @@ use crate::words::Say;
 const WAIT: usize = 192;
 /// It says something at least so often while it measures, in microseconds.
 const OFTEN: u64 = 200_000;
+/// How long it may take to say who it is, in microseconds.
+const ANSWERS: u64 = 300_000;
 /// How long the next that it is told waits, in microseconds: some want to be told slowly.
 const SLOWLY: u64 = 2000;
 
@@ -26,6 +28,9 @@ pub(crate) enum Next {
     Set(u8, u8),
     /// The same if it is spoken to by four wires.
     Four(u8, u8),
+    /// It says who it is, in this register. The board would never end reading some that are not
+    /// there.
+    Who(u8),
     /// It needs so many milliseconds.
     Wait(u8),
     /// The board asks it from now on, or no more.
@@ -48,18 +53,22 @@ struct Kind {
     /// How many samples a second it is told to take.
     hertz: f32,
     packs: Packs,
+    /// What it can call itself.
+    ids: &'static [u8],
     begins: &'static [Next],
     ends: &'static [Next],
 }
 
-use Next::{Ask, Four, Set, Wait};
+use Next::{Ask, Four, Set, Wait, Who};
 
 /// In the order of [`hs_cnc::ACCELEROMETERS`].
 const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 3200.0,
         packs: Packs::Tight,
+        ids: &[0xe5],
         begins: &[
+            Who(0x00),
             Set(0x2d, 0x00),
             Set(0x31, 0x0b),
             Set(0x38, 0x00),
@@ -73,7 +82,9 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 1600.0,
         packs: Packs::Low,
+        ids: &[0x44],
         begins: &[
+            Who(0x0f),
             // Nobody speaks to it by two wires.
             Four(0x21, 0x06),
             Set(0x25, 0x34),
@@ -87,7 +98,9 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 1344.0,
         packs: Packs::Low,
+        ids: &[0x33],
         begins: &[
+            Who(0x0f),
             Set(0x20, 0x97),
             Set(0x21, 0x00),
             Set(0x23, 0x38),
@@ -101,10 +114,12 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 1600.0,
         packs: Packs::Low,
+        ids: &[0xd1],
         begins: &[
             // Something is read, for it to know that there are four wires.
             Four(0xff, 0x00),
             Wait(10),
+            Who(0x00),
             Set(0x7e, 0x11),
             Wait(50),
             Set(0x40, 0x2c),
@@ -120,7 +135,9 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 4000.0,
         packs: Packs::High,
+        ids: &[0x68, 0x69, 0x70, 0x71, 0x73, 0x74, 0x75],
         begins: &[
+            Who(0x75),
             Set(0x6b, 0x00),
             Set(0x6c, 0x07),
             Wait(20),
@@ -139,8 +156,10 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
     Kind {
         hertz: 4500.0,
         packs: Packs::High,
+        ids: &[0xea],
         begins: &[
             Set(0x7f, 0x00),
+            Who(0x00),
             Set(0x06, 0x01),
             Set(0x07, 0x07),
             Set(0x7f, 0x20),
@@ -175,6 +194,8 @@ pub(crate) struct Shakes {
     does: Option<(bool, usize, u64)>,
     /// Nobody answers. The board would stop if it asked one that is not there by two wires.
     is_gone: bool,
+    /// Since when it is asked who it is.
+    asked: Option<u64>,
     /// What it has said, or that something of that got lost.
     pub samples: Vec<Option<[i16; 3]>>,
     /// The number that the next message has.
@@ -195,6 +216,7 @@ impl Shakes {
             is_on: false,
             does: None,
             is_gone: false,
+            asked: None,
             samples: Vec::with_capacity(WAIT),
             next: None,
             times: [0; 2],
@@ -204,7 +226,7 @@ impl Shakes {
 
     /// The board has started anew.
     pub fn forget(&mut self) {
-        (self.is_on, self.does) = (false, None);
+        (self.is_on, self.does, self.asked) = (false, None, None);
         self.begin();
     }
 
@@ -244,12 +266,25 @@ impl Shakes {
     /// There was no answer by its two wires.
     pub fn is_missing(&mut self) {
         if !self.is_on {
-            (self.does, self.is_gone) = (None, true);
+            (self.does, self.asked, self.is_gone) = (None, None, true);
+        }
+    }
+
+    /// It has said who it is.
+    pub fn is_called(&mut self, id: Option<u8>) {
+        if self.asked.take().is_some() && !id.is_some_and(|id| self.is().ids.contains(&id)) {
+            self.is_missing();
         }
     }
 
     /// What comes next, if it is time for that.
     pub fn next(&mut self, now: u64) -> Option<Next> {
+        if let Some(since) = self.asked {
+            if now.saturating_sub(since) > ANSWERS {
+                self.is_missing();
+            }
+            return None;
+        }
         if !self.is_due(now) {
             return None;
         }
@@ -264,8 +299,10 @@ impl Shakes {
             _ => SLOWLY,
         };
         self.does = Some((on, at + 1, now + wait));
-        if *next == Next::Ask {
-            self.is_on = on;
+        match next {
+            Next::Ask => self.is_on = on,
+            Next::Who(_) => self.asked = Some(now),
+            _ => {}
         }
         Some(*next)
     }
@@ -425,9 +462,26 @@ mod tests {
                 shakes.wanted = wanted;
                 let mut asks = 0;
                 for ms in 0..200 {
-                    asks += usize::from(shakes.next(ms * 1000) == Some(Next::Ask));
+                    match shakes.next(ms * 1000) {
+                        Some(Next::Ask) => asks += 1,
+                        Some(Next::Who(_)) => shakes.is_called(shakes.is().ids.first().copied()),
+                        _ => {}
+                    }
                 }
                 assert!(asks == 1 && shakes.is_on == wanted && !shakes.is_due(1 << 40));
+            }
+            // Another chip, or none, is never asked for samples.
+            for who in [Some(0xff), None] {
+                shakes.begin();
+                shakes.wanted = true;
+                for ms in 0..1000 {
+                    let next = shakes.next(ms * 1000);
+                    assert_ne!(next, Some(Next::Ask));
+                    if let (Some(Next::Who(_)), Some(_)) = (next, who) {
+                        shakes.is_called(who);
+                    }
+                }
+                assert!(shakes.is_gone && !shakes.is_due(1 << 40));
             }
         }
     }

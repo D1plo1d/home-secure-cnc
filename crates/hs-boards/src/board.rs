@@ -825,6 +825,15 @@ impl Board {
             Some(Next::Set(at, to) | Next::Four(at, to)) if !is_pair => {
                 self.tell(Say::SpiSend, &[(P::Oid, wires)], &[at, to]);
             }
+            Some(Next::Who(at)) if is_pair => {
+                let now = self.program.as_ref();
+                let now = now.is_some_and(|p| p.says[Say::PairSend as usize].is_some());
+                let say = if now { Say::PairSend } else { Say::OldPairRead };
+                self.tell(say, &[(P::Oid, wires), (P::ReadLen, 1)], &[at]);
+            }
+            Some(Next::Who(at)) => {
+                self.tell(Say::Spi, &[(P::Oid, wires)], &[at | 0x80, 0]);
+            }
             Some(Next::Ask) => {
                 // What a Klipper of before 2024 wants to know as well.
                 let clock = self.at(now + self.way.ahead()) as u32;
@@ -1468,6 +1477,14 @@ impl Board {
                 }
             }
             Hear::Uart | Hear::Spi => {
+                let shakes = self.program.as_mut().map(|p| &mut p.shakes);
+                let mut shakes = shakes.into_iter().flatten();
+                let is_it = |shakes: &&mut crate::shakes::Shakes| {
+                    hear == Hear::Spi && !shakes.is_pair && shakes.oids[1] == oid
+                };
+                if let Some(shakes) = shakes.find(is_it) {
+                    return shakes.is_called(bytes.get(1).copied());
+                }
                 // They have their turns, so it is the one that was asked. A write by one wire
                 // is confirmed by nothing at all.
                 let turn = self.turn;
@@ -1506,8 +1523,10 @@ impl Board {
                 let shakes = self.program.as_mut().map(|p| &mut p.shakes);
                 let mut shakes = shakes.into_iter().flatten();
                 let shakes = shakes.find(|shakes| shakes.is_pair && shakes.oids[1] == oid);
-                if let Some(shakes) = shakes.filter(|_| part(P::WiresSay) != 0) {
-                    shakes.is_missing();
+                match shakes {
+                    Some(shakes) if part(P::WiresSay) != 0 => shakes.is_missing(),
+                    Some(shakes) if !bytes.is_empty() => shakes.is_called(bytes.first().copied()),
+                    _ => {}
                 }
             }
             Hear::Shown => {

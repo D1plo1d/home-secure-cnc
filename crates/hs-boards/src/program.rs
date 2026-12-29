@@ -595,11 +595,18 @@ impl Program {
         let words = maker.words;
         let says = [Hear::Shakes, Hear::OldShakes];
         let (configs, asks) = Shakes::words(one.kind);
-        let by = match one.wires {
-            Ok(_) => &[Say::SpiSend][..],
-            Err(_) => &[Say::PairSend, Say::OldPairSend],
+        // They have to say who they are, too.
+        let talks = match one.wires {
+            Ok(_) => words.can(Say::SpiSend) && words.can(Say::Spi) && words.tells(Hear::Spi),
+            Err(_) => {
+                words.can(Say::PairSend) && words.tells(Hear::Pair)
+                    || words.can(Say::OldPairSend)
+                        && words.can(Say::OldPairRead)
+                        && words.tells(Hear::OldPair)
+            }
         };
-        // Klipper of before 2024 knew one of the two kinds of one, and that only by four wires.
+        // Before all of them said it alike, in December 2023, they were asked in other ways, which
+        // are only known here for the first.
         let is_pair = one.wires.is_err();
         let suits = (one.kind != 2 || words.asks(configs, P::ChipIs))
             && (!is_pair
@@ -609,8 +616,9 @@ impl Program {
         let knows = suits
             && words.can(configs)
             && words.can(asks)
-            && by.iter().any(|say| words.can(*say))
-            && says.iter().any(|hear| words.tells(*hear));
+            && talks
+            && says.iter().any(|hear| words.tells(*hear))
+            && (one.kind == 0 || words.tells(Hear::Shakes));
         if !knows {
             return Some(());
         }
