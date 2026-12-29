@@ -1,0 +1,119 @@
+# In place of Prusa's firmware
+
+The CORE One+ (also the Gen 2) and the CORE One L+, each with or without the INDX, driven by PrintSpool itself.
+The other way, with Prusa's firmware kept, is a [relay](relay.md): that is there now, and this is not.
+
+**Being built. Do not break the seal of a printer for this yet.** The table below says what is there. The aim is that
+nothing is lost: everything that Prusa's firmware does on these printers has a line in it.
+
+## How it is to go
+
+```
+ this chip                xBuddy, the main board              what hangs on it
+ PrintSpool   -- USB -->  Klipper, flashed from a USB stick   -- RS-485 --> the INDX head            Prusa's firmware
+                          motors, load cell, bed (One)        -- RS-485 --> the extension board      Prusa's firmware
+                                                                             chamber, lights, sensors
+                                                                             -- CAN FD --> the L's bed  Prusa's firmware
+```
+
+- **Only the xBuddy is flashed.** Prusa's bootloader stays on it, and so Prusa's `.bbf` from a USB stick is the way back.
+  Its seal, the "appendix", has to be broken for that, and that is for good.
+- The head of the INDX, the extension board and the controller of the L's bed keep what they have. So one USB cable is
+  enough, nothing else can be flashed wrong, and their own protections stay: the head goes cold by itself if nobody
+  speaks to it.
+- The Klipper for the xBuddy is that of [coreone-indx-klipper](https://github.com/hyiger/coreone-indx-klipper) (GPLv3),
+  which has printed on a CORE One with INDX. What it does for a computer beside it (`klippy`), PrintSpool does.
+- For the L there is [another port](https://github.com/JsemOlik/coreone-firmware/tree/coreonel-port) with its measures and
+  currents, from a real L+. That one flashes the extension board as well, which is not done here.
+
+**The L's bed is on mains power.** Its controller keeps it at the last temperature that it was told, whether or not
+anybody is there. Before PrintSpool heats it, there has to be something that switches it off when this chip, the cable or
+the xBuddy fails, and that has to have been tried on a real one, next to the plug.
+
+## Everything that Prusa's firmware does
+
+From `ProjectOptions.cmake` of [Prusa-Firmware-Buddy](https://github.com/prusa3d/Prusa-Firmware-Buddy) 9.2.0: each `HAS_…` that is on for one of these four.
+`tools/printers/prusa-features.py` checks that none is missing here. **✓** is there, **part** says what is not, **–** is
+not there, **own** means that PrintSpool has its own in its place.
+
+### Moving
+
+| In Prusa's | | Here |
+|---|---|---|
+| `TRINAMIC`, `15GT_BELTS` | ✓ | TMC2130 on four wires; distances are settings |
+| `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
+| `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
+| `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | – | stop at once, home up there, and go on from the place |
+| `POWER_PANIC` | part | a print goes on after a power cut ([`machine.md`](machine.md#after-a-power-cut)). Not: noticing it before the power is gone, so that the nozzle is off the print and Z need not be shown |
+| `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
+| `INPUT_SHAPER_CALIBRATION` | part | `SHAPER_CALIBRATE`, with an ADXL345 only |
+| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | – | the One's to plug in, the L's own (LIS3DH), the one in the INDX head |
+| `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
+| `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
+| `MOTOR_CURRENT_PROFILES` | – | stealth mode |
+| `CEILING_CLEARANCE` | – | not higher than the lid lets the filament's tube go |
+| `HEATBED_SCREWS_DURING_TRANSPORT` | – | asking whether the L's screws are out, before anything moves |
+
+### Feeling
+
+| In Prusa's | | Here |
+|---|---|---|
+| `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | – | the nozzle feels the bed. Without it Z does not home |
+| `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
+| `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | – | with the door open nothing moves fast |
+| `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | part | what a sensor does in a print is there; these sensors are not |
+| `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
+| `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
+
+### Heat and air
+
+| In Prusa's | | Here |
+|---|---|---|
+| `LOCAL_BED`, `HEATBREAK_TEMP` | ✓ | the One's bed, and the sensor of the heat break |
+| `REMOTE_BED`, `AC_CONTROLLER`, `BED_FAN`, `PSU_FAN` | – | the L's bed, and the fans under it |
+| `XBUDDY_EXTENSION`, `I2C_EXPANDER` | – | the board that most of these hang on |
+| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | – | how warm the chamber is, its fans, its vents, its filter; off when it is too hot |
+| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
+| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
+| `COLDPULL` | – | |
+| `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | – | an empty nozzle after a print, so that it does not drip while it feels the bed |
+| `NOZZLE_CLEANER_LITE` | part | as a macro |
+
+### Several tools
+
+| In Prusa's | | Here |
+|---|---|---|
+| `INDX`, `INDX_HEAD`, `TOOLCHANGER` | – | the head on its bus, and taking and putting away nozzles |
+| `TOOL_OFFSET_SENSOR` | – | where each nozzle is |
+| `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | – | the brush, the bin, and saying when that is full |
+| `MMU2` | – | the MMU3 |
+| `FILAMENT_BASE_PRESET_PARAM` | own | the slicer's |
+
+### A print
+
+| In Prusa's | | Here |
+|---|---|---|
+| `PAUSE` | ✓ | |
+| `CANCEL_OBJECT` | ✓ | [something has come off](machine.md#something-has-come-off) |
+| `GCODE_COMPATIBILITY`, `HUMAN_INTERACTIONS` | own | a file is only given to the machine that it was sliced for |
+| `SERIAL_PRINT` | own | the app |
+| `E2EE_SUPPORT`, `ESP` | own | everything is end-to-end encrypted, and this chip has the Wi-Fi |
+
+### What one sees
+
+| In Prusa's | | Here |
+|---|---|---|
+| `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
+| `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | – | the light in the chamber and the strip at the front |
+
+## In which order
+
+1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
+2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
+3. Crashes and power cuts: notice them, and go on.
+4. The INDX: its head, its docks, offsets, the cleaner and the bin.
+5. The rest of the table.
+
+Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how
+something is said. **Nobody has a real one here.** What a table says is there has not moved a real printer until
+this page says so.
