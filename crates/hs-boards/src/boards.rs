@@ -269,7 +269,7 @@ impl Boards {
     /// What some of them know of the air besides, by which of the machine's sensors they are.
     pub fn airs(&self) -> impl Iterator<Item = (usize, Weather)> {
         let all = self.boards.iter().flat_map(Board::airs);
-        all.filter(|(_, air)| *air != Weather::default())
+        all.filter(|(_, air)| air.is_known())
     }
 
     /// Has one of their accelerometers measure what `Controller::shakes` wants to know, and hands

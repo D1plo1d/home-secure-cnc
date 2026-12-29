@@ -1396,16 +1396,28 @@ pub struct Space<const N: usize> {
     motion: hs_motion::Space<N>,
     fed: [u8; FED],
     text: [u8; LINES],
-    at: [f32; weigh::PLACES],
-    felt: [(f32, f32); weigh::SAMPLES],
-    heard: [eddy::Heard; eddy::HEARD],
 }
 
+/// How much room [`Rooms::and`] wants for each of the parts of [`Notes`].
+#[cfg(feature = "lent")]
+pub const NOTES: [usize; 3] = [weigh::PLACES, weigh::SAMPLES, eddy::HEARD];
+/// Room for what is noted while the nozzle feels the bed, which has time.
+#[cfg(feature = "lent")]
+pub type Notes = (Room<f32>, Room<(f32, f32)>, Room<(u32, f32, f32)>);
+
+#[cfg(feature = "lent")]
 impl Rooms {
-    /// The same with room for motors that go by themselves.
-    pub fn and(self, owns: hs_motion::Owns) -> Self {
+    /// The same with room for motors that go by themselves, and for feeling the bed.
+    pub fn and(self, owns: hs_motion::Owns, (at, felt, heard): Notes) -> Self {
+        assert!(
+            [at.len(), felt.len(), heard.len()] == NOTES,
+            "that is no room"
+        );
         Self {
             motion: self.motion.and(owns),
+            at,
+            felt,
+            heard,
             ..self
         }
     }
@@ -1418,20 +1430,17 @@ impl<const N: usize> Space<N> {
         motion: hs_motion::Space::NEW,
         fed: [0; FED],
         text: [0; LINES],
-        at: [0.0; weigh::PLACES],
-        felt: [(0.0, 0.0); weigh::SAMPLES],
-        heard: [(0, 0.0, 0.0); eddy::HEARD],
     };
 
-    /// Lends it all.
+    /// Lends it all. There is still to come what [`Rooms::and`] adds.
     pub fn lend(&'static mut self) -> Rooms {
         Rooms {
             motion: self.motion.lend(),
             fed: &mut self.fed,
             text: &mut self.text,
-            at: &mut self.at,
-            felt: &mut self.felt,
-            heard: &mut self.heard,
+            at: &mut [],
+            felt: &mut [],
+            heard: &mut [],
         }
     }
 }
@@ -1602,8 +1611,8 @@ macro_rules! switched_on {
         fans: [Fan::new($profile.fan), Fan::new($profile.nozzle_fan.fan)],
         moments: 0,
         paused: 0,
-        airs: [Weather::default(); HEATERS],
-        weights: [None; SCALES],
+        airs: [(0, Weather::default()); 4],
+        weights: [Weight::NONE; SCALES],
         got: None,
         loose: false,
         changes: [(0, Change::Fan(0.0)); CHANGES],
@@ -1874,9 +1883,9 @@ pub struct Controller<const N: usize> {
     /// What it was when the last pause was over.
     paused: u32,
     /// See [`Self::hear_air`].
-    airs: [Weather; HEATERS],
+    airs: [(u8, Weather); 4],
     /// See [`Self::hear_scale`].
-    weights: [Option<Weight>; SCALES],
+    weights: [Weight; SCALES],
     /// See [`Self::gets`].
     got: Option<Got>,
     /// Whether the motors have been let go of since they moved last.
@@ -2983,22 +2992,19 @@ impl<const N: usize> Controller<N> {
     }
 
     /// For macros: see [`Stands::airs`](crate::Stands).
-    fn airs_known(&self) -> [Option<(u8, Weather)>; 4] {
-        let mut out = [None; 4];
-        let all = self.profile.extras.all.iter().enumerate();
-        let known = all.filter_map(|(i, extra)| {
-            let at = match extra.as_ref()?.what {
-                What::Sensor(at, _) | What::Heater(at, _) => at,
-                What::Fan(.., crate::Rule::Cools(cooling)) => cooling.sensor,
-                _ => return None,
-            };
-            let air = *self.airs.get(usize::from(at))?;
-            (air != Weather::default()).then_some((i as u8, air))
-        });
-        for (to, known) in out.iter_mut().zip(known) {
-            *to = Some(known);
-        }
-        out
+    fn airs_known(&self) -> [(u8, Weather); 4] {
+        let which = |at: u8| {
+            let mut all = self.profile.extras.all.iter();
+            all.position(|extra| {
+                let of = extra.as_ref().map(|extra| extra.what);
+                matches!(of, Some(What::Sensor(of, _) | What::Heater(of, _)) if of == at)
+                    || matches!(of, Some(What::Fan(.., crate::Rule::Cools(by))) if by.sensor == at)
+            })
+        };
+        self.airs.map(|(at, air)| match which(at) {
+            Some(which) if air.is_known() => (which as u8, air),
+            _ => (0, Weather::default()),
+        })
     }
 
     /// What one of the machine's boards is to find out now. What came of it goes to [`Self::gets`].
@@ -3017,14 +3023,15 @@ impl<const N: usize> Controller<N> {
     /// What a load cell has said of late: which of [`scales`](crate::scales) it is.
     pub fn hear_scale(&mut self, which: u8, weight: Weight) {
         if let Some(known) = self.weights.get_mut(usize::from(which)) {
-            *known = Some(weight);
+            *known = weight;
         }
     }
 
     /// What one of the sensors knows of the air besides how warm it is.
     pub fn hear_air(&mut self, sensor: usize, air: Weather) {
-        if let Some(known) = self.airs.get_mut(sensor) {
-            *known = air;
+        let is_its = |(at, was): &(u8, Weather)| usize::from(*at) == sensor || !was.is_known();
+        if let Some(i) = self.airs.iter().position(is_its) {
+            self.airs[i] = (sensor as u8, air);
         }
     }
 

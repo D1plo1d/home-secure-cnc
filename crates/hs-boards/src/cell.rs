@@ -283,8 +283,8 @@ impl Cell {
                 all().min()? as f32,
                 all().max()? as f32,
             ],
-            rest: (self.tare != 0.0).then_some(self.tare),
-            errors: self.errors,
+            rest: self.tare,
+            errors: self.errors.map(|count| count.min(65_535) as u16),
             hertz: self.hertz(),
         })
     }

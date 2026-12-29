@@ -682,7 +682,7 @@ impl Board {
             let recent = |at: &u64| now.saturating_sub(*at) < crate::talk::STALE;
             let temp = of(which[0]).and_then(|sensor| sensor.reading);
             let temp = temp.filter(|(_, at)| recent(at)).map(|(temp, _)| temp);
-            let damp = of(which[1]).and_then(|sensor| sensor.air.damp);
+            let damp = of(which[1]).and_then(|sensor| sensor.air.all()[0]);
             if let Some(talk) = &mut program.sensors[i].talk {
                 talk.is_around(temp, damp);
             }

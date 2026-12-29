@@ -74,12 +74,7 @@ impl Reading {
     /// What there is of that but how warm it is.
     pub fn air(&self) -> Weather {
         let known = |is: f64| (!is.is_nan()).then_some(is as f32);
-        Weather {
-            damp: known(self.damp),
-            press: known(self.press),
-            gas: known(self.gas),
-            quality: known(self.quality),
-        }
+        Weather::new([self.damp, self.press, self.gas, self.quality].map(known))
     }
 }
 

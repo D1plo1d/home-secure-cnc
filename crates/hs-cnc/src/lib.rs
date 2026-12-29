@@ -43,12 +43,12 @@ pub use config::{
     Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, eddy, ends_of,
     feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
 };
-#[cfg(feature = "lent")]
-pub use controller::Space;
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, Place, Reason, Refusal,
     Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped, Told, Trouble, Weighed,
 };
+#[cfg(feature = "lent")]
+pub use controller::{NOTES, Notes, Space};
 pub use extra::{
     BLTOUCH_PIN, BOARD_SENSORS, CHAIN_PIN, CHIP, Colour, Control, Cooling, EXTRAS, Extra, Extras,
     FILAMENT_PIN, HEATERS, KINDS, LASER_PINS, Level, Order, PROBE_PIN, Rule, SENSE_PINS, SENSORS,

@@ -8,7 +8,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use hs_cnc::{BED, Ended, NOZZLE, Stands, Told, Weather, Words};
+use hs_cnc::{BED, Ended, NOZZLE, Stands, Told, Words};
 
 use crate::Macros;
 use crate::config::typed;
@@ -316,9 +316,9 @@ impl Printer<'_> {
             .filter(|one| hs_cnc::is_extra(&one.name).is_some());
         let at = all.position(|one| one.name == section.name)?;
         let [now, ..] = *self.stands.extras.get(at)?;
-        let mut airs = self.stands.airs.iter().flatten();
-        let air = airs.find(|(which, _)| usize::from(*which) == at);
-        let air = air.map_or(Weather::default(), |(_, air)| *air);
+        let mut airs = self.stands.airs.iter();
+        let air = airs.find(|(which, air)| usize::from(*which) == at && air.is_known());
+        let [damp, press, gas, quality] = air.map_or([None; 4], |(_, air)| air.all());
         let known = |is: Option<f32>, digits: f64| {
             let is = f64::from(is.unwrap_or(0.0));
             float(libm::round(is * digits) / digits)
@@ -327,18 +327,18 @@ impl Printer<'_> {
         match kind {
             "lm75" => {}
             "sgp40" => out.extend([
-                ("humidity", known(air.damp, 10.0)),
-                ("volatile_organic_compounds", known(air.quality, 1.0)),
-                ("raw_signal", known(air.gas, 1.0)),
+                ("humidity", known(damp, 10.0)),
+                ("volatile_organic_compounds", known(quality, 1.0)),
+                ("raw_signal", known(gas, 1.0)),
             ]),
             _ => {
                 if kind == "bme280" {
-                    out.push(("pressure", known(air.press, 1e4)));
+                    out.push(("pressure", known(press, 1e4)));
                 }
-                if kind != "bme280" || air.damp.is_some() {
-                    out.push(("humidity", known(air.damp, 1e4)));
+                if kind != "bme280" || damp.is_some() {
+                    out.push(("humidity", known(damp, 1e4)));
                 }
-                out.extend(air.gas.map(|gas| ("gas", known(Some(gas), 1e2))));
+                out.extend(gas.map(|gas| ("gas", known(Some(gas), 1e2))));
             }
         }
         let out = out

@@ -103,17 +103,33 @@ pub const PAIRED: [&str; 13] = [
     "AHT2X", "AHT3X", "SGP40",
 ];
 
-/// What some of them know of the air besides how warm it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Weather {
-    /// How damp it is, in percent of what it can be.
-    pub damp: Option<f32>,
-    /// How high its pressure is, in hPa.
-    pub press: Option<f32>,
-    /// What is in it, as the sensor says it.
-    pub gas: Option<f32>,
-    /// How good it is, from 1 to 500: 100 is as usual, and less is better.
-    pub quality: Option<f32>,
+/// What some of them know of the air besides how warm it is. It is not a number if it is not known.
+#[derive(Clone, Copy, Debug)]
+pub struct Weather([f32; 4]);
+
+impl Default for Weather {
+    fn default() -> Self {
+        Self([f32::NAN; 4])
+    }
+}
+
+impl Weather {
+    /// How damp it is, in percent of what it can be, how high its pressure is, in hPa, what is in
+    /// it, as the sensor says it, and how good it is, from 1 to 500: 100 is as usual, and less is
+    /// better.
+    pub fn new(all: [Option<f32>; 4]) -> Self {
+        Self(all.map(|is| is.unwrap_or(f32::NAN)))
+    }
+
+    /// Whether anything of that is known.
+    pub fn is_known(&self) -> bool {
+        self.0.iter().any(|is| !is.is_nan())
+    }
+
+    /// What of that is known, in the order of [`Self::new`].
+    pub fn all(&self) -> [Option<f32>; 4] {
+        self.0.map(|is| (!is.is_nan()).then_some(is))
+    }
 }
 
 /// Of each how many bits come before the temperature, how many are that, and how much one is, °C.

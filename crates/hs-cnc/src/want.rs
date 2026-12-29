@@ -84,14 +84,25 @@ pub struct Gathered {
 }
 
 /// What a load cell has said in the last half of a second.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weight {
     /// What it counts, on average, and at least and at most.
     pub counts: [f32; 3],
-    /// What it counted at rest before the nozzle touched something last, if it is that one.
-    pub rest: Option<f32>,
+    /// What it counted at rest before the nozzle touched something last, if it is that one, and
+    /// zero if not.
+    pub rest: f32,
     /// How often it was wrong, and how many samples got lost, since it was switched on.
-    pub errors: [u32; 2],
-    /// How many samples it takes a second.
+    pub errors: [u16; 2],
+    /// How many samples it takes a second. None if it has not said anything.
     pub hertz: f32,
+}
+
+impl Weight {
+    /// It has not said anything.
+    pub const NONE: Self = Self {
+        counts: [0.0; 3],
+        rest: 0.0,
+        errors: [0; 2],
+        hertz: 0.0,
+    };
 }

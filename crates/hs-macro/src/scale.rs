@@ -93,7 +93,7 @@ impl Macros {
     /// The probe has made out anew how it stands at rest.
     pub(crate) fn hear_scales(&mut self, stands: &Stands) {
         for (scale, weight) in self.scales.iter_mut().zip(&stands.weights) {
-            let felt = weight.and_then(|weight| weight.rest);
+            let felt = Some(weight.rest).filter(|rest| *rest != 0.0);
             if felt.is_some() && felt != scale.felt {
                 (scale.felt, scale.rest) = (felt, felt.map(f64::from));
             }
@@ -104,10 +104,11 @@ impl Macros {
     pub(crate) fn scale_shown(&self, name: &str) -> Option<Vec<(Value, Value)>> {
         let which = self.scales.iter().position(|scale| scale.section == name)?;
         let scale = &self.scales[which];
-        let weight = self.seen.as_ref().and_then(|seen| seen.weights[which]);
+        let weight = self.seen.as_ref().map(|seen| seen.weights[which]);
+        let weight = weight.unwrap_or(hs_cnc::Weight::NONE);
         let mut out = Vec::new();
         let mut put = |name: &str, value| out.push((Value::text(name), value));
-        if let Some(weight) = weight
+        if weight.hertz > 0.0
             && let [Some(now), Some(a), Some(b)] = weight.counts.map(|n| scale.grams(n.into()))
         {
             let short = |grams: f64| Value::Float(libm::rint(grams * 10.0) / 10.0);
@@ -122,7 +123,6 @@ impl Macros {
         put("counts_per_gram", per_gram);
         put("reference_tare_counts", whole(scale.reference));
         put("tare_counts", whole(scale.rest));
-        let weight = weight.unwrap_or_default();
         put("errors", Value::Int(weight.errors[0].into()));
         put("overflows", Value::Int(weight.errors[1].into()));
         put("sample_rate", Value::Float(weight.hertz.into()));
@@ -147,9 +147,10 @@ impl Macros {
 
     /// Has it say what is on it, for a second.
     fn weigh(&mut self, which: usize, what: Weighs, stands: &Stands) -> Result<(), Error> {
-        let Some(weight) = stands.weights[which] else {
+        let weight = stands.weights[which];
+        if weight.hertz == 0.0 {
             return fail("No samples returned from sensor!");
-        };
+        }
         let want = match what {
             Weighs::Look => Want::Weigh(which as u8, 1, 10.0),
             _ => Want::Weigh(which as u8, weight.hertz as u32, 0.0),

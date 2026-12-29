@@ -356,9 +356,9 @@ pub struct Stands {
     pub axes: [Option<(u8, u64, f64)>; hs_motion::LINES],
     /// What some sensors know of the air besides how warm it is, by which of
     /// [`Extras::all`](crate::Extras) they are.
-    pub airs: [Option<(u8, Weather)>; 4],
+    pub airs: [(u8, Weather); 4],
     /// What load cells have said of late, by which of [`scales`](crate::scales) they are.
-    pub weights: [Option<Weight>; SCALES],
+    pub weights: [Weight; SCALES],
 }
 
 impl Stands {
@@ -402,8 +402,8 @@ impl Stands {
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
             axes: [None; hs_motion::LINES],
-            airs: [None; 4],
-            weights: [None; SCALES],
+            airs: [(0, Weather::default()); 4],
+            weights: [Weight::NONE; SCALES],
             pressed: [false; 3],
             pressed_too: 0,
             felt: false,

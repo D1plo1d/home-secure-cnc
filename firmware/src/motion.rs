@@ -38,8 +38,8 @@ use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
     BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Motor, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
-    Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
+    Motor, NOTES, Notes, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
+    SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
 use static_cell::{ConstStaticCell, StaticCell};
@@ -386,6 +386,17 @@ fn owns() -> Owns {
     Owns::new(
         outside(core::iter::once(Plans::new(along))),
         outside(core::iter::once(Motors::new(past))),
+    )
+}
+
+/// Room for what is noted while the nozzle feels the bed.
+#[inline(never)]
+fn notes() -> Notes {
+    let [at, felt, heard] = NOTES;
+    (
+        outside((0..at).map(|_| 0.0)),
+        outside((0..felt).map(|_| (0.0, 0.0))),
+        outside((0..heard).map(|_| (0, 0.0, 0.0))),
     )
 }
 
@@ -1002,7 +1013,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let delay = |ways: &Ways| (ways.ahead() * CHUNK) as f32 / SLOT_HZ as f32;
     // No machine, and so no heat, until somebody has said what this drives.
     static SPACE: ConstStaticCell<Space<MOVES>> = ConstStaticCell::new(Space::NEW);
-    let rooms = SPACE.take().lend().and(owns());
+    let rooms = SPACE.take().lend().and(owns(), notes());
     let mut controller = Controller::with(rooms, &Profile::nothing(), delay(&ways));
     controller.wake();
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
