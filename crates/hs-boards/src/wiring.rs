@@ -125,6 +125,9 @@ pub struct Board {
 pub struct Wiring {
     /// In the order in which the settings have them.
     pub boards: Vec<Board>,
+    /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
+    /// is one, and not on the pins of the extruder's motor.
+    pub is_bus_on_usb: bool,
 }
 
 impl From<hs_cnc::Pin<'_>> for Pin {
@@ -271,6 +274,20 @@ fn driver(
 }
 
 impl Wiring {
+    /// The one that is on the USB port itself, and what its serial number has to have in it.
+    pub fn usb(&self) -> Option<(usize, Option<&str>)> {
+        let mut boards = self.boards.iter().enumerate();
+        boards.find_map(|(i, board)| match &board.at {
+            At::Usb(which) => Some((i, which.as_deref())),
+            _ => None,
+        })
+    }
+
+    /// Whether any of it needs the USB port, which a camera cannot have then.
+    pub fn needs_usb(&self) -> bool {
+        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some()
+    }
+
     /// Reads a `printer.cfg`: the machine that it is, and what is wired to boards of its own.
     /// [`Settings::read_to`] has more of how.
     pub fn read<'o>(
@@ -297,12 +314,25 @@ impl Wiring {
                 stalls: [None; 3],
             });
         }
-        let mut wiring = Self { boards };
+        let mut wiring = Self {
+            boards,
+            is_bus_on_usb: match config.get("home_secure", "canbus") {
+                None | Some("pins") => false,
+                Some("usb") => true,
+                Some(_) => return Err(wrong("home_secure", "canbus", Why::Unsupported)),
+            },
+        };
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
             if wiring.boards[..i].iter().any(|other| other.at == board.at) {
                 return Err(wrong("mcu", "serial", Why::Clash));
             }
+        }
+        // There is one USB port, and nothing here to share it out.
+        let on_usb = wiring.boards.iter();
+        let on_usb = on_usb.filter(|board| matches!(board.at, At::Usb(_))).count();
+        if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
+            return Err(wrong("mcu", "serial", Why::Unsupported));
         }
         wiring.add_motors(&config)?;
         for (does, board, pin) in found.into_inner() {
@@ -313,6 +343,7 @@ impl Wiring {
         let motors = wiring.takes().motors;
         for board in &wiring.boards {
             let needs = match board.at {
+                At::Can(_) if wiring.is_bus_on_usb => continue,
                 At::Can(_) => 3,
                 At::Serial(wire, _) => usize::from(wire),
                 At::Usb(_) => continue,

@@ -17,6 +17,7 @@ use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
 use hs_boards::{BOARDS, Boards, Program, Wiring, Words};
 use hs_cnc::{Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Status};
@@ -72,6 +73,8 @@ struct Post {
     chain: Option<Option<(u16, Order)>>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
+    /// The USB port, once it is known that a board of the printer's own is on it.
+    port: Option<USB_HS<'static>>,
 }
 
 /// How far that is.
@@ -125,6 +128,7 @@ impl Link {
             told_colours: 0,
             chain: None,
             alive: false,
+            port: None,
         })))
     }
 
@@ -137,6 +141,11 @@ impl Link {
     /// The command waiting, if any.
     pub fn command(&self) -> Option<Command> {
         self.with(|post| post.command.take())
+    }
+
+    /// The USB port, if that is for the motors' core now.
+    pub fn port(&self) -> Option<USB_HS<'static>> {
+        self.with(|post| post.port.take())
     }
 
     /// The machine that it is to be from now on, if that has changed.
@@ -300,6 +309,16 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// Whether a board of the printer's own is on the USB port, or an adapter to them.
+    pub fn needs_usb(&self) -> bool {
+        self.wiring.needs_usb()
+    }
+
+    /// Hands the USB port to the core with the motors.
+    pub fn give_usb(&self, port: USB_HS<'static>) {
+        self.link.with(|post| post.port = Some(port));
+    }
+
     /// With memory for what is ahead of the motion. Waits for the other core to say how it
     /// stands, which it does within a few milliseconds.
     /// `lists` is for what its boards understand: [`LISTS`].
