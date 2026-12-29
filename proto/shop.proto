@@ -28,6 +28,8 @@ enum Kind {
   PRINTER = 0;
   MILL = 1;
   LASER = 2;
+  // Picks parts up and puts them down. Since version 3.
+  NEEDLE = 3;
 }
 
 // A machine as all devices name it.
@@ -185,6 +187,9 @@ enum Role {
   ROLE_CUTS = 3;
   // No program: the printers and the filaments that the app knows.
   ROLE_LISTS = 4;
+  // From the files of a circuit board to the G-code of a mill, and from its list of parts to that
+  // of a machine with a needle.
+  ROLE_BOARDS = 5;
 }
 
 // ---------------------------------------------------------------- the app to a device
