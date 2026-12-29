@@ -101,7 +101,7 @@ transistors.
 | GPIO14, 15 | X: step, direction |
 | GPIO16, 17 | Y: step, direction |
 | GPIO18, 19 | Z: step, direction |
-| GPIO12, 13 | Extruder: step, direction. With [a print head on a CAN bus](../docs/head.md#wiring): TXD and RXD of its transceiver |
+| GPIO12, 13 | Extruder: step, direction. With [a print head on a CAN bus](../docs/boards.md#wiring): TXD and RXD of its transceiver |
 | GPIO11 | All drivers' enable, low for on |
 | GPIO4, 5, 6 | Switches of X, Y and Z, closed to ground |
 | GPIO7 | The filament's switch or wheel |
