@@ -145,8 +145,8 @@ def record(klipper, config, job, at, place):
     words = np.fromfile(out, "<u8")
     us = []
     for motor in range(4):
-        of = words[(words >> 1 & 3) == motor]
-        us.append(((of >> 3) / 1e6, np.where(of & 1, 1, -1)))
+        of = words[(words >> 1 & 15) == motor]
+        us.append(((of >> 5) / 1e6, np.where(of & 1, 1, -1)))
     # Klipper begins with its motors at the same places between two steps.
     x, y, z = head(config, told["stands"][:3])
     with open(name, "w") as file:

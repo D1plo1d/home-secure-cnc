@@ -52,7 +52,7 @@ try {
   check(Number(await app.locator("#su-arm").inputValue()) === 280, "how long its arms are Klipper and Marlin agree on");
   check((await app.locator("#su-radius").inputValue()) === "" && (await app.locator("#su-size0").inputValue()) === "", "what they do not agree on is not filled in");
   await picture("delta");
-  check((await answer(app, { microsteps: 16, size0: 260, radius: 300, path: 300 })).join() === "size0,radius,microsteps,path", "it asks for four things");
+  check((await answer(app, { mains: "here", microsteps: 16, size0: 260, radius: 300, path: 300 })).join() === "size0,radius,microsteps,path", "it asks for four things");
   await button("Set it up").click();
   await setup().getByText("The arms have to be longer").waitFor();
   await app.locator("#su-radius").fill("140.8");
@@ -73,7 +73,7 @@ try {
   await add("cr-30", "Creality CR-30 (3DPrintMill)", "Bea");
   check((await app.locator("#su-bed0").inputValue()) === "200", "its belt is as wide as Cura says");
   await picture("belt");
-  check((await answer(app, { microsteps: 16, clear: 250, path: 400 })).join() === "clear,microsteps,path", "it asks how long the belt is");
+  check((await answer(app, { mains: "here", microsteps: 16, clear: 250, path: 400 })).join() === "clear,microsteps,path", "it asks how long the belt is");
   await button("Set it up").click();
   await setup().getByText("Check Bea").waitFor();
   check(!(await setup().getByText("Z switch").count()) && !(await setup().getByText("Belt switch").count()), "a belt has no switch");
@@ -85,7 +85,7 @@ try {
 
   await add("sv06", "Sovol SV06", "Cora");
   check((await app.locator('[data-set="feels"][aria-pressed="true"]').innerText()) === "A probe", "it finds the bed with a probe");
-  await answer(app, { microsteps: 16, path: 60 });
+  await answer(app, { mains: "here", microsteps: 16, path: 60 });
   await button("Set it up").click();
   await setup().getByText("Check Cora").waitFor();
   await tryOut(app, port, 2);

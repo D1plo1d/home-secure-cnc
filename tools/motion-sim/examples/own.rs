@@ -83,8 +83,9 @@ fn main() {
         (machine.pad, machine.probe_off) = (Some((at, PAD_TOP)), 0.13);
     }
     if let Some(at) = numbers(&config, "quad_gantry_level", "gantry_corners") {
-        let corners = [[at[0], at[1]], [at[2], at[3]]];
-        machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
+        let [a, b, c, d] = [at[0], at[1], at[2], at[3]];
+        // As much higher as each corner hangs than it should.
+        machine.lifts = vec![([a, b], 0.0), ([a, d], 2.1), ([c, d], -1.4), ([c, b], 0.9)];
     }
     // And its head rings, if something on it can tell.
     machine.rings = profile.more.shakes.map(|_| Rings::new([52.0, 37.0]));
@@ -137,7 +138,7 @@ fn main() {
         {
             let up = match belt {
                 true => at[1],
-                false => machine.height([at[0], at[1]], at[2]),
+                false => at[2],
             };
             let up = up - bed(at[0], at[1]);
             let by = up - (up / 0.2).round() * 0.2;

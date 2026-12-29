@@ -173,6 +173,14 @@ impl Steps {
         (self.dir, self.last) = (None, None);
     }
 
+    /// Says what is still held, and begins again.
+    pub fn end(&mut self, speed: u32, say: &mut impl FnMut(Say)) {
+        if self.len > 0 {
+            self.flush(speed, say);
+        }
+        self.begin();
+    }
+
     /// Reads a piece of pulses, a word a microsecond, of which the first is at `clock` by the
     /// board's clock, which makes `speed` ticks in a microsecond, 2^-16 of one at a time.
     /// Says what the board has to be told, for so many pieces at once: the more there are the

@@ -6,7 +6,7 @@
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, PRESSED, SWITCHES, Settings, Thermistor, Why, Wrong};
+use hs_cnc::{Config, Does, Kind, PRESSED, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -77,8 +77,9 @@ pub struct Driver {
 pub struct Motor {
     /// Whose steps it makes: those of X, Y, Z or the filament.
     pub axis: u8,
-    /// Which of those with the same steps it is.
-    pub which: u8,
+    /// Which of the machine's it is: those of the four lines first, and then
+    /// `Profile::motors`.
+    pub number: u8,
     /// Its pins.
     pub step: Pin,
     /// See `step`.
@@ -100,6 +101,8 @@ pub struct Job {
     pub pin: Pin,
     /// How long one round takes in which it is on for a share of the time, in seconds.
     pub cycle: f32,
+    /// Whether the board's chip shares that out by itself.
+    pub hard: bool,
     /// What a sensor reads.
     pub sensor: Thermistor,
 }
@@ -136,6 +139,9 @@ pub struct Board {
 pub struct Wiring {
     /// In the order in which the settings have them.
     pub boards: Vec<Board>,
+    /// Nothing goes by the pulses of this chip, neither a motor nor a beam:
+    /// [`Controller::set_far`](hs_cnc::Controller::set_far).
+    pub goes_far: bool,
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
     pub is_bus_on_usb: bool,
@@ -155,8 +161,9 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
     Wrong { section, key, why }
 }
 
-/// Sections of motors, whose steps they make, and which of those.
-fn motor(section: &str) -> Option<(&'static str, u8, u8)> {
+/// What a motor is called if something is wrong with it, whose steps it makes, and which of the
+/// machine's it is.
+fn motor(settings: &Settings, section: &str) -> Option<(&'static str, u8, u8)> {
     const ALL: [(&str, u8); 7] = [
         ("stepper_x", 0),
         ("stepper_y", 1),
@@ -166,16 +173,32 @@ fn motor(section: &str) -> Option<(&'static str, u8, u8)> {
         ("stepper_c", 2),
         ("extruder", 3),
     ];
-    let (known, axis) = ALL
-        .into_iter()
-        .find(|(name, _)| section.starts_with(name))?;
-    let which = match &section[known.len()..] {
-        "" => 0,
-        more => more.parse().ok().filter(|which| (1..8).contains(which))?,
-    };
-    // Another extruder is another tool.
-    (axis < 3 || which == 0).then_some((known, axis, which))
+    if let Some((known, axis)) = ALL.into_iter().find(|(name, _)| *name == section) {
+        return Some((known, axis, axis));
+    }
+    let mark = Words::mark(section.as_bytes());
+    let motors = settings.profile.motors.iter().enumerate();
+    let (i, axis) = motors
+        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
+        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
+    const MORE: [&str; 5] = [
+        "extruder_stepper",
+        "manual_stepper",
+        "dual_carriage",
+        "stepper_x",
+        "stepper_y",
+    ];
+    let known = MORE.into_iter().find(|name| section.starts_with(name));
+    let known = known.or_else(|| {
+        ALL.into_iter()
+            .map(|(name, _)| name)
+            .find(|name| section.starts_with(name))
+    });
+    Some((known?, axis, (ALL_LINES + i) as u8))
 }
+
+/// How many lines there are, each with a first motor.
+const ALL_LINES: usize = 4;
 
 /// Twelve digits, as Klipper writes them.
 fn uuid(text: &str) -> Option<[u8; 6]> {
@@ -319,9 +342,12 @@ impl Wiring {
     ) -> Result<(&'o mut Settings, Self), Wrong> {
         let found = core::cell::RefCell::new(Vec::new());
         let settings = Settings::read_pins(text, out, &|does, pin| {
-            found
-                .borrow_mut()
-                .push((does, String::from(pin.board), Pin::from(pin)));
+            found.borrow_mut().push((
+                does,
+                String::from(pin.board),
+                Pin::from(pin),
+                (pin.cycle, pin.hard),
+            ));
         })?;
         let config = Config::new(text);
         let mut boards = Vec::new();
@@ -340,6 +366,7 @@ impl Wiring {
         }
         let mut wiring = Self {
             boards,
+            goes_far: false,
             is_bus_on_usb: match config.get("home_secure", "canbus") {
                 None | Some("pins") => false,
                 Some("usb") => true,
@@ -360,9 +387,9 @@ impl Wiring {
         if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
             return Err(wrong("mcu", "serial", Why::Unsupported));
         }
-        wiring.add_motors(&config)?;
-        for (does, board, pin) in found.into_inner() {
-            wiring.add(settings, does, &board, pin);
+        wiring.add_motors(&config, settings)?;
+        for (does, board, pin, how) in found.into_inner() {
+            wiring.add(settings, does, &board, pin, how);
         }
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
@@ -380,6 +407,9 @@ impl Wiring {
                 return Err(wrong("mcu", key, Why::Clash));
             }
         }
+        let tools = &settings.profile.tools;
+        let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
+        wiring.goes_far = !tools.has(Kind::Laser) && motors[..lines].iter().all(|there| *there);
         // One with nothing on it needs no looking after.
         wiring.boards.retain(|board| {
             !board.motors.is_empty() || !board.jobs.is_empty() || !board.shakes.is_empty()
@@ -387,9 +417,9 @@ impl Wiring {
         Ok((settings, wiring))
     }
 
-    fn add_motors(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+    fn add_motors(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         for section in config.sections() {
-            let Some((known, axis, which)) = motor(section) else {
+            let Some((known, axis, number)) = motor(settings, section) else {
                 continue;
             };
             let Some(step) = config
@@ -412,7 +442,7 @@ impl Wiring {
             let usual = if driver.is_some() { 1e-7 } else { 2e-6 };
             let new = Motor {
                 axis,
-                which,
+                number,
                 step: step.into(),
                 dir,
                 enable: pin("enable_pin")?,
@@ -431,7 +461,7 @@ impl Wiring {
         }
         // All that make the same steps have to be there, or none.
         for section in config.sections() {
-            let Some((known, axis, _)) = motor(section) else {
+            let Some((known, axis, _)) = motor(settings, section) else {
                 continue;
             };
             let mut motors = self.boards.iter().flat_map(|board| &board.motors);
@@ -445,9 +475,18 @@ impl Wiring {
         Ok(())
     }
 
-    fn add(&mut self, settings: &Settings, does: Does, board: &str, pin: Pin) {
-        let cycle = match does {
+    fn add(
+        &mut self,
+        settings: &Settings,
+        does: Does,
+        board: &str,
+        pin: Pin,
+        (cycle, hard): (Option<f32>, bool),
+    ) {
+        let usual = match does {
             Does::Heats(_) => 0.1,
+            // Fifty times a second, as models' servos are told.
+            Does::ProbePin => 0.02,
             Does::Slot { at, .. } => {
                 let slot = settings.profile.extras.slots[usize::from(at)];
                 slot.map_or(0.01, |slot| slot.cycle as f32 * 1e-6)
@@ -462,7 +501,8 @@ impl Wiring {
             board.jobs.push(Job {
                 does,
                 pin,
-                cycle,
+                cycle: cycle.unwrap_or(usual),
+                hard,
                 sensor,
             });
         }
@@ -510,8 +550,8 @@ impl Wiring {
             let no = wrong(section, "endstop_pin", Why::NoSwitch);
             let pin = config.get(section, "endstop_pin").ok_or(no)?;
             let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
-            let (axis, which) = motor(of).map(|(_, axis, which)| (axis, which)).ok_or(no)?;
-            let feels = |motor: &Motor| (motor.axis, motor.which) == (axis, which);
+            let (_, _, number) = motor(settings, of).ok_or(no)?;
+            let feels = |motor: &Motor| motor.number == number;
             let moves = |motor: &Motor| (motor.axis < 2) == (i < 2) && motor.axis < 3;
             for board in &mut self.boards {
                 let Some(at) = board.motors.iter().position(feels) else {
@@ -575,6 +615,7 @@ impl Wiring {
             reads: reads.fold(0, |all, i| all | 1 << i),
             fan: self.does(|does| *does == Does::Fan),
             nozzle_fan: self.does(|does| *does == Does::NozzleFan),
+            probe_pin: self.does(|does| *does == Does::ProbePin),
             feels: (0..SWITCHES as u8)
                 .filter(|i| self.does(|does| *does == Does::Feels(*i)))
                 .fold(0, |all, i| all | 1 << i),
@@ -596,8 +637,10 @@ pub struct Takes {
     pub fan: bool,
     /// The nozzle's own.
     pub nozzle_fan: bool,
+    /// What tells a BLTouch where its pin is to be.
+    pub probe_pin: bool,
     /// The lights in a chain.
     pub lights: bool,
     /// The switches, as bits.
-    pub feels: u8,
+    pub feels: u16,
 }

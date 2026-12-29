@@ -343,6 +343,9 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         filament_turn: 0.0,
         unmeasured: [None; 4],
         more: hs_cnc::More::NONE,
+        motors: [None; hs_cnc::MORE_MOTORS],
+        feeders: [None; hs_cnc::EXTRUDERS],
+        carriages: None,
     };
     let mut controller = Controller::<128>::new(&profile, 0.008).unwrap();
     let mut out = [0u16; 10 * SLOTS_PER_SAMPLE];
