@@ -240,7 +240,7 @@ impl<const N: usize> Controller<N> {
     pub(super) fn join(&mut self) {
         let all = self.all_together();
         // What pushes filament has no place.
-        let axes = (1 << E) - 1 | self.line_mask(0) | self.line_mask(1) | self.line_mask(2);
+        let axes = ((1 << E) - 1) | self.line_mask(0) | self.line_mask(1) | self.line_mask(2);
         if (self.driven.on ^ all.on) & axes == 0 {
             return;
         }

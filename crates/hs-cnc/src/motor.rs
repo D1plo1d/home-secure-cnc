@@ -185,7 +185,7 @@ pub(crate) fn straighten(gantry: &Gantry, places: &[[f32; 3]]) -> Result<[f64; L
     let middle = high.iter().sum::<f64>() / 4.0;
     for (out, high) in out.iter_mut().zip(high) {
         *out = middle - high;
-        if !(*out <= f64::from(most)) {
+        if out.is_nan() || *out > f64::from(most) {
             return Err(Trouble::Askew);
         }
     }

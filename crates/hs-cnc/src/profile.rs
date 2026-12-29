@@ -131,6 +131,9 @@ impl Samples {
     };
 }
 
+/// Where the nozzle goes, in X and Y, for the bed to be felt.
+pub type Places = [Option<[f32; 2]>; TILTS];
+
 /// The most places to feel how the bed leans.
 pub const TILTS: usize = 9;
 
@@ -158,7 +161,7 @@ pub struct More {
     /// and per second. And between the places for the tilt.
     pub across: [[f32; 2]; 2],
     /// `[z_tilt]` or `[quad_gantry_level]`, and where the nozzle goes for the bed to be felt.
-    pub gantry: Option<(Gantry, [Option<[f32; 2]>; TILTS])>,
+    pub gantry: Option<(Gantry, Places)>,
 }
 
 impl More {

@@ -1772,7 +1772,7 @@ fn feeder(
 fn gantry(
     config: &Config<'_>,
     motors: usize,
-) -> Result<Option<(Gantry, [Option<[f32; 2]>; TILTS])>, Wrong> {
+) -> Result<Option<(Gantry, crate::profile::Places)>, Wrong> {
     let (tilt, quad) = ("z_tilt", "quad_gantry_level");
     let section = match (config.has(tilt), config.has(quad)) {
         (false, false) => return Ok(None),
