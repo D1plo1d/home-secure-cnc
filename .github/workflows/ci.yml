@@ -100,6 +100,8 @@ jobs:
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p motion-sim --test boards --test shakes
             OWN_BOARD="$PWD/target/own-board/$board" cargo test --release --locked -p hs-usb
           done
+      - name: Every known printer keeps its own mainboard and prints
+        run: OWN_BOARD="$PWD/target/own-board" cargo test --release --locked -p motion-sim --test known own_board
       # The settings and macros of a Sovol SV08 and an IdeaFormer IR3 V2, from where they are published.
       - name: Two printers that can be bought print as they come
         run: |

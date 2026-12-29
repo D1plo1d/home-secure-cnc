@@ -28,7 +28,7 @@ const COLOURS: usize = 20;
 /// A motor, or several that make the same steps.
 pub(crate) struct Motors {
     pub axis: u8,
-    /// What the board calls each, which of its kind it is, and whether it turns the other way
+    /// What the board calls each, which of the machine's it is, and whether it turns the other way
     /// round than the first of all.
     pub all: Vec<(u32, u8, bool)>,
 }
@@ -45,6 +45,8 @@ pub(crate) struct Out {
     pub does: Does,
     pub oid: u32,
     pub inverted: bool,
+    /// Its chip shares it out by itself, and `cycle` stands for all of the time.
+    pub hard: bool,
     /// Ticks, and what they were at first.
     pub cycle: u32,
     pub usual: u32,
@@ -109,6 +111,8 @@ pub(crate) struct Switch {
     pub turn: u8,
     /// It has been asked how it stands.
     pub asked: Option<u64>,
+    /// Whether it is to be waited for that it is high, and since when nobody has said so.
+    pub again: Option<(bool, u64)>,
 }
 
 /// Lights in a chain.
@@ -385,7 +389,7 @@ impl Program {
             ];
             maker.tell(Say::ConfigStepper, &parts, &[])?;
             // The first of those with the same steps has its pins turned round here already.
-            let first = motors.iter().find(|m| m.axis == motor.axis && m.which == 0);
+            let first = motors.iter().find(|m| m.number == motor.axis);
             let turned = first.is_some_and(|first| first.dir.inverted) != motor.dir.inverted;
             let group = match self.motors.iter_mut().find(|m| m.axis == motor.axis) {
                 Some(group) => group,
@@ -397,7 +401,7 @@ impl Program {
                     self.motors.last_mut()?
                 }
             };
-            group.all.push((oid, motor.which, turned));
+            group.all.push((oid, motor.number, turned));
             // Several may be switched on together.
             if let Some(enable) = &motor.enable
                 && !enables.iter().any(|known| known.name == enable.name)
@@ -544,6 +548,7 @@ impl Program {
                     since: 0,
                     turn: 0,
                     asked: None,
+                    again: None,
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
@@ -599,14 +604,32 @@ impl Program {
                     Does::NozzleFan | Does::Slot { stays: true, .. } => (0.0, true),
                     _ => (0.0, false),
                 };
-                let oid = maker.out(pin, inverted, stays != inverted, longest)?;
-                let cycle = maker.ticks(job.cycle);
-                maker.tell(Say::Cycle, &[(P::Oid, oid), (P::Cycle, cycle)], &[])?;
-                maker.words.can(Say::Power).then_some(())?;
+                let ticks = maker.ticks(job.cycle);
+                let (oid, cycle) = if job.hard {
+                    let (oid, all) = (maker.oid(), maker.words.pwm);
+                    let is = |on: bool| if on { all } else { 0 };
+                    let parts = [
+                        (P::Oid, oid),
+                        (P::Pin, pin),
+                        (P::Cycle, ticks),
+                        (P::Value, is(inverted)),
+                        (P::Default, is(stays != inverted)),
+                        (P::Longest, maker.ticks(longest)),
+                    ];
+                    maker.tell(Say::ConfigPwm, &parts, &[])?;
+                    maker.words.can(Say::Pwm).then_some(())?;
+                    (oid, all)
+                } else {
+                    let oid = maker.out(pin, inverted, stays != inverted, longest)?;
+                    maker.tell(Say::Cycle, &[(P::Oid, oid), (P::Cycle, ticks)], &[])?;
+                    maker.words.can(Say::Power).then_some(())?;
+                    (oid, ticks)
+                };
                 self.outs.push(Out {
                     does,
                     oid,
                     inverted,
+                    hard: job.hard,
                     cycle,
                     usual: cycle,
                     on: None,

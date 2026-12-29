@@ -198,6 +198,22 @@ impl<const N: usize> Engine<N> {
         self.is_done() && self.renderer.set_filament(steps_per_mm, turned)
     }
 
+    /// Has other limits count for the moves that are queued next, with the pace that goes with
+    /// them kept as far as it can be. `false`, and nothing changes, if it is not done with every
+    /// move or they make no sense.
+    pub fn set_limits(&mut self, limits: &Limits) -> bool {
+        self.is_done() && self.planner.set_limits(limits)
+    }
+
+    /// Calls the filament that has gone in so far this much, in millimetres: for another
+    /// motor. It has to be done with every move.
+    pub fn set_fed(&mut self, fed: i64) {
+        let mut at = self.renderer.position();
+        at[crate::E] = fed;
+        self.renderer.reset(at);
+        self.planner.abandon(at);
+    }
+
     /// Whether [`Self::push`] would refuse a move for want of room.
     pub fn is_full(&self) -> bool {
         self.planner.is_full()
@@ -231,6 +247,11 @@ impl<const N: usize> Engine<N> {
     /// Whether everything queued has been done and the machine is at rest.
     pub fn is_done(&self) -> bool {
         self.planner.is_empty() && self.renderer.is_settled() && self.sweeping.is_none()
+    }
+
+    /// Whether it has not set off yet to what is queued, if anything is.
+    pub fn rests(&self) -> bool {
+        self.renderer.is_settled()
     }
 
     /// Whether it is moving and will come to a stop within so many seconds unless there is

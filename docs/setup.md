@@ -156,13 +156,15 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed. On a belt a single row |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
+| `[stepper_z1]`, `[extruder1]`, `[dual_carriage]`, `[z_tilt]` and the like | [more motors than four](machine.md#more-motors-than-four) |
 | `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |
 | `[verify_heater extruder]`, `heater_bed`, `[idle_timeout]` | as in Klipper, but for `gcode` |
 | `[input_shaper]`, `[safe_z_home]`, `[firmware_retraction]` | as in Klipper |
 | `[skew_correction]`, `[bed_tilt]`, `[screws_tilt_adjust]`, `[force_move]`, `[sdcard_loop]`, `[exclude_object]` | as in Klipper. Up to four `[skew_correction name]`, eight screws and nine `points` |
 | `[gcode_macro name]`, `[save_variables]` | as in Klipper: [`macros.md`](macros.md) |
-| `[quad_gantry_level]`, `[z_tilt]`, `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [`boards.md`](boards.md#a-gantry-that-gets-level) |
-| `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [`boards.md`](boards.md#how-the-head-rings) |
+| `[quad_gantry_level]`, `[z_tilt]` | [a gantry that gets level](boards.md#a-gantry-that-gets-level) |
+| `[probe_pressure]`, `[z_offset_calibration]` | on boards of the printer's own: [a nozzle that finds out how high it is](boards.md#a-nozzle-that-finds-out-how-high-it-is) |
+| `[adxl345]`, `[resonance_tester]` | on boards of the printer's own: [how the head rings](boards.md#how-the-head-rings) |
 | `[spindle]` | `max_speed`: it mills. With an `[extruder]` too, `x_offset` and `y_offset`: where the spindle is, seen from the nozzle |
 | `[laser]` | it has a laser: [`laser.md`](laser.md#its-settings) |
 | `[needle]` | a needle that [puts parts on circuit boards](board.md#putting-parts-on). With `rotation_distance` (degrees that it goes in one turn of the motor), `microsteps`, and if you like `max_velocity` and `max_accel` in degrees, a motor turns it, on the pins of the extruder, so there can be no `[extruder]` then. Its vacuum is an `[output_pin vacuum]`. `x_offset` and `y_offset` as above |
@@ -188,6 +190,9 @@ What not every machine has goes to a pin of this board, by its number (`gpio24`)
 | 54, 55 | the same, or a thermistor each, with 4.7 kΩ to the supply |
 | 7, 8, 9 | the same, if there is no switch for the filament (7), nothing that feels the bed (8) and no BLTouch (9) |
 | 42 | lights in a chain (`[neopixel]`), up to 300. The board's own light is on it too, and is as the first of them |
+
+A [further motor](machine.md#more-motors-than-four) takes two of these for its driver's step and direction, and one for its switch if
+that is its own (1, 7, 8, 9, 49, 56 or 57). The driver's enable goes with those of the other motors.
 
 In a `printer.cfg` that somebody pastes these are the pins of another board. The app gives each the
 next one here that is free, says on the screen where the motors are tried which goes where, and what

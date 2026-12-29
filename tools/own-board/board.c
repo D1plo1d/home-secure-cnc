@@ -355,9 +355,12 @@ uint8_t gpio_in_read(struct gpio_in g) {
     return inputs[g.pin / 64] >> (g.pin % 64) & 1;
 }
 struct gpio_pwm gpio_pwm_setup(uint8_t pin, uint32_t cycle_time, uint8_t val) {
+    set(pin, !!val);
     return (struct gpio_pwm){.pin=pin};
 }
-void gpio_pwm_write(struct gpio_pwm g, uint8_t val) { }
+// Only whether it is on at all is seen, and not for how much of the time.
+void gpio_pwm_write(struct gpio_pwm g, uint8_t val) { set(g.pin, !!val); }
+DECL_CONSTANT("PWM_MAX", 255);
 struct gpio_adc gpio_adc_setup(uint8_t pin) {
     return (struct gpio_adc){.pin=pin};
 }

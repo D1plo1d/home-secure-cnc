@@ -231,7 +231,7 @@ const NEVER = {
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
   cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
-  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
+  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
 };
 const REFUSAL = {
   "old page": "The page around this app is too old for that. Close it and open it again", "no filament": "There is no filament in it: put some in first", gone: "It is not known any more", away: "It cannot be reached now", busy: "Not while it is doing something else", "not homed": "Home the machine first", "by hand": "Push it to its place by hand first, and say so", cold: "The nozzle is too cold", "too hot": "That is hotter than allowed",
@@ -246,7 +246,7 @@ function placeWords({ corner: ends = [], tools }) {
   return push && `By hand, ${push}.${y ? ` If ${tools.includes("mill") ? "the table" : "the bed"} moves instead, push that: ${what} has to end up over its ${to.replace(/^(to|all the way to) the /, "")}${x ? "" : " edge"}.` : ""}`;
 }
 /** `fan_generic chamber_fan`, as people say it. */
-const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
+const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); if (/^(stepper_|extruder\d|dual_carriage$)/.test(section)) return section === "dual_carriage" ? "The second carriage" : section.startsWith("extruder") ? `Print head ${Number(section.slice(8)) + 1}` : `${section.slice(8, -1).toUpperCase()}'s motor no. ${Number(section.slice(-1)) + 1}`; return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
 /** What a sensor belongs to: the nozzle, the bed, or something that not every machine has. */
 const sensorOf = (station, which) => ["nozzle", "bed"][which] || esc(nameOf(station.things?.find((thing) => thing.sensor === which)?.is || "thing it").toLowerCase());
 /** Sensors that have read nonsense now and then. One bad reading is passed over, so nobody would know. */

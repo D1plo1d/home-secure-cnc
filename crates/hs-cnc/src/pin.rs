@@ -6,8 +6,10 @@
 //! pins `PB3` and `name:PB3`. `hs-boards` talks to them, in Klipper's own words, so they keep
 //! the Klipper that they have.
 
+use crate::MORE_MOTORS;
+
 /// A pin of such a board, as it is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pin<'a> {
     /// The board's name: `mcu`, or what is behind that.
     pub board: &'a str,
@@ -17,6 +19,12 @@ pub struct Pin<'a> {
     pub pull: i8,
     /// Klipper's `!`.
     pub inverted: bool,
+    /// How long a round of it takes that is on for a share of the time, in seconds, if that is
+    /// said.
+    pub cycle: Option<f32>,
+    /// The board's chip shares that out by itself (`hardware_pwm`), which it can with some of
+    /// its pins.
+    pub hard: bool,
 }
 
 /// What a pin of such a board is for, but for those of the motors and of what drives them.
@@ -33,6 +41,8 @@ pub enum Does {
     Fan,
     /// The nozzle's own.
     NozzleFan,
+    /// Tells a BLTouch to put its pin out, or in: `Outputs::probe_out`.
+    ProbePin,
     /// Does what this one of [`Extras::slots`](crate::Extras) does.
     Slot {
         /// Which it is.
@@ -48,10 +58,13 @@ pub enum Does {
     Feels(u8),
 }
 
-/// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses.
-pub const SWITCHES: usize = 6;
-/// The last of [`SWITCHES`]: what feels the nozzle pressing on it, somewhere beside the bed.
-/// Those that lift the nozzle stop by themselves then.
+/// The switches of X, Y and Z, the probe, the filament's, and the one that the nozzle presses. Then come those of
+/// [`Profile::motors`](crate::Profile).
+pub const SWITCHES: usize = FIRST_SWITCHES + MORE_MOTORS;
+/// See [`SWITCHES`].
+pub const FIRST_SWITCHES: usize = 6;
+/// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that
+/// lift the nozzle stop by themselves then.
 pub const PRESSED: u8 = 5;
 
 /// How the boards are that the machine has of its own.

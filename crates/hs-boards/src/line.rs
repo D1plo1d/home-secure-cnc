@@ -7,7 +7,7 @@
 use crate::wire::{BLOCK, CONTENT, SYNC, block};
 
 /// Bytes that may wait to be sent.
-const WAITING: usize = 1024;
+const WAITING: usize = 4096;
 /// Blocks that may be on their way. Their numbers have four bits.
 const FLYING: usize = 10;
 /// How long to wait for a block to be confirmed before it is sent again, in microseconds,
@@ -49,6 +49,8 @@ pub struct Line {
     stalled: Option<u64>,
     /// Up to which it has been sent more than once.
     repeated: usize,
+    /// The number of the last empty one that came.
+    empty: Option<u8>,
 }
 
 impl Line {
@@ -78,6 +80,7 @@ impl Line {
             patience: AGAIN.0,
             stalled: None,
             repeated: 0,
+            empty: None,
         }
     }
 
@@ -107,6 +110,11 @@ impl Line {
     /// How many bytes there is room for.
     pub fn room(&self) -> usize {
         WAITING - self.held
+    }
+
+    /// Whether something that can wait may be said without holding up what cannot.
+    pub fn is_free(&self) -> bool {
+        self.held == 0 && self.count < 2
     }
 
     /// Whether nothing is left to be sent, though not all of it may have arrived.
@@ -196,6 +204,13 @@ impl Line {
     /// The board has sent a block with this number: the one that it expects next. An `empty`
     /// one says nothing else.
     pub fn heard(&mut self, now: u64, number: u8, empty: bool) {
+        // One comes after every block that has arrived. Before it may have come what the block
+        // was answered with, so only two of them in a row say that the board has got another
+        // block than the one that it wants.
+        let twice = empty && self.empty == Some(number & 15);
+        if empty {
+            self.empty = Some(number & 15);
+        }
         let have = usize::from(number.wrapping_sub(self.first) & 15);
         if !self.known {
             self.known = true;
@@ -228,7 +243,7 @@ impl Line {
             }
             (self.moved, self.patience) = (now, AGAIN.0);
             self.stalled = (self.count > 0).then_some(now);
-        } else if empty && self.out > 0 && self.repeated < self.out {
+        } else if twice && self.out > 0 && self.repeated < self.out {
             // It wants that one, and has got another.
             self.again(now);
         }

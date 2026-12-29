@@ -13,6 +13,7 @@ pub mod machine;
 pub mod physics;
 pub mod rings;
 
+use hs_cnc::{Driven, MOTORS, Motor};
 use hs_motion::{
     Engine, EngineConfig, Faults, Kinematics, Limits, MachineConfig, Move, SLOTS_PER_SAMPLE,
     Shaper, StepperConfig,
@@ -69,7 +70,11 @@ pub struct Printer {
     /// Slots since each motor's direction pin last changed.
     since_dir: [u32; 4],
     since_step: [u32; 4],
-    steps: [i64; 4],
+    steps: [i64; MOTORS],
+    /// Its motors that are not the first of their line, and which of all go by the pulses.
+    pub more: Vec<Motor>,
+    /// See [`Self::more`].
+    pub driven: Driven,
     /// Pulses a real driver might misread.
     pub bad_pulses: u32,
     /// The shortest time between two steps of one motor, in slots.
@@ -92,7 +97,9 @@ impl Printer {
             before: 0,
             since_dir: [u32::MAX; 4],
             since_step: [u32::MAX; 4],
-            steps: [0; 4],
+            steps: [0; MOTORS],
+            more: Vec::new(),
+            driven: Driven::FIRST,
             bad_pulses: 0,
             closest: u32::MAX,
             hung: [0.0; 3],
@@ -141,9 +148,18 @@ impl Printer {
                     self.closest = self.closest.min(self.since_step[i]);
                     self.since_step[i] = 0;
                     let forwards = (word & dir != 0) != pins.reversed;
-                    self.steps[i] += if forwards { 1 } else { -1 };
-                    if let Some(taken) = &mut self.taken {
-                        taken.push((self.slots, i as u8, forwards));
+                    let more = self.more.iter().enumerate();
+                    let more = more.filter(|(_, motor)| usize::from(motor.line) == i);
+                    // Which way they turn is told by their own pins: here all are wired right.
+                    for motor in core::iter::once(i).chain(more.map(|(at, _)| at + 4)) {
+                        if !self.driven.has(motor) {
+                            continue;
+                        }
+                        let forwards = forwards != (self.driven.turned >> motor & 1 != 0);
+                        self.steps[motor] += if forwards { 1 } else { -1 };
+                        if let Some(taken) = &mut self.taken {
+                            taken.push((self.slots, motor as u8, forwards));
+                        }
                     }
                 }
             }
@@ -152,9 +168,30 @@ impl Printer {
         }
     }
 
+    /// A motor that is wired to another board takes a step, at this microsecond of the last
+    /// millisecond that was fed.
+    pub fn step(&mut self, motor: u8, us: u32, forwards: bool) {
+        self.steps[usize::from(motor)] += if forwards { 1 } else { -1 };
+        if let Some(taken) = &mut self.taken {
+            let slot = (self.slots + u64::from(us)).saturating_sub(1000);
+            taken.push((slot, motor, forwards));
+        }
+    }
+
     /// Steps each motor has taken.
     pub fn steps(&self) -> [i64; 4] {
-        self.steps
+        core::array::from_fn(|i| self.steps[i])
+    }
+
+    /// How far a motor has gone, in millimetres: one of the first of their lines, or one of
+    /// [`Self::more`] behind those.
+    pub fn height(&self, motor: usize) -> f64 {
+        let more = motor.checked_sub(4).and_then(|at| self.more.get(at));
+        let steps = match more {
+            Some(more) => more.steps,
+            None => self.machine.steppers[motor].steps_per_mm,
+        };
+        self.steps[motor] as f64 / f64::from(steps)
     }
 
     /// Where the head and the filament are, in millimetres from the start.

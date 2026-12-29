@@ -87,6 +87,10 @@ try {
   await picture("details");
   // What nobody has written down is not guessed, and it does not go on without.
   await button("Set it up").click();
+  // Its own board drives its motors unless somebody says otherwise, and nobody else knows by which wire.
+  await setup().getByText("Still missing: how is the mainboard connected?").waitFor();
+  await app.locator('#su-mains [data-v="here"]').click();
+  await button("Set it up").click();
   await setup().getByText("Still missing: microsteps.").waitFor();
   check((await shop()).stations.length === 0, "nothing is set up with something missing");
   await picture("missing");
@@ -95,7 +99,7 @@ try {
   await button("Set it up").click();
   await setup().getByText("that has to be a number from 1 to 3000").waitFor();
   await app.locator("#su-path").fill("");
-  check((await answer(app, { microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is one thing, and one that can be measured");
+  check((await answer(app, { mains: "here", microsteps: 16, path: 420 })).join() === "microsteps,path", "for an Ender-3 V2 that is one thing, and one that can be measured");
   // Something that makes no sense is said in words.
   await setup().getByText("All settings, or a printer.cfg").click();
   const macro = "[gcode_macro START_PRINT]\ndescription: never read\nvariable_x: 1 ; one\ngcode:\n    # home, and so on\n    {% if params.BED %}M140 S{params.BED}{% endif %}{x}\n\n      G28  # never read\n";
@@ -242,7 +246,7 @@ try {
     await setup().getByRole("button", { name: model, ...(typeof model === "string" ? { exact: true } : {}) }).first().click();
     if (search === "ender-3") await setup().getByRole("button", { name: "Ender-3 V2", exact: true }).click();
     await app.locator("#su-name").fill(name);
-    await answer(app, { microsteps: 16, path: 400 });
+    await answer(app, { mains: "here", microsteps: 16, path: 400 });
     await button("Set it up").click();
     await setup().getByText(`Check ${name}`).waitFor({ timeout: 20000 });
     await tryOut(app, running.manifest.control_port, i);

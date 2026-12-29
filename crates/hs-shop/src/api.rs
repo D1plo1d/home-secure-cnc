@@ -1427,6 +1427,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::NoTouch => "no touch",
         Trouble::Unsteady => "unsteady",
         Trouble::Uneven => "uneven",
+        Trouble::Askew => "askew",
         Trouble::Macro => "macro",
         Trouble::NoShake => "no shake",
         Trouble::Itself => "itself",

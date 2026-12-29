@@ -77,9 +77,10 @@ printer's own has the port ([`boards.md`](boards.md)). `bench/device` counts wha
 takes: 1280 x 720 dots, read and searched, about 100 million instructions for a part, which on the S31 should be a third to half a
 second. The job waits for that long, several times for each part.
 
-**What to buy.** It has to be sharp from a few centimetres, which most webcams are not: one whose lens can be
-turned by hand, or one that is sold as an endoscope or a microscope and says "UVC" and "MJPEG". No autofocus: once it is
-set up nothing may move. Light from all round, and always the same.
+**What to buy.** It has to be sharp from a few centimetres, which most webcams are not: a small board with a lens
+that is turned by hand and then stays. People who build such machines with OpenPnP use ELP's USB100W03M, 720p and
+MJPEG, with a lens of 6 to 8 mm looking down and a shorter one looking up, and advise against endoscopes. Not tried here. No
+autofocus: once it is set up nothing may move. Light from all round, and always the same.
 
 ### Setting one up
 
