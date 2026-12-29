@@ -746,7 +746,7 @@ message Spot {
   Material loaded = 1;
   // In mm, if that is known.
   optional float left = 2;
-  // Nothing from there goes into a print together with what is elsewhere.
+  // It goes into a print together with what is elsewhere only if somebody changes it by hand.
   bool alone = 3;
 }
 

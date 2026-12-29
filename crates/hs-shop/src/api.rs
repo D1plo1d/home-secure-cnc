@@ -1225,7 +1225,11 @@ impl<F: Files> Shop<F> {
                 });
             }
         });
-        match self.best_fit(part) {
+        let fit = self.best_fit(part);
+        if self.hands_help(part, &fit) {
+            j.yes("hand", true);
+        }
+        match fit {
             Fit::Ready => j.text("fit", "ready"),
             Fit::Load(material) => {
                 j.text("fit", "load");

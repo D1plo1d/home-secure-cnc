@@ -300,6 +300,7 @@ fn real_servers_as_bambu_labs_have_them() {
         ("AMS A2", 1, None),
         ("AMS A3", 2, Some(("PLA", "#ffffff"))),
         ("AMS A4", 3, Some(("", ""))),
+        ("AMS HT A", 128, Some(("PETG", "#00ff00"))),
         ("Holder", 254, Some(("TPU", ""))),
     ]);
     assert!(
@@ -307,7 +308,27 @@ fn real_servers_as_bambu_labs_have_them() {
         "{}",
         asked()
     );
-    // From the holder.
+    // The same as the newer ones have it.
+    let nothing = r#"{"ams_id": 255, "slot_id": 255}"#;
+    let both = format!(
+        r#""ams_mapping2": [{nothing}, {{"ams_id": 0, "slot_id": 2}}, {nothing}, {{"ams_id": 0, "slot_id": 0}}]"#
+    );
+    assert!(asked().contains(&both), "{}", asked());
+    // One from an AMS HT, and one from the holder, which a person puts in when it asks for that.
+    printer.feeds.from = [254; FEEDS];
+    printer.feeds.from[1] = 128;
+    printer.start("mixed", gcode(4, "T0\n"));
+    printer.until("somebody has to pull or push", |r| {
+        matches!(r.status().state, State::Waiting(_)) && r.beyond().unwrap().says.contains("Push")
+    });
+    printer.until("and look", |r| r.beyond().unwrap().says.contains("Look"));
+    printer.relay.command(Command::Resume).unwrap();
+    assert_eq!(printer.over(), Ended::Done);
+    assert!(asked().contains(r#""use_ams": true"#));
+    assert!(asked().contains(r#""ams_mapping": [-1, 128]"#));
+    let both = r#""ams_mapping2": [{"ams_id": 255, "slot_id": 0}, {"ams_id": 128, "slot_id": 0}]"#;
+    assert!(asked().contains(both), "{}", asked());
+    // From the holder alone.
     printer.feeds.from = [254; FEEDS];
     printer.start("held", gcode(3, ""));
     assert_eq!(printer.over(), Ended::Done);

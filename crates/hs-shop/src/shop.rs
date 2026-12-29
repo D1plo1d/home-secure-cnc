@@ -1224,6 +1224,24 @@ impl<F: Files> Shop<F> {
         best
     }
 
+    /// Whether it could begin, or be made at all, if a person changed filaments during the print.
+    pub(crate) fn hands_help(&self, part: &crate::Part, fit: &Fit) -> bool {
+        let files = part.files.iter().filter_map(|id| self.queue.file(*id));
+        if *fit == Fit::Ready
+            || part.wish.by_hand
+            || !{ files }.any(|file| file.needs.has_several())
+        {
+            return false;
+        }
+        let mut other = part.clone();
+        other.wish.by_hand = true;
+        match self.best_fit(&other) {
+            Fit::Ready => true,
+            Fit::Load(_) => matches!(fit, Fit::Never(_)),
+            _ => false,
+        }
+    }
+
     /// What there is for a machine: the first part that it can make as it is, or else
     /// the first that it could with other material, unless another machine sees to
     /// that.
