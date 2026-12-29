@@ -70,7 +70,7 @@ when somebody presses Home. In it `G28` is the machine's own.
 **Lights and pins by a template**: `[display_template]` with `param_`, `render()`, `SET_LED_TEMPLATE` and
 `SET_PIN TEMPLATE=`. They are worked out twice a second, whatever the machine does.
 
-**`SAVE_CONFIG`** writes into the settings what was found out: `PID_CALIBRATE`, `BED_TILT_CALIBRATE`,
+**`SAVE_CONFIG`** writes into the settings what was found out: `PID_CALIBRATE`, `SHAPER_CALIBRATE`, `BED_TILT_CALIBRATE`,
 `Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP` and `SKEW_PROFILE SAVE=`. In a print it waits until that is
 over: Klipper ends the print for it. As with Klipper the machine has to home again.
 

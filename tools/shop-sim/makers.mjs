@@ -41,6 +41,16 @@ for (const { name, config, answers, kept } of PRINTERS) {
     check(live.looksFor === undefined && live.state === "idle", `its boards are there: ${JSON.stringify(live)}`);
     await shoot(page, `${name}-check`);
     step(`${name}: its published settings are pasted, a few things are asked, and its boards answer`);
+    // What a person would press, but only near the 52 Hz that the simulated head rings at.
+    await app.locator("body").evaluate(async () => { for (const say of ["G28", "SHAPER_CALIBRATE AXIS=x FREQ_START=35 FREQ_END=70 HZ_PER_SEC=2"]) { for (let n = 0; ; n += 1) { try { await command(0, { say }); break; } catch (error) { if (n > 600) throw error; await new Promise((r) => setTimeout(r, 100)); } } } });
+    let shook = false;
+    for (let n = 0; n < 900 && !live.told?.shaper; n += 1) { live = await app.locator("body").evaluate(() => shop.stations[0].live); if (live.shakes?.[1] > 50 && !shook) { shook = true; await setup.getByRole("button", { name: "Later" }).click(); await app.locator("body").evaluate(() => (async () => { await (await script("macros.js", "hsMacros")).open(0); })()); await app.getByText("Find out how the head shakes").waitFor(); await app.getByText(/The head is shaken at \d+ Hz along X/).waitFor(); await shoot(page, `${name}-shakes`); } await new Promise((r) => setTimeout(r, 100)); }
+    check(shook && live.told?.axis === 0 && Math.abs(live.told.hertz / 52 - 1) < 0.15, `it finds out how its head shakes: ${JSON.stringify(live)}`);
+    await app.getByText(/^X: \S+ at [\d.]+ Hz leaves/).waitFor();
+    await shoot(page, `${name}-shaken`);
+    await app.locator("body").evaluate(() => command(0, { say: "SAVE_CONFIG" }));
+    for (let n = 0; ; n += 1) { const now = await app.locator("body").evaluate(async () => await ask("settings", { machine: 0 })); if (now.includes(`shaper_type_x: ${live.told.shaper}`)) break; check(n < 50, `that is kept: ${now}`); await new Promise((r) => setTimeout(r, 200)); }
+    step(`${name}: it finds out how its head shakes, and keeps that`);
   } catch (error) {
     failed = true;
     console.error(error);

@@ -42,7 +42,9 @@ mod screen;
 use bed::Bed;
 use card::Card;
 use hs_boards::Wiring;
-use hs_cnc::{Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Settings, State, Status};
+use hs_cnc::{
+    Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Settings, Shaken, State, Status,
+};
 use hs_device::{
     DepotRoom, Fetch, FetchProblem, FileId, FileKey, FileRef, Outcome, Proposal, Standing, Version,
 };
@@ -50,6 +52,7 @@ use hs_relay::{Relay, sockets::Sockets};
 use hs_shop::{Can, Drive, Memory, Shape, Shop, StationConfig, Store, Work};
 use motion_sim::board::{self, Sim};
 use motion_sim::machine::{Machine, laser_profile, mill_profile, mixed_profile, printer_profile};
+use motion_sim::rings::Rings;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,6 +122,13 @@ impl Drive for Rig {
     fn answer(&mut self, id: u32, answer: Answer<'_>) {
         self.machine.controller.answer(id, answer);
     }
+    fn shaken(&mut self, tell: &mut dyn FnMut(&Shaken)) {
+        self.machine.is_shown_shaken = true;
+        self.machine
+            .shaken
+            .drain(..)
+            .for_each(|shaken| tell(&shaken));
+    }
     fn lacks(&self) -> Option<&str> {
         self.machine.boards.as_ref()?.lacks.as_deref()
     }
@@ -181,6 +191,7 @@ impl Drive for Rig {
         {
             let boards = Sim::new(&path, settings, wiring, machine.ms);
             machine = machine.with_boards(boards);
+            machine.rings = profile.more.shakes.map(|_| Rings::new([52.0, 37.0]));
         }
         if settings.profile.tools.has(Kind::Mill) {
             machine.plate = -40.0;

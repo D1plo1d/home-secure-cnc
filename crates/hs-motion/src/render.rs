@@ -290,6 +290,11 @@ impl Renderer {
         self.set_filters(shapers, self.longest_smooth)
     }
 
+    /// How the axes are shaped.
+    pub(crate) fn shapers(&self) -> [Shaper; 3] {
+        self.shapers
+    }
+
     fn set_filters(&mut self, shapers: &[Shaper; 3], smooth: f32) -> bool {
         let (lag, longest) = lateness(shapers, smooth);
         let window = match self.lights {

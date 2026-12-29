@@ -262,7 +262,7 @@ fn uncommented(value: &str) -> &str {
     value.split(['#', ';']).next().unwrap_or("").trim()
 }
 
-fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
+pub(crate) fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
     Wrong { section, key, why }
 }
 
@@ -1000,29 +1000,26 @@ fn samples(config: &Config<'_>, section: &'static str) -> Result<Samples, Wrong>
     })
 }
 
-/// Pairs of numbers, one behind the other or each on a line of its own.
-fn places<const N: usize>(
+/// Places, one behind the other or each on a line of its own.
+pub(crate) fn places<const D: usize, const N: usize>(
     config: &Config<'_>,
     section: &'static str,
     key: &'static str,
-) -> Result<[Option<[f32; 2]>; N], Wrong> {
+) -> Result<[Option<[f32; D]>; N], Wrong> {
     let mut out = [None; N];
-    let mut first = None;
+    let mut place = [0.0; D];
     let mut count = 0;
     for number in config.list(section, key) {
-        let number = number.ok_or(wrong(section, key, Why::Number))?;
-        match first.take() {
-            None => first = Some(number),
-            Some(x) => {
-                let free = out.get_mut(count);
-                *free.ok_or(wrong(section, key, Why::Unsupported))? = Some([x, number]);
-                count += 1;
-            }
+        place[count % D] = number.ok_or(wrong(section, key, Why::Number))?;
+        count += 1;
+        if count % D == 0 {
+            let free = out.get_mut(count / D - 1);
+            *free.ok_or(wrong(section, key, Why::Unsupported))? = Some(place);
         }
     }
-    match first {
-        None => Ok(out),
-        Some(_) => Err(wrong(section, key, Why::Number)),
+    match count % D {
+        0 => Ok(out),
+        _ => Err(wrong(section, key, Why::Number)),
     }
 }
 
@@ -1090,6 +1087,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         more.across[1] = across(tilt)?;
     }
     more.presses = presses(config)?;
+    more.shakes = crate::shake::shakes(config)?;
     Ok(more)
 }
 
@@ -1338,7 +1336,7 @@ fn is_wire(serial: &str) -> bool {
 
 impl Config<'_> {
     /// Whether a pin is on a board of the machine's own.
-    fn is_on_board(&self, pin: &str) -> bool {
+    pub(crate) fn is_on_board(&self, pin: &str) -> bool {
         let name = pin.trim_start_matches(['^', '~', '!', ' ']);
         let board = name
             .split_once(':')

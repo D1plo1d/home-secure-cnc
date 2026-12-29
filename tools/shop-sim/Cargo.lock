@@ -971,6 +971,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-shake"
+version = "0.0.0"
+dependencies = [
+ "hs-cnc",
+ "hs-motion",
+ "libm",
+]
+
+[[package]]
 name = "hs-shelf"
 version = "0.0.0"
 dependencies = [
@@ -985,6 +994,7 @@ dependencies = [
  "hs-boards",
  "hs-cnc",
  "hs-macro",
+ "hs-shake",
  "hs-wire",
 ]
 
@@ -1345,6 +1355,7 @@ dependencies = [
  "hs-cnc",
  "hs-macro",
  "hs-motion",
+ "hs-shake",
 ]
 
 [[package]]

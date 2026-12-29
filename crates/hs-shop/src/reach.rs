@@ -194,9 +194,9 @@ pub(crate) fn read(
         unchecked: false,
         unmeasured: false,
         things: Vec::new(),
+        boards: Vec::new(),
         screws: (Vec::new(), 0.0),
         slicing,
-        boards: Vec::new(),
         reach: Some(reach),
         settings,
     })

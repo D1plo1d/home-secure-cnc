@@ -13,6 +13,7 @@ publish.workspace = true
 hs-boards.workspace = true
 hs-cnc.workspace = true
 hs-macro.workspace = true
+hs-shake.workspace = true
 hs-wire.workspace = true
 
 [lints]

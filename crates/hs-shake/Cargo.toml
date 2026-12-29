@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "hs-shake"
+description = "Finds the input shaper that suits a printer, from how its head shook."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hs-cnc.workspace = true
+hs-motion.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

@@ -48,6 +48,9 @@ with the new one otherwise, and Print Secure waits until that is over.
 Where the head goes straight back, rounding has Klipper turn at some 0.0006 mm/s instead of
 stopping, which saves it a microsecond or two each time; `compare.py` allows for that.
 
+`shapers.py target/klipper target/release/examples/find 60` makes up heads that ring, shakes them as Klipper does, and compares
+which input shaper the two find to suit them (`cargo build --release -p hs-shake --example find`).
+
 ## Everything but the steps
 
 These run Klipper as on a printer (`live.py`), with a clock that is not real and with heaters that are

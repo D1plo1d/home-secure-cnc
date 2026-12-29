@@ -8,7 +8,10 @@ use crate::wiring::{At, BOARDS, Takes, Wiring};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use hs_cnc::{BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Outputs, SWITCHES};
+use hs_cnc::{
+    BoardFault, Colour, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, Outputs, SWITCHES, Shaken,
+    Shaking,
+};
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
 pub const RATES: [u32; 3] = [1_000_000, 500_000, 250_000];
@@ -51,6 +54,9 @@ pub struct Boards {
     turn: usize,
     /// What [`Self::tend`] was told last.
     arms: Option<u8>,
+    /// What is measured by one of their accelerometers, and whether that has said anything yet.
+    shaking: Option<Shaking>,
+    shakes: bool,
 }
 
 impl Boards {
@@ -78,6 +84,8 @@ impl Boards {
             other: None,
             turn: 0,
             arms: None,
+            shaking: None,
+            shakes: false,
         };
         for (i, board) in wiring.boards.iter().enumerate() {
             out.numbers[i] = matches!(board.at, At::Can(_));
@@ -237,6 +245,46 @@ impl Boards {
                 }
             }
         }
+    }
+
+    /// Has one of their accelerometers measure what `Controller::shakes` wants to know, and hands
+    /// on what it says. Whether it does, for `Inputs::shakes`. To be called every millisecond or
+    /// so, a little after what they have said was heard.
+    pub fn shake(
+        &mut self,
+        now: u64,
+        wanted: Option<Shaking>,
+        mut tell: impl FnMut(Shaken),
+    ) -> bool {
+        let mut says = false;
+        for board in &mut self.boards {
+            let Some(shakes) = board.shakes() else {
+                continue;
+            };
+            for sample in shakes.samples.drain(..) {
+                if let (false, Some(shaking)) = (self.shakes, self.shaking) {
+                    tell(Shaken::Begins(shaking));
+                    self.shakes = true;
+                }
+                match sample {
+                    Some(sample) => tell(Shaken::Sample(sample)),
+                    None => tell(Shaken::Skips),
+                }
+            }
+            says = shakes.says(now);
+            if wanted != self.shaking && core::mem::take(&mut self.shakes) {
+                tell(Shaken::Ends(shakes.hertz()));
+            }
+        }
+        if wanted != self.shaking {
+            (self.shaking, self.shakes, says) = (wanted, false, false);
+            let axis = wanted.map(|shaking| shaking.axis);
+            let mut any = false;
+            for board in &mut self.boards {
+                any |= board.set_shakes(axis.filter(|_| !any));
+            }
+        }
+        says && self.shakes
     }
 
     /// Takes away what is not for this chip, as they have it.
