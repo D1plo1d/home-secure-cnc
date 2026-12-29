@@ -12,16 +12,18 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "bed_screws", "axis_twist_compensation", "delta_calibrate", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
-  const isSensor = (name) => name.startsWith("thermistor ");
+  const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
-  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|multi_pin|verify_heater)\s+\S/;
+  const EXTRA = /^(fan_generic|heater_fan|controller_fan|temperature_fan|output_pin|pwm_tool|pwm_cycle_time|static_digital_output|led|neopixel|servo|heater_generic|temperature_sensor|multi_pin|verify_heater|gcode_button)\s+\S|^z_thermal_adjust$/;
   /** Every motor but the first four: `hs_cnc::Profile::motors`. */
   const MOTOR = /^(stepper_[xyz][1-7]|stepper_[abc]1|extruder[1-3]|dual_carriage|(extruder_stepper|manual_stepper)\s+\S.*)$/;
   const isExtra = (name) => EXTRA.test(name) || MOTOR.test(name);
   /** What of a section is places, which may be on several lines. */
   const PLACES = { bed_tilt: /^points$/, z_tilt: /^(points|z_positions)$/, quad_gantry_level: /^(points|gantry_corners)$/, resonance_tester: /^probe_points$/ };
+  /** Several pins may be, as well. */
+  const placesOf = (name) => PLACES[name] ?? (/^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
   /** A skew that somebody has kept, with its name. */
   const isSkew = (name) => name.startsWith("skew_correction ");
   /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
@@ -36,13 +38,14 @@ globalThis.hsSetup = (() => {
   // These are kept as they are written, line by line, but for what is only said about them.
   const isMacro = (name) => /^(gcode_macro|delayed_gcode|display_template)\s/.test(name) || name === "homing_override";
   /** What else has lines of G-code in it, and which of its settings do. */
-  const SAYS = { idle_timeout: /^gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
+  const SAYS = { idle_timeout: /^gcode$/, probe: /^(de)?activate_gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
+  const saysOf = (name) => SAYS[name] ?? (name.startsWith("gcode_button ") ? /^(press|release)_gcode$/ : undefined);
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
   const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|stepper_[xyz][1-7]|board_pins(\s.*)?|adxl345(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -57,19 +60,22 @@ globalThis.hsSetup = (() => {
   /** Whether any board of its own is on a CAN bus. */
   const onBus = (config) => Object.keys(config).some((s) => /^mcu(\s|$)/.test(s) && known(config[s].canbus_uuid));
   /** The boards of its own that settings have. */
-  const ownBoards = (config) => new Set(Object.keys(config).filter((s) => /^mcu(\s|$)/.test(s)).map(boardName));
+  const ownBoards = (config) => withScaled(new Set(Object.keys(config).filter((s) => /^mcu(\s|$)/.test(s)).map(boardName)), Object.keys(config).map((s) => [s, config[s].vref_pin]));
+  /** With what measures beside two pins of theirs (`[adc_scaled name]`), which has a name of its own before its pins. */
+  function withScaled(boards, all) { for (const [s, pin] of all) if (s.startsWith("adc_scaled ") && pin && boards.has(placeOf(pin))) boards.add(s.slice(11).trim()); return boards; }
   /**
    * The same of settings that are still to be read: those on a CAN bus, or on a wire of this chip. With `own` all of
    * them, whatever they were wired to: they keep their motors, and are wired to this chip.
    */
   function boardsOf(text, own) {
-    const out = new Set(); let section = "";
+    const out = new Set(), scaled = []; let section = "";
     for (const line of text.split(/\r?\n/)) {
       section = /^\[([^\]]+)\]/.exec(line)?.[1].trim() ?? section;
-      const [, key, value] = /^(canbus_uuid|serial)\s*[:=]\s*([^#;]*)/.exec(line) || [];
+      const [, key, value] = /^(canbus_uuid|serial|vref_pin)\s*[:=]\s*([^#;]*)/.exec(line) || [];
+      if (key === "vref_pin") scaled.push([section, value]);
       if (/^mcu(\s|$)/.test(section) && value?.trim() && (key === "canbus_uuid" || own || isWire(value.trim()))) out.add(boardName(section));
     }
-    return out;
+    return withScaled(out, scaled);
   }
   /** The settings that matter here, as sections of names and values. */
   function parse(text, own = false) {
@@ -94,12 +100,12 @@ globalThis.hsSetup = (() => {
         continue;
       }
       // Places are often written each on a line of its own.
-      const places = many && PLACES[name]?.test(many);
-      if (places && /^\s+[-\d]/.test(line)) { section[many] = [section[many], line.replace(/[#;].*/, "").trim().replace(/,$/, "")].filter(Boolean).join(", "); continue; }
+      const places = many && placesOf(name)?.test(many);
+      if (places && /^\s+[-\w!^~]/.test(line)) { section[many] = [section[many], line.replace(/[#;].*/, "").trim().replace(/,$/, "")].filter(Boolean).join(", "); continue; }
       if (many && !places && /^\s/.test(line)) { const bare = line.replace(/#.*/, "").trim(); if (bare) section[many] = `${section[many] || ""}\n ${bare}`; continue; }
       const found = section && /^(\w+)\s*[:=]\s*([^#;]*)/.exec(line);
-      if (line.trim()) many = found && (PLACES[name] || SAYS[name])?.test(found[1].toLowerCase()) ? found[1].toLowerCase() : "";
-      if (many && !PLACES[name]) { if (found) section[many] = found[2].trim(); continue; }
+      if (line.trim()) many = found && (placesOf(name) || saysOf(name))?.test(found[1].toLowerCase()) ? found[1].toLowerCase() : "";
+      if (many && !placesOf(name)) { if (found) section[many] = found[2].trim(); continue; }
       if (!found) continue;
       const key = found[1].toLowerCase(); let value = found[2].trim();
       if (key === "endstop_pin") ends[name] = value.replace(/\s+/g, "");
@@ -149,13 +155,17 @@ globalThis.hsSetup = (() => {
 
   /** The thermistors that the firmware knows by name. */
   const SENSORS = ["EPCOS 100K B57560G104F", "Generic 3950", "NTC 100K beta 3950", "ATC Semitec 104GT-2", "ATC Semitec 104NT-4-R025H42G", "Honeywell 100K 135-104LAG-J01", "NTC 100K MGB18-104F39050L32", "SliceEngineering 450", "TDK NTCG104LH104JT1"];
+  /** And what is no thermistor: amplifiers and platinum, and chips that only a board of the printer's own can have. */
+  const OTHERS = ["PT1000", "PT100 INA826", "AD595", "AD597", "AD8494", "AD8495", "AD8496", "AD8497"], CHIPS = /^MAX(31855|31856|31865|6675)$/;
+  /** Whether the firmware can read it. */
+  const reads = (config, boards, { sensor_type: type, sensor_pin: pin = "" }) => SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || /^temperature_(mcu|host)$/.test(type);
   /** Whether it is the nozzle's own fan, which has a pin of its own. */
   const isNozzleFan = (config, s) => s.startsWith("heater_fan ") && (config[s].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder") && s === Object.keys(config).find((other) => other.startsWith("heater_fan ") && (config[other].heater ?? "extruder").split(",").some((one) => one.trim() === "extruder"));
   /** The pins of something, by what the settings call them. */
   const pinsOf = (config, s) => {
     const kind = s.split(/\s/)[0], section = config[s];
     if (isNozzleFan(config, s) || kind === "verify_heater") return [];
-    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, kind === "neopixel" ? "chain" : "spare"]);
+    const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin").map((key) => [key, { neopixel: "chain", gcode_button: "hears" }[kind] ?? "spare"]);
     if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", "sense"]);
     if (MOTOR.test(s)) {
       all.push(["step_pin", "spare"], ["dir_pin", "spare"]);
@@ -187,9 +197,10 @@ globalThis.hsSetup = (() => {
     // What is not there any more, is another board's own business, or cannot be done.
     for (const s of [...all]) {
       const kind = s.split(/\s/)[0], of = s.replace(/^\S+\s+/, ""), sensor = config[s].sensor_type;
-      if (foreign && !boards.has("mcu") && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
+      if (kind === "gcode_button" && config[s].analog_range) { left.push([s, "wire"]); delete config[s]; }
+      else if (foreign && !boards.has("mcu") && isBoards(s) || kind === "verify_heater" && !config[of] && !config[`heater_generic ${of}`]) delete config[s];
       else if (isNozzleFan(config, s)) { if (!isWhole(config, boards, config[s].pin)) delete config[s].pin; }
-      else if (sensor !== undefined && !SENSORS.includes(sensor) && !config[`thermistor ${sensor}`] && !/^temperature_(mcu|host)$/.test(sensor)) { left.push([s, "sensor"]); delete config[s]; }
+      else if (sensor !== undefined && !reads(config, boards, config[s])) { left.push([s, "sensor"]); delete config[s]; }
     }
     const there = all.filter((s) => config[s]);
     // What is right already stays where it is, and few pins can measure: those go first.
@@ -221,6 +232,8 @@ globalThis.hsSetup = (() => {
   // there is no writing down, a person finds out when it is checked: which way each
   // motor turns and each switch works, and how high the nozzle is.
   const ENDLESS = 20000000;
+  /** The motor that moves the head together with the first, if there is one: both go by the same two axes. */
+  const partnerOf = (config) => ({ corexy: "stepper_y", corexz: "stepper_z" })[config.printer?.kinematics];
   const isDelta = (config) => config.printer?.kinematics === "delta";
   const isBelt = (config) => Number(config.stepper_z?.position_max) >= 10000 || known(config.home_secure?.belt_clear);
   const motorsOf = (config) => ["stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "extruder", "needle"].filter((s) => (s === "needle" ? isTurning(config) : config[s]));
@@ -321,7 +334,7 @@ globalThis.hsSetup = (() => {
     const who = NAMES[section] || section;
     if (why === "no switch" && section === "stepper_z") return "Z needs a switch or a probe on a printer: how high the nozzle is cannot be set well enough by hand before every print.";
     if (why === "no switch") return `${who} finds its place in a way that is not supported. Fit a switch, and say where it is with position_endstop.`;
-    if (key === "kinematics") return "It moves in a way that is not supported yet. Printers with a motor for each axis, CoreXY, deltas and belts are.";
+    if (key === "kinematics") return "It moves in a way that is not supported yet. Printers with a motor for each axis, CoreXY, CoreXZ, the hybrids of those, deltas and belts are.";
     if (why === "macro") return `A macro does not work: ${key}`;
     if (section === "laser" && key === "type") return "What makes the laser's light has to be said: diode or co2.";
     if (key === "cooling_pin" && why === "missing") return "A CO₂ tube cracks within a minute without cooling, so something has to say that it is cooled: a flow switch, on cooling_pin. A diode without one says none.";
@@ -330,11 +343,11 @@ globalThis.hsSetup = (() => {
     if (section === "mcu" && key === "serial" && why === "unsupported") return "There is one USB port here, for one board or for one adapter to the CAN bus. The others have to be on that bus or on a serial wire.";
     if (section === "mcu" && why === "clash") return key === "serial" ? "Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's. So those have to be on its own boards." : "The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.";
     if (key === "canbus_uuid") return why === "unsupported" ? "It can have four boards of its own at most." : "The canbus_uuid of a board has twelve digits and letters. Klipper calls it that, too.";
-    if (/^tmc/.test(section) && why === "unsupported") return section === "tmc2660" ? "A TMC2660 on a board of its own is not supported. A TMC2130, 2208, 2209, 2240 and 5160 are." : `${who}: ${key} is wired in a way that is not supported.`;
+    if (/^tmc/.test(section) && why === "unsupported") return `${who}: ${key} is wired in a way that is not supported.`;
     if (/_pin$|^pin$/.test(key) && why === "clash") return `${who}: ${key} has to be on the same board as the rest of it.`;
     if (/pin/.test(key) && why === "unsupported") return `${who}: ${key} is not a pin of this board that is free for that. There are ${PINS.spare.map((n) => `gpio${n}`).join(", ")}, but for what a laser, a probe and the filament's switch take, for thermistors ${PINS.sense.map((n) => `gpio${n}`).join(" and ")}, and for lights in a chain gpio${PINS.chain[0]}.`;
     if (/pin/.test(key) && why === "clash") return `${who}: ${key} is taken already.`;
-    if (key === "sensor_type") return `${who} has a temperature sensor that is not supported.`;
+    if (key === "sensor_type") return `${who} has a temperature sensor that is not supported here. A MAX6675, 31855, 31856 or 31865 has to be on a board of the printer's own.`;
     return `${who}: ${key} ${{ missing: "is missing", number: "is not a number that makes sense", clash: "does not go with the rest", unsupported: "is not supported" }[why]}.`;
   }
 
@@ -769,8 +782,8 @@ globalThis.hsSetup = (() => {
       }, help: "With either, a print waits for another roll when the filament runs out. A wheel also notices when it hangs on its roll or the nozzle is blocked. With nothing, the print waits when the roll is empty by the count." });
       if (c[WHEEL]) number("The filament", "every", "After how much filament without a turn of the wheel something is wrong, in mm", [`${WHEEL}.detection_length`], 0.5, 200, { always: true, help: "Klipper's 7 does for most wheels. More if prints stop for no reason." });
       const hot = (part, s, id, what) => {
-        const own = Object.keys(c).filter(isSensor).map((name) => name.slice(11).trim()), now = c[s].sensor_type;
-        pick(part, `sensor-${id}`, "Temperature sensor", [`${s}.sensor_type`], [...new Set([...own, ...(known(now) ? [now] : []), ...SENSORS])].map((v) => [v, v]), { help: "The part's name, from its manual or maker. A wrong one reads wrong temperatures." });
+        const own = Object.keys(c).filter(isSensor).map((name) => name.replace(/^\S+\s+/, "").trim()), now = c[s].sensor_type;
+        pick(part, `sensor-${id}`, "Temperature sensor", [`${s}.sensor_type`], [...new Set([...own, ...(known(now) ? [now] : []), ...SENSORS, "PT1000"])].map((v) => [v, v]), { help: "The part's name, from its manual or maker. A wrong one reads wrong temperatures." });
         number(part, `max-${id}`, `Hottest ${what} may get, in °C`, [`${s}.max_temp`], 30, 500, { help: "What its maker allows." });
         const control = `${s}.control`;
         pick(part, `control-${id}`, "How it is kept at a temperature", [control], [["pid", "With PID numbers"], ["watermark", "Only switched on and off"]], { set: (v) => { c[s].control = v; for (const k of ["pid_kp", "pid_ki", "pid_kd"]) if (v === "pid") c[s][k] ??= ""; else delete c[s][k]; }, help: `The numbers are in its old firmware: M503 shows them after ${id === "nozzle" ? "M301" : "M304"}. Without them, choose on and off: the temperature then goes up and down by a few degrees.` });
@@ -797,8 +810,8 @@ globalThis.hsSetup = (() => {
     function later(all) {
       const open = new Set(all.filter((q) => !known(q.get())).map((q) => q.id)), words = Object.entries(measurable()).filter(([, ids]) => ids.every((id) => open.has(id))).map(([word]) => word);
       // Both motors of a CoreXY move the head together, so they are measured together.
-      const turning = ["turn-x", "turn-y"];
-      if (made.config.printer.kinematics === "corexy" && turning.some((t) => words.includes(t)) && !turning.every((t) => words.includes(t))) return { words: words.filter((w) => !turning.includes(w)), ids: words.filter((w) => !turning.includes(w)).flatMap((w) => measurable()[w]) };
+      const partner = partnerOf(made.config), turning = ["turn-x", `turn-${partner?.at(-1)}`];
+      if (partner && turning.some((t) => words.includes(t)) && !turning.every((t) => words.includes(t))) return { words: words.filter((w) => !turning.includes(w)), ids: words.filter((w) => !turning.includes(w)).flatMap((w) => measurable()[w]) };
       const ids = words.flatMap((word) => measurable()[word]);
       // How many steps there are in a turn only matters to somebody who counts teeth.
       if (!["turn-x", "turn-y", "turn-z", "turn-a", "turn-e"].some((id) => all.some((q) => q.id === id && known(q.get()) && !made.marlin?.steps))) ids.push("steps");
@@ -845,6 +858,7 @@ globalThis.hsSetup = (() => {
         ${rows.map(([s, pins]) => `<div class="row"><div class="grow">${esc(nameOf(s))}</div><span class="muted small" style="max-width:65%;text-align:right">${esc(pins)}</span></div>`).join("")}
         ${left("apart").length ? `<div><p class="small"><strong>Left out:</strong> ${left("apart").join(", ")}. Some of its pins are on a board of the printer's own, and some are not.</p></div>` : ""}
         ${left("sensor").length ? `<div><p class="small"><strong>Left out:</strong> ${left("sensor").join(", ")}. A sensor like that is not supported.</p></div>` : ""}
+        ${left("wire").length ? `<div><p class="small"><strong>Left out:</strong> ${left("wire").join(", ")}. Several buttons on one wire, told apart by their resistors, are not supported: each needs a wire of its own.</p></div>` : ""}
         ${left("pins").length ? `<div><p class="small"><strong>Left out:</strong> ${left("pins").join(", ")}. This board has ${PINS.spare.length} pins for such things, ${PINS.sense.length} of which can take a thermistor, and one more for lights in a chain. ${freePins(c).size > PINS.spare.length ? "" : "A laser, a probe and a switch for the filament take some of them. "}It can tell two servos where to go.</p></div>` : ""}</div>`;
     }
     /** Takes somebody's own settings. Whether they are any. */
@@ -965,7 +979,9 @@ globalThis.hsSetup = (() => {
     /** All motors go the right way and as far as they should. */
     const motorsAreRight = () => headIsMeasured() && Array.from({ length: motorCount() }, (_, k) => moved[k] === "ok" || k === 3 && made.todo.has("turn-e")).every(Boolean);
     const reverse = (s) => { const at = made.config[s]; if (/\w/.test(at.dir_pin ?? "")) { for (const same of Object.keys(made.config).filter((o) => o === s || /\d$/.test(o) && o.slice(0, -1) === s)) made.config[same].dir_pin = turned(made.config[same].dir_pin); } else if (at.dir_pin) delete at.dir_pin; else at.dir_pin = "!"; };
-    const isCoreXy = () => made.config.printer.kinematics === "corexy";
+    const partner = () => partnerOf(made.config);
+    /** Where the head goes when it was to go to the side, and one of two motors that move it together turns the wrong way round. */
+    const across = () => (partner() === "stepper_z" ? "Up or down" : "Forwards or back");
     const motorCount = () => (isMill() && !isTurning(made.config) ? axes().length - 1 : 4);
     let measuring = null;
     /** Its motors: the section, what it is called, and which way it should go. */
@@ -1058,13 +1074,13 @@ globalThis.hsSetup = (() => {
     const typed = (id, label, unit = "mm") => `<label style="display:block;margin-top:.6rem"><span>${label}</span><input type="text" inputmode="decimal" id="${id}" autocomplete="off" placeholder="${unit}"></label>`;
     /** Turning one motor to measure it: first ever so little, then as far as is safe by what was seen. */
     function measuringOf(k, live) {
-      const [, name, way] = axes()[k], e = k === 3, z = k === 2 && !isBelt(made.config), delta = isDelta(made.config), corexy = made.config.printer.kinematics === "corexy";
+      const [, name, way] = axes()[k], e = k === 3, z = k === 2 && !isBelt(made.config), delta = isDelta(made.config), together = !!partner();
       const g = gauge, turns = live.moving || Date.now() < (g?.until || 0), still = live.state === "idle" && !turns, off = still ? "" : "disabled", acts = (html) => `<div class="actions" style="margin-top:.6rem">${html}</div>`;
       const halt = turns ? acts(button("halt", "Stop", "", "main")) : "";
       if (g?.at === "start") return `<p>${e ? "Put filament in until the wheels hold it." : delta ? "Push all three carriages up by hand, to about 5 cm under their switches." : !hasSwitch(k) && z ? "Turn the screw by hand until the nozzle is at least 5 cm above the bed, and at least 5 cm from the top." : z ? "Turn the screw by hand until the nozzle is a few centimetres above the bed. It moves a little first, to see which way." : hasSwitch(k) ? "It moves a little first, to see which way. Push it 2 cm away if it stands right at one of its ends." : "Push it to its middle by hand. It moves a little first, to see which way."}</p>${acts(button("little", e ? "It holds it. Turn a little" : hasSwitch(k) ? "Turn a little" : "It is there. Turn a little", off, "main"))}`;
       if (g?.at === "little") return `<p>${turns ? "It turns…" : e ? "Did the filament move, by about 5 mm or more?" : `Did ${delta ? "the left carriage" : name} move, by about 5 mm or more?`}</p>${halt || acts(`${button("seen", "Yes")}${Math.abs(g.turns) < (z || e ? 8 : 1) ? button("more", "Less, or not at all") : button("seen", "Only a little") + button("none", "It does not move")}`)}`;
       if (g?.at === "way") {
-        const ways = hasSwitch(k) ? [["right", "Towards its switch"], ["wrong", "Away from it"], ...(corexy && k === 0 ? [["askew", "Forwards or back"]] : [])] : e ? [["right", "In, towards the nozzle"], ["wrong", "Out"]] : k < 2 ? [["right", k ? "To the back, or the bed to the front" : "To the right"], ["wrong", k ? "To the front, or the bed to the back" : "To the left"], ...(corexy && k === 0 ? [["askew", "Forwards or back"]] : [])] : isBelt(made.config) ? [["right", "Forward"], ["wrong", "Back"]] : [["right", "Up, or the bed down"], ["wrong", "Down, or the bed up"]];
+        const ways = hasSwitch(k) ? [["right", "Towards its switch"], ["wrong", "Away from it"], ...(together && k === 0 ? [["askew", across()]] : [])] : e ? [["right", "In, towards the nozzle"], ["wrong", "Out"]] : k < 2 ? [["right", k ? "To the back, or the bed to the front" : "To the right"], ["wrong", k ? "To the front, or the bed to the back" : "To the left"], ...(together && k === 0 ? [["askew", across()]] : [])] : isBelt(made.config) ? [["right", "Forward"], ["wrong", "Back"]] : [["right", "Up, or the bed down"], ["wrong", "Down, or the bed up"]];
         return `<p>Which way did it go, the last time?${hasSwitch(k) ? " Look where the switch is: it is about to go there." : ""}</p>${acts(ways.map(([id, text]) => button(id, text)).join(""))}`;
       }
       if (g?.at === "rough") return `<p>About how far did it go, the last time?</p>${typed("su-rough", "Roughly, in mm")}${acts(button("rough", "Go on", "", "main"))}`;
@@ -1082,14 +1098,14 @@ globalThis.hsSetup = (() => {
         if (made.todo.has(wordOf(k))) {
           // One of a delta's stands for all, and one of a CoreXY for both.
           if (isDelta(c) && k > 0) return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">Once the left one is measured</p></div></div>`;
-          if (c.printer.kinematics === "corexy" && k === 1) return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">Once X is measured</p></div></div>`;
+          if (partner() && axes()[k][0] === partner()) return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">Once X is measured</p></div></div>`;
           if (gauge?.k === k) return `<div><p class="small muted">${name}</p>${measuringOf(k, live)}</div>`;
           return `<div class="row"><div class="grow"><p>${name}</p><p class="small muted">Nobody knows how far it goes</p></div><button class="side" data-measured="${k}" ${off}>Measure</button></div>`;
         }
         const how = moved[k] || (open.has("motors") ? "" : "ok"), far = section === "needle" ? "20°" : "10 mm";
         if (measuring === k) return `<div><p>How far did it move?</p><div class="row" style="margin-top:.4rem"><input type="text" inputmode="decimal" id="su-far" aria-label="How far it moved, mm" placeholder="mm"><button class="side" data-far="${k}">Use it</button></div></div>`;
         return `<div><div class="row"><div class="grow"><p>${name}</p><p class="small muted">${how === "asked" ? `Did it go ${far} ${way}?` : how === "ok" && !measured ? "Measured" : `Should go ${far} ${way}`}</p></div>${how === "ok" ? tick : ""}${measured || k === 3 ? `<button class="side" data-nudge="${k}" ${off}>Move</button>` : ""}</div>
-          ${how === "asked" ? `<div class="actions" style="margin-top:.5rem"><button class="side" data-right="${k}">Yes</button><button class="side" data-turn="${section}">The other way</button>${isCoreXy() && k === 0 ? `<button class="side" data-askew>Forwards or back</button>` : ""}${section === "needle" ? "" : `<button class="side" data-measure="${k}">Another distance</button>`}</div>` : ""}</div>`;
+          ${how === "asked" ? `<div class="actions" style="margin-top:.5rem"><button class="side" data-right="${k}">Yes</button><button class="side" data-turn="${section}">The other way</button>${partner() && k === 0 ? `<button class="side" data-askew>${across()}</button>` : ""}${section === "needle" ? "" : `<button class="side" data-measure="${k}">Another distance</button>`}</div>` : ""}</div>`;
       }).join("");
       if (!measured && !isBelt(c)) return `<p class="small muted">${made.todo.has("turn-e") ? "" : "Take the filament out. "}Have a ruler at hand. ${[0, 1, 2].some(hasSwitch) ? "Each that has a switch goes there first, slowly, and is measured on its way back: the whole axis is free then." : ""}</p><div class="rows">${rows}</div>`;
       return `<p class="small muted">${isDelta(c) ? "Push the head to about half way up" : isBelt(c) ? "Push the head to the middle of the frame" : "Push the head to the middle"} by hand first${isMill() || made.todo.has("turn-e") ? "" : ", and take the filament out"}. ${measured ? "" : ""}</p><div class="rows">${rows}</div>`;
@@ -1192,7 +1208,7 @@ globalThis.hsSetup = (() => {
       if (what === "little" || what === "more") { const turns = what === "more" ? g.turns * (e ? 2 : -2) : 1 / 8; await turn(turns, Math.min(0.25, Math.abs(turns))); Object.assign(g, { turns, at: "little" }); return; }
       if (what === "none") { gauge = null; throw new Error("Switch it off, and check that motor's wire and its driver"); }
       if (what === "seen") { g.at = "way"; return; }
-      if (what === "askew") { gauge = { k, at: "start" }; await change(() => reverse("stepper_y")); return; }
+      if (what === "askew") { gauge = { k, at: "start" }; await change(() => reverse(partner())); return; }
       if (what === "other") { Object.assign(g, { toward: -g.toward, wrong: !g.wrong }); return; }
       if (what === "right" || what === "wrong") {
         const forward = (what === "right") !== (g.turns < 0);
@@ -1228,7 +1244,7 @@ globalThis.hsSetup = (() => {
         g.at = "result"; return;
       }
       if (what === "keep" || what === "like") {
-        const far = what === "like" ? g.like[0] : g.far, c = made.config, both = isCoreXy() && k === 0, warm = e ? hot : 0, sections = delta && k < 3 ? ["stepper_a", "stepper_b", "stepper_c"] : both ? ["stepper_x", "stepper_y"] : [axes()[k][0]];
+        const far = what === "like" ? g.like[0] : g.far, c = made.config, both = partner() && k === 0, warm = e ? hot : 0, sections = delta && k < 3 ? ["stepper_a", "stepper_b", "stepper_c"] : both ? ["stepper_x", partner()] : [axes()[k][0]];
         gauge = null; hotAt = Date.now();
         cold = warm;
         try {
@@ -1360,10 +1376,10 @@ globalThis.hsSetup = (() => {
         }
         if (d.turn) {
           // Both motors of a CoreXY move X, so both turn the other way for it.
-          if (isCoreXy() && d.turn === "stepper_y") throw new Error("X is right and Y is not, so the plugs of those two motors are the wrong way round. Switch it off, swap them, and move both again");
-          await change(() => { reverse(d.turn); if (isCoreXy() && d.turn === "stepper_x") reverse("stepper_y"); moved[axes().findIndex(([n]) => n === d.turn)] = ""; });
+          if (partner() && d.turn === partner()) throw new Error(`X is right and ${partner().at(-1).toUpperCase()} is not, so the plugs of those two motors are the wrong way round. Switch it off, swap them, and move both again`);
+          await change(() => { reverse(d.turn); if (partner() && d.turn === "stepper_x") reverse(partner()); moved[axes().findIndex(([n]) => n === d.turn)] = ""; });
         }
-        if ("askew" in d) await change(() => { reverse("stepper_y"); moved[0] = moved[1] = ""; });
+        if ("askew" in d) await change(() => { reverse(partner()); moved[0] = moved[axes().findIndex(([n]) => n === partner())] = ""; });
         if (d.step) { await letGo(); opened = d.step; problem = ""; }
         if (d.measured) {
           problem = "";

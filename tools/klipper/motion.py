@@ -14,11 +14,12 @@ START, SHARE, ADVANCE = 9, 13, 17
 
 
 class Motion:
-    def __init__(self, plan, shapers, smooth, towers=None, crossed=False):
+    def __init__(self, plan, shapers, smooth, towers=None, mix=None):
         # Both change now and then, while everything rests: from when on, and what to.
         self.shaped_from, self.shapers = shapers
         self.smooth_from, self.smooth = smooth
-        self.towers, self.crossed = towers, crossed
+        # So much of X, Y and Z for each motor, if it is not one for each.
+        self.towers, self.mix = towers, mix
         rows = []
         for m in plan:
             at, along = m[BEGIN], 0.0
@@ -112,9 +113,6 @@ class Motion:
             x, y, z = (self.shaped(k, t) for k in range(3))
             tower, arm = self.towers[i]
             return z + np.sqrt(arm**2 - (tower[0] - x) ** 2 - (tower[1] - y) ** 2)
-        if i == 2:
-            return self.shaped(2, t)
-        if self.crossed:
-            x, y = self.shaped(0, t), self.shaped(1, t)
-            return x + y if i == 0 else x - y
+        if self.mix is not None:
+            return sum(by * self.shaped(k, t) for k, by in enumerate(self.mix[i]) if by)
         return self.shaped(i, t)

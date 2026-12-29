@@ -4,12 +4,17 @@
 // How what drives a motor is spoken to, from Klipper's klippy/extras/tmc_uart.py, tmc2130.py and
 // tmc.py (https://www.klipper3d.org), rewritten in Rust.
 
+use crate::tmc::{KINDS, Registers};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
+use hs_cnc::Drives;
 
 /// Counts what was written, of one with a single wire.
 const COUNT: u8 = 0x02;
 /// What has gone wrong with it.
 const TROUBLE: u8 = 0x01;
+/// Of a TMC2660: its last register, and what there has it say how it is.
+const SAYS: (u8, u32) = (0x0e, 0x20);
 /// How often it is asked for something before it is given up.
 const TRIES: u8 = 5;
 
@@ -67,6 +72,8 @@ pub enum Ask {
     Uart([u8; 10], usize, u8),
     /// By four: this, and then this, for which there is an answer.
     Spi([u8; 5], [u8; 5]),
+    /// The same of one that is told twenty bits at a time.
+    Short([u8; 3]),
 }
 
 /// What it is to be told.
@@ -78,6 +85,8 @@ pub enum List {
     Feel,
     /// See `Feel`.
     Rest,
+    /// What a job has said.
+    Change,
     /// That it feels being held up in the middle of a print.
     Crash,
 }
@@ -99,12 +108,23 @@ enum Step {
 pub struct Driver {
     /// What its wire is called on the board.
     pub oid: u32,
+    /// Which of the machine's motors it drives: `Motor::number`.
+    pub motor: u8,
+    /// What it is told, now, and as it was set up if that is something else.
+    registers: Registers,
+    was: Option<Box<Registers>>,
+    /// What a job has said that it has not been told yet.
+    changes: Vec<(u8, u32)>,
     /// Its address on one wire. One with four has none.
     address: Option<u8>,
+    /// What connects its wire to it, and how: outputs of the board, and whether they are high.
+    pub select: Vec<(u32, bool)>,
     /// How many are behind each other, and which it is, from 1.
     pub chain: [u8; 2],
-    lists: [Vec<(u8, u32)>; 4],
+    lists: [Vec<(u8, u32)>; 5],
     list: List,
+    /// What it was told before `List::Change`.
+    over: List,
     /// What comes after that.
     then: Option<List>,
     step: Step,
@@ -124,13 +144,24 @@ const LOOK: u64 = 1_000_000;
 
 impl Driver {
     /// One that is told these, all of them at first.
-    pub fn new(oid: u32, address: Option<u8>, chain: [u8; 2], lists: [Vec<(u8, u32)>; 4]) -> Self {
-        Self {
+    pub fn new(
+        [oid, motor]: [u32; 2],
+        address: Option<u8>,
+        chain: [u8; 2],
+        registers: Registers,
+    ) -> Self {
+        let mut new = Self {
             oid,
+            motor: motor as u8,
+            registers,
+            was: None,
+            changes: Vec::new(),
             address,
+            select: Vec::new(),
             chain,
-            lists,
+            lists: Default::default(),
             list: List::All,
+            over: List::All,
             then: None,
             step: Step::Count,
             count: None,
@@ -138,12 +169,66 @@ impl Driver {
             asked: None,
             looked: 0,
             fresh: true,
+        };
+        new.list();
+        new
+    }
+
+    /// Whether it is told twenty bits at a time, and nothing can be read back.
+    fn is_short(&self) -> bool {
+        KINDS[usize::from(self.registers.kind)] == "tmc2660"
+    }
+
+    /// Puts down what there is to say to it.
+    fn list(&mut self) {
+        let mut all = Vec::with_capacity(self.registers.all.len() + 1);
+        if !self.is_short() {
+            // What it has noticed so far.
+            all.push((TROUBLE, 7));
         }
+        all.extend_from_slice(&self.registers.all);
+        let [feel, rest] = self.registers.feels.clone();
+        let change = core::mem::take(&mut self.lists[List::Change as usize]);
+        self.lists = [all, feel, rest, change, self.registers.crash.clone()];
+    }
+
+    /// Does what a job says.
+    pub fn change(&mut self, says: Drives) {
+        let list = match self.list {
+            List::Change => self.over,
+            list => list,
+        };
+        if list == List::Crash && self.then.is_none() {
+            // That comes behind what is new, and stands.
+            self.then = Some(List::Crash);
+        }
+        if says == Drives::Again {
+            // All that is another is among that.
+            self.changes.clone_from(&self.registers.all);
+            return;
+        }
+        if says == Drives::AsSetUp {
+            let Some(was) = self.was.take() else { return };
+            self.registers = *was;
+            self.changes.clone_from(&self.registers.all);
+            return self.list();
+        }
+        self.was
+            .get_or_insert_with(|| Box::new(self.registers.clone()));
+        for (register, value) in self.registers.change(says) {
+            match self.changes.iter_mut().find(|(at, _)| *at == register) {
+                Some(told) => told.1 = value,
+                None => self.changes.push((register, value)),
+            }
+        }
+        // What it is in the middle of being told goes on as it is, with what is new in it.
+        self.list();
     }
 
     /// As if nothing had been said to it yet.
     pub fn forget(&mut self) {
         (self.list, self.then, self.step) = (List::All, None, Step::Count);
+        self.changes.clear();
         (self.count, self.tries, self.asked) = (None, 0, None);
         (self.looked, self.fresh) = (0, true);
     }
@@ -157,7 +242,8 @@ impl Driver {
 
     /// Whether it has been told everything, and what last.
     pub fn is_told(&self) -> Option<List> {
-        (self.step == Step::Look && self.then.is_none()).then_some(self.list)
+        let rests = self.then.is_none() && self.changes.is_empty();
+        (self.step == Step::Look && rests).then_some(self.list)
     }
 
     /// Whether it waits for an answer.
@@ -175,6 +261,11 @@ impl Driver {
             Some(at) if now.saturating_sub(at) < ANSWER => return Ok(None),
             Some(_) => self.fails()?,
             None => {}
+        }
+        if self.step == Step::Look && !self.changes.is_empty() {
+            self.lists[List::Change as usize] = core::mem::take(&mut self.changes);
+            (self.over, self.list) = (self.list, List::Change);
+            self.step = Step::Write(0);
         }
         if self.step == Step::Look
             && let Some(list) = self.then.take()
@@ -195,6 +286,15 @@ impl Driver {
                 Step::Write(i) | Step::Wrote(i) => self.write(i),
             };
             self.asked = Some(now);
+            if self.is_short() {
+                // How it is it says if its last register is told to ask for that.
+                let (register, value) = match self.step {
+                    Step::Look => (SAYS.0, self.registers.of(SAYS.0) | SAYS.1),
+                    _ => (register, value),
+                };
+                let [_, a, b, c] = value.to_be_bytes();
+                return Ok(Some(Ask::Short([register | a, b, c])));
+            }
             let [a, b, c, d] = value.to_be_bytes();
             return Ok(Some(match self.step {
                 Step::Look => Ask::Spi([register, 0, 0, 0, 0], [register, 0, 0, 0, 0]),
@@ -230,6 +330,31 @@ impl Driver {
             true => Step::Write(i + 1),
             false => Step::Look,
         };
+        if self.step == Step::Look && self.list == List::Change {
+            self.list = self.over;
+        }
+    }
+
+    /// The same for one that says twenty bits: too hot, a wire at ground, or no amperes at all,
+    /// as after it was switched on.
+    fn hear_short(&mut self, now: u64, bytes: &[u8]) -> Result<(), ()> {
+        let [a, b, c] = *bytes else {
+            return self.fails();
+        };
+        let value = u32::from_be_bytes([0, a, b, c]);
+        if matches!(value, 0 | 0xff_ffff) {
+            return self.fails();
+        }
+        match self.step {
+            Step::Write(i) => self.goes_on(now, i),
+            _ if value & 0x1a0 != 0 || value >> 14 & 0x1f == 0 => {
+                // It may be so for a moment.
+                self.looked = 0;
+                return self.fails();
+            }
+            _ => (self.looked, self.tries) = (now, 0),
+        }
+        Ok(())
     }
 
     /// How it is, as it says.
@@ -248,6 +373,9 @@ impl Driver {
             return Ok(());
         }
         let step = self.step;
+        if self.is_short() {
+            return self.hear_short(now, bytes);
+        }
         if self.address.is_none() {
             // Its own five of all that have come.
             let at = 5 * usize::from(self.chain[0] - self.chain[1]);

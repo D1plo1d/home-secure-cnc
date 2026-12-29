@@ -15,7 +15,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 96;
+pub const NAMES: usize = 120;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -112,9 +112,46 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 10] = [
+        let own: [(bool, &[&str]); 17] = [
             // What people are to see.
-            (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
+            (
+                true,
+                &[
+                    "M117",
+                    "M118",
+                    "RESPOND",
+                    "SET_DISPLAY_TEXT",
+                    "SET_PRINT_STATS_INFO",
+                ],
+            ),
+            // What asks how something stands.
+            (
+                true,
+                &["QUERY_ENDSTOPS", "M119", "QUERY_PROBE", "QUERY_BUTTON"],
+            ),
+            (
+                has("filament_switch_sensor ") || has("filament_motion_sensor "),
+                &["QUERY_FILAMENT_SENSOR", "SET_FILAMENT_SENSOR"],
+            ),
+            (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            // What somebody has a hand in.
+            (
+                true,
+                &[
+                    "MANUAL_PROBE",
+                    "TESTZ",
+                    "ACCEPT",
+                    "NEXT",
+                    "ABORT",
+                    "Z_ENDSTOP_CALIBRATE",
+                    "PROBE_CALIBRATE",
+                ],
+            ),
+            (has("bed_screws]"), &["BED_SCREWS_ADJUST", "ADJUSTED"]),
+            (
+                has("axis_twist_compensation]"),
+                &["AXIS_TWIST_COMPENSATION_CALIBRATE"],
+            ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
             (has("homing_override]"), &["G28"]),
@@ -132,9 +169,10 @@ impl Names {
             (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
+            (has("bed_mesh]"), &["BED_MESH_CALIBRATE"]),
             (
-                has("bed_mesh]") && has("exclude_object]"),
-                &["BED_MESH_CALIBRATE"],
+                has("delta_calibrate]"),
+                &["DELTA_CALIBRATE", "DELTA_ANALYZE"],
             ),
             // What cameras look at.
             (
@@ -196,6 +234,8 @@ pub struct Stands {
     pub at: [f64; AXES],
     /// The same as the job counts.
     pub said: [f64; AXES],
+    /// Where the head really is, with all that a bed that is not flat has it go up or down.
+    pub bare: [f64; 3],
     /// What `SET_GCODE_OFFSET` said.
     pub offset: [f32; AXES],
     /// The last `F`, in mm/s, and by what that is multiplied.
@@ -235,6 +275,8 @@ pub struct Stands {
     pub used: f32,
     /// Whether there is filament, if anything says so.
     pub filament: Option<bool>,
+    /// Whether that would stop the job: `SET_FILAMENT_SENSOR`.
+    pub watched: bool,
     /// Whether the job has said to pause.
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
@@ -248,6 +290,20 @@ pub struct Stands {
     pub press: [[f32; 2]; EXTRUDERS],
     /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
     pub rides: Option<[&'static str; 2]>,
+    /// Whether the switches of X, Y and Z are pressed, those of [`Profile::motors`] as bits, and
+    /// whether the probe feels something.
+    ///
+    /// [`Profile::motors`]: crate::Profile
+    pub pressed: [bool; 3],
+    /// See [`Self::pressed`].
+    pub pressed_too: u8,
+    /// See [`Self::pressed`].
+    pub felt: bool,
+    /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
+    pub limp: u16,
+    /// `[z_thermal_adjust]`: how warm the frame is, and was when Z homed, by how much the head
+    /// goes higher for that, and whether it does so.
+    pub swells: ([f32; 3], bool),
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -272,6 +328,7 @@ impl Stands {
             job: 0,
             at: [0.0; AXES],
             said: [0.0; AXES],
+            bare: [0.0; 3],
             offset: [0.0; AXES],
             feed: 25.0,
             speed: 1.0,
@@ -303,6 +360,12 @@ impl Stands {
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],
             rides: None,
+            pressed: [false; 3],
+            pressed_too: 0,
+            felt: false,
+            limp: 0,
+            watched: true,
+            swells: ([0.0; 3], false),
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,
@@ -377,6 +440,11 @@ impl Script {
         (self.is_on, self.asks) = (true, Some(true));
         (self.len, self.at) = (0, 0);
         self.id = self.id.wrapping_add(1);
+    }
+
+    /// How many bytes are here that nobody has read yet, if there is one.
+    pub(crate) fn left(&self) -> Option<usize> {
+        self.is_on.then_some(self.len - self.at)
     }
 
     pub(crate) fn forget(&mut self) {

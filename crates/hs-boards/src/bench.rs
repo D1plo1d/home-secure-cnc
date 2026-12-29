@@ -60,11 +60,13 @@ impl Bench {
             shakes: Vec::new(),
             crash: false,
             cell: None,
+            pots: Vec::new(),
         };
         let wiring = Wiring {
             is_bus_on_usb: false,
             boards: motors.iter().enumerate().map(board).collect(),
             goes_far: false,
+            pulls: [3, 3, 4],
         };
         let mut boards = Boards::new(&Arc::new(wiring.clone()), now);
         let words = Words::only(SAYS);
@@ -88,6 +90,7 @@ impl Bench {
             driven: hs_cnc::Driven::FIRST,
             counts: true,
             lights: false,
+            limp: 0,
         };
         self.boards.play(now, now + 11_000, words, moves);
         self.boards.tend(now, false, None);

@@ -5,10 +5,12 @@
 // depends on how quick the computer is. `tools/motion-sim/src/board.rs` is the other end.
 //
 // It is started with its name, of which its number on a CAN bus is made, and what is wired to
-// it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG]` for a TMC2209 on one wire,
-// `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, and `adxl=CS` for an
-// ADXL345 on the chip's own four, and `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, with
-// pins by their numbers.
+// it, a word each: `adc=PIN` for a sensor, `uart=PIN,ADDRESS[,DIAG[,SELECT,IS]]` for a TMC2209 on one wire, connected
+// to it while a pin is so,
+// `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
+// TMC2660, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
+// gets the first 16 bits of what it says, `adxl=CS` for an ADXL345 on the chip's own four, and
+// `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, with pins by their numbers.
 //
 // It is told, on its standard input: from when and until when to run (64 bits each, in ticks),
 // what each pin is at (twice 64 bits), what the converter reads for each sensor (eight times 16
@@ -17,7 +19,8 @@
 // (three times 16 bits each), what an HX717 reads from when and until when that is (32 bits
 // each), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
-// changed (32 bits) and for each when (64 bits), which one and to what (8 bits each). 255 frames
+// changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
+// much each of eight drivers gives its motor, from 0 to 31 (8 bits each). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
 
@@ -59,6 +62,9 @@ static uint64_t now, until;
 static uint64_t inputs[2];
 static uint16_t analog[8];
 static uint8_t analog_pins[8], analog_count;
+// Which chip reads that sensor and says it in numbers, from one on, as in Klipper's
+// thermocouple.c, and what it has been told
+static uint8_t chips[8], chip_told[8][4];
 static uint16_t held;
 static uint8_t powered;
 
@@ -104,7 +110,9 @@ static struct driver {
     uint32_t registers[128];
     uint8_t written, address;
     // On four wires what picks it out, or on one that
-    uint8_t is_spi, pin, clock, in, out, diag;
+    uint8_t is_spi, is_short, pin, clock, in, out, diag;
+    // Of several on one wire, what connects this one to it, and how
+    uint8_t select, selected;
     // What comes in, and what goes out
     uint64_t shifts;
     uint32_t last;
@@ -216,7 +224,9 @@ wire_let_go(struct wire *w)
     struct driver *d = NULL;
     for (int i = 0; i < driver_count; i++)
         if (!drivers[i].is_spi && drivers[i].pin == w->pin
-            && drivers[i].address == bytes[1])
+            && drivers[i].address == bytes[1]
+            && (drivers[i].select == NONE
+                || outputs[drivers[i].select] == drivers[i].selected))
             d = &drivers[i];
     if (!powered || bytes[0] != 0xf5 || !d)
         return;
@@ -253,6 +263,17 @@ wire_read(struct wire *w)
     return bit < w->reply_bits ? w->reply[bit] : 1;
 }
 
+// How many bits it is told at a time, of which a short one takes the last twenty
+static uint8_t width(struct driver *d) { return d->is_short ? 24 : 40; }
+
+// How a TMC2660 is: how much it gives its motor, and that this stands still
+static uint32_t
+is_well(struct driver *d)
+{
+    uint32_t what = d->registers[0xe] >> 4 & 3;
+    return (what == 2 ? (d->registers[0xc] & 0x1f) << 14 : 0) | 0x800;
+}
+
 // Four wires: what was asked last comes out while the next goes in
 static void
 picked(struct driver *d, uint8_t is)
@@ -260,12 +281,18 @@ picked(struct driver *d, uint8_t is)
     if (is) {
         // Of what it was told it says just that
         uint32_t value = d->asked & 0x80 ? d->last : d->registers[d->asked];
-        d->shifts = powered ? value : 0;
+        d->shifts = !powered ? 0 : d->is_short ? is_well(d) : value;
         d->bits = 0;
         return;
     }
-    if (d->bits != 40 || !powered)
+    if (d->bits != width(d) || !powered)
         return;
+    if (d->is_short) {
+        uint8_t reg = d->shifts >> 19 & 1 ? d->shifts >> 16 & 0xe : 0;
+        d->registers[reg] = d->shifts & (reg ? 0x1ffff : 0x3ffff);
+        d->written++;
+        return;
+    }
     uint8_t reg = d->shifts >> 32;
     if (reg & 0x80)
         is_told(d, reg & 0x7f, d->shifts);
@@ -283,8 +310,9 @@ spi_pin(uint8_t pin, uint8_t value)
         if (pin == d->pin)
             picked(d, !value);
         else if (pin == d->clock && value && !outputs[d->pin]) {
-            d->last_out = d->shifts >> 39 & 1;
-            d->shifts = (d->shifts << 1 | outputs[d->in]) & 0xffffffffff;
+            uint64_t all = (1ull << width(d)) - 1;
+            d->last_out = d->shifts >> (width(d) - 1) & 1;
+            d->shifts = (d->shifts << 1 | outputs[d->in]) & all;
             d->bits++;
         }
     }
@@ -389,7 +417,7 @@ struct gpio_adc gpio_adc_setup(uint8_t pin) {
 uint32_t gpio_adc_sample(struct gpio_adc g) { return 0; }
 uint16_t gpio_adc_read(struct gpio_adc g) {
     for (int i = 0; i < analog_count; i++)
-        if (analog_pins[i] == g.pin)
+        if (analog_pins[i] == g.pin && !chips[i])
             return analog[i];
     return 4095;
 }
@@ -486,6 +514,29 @@ cell_read(void)
     return cell.is_ready ? cell.bits && cell.last_out : 1;
 }
 
+static void
+chip_transfer(int i, uint8_t receive_data, uint8_t len, uint8_t *data)
+{
+    uint8_t kind = chips[i] - 1, at = data[0], says[4] = { analog[i] >> 8, analog[i] };
+    // Two that have registers, of which the first says whether it measures at all
+    uint8_t has = kind == 1 || kind == 2;
+    if (has && at & 0x80) {
+        for (int k = 1; k < len; k++)
+            if ((at & 0x7f) + k - 1 < 4)
+                chip_told[i][(at & 0x7f) + k - 1] = data[k];
+        return;
+    }
+    if (!receive_data)
+        return;
+    memset(data, 0, len);
+    if (!powered || (has && !(chip_told[i][0] & 0x80)))
+        return;
+    if (!has)
+        memcpy(data, says, len < 4 ? len : 4);
+    else if (at == (kind == 1 ? 0x0c : 0x01))
+        memcpy(&data[1], says, len > 3 ? 3 : len - 1);
+}
+
 struct spi_config spi_setup(uint32_t bus, uint8_t mode, uint32_t rate) {
     return (struct spi_config){ };
 }
@@ -494,6 +545,9 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
     if (shakes.is_there && !outputs[shakes.pin] && len)
         return shakes_transfer(receive_data, len, data);
+    for (int i = 0; i < analog_count; i++)
+        if (chips[i] && !outputs[analog_pins[i]] && len)
+            return chip_transfer(i, receive_data, len, data);
     for (int i = 0; i < driver_count; i++) {
         struct driver *d = &drivers[i];
         if (!d->is_spi || outputs[d->pin])
@@ -501,8 +555,8 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
         for (; len; len--, data++) {
             uint8_t in = *data;
             if (receive_data)
-                *data = d->shifts >> 32;
-            d->shifts = (d->shifts << 8 | in) & 0xffffffffff;
+                *data = d->shifts >> (width(d) - 8);
+            d->shifts = (d->shifts << 8 | in) & ((1ull << width(d)) - 1);
             d->bits += 8;
         }
     }
@@ -621,6 +675,12 @@ exchange(void)
             put(&events[i].pin, 1);
             put(&events[i].value, 1);
         }
+        for (int i = 0; i < 8; i++) {
+            struct driver *d = &drivers[i];
+            uint8_t gives = d->is_short ? d->registers[0xc] & 0x1f
+                : d->registers[0x10] >> 8 & 0x1f;
+            put(&gives, 1);
+        }
         for (size_t at = 0; at < answer_len;) {
             ssize_t ret = write(STDOUT_FILENO, &answer[at], answer_len - at);
             if (ret <= 0)
@@ -692,8 +752,8 @@ void
 command_reset(uint32_t *args)
 {
     // It is gone at once, and says no more. What it had switched on goes off.
-    uint8_t nothing[5] = { 0xff };
-    if (write(STDOUT_FILENO, nothing, 5) == 5)
+    uint8_t nothing[13] = { 0xff };
+    if (write(STDOUT_FILENO, nothing, 13) == 13)
         execv("/proc/self/exe", arguments);
     exit(1);
 }
@@ -728,18 +788,26 @@ main(int argc, char **argv)
             cell.clock = p[1];
             // Its own pace is not quite what it is said to be
             cell.period = CONFIG_CLOCK_FREQ / (p[2] * 1.013);
+        } else if (sscanf(argv[i], "heat=%d,%d", &p[0], &p[1]) == 2) {
+            chips[analog_count] = p[0] + 1;
+            analog_pins[analog_count++] = p[1];
+            outputs[p[1]] = 1;
         } else if (sscanf(argv[i], "adxl=%d", &p[0]) == 1) {
             shakes.is_there = outputs[p[0]] = 1;
             shakes.pin = p[0];
         } else if (sscanf(argv[i], "spi=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2]
-                        , &p[3], &p[4]) >= 4) {
-            *d = (struct driver){ .is_spi = 1, .pin = p[0], .clock = p[1]
+                        , &p[3], &p[4]) >= 4
+                   || sscanf(argv[i], "short=%d,%d,%d,%d", &p[0], &p[1]
+                             , &p[2], &p[3]) == 4) {
+            *d = (struct driver){ .is_spi = 1, .is_short = *argv[i] == 's' && argv[i][1] == 'h', .pin = p[0], .clock = p[1]
                                   , .in = p[2], .out = p[3], .diag = p[4] };
             outputs[p[0]] = outputs[p[1]] = 1;
             driver_count++;
-        } else if (sscanf(argv[i], "uart=%d,%d,%d", &p[0], &p[1], &p[4]) >= 2) {
-            *d = (struct driver){ .pin = p[0], .address = p[1]
-                                  , .diag = p[4] };
+        } else if (sscanf(argv[i], "uart=%d,%d,%d,%d,%d", &p[0], &p[1], &p[4], &p[2]
+                          , &p[3]) >= 2) {
+            uint8_t has = p[2] || p[3];
+            *d = (struct driver){ .pin = p[0], .address = p[1], .diag = p[4]
+                                  , .select = has ? p[2] : NONE, .selected = p[3] };
             driver_count++;
             if (!wire_of(p[0])) {
                 wires[wire_count].before = 1;

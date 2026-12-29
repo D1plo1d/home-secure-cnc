@@ -150,10 +150,10 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 
 | Section | |
 |---|---|
-| `[printer]` | `kinematics` (`cartesian`, `corexy`, `delta`), speeds, accelerations, `delta_radius`, `print_radius` |
+| `[printer]` | `kinematics` (`cartesian`, `corexy`, `corexz`, `hybrid_corexy`, `hybrid_corexz`, `delta`), speeds, accelerations, `delta_radius`, `print_radius` |
 | `[stepper_x]`, `_y`, `_z` | distances, steps, switches, homing |
 | `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too |
-| `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
+| `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it, `activate_gcode`, `deactivate_gcode`. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
 | `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed. On a belt a single row |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[stepper_z1]`, `[extruder1]`, `[dual_carriage]`, `[z_tilt]` and the like | [more motors than four](machine.md#more-motors-than-four) |
@@ -173,14 +173,17 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[home_secure]` | `filament_path`: from where filament is pushed in to the nozzle, in mm; a printer has to have it. `belt_clear`: the bed is a belt, which goes on this far after each part. `bed_size`: width and depth, if the head gets further. `unchecked`: what has not been tried yet. `unmeasured`: what a person is still going to measure. `canbus`: `usb` if the CAN bus is over USB |
 | `[filament_switch_sensor name]` | `switch_pin`: a switch that is pressed while there is filament. Klipper's other settings for it are not used: a print always waits for the next roll |
 | `[filament_motion_sensor name]` | `switch_pin`, and `detection_length`: how much filament may go in without the wheel's pin changing (7 mm if it is not said). In place of the switch: there is one pin for both |
-| `[thermistor name]` | a sensor of its own, as in Klipper |
+| `[thermistor name]`, `[adc_temperature name]` | a sensor of its own, as in Klipper, the second with up to six places |
+| `[bed_screws]`, `[axis_twist_compensation]`, `[delta_calibrate]` | as in Klipper: [with a sheet of paper](machine.md#with-a-sheet-of-paper) |
 | `[fan_generic name]` and the like | what not every machine has: [`machine.md`](machine.md#what-not-every-machine-has) |
 
 Heaters may have `control: pid` with its numbers, or `control: watermark`, which only
 switches them on and off, as Klipper does. `pullup_resistor` is the board's: 4.7 kΩ.
+What an amplifier (AD595, AD8495 and their kin, an INA826 with a PT100) gives must not be more than the board's 3.3 V.
+A switch is touched once if `homing_retract_dist` is 0, and otherwise twice.
 
 What it cannot do is said, with the section and the setting: other kinematics,
-finding an end by stalling a motor that is wired to this chip, sensors that need an amplifier, more than 4,000 steps a millimetre.
+finding an end by stalling a motor that is wired to this chip, sensors that are chips on this chip's own pins, more than 40,000 steps a millimetre.
 
 ## Pins
 
@@ -188,9 +191,9 @@ What not every machine has goes to a pin of this board, by its number (`gpio24`)
 
 | Pins | For |
 |---|---|
-| 1, 49, 56, 57 | anything that is switched: fans, heaters, lights, servos. All are the laser's if there is one |
+| 1, 49, 56, 57 | anything that is switched: fans, heaters, lights, servos, or a button (`[gcode_button]`). All are the laser's if there is one |
 | 54, 55 | the same, or a thermistor each, with 4.7 kΩ to the supply |
-| 7, 8, 9 | the same, if there is no switch for the filament (7), nothing that feels the bed (8) and no BLTouch (9) |
+| 7, 8, 9 | the same, or a button, if there is no switch for the filament (7), nothing that feels the bed (8) and no BLTouch (9) |
 | 42 | lights in a chain (`[neopixel]`), up to 300. The board's own light is on it too, and is as the first of them |
 
 A [further motor](machine.md#more-motors-than-four) takes two of these for its driver's step and direction, and one for its switch if
@@ -205,8 +208,8 @@ board does for itself (motor current, USB, its beeper) is left out.
 
 **Deltas.** Their arms have to be measured: from joint to joint, and how far out the
 upper joints are from the lower ones with the head in the middle. They are filled in
-only where Klipper's and Marlin's settings have the same. Klipper works the arms out
-from probing the bed (`DELTA_CALIBRATE`); that is not here yet.
+only where Klipper's and Marlin's settings have the same. `DELTA_CALIBRATE` finds out
+most of it by feeling the bed ([more](machine.md#with-a-sheet-of-paper)).
 
 **Belts.** Z has no end and no switch. Any printer whose `stepper_z` has a
 `position_max` of 10,000 or more, as in Klipper's file for the CR-30, is one, and has

@@ -6,6 +6,7 @@
     compare.py seed <number> [dir]   one of them, in more detail, and kept in a directory
     compare.py bends [first] [count] the same with objects left out, skew, a bed that leans and
                                      towers to find a setting with; and `bend <number> [dir]`
+    compare.py ways [first] [count]  the first again, on CoreXZ and the hybrids of CoreXY and CoreXZ
     compare.py job <printer.cfg> <job.gcode> [X Y Z]
 
 Both get the same printer.cfg and the same G-code. Klipper (`reference.py`) says when its
@@ -92,12 +93,21 @@ def towers(config):
         yield (radius * np.cos(angle), radius * np.sin(angle)), arm
 
 
+# So much of X, Y and Z for each motor.
+MIXES = {
+    "corexy": [[1, 1, 0], [1, -1, 0], [0, 0, 1]],
+    "corexz": [[1, 0, 1], [0, 1, 0], [1, 0, -1]],
+    "hybrid_corexy": [[1, -1, 0], [0, 1, 0], [0, 0, 1]],
+    "hybrid_corexz": [[1, 0, -1], [0, 1, 0], [0, 0, 1]],
+}
+
+
 def head(config, stands):
     """Where the head is with the motors there, for Klipper to begin from the same."""
     a, b, c = stands
     kinematics = setting(config, "printer", "kinematics")
-    if kinematics == "corexy":
-        return [(a + b) / 2, (a - b) / 2, c]
+    if kinematics in MIXES:
+        return [float(v) for v in np.linalg.solve(np.array(MIXES[kinematics], float), [a, b, c])]
     if kinematics != "delta":
         return [a, b, c]
     places, arms = zip(*towers(config))
@@ -166,7 +176,7 @@ def record(klipper, config, job, at, place):
             (found["shaped"], found["shapers"]),
             (found["smoothed"], found["smooth"]),
             list(towers(config)) if kinematics == "delta" else None,
-            kinematics == "corexy",
+            MIXES.get(kinematics),
         )
     # Where the motors stood when both began.
     motion.stands = [*(told["stands"][:3]), 0.0]
@@ -504,6 +514,12 @@ def fuzz(first, count):
     return 1 if bad else 0
 
 
+def ways(kinematics, first, count):
+    os.environ["KINEMATICS"] = kinematics
+    print(kinematics)
+    return fuzz(first, count)
+
+
 def main():
     what, *rest = sys.argv[1:] or ["fuzz"]
     if what in ("bends", "bend"):
@@ -530,6 +546,12 @@ def main():
     if what == "fuzz":
         first, count = (int(v) for v in (rest + ["1", "100"][len(rest) :]))
         return fuzz(first, count)
+    if what == "ways":
+        # Those that hardly any printer has.
+        return any([
+            ways(way, *(int(v) for v in (rest + ["1", "10"][len(rest) :])))
+            for way in ("corexz", "hybrid_corexy", "hybrid_corexz")
+        ])
     raise SystemExit(__doc__)
 
 

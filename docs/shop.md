@@ -164,7 +164,9 @@ file hands to a macro of one's own, such as `START_PRINT TOOL=1`.
 head, and the queue says so. "Change them by hand, 14 times" lets it print there all the same:
 at each change it waits, says which one is next, and leads through it like any change. A roll that
 was on before in that print is taken for the same again. A printer never does that without being
-told, as it would wait for somebody all the time. Those with their maker's firmware cannot.
+told, as it would wait for somebody all the time. Those with their maker's firmware cannot, but
+for a Bambu Lab's holder beside its AMS: "Use the holder: up to 14 changes by hand". Without that
+yes, and wherever a slot of the AMS will do, what is on the holder stays out of such prints.
 
 Each metre comes off the roll that it came from. Printers of before this leave files with
 several filaments to others.
@@ -289,6 +291,40 @@ number that it has there, which stays its own.
 
 Twice a second each machine says how it stands, as JSON: `{"rev", "i", "live"}`; when `rev`
 changes, the app asks for everything again.
+
+## Who may do what
+
+Until an admin of the fleet says something about people, a device has an owner, who may
+everything. After that everybody has a role, and roles have permissions
+(`home-safe/docs/protocols/access.md`). There are these (`crates/hs-shop/src/access.rs`):
+
+| permission | what it is for | members have it |
+|---|---|---|
+| `printer.look` | see the queue and the printers, and stop one | usually |
+| `printer.add` | add things to make | usually |
+| `printer.queue` | change what is in the queue, and its order | usually |
+| `printer.run` | run the printers, and change filament | usually |
+| `printer.take-back` | take work back from other printers, and say that it is not being made | no: both make things twice if that is wrong |
+| `printer.settings` | set printers up, labels, the cameras they find their way by, whether the app shows what they see | no |
+
+Admins may everything. A slicer that nobody has signed can only be put on by an admin. A request
+that is for another device goes there with who asks, not with what they may: that device
+looks it up in its own papers, and knows nobody that they do not name. It believes the device
+that passes it on about who is asking, so a printer that somebody has broken into could ask in an
+admin's name within its fleet. The app does not show what somebody may not (`TAKES` in
+`web/shop-app/app.js`); it is the devices that refuse it.
+
+**A guest can watch one print**, by a link that "Let somebody watch" on it makes: how far it is, about
+how long it still takes, on which printer, and what the camera sees while that one is printed. The
+pass has the package's key as its `thing`, and `Look` then answers with that alone
+(`one_print` in `api.rs`): a guest does not learn that there is anything else in the queue. If another
+printer of the group makes it, the app goes over to that one. Not to be seen: a camera that is a device of its own, a print
+that another group makes, and the time lapse.
+
+**What others can do something about**, by a rule that an admin makes: `printer.done`, and
+`printer.failed` if something went wrong, but not if somebody gave it up. **What a code can do**, or
+a rule: `printer.again` has one more made of something that is still in the queue. Whoever gives such a code has to be
+allowed to add things.
 
 ## Printers with a device each
 

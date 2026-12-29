@@ -36,13 +36,13 @@ includes. A macro that makes no sense is refused then, with its line. What is on
   `configfile` (`config` and `settings`, of what is kept of `printer.cfg`), `gcode_macro NAME`,
   `gcode.commands`, `bed_mesh`, `firmware_retraction`, `filament_switch_sensor filament`,
   `save_variables`, `print_stats`, `virtual_sdcard`, `pause_resume`, `idle_timeout`, `webhooks`,
-  `probe`, `display_status`, `exclude_object`, `system_stats`, and fans, pins, lights, heaters and
+  `probe`, `manual_probe`, `bed_screws`, `query_endstops`, `z_thermal_adjust`, `display_status`, `exclude_object`, `system_stats`, and fans, pins, lights, heaters and
   sensors by their sections, but for what colours a chain of lights has. Anything else is not there, and
   `'name' in printer` says so.
 - **`action_raise_error`** ends the job, and the app shows what it says.
   `action_emergency_stop` turns everything off.
 - **Messages**: `action_respond_info`, `RESPOND` and `M118` come up in the app under Macros, the last
-  eight of them. `M117` and `SET_DISPLAY_TEXT` are shown with the print.
+  eight of them, once what comes before them is done: homing, heating and the like. `M117` and `SET_DISPLAY_TEXT` are shown with the print.
 - **What is on the bed**: `printer.exclude_object.objects`, with their middles and outlines, as the job
   has said with `EXCLUDE_OBJECT_DEFINE`.
 - **`SAVE_VARIABLE`**, if there is a `[save_variables]`: up to 1000 bytes, which are kept with the
@@ -62,7 +62,8 @@ The same way these are run, when it is time:
 - **`[delayed_gcode name]`**, with `initial_duration` and `UPDATE_DELAYED_GCODE`;
 - **`[idle_timeout]`'s `gcode`**, once nobody has used the machine for that long. The heaters go off
   in any case;
-- **`runout_gcode`** and **`insert_gcode`** of a filament sensor.
+- **`runout_gcode`** and **`insert_gcode`** of a filament sensor;
+- **`press_gcode`** and **`release_gcode`** of a `[gcode_button]`.
 
 **`[homing_override]`** is what `G28` comes to, with `axes` and `set_position_x`, `_y` and `_z`, also
 when somebody presses Home. In it `G28` is the machine's own.
@@ -71,7 +72,7 @@ when somebody presses Home. In it `G28` is the machine's own.
 `SET_PIN TEMPLATE=`. They are worked out twice a second, whatever the machine does.
 
 **`SAVE_CONFIG`** writes into the settings what was found out: `PID_CALIBRATE`, `SHAPER_CALIBRATE`, `BED_TILT_CALIBRATE`,
-`Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP` and `SKEW_PROFILE SAVE=`. In a print it waits until that is
+`Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP`, `SKEW_PROFILE SAVE=`, and all that is found [with a sheet of paper](machine.md#with-a-sheet-of-paper). In a print it waits until that is
 over: Klipper ends the print for it. As with Klipper the machine has to home again.
 
 `BED_MESH_CALIBRATE` may say which part of the bed (`MESH_MIN`, `MESH_MAX`, `PROBE_COUNT`, and for round

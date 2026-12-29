@@ -36,10 +36,16 @@ const SILENT: u64 = 65_000;
 const EVERYTHING: u64 = 5 * 60_000;
 /// Its error when a person has pressed Stop on it.
 const PRESSED_STOP: u64 = 0x0300_400c;
+/// Its error while a person is to look whether what is on the holder comes out.
+const WATCH: u64 = 0x07ff_8007;
 /// What it calls the holder at its back.
 const HOLDER: u8 = 254;
 /// How many slots an AMS has.
 const SLOTS: u8 = 4;
+/// The first AMS HT. Those have one slot, which is called as they are.
+const HT: u8 = 128;
+/// How many of those there may be.
+const HTS: u8 = 8;
 /// How fast it is at each of its four speeds.
 const SPEEDS: [f32; 4] = [0.5, 1.0, 1.24, 1.66];
 
@@ -62,6 +68,8 @@ pub(crate) struct Bambu {
     asked: u64,
     said: u32,
     out: Vec<Value>,
+    /// It wants to know whether filament comes out.
+    watched: bool,
     upload: Option<Box<Upload>>,
     /// To be given up.
     gone: Option<Box<Upload>>,
@@ -89,6 +97,7 @@ impl Bambu {
             asked: 0,
             said: 0,
             out: Vec::new(),
+            watched: false,
             upload: None,
             gone: None,
         }
@@ -136,6 +145,7 @@ impl Bambu {
                 }
                 Some(Packet::Message(message)) => {
                     hear(&crate::json(&message)["print"], told);
+                    self.watched = told.seen.error == WATCH;
                 }
                 Some(Packet::Other) => {}
             }
@@ -206,8 +216,11 @@ impl Bambu {
                     told.taken = Some(Err(why.into()));
                     return;
                 }
-                // For each of the file's filaments up to the last that it uses where it comes from.
+                // For each of the file's filaments up to the last that it uses where it comes
+                // from, in both of the ways that Bambu Studio says it: the newer ones go by the
+                // second, in which the holder has a number too.
                 let mut from: Vec<i32> = Vec::new();
+                let mut pairs: Vec<Value> = Vec::new();
                 let of = |no: u8| {
                     self.feeds
                         .map_or(HOLDER, |feeds| feeds.from[usize::from(no)])
@@ -215,9 +228,16 @@ impl Bambu {
                 let mut use_ams = false;
                 for no in upload.pack.which.all() {
                     from.resize(usize::from(no), -1);
+                    pairs.resize(usize::from(no), json!({"ams_id": 255, "slot_id": 255}));
                     let at = Some(of(no)).filter(|at| *at != HOLDER);
                     use_ams |= at.is_some();
                     from.push(at.map_or(-1, i32::from));
+                    let (unit, slot) = match at {
+                        None => (255, 0),
+                        Some(at) if at >= HT => (at, 0),
+                        Some(at) => (at / SLOTS, at % SLOTS),
+                    };
+                    pairs.push(json!({"ams_id": unit, "slot_id": slot}));
                 }
                 let name = &upload.name;
                 let place = match self.on_card {
@@ -243,6 +263,7 @@ impl Bambu {
                     "layer_inspect": false,
                     "use_ams": use_ams,
                     "ams_mapping": from,
+                    "ams_mapping2": pairs,
                 }}));
                 told.taken = Some(Ok(()));
             }
@@ -270,18 +291,23 @@ fn hear_places(ams: &Value, holder: &Value, places: &mut Vec<SpotPlace>) {
     // As bits: which slots have something in them, whether it knows what or not.
     let there = u32::from_str_radix(&text(ams, "tray_exist_bits"), 16).ok();
     for unit in units.into_iter().flatten() {
-        // One with a single slot has a higher number, and is not for these.
-        let Some(no) = text(unit, "id").parse::<u8>().ok().filter(|no| *no < 4) else {
-            continue;
+        // How many slots it has, what they are called from which on, and which bit is the first's.
+        let (slots, first, bit) = match text(unit, "id").parse::<u8>() {
+            Ok(no) if no < 4 => (SLOTS, SLOTS * no, SLOTS * no),
+            Ok(no) if (HT..HT + HTS).contains(&no) => (1, no, 16 + no - HT),
+            _ => continue,
         };
-        for slot in 0..SLOTS {
-            let at = SLOTS * no + slot;
+        for slot in 0..slots {
+            let at = first + slot;
             let place = match places.iter().position(|place| place.at == at) {
                 Some(place) => place,
                 None => {
                     let next = places.iter().position(|place| place.at > at);
                     let next = next.unwrap_or(places.len());
-                    let name = format!("AMS {}{}", char::from(b'A' + no), slot + 1);
+                    let name = match at {
+                        HT.. => format!("AMS HT {}", char::from(b'A' + at - HT)),
+                        _ => format!("AMS {}{}", char::from(b'A' + at / SLOTS), slot + 1),
+                    };
                     let new = SpotPlace {
                         name,
                         at,
@@ -298,7 +324,7 @@ fn hear_places(ams: &Value, holder: &Value, places: &mut Vec<SpotPlace>) {
             };
             let kind = text(tray, "tray_type");
             places[place].holds = match there {
-                Some(there) if there & 1 << at == 0 => Holds::Nothing,
+                Some(there) if there >> (bit + slot) & 1 == 0 => Holds::Nothing,
                 None if kind.is_empty() => Holds::Nothing,
                 _ => crate::holds(&kind, &text(tray, "tray_color")),
             };
@@ -371,14 +397,22 @@ fn hear(print: &Value, told: &mut Told) {
     if let Some(speed) = number("spd_mag") {
         seen.speed = speed / 100.0;
     }
-    hear_places(&print["ams"], &print["vt_tray"], &mut told.places);
+    // The newer ones have a list of holders, of which these have one.
+    let holder = match &print["vir_slot"][0] {
+        Value::Null => &print["vt_tray"],
+        holder => holder,
+    };
+    hear_places(&print["ams"], holder, &mut told.places);
     let now = print["ams"]["tray_now"].as_str();
     // 255 for none, which it is in between.
     if let Some(now) = now
         .and_then(|now| now.parse().ok())
         .filter(|now| *now < 255)
     {
-        seen.feed = now;
+        seen.feed = match now {
+            16..24 => HT + now - 16,
+            now => now,
+        };
     }
     if let Some(name) = print["subtask_name"].as_str() {
         seen.name = name.into();
@@ -387,6 +421,14 @@ fn hear(print: &Value, told: &mut Told) {
         seen.error = error;
         seen.says = match error {
             0 | PRESSED_STOP => String::new(),
+            0x07ff_8003 | 0x07ff_c003 | 0x07ff_c008 => {
+                "Pull the filament that is on its holder out of the tube.".into()
+            }
+            0x07ff_8006 | 0x07ff_c006 | 0x07ff_c009 => {
+                "Push the filament of its holder into the tube, until it stops.".into()
+            }
+            WATCH | 0x07ff_c00a => "Look whether filament comes out of the nozzle. If none does, push it a little further and choose Retry on its screen.".into(),
+            0x07ff_8011 => "There is no filament left on its holder.".into(),
             error => format!(
                 "It shows error {:04X}-{:04X}: its screen says more.",
                 error >> 16 & 0xffff,
@@ -446,6 +488,11 @@ impl Language for Bambu {
     fn say(&mut self, what: Command) -> bool {
         match what {
             Command::Pause => self.print("pause", String::new()),
+            // For it, going on there would be to try again.
+            Command::Resume if self.watched => {
+                self.out
+                    .push(json!({"print": {"command": "ams_control", "param": "done"}}));
+            }
             Command::Resume => self.print("resume", String::new()),
             Command::Cancel | Command::Stop => self.print("stop", String::new()),
             Command::Heat(which, to) => {
@@ -460,5 +507,67 @@ impl Language for Bambu {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(messages: &[Value]) -> Told {
+        let mut told = Told::default();
+        messages.iter().for_each(|print| hear(print, &mut told));
+        told
+    }
+
+    /// As a P2S and an H2S have it: no `vt_tray`, and an AMS HT beside an AMS.
+    #[test]
+    fn the_newer_ones_are_understood() {
+        let tray = |id: &str, kind: &str, colour: &str| json!({"id": id, "tray_type": kind, "tray_color": colour});
+        let told = heard(&[
+            json!({
+                "command": "push_status", "gcode_state": "RUNNING",
+                "vir_slot": [tray("255", "TPU", "101010FF")],
+                "ams": {"tray_now": "3", "tray_exist_bits": "20008", "ams": [
+                    {"id": "0", "tray": [tray("3", "PLA", "FFFFFFFF")]},
+                    {"id": "128", "tray": [tray("0", "PETG", "00FF00FF")]},
+                    {"id": "129", "tray": [tray("0", "ABS", "FF0000FF")]},
+                ]},
+            }),
+            json!({"command": "push_status", "ams": {"tray_now": "17"}}),
+        ]);
+        let has = |place: &SpotPlace| match &place.holds {
+            Holds::This(material) => material.kind.clone(),
+            _ => String::new(),
+        };
+        let places: Vec<_> = { told.places.iter() }
+            .map(|place| (place.at, &place.name[..], has(place)))
+            .collect();
+        let expected = [
+            (0, "AMS A1", ""),
+            (1, "AMS A2", ""),
+            (2, "AMS A3", ""),
+            (3, "AMS A4", "PLA"),
+            (128, "AMS HT A", ""),
+            (129, "AMS HT B", "ABS"),
+            (254, "Holder", "TPU"),
+        ];
+        assert_eq!(
+            places,
+            expected.map(|(at, name, kind)| (at, name, kind.into()))
+        );
+        assert_eq!(told.seen.feed, 129);
+    }
+
+    #[test]
+    fn what_it_wants_of_a_person_is_said() {
+        let says = |error: u64| {
+            let print = json!({"command": "push_status", "print_error": error});
+            heard(&[print]).seen.says
+        };
+        assert!(says(0x07ff_8003).starts_with("Pull"));
+        assert!(says(0x07ff_c006).starts_with("Push"));
+        assert!(says(0x07ff_8013).contains("07FF-8013"));
+        assert!(says(PRESSED_STOP).is_empty());
     }
 }

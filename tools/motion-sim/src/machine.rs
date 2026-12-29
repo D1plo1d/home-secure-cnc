@@ -159,6 +159,7 @@ pub fn printer_profile() -> Profile {
         unmeasured: [None; 4],
         more: hs_cnc::More::NONE,
         motors: [None; hs_cnc::MORE_MOTORS],
+        buttons: [None; hs_cnc::BUTTONS],
         feeders: [None; hs_cnc::EXTRUDERS],
         carriages: None,
     }
@@ -412,6 +413,8 @@ pub struct Machine<const N: usize = 128> {
     /// was when it was switched on, in the order of their names: two, three, or the four of a gantry
     /// that twists. Without any it is always straight.
     pub lifts: Vec<([f64; 2], f64)>,
+    /// Which of its buttons somebody presses.
+    pub buttons: [bool; hs_cnc::BUTTONS],
     /// Where the second of two carriages on an axis was then.
     pub second: f64,
     /// Whether the switches of `[manual_stepper]`s are pressed, by how far their motors have gone.
@@ -505,6 +508,7 @@ impl<const N: usize> Machine<N> {
             said: None,
             buffer: VecDeque::from([([0; MS], false, Driven::FIRST); BEHIND]),
             lifts: Vec::new(),
+            buttons: [false; hs_cnc::BUTTONS],
             second: 0.0,
             ends_of: |_| false,
             boards: None,
@@ -751,6 +755,7 @@ impl<const N: usize> Machine<N> {
         }
         self.fed_before = at[3];
         let mut inputs = Inputs {
+            buttons: self.buttons,
             probe: at[2] <= self.plate || self.stock.is_some_and(|top| at[2] <= top(at[0], at[1])),
             no_filament: self.no_filament,
             // The pin changes every 3 mm, as those that can be bought do.
@@ -900,7 +905,16 @@ impl<const N: usize> Machine<N> {
             if let Some(boards) = &mut self.boards {
                 boards.set(self.ms, &self.outputs, self.controller.status().holds);
             }
-            while let Some(colour) = self.controller.colour() {
+            while let Some(drive) = self.controller.drive() {
+                if let Some(boards) = &mut self.boards {
+                    boards.set_drive(&drive);
+                }
+            }
+            let mut next = || {
+                let here = self.controller.colour(true);
+                here.or_else(|| self.controller.colour(false))
+            };
+            while let Some(colour) = next() {
                 if let Some(boards) = &mut self.boards {
                     boards.set_light(&colour);
                 }
@@ -918,6 +932,7 @@ impl<const N: usize> Machine<N> {
                 self.macros.sees(at, &self.job[from..from + took]);
             }
             self.macros.tick(self.ms);
+            self.macros.press(self.controller.status().buttons);
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }
@@ -935,6 +950,7 @@ impl<const N: usize> Machine<N> {
                 driven: self.controller.driven(),
                 counts: self.controller.counts(),
                 lights: self.controller.lights(),
+                limp: self.controller.limp(),
             };
             let behind = BEHIND as u32 + self.controller.is_ahead();
             boards.play(self.ms, behind, &words, near, arms, moves);
