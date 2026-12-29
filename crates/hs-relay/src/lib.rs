@@ -5,8 +5,8 @@
 //! others do that, says when to print it, and says how that goes. Everything else is the
 //! printer's: how it moves, how it heats, and what it does when something is wrong.
 //!
-//! There are two languages: [`moonraker`], and what Bambu Lab's printers let others say in
-//! Developer Mode ([`bambu`]). No I/O: whoever has a network gives it [`Wires`].
+//! There are two languages: `moonraker`, and what Bambu Lab's printers let others say in
+//! Developer Mode (`bambu`). No I/O: whoever has a network gives it [`Wires`].
 //! `docs/relay.md` says what this is for, and what it does not protect from.
 
 #![no_std]
