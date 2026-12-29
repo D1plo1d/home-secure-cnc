@@ -131,6 +131,35 @@ HX717 on the board that Z's motors are on, as on Prusa's CORE One. The settings 
 
 In simulation, with Klipper's own code on the board, it finds the bed to within 0.01 mm.
 
+## A coil that feels the metal of the bed
+
+With `[probe_eddy_current name]` a coil beside the nozzle, as BTT's Eddy or Cartographer's, says how near the bed is
+without touching it: it swings the faster the nearer that is. An LDC1612 on two wires of the board that Z's motors are
+on counts how fast. The settings and the commands are Klipper's, and so are the sums.
+
+1. **Find out what the coil does**: `G28 X Y`, over the middle of the bed, then `PROBE_EDDY_CURRENT_CALIBRATE`, a sheet of
+   paper under the nozzle (`TESTZ`, `ACCEPT`), and `SAVE_CONFIG`. It is looked at in 101 heights, up to 4 mm. Z need not
+   be known for that; until it is done Z does not home by the coil.
+2. If the nozzle itself is to touch: `PROBE_EDDY_CURRENT_TAP_CALIBRATE` with `TAP=guess`, `TAP=refine` and `TAP=verify`, one after
+   the other, and `SAVE_CONFIG`.
+3. If it gets warm: `[temperature_probe name]` with the coil's own sensor, `TEMPERATURE_PROBE_CALIBRATE TARGET=60` and
+   `SAVE_CONFIG`. From then on what it says is as if it were as warm as in step 1.
+
+| Said behind `PROBE`, `BED_MESH_CALIBRATE` and the like | |
+| --- | --- |
+| nothing | it goes down until the coil is `descend_z` over the bed, where the board stops Z by itself, and listens for a tenth of a second |
+| `METHOD=scan` | it stays as high as it goes across (`HORIZONTAL_MOVE_Z=1`), and listens at each place |
+| `METHOD=rapid_scan` | the same without stopping |
+| `METHOD=tap` | the nozzle touches. The board stops Z once the coil gets faster by `tap_threshold` less for each millimetre, and where it lets go again shows as it goes up |
+
+- `MANUAL_METHOD=tap` has the nozzle say how high it is where otherwise a sheet of paper would.
+- If the chip does not answer everything stops. If it makes nothing of what it hears, only the job does.
+- `scan_overshoot` is passed over: it changes how the head turns round outside the bed, and nothing that is measured.
+- There are at most 9 by 9 places, as with any probe.
+
+In simulation, with Klipper's own code on the board, it finds the bed to 0.003 mm standing still or going past, and to
+0.01 mm by touching.
+
 ## The head runs into something
 
 With `[crash_detect stepper_x]` and `[crash_detect stepper_y]` the drivers of X and Y feel it if the head is held up while

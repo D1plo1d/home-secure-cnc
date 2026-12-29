@@ -29,12 +29,12 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    BED, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does, EXTRUDERS, Extra,
-    Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS, HeaterConfig,
-    HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order,
-    PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS,
-    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor,
-    Tools, Twist, Verify, What, Words,
+    BED, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, Does, EXTRUDERS, Eddy,
+    Extra, Extras, FIRST_SWITCHES, FanConfig, Feeder, FilamentSensor, Gantry, HEATERS,
+    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names,
+    NozzleFan, Order, PRESSED, Pin, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
+    SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
+    Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -195,9 +195,8 @@ impl<'a> Config<'a> {
         })
     }
 
-    /// Numbers with commas in between, or each on a line of its own that begins with a space.
-    /// Nothing for what is none.
-    fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
+    /// What has commas in between, or a line of its own each that begins with a space.
+    pub fn pieces(&self, section: &str, key: &str) -> impl Iterator<Item = &'a str> + use<'a> {
         let (mut inside, mut open) = (false, false);
         let section = Words::mark(section.as_bytes());
         let key = Words::mark(key.as_bytes());
@@ -215,7 +214,13 @@ impl<'a> Config<'a> {
             open.then(|| uncommented(value))
         });
         let pieces = lines.flat_map(|line| line.split(',').map(str::trim));
-        let pieces = pieces.filter(|piece| !piece.is_empty());
+        pieces.filter(|piece| !piece.is_empty())
+    }
+
+    /// Numbers with commas in between, or each on a line of its own that begins with a space.
+    /// Nothing for what is none.
+    fn list(&self, section: &str, key: &str) -> impl Iterator<Item = Option<f32>> + use<'a> {
+        let pieces = self.pieces(section, key);
         pieces.map(|piece| piece.parse().ok().filter(|v: &f32| v.is_finite()))
     }
 
@@ -975,12 +980,73 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
 /// Klipper's section for a nozzle that feels the bed with a load cell.
 pub const LOAD_CELL: &str = "load_cell_probe";
 
+/// Klipper's section for a probe that measures eddy currents in the bed.
+pub const EDDY: &str = "probe_eddy_current";
+
+/// What that is called whole, if there is one.
+pub fn eddy<'a>(config: &Config<'a>) -> Option<&'a str> {
+    let mut all = config.sections();
+    all.find(|name| name.split_ascii_whitespace().next() == Some(EDDY))
+}
+
+/// The probe that measures eddy currents.
+fn eddy_probe(config: &Config<'_>, section: &str, homes: bool) -> Result<Probe, Wrong> {
+    let or = |key, usual, range| config.number_in(section, EDDY, key, usual, range);
+    match config.get(section, "sensor_type") {
+        Some("ldc1612") => {}
+        Some(_) => return Err(wrong(EDDY, "sensor_type", Why::Unsupported)),
+        None => return Err(wrong(EDDY, "sensor_type", Why::Missing)),
+    }
+    // Only a board that it is wired to can stop in time.
+    let board = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+    if !config.boards().any(|(name, _)| name == board) {
+        return Err(wrong(EDDY, "i2c_mcu", Why::Unsupported));
+    }
+    let key = match config.get(section, "descend_z") {
+        Some(_) => "descend_z",
+        // As it was called until 2026.
+        None => "z_offset",
+    };
+    if config.get(section, key).is_none() {
+        return Err(wrong(EDDY, "descend_z", Why::Missing));
+    }
+    let height = or(key, 0.0, 0.01..=10.0)?;
+    let mut seen = [f32::MAX, f32::MIN];
+    for pair in config.pieces(section, "calibrate") {
+        let at = pair
+            .split_once(':')
+            .and_then(|(at, _)| at.trim().parse().ok());
+        let at = at.ok_or(wrong(EDDY, "calibrate", Why::Number))?;
+        seen = [seen[0].min(at), seen[1].max(at)];
+    }
+    Ok(Probe {
+        offset: [
+            or("x_offset", 0.0, -200.0..=200.0)?,
+            or("y_offset", 0.0, -200.0..=200.0)?,
+        ],
+        height,
+        speed: or("speed", 5.0, 0.1..=100.0)?.min(10.0),
+        pin: false,
+        homes,
+        samples: samples(config, section, EDDY)?,
+        weighs: true,
+        eddy: Some(Eddy {
+            is_known: seen[0] <= height && height < seen[1],
+            threshold: or("tap_threshold", 0.0, 0.0..=1e9)?,
+            offset: or("tap_z_offset", 0.0, -5.0..=5.0)?,
+        }),
+    })
+}
+
 /// What feels the bed, if anything, and whether its pin is connected to ground when
 /// it does.
 fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
     let homes = config
         .get("stepper_z", "endstop_pin")
         .is_some_and(|pin| pin.contains("z_virtual_endstop"));
+    if let Some(section) = eddy(config) {
+        return Ok(Some((eddy_probe(config, section, homes)?, false)));
+    }
     let (section, pin, key) = if config.has("bltouch") {
         ("bltouch", true, "sensor_pin")
     } else if config.has("probe") {
@@ -1011,19 +1077,17 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
             .min(10.0),
         pin,
         homes,
-        samples: samples(config, section)?,
+        samples: samples(config, section, section)?,
         weighs: section == LOAD_CELL,
+        eddy: None,
     };
-    if probe.weighs && !homes {
-        return Err(wrong("stepper_z", "endstop_pin", Why::Unsupported));
-    }
     Ok(Some((probe, is_reversed(config.get(section, key)))))
 }
 
 /// How often the probe feels each place.
-fn samples(config: &Config<'_>, section: &'static str) -> Result<Samples, Wrong> {
+fn samples(config: &Config<'_>, section: &str, known: &'static str) -> Result<Samples, Wrong> {
     let usual = Samples::USUAL;
-    let or = |key, usual, range| config.number_or(section, key, usual, range);
+    let or = |key, usual, range| config.number_in(section, known, key, usual, range);
     let most = crate::controller::SAMPLES as f32;
     Ok(Samples {
         count: or("samples", 1.0, 1.0..=most)? as u8,
@@ -1040,7 +1104,7 @@ fn samples(config: &Config<'_>, section: &'static str) -> Result<Samples, Wrong>
         median: match config.get(section, "samples_result") {
             None | Some("average") => false,
             Some("median") => true,
-            Some(_) => return Err(wrong(section, "samples_result", Why::Unsupported)),
+            Some(_) => return Err(wrong(known, "samples_result", Why::Unsupported)),
         },
     })
 }
@@ -1179,7 +1243,7 @@ fn combined(config: &Config<'_>) -> Result<[Option<Combined>; COMBINED], Wrong> 
                     };
                     let other = others.find(is_one);
                     let other = other.ok_or(no("sensor_list", Why::Unsupported))?;
-                    sense(config, other, kind)?
+                    sensor_of(config, other, kind)?
                 }
             };
             of |= 1 << at;
@@ -1196,7 +1260,7 @@ fn combined(config: &Config<'_>) -> Result<[Option<Combined>; COMBINED], Wrong> 
             return Err(no("maximum_deviation", Why::Missing));
         }
         *to = Some(Combined {
-            at: sense(config, section, kind)? as u8,
+            at: sensor_of(config, section, kind)? as u8,
             of,
             takes,
             apart,
@@ -1229,7 +1293,7 @@ fn hushes(config: &Config<'_>) -> Result<Option<[u8; 2]>, Wrong> {
                 section == name && matches!(kind, Some(("heater_generic" | "extruder", _)))
             };
             let own = extra_sections(config.0).find(|section| is_it(section))?;
-            sense(config, own, "heater_generic").ok()
+            sensor_of(config, own, "heater_generic").ok()
         }
     };
     let motor = |name: &str| {
@@ -1346,7 +1410,7 @@ fn presses(config: &Config<'_>) -> Result<Option<Presses>, Wrong> {
         across: or("speed", 180.0, 0.1..=1000.0)?,
         thick: or("internalendstopoffset", 0.75, -10.0..=10.0)?,
         speed,
-        samples: samples(config, pad)?,
+        samples: samples(config, pad, pad)?,
     }))
 }
 
@@ -1404,6 +1468,7 @@ fn bed(
         min: from,
         max: to,
         count: count.map(|count| (count as usize).min(MESH)),
+        zero: config.pair(section, "zero_reference_position", false)?,
         fade: [whole, none.max(whole)],
         across: [
             // The probe is not always out of the way before it is up.
@@ -1654,8 +1719,26 @@ fn wired(
     {
         config.found(probe, "smart_effector", "pin");
     }
-    if config.has(LOAD_CELL) {
-        config.found(Does::Weighs, LOAD_CELL, "dout_pin");
+    let homes = config.get("stepper_z", "endstop_pin");
+    let homes = homes.is_some_and(|pin| pin.contains("z_virtual_endstop"));
+    let weighs = Does::Weighs(if homes { 2 } else { 3 });
+    if let Some(section) = eddy(config) {
+        // It has no pin of its own.
+        if let Some(each) = config.1 {
+            each(
+                weighs,
+                Pin {
+                    board: config.get(section, "i2c_mcu").unwrap_or("mcu").trim(),
+                    name: "",
+                    pull: 0,
+                    inverted: false,
+                    cycle: None,
+                    hard: false,
+                },
+            );
+        }
+    } else if config.has(LOAD_CELL) {
+        config.found(weighs, LOAD_CELL, "dout_pin");
     }
     if config.has("z_offset_calibration") {
         config.found(Does::Feels(PRESSED), "probe_pressure", "pin");
@@ -1677,7 +1760,7 @@ fn wired(
         if !has_sensor(config, section) || is_combined(config, section) {
             continue;
         }
-        let at = sense(config, section, kind)?;
+        let at = sensor_of(config, section, kind)?;
         let limit = |key, usual| config.number_in(section, kind, key, usual, -1000.0..=1e9);
         let limits = [limit("min_temp", -273.15)?, limit("max_temp", 1e9)?];
         let speaks = is_paired(config, section);
@@ -2175,7 +2258,7 @@ fn feeders(
             .map(|m| m.steps);
         let steps = steps.unwrap_or(motors.steppers[3].steps_per_mm);
         out[i + 1] = Some(Feeder {
-            heater: sense(config, e, e)? as u8,
+            heater: sensor_of(config, e, e)? as u8,
             motor,
             ..feeder(config, e, steps, [max_speed, accel])?
         });
@@ -2741,7 +2824,7 @@ fn extras(
         if config.get(section, "sensor_pin").is_none() {
             continue;
         }
-        if let at @ ..BOARD_SENSORS = sense(config, section, kind)? {
+        if let at @ ..BOARD_SENSORS = sensor_of(config, section, kind)? {
             let bit = 1 << SENSE_PINS[at - 2];
             if pins.taken & bit != 0 {
                 return Err(wrong(kind, "sensor_pin", Why::Clash));
@@ -2777,7 +2860,7 @@ fn extras(
                                 ) || (is_extra(name).is_some() && *section == name)
                             });
                             let own = own.ok_or(no(key, Why::Unsupported))?;
-                            sense(config, own, "heater_generic")?
+                            sensor_of(config, own, "heater_generic")?
                         }
                     };
             }
@@ -2794,7 +2877,7 @@ fn extras(
         };
         let here = [section, kind];
         let mut sees = |known| -> Result<usize, Wrong> {
-            let at = sense(config, section, known)?;
+            let at = sensor_of(config, section, known)?;
             match core::mem::replace(&mut used[at], true) {
                 true => Err(no("sensor_pin", Why::Clash)),
                 false => Ok(at),
@@ -2987,7 +3070,7 @@ fn extras(
 
 /// Which sensor a section has: one of [`SENSE_PINS`], one on a board of the machine's own, or
 /// the chip's.
-fn sense(config: &Config<'_>, section: &str, known: &'static str) -> Result<usize, Wrong> {
+pub fn sensor_of(config: &Config<'_>, section: &str, known: &'static str) -> Result<usize, Wrong> {
     if has_sensor(config, section) {
         // They count in the order in which they are written down.
         let mut all = extra_sections(config.0).filter(|section| has_sensor(config, section));

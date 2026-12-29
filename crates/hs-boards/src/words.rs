@@ -43,6 +43,8 @@ parts! {
     Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
+    Ready "intb_pin", SectionAt "section_idx", Sos0 "sos0", Sos1 "sos1", Sos2 "sos2", Sos3 "sos3",
+    Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
 /// How many parts something has at most.
@@ -88,6 +90,9 @@ lists! {
     ConfigTrigger "config_trigger_analog", Range "trigger_analog_set_raw_range",
     Trigger "trigger_analog_set_trigger", WatchCell "trigger_analog_home",
     AskTrigger "trigger_analog_query_state",
+    ConfigCoil "config_ldc1612", ConfigCoilPin "config_ldc1612_with_intb",
+    JoinCoil "ldc1612_attach_trigger_analog", Coil "query_ldc1612", AskCoil "query_status_ldc1612",
+    Section "sos_filter_set_section", State "sos_filter_set_state",
     ConfigHeat "config_thermocouple", AskHeat "query_thermocouple",
     ConfigPair "config_i2c", SoftPair "i2c_set_sw_bus", OldSoftPair "i2c_set_software_bus",
     HardPair "i2c_set_bus", PairSend "i2c_transfer", OldPairSend "i2c_write",

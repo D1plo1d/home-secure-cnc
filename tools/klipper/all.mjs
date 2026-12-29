@@ -17,9 +17,45 @@ const [reads, ...more] = process.argv.slice(2), tells = more.includes("-v"), par
 const from = join(process.env.KLIPPER ?? `${root}target/klipper`, "config"), to = mkdtempSync(join(tmpdir(), "all-"));
 
 const names = readdirSync(from).filter((name) => /^(printer|generic|kit|example)-.*\.cfg$/.test(name) && name.includes(part));
+/** What none of them has, put on one that comes with Klipper: what is taken away, and what is put there. */
+const MORE = {
+  "more-eddy.cfg": ["printer-biqu-b1-se-plus-2022.cfg", [/^\[(bltouch|probe)\][^[]*/gm], `
+[probe_eddy_current btt_eddy]
+sensor_type: ldc1612
+i2c_mcu: mcu
+i2c_software_scl_pin: PB8
+i2c_software_sda_pin: PB9
+descend_z: 0.5
+x_offset: 0
+y_offset: 21.42
+reg_drive_current: 16
+tap_threshold: 12000
+[temperature_probe btt_eddy]
+sensor_type: Generic 3950
+sensor_pin: PA7
+horizontal_move_z: 1
+#*# <---------------------- SAVE_CONFIG ---------------------->
+#*# [probe_eddy_current btt_eddy]
+#*# calibrate =
+#*# 	0.050000:3207826.512,0.090000:3204513.123,0.130000:3201343.434,
+#*# 	0.170000:3198264.123,0.210000:3195269.989,0.930000:3150269.989
+#*# [temperature_probe btt_eddy]
+#*# calibration_temp = 31.25
+#*# drift_calibration =
+#*# 	3207826.512, -10.5, 0.12
+#*# 	3190826.512, -9.5, 0.11
+`],
+};
+const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
+for (const [name, [base, gone, there]] of Object.entries(MORE)) {
+  if (!name.includes(part)) continue;
+  const text = gone.reduce((text, what) => text.replace(what, ""), readFileSync(join(from, base), "utf8"));
+  names.push(name);
+  texts.set(name, text + there);
+}
 const left = new Map();
 for (const name of names) {
-  const config = parse(readFileSync(join(from, name), "utf8"), true);
+  const config = parse(texts.get(name), true);
   // Which wire each of its boards is on.
   const boards = Object.keys(config).filter((section) => /^mcu(\s|$)/.test(section));
   boards.forEach((board, i) => { if (!config[board].canbus_uuid) config[board].serial = ["uart1", "uart2", "usb"][i]; });

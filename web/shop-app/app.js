@@ -209,14 +209,23 @@ function onePrint({ print, on = [], elsewhere = [] }) {
   $("one-says").textContent = !print ? "It is not in the queue any more: done, or taken out." : print.made ? "It is done." : here ? `${here.goes ? "Being printed" : "Waiting"} on ${here.name}` : there ? `Being printed on ${there.name}` : print.held ? "It is held back for now." : "It waits its turn.";
   $("one-far").style.width = `${Math.round(far * 100)}%`;
   $("one-left").textContent = [print?.copies > 1 && `${print.whole} of ${print.copies} done`, here && `${Math.round(far * 100)}%`, here && minutes !== undefined && `about ${duration(minutes * 60)} left`].filter(Boolean).join(" · ");
-  const eye = $("one-eye");
-  eye.hidden = !here?.seen;
-  if (here?.seen && !follows.live) follows.live = script("film.js", "hsFilm").then(({ live }) => live(eye.querySelector("canvas"), () => {}), () => { follows.live = null; });
-  if (!here?.seen && follows.live) { follows.live.then((stop) => stop?.()); follows.live = null; }
+  // The printer's own camera, or one that is a device of its own.
+  const eye = $("one-eye"), from = here?.through || (here?.seen ? "here" : "");
+  eye.hidden = !from;
+  const drop = () => { follows.live?.then((stop) => stop?.()); follows.live = null; };
+  if (from !== follows.from) { drop(); Object.assign(follows, { from, wait: 6000 }); }
+  // Between two copies the device stops showing it. A camera that cannot be reached is asked less and
+  // less often.
+  if (follows.live && !document.hidden && Date.now() > follows.last + follows.wait) { drop(); follows.wait = Math.min(300000, 2 * follows.wait); }
+  if (from && !follows.live) {
+    follows.last = Date.now();
+    follows.live = script("film.js", "hsFilm").then(({ live }) => live(eye.querySelector("canvas"), () => {}, here.through), () => null);
+  }
 }
 
 addEventListener("message", (e) => {
   if (e.source !== parent || e.data?.homeSecure !== 1) return;
+  if (e.data.shown && follows) Object.assign(follows, { last: Date.now(), wait: 6000 });
   if (e.data.id) {
     const waiting = pending.get(e.data.id);
     pending.delete(e.data.id);
@@ -1018,7 +1027,7 @@ function things(station, i) {
       case "led": case "neopixel": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
       case "servo": return row("Servo", field("°"));
       case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
-      case "temperature_sensor": return row(degrees(now));
+      case "temperature_sensor": case "temperature_probe": return row(degrees(now));
       default: return "";
     }
   }).join("");

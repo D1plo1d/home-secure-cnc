@@ -174,7 +174,7 @@ impl Extras {
 
 /// The sections that are counted for the place of something in [`Extras::all`], by what comes
 /// before their names.
-pub const KINDS: [&str; 13] = [
+pub const KINDS: [&str; 14] = [
     "fan_generic",
     "heater_fan",
     "controller_fan",
@@ -187,6 +187,8 @@ pub const KINDS: [&str; 13] = [
     "servo",
     "heater_generic",
     "temperature_sensor",
+    // What says how warm a coil is that feels the bed.
+    "temperature_probe",
     // The heater of another print head: `[extruder1]`.
     "extruder",
 ];
@@ -449,7 +451,13 @@ impl Works {
     pub(crate) fn sensor(&self, name: &str, only_heaters: bool) -> Option<usize> {
         let is = |what: &What| match *what {
             What::Heater(at, _) => Some(("heater_generic", at)),
-            What::Sensor(at, _) if !only_heaters => Some(("temperature_sensor", at)),
+            What::Sensor(at, _) if !only_heaters => {
+                let kind = match name.split_once(' ') {
+                    Some(("temperature_probe", _)) => "temperature_probe",
+                    _ => "temperature_sensor",
+                };
+                Some((kind, at))
+            }
             What::Fan(.., Rule::Cools(cooling)) if !only_heaters => {
                 Some(("temperature_fan", cooling.sensor))
             }
