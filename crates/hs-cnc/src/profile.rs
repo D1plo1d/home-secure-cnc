@@ -114,6 +114,9 @@ pub struct Probe {
     /// stops by itself then. If it has no [`Self::eddy`] it is a load cell that the nozzle itself
     /// pushes, and where that touched is made out from how that eases as it goes up again.
     pub weighs: bool,
+    /// Of a load cell: whether it was found out what it counts for a gram, and at rest. Until then
+    /// nobody knows how hard the nozzle is pushed.
+    pub is_known: bool,
     /// It measures how high it is over the metal of the bed, without touching it.
     pub eddy: Option<Eddy>,
 }

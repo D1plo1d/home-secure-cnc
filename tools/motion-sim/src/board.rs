@@ -4,7 +4,7 @@
 //! other end of a CAN bus or of serial wires that are not there either. Everything takes as long
 //! on them as on real ones, and on a bus one frame goes at a time.
 
-use hs_boards::{At, Boards, Frame, Is, Moves, Program, Wires, Wiring, Words};
+use hs_boards::{At, Boards, Chip, Frame, Is, Moves, Program, Wires, Wiring, Words};
 use hs_cnc::{
     Colour, Does, FIRST_SWITCHES, FilamentSensor, HEATERS, Heeds, Inputs, MORE_MOTORS, MOTORS,
     Outputs, Settings,
@@ -32,6 +32,15 @@ pub fn swings(high: f64) -> f64 {
 
 /// What a load cell counts when nothing pushes on the nozzle.
 const RESTS: f64 = 473_299.0;
+
+/// The load cells of a board, the one that feels the bed first.
+fn scales_of(board: &hs_boards::Wired) -> impl Iterator<Item = &hs_boards::Cell> {
+    let first = board.cell.iter().filter_map(|is| match is {
+        Is::Load(cell) => Some(cell),
+        Is::Coil(_) => None,
+    });
+    first.chain(&board.balances)
+}
 /// Bits a second over USB, as far as anything of that is noticed here.
 const USB: u32 = 6_000_000;
 /// Which of `hs_cnc::PAIRED` is not taken for an LM75.
@@ -108,8 +117,8 @@ struct Own {
     gives: [u8; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
-    /// What its load cell counts, if it has one: a millisecond ago, and now.
-    weighs: Option<[f64; 2]>,
+    /// What its load cells count, the one that feels the bed first: a millisecond ago, and now.
+    weighs: [[f64; 2]; 4],
     /// What it has said, and is still to go over the bus or its wire.
     says: VecDeque<Frame>,
     /// When its wire is free again, there and back.
@@ -139,6 +148,13 @@ pub struct Sim {
     pub sensor_in: bool,
     /// How much faster a coil swings as it is warmer, or slower, in Hz.
     pub warmer: f64,
+    /// What is on each of its load cells, in grams, how much somebody taps the nozzle, and what
+    /// they count for a gram.
+    pub on: [f64; hs_cnc::SCALES],
+    /// See `on`.
+    pub taps: f64,
+    /// See `on`.
+    pub per_gram: f64,
     heeds: Heeds,
     /// Whether an accelerometer or a load cell that is wired to one is there, and says anything.
     pub has_accelerometer: bool,
@@ -200,6 +216,9 @@ impl Sim {
             powered: true,
             sensor_in: true,
             warmer: 0.0,
+            on: [0.0; hs_cnc::SCALES],
+            taps: 0.0,
+            per_gram: 52.083,
             heeds: Heeds::default(),
             has_accelerometer: true,
             paired_in: true,
@@ -381,15 +400,20 @@ impl Sim {
     /// the bed.
     pub(crate) fn pushed(&mut self, grams: f64, high: f64) {
         for (own, board) in self.own.iter_mut().zip(&self.wiring.boards) {
-            let (Some(weighs), Some(cell)) = (&mut own.weighs, &board.cell) else {
-                continue;
-            };
-            let counts = match cell {
+            let counts = match &board.cell {
                 // Pushing it up lowers what it says, as on Prusa's.
-                Is::Load(cell) => RESTS - grams * f64::from(cell.per_gram),
-                Is::Coil(coil) => (swings(high) + self.warmer) / coil.per_count(),
+                Some(Is::Load(_)) => Some(RESTS - (grams + self.taps) * self.per_gram),
+                Some(Is::Coil(coil)) => Some((swings(high) + self.warmer) / coil.per_count()),
+                None => None,
             };
-            *weighs = [weighs[1], counts.clamp(-8_388_608.0, 67_108_863.0)];
+            let on = scales_of(board).map(|cell| self.on[usize::from(cell.which)]);
+            let on = on.map(|grams| RESTS + grams * self.per_gram);
+            let all = counts
+                .into_iter()
+                .chain(on.skip(usize::from(matches!(board.cell, Some(Is::Load(_))))));
+            for (weighs, counts) in own.weighs.iter_mut().zip(all) {
+                *weighs = [weighs[1], counts.clamp(-8_388_608.0, 67_108_863.0)];
+            }
         }
     }
 
@@ -624,7 +648,7 @@ impl Sim {
                 let own = &mut self.own[i];
                 let from = own.ticks(start + at);
                 let until = own.ticks(start + end);
-                let weighs = own.weighs.map_or([0; 2], |[before, now]| {
+                let weighs = own.weighs.map(|[before, now]| {
                     [at, end].map(|at| (now + (now - before) * at / 1000.0) as i32)
                 });
                 let there = (self.powered, self.has_accelerometer);
@@ -794,16 +818,21 @@ impl Own {
             };
             arguments.push(format!("shakes={},{cs},{address}", one.kind));
         }
-        match &board.cell {
-            Some(Is::Load(cell)) => {
-                let pins = [&cell.data, &cell.clock].map(|pin| number(&pin.name));
-                arguments.push(format!("hx71={},{},{}", pins[0], pins[1], cell.hertz));
-            }
-            Some(Is::Coil(coil)) => {
-                let ready = coil.ready.as_ref().map_or(0, |pin| number(&pin.name));
-                arguments.push(format!("coil={},{ready}", coil.pair.address));
-            }
-            None => {}
+        if let Some(Is::Coil(coil)) = &board.cell {
+            let ready = coil.ready.as_ref().map_or(0, |pin| number(&pin.name));
+            arguments.push(format!("coil={},{ready}", coil.pair.address));
+        }
+        for cell in scales_of(board) {
+            let (kind, clock, inputs) = match &cell.chip {
+                Chip::Hx(_, clock, _) => (0, clock, 0),
+                Chip::Cs(_, clock, _) => (1, clock, 0),
+                Chip::Ads1220(Wires::Spi { cs, .. }, ..) => (2, cs, 0),
+                Chip::Ads131(Wires::Spi { cs, .. }, _, _, [_, inputs]) => (3, cs, *inputs),
+                _ => continue,
+            };
+            let [data, clock] = [cell.chip.data(), clock].map(|pin| number(&pin.name));
+            let hertz = cell.hertz as u32;
+            arguments.push(format!("cell={kind},{data},{clock},{hertz},{inputs}"));
         }
         let glows = board
             .glows
@@ -874,7 +903,7 @@ impl Own {
             held: 0,
             gives: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
-            weighs: board.cell.as_ref().map(|_| [RESTS; 2]),
+            weighs: [[RESTS; 2]; 4],
             says: VecDeque::new(),
             busy: [0.0; 2],
             hears: VecDeque::new(),
@@ -892,7 +921,7 @@ impl Own {
         (from, until): (u64, u64),
         heard: &[Frame],
         (powered, has_accelerometer): (bool, bool),
-        weighs: [i32; 2],
+        weighs: [[i32; 2]; 4],
     ) -> (Vec<Frame>, Vec<(u64, u8, bool)>) {
         let mut out = Vec::new();
         out.extend(from.to_le_bytes());
@@ -914,7 +943,10 @@ impl Own {
         });
         let shook = shook.into_iter().flatten();
         shook.for_each(|is| out.extend(is.to_le_bytes()));
-        weighs.iter().for_each(|is| out.extend(is.to_le_bytes()));
+        weighs
+            .iter()
+            .flatten()
+            .for_each(|is| out.extend(is.to_le_bytes()));
         out.push(heard.len() as u8);
         for frame in heard {
             out.extend(frame.id.to_le_bytes());

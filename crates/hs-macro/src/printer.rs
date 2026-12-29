@@ -437,11 +437,17 @@ impl Printer<'_> {
                 ("enabled", Value::Bool(is_on)),
             ]));
         }
+        if name != hs_cnc::LOAD_CELL
+            && let Some(all) = self.macros.scale_shown(name)
+        {
+            return Some(Value::dict(all));
+        }
         if let Some(thing) = self.thing(name) {
             return Some(thing);
         }
         let name = match self.macros.coil() {
             Some((coil, _)) if coil == name => "probe",
+            _ if name == hs_cnc::LOAD_CELL => "probe",
             _ => name,
         };
         Some(match name {
@@ -454,35 +460,43 @@ impl Printer<'_> {
                 ])
             }
             "bed_screws" => self.macros.screws_by_hand(),
-            "probe" | "bltouch" => Value::named([
-                (
-                    "name",
-                    Value::text(match self.macros.coil() {
-                        Some((section, _)) => section,
-                        None => self.macros.probe().map_or("probe", |(name, _)| name),
-                    }),
-                ),
-                ("last_query", Value::Bool(self.macros.touched)),
-                (
-                    "last_probe_position",
-                    match self.stands.told {
-                        Told::Probe([x, y, z]) => {
-                            place([f64::from(x), f64::from(y), f64::from(z), 0.0])
-                        }
-                        _ => place([0.0; 4]),
-                    },
-                ),
-                (
-                    "last_z_result",
-                    match self.stands.told {
-                        Told::Probe([.., z]) => {
-                            let off = self.macros.probe().map_or(0.0, |(_, [.., off])| off);
-                            short(z + off as f32)
-                        }
-                        _ => Value::Float(0.0),
-                    },
-                ),
-            ]),
+            "probe" | "bltouch" => {
+                let is = [
+                    (
+                        "name",
+                        Value::text(match self.macros.coil() {
+                            Some((section, _)) => section,
+                            None => self.macros.probe().map_or("probe", |(name, _)| name),
+                        }),
+                    ),
+                    ("last_query", Value::Bool(self.macros.touched)),
+                    (
+                        "last_probe_position",
+                        match self.stands.told {
+                            Told::Probe([x, y, z]) => {
+                                place([f64::from(x), f64::from(y), f64::from(z), 0.0])
+                            }
+                            _ => place([0.0; 4]),
+                        },
+                    ),
+                    (
+                        "last_z_result",
+                        match self.stands.told {
+                            Told::Probe([.., z]) => {
+                                let off = self.macros.probe().map_or(0.0, |(_, [.., off])| off);
+                                short(z + off as f32)
+                            }
+                            _ => Value::Float(0.0),
+                        },
+                    ),
+                ];
+                let is = is
+                    .map(|(name, value)| (Value::text(name), value))
+                    .into_iter();
+                // It may be a load cell too.
+                let scale = self.macros.scale_shown(hs_cnc::LOAD_CELL);
+                Value::dict(is.chain(scale.into_iter().flatten()).collect())
+            }
             "z_tilt" | "quad_gantry_level" => {
                 Value::named([("applied", Value::Bool(self.stands.straight))])
             }

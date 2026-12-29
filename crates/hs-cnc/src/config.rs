@@ -1065,6 +1065,24 @@ fn laser(config: &Config<'_>) -> Result<(BeamConfig, Laser), Wrong> {
 /// Klipper's section for a nozzle that feels the bed with a load cell.
 pub const LOAD_CELL: &str = "load_cell_probe";
 
+/// The sections of a machine's load cells: `[load_cell_probe]`, `[load_cell]` and
+/// `[load_cell name]`.
+pub fn scales<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
+    config.sections().filter(|name| {
+        let kind = name.split_ascii_whitespace().next();
+        *name == LOAD_CELL || kind == Some("load_cell")
+    })
+}
+
+/// The setting of such a section that says on which pin its chip has something new.
+pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
+    let is = config.get(section, "sensor_type").unwrap_or("").trim();
+    match is.starts_with("ads") {
+        true => "data_ready_pin",
+        false => "dout_pin",
+    }
+}
+
 /// Klipper's section for a probe that measures eddy currents in the bed.
 pub const EDDY: &str = "probe_eddy_current";
 
@@ -1115,6 +1133,7 @@ fn eddy_probe(config: &Config<'_>, section: &str, homes: bool) -> Result<Probe, 
         homes,
         samples: samples(config, section, EDDY)?,
         weighs: true,
+        is_known: true,
         eddy: Some(Eddy {
             is_known: seen[0] <= height && height < seen[1],
             threshold: or("tap_threshold", 0.0, 0.0..=1e9)?,
@@ -1146,10 +1165,11 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         ("smart_effector", false, "pin")
     } else if config.has(LOAD_CELL) {
         // Only a board that it is wired to can stop in time.
-        let pin = config.get(LOAD_CELL, "dout_pin");
+        let key = scale_pin(config, LOAD_CELL);
+        let pin = config.get(LOAD_CELL, key);
         match pin.is_some_and(|pin| config.is_on_board(pin)) {
-            true => (LOAD_CELL, false, "dout_pin"),
-            false => return Err(wrong(LOAD_CELL, "dout_pin", Why::Unsupported)),
+            true => (LOAD_CELL, false, key),
+            false => return Err(wrong(LOAD_CELL, key, Why::Unsupported)),
         }
     } else if homes {
         return Err(wrong("probe", "z_offset", Why::Missing));
@@ -1169,6 +1189,10 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         homes,
         samples: samples(config, section, section)?,
         weighs: section == LOAD_CELL,
+        is_known: section != LOAD_CELL
+            || config.get(section, "counts_per_gram").is_some()
+                && (config.get(section, "reference_tare_counts").is_some()
+                    || config.is_yes(section, "force_safety_limit_from_tare")),
         eddy: None,
     };
     Ok(Some((probe, is_reversed(config.get(section, key)))))
@@ -1852,7 +1876,7 @@ fn wired(
             );
         }
     } else if config.has(LOAD_CELL) {
-        config.found(weighs, LOAD_CELL, "dout_pin");
+        config.found(weighs, LOAD_CELL, scale_pin(config, LOAD_CELL));
     }
     if config.has("z_offset_calibration") {
         config.found(Does::Feels(PRESSED), "probe_pressure", "pin");

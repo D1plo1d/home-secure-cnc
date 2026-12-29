@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod ask;
 mod bed;
 mod coil;
 mod config;
@@ -26,6 +27,7 @@ mod number;
 mod parse;
 mod printer;
 mod save;
+mod scale;
 mod show;
 mod value;
 
@@ -136,11 +138,17 @@ pub struct Macros {
     saves: bool,
     /// What is on the bed.
     parts: Parts,
+    /// Its load cells, and what somebody is finding out about one of them.
+    scales: Vec<scale::Scale>,
+    weighing: Option<scale::Weighing>,
+    /// What a board has been asked.
+    asks: Option<ask::Asks>,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 31] = [
+    const LOOK: [&str; 32] = [
+        "ASKED",
         "QUERY_FILAMENT_SENSOR",
         "GET_RETRACTION",
         "QUERY_ENDSTOPS",
@@ -188,7 +196,8 @@ fn is_said(line: &str) -> bool {
 
 /// Whether nothing goes on until what a line says is done: only then is what comes next said.
 fn blocks(line: &str) -> bool {
-    const BLOCK: [&str; 19] = [
+    const BLOCK: [&str; 20] = [
+        "ASK_BOARD",
         "PROBE_READY",
         "G28",
         "G29",
@@ -267,6 +276,7 @@ impl Macros {
                 variables,
             });
         }
+        new.scales = scale::scales(text);
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
         new.sections = sections;
@@ -340,6 +350,7 @@ impl Macros {
     ) -> Result<bool, Error> {
         out.clear();
         self.seen = Some(*stands);
+        self.hear_scales(stands);
         if self.job != stands.job {
             self.job = stands.job;
             self.begin();
@@ -592,6 +603,19 @@ impl Macros {
                 Ok(name) => self.keep_skew(&name, stands),
                 Err(_) => give(line)?,
             },
+            "ASKED" => self.has_heard(stands)?,
+            "LOAD_CELL_TARE"
+            | "LOAD_CELL_READ"
+            | "LOAD_CELL_CALIBRATE"
+            | "LOAD_CELL_DIAGNOSTIC"
+                if !self.scales.is_empty() =>
+            {
+                self.see_to_scale(&name, line.trim(), stands)?;
+            }
+            "LOAD_CELL_TEST_TAP" => self.see_to_scale(&name, line.trim(), stands)?,
+            "TARE" | "CALIBRATE" | "ACCEPT" | "ABORT" if self.weighing.is_some() => {
+                self.see_to_scale(&name, line.trim(), stands)?;
+            }
             "MANUAL_PROBE"
             | "Z_ENDSTOP_CALIBRATE"
             | "PROBE_CALIBRATE"

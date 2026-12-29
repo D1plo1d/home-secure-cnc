@@ -906,6 +906,9 @@ impl<const N: usize> Machine<N> {
             let now = u64::from(self.ms) * 1000;
             inputs.weighs = boards.boards.weighs(now);
             inputs.crash = boards.boards.crash(now);
+            if let Some(got) = boards.boards.want(self.controller.question()) {
+                self.controller.gets(got);
+            }
             let shakes = self.controller.shakes();
             let now = u64::from(self.ms) * 1000;
             inputs.shakes = boards.boards.shake(now, shakes, |shaken| {
@@ -947,6 +950,9 @@ impl<const N: usize> Machine<N> {
                 boards.read(self.ms, &mut readings);
                 for (sensor, air) in boards.boards.airs() {
                     self.controller.hear_air(sensor, air);
+                }
+                for (scale, weight) in boards.boards.weights() {
+                    self.controller.hear_scale(scale, weight);
                 }
             }
             self.outputs = self.controller.tick(self.ms, readings);

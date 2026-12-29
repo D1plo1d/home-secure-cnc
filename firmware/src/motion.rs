@@ -1178,6 +1178,9 @@ fn run(parts: MotionParts, link: &'static Link) {
             link.programs(|i, program| boards.set_program(now, i, program));
             let near = controller.is_seeking();
             boards.tend(now, near, controller.arms(), controller.coil());
+            if let Some(got) = boards.want(controller.question()) {
+                controller.gets(got);
+            }
             shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());
@@ -1271,6 +1274,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 boards.read(micros(), &mut readings);
                 for (sensor, air) in boards.airs() {
                     controller.hear_air(sensor, air);
+                }
+                for (scale, weight) in boards.weights() {
+                    controller.hear_scale(scale, weight);
                 }
             }
             let mut wanted = controller.tick(ms, readings);

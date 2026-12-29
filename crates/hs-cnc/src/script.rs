@@ -7,7 +7,9 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{Air, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
+use crate::{
+    Air, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Told, Weight,
+};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -112,7 +114,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 18] = [
+        let own: [(bool, &[&str]); 19] = [
             // What people are to see.
             (
                 true,
@@ -155,6 +157,18 @@ impl Names {
                     "TEMPERATURE_PROBE_CALIBRATE",
                     "TEMPERATURE_PROBE_NEXT",
                     "TEMPERATURE_PROBE_COMPLETE",
+                ],
+            ),
+            (
+                has("load_cell"),
+                &[
+                    "LOAD_CELL_TARE",
+                    "LOAD_CELL_READ",
+                    "LOAD_CELL_CALIBRATE",
+                    "LOAD_CELL_DIAGNOSTIC",
+                    "LOAD_CELL_TEST_TAP",
+                    "TARE",
+                    "CALIBRATE",
                 ],
             ),
             (has("bed_screws]"), &["BED_SCREWS_ADJUST", "ADJUSTED"]),
@@ -335,6 +349,8 @@ pub struct Stands {
     /// What some sensors know of the air besides how warm it is, by which of
     /// [`Extras::all`](crate::Extras) they are.
     pub airs: [Option<(u8, Air)>; 4],
+    /// What load cells have said of late, by which of [`scales`](crate::scales) they are.
+    pub weights: [Option<Weight>; SCALES],
 }
 
 impl Stands {
@@ -378,6 +394,7 @@ impl Stands {
             rides: None,
             axes: [None; hs_motion::LINES],
             airs: [None; 4],
+            weights: [None; SCALES],
             pressed: [false; 3],
             pressed_too: 0,
             felt: false,

@@ -12,6 +12,7 @@
 //! An LDC1612 on a board counts that. How high the coil is by how fast it swings was found out
 //! once, for every so many hundredths of a millimetre.
 
+use crate::scale::Filter;
 use crate::wiring::{Pair, Pin};
 use alloc::vec::Vec;
 
@@ -193,6 +194,15 @@ pub(crate) const FILTER: [[f64; 5]; 3] = [
 ];
 /// Bits behind the point of those: as many as fit the largest of them.
 pub(crate) const FILTER_BITS: u32 = 29;
+
+/// The same as the board has it.
+pub(crate) fn filter() -> Filter {
+    let parts = FILTER.map(|part| part.map(|by| fixed(by, FILTER_BITS)));
+    Filter {
+        parts: parts.into(),
+        bits: FILTER_BITS,
+    }
+}
 
 /// So many whole ones and parts, with so many bits behind the point.
 pub(crate) fn fixed(value: f64, bits: u32) -> i32 {

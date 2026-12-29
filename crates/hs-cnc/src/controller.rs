@@ -16,9 +16,9 @@ use crate::shake::{Shake, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
     Air, Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, Colour, Driven, EXTRAS, EXTRUDERS,
-    FEEDS, Fan, Feeds, FilamentSensor, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level, Line,
-    MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SENSORS, SLOTS, Samples, Set,
-    Shaping, Stands, TILTS, What, command,
+    FEEDS, Fan, Feeds, FilamentSensor, Got, HEAT_STEP, HEATERS, HeatFault, Heater, Kind, Level,
+    Line, MORE_MOTORS, NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS,
+    Samples, Set, Shaping, Stands, TILTS, Want, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -324,6 +324,8 @@ pub enum Told {
     Heard([f32; 3]),
     /// What the last touch of the nozzle came to that such a coil has felt.
     Tapped(Tapped),
+    /// What a board has said that was asked something: [`Want`].
+    Got(Got),
     /// An errand came to nothing.
     Failed(Trouble),
 }
@@ -790,6 +792,8 @@ enum Then {
     Probe(usize, f32, f32),
     /// Says what the last touch came to.
     Tapped,
+    /// Has a board find out something.
+    Asks(Want),
     /// Feels the bed for something.
     Feel(Purpose, How),
     /// A heater finds out its settings at this temperature.
@@ -876,6 +880,8 @@ enum Hold {
     Probe,
     /// A heater finds out its settings.
     Tune(usize),
+    /// A board finds out something, since then.
+    Asks(Want, u32),
 }
 
 /// A move of the job that waits for what comes before it.
@@ -1545,6 +1551,10 @@ pub struct Controller<const N: usize> {
     paused: u32,
     /// See [`Self::hear_air`].
     airs: [Air; HEATERS],
+    /// See [`Self::hear_scale`].
+    weights: [Option<Weight>; SCALES],
+    /// See [`Self::gets`].
+    got: Option<Got>,
     /// Whether the motors have been let go of since they moved last.
     loose: bool,
     changes: [(u32, Change); CHANGES],
@@ -1777,6 +1787,8 @@ impl<const N: usize> Controller<N> {
             moments: 0,
             paused: 0,
             airs: [Air::default(); HEATERS],
+            weights: [None; SCALES],
+            got: None,
             loose: false,
             changes: [(0, Change::Fan(0.0)); CHANGES],
             changes_waiting: 0,
@@ -2775,6 +2787,26 @@ impl<const N: usize> Controller<N> {
         out
     }
 
+    /// What one of the machine's boards is to find out now. What came of it goes to [`Self::gets`].
+    pub fn question(&self) -> Option<Want> {
+        match self.hold {
+            Some(Hold::Asks(want, _)) if self.got.is_none() => Some(want),
+            _ => None,
+        }
+    }
+
+    /// See [`Self::question`].
+    pub fn gets(&mut self, got: Got) {
+        self.got = Some(got);
+    }
+
+    /// What a load cell has said of late: which of [`scales`](crate::scales) it is.
+    pub fn hear_scale(&mut self, which: u8, weight: Weight) {
+        if let Some(known) = self.weights.get_mut(usize::from(which)) {
+            *known = Some(weight);
+        }
+    }
+
     /// What one of the sensors knows of the air besides how warm it is.
     pub fn hear_air(&mut self, sensor: usize, air: Air) {
         if let Some(known) = self.airs.get_mut(sensor) {
@@ -3632,6 +3664,14 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
             }
+            Some(Hold::Asks(want, since)) => {
+                let got = self.got.take();
+                if got.is_none() && self.now.wrapping_sub(since) < want.takes() {
+                    return false;
+                }
+                self.tell(Told::Got(got.unwrap_or_default()));
+                self.hold = None;
+            }
             None => {}
         }
         if self.force.is_some() {
@@ -3787,6 +3827,10 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(axes, how) => self.shake(axes, how),
             Then::Force(force) => self.force = Some(force),
+            Then::Asks(want) => {
+                self.got = None;
+                self.hold = Some(Hold::Asks(want, self.now));
+            }
             Then::Tapped => self.tell(Told::Tapped(self.tapped)),
             Then::Go(to, speed) => {
                 if let Err(trouble) = self.go_by_hand(to, speed) {
@@ -4237,6 +4281,7 @@ impl<const N: usize> Controller<N> {
         Stands {
             axes: self.gcode_axes(),
             airs: self.airs_known(),
+            weights: self.weights,
             object: self.bend.here(),
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
@@ -4718,6 +4763,14 @@ impl<const N: usize> Controller<N> {
                 self.is_bare = is == 0.0;
             }
             b"TELL_TAP" => self.after(Then::Tapped),
+            b"ASK_BOARD" => {
+                let mut all = [0.0; 4];
+                for (is, key) in all.iter_mut().zip(["KIND", "A", "B", "C"]) {
+                    *is = number(key)?.unwrap_or(0.0);
+                }
+                let want = Want::read(all).ok_or(Trouble::CannotDo)?;
+                self.after(Then::Asks(want));
+            }
             // For a coil of which nobody knows yet what it does, and which Z would home by.
             b"TAKE_HEIGHT" if self.has_coil() => {
                 let is = within("KNOWN", 0.0..=1.0)?.ok_or(Trouble::CannotDo)? > 0.0;
@@ -7413,6 +7466,7 @@ impl<const N: usize> Controller<N> {
                 homes: false,
                 samples: Samples::USUAL,
                 weighs: false,
+                is_known: true,
                 eddy: None,
             }),
             _ => self.profile.probe,
@@ -8175,7 +8229,10 @@ impl<const N: usize> Controller<N> {
     /// machine's own that its motors are on stop them by themselves then, and say so in
     /// [`Inputs::armed`] once that is so, and once it no longer is.
     pub fn arms(&self) -> Option<u8> {
-        self.arms
+        match self.hold {
+            Some(Hold::Asks(Want::Tap(_), _)) if self.got.is_none() => Some(TOUCHES),
+            _ => self.arms,
+        }
     }
 
     /// The motors that somebody has switched off by themselves, `SET_STEPPER_ENABLE`, and that
@@ -8513,6 +8570,15 @@ fn how_often(probe: &Probe, words: &Words<'_>) -> Result<How, Trouble> {
                     ..Samples::USUAL
                 })
             });
+        }
+        None if probe.weighs => {
+            let press = [
+                within("TRIGGER_FORCE", 10.0..=250.0)?,
+                within("FORCE_SAFETY_LIMIT", 100.0..=10_000.0)?,
+                within("TARE_TIME", 0.01..=1.0)?,
+            ];
+            let press = press.map(Option::unwrap_or_default);
+            (Way::Press(press), probe.samples)
         }
         _ => (Way::Usual, probe.samples),
     };

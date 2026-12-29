@@ -33,12 +33,13 @@ mod sense;
 mod shake;
 mod swell;
 mod tables;
+mod want;
 
 pub use ahead::Ahead;
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
     Config, EDDY, LOAD_CELL, Settings, Why, Wrong, eddy, ends_of, feels_itself, motors_of,
-    sensor_of, setting, steps_per_mm,
+    scale_pin, scales, sensor_of, setting, steps_per_mm,
 };
 #[cfg(feature = "lent")]
 pub use controller::Space;
@@ -71,6 +72,7 @@ pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{Air, CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor};
 pub use shake::{ACCELEROMETERS, SHAKES, Shake, Shaken, Shakes, Shaking, Shaped, accelerometer};
 pub use swell::{Swelling, Twist};
+pub use want::{Gathered, Got, SCALES, Want, Weight};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

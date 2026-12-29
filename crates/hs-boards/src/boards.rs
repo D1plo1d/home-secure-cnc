@@ -9,8 +9,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
-    Air, BoardFault, Colour, Drive, FIRST_SWITCHES, HEATERS, Heeds, Inputs, MORE_MOTORS,
-    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Weighed,
+    Air, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
+    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weighed, Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -56,6 +56,8 @@ pub struct Boards {
     arms: Option<u8>,
     /// What is measured by one of their accelerometers, and whether that has said anything yet.
     shaking: Option<Shaking>,
+    /// What is being found out.
+    wanted: Option<Want>,
     shakes: bool,
 }
 
@@ -85,6 +87,7 @@ impl Boards {
             turn: 0,
             arms: None,
             shaking: None,
+            wanted: None,
             shakes: false,
         };
         for (i, board) in wiring.boards.iter().enumerate() {
@@ -180,7 +183,7 @@ impl Boards {
         let warm = warms.and_then(|sensor| self.reading(now, sensor));
         for board in &mut self.boards {
             board.set_near(now, near);
-            board.set_coil(warm, heeds.taps);
+            board.set_coil(warm, heeds);
             board.set_arms(arms);
             let calls = matches!(board.step, Step::Call(_));
             board.tend(now);
@@ -308,6 +311,27 @@ impl Boards {
     /// For how long the head has been held up in a print, for `Inputs::crash`.
     pub fn crash(&self, now: u64) -> Option<f32> {
         self.boards.iter().find_map(|board| board.crash(now))
+    }
+
+    /// What load cells have said of late, for `Controller::hear_scale`.
+    pub fn weights(&self) -> impl Iterator<Item = (u8, Weight)> {
+        self.boards.iter().flat_map(Board::weights)
+    }
+
+    /// Finds out what `Controller::question`, for `Controller::gets`. To be called every millisecond
+    /// or so.
+    pub fn want(&mut self, wanted: Option<Want>) -> Option<Got> {
+        if wanted != self.wanted {
+            self.wanted = wanted;
+            let want = wanted?;
+            let mut any = false;
+            for board in &mut self.boards {
+                any |= board.wants(want);
+            }
+            return (!any).then_some(Got::Nothing);
+        }
+        let want = wanted?;
+        self.boards.iter_mut().find_map(|board| board.got(want))
     }
 
     /// The next that what feels the bed has said, if one of them has that, for `Inputs::weighs`.
