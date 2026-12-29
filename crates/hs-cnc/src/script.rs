@@ -7,7 +7,7 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, Ended, OUT, Object, Retraction, State, Status, Told};
+use crate::{EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -231,6 +231,15 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// Whether its motors have put the gantry straight, and hold it since.
+    pub straight: bool,
+    /// The print head in use by its number, and of each the pressure advance and the window to
+    /// smooth it over.
+    pub extruder: u8,
+    /// See [`Self::extruder`].
+    pub press: [[f32; 2]; EXTRUDERS],
+    /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
+    pub rides: Option<[&'static str; 2]>,
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -282,6 +291,10 @@ impl Stands {
             filament: None,
             paused: false,
             follows: false,
+            straight: false,
+            extruder: 0,
+            press: [[0.0; 2]; EXTRUDERS],
+            rides: None,
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,

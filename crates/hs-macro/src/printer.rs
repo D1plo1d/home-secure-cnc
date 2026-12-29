@@ -2,6 +2,7 @@
 
 //! What a macro sees of the printer: `printer.toolhead` and the like, with Klipper's names.
 
+use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -40,6 +41,14 @@ const ALWAYS: [&str; 15] = [
     "firmware_retraction",
 ];
 
+/// What a print head is called.
+fn head(which: usize) -> String {
+    match which {
+        0 => "extruder".into(),
+        _ => format!("extruder{which}"),
+    }
+}
+
 fn float(value: impl Into<f64>) -> Value {
     Value::Float(value.into())
 }
@@ -62,6 +71,22 @@ impl Printer<'_> {
             (Value::text("target"), short(target)),
             (Value::text("power"), short(power)),
         ])
+    }
+
+    /// What there is to say of a print head besides its heater, if that is so hot.
+    fn pushes(&self, which: usize, is: f32) -> [(Value, Value); 4] {
+        let now = self.stands;
+        // That of the one in use is what the moves go by.
+        let [advance, smooth] = match which == usize::from(now.extruder) {
+            true => [now.pace.advance, now.smooth],
+            false => now.press.get(which).copied().unwrap_or_default(),
+        };
+        [
+            (Value::text("can_extrude"), Value::Bool(is >= now.coldest)),
+            (Value::text("pressure_advance"), short(advance)),
+            (Value::text("smooth_time"), short(smooth)),
+            (Value::text("motion_queue"), Value::text(head(which))),
+        ]
     }
 
     fn settings(&self, typed_too: bool) -> Value {
@@ -99,7 +124,7 @@ impl Printer<'_> {
                     ("print_time", float(now.seconds)),
                     ("stalls", Value::Int(0)),
                     ("estimated_print_time", float(now.seconds)),
-                    ("extruder", Value::text("extruder")),
+                    ("extruder", Value::text(head(now.extruder.into()))),
                     ("position", place(now.at)),
                     ("max_velocity", short(now.pace.speed)),
                     ("max_accel", short(now.pace.accel)),
@@ -122,11 +147,7 @@ impl Printer<'_> {
             ]),
             "extruder" => {
                 let mut all = self.heater(NOZZLE)?;
-                let warm = now.heat[NOZZLE].is_some_and(|[is, ..]| is >= now.coldest);
-                all.push((Value::text("can_extrude"), Value::Bool(warm)));
-                all.push((Value::text("pressure_advance"), short(now.pace.advance)));
-                all.push((Value::text("smooth_time"), short(now.smooth)));
-                all.push((Value::text("motion_queue"), Value::text("extruder")));
+                all.extend(self.pushes(0, now.heat[NOZZLE]?[0]));
                 Value::dict(all)
             }
             "heater_bed" => Value::dict(self.heater(BED)?),
@@ -138,10 +159,12 @@ impl Printer<'_> {
                 for section in &self.macros.sections {
                     let name = &*section.name;
                     let kind = hs_cnc::is_extra(name).map(|(kind, _)| kind);
-                    if kind == Some("heater_generic") {
+                    if let Some("heater_generic" | "extruder") = kind {
                         heaters.push(Value::text(name));
                     }
-                    if let Some("heater_generic" | "temperature_sensor" | "temperature_fan") = kind
+                    if let Some(
+                        "heater_generic" | "extruder" | "temperature_sensor" | "temperature_fan",
+                    ) = kind
                     {
                         sensors.push(Value::text(name));
                     }
@@ -239,6 +262,16 @@ impl Printer<'_> {
         let (kind, _) = hs_cnc::is_extra(name)?;
         let warm = || float(libm::round(f64::from(now) * 100.0) / 100.0);
         Some(match kind {
+            "extruder" => {
+                let which = name.strip_prefix("extruder").and_then(|n| n.parse().ok());
+                let mut all = vec![
+                    (Value::text("temperature"), warm()),
+                    (Value::text("target"), short(to)),
+                    (Value::text("power"), short(power)),
+                ];
+                all.extend(self.pushes(which?, now));
+                Value::dict(all)
+            }
             "heater_generic" => Value::named([
                 ("temperature", warm()),
                 ("target", short(to)),
@@ -302,6 +335,25 @@ impl Printer<'_> {
                     },
                 ),
             ]),
+            "z_tilt" | "quad_gantry_level" => {
+                Value::named([("applied", Value::Bool(self.stands.straight))])
+            }
+            "dual_carriage" => {
+                let [first, second] = self.stands.rides?.map(Value::text);
+                let mut sections = self.macros.sections.iter();
+                let axis = sections.find(|section| section.name == name)?;
+                let axis = axis.all.iter().find(|(key, _)| &**key == "axis");
+                let axis = format!("stepper_{}", axis.map_or("x", |(_, axis)| &**axis));
+                let named = vec![
+                    (Value::text(axis), first.clone()),
+                    (Value::text("dual_carriage"), second.clone()),
+                ];
+                Value::named([
+                    ("carriages", Value::dict(named)),
+                    ("carriage_0", first),
+                    ("carriage_1", second),
+                ])
+            }
             "screws_tilt_adjust" => {
                 let failed = Value::Bool(false);
                 Value::named([("error", failed), ("max_deviation", Value::None)])

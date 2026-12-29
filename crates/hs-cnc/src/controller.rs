@@ -3526,6 +3526,10 @@ impl<const N: usize> Controller<N> {
                 .then_some(self.gone < GONE_FOR),
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
+            straight: self.straight,
+            extruder: self.train.extruder,
+            press: self.train.presses(),
+            rides: self.profile.carriages.map(|_| self.train.rides()),
         }
     }
 
@@ -4039,6 +4043,9 @@ impl<const N: usize> Controller<N> {
                     }
                 };
                 self.check_homed()?;
+                if let Purpose::Gantry(_) = purpose {
+                    self.straight = false;
+                }
                 self.after(Then::Feel(purpose, how));
             }
             // In a macro the rest of that comes first.

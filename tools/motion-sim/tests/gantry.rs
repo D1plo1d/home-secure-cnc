@@ -102,11 +102,19 @@ const THREE: [([f64; 2], f64); 3] = [
 fn three_motors_put_a_bed_straight() {
     let z = lifts(&[("stepper_z", PROBE), ("stepper_z1", ""), ("stepper_z2", "")]);
     let tilt = "[z_tilt]\nz_positions: -10, 150\n  310, 20\n  310, 280\npoints: 50, 125\n  250, 20\n  250, 230\nspeed: 200\nhorizontal_move_z: 10\nretries: 4\nretry_tolerance: 0.02\n";
-    let mut m = machine(&format!("{COMMON}{z}{tilt}"), &THREE);
+    let macros = "[gcode_macro SAY]\ngcode:\n  RESPOND MSG=\"{printer.z_tilt.applied}\"\n";
+    let text = format!("{COMMON}{z}{tilt}{macros}");
+    let mut m = machine(&text, &THREE);
+    m.set_macros(&text).unwrap();
     m.controller.command(ALL).unwrap();
     assert!(m.finish(300));
     assert!(off(&m) > 1.0);
-    let ended = does(&mut m, "Z_TILT_ADJUST\nG28 Z\nG1 X150 Y150 Z0.2 F6000\n");
+    let ended = does(
+        &mut m,
+        "SAY\nZ_TILT_ADJUST\nSAY\nG28 Z\nG1 X150 Y150 Z0.2 F6000\nSAY\n",
+    );
+    let said = &m.macros.says().lines;
+    assert!(said.iter().eq(["False", "True", "True"]), "{said:?}");
     assert_eq!(ended, Some(Ended::Done));
     assert!(off(&m) < 0.01, "{}", off(&m));
     // And it knows how high it is.

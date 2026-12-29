@@ -101,6 +101,21 @@ pub(super) struct Manual {
 }
 
 impl Train {
+    /// Pressure advance of every print head, and the window to smooth it over.
+    pub(super) fn presses(&self) -> [[f32; 2]; EXTRUDERS] {
+        core::array::from_fn(|i| self.pushers[i].press)
+    }
+
+    /// What both carriages do, as Klipper calls it.
+    pub(super) fn rides(&self) -> [&'static str; 2] {
+        self.riders.map(|rider| match rider.rides {
+            Rides::Not => "INACTIVE",
+            Rides::First => "PRIMARY",
+            Rides::Copies => "COPY",
+            Rides::Mirrors => "MIRROR",
+        })
+    }
+
     /// As the settings have it.
     pub(super) fn new(profile: &Profile) -> Self {
         let first = profile.feeders[0];

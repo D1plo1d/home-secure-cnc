@@ -44,7 +44,7 @@ impl Bench {
         };
         let motor = |axis: &u8| Motor {
             axis: *axis,
-            which: 0,
+            number: *axis,
             step: pin(),
             dir: pin(),
             enable: None,
@@ -60,6 +60,7 @@ impl Bench {
         };
         let wiring = Wiring {
             boards: motors.iter().enumerate().map(board).collect(),
+            goes_far: false,
         };
         let mut boards = Boards::new(&Arc::new(wiring.clone()), now);
         let words = Words::only(SAYS);
@@ -80,7 +81,7 @@ impl Bench {
     /// what the boards say to them in. Returns how many blocks there were.
     pub fn turn(&mut self, now: u64, words: &[u16], frames: u32) -> u32 {
         let moves = Moves {
-            driven: hs_cnc::Driven { on: !0, turned: 0 },
+            driven: hs_cnc::Driven::FIRST,
             counts: true,
             lights: false,
         };

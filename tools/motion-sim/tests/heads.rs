@@ -237,3 +237,39 @@ fn a_motor_goes_where_a_line_says() {
         "{ended:?}"
     );
 }
+
+/// What Klipper has of heads and carriages for a macro to go by.
+#[test]
+fn macros_know_which_head_is_in_use() {
+    let macros = "[gcode_macro SAY]\ngcode:
+  {% set head = printer[printer.toolhead.extruder] %}
+  RESPOND MSG=\"{printer.toolhead.extruder} {head.target} {head.can_extrude} {head.pressure_advance}\"
+  RESPOND MSG=\"{printer.extruder.target} {printer.extruder1.target} {printer.heaters.available_heaters}\"
+[gcode_macro CARRIAGES]\ngcode:
+  RESPOND MSG=\"{printer.dual_carriage.carriage_1} {printer.dual_carriage.carriages.stepper_x}\"
+";
+    let text = format!("{COMMON}{SECOND}{macros}");
+    let mut m = homed(&text);
+    m.set_macros(&text).unwrap();
+    let job = "M104 S180\nSAY\nM109 T1 S200\nT1\nSET_PRESSURE_ADVANCE ADVANCE=0.07\nSAY\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    let said: Vec<&str> = m.macros.says().lines.iter().map(|s| &**s).collect();
+    let heaters = "['extruder', 'extruder1']";
+    let [first, all, second, both] = said[..] else {
+        panic!("{said:?}")
+    };
+    assert!(first.starts_with("extruder 180.0 False "), "{first}");
+    assert_eq!(all, format!("180.0 0.0 {heaters}"));
+    assert_eq!(second, "extruder1 200.0 True 0.07");
+    assert_eq!(both, format!("180.0 200.0 {heaters}"));
+
+    let text = format!("{COMMON}{CARRIAGE}{macros}");
+    let mut m = homed(&text);
+    m.set_macros(&text).unwrap();
+    let job = "CARRIAGES\nSET_DUAL_CARRIAGE CARRIAGE=1 MODE=COPY\nCARRIAGES\n\
+        SET_DUAL_CARRIAGE CARRIAGE=1\nCARRIAGES\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    let said = &m.macros.says().lines;
+    let wanted = ["INACTIVE PRIMARY", "COPY PRIMARY", "PRIMARY INACTIVE"];
+    assert!(said.iter().eq(wanted), "{said:?}");
+}
