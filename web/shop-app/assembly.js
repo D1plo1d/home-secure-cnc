@@ -500,5 +500,5 @@ globalThis.hsAssembly = (() => {
     (await script("book.js", "hsBook")).open(kit, { stands, title: pack.copies > 1 ? `no. ${(set ?? 0) + 1} of ${pack.copies}` : "" });
   }
 
-  return { open, build, read, threeMf, asStl, triangulate, areaOf, serves, redraw: () => shown?.() };
+  return { open, build, read, unzip, threeMf, asStl, triangulate, areaOf, serves, redraw: () => shown?.() };
 })();

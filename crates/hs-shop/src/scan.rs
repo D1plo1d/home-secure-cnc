@@ -88,6 +88,11 @@ pub struct Scanner {
     is_needle: bool,
     speed: f32,
     tools: [u16; 16],
+    /// The filaments that a print changes to, by their number in the slicer's list, and what
+    /// is said about each in there.
+    fed: u16,
+    kinds: String,
+    colours: String,
 }
 
 impl Default for Scanner {
@@ -141,6 +146,9 @@ impl Scanner {
             is_needle: false,
             speed: 0.0,
             tools: [0; 16],
+            fed: 0,
+            kinds: String::new(),
+            colours: String::new(),
         }
     }
 
@@ -160,6 +168,19 @@ impl Scanner {
     pub fn finish(mut self) -> Needs {
         self.end_line();
         let mut needs = self.needs;
+        // Without a word about it, that is the first in the list.
+        let which = (self.fed.trailing_zeros() % 16) as usize;
+        let of = |list: &str| -> String {
+            let one = list.split([';', ',']).nth(which).unwrap_or("").trim();
+            one.trim_matches('"').into()
+        };
+        let (kind, colour) = (of(&self.kinds), of(&self.colours));
+        if !kind.is_empty() {
+            needs.material.kind = kind.to_ascii_uppercase();
+        }
+        if colour.len() == 7 && colour.starts_with('#') {
+            needs.material.colour = colour.to_ascii_lowercase();
+        }
         let mut room = self.laid;
         if self.spins || room.min[0] > room.max[0] {
             room = self.all;
@@ -235,9 +256,11 @@ impl Scanner {
                 needs.layer = micrometres(first).unwrap_or(needs.layer);
             }
             "nozzle_diameter" => needs.nozzle = micrometres(first).unwrap_or(needs.nozzle),
-            "filament_type" => needs.material.kind = first.to_ascii_uppercase(),
-            "filament_colour" | "extruder_colour" if first.len() == 7 && first.starts_with('#') => {
-                needs.material.colour = first.to_ascii_lowercase();
+            "filament_type" if value.len() < 400 => self.kinds = value.into(),
+            "filament_colour" | "extruder_colour"
+                if value.starts_with('#') && value.len() < 400 =>
+            {
+                self.colours = value.into();
             }
             "printer_model" | "TARGET_MACHINE.NAME" => needs.model = first.into(),
             "sheet" if self.is_laser || is_ours => needs.sheet = value.into(),
@@ -251,7 +274,7 @@ impl Scanner {
                     needs.bits += value;
                 }
             }
-            "filament used [mm]" | "total filament used [mm]" => {
+            "filament used [mm]" | "total filament used [mm]" | "total filament length [mm]" => {
                 // One number for each extruder.
                 self.said_filament = Some(value.split(',').filter_map(|v| number(v.trim())).sum());
             }
@@ -331,6 +354,8 @@ impl Scanner {
                     self.tools[tool / 16] |= 1 << (tool % 16);
                 }
                 (b'M', _) => return,
+                // Bambu Lab's use higher ones for something else.
+                (b'T', 0..160) if line.words().len() == 1 => self.fed |= 1 << value as u16,
                 _ => {}
             }
         }
@@ -563,6 +588,21 @@ mod tests {
         assert_eq!(
             (needs.min, needs.max),
             ([-10.0, 25.0, -6.0], [40.0, 25.0, 5.0])
+        );
+    }
+
+    #[test]
+    fn a_print_with_one_of_several_filaments_needs_that_one() {
+        let needs = scan(
+            "; total filament length [mm] : 2270.05\n; filament_type = PLA;PETG;ABS\n\
+             ; filament_colour = #112233;#FF8000;#000000\n; printer_model = Bambu Lab P1S\n\
+             T1000\nT1\nG28\nG1 X10 Y10 Z0.2 E1\nT255\n",
+        );
+        assert_eq!(needs.material.kind, "PETG");
+        assert_eq!(needs.material.colour, "#ff8000");
+        assert_eq!(
+            (needs.filament, needs.model.as_str()),
+            (2270.05, "Bambu Lab P1S")
         );
     }
 }
