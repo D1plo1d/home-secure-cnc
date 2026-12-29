@@ -238,6 +238,17 @@ fn a_motor_goes_where_a_line_says() {
     );
 }
 
+/// Filament that is said to go the other way is pushed the other way, with one head too.
+#[test]
+fn a_job_turns_the_only_one_round() {
+    let mut m = homed(COMMON);
+    let job = "M109 S200\nM83\nG1 E2 F300\n\
+        SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder DISTANCE=-46\nG1 E2\n";
+    assert_eq!(does(&mut m, job), Some(Ended::Done));
+    // Twice as far in a turn: half of the steps, and back.
+    close(m.motors.height(3), 1.0);
+}
+
 /// What Klipper has of heads and carriages for a macro to go by.
 #[test]
 fn macros_know_which_head_is_in_use() {

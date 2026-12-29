@@ -118,17 +118,19 @@ impl Train {
 
     /// As the settings have it.
     pub(super) fn new(profile: &Profile) -> Self {
-        let first = profile.feeders[0];
+        let machine = &profile.engine.machine;
         let press = |at: u8| {
             let feeder = profile.feeders.get(usize::from(at)).copied().flatten();
-            feeder.or(first).map_or([0.0; 2], |feeder| feeder.press)
+            let first = [machine.pressure_advance, machine.pressure_smooth];
+            feeder.map_or(first, |feeder| feeder.press)
         };
         let mut pushers = [Pusher {
-            steps: profile.engine.machine.steppers[E].steps_per_mm,
+            steps: machine.steppers[E].steps_per_mm,
             press: press(0),
-            follows: 0,
+            follows: NOBODY,
             at: 0.0,
         }; PUSHERS];
+        pushers[0].follows = 0;
         for (to, motor) in pushers[1..].iter_mut().zip(&profile.motors) {
             let Some(motor) = motor else { continue };
             let follows = match motor.role {
@@ -449,7 +451,9 @@ impl<const N: usize> Controller<N> {
     pub(super) fn pusher_named(&self, name: Option<Value<'_>>) -> Result<usize, Trouble> {
         let Some(name) = name else {
             let feeder = self.profile.feeders[usize::from(self.train.extruder)];
-            let motor = feeder.and_then(|feeder| feeder.motor);
+            // The first is always there.
+            let first = (self.train.extruder == 0).then_some(E as u8);
+            let motor = feeder.map_or(first, |feeder| feeder.motor);
             return motor.map(|m| usize::from(m) - E).ok_or(Trouble::CannotDo);
         };
         if name.is("extruder") {
