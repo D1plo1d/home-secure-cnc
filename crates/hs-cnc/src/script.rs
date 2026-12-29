@@ -7,7 +7,7 @@
 //! one it says so ([`Ask`]), and somebody else gives it the lines that this comes to
 //! ([`Answer`]).
 
-use crate::{EXTRAS, Ended, OUT, Object, Retraction, State, Status, Told};
+use crate::{EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, State, Status, Told};
 use hs_motion::{AXES, Pace, Room};
 
 /// The longest line read, comment aside.
@@ -112,7 +112,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 8] = [
+        let own: [(bool, &[&str]); 10] = [
             // What people are to see.
             (true, &["M117", "M118", "RESPOND", "SET_DISPLAY_TEXT"]),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
@@ -136,6 +136,12 @@ impl Names {
                 has("bed_mesh]") && has("exclude_object]"),
                 &["BED_MESH_CALIBRATE"],
             ),
+            // What cameras look at.
+            (
+                has("needle]"),
+                &["SEE_BEGIN", "SEE_BOARD", "SEE_TAPE", "SEE_PART"],
+            ),
+            (has("spindle]"), &["SEE_STOCK"]),
         ];
         let mut own = own.iter().filter(|(is, _)| *is).flat_map(|(_, all)| *all);
         own.all(|name| names.add(name.as_bytes())).then_some(names)
@@ -233,8 +239,15 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
-    /// Whether what several motors lift has been made level since they were switched on.
-    pub level: bool,
+    /// Whether its motors have put the gantry straight, and hold it since.
+    pub straight: bool,
+    /// The print head in use by its number, and of each the pressure advance and the window to
+    /// smooth it over.
+    pub extruder: u8,
+    /// See [`Self::extruder`].
+    pub press: [[f32; 2]; EXTRUDERS],
+    /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
+    pub rides: Option<[&'static str; 2]>,
     /// The object that the job is at, and those that are left out.
     pub object: Option<Object>,
     /// See [`Self::object`].
@@ -286,7 +299,10 @@ impl Stands {
             filament: None,
             paused: false,
             follows: false,
-            level: false,
+            straight: false,
+            extruder: 0,
+            press: [[0.0; 2]; EXTRUDERS],
+            rides: None,
             object: None,
             left_out: [None; OUT],
             told: Told::Nothing,

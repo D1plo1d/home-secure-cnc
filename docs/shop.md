@@ -267,7 +267,7 @@ everything. After that everybody has a role, and roles have permissions
 | `printer.queue` | change what is in the queue, and its order | usually |
 | `printer.run` | run the printers, and change filament | usually |
 | `printer.take-back` | take work back from other printers, and say that it is not being made | no: both make things twice if that is wrong |
-| `printer.settings` | set printers up, labels, whether the app shows what they see | no |
+| `printer.settings` | set printers up, labels, the cameras they find their way by, whether the app shows what they see | no |
 
 Admins may everything. A slicer that nobody has signed can only be put on by an admin. A request
 that is for another device goes there with who asks, not with what they may: that device

@@ -10,7 +10,7 @@
 //! Devices talk through `hs_device`, which sees to who is of the group, seals what
 //! they say, and may lose it.
 
-use crate::access::By;
+use crate::access::Caller;
 use crate::agree::Board;
 use crate::api::not_understood;
 use crate::farm::Farm;
@@ -33,8 +33,9 @@ use hs_wire::{self as w, Message};
 /// device can still do with. `docs/wire.md` says when it goes up: hardly ever.
 ///
 /// 2: of a part's filament there can be several kinds to choose from, colours that are only
-/// near, and nobody who is asked for it. 3: there are machines with a needle.
-pub(crate) const VERSION: u32 = 3;
+/// near, and nobody who is asked for it. 3: there are machines with a needle. 4: there are
+/// machines that look through cameras.
+pub(crate) const VERSION: u32 = 4;
 const LOWEST: u32 = 1;
 
 /// Milliseconds between looking whether there is anything to say.
@@ -582,13 +583,13 @@ impl<F: Files> Shop<F> {
         // itself.
         match self.people.take() {
             // Not known to be the owner of this one.
-            None => self.answer(&By::Someone, what, drives),
+            None => self.answer(&Caller::Someone, what, drives),
             Some(people) => {
                 let who = hs_access::Who::from_bytes(&question.by);
                 let seconds = self.group.lending.today(self.group.now);
                 let unix_ms = (seconds > 0).then(|| u64::from(seconds) * 1000);
                 let asker = who.and_then(|who| people.asker(who, unix_ms));
-                let by = asker.as_ref().map_or(By::Nobody, By::Asker);
+                let by = asker.as_ref().map_or(Caller::Nobody, Caller::Asker);
                 let answer = self.answer(&by, what, drives);
                 self.people = Some(people);
                 answer

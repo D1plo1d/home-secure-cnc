@@ -56,7 +56,7 @@ pub const NEEDS: &str = ADD;
 
 /// Who asks for something.
 #[derive(Clone, Copy, Debug)]
-pub enum By<'a> {
+pub enum Caller<'a> {
     /// The device's owner, where no admin has said who may do what.
     Owner,
     /// Somebody that the fleet's admins have said something about.
@@ -68,7 +68,7 @@ pub enum By<'a> {
     Nobody,
 }
 
-impl By<'_> {
+impl Caller<'_> {
     /// Whether they may everything.
     pub(crate) fn is_admin(&self) -> bool {
         match self {
@@ -174,7 +174,9 @@ fn needs(what: &What) -> &'static str {
         | What::LockScreen(_)
         | What::ForgetLapse(_)
         | What::ForgetLapsesOf(_)
-        | What::LookThrough(_) => SETTINGS,
+        | What::LookThrough(_)
+        // It moves the machine, but to learn what stays: which cameras there are, and how they see.
+        | What::Sight(_) => SETTINGS,
     }
 }
 

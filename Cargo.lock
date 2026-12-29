@@ -780,6 +780,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hs-see"
+version = "0.0.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "hs-shake"
 version = "0.0.0"
 dependencies = [
@@ -793,13 +800,16 @@ name = "hs-shop"
 version = "0.0.0"
 dependencies = [
  "hs-access",
+ "hs-board",
  "hs-boards",
  "hs-card",
  "hs-cnc",
  "hs-macro",
  "hs-proto",
+ "hs-see",
  "hs-shake",
  "hs-wire",
+ "libm",
  "motion-sim",
 ]
 

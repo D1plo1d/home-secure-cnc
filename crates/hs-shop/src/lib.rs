@@ -37,6 +37,7 @@ mod rolls;
 mod scan;
 mod share;
 mod shop;
+mod sight;
 mod sizes;
 mod slicer;
 mod sure;
@@ -44,7 +45,7 @@ mod talk;
 mod trail;
 mod wire;
 
-pub use access::{AGAIN, By, EVENTS, NEEDS, PERMISSIONS, Permission};
+pub use access::{AGAIN, Caller, EVENTS, NEEDS, PERMISSIONS, Permission};
 pub use agree::{Change, Decision, Origin, Version, merge};
 pub use group::Names;
 pub use guide::{Guide, Step};
@@ -61,4 +62,5 @@ pub use shop::{
     Drive, Files, Keeps, LONGEST, LONGEST_SETTINGS, Memory, NameFile, NotSetUp, NotTaken, PARKS,
     Random, Shop, Station, StationConfig, Store, Work, corner,
 };
+pub use sight::{By, Eye, Learned, Seeks, Sight};
 pub use slicer::{BESIDE, Interface, Release, Role, Slicer, runs};

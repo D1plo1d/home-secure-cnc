@@ -36,7 +36,7 @@ pub const CHAIN_PIN: u8 = 42;
 /// The most of these that a machine has.
 pub const EXTRAS: usize = 16;
 /// The most pins that they have: some are several pins that do the same.
-pub const SLOTS: usize = 12;
+pub const SLOTS: usize = 16;
 /// The nozzle, the bed, and one for each of [`SENSE_PINS`], whose sensor is there. From
 /// [`BOARD_SENSORS`] on it is on a board of the machine's own.
 pub const HEATERS: usize = BOARD_SENSORS + 4;
@@ -173,7 +173,7 @@ impl Extras {
 
 /// The sections that are counted for the place of something in [`Extras::all`], by what comes
 /// before their names.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 13] = [
     "fan_generic",
     "heater_fan",
     "controller_fan",
@@ -186,11 +186,19 @@ pub const KINDS: [&str; 12] = [
     "servo",
     "heater_generic",
     "temperature_sensor",
+    // The heater of another print head: `[extruder1]`.
+    "extruder",
 ];
 
 /// Whether a section is one of these, and if so of which kind and name. The nozzle's own fan is
 /// known already, and is one as well.
 pub fn is_extra(section: &str) -> Option<(&'static str, &str)> {
+    if section
+        .strip_prefix("extruder")
+        .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    {
+        return Some(("extruder", section));
+    }
     let (kind, name) = section.split_once(char::is_whitespace)?;
     let kind = KINDS.into_iter().find(|known| *known == kind)?;
     Some((kind, name.trim()))

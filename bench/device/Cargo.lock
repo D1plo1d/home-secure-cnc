@@ -62,9 +62,17 @@ dependencies = [
  "hs-boards",
  "hs-cnc",
  "hs-motion",
+ "hs-see",
  "libm",
  "riscv",
  "riscv-rt",
+]
+
+[[package]]
+name = "hs-see"
+version = "0.0.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

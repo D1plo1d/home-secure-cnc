@@ -9,9 +9,9 @@ use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
-    Answer, Block, Colour, Command, Controller, Extras, FanConfig, FilamentSensor, HEATERS,
+    Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
     HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
-    Refusal, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
+    Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
 };
 use hs_macro::Macros;
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -103,6 +103,9 @@ pub fn printer_profile() -> Profile {
         filament_turn: 0.0,
         unmeasured: [None; 4],
         more: hs_cnc::More::NONE,
+        motors: [None; hs_cnc::MORE_MOTORS],
+        feeders: [None; hs_cnc::EXTRUDERS],
+        carriages: None,
     }
 }
 
@@ -294,9 +297,6 @@ pub struct Machine<const N: usize = 128> {
     pub stock: Option<fn(f64, f64) -> f64>,
     /// How high the bed is at each place, for a probe to feel.
     pub bed: fn(f64, f64) -> f64,
-    /// A gantry that hangs at four corners, each with a motor of its own on a board of its own: two
-    /// that are opposite to each other, and how much higher each really is than it should be.
-    pub gantry: Option<([[f64; 2]; 2], [f64; 4])>,
     /// How much higher the nozzle is when its probe feels something than the settings say.
     pub probe_off: f64,
     /// Where something feels the nozzle pressing on it, and how high that is.
@@ -345,7 +345,15 @@ pub struct Machine<const N: usize = 128> {
     /// See [`Self::set_macros`].
     pub said: Option<String>,
     /// Pulses, and whether they go to the laser and not to the extruder.
-    buffer: VecDeque<([u16; MS], bool)>,
+    buffer: VecDeque<([u16; MS], bool, Driven)>,
+    /// Where the motors that lift its bed or gantry really are, X and Y, and how much too high each
+    /// was when it was switched on, in the order of their names: two, three, or the four of a gantry
+    /// that twists. Without any it is always straight.
+    pub lifts: Vec<([f64; 2], f64)>,
+    /// Where the second of two carriages on an axis was then.
+    pub second: f64,
+    /// Whether the switches of `[manual_stepper]`s are pressed, by how far their motors have gone.
+    pub ends_of: fn(f64) -> bool,
     /// The boards that it has of its own, if it has any. What is wired to those this chip knows
     /// only from them.
     pub boards: Option<Sim>,
@@ -381,6 +389,7 @@ impl<const N: usize> Machine<N> {
                 .expect("the profile makes sense"),
             motors: {
                 let mut motors = Printer::new(profile.engine.machine);
+                motors.more = profile.motors.iter().flatten().copied().collect();
                 motors.hang(start);
                 motors
             },
@@ -406,7 +415,6 @@ impl<const N: usize> Machine<N> {
             plate: f64::NEG_INFINITY,
             stock: None,
             bed: |_, _| 0.0,
-            gantry: None,
             probe_off: 0.0,
             pad: None,
             pin: (false, false, 0),
@@ -430,7 +438,10 @@ impl<const N: usize> Machine<N> {
             macros: Macros::default(),
             has_macros: false,
             said: None,
-            buffer: VecDeque::from([([0; MS], false); BEHIND]),
+            buffer: VecDeque::from([([0; MS], false, Driven::FIRST); BEHIND]),
+            lifts: Vec::new(),
+            second: 0.0,
+            ends_of: |_| false,
             boards: None,
             rings: None,
             shaken: Vec::new(),
@@ -456,6 +467,7 @@ impl<const N: usize> Machine<N> {
             motor.reversed = steps < 0.0;
         }
         self.motors = Printer::new(machine);
+        self.motors.more = self.profile.motors.iter().flatten().copied().collect();
         self.motors.hang(self.start);
     }
 
@@ -478,7 +490,61 @@ impl<const N: usize> Machine<N> {
         for i in 0..3 {
             at[i] += self.start[i];
         }
+        at[2] += self.askew([at[0], at[1]]);
         at
+    }
+
+    /// How high each of the motors that lift it is, in the order of their names.
+    fn lifted(&self) -> impl Iterator<Item = ([f64; 2], f64)> + '_ {
+        let up = core::iter::once(self.motors.height(2)).chain(
+            self.motors
+                .more
+                .iter()
+                .enumerate()
+                .filter(|(_, motor)| motor.line == 2)
+                .map(|(i, _)| self.motors.height(i + 4)),
+        );
+        self.lifts
+            .iter()
+            .zip(up)
+            .map(|((at, off), up)| (*at, off + up))
+    }
+
+    /// How much higher the nozzle is there than as if all of them were where the first is.
+    pub fn askew(&self, [x, y]: [f64; 2]) -> f64 {
+        let first = self.motors.height(2);
+        let all: Vec<([f64; 2], f64)> = self.lifted().map(|(at, up)| (at, up - first)).collect();
+        match all[..] {
+            [(a, za), (b, zb)] => {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let along = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy);
+                za + along * (zb - za)
+            }
+            [(a, za), (b, zb), (c, zc)] => {
+                let [[ux, uy], [vx, vy], [px, py]] =
+                    [b, c, [x, y]].map(|p| [p[0] - a[0], p[1] - a[1]]);
+                let all = ux * vy - uy * vx;
+                let (s, t) = ((px * vy - py * vx) / all, (ux * py - uy * px) / all);
+                za + s * (zb - za) + t * (zc - za)
+            }
+            // At the corners of a rectangle.
+            [_, _, _, _] => {
+                let far = |i: usize, pick: fn(f64, f64) -> f64| {
+                    all.iter()
+                        .map(|(at, _)| at[i])
+                        .reduce(pick)
+                        .unwrap_or_default()
+                };
+                let share = |i: usize, at: f64, own: f64| {
+                    let (low, high) = (far(i, f64::min), far(i, f64::max));
+                    let share = (at - low) / (high - low);
+                    if own == high { share } else { 1.0 - share }
+                };
+                let of = |(at, z): &([f64; 2], f64)| share(0, x, at[0]) * share(1, y, at[1]) * z;
+                all.iter().map(of).sum()
+            }
+            _ => 0.0,
+        }
     }
 
     /// The axes that have no switch.
@@ -572,20 +638,6 @@ impl<const N: usize> Machine<N> {
         self.controller.put_aside(place, warm)
     }
 
-    /// How high the head is over there, which depends on all four corners of a gantry.
-    pub fn height(&self, at: [f64; 2], z: f64) -> f64 {
-        let (Some(([low, high], off)), Some(boards)) = (&self.gantry, &self.boards) else {
-            return z;
-        };
-        let steps = f64::from(self.profile.engine.machine.steppers[2].steps_per_mm);
-        let went = |i: usize| boards.steps[2][i].0 as f64 / steps;
-        let up = |i: usize| z + off[i] + went(i) - went(0);
-        let share = [0, 1].map(|k| (at[k] - low[k]) / (high[k] - low[k]));
-        let left = up(0) + share[1] * (up(1) - up(0));
-        let right = up(3) + share[1] * (up(2) - up(3));
-        left + share[0] * (right - left)
-    }
-
     /// The axis that the head goes away from the bed along.
     fn up(&self) -> usize {
         if self.profile.belt.is_some() { 1 } else { 2 }
@@ -597,7 +649,8 @@ impl<const N: usize> Machine<N> {
         let up = match self.up() {
             // How far the nozzle is from a belt.
             1 => at[1],
-            _ => self.height([there[0], there[1]], at[2]),
+            // Where the probe is a gantry may be higher than where the nozzle is.
+            _ => at[2] + self.askew(there) - self.askew([at[0], at[1]]),
         };
         let touches =
             up - f64::from(probe.height) - self.probe_off <= (self.bed)(there[0], there[1]);
@@ -645,7 +698,14 @@ impl<const N: usize> Machine<N> {
         let carriages = self.motors.carriages();
         for i in 0..3 {
             let home = self.profile.home[i];
-            let at = if delta { carriages[i] } else { at[i] };
+            let at = match i {
+                _ if delta => carriages[i],
+                // Next to its motor.
+                2 if !self.lifts.is_empty() => {
+                    self.start[2] + self.motors.height(2) + self.lifts[0].1
+                }
+                _ => at[i],
+            };
             let there = if home.at_max {
                 at >= self.ends[i]
             } else {
@@ -653,9 +713,37 @@ impl<const N: usize> Machine<N> {
             };
             inputs.home[i] = self.switches && there && !home.by_hand;
         }
+        // Those of the other motors are as high as the first's, or as far along.
+        for (i, motor) in self.motors.more.iter().enumerate() {
+            if motor.switch.is_none() {
+                continue;
+            }
+            let line = usize::from(motor.line);
+            if line == 3 {
+                inputs.more[i] = (self.ends_of)(self.motors.height(i + 4));
+                continue;
+            }
+            if motor.role == Role::Carriage {
+                let home = self.profile.carriages.expect("it has one").home[1];
+                let (at, end) = (self.second + self.motors.height(i + 4), f64::from(home.at));
+                inputs.more[i] = if home.at_max { at >= end } else { at <= end };
+                continue;
+            }
+            let home = self.profile.home[line];
+            let same = self.motors.more[..i]
+                .iter()
+                .filter(|m| m.line == motor.line);
+            let off = self
+                .lifts
+                .get(1 + same.count())
+                .map_or(0.0, |(_, off)| *off);
+            let at = self.start[line] + self.motors.height(i + 4) + off;
+            let end = self.ends[line];
+            inputs.more[i] = self.switches && if home.at_max { at >= end } else { at <= end };
+        }
         if let Some((place, height)) = self.pad {
             let near = (0..2).all(|i| (at[i] - place[i]).abs() < 4.0);
-            inputs.presses.0 = near && self.height([at[0], at[1]], at[2]) <= height;
+            inputs.presses.0 = near && at[2] <= height;
         }
         if let Some(probe) = self.profile.probe {
             let felt = self.switches && self.feel(probe, at);
@@ -695,6 +783,7 @@ impl<const N: usize> Machine<N> {
                 self.shaken.push(shaken);
             });
             self.controller.set_boards(boards.boards.stands());
+            self.controller.set_far(boards.boards.far());
             if let Some((board, fault)) = boards.boards.fault() {
                 self.controller.board_fails(board, fault);
             }
@@ -764,24 +853,28 @@ impl<const N: usize> Machine<N> {
         let arms = self.controller.arms();
         if let Some(boards) = &mut self.boards {
             let moves = Moves {
-                lifts: self.controller.lifts(),
+                driven: self.controller.driven(),
                 counts: self.controller.counts(),
                 lights: self.controller.lights(),
             };
-            boards.play(self.ms, BEHIND as u32, &words, near, arms, moves);
+            let behind = BEHIND as u32 + self.controller.is_ahead();
+            boards.play(self.ms, behind, &words, near, arms, moves);
         }
-        self.buffer.push_back((words, self.controller.lights()));
-        let (mut words, lights) = self.buffer.pop_front().expect("never empty");
+        let driven = self.controller.driven();
+        self.buffer
+            .push_back((words, self.controller.lights(), driven));
+        let (mut words, lights, driven) = self.buffer.pop_front().expect("never empty");
         if let Some(boards) = &mut self.boards {
             boards.run(self.ms, &mut words, near, arms);
         }
+        self.motors.driven = driven;
         self.play(&words, lights);
+        for (us, motor, forwards) in self.boards.iter().flat_map(|boards| &boards.took) {
+            self.motors.step(*motor, *us, *forwards);
+        }
         self.ms += 1;
+        let at = self.position();
         if let Some(path) = &mut self.path {
-            let mut at = self.motors.position();
-            for i in 0..3 {
-                at[i] += self.start[i];
-            }
             path.push(at);
         }
     }
@@ -856,7 +949,7 @@ impl<const N: usize> Machine<N> {
             matches!(status.state, State::Idle | State::Stopped(_)) && !status.moving
         }) && self.controller.status().state == State::Idle;
         // For the pins to catch up.
-        self.run(BEHIND as u32);
+        self.run(BEHIND as u32 + self.controller.is_ahead());
         done
     }
 

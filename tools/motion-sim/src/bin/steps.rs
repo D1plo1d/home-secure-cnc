@@ -6,7 +6,7 @@
 //! `steps <printer.cfg> <job.gcode> <steps> [X Y Z]`: it homes, goes to that place and rests
 //! before the job. With `LOOK_AHEAD=far` it keeps many more moves than there is room for on
 //! the chip, so that only how it plans is compared, and not how far ahead it looks. Each step is 8 bytes, the lowest first: whether it is forwards in bit 0,
-//! the motor in bits 1 and 2, and the microsecond in the rest. How it went is a line of
+//! the motor in bits 1 to 4, those of `Profile::motors` after the first four, and the microsecond in the rest. How it went is a line of
 //! JSON on standard output; `stands` is where the motors stood before the job, as a head
 //! that stands between two steps would take them at other moments.
 //!
@@ -172,7 +172,7 @@ fn run<const N: usize>() -> Result<(), String> {
     let taken = machine.motors.taken.take().unwrap_or_default();
     let mut bytes = Vec::with_capacity(8 * taken.len());
     for (slot, motor, forwards) in taken {
-        let word = slot << 3 | u64::from(motor) << 1 | u64::from(forwards);
+        let word = slot << 5 | u64::from(motor) << 1 | u64::from(forwards);
         bytes.extend_from_slice(&word.to_le_bytes());
     }
     std::fs::File::create(out)

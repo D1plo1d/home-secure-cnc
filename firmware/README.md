@@ -39,8 +39,9 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 
 - **Pulses.** The display controller's parallel bus sends a byte every
   microsecond from memory, by DMA, without end. Its eight data lines are the
-  step and direction pins of four motors, or of three with
-  [a print head on a CAN bus](../docs/boards.md). Core 1 keeps 12 ms of bytes ahead, a
+  step and direction pins of four motors, or of fewer if the printer
+  [keeps boards of its own](../docs/boards.md). A further motor gets the same line
+  on two pins more, for as long as it goes with it. Core 1 keeps 12 ms of bytes ahead, a
   millisecond at a time.
 - **Room.** A millisecond of everything on core 1 takes about 70% of the chip's 320,000
   cycles for the worst job there is, by an emulator with a model of the caches
@@ -48,7 +49,7 @@ To only build: `rustup target add riscv32imafc-unknown-none-elf`, and `firmware/
 - **Flash.** The program runs from external RAM
   (`ESP_HAL_CONFIG_CODE_IN_PSRAM`), so writing to flash holds up neither core.
   It needs an S31 module with PSRAM.
-- **Stacks.** Core 1 has 90 kB, and what is large (the plan, what the filters remember) is in a
+- **Stacks.** Core 1 has 78 kB, and what is large (the plan, what the filters remember) is in a
   `static` that is lent to it. `check-stack.py` adds up from the machine code how deep either core can
   get, and CI fails if that is too deep.
 - **Between the cores** (`src/link.rs`): one command and its answer, the next 256 kB

@@ -194,7 +194,7 @@ fn print(machine: &mut Machine, job: &str) -> f64 {
     });
     let status = status(machine);
     assert!(over && status.ended == Some(Ended::Done), "{status:?}");
-    machine.run(50);
+    machine.run(150);
     machine.position()[3]
 }
 
@@ -267,7 +267,7 @@ fn nothing_is_lost_in_silence() {
             machine.start(&job);
         }
         machine.until(200, |machine| !status(machine).job);
-        machine.run(50);
+        machine.run(150);
         let fed = machine.position()[3];
         match status(&machine).ended {
             Some(Ended::Done) => {
@@ -450,9 +450,9 @@ fn stop_is_at_once() {
     // What the pins still have, a tenth of a second for the heater, and the way there.
     machine.run(250);
     is_off(&mut machine);
-    let steps = board(&mut machine).steps[3][0];
+    let steps = board(&mut machine).steps[3];
     machine.run(500);
-    assert_eq!(board(&mut machine).steps[3][0], steps);
+    assert_eq!(board(&mut machine).steps[3], steps);
     // And on it goes.
     machine.controller.command(Command::Clear).unwrap();
     let (job, _) = self::job(1);
@@ -771,6 +771,108 @@ fn finds_its_end_without_switches() {
     }
 }
 
+/// Three motors for Z, each with a driver of its own on the board, that put a bed straight; the
+/// filament of two print heads, of which one is told to go with the other; and a motor with a
+/// switch that nothing else has to do with.
+#[test]
+fn has_more_motors_on_boards() {
+    let more = "
+[stepper_z1]
+step_pin: PD4
+dir_pin: !PD5
+enable_pin: !PD6
+rotation_distance: 8
+microsteps: 16
+[stepper_z2]
+step_pin: PD7
+dir_pin: PD8
+enable_pin: !PD6
+rotation_distance: 8
+microsteps: 16
+[z_tilt]
+z_positions: -10, 150
+  260, 20
+  260, 280
+points: 30, 100
+  220, 20
+  220, 200
+speed: 200
+horizontal_move_z: 10
+retries: 4
+retry_tolerance: 0.02
+[extruder1]
+step_pin: PD9
+dir_pin: PD10
+enable_pin: !PD6
+microsteps: 16
+rotation_distance: 5
+nozzle_diameter: 0.4
+heater_pin: PD12
+sensor_type: ATC Semitec 104GT-2
+sensor_pin: PC3
+control: pid
+pid_kp: 21.5
+pid_ki: 1.06
+pid_kd: 109
+min_temp: 0
+max_temp: 290
+min_extrude_temp: 0
+[manual_stepper gate]
+step_pin: PD13
+dir_pin: PD14
+microsteps: 16
+rotation_distance: 10
+velocity: 20
+endstop_pin: ^!PD15
+";
+    let text = all_on_boards(WAYS[0].0) + more;
+    let Some(mut machine) = with_boards(&text) else {
+        return;
+    };
+    machine.lifts = vec![
+        ([-10.0, 150.0], 0.0),
+        ([260.0, 20.0], 1.1),
+        ([260.0, 280.0], -0.7),
+    ];
+    machine.ends_of = |at| at > 12.0;
+    // Behind two boards whose own warmth is measured.
+    machine.blocks[6] = machine.blocks[0];
+    machine.blocks[6].set(190.0);
+    assert!(machine.until(30, is_ready), "{:?}", status(&machine));
+    machine.run(400);
+    let run = |machine: &mut Machine, job: &str| {
+        machine.start(job);
+        assert!(machine.finish(600), "{:?}", status(machine));
+        machine.run(150);
+        assert_eq!(status(machine).ended, Some(Ended::Done), "{job}");
+    };
+    run(
+        &mut machine,
+        "G28\nZ_TILT_ADJUST\nG28 Z\nG1 X150 Y150 Z0.2 F6000\n",
+    );
+    let middle = machine.askew([125.0, 125.0]);
+    for at in [[20.0, 20.0], [230.0, 20.0], [20.0, 230.0]] {
+        let off = (machine.askew(at) - middle).abs();
+        assert!(off < 0.01, "{off} mm");
+    }
+    assert!((machine.position()[2] - 0.2).abs() < 0.012);
+
+    // Which motor is which: the first four, those of Z, the second head's, and the gate's.
+    let steps = |machine: &mut Machine| board(machine).steps.map(|(steps, _)| steps);
+    let before = steps(&mut machine);
+    run(
+        &mut machine,
+        "M302\nT1\nM109 T1 S200\nM83\nG1 E4 F120\nT0\nMANUAL_STEPPER STEPPER=gate ENABLE=1 SET_POSITION=0 MOVE=30 STOP_ON_ENDSTOP=1\n",
+    );
+    let after = steps(&mut machine);
+    let went = [3, 6, 7].map(|motor| after[motor] - before[motor]);
+    // The first head's stands still, and the gate's goes until its switch is pressed.
+    assert_eq!(went[0], 0);
+    assert!((went[1] - 4 * 640).abs() <= 1, "{went:?}");
+    let gate = went[2] as f64 / 320.0;
+    assert!((12.0..13.0).contains(&gate), "{gate} mm");
+}
+
 /// Sovol's way to find out how high the nozzle is over its probe: it presses on a pad beside the
 /// bed, and the board stops it.
 #[test]
@@ -859,12 +961,16 @@ fn a_gantry_gets_level() {
     let Some(mut machine) = with_boards(&text) else {
         return;
     };
-    let corners = [[-60.0, -10.0], [310.0, 320.0]];
-    machine.gantry = Some((corners, [0.0, 2.1, -1.4, 0.9]));
+    machine.lifts = vec![
+        ([-60.0, -10.0], 0.0),
+        ([-60.0, 320.0], 2.1),
+        ([310.0, 320.0], -1.4),
+        ([310.0, -10.0], 0.9),
+    ];
     assert!(machine.until(20, is_ready), "{:?}", status(&machine));
     let apart = |machine: &Machine| {
         let places = [[30.0, 30.0], [30.0, 220.0], [220.0, 220.0], [220.0, 30.0]];
-        let heights = places.map(|at| machine.height(at, 0.0));
+        let heights = places.map(|at| machine.askew(at));
         let [least, most] = [f64::min, f64::max].map(|f| heights.into_iter().reduce(f).unwrap());
         most - least
     };
@@ -876,6 +982,6 @@ fn a_gantry_gets_level() {
     println!("{before:.3} mm apart before, {after:.4} mm after");
     assert!(before > 1.0 && after < 0.02, "{after} mm apart");
     // The motors are where the controller believes them to be, over the middle.
-    let up = machine.height([125.0, 125.0], machine.position()[2]);
+    let up = machine.position()[2];
     assert!((up - 10.0).abs() < 0.02, "{up}");
 }

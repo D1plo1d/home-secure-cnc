@@ -343,6 +343,9 @@ fn job(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally))
         filament_turn: 0.0,
         unmeasured: [None; 4],
         more: hs_cnc::More::NONE,
+        motors: [None; hs_cnc::MORE_MOTORS],
+        feeders: [None; hs_cnc::EXTRUDERS],
+        carriages: None,
     };
     let mut controller = Controller::<128>::new(&profile, 0.008).unwrap();
     let mut out = [0u16; 10 * SLOTS_PER_SAMPLE];
@@ -464,6 +467,39 @@ fn boards(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
     }
 }
 
+/// Looking at a picture of a webcam's, 1280 x 720, on the core that has nothing to do with the
+/// motors: reading it, and finding a part on a needle or a round mark in it.
+fn sight(now: impl Fn() -> u64, report: impl Fn(&str, &str, &Tally)) {
+    use hs_see::{Place, jpeg, round, thing};
+    let time = |what: &str, work: &mut dyn FnMut()| {
+        let (mut tally, start) = (Tally::default(), now());
+        work();
+        tally.add(now() - start);
+        report("sight", what, &tally);
+    };
+    let read = |bytes: &[u8]| jpeg::grey(bytes, 1280 * 720).ok();
+    let empty = read(include_bytes!("../empty.jpg")).expect("a picture");
+    let mut part = None;
+    time("read a picture", &mut || {
+        part = read(include_bytes!("../part.jpg"));
+    });
+    let part = part.expect("a picture");
+    let near = Place {
+        at: [640.0, 360.0],
+        reach: 100.0,
+    };
+    let mut found = None;
+    time("find a part", &mut || {
+        found = thing(&part, &empty, 330.0, &near);
+    });
+    let turned = found.expect("a part").turn;
+    assert!((3.5..4.5).contains(&-turned), "{turned}");
+    time("find a round mark", &mut || {
+        found = round(&empty, 34.0, &near);
+    });
+    assert!(found.is_some());
+}
+
 const TEXT: usize = 48 * 1024;
 
 struct Text {
@@ -535,7 +571,7 @@ mod bare_metal {
         unsafe { riscv::register::mstatus::set_fs(riscv::register::mstatus::FS::Initial) };
         // SAFETY: it is only called here, before anything is allocated.
         unsafe {
-            embedded_alloc::init!(HEAP, 1 << 20);
+            embedded_alloc::init!(HEAP, 8 << 20);
         }
         let report = |name: &str, what: &str, tally: &super::Tally| {
             let mean = tally.sum / tally.times;
@@ -550,6 +586,7 @@ mod bare_metal {
         super::picture(instructions, report);
         super::job(instructions, report);
         super::boards(instructions, report);
+        super::sight(instructions, report);
         let _ = writeln!(
             Console,
             "SIZE,renderer {},planner {},segment {},controller {},head {}",
@@ -581,4 +618,5 @@ fn main() {
     picture(now, report);
     job(now, report);
     boards(now, report);
+    sight(now, report);
 }

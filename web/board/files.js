@@ -47,6 +47,8 @@ export const isList = (name, text) => /\.(brd|kicad_pcb|pos|csv|mnt|mnb)$/i.test
 // it is seen from there.
 
 const room = (points) => (points.length ? [0, 1].map((i) => Math.min(...points.map((p) => p[i]))).concat([0, 1].map((i) => Math.max(...points.map((p) => p[i])))) : null);
+/** How wide the mark is, if this is no part but a mark for cameras: `Fiducial_1mm_Mask2mm`, `FID1`. */
+const markOf = (ref, name, wide) => (/fiducial/i.test(name) || /^FID\d*$/i.test(ref) ? wide || Number(/(\d+(?:\.\d+)?) ?mm/i.exec(name)?.[1]) || 1 : 0);
 const listed = (parts, edge, flips) => { const all = room(edge); return { parts, corner: all && all.slice(0, 2), size: all && [all[2] - all[0], all[3] - all[1]], flips }; };
 
 /** Eagle's boards, as PopCAM took them. */
@@ -57,7 +59,8 @@ function eagle(text) {
   for (const library of doc.querySelectorAll("board libraries library")) for (const one of library.querySelectorAll("package")) packages.set(`${library.getAttribute("name")}/${library.getAttribute("urn") || ""}/${one.getAttribute("name")}`, one);
   const parts = [...doc.querySelectorAll("board elements element")].map((el) => {
     const rot = el.getAttribute("rot") || "R0", name = el.getAttribute("package"), of = packages.get(`${el.getAttribute("library")}/${el.getAttribute("library_urn") || ""}/${name}`);
-    return { ref: el.getAttribute("name"), value: el.getAttribute("value") || "", package: name, at: [num(el, "x"), num(el, "y")], turn: Number(/[\d.]+$/.exec(rot)?.[0] || 0), back: rot.includes("M"), smd: !!of?.querySelector("smd") && !of.querySelector("pad") };
+    const pad = of?.querySelector("smd, circle");
+    return { mark: markOf(el.getAttribute("name"), name, Number(pad?.getAttribute("dx") || 2 * (pad?.getAttribute("radius") || 0))), ref: el.getAttribute("name"), value: el.getAttribute("value") || "", package: name, at: [num(el, "x"), num(el, "y")], turn: Number(/[\d.]+$/.exec(rot)?.[0] || 0), back: rot.includes("M"), smd: !!of?.querySelector("smd") && !of.querySelector("pad") };
   });
   const edge = [...doc.querySelectorAll('board > plain > wire[layer="20"]')].flatMap((w) => {
     const [a, b] = [[num(w, "x1"), num(w, "y1")], [num(w, "x2"), num(w, "y2")]], bow = num(w, "curve") * Math.PI / 180;
@@ -84,7 +87,7 @@ function kicad(text) {
   const parts = [...all(board, "footprint"), ...all(board, "module")].map((one) => {
     const said = (key, old) => all(one, "property").find((p) => p[1] === key)?.[2] ?? all(one, "fp_text").find((t) => t[1] === old)?.[2] ?? "", at = of(one, "at"), kind = of(one, "attr") || [];
     const through = all(one, "pad").some((pad) => pad[2] === "thru_hole");
-    return { ref: said("Reference", "reference"), value: said("Value", "value"), package: String(one[1]).split(":").pop(), at: place(at), turn: Number(at[3] || 0), back: of(one, "layer")?.[1] === "B.Cu", smd: (kind.includes("smd") || !kind.includes("through_hole") && !through) && !kind.includes("exclude_from_pos_files") && all(one, "pad").length > 0 };
+    return { mark: markOf(said("Reference", "reference"), String(one[1]), Number(of(all(one, "pad")[0] || [], "size")?.[1])), ref: said("Reference", "reference"), value: said("Value", "value"), package: String(one[1]).split(":").pop(), at: place(at), turn: Number(at[3] || 0), back: of(one, "layer")?.[1] === "B.Cu", smd: (kind.includes("smd") || !kind.includes("through_hole") && !through) && !kind.includes("exclude_from_pos_files") && all(one, "pad").length > 0 };
   });
   const lines = ["gr_line", "gr_rect", "gr_arc", "gr_poly", "gr_circle", "gr_curve"].flatMap((name) => all(board, name)).filter((one) => of(one, "layer")?.[1] === "Edge.Cuts");
   const edge = lines.flatMap((one) => {
@@ -129,7 +132,7 @@ function table(text) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const row = cells(line, by), of = (key) => row[head[key]] ?? "", place = [length(of("x")), length(of("y"))], turn = Number(of("turn").replace(",", ".").replace(/[^\d.+-]/g, ""));
     if (!place.every(Number.isFinite) || !Number.isFinite(turn)) continue;
-    parts.push({ ref: of("ref"), value: of("value"), package: of("package"), at: place, turn, back: /^b|bot/i.test(of("side")), smd: true });
+    parts.push({ mark: markOf(of("ref"), of("package")), ref: of("ref"), value: of("value"), package: of("package"), at: place, turn, back: /^b|bot/i.test(of("side")), smd: true });
   }
   // KiCad writes X of what is on the back below zero, if it is asked to.
   const turned = parts.filter((p) => p.back);
@@ -144,7 +147,7 @@ export function partsOf(name, text) {
 
 /** The parts of one side, seen from there: from the front left corner of the board, which is `size` wide. */
 export function seenFrom(list, back, corner, wide) {
-  return list.parts.filter((p) => p.back === back && p.smd).map((p) => {
+  return list.parts.filter((p) => p.back === back && p.smd && !p.mark).map((p) => {
     const x = p.at[0] - corner[0], y = p.at[1] - corner[1];
     return { ...p, at: [back ? wide - x : x, y], turn: (((back ? list.flips(p.turn) : p.turn) % 360) + 360) % 360 };
   });
