@@ -21,6 +21,8 @@ const PIECE: f32 = 0.1;
 /// No move is shorter than this, in seconds, so that a sample of the renderer
 /// never has more than a few to step over.
 const SHORTEST: f32 = 0.25 / SAMPLE_HZ as f32;
+/// How hard anything speeds up that nobody has said anything of, in mm/s²: at once.
+const HARDEST: f32 = 1e8;
 /// Moves shorter than this, in millimetres, are joined to the next one.
 const TINY: f32 = 0.01;
 /// The furthest that any axis goes, in millimetres: a belt's in one job. Beyond it,
@@ -619,6 +621,10 @@ impl<const N: usize> Planner<N> {
         let moves_head = head_travel > 0.0;
         // Few machines have others.
         let carries = self.carries || self.has_more();
+        if carries && !self.carries {
+            self.own[0].stand();
+            self.carries = true;
+        }
         let length = if moves_head {
             head_travel
         } else if carries {
@@ -634,7 +640,7 @@ impl<const N: usize> Planner<N> {
         let limits = &self.limits;
         let mut top = wanted.speed.min(length / SHORTEST);
         top = top.min(turns.unwrap_or(f32::MAX));
-        let mut accel = f32::MAX;
+        let mut accel = HARDEST;
         // The gentler plan knows nothing of what holds this move alone back, but that it
         // cannot be harder than the real one.
         let mut gentle = self.pace.accel * (1.0 - self.pace.cruise_ratio);
@@ -729,7 +735,6 @@ impl<const N: usize> Planner<N> {
         self.queue[(self.head + self.len) % N] = queued;
         if carries {
             self.own[0].keep((self.head + self.len) % N, length);
-            self.carries = true;
         }
         self.len += 1;
         self.stale = true;
@@ -979,6 +984,14 @@ impl<const N: usize> Planner<N> {
         self.carries.then(|| self.own[0].now())
     }
 
+    /// The motors that set off by themselves although there is no move, if there is none.
+    pub(crate) fn begins_alone(&mut self) -> Option<Along> {
+        let own = self.own.first_mut()?;
+        (self.len == 0 && self.active.is_none())
+            .then(|| own.alone())
+            .flatten()
+    }
+
     /// Whether the next move has something for those.
     fn has_more(&self) -> bool {
         self.own.first().is_some_and(Plans::has_next)
@@ -1079,6 +1092,8 @@ impl Active {
             let time = left.min(PIECE);
             let ticks = libm::roundf(time * TICK_HZ as f32) as u32;
             if ticks == 0 {
+                // Too short to be made, but it may be hard enough to matter.
+                self.speed = (self.speed + accel * left).max(0.0);
                 self.phase += 1;
                 continue;
             }

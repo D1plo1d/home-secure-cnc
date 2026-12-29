@@ -801,9 +801,10 @@ impl Renderer {
         }
     }
 
-    /// Whether one of them is where it was to go, with its last pulse out.
+    /// Whether one of them is where it was to go, with its last pulse out: as long after that as
+    /// the head [`Self::is_settled`], so that a pause is as long after either.
     pub(crate) fn is_there(&self, line: usize) -> bool {
-        let is_there = |own: &Motors| own.is_there(line, self.lag);
+        let is_there = |own: &Motors| own.is_there(line, self.tail);
         self.own.first().is_none_or(is_there)
             && self.more[line].as_ref().is_none_or(|(s, _)| s.is_there())
     }
@@ -951,6 +952,7 @@ impl Renderer {
                     if let Some(own) = self.own.first_mut() {
                         own.ends(done.travel(done.ticks));
                         own.begins(along, self.ticks);
+                        own.rests(self.segment.is_none());
                     }
                     if self.segment.is_none() {
                         self.position = done.at(done.ticks).0;
@@ -965,6 +967,7 @@ impl Renderer {
                     (self.segment, along) = next();
                     if let Some(own) = self.own.first_mut() {
                         own.begins(along, 0);
+                        own.rests(self.segment.is_none());
                     }
                     if self.segment.is_none() {
                         break;

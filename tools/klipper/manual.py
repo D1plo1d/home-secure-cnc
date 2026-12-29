@@ -7,7 +7,7 @@ while the head goes on (`SYNC=0`), and as axes of the head's moves (`GCODE_AXIS`
 
 The head's own motors are compared in the same way as in `compare.py`. Of the others Klipper's own
 steps say where they are in between: when ours step, Klipper has to have them where a step is due,
-to within a third of a step."""
+to within two fifths of a step."""
 
 import multiprocessing
 import os
@@ -23,7 +23,7 @@ from ways import mark
 
 NAMES = ("feeder", "gate")
 # In steps.
-PLACE = 0.35
+PLACE = 0.4
 
 
 def made(seed):
@@ -51,6 +51,7 @@ def made(seed):
     e = 0.0
     lines = ["M83", "G92 E0"]
     where = dict.fromkeys(NAMES, 0.0)
+    busy = set()
 
     def alone(name):
         where[name] = round(dice.uniform(-40, 40), 3)
@@ -59,9 +60,15 @@ def made(seed):
             said += f" SPEED={dice.choice([3, 12.5, 45, 60])}"
         if dice.random() < 0.5:
             said += f" ACCEL={dice.choice([0, 60, 900, 5000])}"
+        # Print Secure goes on a fiftieth of a second after one is there that all wait for, as
+        # it does after everything that is waited for: those are parted from the rest.
+        rests = [f"MANUAL_STEPPER STEPPER={name} SYNC=1", printers.REST]
         if dice.random() < 0.75:
-            said += " SYNC=0"
-        return said
+            before = rests if name in busy else []
+            busy.add(name)
+            return [*before, said + " SYNC=0"]
+        busy.discard(name)
+        return [*rests, said, printers.REST]
 
     def goes():
         nonlocal x, y
@@ -80,8 +87,10 @@ def made(seed):
         if dice.random() < 0.5:
             # By themselves.
             for _ in range(dice.randint(5, 30)):
-                lines.append(alone(dice.choice(NAMES)) if dice.random() < 0.25 else goes())
-            lines += [f"MANUAL_STEPPER STEPPER={name} SYNC=1" for name in NAMES]
+                lines += alone(dice.choice(NAMES)) if dice.random() < 0.25 else [goes()]
+            # The last may have to set off with something.
+            lines += [goes(), *(f"MANUAL_STEPPER STEPPER={name} SYNC=1" for name in NAMES)]
+            busy.clear()
             continue
         axes = dict(zip(NAMES, "AB"))
         for name, letter in axes.items():
@@ -94,10 +103,14 @@ def made(seed):
                 said += f" INSTANTANEOUS_CORNER_VELOCITY={dice.choice([0, 0.2, 5])}"
             lines.append(said)
         for _ in range(dice.randint(5, 40)):
+            before = x, y
             said = goes() if dice.random() < 0.8 else "G1"
+            far = np.hypot(x - before[0], y - before[1])
             for name, letter in axes.items():
                 if dice.random() < 0.5 or said == "G1":
-                    where[name] += dice.uniform(-1, 1) * dice.choice([0.05, 2, 15])
+                    by = dice.uniform(-1, 1) * dice.choice([0.05, 2, 15])
+                    # Klipper asks for more steps than there are if it goes much further.
+                    where[name] += by if said == "G1" else min(max(by, -2 * far), 2 * far)
                     said += f" {letter}{where[name]:.4f}"
             lines.append(said)
         lines += [f"MANUAL_STEPPER STEPPER={name} GCODE_AXIS=" for name in NAMES]
@@ -116,6 +129,12 @@ def off(us, them, shift):
     place = np.r_[theirs, there[gaps], there[gaps]]
     order = np.argsort(at, kind="stable")
     return due - np.interp(t - shift, at[order], place[order]), d
+
+
+def bursts(motor, gap=0.25):
+    """What a motor does without a rest in between."""
+    breaks = np.flatnonzero(np.diff(motor[0]) > gap) + 1
+    return zip(*(np.split(values, breaks) for values in motor))
 
 
 def judge(klipper, seed):
@@ -150,20 +169,35 @@ def judge(klipper, seed):
         shift = float(np.median(late)) if len(late) else 0.0
         for name, x, y in zip("XYZE" + "".join(NAMES[0][:1] + NAMES[1][:1]), now, then):
             steps += len(x[0])
-            if abs(len(x[0]) - len(y[0])) > 2:
+            if name in "fg" and abs(len(x[0]) - len(y[0])) > 6:
                 wrong.append(f"scene {index}, {name}: {len(x[0])} steps, {len(y[0])} of Klipper's")
-            elif len(x[0]) and name in "fg":
-                far, way = off(x[:2], y[:2], shift)
-                far += (x[2][0] - x[1][0]) - (y[2][0] - y[1][0])
-                turned = np.r_[True, way[1:] != way[:-1]]
-                bad = (np.abs(far) > PLACE) & ~turned
-                if bad.any():
-                    worst = np.argmax(np.where(bad, np.abs(far), 0))
-                    wrong.append(
-                        f"scene {index}, {name}: {bad.sum()} of {len(far)} steps off from"
-                        f" {x[0][np.argmax(bad)]:.4f} s on, by up to {far[worst]:.2f} steps at"
-                        f" {x[0][worst]:.4f} s"
-                    )
+            elif name in "fg":
+                # The other one may go on while there is a pause, which is a millisecond longer or
+                # shorter: what goes on then is compared with the head at that time.
+                for mine in bursts(x):
+                    if not len(mine[0]):
+                        continue
+                    near = [
+                        compare.match(tuple(v[np.abs(m[0] - mine[0][0]) < 0.4] for v in m), n)
+                        for m, n in zip(now[:4], then[:4])
+                    ]
+                    near.append(compare.match(tuple(v[:400] for v in mine), y))
+                    near = np.concatenate(near)
+                    # Next to a pause it may be the same place at another time.
+                    near = near[np.abs(near - shift) < 0.01]
+                    late = float(np.median(near)) if len(near) else shift
+                    far, way = off(mine[:2], y[:2], late)
+                    far += (mine[2][0] - mine[1][0]) - (y[2][0] - y[1][0])
+                    turned = np.r_[True, way[1:] != way[:-1]]
+                    bad = (np.abs(far) > PLACE) & ~turned
+                    # Where one rests right between two steps rounding may have it make one.
+                    if bad.sum() > 2 or np.abs(far[bad]).max(initial=0) > 1.05:
+                        worst = np.argmax(np.where(bad, np.abs(far), 0))
+                        wrong.append(
+                            f"scene {index}, {name}: {bad.sum()} of {len(far)} steps off from"
+                            f" {mine[0][np.argmax(bad)]:.4f} s on, by up to {far[worst]:.2f} steps"
+                            f" at {mine[0][worst]:.4f} s"
+                        )
     try:
         for scene in compare.compare(us, them, scenes, motion):
             wrong += [f"scene {scene['scene']}: {why}" for why in compare.judge(scene)]

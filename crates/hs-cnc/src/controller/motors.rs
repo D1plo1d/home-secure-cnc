@@ -956,7 +956,8 @@ impl<const N: usize> Controller<N> {
                         return Err(Trouble::CannotDo);
                     }
                     let limit = |key: &str| match number(key)? {
-                        None => Ok(f32::MAX),
+                        // As Klipper has it.
+                        None => Ok(999_999.9),
                         Some(limit) if limit > 0.0 => Ok(limit),
                         Some(_) => Err(Trouble::CannotDo),
                     };
@@ -1187,6 +1188,12 @@ impl<const N: usize> Controller<N> {
                 self.axis_on(line, None);
             }
         }
+    }
+
+    /// Whether a line says anything of these axes.
+    pub(super) fn has_axes(&self, line: &Line) -> bool {
+        let mut axes = self.train.axes.iter().flatten();
+        self.modes.motion < 2 && axes.any(|axis| line.has(axis.letter))
     }
 
     /// Takes what a line says of these axes.

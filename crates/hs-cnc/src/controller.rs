@@ -1539,6 +1539,8 @@ pub struct Controller<const N: usize> {
     fans: [Fan; 2],
     /// How many times 100 µs of pulses have been made, which may wrap round.
     moments: u32,
+    /// What it was when the last pause was over.
+    paused: u32,
     /// Whether the motors have been let go of since they moved last.
     loose: bool,
     changes: [(u32, Change); CHANGES],
@@ -1757,6 +1759,7 @@ impl<const N: usize> Controller<N> {
             fan: 0.0,
             fans: [Fan::new(profile.fan), Fan::new(profile.nozzle_fan.fan)],
             moments: 0,
+            paused: 0,
             loose: false,
             changes: [(0, Change::Fan(0.0)); CHANGES],
             changes_waiting: 0,
@@ -3537,6 +3540,7 @@ impl<const N: usize> Controller<N> {
                 if self.moments.wrapping_sub(from) < ms.saturating_mul(MOMENTS) {
                     return false;
                 }
+                self.paused = from.wrapping_add(ms.saturating_mul(MOMENTS));
                 self.hold = lets.then(|| {
                     self.let_go();
                     self.waits(LETS)
@@ -3768,8 +3772,10 @@ impl<const N: usize> Controller<N> {
             }
             // It counts from the end of the last move, which was a little before this.
             Then::Dwell(ms) => {
-                let gone = (self.engine.tail() * 1000.0) as u32;
-                self.hold = Some(self.waits(ms.saturating_sub(gone)));
+                let tail = (self.engine.tail() * 1000.0 * MOMENTS as f32) as u32;
+                // Or from the end of another pause.
+                let gone = tail.min(self.moments.wrapping_sub(self.paused));
+                self.hold = Some(Hold::Until(self.moments.wrapping_sub(gone), ms, false));
             }
             Then::LetGo => self.hold = Some(Hold::Until(self.moments, LETS, true)),
             Then::Burn(power, ms) => {
@@ -5327,7 +5333,7 @@ impl<const N: usize> Controller<N> {
         let goes = b"XYZE".map(|l| line.number(l).is_some());
         // A full circle need not name an axis.
         let round = self.modes.motion >= 2 && line.has(b'I') | line.has(b'J');
-        if goes != [false; 4] || (motion.is_some() && round) {
+        if goes != [false; 4] || motion.is_some() && round || self.has_axes(line) {
             self.go(line, scale, machine_zero)?;
         }
         Ok(())
@@ -5455,7 +5461,9 @@ impl<const N: usize> Controller<N> {
             extrude = ((e - self.modes.e) * self.modes.flow) as f32;
             self.modes.e = e;
         }
-        self.axes_go(line, scale)?;
+        if self.modes.motion < 2 {
+            self.axes_go(line, scale)?;
+        }
         let to = self.allowed(to, extrude, self.modes.motion < 2)?;
         let feed = self.modes.feed * self.speed;
         let beam = self.beam();

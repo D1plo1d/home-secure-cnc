@@ -55,6 +55,8 @@ pub struct Engine<const N: usize> {
     patience: u32,
     waited: u32,
     running: bool,
+    /// Nothing comes after what is queued, as far as anybody knows.
+    going: bool,
     /// Moves made in the middle of a hold, before going back to the others.
     aside: Option<Planner<ASIDE>>,
     /// Room for those while there are none.
@@ -89,6 +91,7 @@ impl<const N: usize> Engine<N> {
             patience: (config.patience * crate::SAMPLE_HZ as f32) as u32,
             waited: 0,
             running: false,
+            going: false,
             aside: None,
             room: rooms.aside,
             sweeping: None,
@@ -199,11 +202,13 @@ impl<const N: usize> Engine<N> {
 
     /// Queues a move after the others.
     pub fn push(&mut self, wanted: Move) -> Result<(), Refused> {
+        self.going = false;
         self.planner.push(wanted)
     }
 
     /// Queues a move after the others, to exactly there instead of [`Move::to`].
     pub fn push_exactly(&mut self, wanted: Move, to: [f64; 3]) -> Result<(), Refused> {
+        self.going = false;
         self.planner.push_exactly(wanted, to)
     }
 
@@ -324,6 +329,7 @@ impl<const N: usize> Engine<N> {
     /// Sets off without waiting for more moves.
     pub fn go(&mut self) {
         self.running = true;
+        self.going = true;
     }
 
     /// Whether everything queued has been done and the machine is at rest.
@@ -640,14 +646,20 @@ impl<const N: usize> Engine<N> {
         }
         let mark = self.renderer.mark();
         let (planner, aside, running) = (&mut self.planner, &mut self.aside, self.running);
+        let going = self.going;
         let sweeping = &mut self.sweeping;
         self.renderer.render_all(out, || {
             let segment = match (sweeping.as_mut(), aside.as_mut()) {
                 (Some((sweeping, _)), _) => sweeping.next_segment(mark),
                 (None, Some(aside)) => aside.next_segment(),
-                (None, None) if running => {
-                    let segment = planner.next_segment();
-                    let along = segment.as_ref().and_then(|_| planner.along());
+                (None, None) if running || going => {
+                    let segment = running.then(|| planner.next_segment()).flatten();
+                    let along = match &segment {
+                        Some(_) => planner.along(),
+                        // There is no next move for them to set off with.
+                        None if going => planner.begins_alone(),
+                        None => None,
+                    };
                     return (segment, along);
                 }
                 (None, None) => None,

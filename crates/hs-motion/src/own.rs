@@ -187,6 +187,16 @@ impl Plans {
         fastest.min(1e6) * fastest.min(1e6)
     }
 
+    /// The moves so far, for which nothing was kept, have nothing for them.
+    pub(crate) fn stand(&mut self) {
+        let here = Along {
+            start: self.end,
+            ..Along::NONE
+        };
+        self.along.fill(here);
+        (self.active, self.cut) = (here, 0.0);
+    }
+
     /// Keeps what the move has that is queued at `at` and is that long.
     pub(crate) fn keep(&mut self, at: usize, length: f32) {
         self.along[at] = Along {
@@ -218,6 +228,14 @@ impl Plans {
         // They set off once.
         self.active.begins = 0;
         now
+    }
+
+    /// What there is to do for them although there is no move.
+    pub(crate) fn alone(&mut self) -> Option<Along> {
+        (self.begins != 0).then(|| Along {
+            begins: self.takes_begins(),
+            ..Along::NONE
+        })
     }
 
     /// The rest of the move being made is queued again at `at`.
@@ -374,6 +392,13 @@ impl Motors {
         }
     }
 
+    /// There is no segment after all, only those that set off.
+    pub(crate) fn rests(&mut self, rests: bool) {
+        if rests {
+            self.along = None;
+        }
+    }
+
     /// The segment being made is over after so many millimetres.
     pub(crate) fn ends(&mut self, travel: f32) {
         self.go(travel);
@@ -458,10 +483,10 @@ impl Motors {
         self.all.iter().any(|motor| motor.waits.is_some())
     }
 
-    /// Whether one is there, and its last pulse is out if it is so many samples late.
-    pub(crate) fn is_there(&self, line: usize, lag: u32) -> bool {
+    /// Whether one is there, and has been for so many samples.
+    pub(crate) fn is_there(&self, line: usize, tail: u32) -> bool {
         let motor = &self.all[line];
-        motor.free.is_none() && motor.waits.is_none() && motor.still > lag + 1
+        motor.free.is_none() && motor.waits.is_none() && motor.still >= tail
     }
 
     /// Has one come to rest from where it really is, which is so many samples, of so many ticks,
