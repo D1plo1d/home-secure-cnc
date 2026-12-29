@@ -218,6 +218,42 @@ jobs:
           home-safe/firmware/check-size.py \
             firmware/card/target/riscv32imafc-unknown-none-elf/release/hs-card-writer card.csv 60
 
+  relay:
+    name: Relay firmware (ESP32-S31)
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --component llvm-tools --target riscv32imafc-unknown-none-elf
+          rustup default stable
+      - name: Build
+        run: relay/build.sh
+      - name: The stack is deep enough
+        run: |
+          PATH="$(dirname "$(find "$(rustc --print sysroot)" -name llvm-objdump)"):$PATH" \
+            firmware/check-stack.py \
+            relay/target/riscv32imafc-unknown-none-elf/release/printspool-relay
+      - name: The image fits an app slot
+        run: >
+          home-safe/firmware/check-size.py
+          relay/target/riscv32imafc-unknown-none-elf/release/printspool-relay
+          firmware/partitions/16mb.csv 100
+
   workshop:
     name: A workshop in Chrome
     runs-on: ubuntu-latest
@@ -276,6 +312,19 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright-core jsqr
           timeout 900 node tools/shop-sim/test.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim
+      # docs/relay.md: printers with a firmware of their own, behind real servers.
+      - name: Speak to a real Moonraker, and to servers as in Bambu Lab's printers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mosquitto vsftpd python3-paho-mqtt > /dev/null
+          sudo systemctl stop mosquitto vsftpd
+          # As that user, who is let in to vsftpd.
+          sudo chmod 755 "$HOME"
+          python3 -m venv moonraker
+          moonraker/bin/pip install --quiet moonraker==0.11.0
+          export MOONRAKER="$PWD/moonraker/bin/moonraker"
+          timeout 600 tools/printers/run.sh
+          timeout 400 tools/printers/run.sh node tools/shop-sim/relay.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: Set it up as a phone would, from the QR code and by sound
         run: timeout 200 node tools/shop-sim/phone.mjs home-safe/web/bootstrap/dist tools/shop-sim/target/release/shop-sim shots
       - name: No printer has a value that is made up

@@ -1,0 +1,15 @@
+{
+  "from": "OrcaSlicer 52411240776aa8972834740c67c2d5b877dfe39d",
+  "printers": [
+    {"model": "Bambu Lab A1", "speaks": "bambu", "size": [256.0, 256.0, 256.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab A1 mini", "speaks": "bambu", "size": [180.0, 180.0, 180.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab H2S", "speaks": "bambu", "size": [340.0, 320.0, 340.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "ftp"},
+    {"model": "Bambu Lab P1P", "speaks": "bambu", "size": [256.0, 256.0, 250.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab P1S", "speaks": "bambu", "size": [256.0, 256.0, 250.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab P2S", "speaks": "bambu", "size": [256.0, 256.0, 256.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "ftp"},
+    {"model": "Bambu Lab X1", "speaks": "bambu", "size": [256.0, 256.0, 250.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab X1 Carbon", "speaks": "bambu", "size": [256.0, 256.0, 250.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Bambu Lab X1E", "speaks": "bambu", "size": [256.0, 256.0, 250.0], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 1, "files": "card"},
+    {"model": "Snapmaker U1", "speaks": "moonraker", "size": [270.0, 270.0, 270.05], "nozzles": [0.2, 0.4, 0.6, 0.8], "heads": 4}
+  ]
+}

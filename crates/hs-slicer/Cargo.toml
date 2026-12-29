@@ -11,6 +11,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+default = ["drives"]
+# What it takes to set up machines that the device moves itself, or printers that keep their
+# own firmware (`relay/`).
+drives = []
+relay = []
 # The slicers themselves too.
 files = []
 
