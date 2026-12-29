@@ -9,8 +9,8 @@
 //! The command line is `device-sim`'s. What is about the workshop comes from the
 //! environment:
 //!
-//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo`, `ida`, `cora`,
-//!   which has two print heads, and `router`, with commas. None unless given: they are set up in the app.
+//! - `SHOP_MACHINES`: machines that are there from the start, of `ada`, `bo`, `ida`,
+//!   which has two print heads, `cora`, which has a changer, `eve`, which has one over a belt, and `router`, with commas. None unless given: they are set up in the app.
 //! - `SHOP_MOST`: how many machines it can drive: one, as a printer's chip, or as
 //!   many as there are from the start.
 //! - `SHOP_SPEED`: how many times faster than real everything goes.
@@ -645,10 +645,20 @@ gcode:
 
 /// `left`: where its head was when it was last on.
 fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine)> {
-    if name == "ida" || name == "cora" {
-        // As they are set up in the app: with two print heads, or with one and a changer.
+    if name == "ida" || name == "cora" || name == "eve" {
+        // As they are set up in the app: with two print heads, or with one and a changer, over a
+        // bed or a belt.
         let (called, settings) = match name {
             "ida" => ("Ida", HEADS.to_string()),
+            "eve" => (
+                "Eve",
+                [
+                    HEADS.split("[extruder1]").next()?,
+                    "belt_clear: 100\n",
+                    CHANGER,
+                ]
+                .concat(),
+            ),
             _ => (
                 "Cora",
                 [HEADS.split("[extruder1]").next()?, CHANGER].concat(),
@@ -659,7 +669,8 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         let config = StationConfig::read(name, model, cura, slicing, settings).ok()?;
         let mut room = Box::new(None);
         let (settings, _) = Wiring::read(&config.settings, &mut room).ok()?;
-        let mut machine = Machine::new(settings.profile, left.unwrap_or([80.0, 60.0, 12.0]));
+        let start = [80.0, 60.0, if called == "Eve" { 0.0 } else { 12.0 }];
+        let mut machine = Machine::new(settings.profile, left.unwrap_or(start));
         machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);
         machine.fed = true;
         return Some((config, machine));
@@ -784,7 +795,7 @@ fn main() {
         .map(|(i, name)| {
             let left = dir.as_ref().and_then(|dir| left::left(dir, i));
             let there = station(name.trim(), left.map(|(head, ..)| head));
-            there.expect("SHOP_MACHINES: ada, bo, ida, cora, router, laser and both")
+            there.expect("SHOP_MACHINES: ada, bo, ida, cora, eve, router, laser and both")
         })
         .unzip();
     let files = match &dir {
