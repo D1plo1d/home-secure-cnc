@@ -63,8 +63,8 @@ pub use motor::{
     Role,
 };
 pub use pin::{
-    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, DOOR, Does, FIRST_SWITCHES,
-    MORE_SWITCHES, PRESSED, Pin, SWITCHES,
+    BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does,
+    FIRST_SWITCHES, MORE_SWITCHES, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
     BedArea, FilamentSensor, HomeConfig, Kind, Laser, More, Presses, Probe, Profile, Retraction,

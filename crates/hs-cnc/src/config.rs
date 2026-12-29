@@ -29,7 +29,7 @@ use crate::extra::{
     extra_sections, is_extra,
 };
 use crate::{
-    Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, Carriages, Combined, Control, Cooling, DOOR,
+    Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
     Does, EXTRUDERS, Extra, Extras, FAN_NUMBERS, FANS, FIRST_SWITCHES, FanConfig, Feeder,
     FilamentSensor, Filter, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser,
     MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin, Presses, Probe,
@@ -1243,6 +1243,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         jumps: config
             .has(STUCK)
             .then(|| config.is_not_no(STUCK, "default_enabled")),
+        cut: config.has("power_panic"),
         prusa: config.is_yes("home_secure", "prusa_gcode"),
         ..More::NONE
     };
@@ -2163,14 +2164,16 @@ fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTT
     const SECTION: &str = "gcode_button";
     let mut out = [None; BUTTONS];
     const DOORS: &str = "door_sensor";
+    const CUTS: &str = "power_panic";
     let all = config.sections().filter(|section| {
         section
             .split_once(' ')
             .is_some_and(|(kind, _)| kind == SECTION)
     });
     let door = config.has(DOORS).then_some((DOOR, DOORS));
-    for (i, section) in all.enumerate().chain(door) {
-        if i == DOOR && section != DOORS {
+    let cut = config.has(CUTS).then_some((CUT, CUTS));
+    for (i, section) in all.enumerate().chain(door).chain(cut) {
+        if i == DOOR && section != DOORS || i == CUT && section != CUTS {
             return Err(wrong(SECTION, "pin", Why::Unsupported));
         }
         let to = out

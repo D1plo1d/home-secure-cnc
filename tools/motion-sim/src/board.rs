@@ -103,6 +103,8 @@ struct Own {
     held: u16,
     /// How much each of its drivers gives its motor, from 0 to 31.
     gives: [u8; 8],
+    /// Where in a round of its magnets each has its motor, of 1024.
+    rounds: [u16; 8],
     /// What its accelerometer has measured, if it has one.
     shook: Option<Vec<[i16; 3]>>,
     /// What its load cell counts, if it has one: a millisecond ago, and now.
@@ -172,6 +174,11 @@ pub struct Sim {
 }
 
 impl Sim {
+    /// Where in a round of its magnets each driver on a board has its motor, of 1024.
+    pub fn rounds(&self, board: usize) -> [u16; 8] {
+        self.own[board].rounds
+    }
+
     /// How much each driver on a board gives its motor, from 0 to 31, in the order of its
     /// motors.
     pub fn gives(&self, board: usize) -> [u8; 8] {
@@ -791,6 +798,8 @@ impl Own {
                     format!("{kind}={},{clock},{mosi},{miso}{diag}", number(&cs.name))
                 }
             });
+            let pins = [&motor.step, &motor.dir].map(|pin| number(&pin.name));
+            arguments.push(format!("steps={},{}", pins[0], pins[1]));
         }
         for one in &board.shakes {
             let (cs, address) = match &one.wires {
@@ -856,6 +865,7 @@ impl Own {
             analog: [4095; 8],
             held: 0,
             gives: [0; 8],
+            rounds: [0; 8],
             shook: (!board.shakes.is_empty()).then(Vec::new),
             weighs: board.cell.as_ref().map(|_| [RESTS; 2]),
             prusa: board.behind.as_ref().map(|it| Prusa::new(it.set.bed)),
@@ -941,6 +951,11 @@ impl Own {
         self.from.read_exact(&mut events).expect("its pins");
         let gives = &mut self.gives;
         self.from.read_exact(gives).expect("its drivers");
+        let mut rounds = [0; 16];
+        self.from.read_exact(&mut rounds).expect("where they stand");
+        for (to, is) in self.rounds.iter_mut().zip(rounds.as_chunks().0) {
+            *to = u16::from_le_bytes(*is);
+        }
         let mut says = [0; 53];
         self.from.read_exact(&mut says).expect("what it says");
         let says = says[1..][..usize::from(says[0])].to_vec();

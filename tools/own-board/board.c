@@ -23,7 +23,8 @@
 // bytes), how many frames follow (8 bits), and the frames: identifier (16
 // bits), length (8 bits) and 8 bytes. It answers with how many frames there are and the frames, and then how many pins
 // changed (32 bits) and for each when (64 bits), which one and to what (8 bits each), and how
-// much each of eight drivers gives its motor, from 0 to 31 (8 bits each), and what it says to what hangs behind it (how
+// much each of eight drivers gives its motor, from 0 to 31 (8 bits each), where in a round of its magnets each has
+// its motor, from 0 to 1023 (16 bits each), and what it says to what hangs behind it (how
 // long that is, or 0, and 52 bytes). 255 frames
 // are none: it has started anew. On a serial wire a frame is some bytes, and its identifier is
 // nothing.
@@ -165,6 +166,9 @@ static struct driver {
     uint64_t shifts;
     uint32_t last;
     uint8_t bits, asked, last_out;
+    // The pins that have it make a step and say which way, and where in a round it is: 256 of a step
+    uint8_t has_steps, step, dir;
+    uint16_t round;
 } drivers[8];
 static uint8_t driver_count;
 
@@ -422,6 +426,16 @@ set(uint8_t pin, uint8_t value)
             events[event_count++].value = value;
         }
     }
+    if (value && !outputs[pin])
+        for (int i = 0; i < driver_count; i++) {
+            struct driver *d = &drivers[i];
+            if (!d->has_steps || d->step != pin)
+                continue;
+            // As Klipper has it: high is down
+            uint16_t by = 1 << (d->registers[0x6c] >> 24 & 15);
+            d->round = (d->round + (outputs[d->dir] ? 1024 - by : by)) & 1023;
+            d->registers[0x6a] = d->round;
+        }
     outputs[pin] = value;
 }
 
@@ -907,6 +921,8 @@ exchange(void)
                 : d->registers[0x10] >> 8 & 0x1f;
             put(&gives, 1);
         }
+        for (int i = 0; i < 8; i++)
+            put(&drivers[i].round, 2);
         put(&behind.says_len, 1);
         put(behind.says, BEHIND);
         behind.says_len = 0;
@@ -1017,7 +1033,13 @@ main(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         int p[5] = { 0, 0, 0, 0, NONE };
         struct driver *d = &drivers[driver_count];
-        if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
+        if (sscanf(argv[i], "steps=%d,%d", &p[0], &p[1]) == 2) {
+            // Of the driver before this
+            d--;
+            d->has_steps = 1;
+            d->step = p[0];
+            d->dir = p[1];
+        } else if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
         else if (sscanf(argv[i], "hx71=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
             cell.is_there = 1;

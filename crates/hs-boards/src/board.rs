@@ -1017,6 +1017,26 @@ impl Board {
         Some((grams, ago as f32))
     }
 
+    /// Finds out where in a round of their magnets the motors of X, Y and Z stand.
+    pub(crate) fn measure(&mut self) {
+        let drivers = self.program.iter_mut().flat_map(|p| &mut p.drivers);
+        drivers
+            .filter(|it| it.motor < 3)
+            .for_each(|it| it.measure());
+    }
+
+    /// Whether all of that is known now, and what it is: see [`Driver::round`](crate::driver::Driver::round).
+    pub(crate) fn rounds(&self, out: &mut [Option<(u16, u16)>; 3]) -> bool {
+        let drivers = self.program.iter().flat_map(|p| &p.drivers);
+        for driver in drivers.filter(|it| it.motor < 3) {
+            match driver.round() {
+                Ok(round) => out[usize::from(driver.motor)] = round,
+                Err(()) => return false,
+            }
+        }
+        true
+    }
+
     /// How many seconds ago what the load cell says has jumped, if it has, and what is on its other channel.
     pub(crate) fn jumped(&mut self, now: u64) -> Option<f32> {
         let clock = self.program.as_mut()?.cell.as_mut()?.jumped()?;

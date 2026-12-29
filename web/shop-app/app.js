@@ -436,6 +436,7 @@ function asks(station, i) {
       cooling: () => box("The laser is not cooled", "Look at the chiller or the pump. The beam went off at once, and the head came to rest a little further on, so a short piece of a line may not be cut.", on(true) + act("cancel", "Give up", "", false), true),
       program: () => (station.blind ? box("It needs your eyes", esc(station.blind), on(true) + act("cancel", "Give up", "", false)) : box("The file asks you to have a look", "", on(true))),
       door: () => box("The door is open", "Shut it, and it carries on by itself.", act("cancel", "Give up", "", false)),
+      power: () => box("The power is going", "Its nozzle is off the print. If the power stays after all, it goes on by itself in a few seconds. If not, it can go on once that is back.", act("cancel", "Give up", "", false)),
       dirty: () => box("The nozzle is not clean", "It touched the bed again and again, and something still hangs on it. Wipe it with a brass brush, and mind that it is hot. Then carry on.", on(true) + act("cancel", "Give up", "", false)),
       "part fan": () => box("The fan for the print does not turn", "It gets power, and says that it stands still. Look whether something holds it, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       "nozzle fan": () => box("The nozzle's own fan does not turn", "Without it the filament melts above the nozzle and blocks it, so the nozzle is off. Look whether something holds the fan, then carry on.", on(true) + act("cancel", "Give up", "", false), true),

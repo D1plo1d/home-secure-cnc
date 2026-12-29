@@ -578,7 +578,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, motor.number, driver);
+                    self.add_driver(oid, motor, driver);
                     for by in select {
                         let known = switches.iter().find(|(known, _)| *known == by.name);
                         let switch = match known {
@@ -610,7 +610,7 @@ impl Program {
                             oid
                         }
                     };
-                    self.add_driver(oid, motor.number, driver);
+                    self.add_driver(oid, motor, driver);
                 }
             }
         }
@@ -740,14 +740,20 @@ impl Program {
         Some(())
     }
 
-    fn add_driver(&mut self, oid: u32, motor: u8, driver: &crate::wiring::Driver) {
+    fn add_driver(
+        &mut self,
+        oid: u32,
+        motor: &crate::wiring::Motor,
+        driver: &crate::wiring::Driver,
+    ) {
         let (address, chain) = match &driver.wires {
             Wires::Uart { address, .. } => (Some(*address), [1, 1]),
             Wires::Spi { chain, .. } => (None, *chain),
         };
         let registers = driver.registers.clone();
-        self.drivers
-            .push(Driver::new([oid, motor.into()], address, chain, registers));
+        let mut new = Driver::new([oid, motor.number.into()], address, chain, registers);
+        new.backwards = motor.dir.inverted;
+        self.drivers.push(new);
     }
 
     /// A pin that others are measured by, once for all of them. Which of the sensors that is.

@@ -1674,6 +1674,7 @@ impl<F: Files> Shop<F> {
         }
         self.rest_bed(i, drive);
         self.put_aside(i, drive);
+        self.goes_on(i, drive);
         let station = &mut self.stations[i];
         let Some(guide) = &mut station.guide else {
             return;

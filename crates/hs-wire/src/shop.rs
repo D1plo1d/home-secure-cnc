@@ -4865,11 +4865,14 @@ pub struct Trail {
     pub heads: Vec<f32>,
     /// Where the file's filaments came from, if somebody had said so.
     pub feeds: Option<Feeds>,
+    /// How high the head itself is, and will be when its motors are switched on again, if that was
+    /// found out while the power went.
+    pub stands: Option<f32>,
 }
 
 impl Trail {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 18;
+    pub const LAST: u32 = 19;
 }
 
 impl Owned for Trail {
@@ -4893,6 +4896,7 @@ impl Owned for Trail {
             128 => To::U32(&mut self.head),
             141 | 138 => To::F32s(&mut self.heads),
             146 => To::Message(self.feeds.get_or_insert_with(Default::default)),
+            157 => To::F32(self.stands.get_or_insert_with(Default::default)),
             _ => return None,
         })
     }
@@ -4916,6 +4920,7 @@ impl Owned for Trail {
         some_u64(out, 16, u64::from(self.head));
         f32::put_all(out, 17, &self.heads);
         if let Some(v) = &self.feeds { put_message(out, 18, v); }
+        if let Some(v) = &self.stands { put_fixed32(out, 19, v.to_bits()); }
     }
 }
 

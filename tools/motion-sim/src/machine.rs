@@ -889,6 +889,7 @@ impl<const N: usize> Machine<N> {
             let now = u64::from(self.ms) * 1000;
             inputs.weighs = boards.boards.weighs(now);
             inputs.jumped = boards.boards.jumped(now);
+            inputs.rounds = boards.boards.rounds(self.controller.rounds());
             inputs.crash = boards.boards.crash(now);
             let shakes = self.controller.shakes();
             let now = u64::from(self.ms) * 1000;
@@ -900,6 +901,13 @@ impl<const N: usize> Machine<N> {
             if let Some((board, fault)) = boards.boards.fault() {
                 self.controller.board_fails(board, fault);
             }
+        }
+        if self.controller.is_cut()
+            && self.outputs != Outputs::default()
+            && let Some(boards) = &mut self.boards
+        {
+            self.outputs = Outputs::default();
+            boards.set(self.ms, &self.outputs, true);
         }
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;

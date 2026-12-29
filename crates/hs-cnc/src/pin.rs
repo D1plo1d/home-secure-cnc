@@ -86,10 +86,13 @@ pub enum Does {
 pub const SWITCHES: usize = FIRST_SWITCHES + MORE_SWITCHES;
 /// The last of those: what further motors have, and then [`Profile::buttons`](crate::Profile).
 pub const MORE_SWITCHES: usize = MORE_MOTORS + BUTTONS;
-/// The most buttons. The last is no button but the door: `[door_sensor]`.
-pub const BUTTONS: usize = DOOR + 1;
+/// The most buttons. The last two are none: the door (`[door_sensor]`), and what says that the power goes
+/// (`[power_panic]`).
+pub const BUTTONS: usize = CUT + 1;
 /// See [`BUTTONS`].
 pub const DOOR: usize = 4;
+/// See [`BUTTONS`].
+pub const CUT: usize = 5;
 /// See [`SWITCHES`].
 pub const FIRST_SWITCHES: usize = 6;
 /// The last of those: what feels the nozzle pressing on it, somewhere beside the bed. Those that

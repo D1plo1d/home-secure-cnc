@@ -154,6 +154,11 @@ impl Registers {
         is.map_or(0, |(_, value)| *value)
     }
 
+    /// How often it halves a whole step fewer than 256 times: nought is 256 of them, and eight one.
+    pub fn parts(&self) -> u32 {
+        self.get("mres").min(8)
+    }
+
     fn field(&self, name: &str) -> Option<(u8, u32)> {
         let table = &TABLES[usize::from(self.kind)];
         let field = table.fields.iter().find(|field| field.0 == name)?;

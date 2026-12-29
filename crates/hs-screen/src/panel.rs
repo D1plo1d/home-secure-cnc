@@ -1081,6 +1081,11 @@ impl<F: Files> On<'_, F> {
                 let text = "Shut it, and it carries on by itself.";
                 self.say("The door is open", text, false, &choices);
             }
+            Reason::Power => {
+                let text = "Its nozzle is off the print. It goes on by itself if the power stays.";
+                let give_up = (Look::Side, "Give up", Act::Show(Page::GiveUp));
+                self.say("The power is going", text, false, &[give_up]);
+            }
             Reason::Dirty => {
                 let choices = [
                     (Look::Main, "Carry on", resume),

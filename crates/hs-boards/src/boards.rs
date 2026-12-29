@@ -58,6 +58,8 @@ pub struct Boards {
     /// What is measured by one of their accelerometers, and whether that has said anything yet.
     shaking: Option<Shaking>,
     shakes: bool,
+    /// See [`Self::rounds`].
+    rounds: u32,
 }
 
 impl Boards {
@@ -76,6 +78,7 @@ impl Boards {
             Board::new(i as u8, way, motors, wiring.pulls, now)
         });
         let mut out = Self {
+            rounds: 0,
             boards: boards.collect(),
             takes: wiring.takes(),
             wiring: wiring.clone(),
@@ -323,6 +326,18 @@ impl Boards {
     /// For how long the head has been held up in a print, for `Inputs::crash`.
     pub fn crash(&self, now: u64) -> Option<f32> {
         self.boards.iter().find_map(|board| board.crash(now))
+    }
+
+    /// For `Inputs::rounds`: where in a round of their magnets the motors of X, Y and Z stand, from the time on that
+    /// `Controller::rounds` is another number.
+    pub fn rounds(&mut self, wanted: u32) -> Option<[Option<(u16, u16)>; 3]> {
+        if core::mem::replace(&mut self.rounds, wanted) != wanted {
+            self.boards.iter_mut().for_each(Board::measure);
+            return None;
+        }
+        let mut out = [None; 3];
+        let known = |board: &Board| board.rounds(&mut out);
+        (self.boards.iter().all(known) && wanted > 0).then_some(out)
     }
 
     /// For `Inputs::jumped`: how many seconds ago the filament has shown that it is stuck.
