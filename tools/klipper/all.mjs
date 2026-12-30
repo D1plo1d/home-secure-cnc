@@ -176,7 +176,7 @@ faulty_region_1_max: 120, 60
 [angle shaft]
 sensor_type: tle5012b
 cs_pin: PB12
-stepper: stepper_x0
+stepper: stepper stepper_t0_x
 calibrate:
 	550.0,226.0,65439.0,65117.0,
 	64793.0,64471.0,64147.0,63825.0
