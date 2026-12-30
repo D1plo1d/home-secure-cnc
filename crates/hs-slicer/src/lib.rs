@@ -31,6 +31,10 @@ const PARTS: &[(&str, &[u8])] = &[
     part!("macros.js"),
     #[cfg(feature = "drives")]
     part!("klipper.json"),
+    #[cfg(feature = "drives")]
+    part!("prusa.js"),
+    #[cfg(feature = "drives")]
+    part!("prusa.json"),
     #[cfg(feature = "relay")]
     part!("relay.js"),
     #[cfg(feature = "relay")]
@@ -141,7 +145,7 @@ mod tests {
     #[test]
     fn is_small() {
         let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
-        assert!(size < 110_000, "{size}");
+        assert!(size < 145_000, "{size}");
     }
 
     /// Every one of Klipper's settings that is offered is one that the firmware

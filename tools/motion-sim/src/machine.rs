@@ -416,6 +416,8 @@ pub struct Machine<const N: usize = 128> {
     pub walls: Vec<[[f64; 2]; 2]>,
     /// Where the head is stopped as it goes towards the front: that far to either side of there, in millimetres.
     pub docks: Vec<[f64; 3]>,
+    /// Where X and Y end on the side where they are not home, if they do.
+    pub far_ends: [Option<f64>; 2],
     /// How many grams it takes to push the nozzle a millimetre into the bed, for a load cell, and
     /// the most that it was pushed.
     pub stiff: f64,
@@ -565,6 +567,7 @@ impl<const N: usize> Machine<N> {
             was: [0.0; 2],
             walls: Vec::new(),
             docks: Vec::new(),
+            far_ends: [None; 2],
             stiff: 2000.0,
             nozzle: [0.0; 3],
             leans: 0.0,
@@ -1032,7 +1035,16 @@ impl<const N: usize> Machine<N> {
                 let in_dock = |dock: &[f64; 3]| {
                     (at[0] - dock[0]).abs() < dock[2] && at[1] <= dock[1] && went[1] < -0.02
                 };
-                let in_dock = self.docks.iter().any(in_dock);
+                let ends = |i: usize| {
+                    let out = if self.profile.home[i].at_max {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let is_there = |end: f64| (at[i] - end) * out >= 0.0 && went[i] * out > 0.02;
+                    self.far_ends[i].is_some_and(is_there)
+                };
+                let in_dock = ends(0) || ends(1) || self.docks.iter().any(in_dock);
                 let pushes = in_dock || pushes(0) || pushes(1);
                 (at_end[0], at_end[1]) = (pushes, pushes);
                 let rough = &mut self.rough;

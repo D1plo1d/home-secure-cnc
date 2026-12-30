@@ -19,7 +19,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
-use hs_boards::{BOARDS, Boards, Print, Program, Salt, Wiring, Words};
+use hs_boards::{BOARDS, Boards, Print, Program, Salt, Tag, Wiring, Words};
 use hs_cnc::{
     Ahead, Answer, Ask, Bed, Colour, Command, MEASURED, Order, Place, Refusal, Settings, Shaken,
     Status,
@@ -89,6 +89,9 @@ struct Post {
     salt: Option<Salt>,
     print: Option<(Salt, Option<Print>)>,
     coil: Option<Vec<i32>>,
+    /// What the tag of the spool says that is in front of its reader, and how much of which is gone, to be written on it.
+    tag: Option<Tag>,
+    tag_used: Option<([u8; 8], f32)>,
     /// Whether the core with the network has been here since last asked.
     alive: bool,
     /// The USB port, once it is known that a board of the printer's own is on it.
@@ -169,6 +172,8 @@ impl Link {
             skips: false,
             salt: None,
             coil: None,
+            tag: None,
+            tag_used: None,
             print: None,
             alive: false,
             port: None,
@@ -331,6 +336,16 @@ impl Link {
         self.with(|post| {
             post.salt = salt;
             post.print.take()
+        })
+    }
+
+    /// Hands on what a tag says, and takes what is to be written on it.
+    pub fn say_tag(&self, tag: Option<&Tag>) -> Option<([u8; 8], f32)> {
+        self.with(|post| {
+            if post.tag.as_ref() != tag {
+                post.tag = tag.cloned();
+            }
+            post.tag_used.take()
         })
     }
 
@@ -551,6 +566,18 @@ impl Drive for Remote {
 
     fn coil(&mut self) -> Option<Vec<i32>> {
         self.link.with(|post| post.coil.take())
+    }
+
+    fn tag(&self, known: &mut Option<Tag>) {
+        self.link.with(|post| {
+            if *known != post.tag {
+                known.clone_from(&post.tag);
+            }
+        });
+    }
+
+    fn tag_used(&mut self, uid: [u8; 8], grams: f32) {
+        self.link.with(|post| post.tag_used = Some((uid, grams)));
     }
 
     fn wants_print(&self) -> Option<Salt> {

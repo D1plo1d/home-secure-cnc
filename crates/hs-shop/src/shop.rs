@@ -86,6 +86,11 @@ pub trait Drive {
     fn coil(&mut self) -> Option<Vec<i32>> {
         None
     }
+    /// What the tag of the spool says that is in front of its reader, if that is not what is known:
+    /// `hs_boards::Boards::tag`.
+    fn tag(&self, _known: &mut Option<hs_boards::Tag>) {}
+    /// So many grams of the one with that number are gone, all in all: `hs_boards::Boards::is_used`.
+    fn tag_used(&mut self, _uid: [u8; 8], _grams: f32) {}
     /// Which firmware of a board of Prusa's is to be made out, if one asks for that:
     /// `hs_boards::Boards::wants`.
     fn wants_print(&self) -> Option<hs_boards::Salt> {
@@ -617,6 +622,9 @@ pub struct Station {
     pub(crate) anyway: Option<u32>,
     /// The roll whose filament somebody has pulled out without a word.
     pub off: Option<RollId>,
+    /// The tag that is in front of its reader, and how much is gone of that by what it was told last, in grams.
+    pub tag: Option<hs_boards::Tag>,
+    pub(crate) tag_told: Option<f32>,
     /// Its switch sees no filament.
     pub(crate) out: bool,
     /// What its motor had pushed at the last look, and how much of it is not written down
@@ -697,6 +705,8 @@ impl Station {
             next: None,
             anyway: None,
             off: None,
+            tag: None,
+            tag_told: None,
             out: false,
             fed: None,
             unwritten: 0.0,
@@ -812,6 +822,8 @@ pub struct Shop<F> {
     /// What others can do something about, and have not been told.
     pub(crate) happened: Vec<&'static str>,
     pub(crate) people: Option<alloc::boxed::Box<hs_access::People>>,
+    /// What has come so far of settings that are too long for one request.
+    pub(crate) typed: String,
     /// Somebody at what a board of this machine wants to know: `see_to_stock`.
     stock: Option<(usize, Stock)>,
     /// The machines.
@@ -912,6 +924,7 @@ impl<F: Files> Shop<F> {
         Self {
             people: None,
             happened: Vec::new(),
+            typed: String::new(),
             stock: None,
             most_machines: count,
             relays: false,
@@ -1716,6 +1729,7 @@ impl<F: Files> Shop<F> {
 
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
         self.see_to_stock(i, drive);
+        self.see_to_tag(i, drive);
         if let Some(beyond) = drive.beyond().filter(|beyond| beyond.there) {
             self.hear_places(i, &beyond.places);
         }
@@ -2396,11 +2410,14 @@ impl<F: Files> Shop<F> {
         if !station.is_guided() {
             return self.is_loaded(i, spot, to);
         }
+        self.heed_tag(i, to);
+        let hot = |id: Option<RollId>| id.and_then(|id| self.roll(id)).map_or(0.0, |roll| roll.hot);
+        let hots = [hot(self.stations[i].spots[spot].roll), hot(to)];
         let roll = to.and_then(|id| Some((self.roll(id)?.material.clone(), id)));
         let station = &mut self.stations[i];
         let on = &station.spots[spot];
         let (head, from) = ((!is_one).then_some(on.at), on.loaded.as_ref());
-        station.guide = Guide::new(spot, head, from, roll, station.config.way, drive);
+        station.guide = Guide::new((spot, head), from, roll, hots, station.config.way, drive);
         let started = station.guide.is_some();
         if started {
             station.off = None;
@@ -2474,6 +2491,7 @@ impl<F: Files> Shop<F> {
         let old = self.stations[i].spots[spot].roll.take();
         self.take_off(old, false);
         self.leave_others(i, spot, id);
+        self.heed_tag(i, id);
         let material = id.and_then(|id| self.roll(id)).map(|r| r.material.clone());
         let station = &mut self.stations[i];
         let on = &mut station.spots[spot];

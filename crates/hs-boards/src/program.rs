@@ -586,7 +586,11 @@ impl Program {
             maker.tell(Say::ConfigBehind, &parts, &[])?;
             words.can(Say::Behind).then_some(())?;
             words.tells(Hear::Behind).then_some(())?;
-            out.behind = Some(Behind::new(behind.set));
+            let mut it = Behind::new(behind.set);
+            if !words.knows(Say::PartBehind) || !words.knows(Say::LongBehind) {
+                it.has_no_tags();
+            }
+            out.behind = Some(it);
         }
         if let Some((reset, step)) = &board.head {
             for say in [

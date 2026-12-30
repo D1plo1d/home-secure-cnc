@@ -37,6 +37,18 @@ function heard(bytes) {
 // Asks this device something, whatever device it is about.
 const askHere = async (what, about = {}) => heard(new Uint8Array(await send(joined([[MACHINE], encode(messages.Request, { [what]: about })]))));
 /** Asks the device that it is about: a `Request` of `proto/shop.proto`, by the name of its field. */
+/** Tells a device what a machine is. Settings that are longer than a request may be go there in pieces. */
+async function setUp(all) {
+  const PIECE = 24000, bytes = new TextEncoder().encode(all.settings), whole = new TextDecoder();
+  let before = 0;
+  // A letter may be several bytes: what is cut off of one goes with the next piece.
+  for (let at = 0; bytes.length - at > PIECE; at += PIECE) {
+    const settings = whole.decode(bytes.subarray(at, at + PIECE), { stream: true });
+    await ask("setUp", { machine: all.machine, settings, more: true, before });
+    before += new TextEncoder().encode(settings).length;
+  }
+  return ask("setUp", { ...all, settings: before ? new TextDecoder().decode(bytes.subarray(before)) : all.settings, before });
+}
 async function ask(what, about = {}) {
   const [device, exact] = addressed(about);
   if (!device) return askHere(what, exact);
@@ -572,7 +584,7 @@ function liveLine(station) {
     if (live.open) parts.push(`<span class="hot">the lid is open</span>`);
     if (live.uncooled) parts.push(`<span class="hot">it is not cooled</span>`);
   }
-  if (live.doorOpen) parts.push(`<span class="hot">the door is open</span>`);
+  if (live.doorOpen) parts.push(`<span class="hot">the door is open${(live.nozzle || live.heat)[0] >= 290 ? ": do not reach in, the nozzle burns badly" : ""}</span>`);
   if (live.chamberHot) parts.push(`<span class="hot">${live.chamberHot > 1 ? "the chamber is far too hot: everything that heats is off" : "the chamber is too hot: its fans go as fast as they can"}</span>`);
   if (live.still) parts.push(`<span class="hot">${live.still.map((name) => esc(name === "fan" ? "the fan for the print" : name === "nozzle fan" ? "the nozzle's own fan" : name.replace(/^\S+ /, "").replace(/_/g, " "))).join(", ")} ${live.still.length > 1 ? "do" : "does"} not turn</span>`);
   if (live.spin) parts.push(`${Math.round(Math.abs(live.spin))} turns/min`);
@@ -1191,7 +1203,7 @@ function stationSheet(i) {
     ${prints && live.state !== "stopped" ? `<div class="group"><button style="width:100%;text-align:left" data-act="macros" data-i="${i}">Macros<p class="muted small">${station.macros ? "Run one of its macros, or a line of G-code" : "Run a line of G-code"}</p></button></div>` : ""}
     ${station.own ? `<div class="group">${picks && shop.slicer && !station.at.device ? `<button style="width:100%;text-align:left" data-act="jig" data-i="${i}">Tapes and boards<p class="muted small">Where the needle finds them</p></button>` : ""}${station.cura && shop.slicer ? `<button style="width:100%;text-align:left" data-act="slicing" data-i="${i}">Slicing profile<p class="muted small">${changesIn(station.slicing)}</p></button>` : ""}
       <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="details">Settings<p class="muted small">${prints ? "Name, size, nozzle, motors and heaters" : "Name, size and motors"}. A print head, a laser or a spindle can be added</p></button>
-      <button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>
+      ${station.model.startsWith("COREONE") && station.macros ? "" : `<button style="width:100%;text-align:left" data-act="setup" data-i="${i}" data-at="check">Check its motors and switches</button>`}
       <button class="danger" style="width:100%;text-align:left" data-act="unset" data-i="${i}">${leaving === i ? `Yes, take ${esc(station.name)} away` : "Take it away"}</button></div>` : ""}
     ${live.state === "stopped" ? "" : `<button class="main stop" data-act="stop" data-i="${i}">Stop everything now</button>`}`;
 }
@@ -1470,6 +1482,7 @@ const typedGrams = (id) => { const grams = Number($(id)?.value.replace?.(",", ".
 // The new roll that a person has described: how much is on it, in millimetres, and what
 // a metre of it weighs, in grams.
 function newRoll() {
+  if (choice.tag) { const { brand, name, full = 0, weight = 0, left, hot, uid } = choice.tag; return { name: [name.startsWith(brand) ? "" : brand, name].filter(Boolean).join(" "), full, weight: weight || weightOf(choice.kind), left, tag: uid, hot }; }
   const found = scanned?.found, weight = found?.kind === choice.kind && found.weight || weightOf(choice.kind);
   const empty = typedGrams("scale"), left = choice.size === "other" ? (empty && found?.empty ? Math.max(0, empty - found.empty) : typedGrams("grams")) : choice.size;
   const full = found?.grams || left, mm = (grams) => (grams === null || !weight ? null : grams / weight * 1000);
@@ -1478,9 +1491,30 @@ function newRoll() {
 // The roll that is chosen, for a machine: as its device knows it, or with all that there is
 // to say of it.
 function chosen(i) {
-  const { roll } = choice, { kind, colour, finish = "" } = roll || choice, { id, name = "", full, weight, left } = roll || newRoll();
+  const { roll } = choice, { kind, colour, finish = "" } = roll || choice, { id, name = "", full, weight, left, tag = "", hot } = roll || newRoll();
   const material = { kind, colour, finish };
-  return roll && roll.device === shop.stations[i].at.device ? { material, known: id } : { material, new: { id, name: short(name), size: { full, weight }, left } };
+  return roll && roll.device === shop.stations[i].at.device ? { material, known: id } : { material, new: { id, name: short(name), size: { full, weight }, left, tag: bytesOf(tag), hot } };
+}
+// What the printer's reader has in front of it: the roll that this is, if it is known, or what its tag says.
+function ofTag(i) {
+  const { tag } = shop.stations[i];
+  if (!tag?.kind) return null;
+  const roll = rolls.find((r) => r.tag === tag.uid && !r.on);
+  return roll ? { roll } : { roll: null, tag, kind: tag.kind, colour: tag.colour || "", finish: tag.finish, size: null };
+}
+// Once it is known which rolls there are: the one in front of the reader, unless something else was said meanwhile.
+function takesTag(i) {
+  const mine = choice;
+  if (!into) Object.assign(choice, ofTag(i));
+  getRolls().then(() => { if (!into && choice === mine && choice.tag) { Object.assign(choice, ofTag(i)); sheet?.(); } }).catch(() => {});
+}
+const isTag = (i) => { const { tag } = shop.stations[i]; return !!tag && (choice.tag?.uid || choice.roll?.tag) === tag.uid; };
+function tagLine(i) {
+  const { tag } = shop.stations[i];
+  if (!tag || into) return "";
+  if (!tag.kind) return `<p class="small muted">There is a tag in front of the printer's reader that says nothing about filament.</p>`;
+  const left = leftWords(tag);
+  return `<div class="needs" style="margin:.6rem 0"><h3>${esc([tag.name.startsWith(tag.brand) ? "" : tag.brand, tag.name].filter(Boolean).join(" ") || materialName(tag))}</h3><p class="small">${material(tag)}${left ? ` · ${left}` : ""}<br>That is what the tag of the spool in front of the printer says.${left ? " What is used is counted on it, too." : ""}</p></div>${isTag(i) ? "" : `<div class="actions" style="margin:.4rem 0 1rem"><button class="side" data-act="tag" data-i="${i}">It is this one</button></div>`}`;
 }
 async function putOn(i, what) {
   const { roll } = choice, to = { ...chosen(i), spot: into };
@@ -1532,11 +1566,12 @@ function materialSheet(i) {
     // Its switch feels some that nobody has said anything about.
     const { roll } = choice, inside = said || live.filament && !loaded && !into, there = (kind) => `<button class="${kind}" data-act="loaded" data-i="${i}">It is in there already</button>`;
     return `${heading(said ? `What is in ${esc(name) || "it"}?` : name ? `What goes into ${esc(name)}?` : "What are you loading?", "Cancel")}
+      ${tagLine(i)}
       ${rolls.some((r) => !r.on) ? `<label class="field"><span>A roll that was on before: the letters on it</span><input type="text" id="roll-id" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><div id="roll-list" class="group">${rollList()}</div>${roll ? "" : `<p class="small muted" style="margin-top:1rem">Or a new one</p>`}` : ""}
       ${roll ? `<div class="actions"><button class="side" data-act="roll-none">It is another</button></div>` : `${shop.slicer ? scanLine() : ""}<div class="kinds">${[...new Set([...KINDS, choice.kind])].map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${choice.kind === k}">${k}</button>`).join("")}</div>
       <p class="small muted">Colour</p><div class="kinds">${Object.entries({ ...(choice.colour && !COLOURS[choice.colour] ? { [choice.colour]: colourName(choice.colour) } : {}), ...COLOURS }).map(([hex, name]) => `<button class="colour" style="background:${hex}" data-act="colour" data-colour="${hex}" aria-pressed="${choice.colour === hex}" aria-label="${name}"></button>`).join("")}</div>
       ${choice.wanted?.finish || choice.finish ? `<p class="small muted">How it looks</p><div class="kinds">${["", ...new Set([choice.wanted?.finish, choice.finish].filter(Boolean))].map((f) => `<button data-act="finish" data-finish="${esc(f)}" aria-pressed="${(choice.finish || "") === f}">${f ? esc(f.replace(/^./, (c) => c.toUpperCase())) : "Plain"}</button>`).join("")}</div>` : ""}
-      ${sizes()}`}
+      ${choice.tag?.full ? "" : sizes()}`}
       <div class="actions">${said ? "" : `<button class="${inside ? "side" : "main"}" data-act="load" data-i="${i}">Load ${roll ? esc(roll.id) : esc(materialName(choice))}</button>`}${said ? there("main").replace("It is in there already", `${roll ? esc(roll.id) : esc(materialName(choice))} is in it`) : inside ? there("main") : ""}</div>
       <div class="actions">${inside ? "" : there("side")}${loaded ? `<button class="side" data-act="unload" data-i="${i}">${said ? "Nothing is in it" : `Only take out the ${esc(materialName(loaded))}`}</button>` : ""}</div>`;
   }
@@ -2150,7 +2185,7 @@ async function serve(mine, m, going) {
   if (typeof m.keep === "string" && machine !== undefined) {
     const { name, model, cura, slicing, sheets } = shop.stations[machine], settings = await ask("settings", { machine });
     // What each slicer knows of a machine is its own.
-    await ask("setUp", { machine, name, model, cura, slicing: slicingWith(mine.what !== "print" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
+    await setUp({ machine, name, model, cura, slicing: slicingWith(mine.what !== "print" ? { slicing, sheets: m.keep } : { slicing: m.keep && `${mine.name}\n${m.keep}`, sheets }), settings });
     return look();
   }
   throw new Error("The app does not know what that is");
@@ -2390,12 +2425,12 @@ const ACTS = {
   },
   "lock-screen": (d) => askHere("lockScreen", +d.lock),
   guide: (d) => open(() => materialSheet(+d.i)),
-  material: (d) => { scanned = null; keeps = false; into = +(d.spot || 0); const { loaded } = spotsOf(shop.stations[d.i])[into], m = loaded || shop.stations[d.i].live.due || choice; choice = { kind: m.kind, colour: m.colour, finish: m.finish || "", size: null, roll: null, wanted: loaded }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  material: (d) => { scanned = null; keeps = false; into = +(d.spot || 0); const { loaded } = spotsOf(shop.stations[d.i])[into], m = loaded || shop.stations[d.i].live.due || choice; choice = { kind: m.kind, colour: m.colour, finish: m.finish || "", size: null, roll: null, wanted: loaded }; takesTag(+d.i); open(() => materialSheet(+d.i)); },
   label: putLabel, labels: () => { drawn = null; getRolls().catch(() => {}); open(labelSheet); },
   "label-size": (d) => ask("label", { width: d.w, height: d.h }),
   "label-other": async () => { const [w, h] = ["width", "height"].map((what) => Math.round(typedGrams(`label-${what}`) || 0)); if (!w || !h) return; if (![w, h].every((v) => v >= 10 && v <= 200)) return toast("Labels are from 10 to 200 mm"); document.activeElement?.blur?.(); await ask("label", { width: w, height: h }); },
-  size: (d) => { const size = d.size === "other" ? "other" : +d.size; choice.size = choice.size === size ? null : size; sheet?.(); },
-  "roll-pick": (d) => { choice.roll = findRoll(d); scanned = null; sheet?.(); }, "roll-none": () => { choice.roll = null; if ($("roll-id")) $("roll-id").value = ""; sheet?.(); },
+  size: (d) => { choice.tag = null; const size = d.size === "other" ? "other" : +d.size; choice.size = choice.size === size ? null : size; sheet?.(); },
+  "roll-pick": (d) => { choice.roll = findRoll(d); scanned = null; sheet?.(); }, "roll-none": () => { choice.roll = choice.tag = null; if ($("roll-id")) $("roll-id").value = ""; sheet?.(); },
   rolls: () => { rolls = []; getRolls().catch(() => {}); open(rollsSheet); }, roll: (d) => { forgettingRoll = false; open(() => rollSheet(d)); },
   "roll-left": async (d) => { const roll = findRoll(d), grams = typedGrams("roll-grams"); if (grams === null) return; await askRoll(roll, "rollLeft", { left: grams / roll.weight * 1000 }); toast("It is counted from there"); await getRolls(); open(rollsSheet); },
   "roll-forget": async (d) => { if (!forgettingRoll) { forgettingRoll = true; sheet?.(); return; } forgettingRoll = false; await askRoll(findRoll(d), "forgetRoll"); await getRolls(); open(rollsSheet); },
@@ -2406,7 +2441,7 @@ const ACTS = {
   hand: (d) => filament(d.i, { byHand: d.hand }), go: (d) => filament(d.i, { go: {} }),
   swaps: (d) => filament(d.i, { swaps: !shop.stations[d.i].swaps }), anyway: (d) => filament(d.i, { startAnyway: {} }), "carry-on": (d) => filament(d.i, { carryOn: {} }),
   off: (d) => filament(d.i, { offSeen: d.empty }), "guide-keep": () => { keeps = true; sheet?.(); },
-  finish: (d) => { choice.finish = d.finish; sheet?.(); },
+  finish: (d) => { choice.tag = null; choice.finish = d.finish; sheet?.(); },
   book: async (d) => { close(); await (await script("assembly.js", "hsAssembly")).build(+d.id, d.set === undefined ? undefined : +d.set); },
   set: (d) => { spoiling = null; open(() => setSheet(+d.id, +d.set)); },
   // Twice, as it means that something is made again.
@@ -2420,9 +2455,10 @@ const ACTS = {
   },
   next: (d) => { into = 0; return filament(d.i, { next: {} }).then(async () => { await look(); open(() => materialSheet(+d.i)); }); },
   "may-ask": (d) => { const { wish } = shop.packages.find((x) => x.id === +d.id).parts.find((x) => x.id === +d.part); return changePart(d.id, d.part, { wish: { ...sameWish(wish), asLoaded: false } }); },
-  kind: (d) => { choice.kind = d.kind; sheet?.(); }, colour: (d) => { choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
+  tag: (d) => { scanned = null; Object.assign(choice, ofTag(+d.i)); sheet?.(); },
+  kind: (d) => { choice.kind = d.kind; choice.tag = null; sheet?.(); }, colour: (d) => { choice.tag = null; choice.colour = choice.colour === d.colour ? "" : d.colour; sheet?.(); },
   load: (d) => { keeps = false; return putOn(d.i, "change"); }, loaded: (d) => { const done = putOn(d.i, "isLoaded"); close(); return done; }, unload: (d) => { const done = filament(d.i, { change: { spot: into } }); if (shop.stations[d.i].said) close(); return done; },
-  "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted, spot } = shop.stations[d.i].wants; into = spot; choice = { ...wanted, size: null, roll: null, wanted }; getRolls().catch(() => {}); open(() => materialSheet(+d.i)); },
+  "load-wanted": (d) => { scanned = null; keeps = false; const { material: wanted, spot } = shop.stations[d.i].wants; into = spot; choice = { ...wanted, size: null, roll: null, wanted }; takesTag(+d.i); open(() => materialSheet(+d.i)); },
   "guide-next": async (d) => { await filament(d.i, d.empty === undefined ? { done: {} } : { takenAway: d.empty }); keeps = false; await look(); },
   "guide-more": (d) => filament(d.i, { more: {} }), "guide-stop": (d) => { close(); return filament(d.i, { leaveIt: {} }); },
   package: (d) => open(() => packageSheet(+d.id)),
@@ -2459,7 +2495,7 @@ async function counted(what, now, next, request) {
   asked.set(what, { to, at: Date.now() });
   try { return await request(to); } catch (e) { asked.delete(what); throw e; }
 }
-const LOCAL = new Set(["let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
+const LOCAL = new Set(["tag", "let-watch", "strand", "farm", "farm-pick", "farm-more", "printer", "line-more", "job", "leave", "eye", "sight", "sight-is", "sight-again", "sight-other", "sight-keep", "look-through", "lapses", "lapse", "lapse-save", "setup", "slicing", "jig", "make-with", "slicer", "slicer-get", "slicer-new", "slicer-file", "slicer-anyway", "slicer-leave", "scan-forget", "close", "open", "reach", "guide", "material", "load-wanted", "size", "rolls", "roll", "labels", "roll-pick", "roll-none", "guide-keep", "kind", "colour", "finish", "package", "set", "book", "wish", "add-stop", "together", "pack-copies", "file-copies"]);
 
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-act]");

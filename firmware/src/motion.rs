@@ -1218,6 +1218,9 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             if let Some((salt, print)) = link.say_salt(boards.wants()) {
                 boards.made_out(salt, print);
             }
+            if let Some((uid, grams)) = link.say_tag(boards.tag()) {
+                boards.is_used(uid, grams);
+            }
             if let Some(samples) = boards.coil() {
                 link.say_coil(samples);
             }

@@ -34,6 +34,24 @@ for way in can serial; do
   cd "$to"
   if [ -n "$prusa" ]; then
     patch --quiet -p1 < "$prusa"
+    # What `add.sh` needs of the other one.
+    cat > src/generic/puppybus.h <<'HEAD'
+#ifndef PUPPYBUS_H
+#define PUPPYBUS_H
+#include <stdint.h>
+#define PUPPYBUS_XFER_MAX 72
+struct task_wake;
+int puppybus_xfer_start(const uint8_t *tx, uint_fast8_t len, struct task_wake *wake);
+int puppybus_xfer_sent(uint32_t *end_time);
+uint_fast8_t puppybus_xfer_read(const uint8_t **rx);
+void puppybus_xfer_end(void);
+#endif
+HEAD
+  fi
+  if [ -f src/generic/puppybus.h ]; then
+    rm -f src/puppybus_long.c
+    "$here/tools/printers/prusa/xbuddy/add.sh" .
+    long="CFLAGS += -DHAS_LONG=1"
   fi
   # Klipper's own simulator has no bus. What it had for a chip stays there and is not built.
   chip=src/simulator
@@ -43,6 +61,7 @@ dirs-y += src/simulator src/generic lib/fast-hash
 CFLAGS += -Ilib/fast-hash
 src-y += simulator/board.c generic/crc16_ccitt.c generic/alloc.c generic/timer_irq.c
 MAKE
+  echo "${long:-}" >> $chip/Makefile
   if [ $way = can ]; then
     echo "src-y += generic/canserial.c generic/canbus.c ../lib/fast-hash/fasthash.c" >> $chip/Makefile
     sed -i '/config SERIAL/,/default y/d' $chip/Kconfig

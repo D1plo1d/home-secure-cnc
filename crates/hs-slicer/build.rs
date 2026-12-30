@@ -29,6 +29,7 @@ fn main() {
     for (name, path) in [
         ("setup.js", "shop-app/setup.js"),
         ("relay.js", "shop-app/relay.js"),
+        ("prusa.js", "shop-app/prusa.js"),
         ("bgcode.js", "shop-app/bgcode.js"),
         ("scan.js", "shop-app/scan.js"),
         ("drawing.js", "cutter/drawing.js"),
@@ -55,6 +56,21 @@ fn main() {
         }
         fs::write(out.join(format!("{name}.gz")), gzip(text.as_bytes())).expect("room");
     }
+
+    // The settings of a CORE One that is driven in place of Prusa's firmware, each file by its name.
+    let from = Path::new("../../tools/printers/prusa");
+    println!("cargo:rerun-if-changed={}", from.display());
+    let mut all = serde_json::Map::new();
+    for file in fs::read_dir(from).expect("the settings") {
+        let path = file.expect("a file").path();
+        if path.extension().is_some_and(|it| it == "cfg") {
+            let name = path.file_name().expect("it has one").to_string_lossy();
+            let text = fs::read_to_string(&path).expect("it is text");
+            all.insert(name.into(), text.into());
+        }
+    }
+    let text = Value::Object(all).to_string();
+    fs::write(out.join("prusa.json.gz"), gzip(text.as_bytes())).expect("room");
 }
 
 /// The newest release of a slicer: the whole file, as `<name>.slicer`, and its record alone.
