@@ -144,3 +144,114 @@ fn belts_are_shaken_at_their_pitch() {
     presses(&mut m, "It swings the widest now");
     assert!(asks(&m).unwrap().contains("The belts"), "{:?}", asks(&m));
 }
+
+/// Prints a line and a bit, and is over.
+fn job(more: &str) -> String {
+    format!(
+        "G90\nM83\nM109 S215\nG28\nG1 E-2 F2400\nG1 Z0.3 F600\nG1 X50 Y50 F9000\nG1 E2 F2400\nG1 X90 E2 F1800\n{more}\
+         G1 E-0.8 F2400\nG1 Z30 F720\nM104 S0\nG1 X200 F9000\nM84 X Y E\n"
+    )
+}
+
+/// How far the filament goes back and in again: where it turns round, from where it was at first.
+fn turns(m: &mut Machine, from: f64, seconds: u32, done: impl Fn(&Machine) -> bool) -> Vec<f64> {
+    let (mut out, mut last, mut up) = (Vec::new(), m.position()[3], None);
+    for _ in 0..seconds * 1000 {
+        if done(m) {
+            break;
+        }
+        m.step();
+        let now = m.position()[3];
+        if (now - last).abs() > 0.02 {
+            if up.is_some_and(|up| up != (now > last)) {
+                out.push(((last - from) * 10.0).round() / 10.0);
+            }
+            (up, last) = (Some(now > last), now);
+        }
+    }
+    out
+}
+
+#[test]
+fn a_nozzle_is_empty_between_two_prints() {
+    let over = |m: &Machine| m.controller.status().state == State::Idle && !m.macros.wants();
+    for (text, by) in [(ONE, 47.0), (L, 47.0)] {
+        let Some(mut m) = printer(text) else { return };
+        m.start(&job(""));
+        let went = turns(&mut m, 0.0, 900, over);
+        m.run(10);
+        println!("{went:?}");
+        assert_eq!(m.controller.status().ended, Some(hs_cnc::Ended::Done));
+        // What was back in the end is pushed in, and then it goes to and fro as Prusa's does.
+        assert_eq!(went[3..], [10.0, -44.9, -25.1, -45.0, 10.0, -45.0, -25.0]);
+        let e = m.position()[3];
+        assert!((e - (2.0 - by)).abs() < 0.1, "{e}");
+        assert!(
+            m.macros
+                .kept()
+                .contains(&format!("'filament_pulled': [{by:.1}, ")),
+            "{}",
+            m.macros.kept()
+        );
+        assert_eq!(m.controller.status().pulled.by[0], by as f32);
+
+        // The power is off meanwhile.
+        let kept = m.macros.kept();
+        let mut m = printer(text).unwrap();
+        m.macros.restore(&kept);
+        m.run(3000);
+        assert_eq!(m.controller.status().pulled.by[0], by as f32);
+        // It is not pulled back any further before it is pushed in, and nothing is missing where it prints.
+        m.start(&job("M400\nG4 P100\n"));
+        let is_there = |m: &Machine| {
+            let [x, y, z, _] = m.position();
+            (x - 89.0).abs() < 0.5 && (y - 50.0).abs() < 0.1 && z < 0.5
+        };
+        let went = turns(&mut m, 0.0, 900, is_there);
+        println!("{went:?}");
+        assert!(went.is_empty(), "{went:?}");
+        let e = m.position()[3];
+        assert!((e - (by + 4.0)).abs() < 0.2, "{e}");
+        assert_eq!(m.controller.status().pulled.by[0], 0.0);
+
+        // Given up in the middle.
+        m.controller.command(Command::Cancel).unwrap();
+        assert!(m.until(900, over));
+        m.run(10);
+        assert_eq!(m.controller.status().ended, Some(hs_cnc::Ended::Cancelled));
+        assert_eq!(m.controller.status().pulled.by[0], by as f32);
+        let e = m.position()[3];
+        assert!((3.0..5.0).contains(&e), "{e}");
+
+        // Somebody pushes some through.
+        m.blocks[0].set(210.0);
+        m.run(3000);
+        m.controller.command(Command::Extrude(5.0, 5.0)).unwrap();
+        m.run(15_000);
+        let after = m.position()[3];
+        assert!((after - e - by - 5.0).abs() < 0.1, "{e} {after}");
+        assert_eq!(m.controller.status().pulled.by[0], 0.0);
+    }
+}
+
+#[test]
+fn what_is_still_in_the_nozzle_is_pulled_back_before_it_is_cleaned() {
+    let clean = "G90\nM83\nM109 S170\nG28\nG29 P9 X208 Y-2.5 W32 H4\n";
+    for (kind, by) in [("PLA", 20.0), ("TPU 95A", 0.0)] {
+        let Some(mut m) = printer(ONE) else { return };
+        m.macros.loads([(kind, 215.0)].into_iter());
+        m.run(1500);
+        m.controller
+            .command(Command::Pulled([
+                0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
+            ]))
+            .unwrap();
+        m.start(clean);
+        // It feels the bed at the front of it before that, for the sheet.
+        let over = |m: &Machine| m.controller.status().state == State::Idle && !m.macros.wants();
+        assert!(m.until(900, over), "{:?}", m.said);
+        let [.., e] = m.position();
+        assert!((e + by).abs() < 0.1, "{kind}: {e}");
+        assert!(m.blocks[0].now < 176.0, "{}", m.blocks[0].now);
+    }
+}

@@ -1515,6 +1515,19 @@ impl<F: Files> Shop<F> {
         for command in station.macros.shows(&status) {
             let _ = drive.command(command);
         }
+        let loaded = station.spots.iter().map(|spot| match &spot.loaded {
+            Some(material) => (&*material.kind, material.heat()[NOZZLE]),
+            None => ("", 0.0),
+        });
+        station.macros.loads(loaded);
+        let (is_new, command) = station.macros.pulls(&status);
+        if let Some(command) = command {
+            let _ = drive.command(command);
+        }
+        if is_new {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        let station = &mut self.stations[i];
         if status.state == State::Idle
             && !matches!(station.work, Work::Making(_))
             && let Some(found) = station.macros.take_findings(&status.tuned)
@@ -2551,6 +2564,7 @@ impl<F: Files> Shop<F> {
         let Some(guide) = station.guide.as_mut().filter(|g| g.waits()) else {
             return false;
         };
+        let hot = guide.hot;
         let last = guide.done(drive);
         if let Some(old) = guide.old.take() {
             let empty = guide.spent;
@@ -2574,6 +2588,8 @@ impl<F: Files> Shop<F> {
             let waits = matches!(status.state, State::Waiting(_));
             if self.stations[i].spots[spot].loaded.is_some() && waits {
                 let _ = drive.command(Command::Resume);
+            } else if self.stations[i].spots[spot].loaded.is_some() && status.state == State::Idle {
+                self.stations[i].macros.empties(hot);
             }
         }
         self.changed();

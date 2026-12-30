@@ -1502,6 +1502,12 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         sheet_from: config.pair("home_secure", "sheet_from", false)?,
         uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
         ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
+        soaks: match config.maybe("expansion_joints", 1.0..=2.0)? {
+            // Prusa's of the second kind: `ejg2_frame_heatup_speedup` and `ejg2_frame_soak_min_target`.
+            Some(2.0) => [2.0, 85.0],
+            None | Some(1.0) => More::NONE.soaks,
+            Some(_) => return Err(wrong("home_secure", "expansion_joints", Why::Number)),
+        },
         prusa: config.is_yes("home_secure", "prusa_gcode"),
         ..More::NONE
     };

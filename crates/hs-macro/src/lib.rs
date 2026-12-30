@@ -44,7 +44,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use hs_cnc::{LINES, Stands, Words, command};
+use hs_cnc::{Command, LINES, Pulled, Stands, Status, Words, command};
 
 pub use angle::settle;
 use bed::Parts;
@@ -106,6 +106,9 @@ pub struct Macros {
     renamed: Vec<(String, String)>,
     /// `SAVE_VARIABLE`'s, as Python writes them.
     kept: Vec<(String, String)>,
+    /// What of [`hs_cnc::Status::pulled`] is among that, and what is loaded in each place.
+    pulled: u32,
+    materials: Vec<(String, f32)>,
     levels: Vec<Level>,
     /// What it said last, all of it.
     gave: Vec<u8>,
@@ -387,6 +390,65 @@ impl Macros {
             let all = all.iter().map(|(key, value)| (key.shown(), value.repr()));
             self.kept = all.collect();
         }
+    }
+
+    /// What is loaded in each place, and how hot the nozzle is for it: `printer.home_secure.materials` and `.heats`.
+    pub fn loads<'a>(&mut self, all: impl Iterator<Item = (&'a str, f32)> + Clone) {
+        let mut old = self.materials.iter();
+        let is_same = |(kind, heat): (&str, f32)| {
+            old.next().is_some_and(|old| old.0 == kind && old.1 == heat)
+        };
+        if !(all.clone().all(is_same) && old.len() == 0) {
+            self.materials = all.map(|(kind, heat)| (kind.into(), heat)).collect();
+        }
+    }
+
+    fn can_empty(&self) -> bool {
+        self.all.iter().any(|one| one.command == "EMPTY_NOZZLE")
+    }
+
+    /// Has the nozzle emptied that filament was just pushed through, so hot.
+    pub fn empties(&mut self, hot: f32) {
+        if self.can_empty() {
+            self.tell(&format!("EMPTY_NOZZLE S={hot}"));
+        }
+    }
+
+    /// Remembers how far the filaments are back, or says so to a printer that has just begun. The first is whether
+    /// something is different now.
+    pub fn pulls(&mut self, status: &Status) -> (bool, Option<Command>) {
+        const NAME: &str = "filament_pulled";
+        if !self.can_empty() {
+            return (false, None);
+        }
+        let Pulled { count, by } = status.pulled;
+        let at = self.kept.iter().position(|(key, _)| key == NAME);
+        if count == 0 {
+            let kept = at.map(|at| parse::literal(&self.kept[at].1));
+            let Some(Ok(Value::List(kept))) = kept else {
+                return (false, None);
+            };
+            let mut by = Pulled::NONE.by;
+            for (by, kept) in by.iter_mut().zip(kept.borrow().iter()) {
+                *by = match kept {
+                    Value::Int(kept) => *kept as f32,
+                    Value::Float(kept) => *kept as f32,
+                    _ => -1.0,
+                };
+            }
+            return (false, Some(Command::Pulled(by)));
+        }
+        if core::mem::replace(&mut self.pulled, count) == count {
+            return (false, None);
+        }
+        let list = by.map(|by| Value::Float(libm::round(f64::from(by) * 100.0) / 100.0));
+        let value = Value::list(list.to_vec()).repr();
+        match at {
+            Some(at) if self.kept[at].1 == value => return (false, None),
+            Some(at) => self.kept[at].1 = value,
+            None => self.kept.push((NAME.into(), value)),
+        }
+        (true, None)
     }
 
     fn saved(&self) -> Value {

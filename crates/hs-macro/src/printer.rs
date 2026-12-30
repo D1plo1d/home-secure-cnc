@@ -274,6 +274,10 @@ impl Printer<'_> {
             "home_secure" => Value::named([
                 ("reads_again", Value::Bool(now.reads)),
                 ("stopped", now.stopped.map_or(Value::None, Value::Bool)),
+                ("pulled", now.pulled.map_or(Value::None, short)),
+                ("hot", short(now.hot)),
+                ("materials", self.loaded(|(kind, _)| Value::text(&**kind))),
+                ("heats", self.loaded(|(_, heat)| short(*heat))),
             ]),
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
@@ -351,6 +355,11 @@ impl Printer<'_> {
             .into_iter()
             .map(|(name, value)| (Value::text(name), value));
         Some(Value::dict(out.collect()))
+    }
+
+    /// Something of each filament that is loaded.
+    fn loaded(&self, what: impl Fn(&(alloc::string::String, f32)) -> Value) -> Value {
+        Value::list(self.macros.materials.iter().map(what).collect())
     }
 
     /// How fast this one of `hs_cnc::FANS` turns, if it says so.

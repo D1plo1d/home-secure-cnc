@@ -53,17 +53,18 @@ not there, **own** means that PrintSpool has its own in its place.
 |---|---|---|
 | `TRINAMIC`, `15GT_BELTS` | ✓ | TMC2130 on four wires; distances are settings |
 | `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
-| `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
+| `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | ✓ | [X and Y to a step](boards.md): `COREXY_HOME_CALIBRATE` once, and from then on every `G28` ends on the same step. How sensitive the drivers are to be is not found out by itself |
 | `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | ✓ | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. If the nozzle of an INDX comes off, the head stops, gets out of the way and waits until it is back in its dock, takes it and goes on. In a dock a crash ends the print |
 | `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
 | `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
 | `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | part | the one to plug into a One, and the L's own (an LIS2DH12, spoken to as an LIS3DH). Not: the one in the INDX head |
-| `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
-| `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
-| `MOTOR_CURRENT_PROFILES` | – | stealth mode |
+| `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | ✓ | `TUNE_BELTS`: the head shakes, the light flashes as fast, and somebody says when the belt swings the widest. `ALIGN_GEARBOX`. Both ask with buttons in the app |
+| `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE` | ✓ | with an INDX: `SQUARE_CHECK` feels how far the head gets into the outermost docks |
+| `EXPANSION_JOINTS_GEN_2` | ✓ | `expansion_joints: 2`: the frame of such a bed is warm twice as soon, and up to 85 °C nobody waits for it |
+| `MOTOR_CURRENT_PROFILES` | part | `M906 P0` to `P2` with an INDX. Not: stealth mode |
 | `CEILING_CLEARANCE` | ✓ | `ceiling_clearance: 100`: before the bed goes far up again with something tall on it, somebody is asked, once in a print |
-| `HEATBED_SCREWS_DURING_TRANSPORT` | – | asking whether the L's screws are out, before anything moves |
+| `HEATBED_SCREWS_DURING_TRANSPORT` | ✓ | the L asks once whether they are out |
 
 ### Feeling
 
@@ -86,18 +87,18 @@ not there, **own** means that PrintSpool has its own in its place.
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
 | `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
-| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
-| `COLDPULL` | – | |
-| `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | – | an empty nozzle after a print, so that it does not drip while it feels the bed |
+| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how fast each fan turns, and how fast nozzle and bed get warm. Motors and switches: the app's check of a new machine |
+| `COLDPULL` | ✓ | `COLD_PULL` leads somebody through it |
+| `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. Not: unloading what is back without heating |
 | `NOZZLE_CLEANER_LITE` | part | as a macro |
 
 ### Several tools
 
 | In Prusa's | | Here |
 |---|---|---|
-| `INDX`, `INDX_HEAD`, `TOOLCHANGER` | part | the head on its bus; `T0` to `T7` and `P0` as Prusa's files have them, tried again if a lock jams, with a person asked in between. A pause waits until the head is out of a dock. Not: finding out where the docks are |
+| `INDX`, `INDX_HEAD`, `TOOLCHANGER` | ✓ | the head on its bus; `T0` to `T7` and `P0` as Prusa's files have them, tried again if a lock jams, with a person asked in between. A pause waits until the head is out of a dock. Where the docks are: `INDX_DOCK_FIND`, and somebody pushes the head in |
 | `TOOL_OFFSET_SENSOR` | ✓ | `G427` at the start of a print, or `MEASURE_NOZZLES`: each nozzle the print needs is cleaned, touches the bed and goes across the coil beside it. That coil is only listened to by somebody who has the firmware that it has: `PRUSA/FIRMWARE.BBF` on the card, of the version that the printer had last |
-| `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | part | `G12`, `G750`, and a pause once the bin is full (`INDX_BIN_EMPTY`). Not: finding out where they are |
+| `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | ✓ | `G12`, `G750`, and a pause once the bin is full (`INDX_BIN_EMPTY`). Where it is: `INDX_BIN_FIND` |
 | `MMU2` | – | the MMU3 |
 | `FILAMENT_BASE_PRESET_PARAM` | own | the slicer's |
 

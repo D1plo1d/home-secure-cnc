@@ -1228,6 +1228,9 @@ impl<const N: usize> Machine<N> {
                     let _ = self.controller.command(command);
                 }
             }
+            if let (_, Some(command)) = self.macros.pulls(&self.controller.status()) {
+                let _ = self.controller.command(command);
+            }
             if self.macros.wants() && self.ms.is_multiple_of(100) {
                 let _ = self.controller.command(Command::Errand);
             }

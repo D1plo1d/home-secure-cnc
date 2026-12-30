@@ -423,6 +423,10 @@ pub struct Stands {
     pub turned: [Option<Turned>; 3],
     /// See [`Controller::has_stopped`](crate::Controller::has_stopped).
     pub stopped: Option<bool>,
+    /// How far the filament in the print head is back from the nozzle, if that is known.
+    pub pulled: Option<f32>,
+    /// How hot the nozzle was to be when something came out of it last in this job, or zero.
+    pub hot: f32,
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -514,6 +518,8 @@ impl Stands {
             meshed: 0,
             turned: [None; 3],
             stopped: None,
+            pulled: None,
+            hot: 0.0,
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

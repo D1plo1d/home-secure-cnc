@@ -239,6 +239,9 @@ pub struct More {
     pub uneven: Option<f32>,
     /// See `uneven`.
     pub ceiling: Option<f32>,
+    /// How much faster than usual the frame below the heatbed gets as warm as that, and up to how warm it matters to
+    /// nobody, in °C: for `SOAK_BED`.
+    pub soaks: [f32; 2],
     /// Something says when the power goes: [`CUT`](crate::CUT).
     pub cut: bool,
     /// It is noticed if the filament is stuck, by how hard the nozzle is pushed, and whether that is so without `M591`.
@@ -306,6 +309,7 @@ impl More {
         sheet_from: None,
         uneven: None,
         ceiling: None,
+        soaks: [1.0, 0.0],
         jumps: None,
         prepares: None,
         swelling: None,

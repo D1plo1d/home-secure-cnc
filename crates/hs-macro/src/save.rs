@@ -175,6 +175,7 @@ impl Macros {
         let old = core::mem::replace(self, new);
         (self.kept, self.says, self.now) = (old.kept, old.says, old.now);
         (self.waiting, self.parts) = (old.waiting, old.parts);
+        (self.pulled, self.materials) = (old.pulled, old.materials);
         if let (Some(new), Some(old)) = (&mut self.palette, old.palette) {
             new.go_on(old);
         }

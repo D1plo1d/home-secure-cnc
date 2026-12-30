@@ -45,9 +45,10 @@ pub use config::{
     scales, sensor_of, setting, shares_of, steps_per_mm, thermistor_of,
 };
 pub use controller::{
-    CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
-    RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, SIDES, State, Status, TAPS, TICK_MS, TOUCHES,
-    Tapped, Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
+    CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, NOZZLES, Outputs, PinHow, PinSays,
+    Place, Pulled, RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, SIDES, State, Status, TAPS,
+    TICK_MS, TOUCHES, Tapped, Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part,
+    bed_spots, fill,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};

@@ -72,6 +72,17 @@ when somebody presses Home. In it `G28` is the machine's own, and Z homes where 
 has come off: X and Y are at home, and the head is over the print. It is to see to it that the right nozzle is in the head.
 If it fails, a person is asked, and it is run again. [`indx.cfg`](../tools/printers/prusa/indx.cfg) has one.
 
+**`EMPTY_NOZZLE`**, if there is a macro of that name, is run after every print, also one that a person has given up, and after
+filament was loaded: `S` is how hot the nozzle has to be then. It is to pull the filament out of the nozzle, so that nothing
+drips while the next print begins, and to say so: `FILAMENT_PULLED LENGTH=` in millimetres. That is remembered in
+`save_variables`, over a restart too. The filament is pushed in again before the next that is to come out, and until then a print
+cannot pull it back further. `FILAMENT_PULLED TOOL=` says which of eight tools is in the head, or none with -1.
+`printer.home_secure.pulled` is how far it is back, or none if nobody knows, `.hot` how hot the nozzle was to be when something
+came out last, and `.materials` and `.heats` what is loaded in each place. [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) has one.
+
+**Questions**: `RESPOND TYPE=command MSG="action:prompt_begin ..."` with `prompt_text`, `prompt_button`, `prompt_footer_button`,
+`prompt_show` and `prompt_end`, as in Klipper. The app shows them, and a button says its G-code.
+
 **`CRASH_DETECTION`** is for a machine whose drivers feel that the head is held up. `ENABLE=0`: not now. `RECOVER=0`: then
 everything stops, as nobody could go on from there. `PAUSE=0`: the head is among things that it could not leave straight,
 so a pause and giving up wait until `PAUSE=1`.

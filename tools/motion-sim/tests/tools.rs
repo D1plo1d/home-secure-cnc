@@ -357,6 +357,9 @@ fn a_file_for_an_indx_is_printed_as_it_is() {
             (None, all, all),
             "{name}"
         );
+        // What each has in its nozzle is remembered. The last one is put away as it has printed.
+        let by = m.controller.status().pulled.by;
+        assert!(by[2] == 0.0 && by[6] >= 8.0 && by[0] < 0.0, "{by:?}");
     }
 }
 
@@ -811,5 +814,68 @@ fn it_is_seen_whether_the_gantry_is_square() {
         assert!((by - askew).abs() < 0.05, "{by} for {askew}");
         let z = m.position()[2];
         assert!(m.push([130.0, 100.0, z]));
+    }
+}
+
+#[test]
+fn a_nozzle_is_emptied_over_the_bin() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    let job = |tool: usize| {
+        format!(
+            "G90\nM83\nG28\nT{tool} S1\nM109 S215\nG1 X100 Y100 Z0.3 F9000\nG1 X120 E3 F1800\n\
+             G1 E-0.8 F2400\nG1 Z30 F720\nM104 S0\n"
+        )
+    };
+    m.start(&job(3));
+    let from = m.position()[3];
+    finish(&mut m, &mut docks, 900);
+    let [x, y, _, e] = m.position();
+    println!("{x} {y} {}", e - from);
+    // There is where it is cleaned.
+    assert!(x > 230.0 && y > 80.0, "{x} {y}");
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (8.0, -1.0), "{by:?}");
+    // Another one is not pushed in for that, and it is once it prints again.
+    m.start(&job(5));
+    finish(&mut m, &mut docks, 900);
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (8.0, 8.0), "{by:?}");
+    m.start(&job(3).replace("M104 S0\n", "G4 P3000\n"));
+    let prints = |m: &Machine| (m.position()[0] - 119.0).abs() < 0.5 && m.position()[2] < 0.5;
+    assert!(until(&mut m, &mut docks, 900, prints));
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (0.0, 8.0), "{by:?}");
+}
+
+#[test]
+fn a_nozzle_that_was_just_taken_stays_on_if_filament_goes_back_first() {
+    for (more, most, least) in [
+        ("", 1.2, -0.8),
+        ("G1 E1 F600\n", 1.2, 0.2),
+        ("G1 E2 F600\n", 2.0, 1.2),
+    ] {
+        let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+            return;
+        };
+        m.start(&format!("P0\nG90\nM83\nG28\nT3 S1\nM109 S215\nM400\nG4 P500\n{more}G1 E-0.8 F2400\nM400\nG4 P2000\nM112\n"));
+        let taken = |m: &Machine| {
+            m.controller.status().heat[0] > 210.0 && m.controller.status().homed == [true; 3]
+        };
+        assert!(until(&mut m, &mut docks, 900, taken));
+        let from = m.position()[3];
+        let (mut up, mut down) = (0.0_f64, f64::MAX);
+        for _ in 0..5000 {
+            m.step();
+            let e = m.position()[3] - from;
+            (up, down) = (up.max(e), if up > 0.0 { down.min(e) } else { down });
+            if m.controller.status().state != State::Running {
+                break;
+            }
+        }
+        println!("{more:?} {up} {down} {}", m.position()[3] - from);
+        assert!((up - most).abs() < 0.05, "{up}");
+        assert!((m.position()[3] - from - least).abs() < 0.05);
     }
 }
