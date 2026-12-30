@@ -46,6 +46,8 @@ parts! {
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
     Ready "intb_pin", New "data_ready_pin", How "config", Channel "channel", Channels "num_channels", SectionAt "section_idx", Sos0 "sos0", Sos1 "sos1", Sos2 "sos2", Sos3 "sos3",
     Bus3 "bus", PinIs "sercom_pin_type",
+    Tick "tick_ticks", Status "status_ticks", Within "response_ticks", Errors "max_errors", Id "id", Until "timeout_ticks",
+    Result "result", Refresh "refresh", Seq "seq", Asserted "asserted",
     Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
@@ -108,6 +110,10 @@ lists! {
     OldPairRead "i2c_read", Sercom "set_sercom_pin",
     ConfigCounter "config_counter", Counts "query_counter",
     ConfigBehind "config_puppybus_bus", Behind "puppybus_txrx",
+    ConfigHead "config_indx_head", HeadReset "config_indx_head_reset", ResetHead "indx_head_set_reset",
+    PollHead "query_indx_head", TellHead "indx_head_set_config", HearHead "indx_head_keepalive",
+    AskBeside "indx_head_aux_request", GuardBeside "indx_head_aux_final", JoinHead "indx_head_attach_trigger_analog",
+    WeighHead "query_indx_head_loadcell",
 }
 
 lists! {
@@ -119,6 +125,8 @@ lists! {
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
     Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
     Behind "puppybus_response", Counter "counter_state",
+    HeadIs "indx_head_status", HeadTold "indx_head_config_ack", Beside "indx_head_aux_response",
+    BesideMore "indx_head_aux_data",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
 }
 
@@ -131,7 +139,7 @@ pub(crate) struct Form {
 }
 
 /// Why a board has stopped by itself, as far as anybody wants to know.
-const WHYS: [&[&str]; 2] = [
+const WHYS: [&[&str]; 3] = [
     &["ADC out of range", "Thermocouple reader fault"],
     &[
         "Timer too close",
@@ -139,6 +147,7 @@ const WHYS: [&[&str]; 2] = [
         "Missed scheduling of next digital out event",
         "Stepper too far in past",
     ],
+    &["INDX head communication lost"],
 ];
 
 /// What one board understands, and what it calls everything on it.
@@ -165,7 +174,7 @@ pub struct Words {
     /// Bytes that it has room for.
     pub(crate) window: u32,
     /// The sensor read what it never should; something came too late.
-    pub(crate) whys: [[Option<u32>; 4]; 2],
+    pub(crate) whys: [[Option<u32>; 4]; 3],
     /// What it was asked for last that it has not got.
     lacks: RefCell<String>,
 }
@@ -357,7 +366,7 @@ impl Words {
             analog: 4095,
             pwm: 255,
             window: 64,
-            whys: [[None; 4]; 2],
+            whys: [[None; 4]; 3],
             lacks: RefCell::default(),
         };
         let mut json = Json {
@@ -504,7 +513,7 @@ impl Words {
             analog: 4095,
             pwm: 255,
             window: 192,
-            whys: [[None; 4]; 2],
+            whys: [[None; 4]; 3],
             lacks: RefCell::default(),
         };
         for (id, text) in says.iter().enumerate() {

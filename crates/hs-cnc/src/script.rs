@@ -18,7 +18,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 120;
+pub const NAMES: usize = 176;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -127,7 +127,7 @@ impl Names {
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
         names.omega = has("palette2]");
-        let own: [(bool, &[&str]); 32] = [
+        let own: [(bool, &[&str]); 33] = [
             // What people are to see.
             (
                 true,
@@ -186,6 +186,10 @@ impl Names {
             // What looks into it.
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
+            (
+                has("stock_tool_offset_sensor]"),
+                &["TOOL_OFFSET_SENSOR_START", "TOOL_OFFSET_SENSOR_FIND"],
+            ),
             (
                 has("angle "),
                 &[
@@ -437,6 +441,8 @@ pub struct Stands {
     pub makes: bool,
     /// See [`Self::makes`].
     pub ended: Option<Ended>,
+    /// The job is only read again, to know where it was: nothing of it is done.
+    pub reads: bool,
     /// See [`Self::makes`].
     pub tired: bool,
     /// Motors that are axes of G-code besides: their letters, the marks of their sections as
@@ -508,6 +514,7 @@ impl Stands {
             skew: [0.0; 3],
             makes: false,
             ended: None,
+            reads: false,
             tired: false,
         }
     }

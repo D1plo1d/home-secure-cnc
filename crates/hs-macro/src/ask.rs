@@ -33,6 +33,10 @@ pub(crate) enum Asks {
     Shakes(usize, Option<f32>),
     /// What is in one of its registers, or should be from now on.
     Shaker(Option<u8>),
+    /// That the coil measures which finds out where a nozzle is.
+    Listens,
+    /// Where one is that went so.
+    Finds(hs_boards::sweep::Sweep),
     /// What says how far a motor has turned.
     Angle(Angling),
     /// What was told is so, or else that is what is wrong.

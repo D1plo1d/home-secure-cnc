@@ -485,6 +485,11 @@ impl Settings {
         if home[2].at_max {
             profile.home_order = [2, 0, 1];
         }
+        if config.is_yes("home_secure", "y_homes_first") {
+            profile
+                .home_order
+                .swap(usize::from(home[2].at_max), 1 + usize::from(home[2].at_max));
+        }
         profile.home_z_over = match home_z_over(config, min, max)? {
             // A probe has to be over the bed.
             None if belt.is_some() => None,
@@ -1140,10 +1145,11 @@ pub fn digipots<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<
 
 /// The setting of such a section that says on which pin its chip has something new.
 pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
-    let is = config.get(section, "sensor_type").unwrap_or("").trim();
-    match is.starts_with("ads") {
-        true => "data_ready_pin",
-        false => "dout_pin",
+    match config.get(section, "sensor_type").unwrap_or("").trim() {
+        is if is.starts_with("ads") => "data_ready_pin",
+        // It has no pin: it is on the board that this hangs on.
+        "indx_head" => "sensor_type",
+        _ => "dout_pin",
     }
 }
 
@@ -1469,16 +1475,29 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             .has(STUCK)
             .then(|| config.is_not_no(STUCK, "default_enabled")),
         cut: config.has("power_panic"),
-        sheet: match config.get("home_secure", "sheet_point") {
+        nozzle: config
+            .sections()
+            .filter(|section| section.starts_with("gcode_button "))
+            .position(|section| {
+                let pin = config.get(section, "pin").map(str::trim);
+                pin.is_some_and(|pin| pin == "indx_head:nozzle_present")
+            })
+            .map(|at| at as u8),
+        free: match config.get("home_secure", "free_area") {
             None => None,
             Some(_) => {
-                let mut both = config.list("home_secure", "sheet_point");
-                match (both.next().flatten(), both.next().flatten(), both.next()) {
-                    (Some(x), Some(y), None) => Some([x, y]),
-                    _ => return Err(wrong("home_secure", "sheet_point", Why::Number)),
+                let mut all = config.list("home_secure", "free_area");
+                let all: [Option<f32>; 5] = core::array::from_fn(|_| all.next().flatten());
+                match all {
+                    [Some(a), Some(b), Some(c), Some(d), None] if a < c && b < d => {
+                        Some([[a, b], [c, d]])
+                    }
+                    _ => return Err(wrong("home_secure", "free_area", Why::Number)),
                 }
             }
         },
+        sheet: config.pair("home_secure", "sheet_point", false)?,
+        sheet_from: config.pair("home_secure", "sheet_from", false)?,
         uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
         ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
         prusa: config.is_yes("home_secure", "prusa_gcode"),
@@ -2328,8 +2347,15 @@ fn behind<'a>(config: &Config<'a>, section: &str) -> Option<Pin<'a>> {
     let kind = config.get(section, "sensor_type")?;
     let name = match (BEHIND.into_iter().position(|it| it == kind)?, section) {
         (0, _) => "stock_extension:temperature",
-        (_, "heater_bed") => "stock_ac_controller:bed",
-        _ => "stock_ac_controller:mcu",
+        (1, "heater_bed") => "stock_ac_controller:bed",
+        (1, _) => "stock_ac_controller:mcu",
+        (_, "extruder") => "indx_head:nozzle",
+        _ => match config.get(section, "indx_head_sensor") {
+            Some("board") => "indx_head:board",
+            Some("mcu") => "indx_head:mcu",
+            Some("ambient") => "indx_head:ambient",
+            _ => return None,
+        },
     };
     Some(Pin {
         board: config.behind(kind)?,
@@ -3515,7 +3541,10 @@ fn heater(
     let verify = verify(config, section)?;
     // What hangs behind a board of the machine's own is only told how hot to be.
     let pin = config.get(section, "heater_pin").unwrap_or("");
-    let is_told = section == "heater_bed" && pin == "stock_ac_controller:bed";
+    let is_told = matches!(
+        (section, pin),
+        ("heater_bed", "stock_ac_controller:bed") | ("extruder", "indx_head:heater")
+    );
     let ([kp, ki, kd], max_delta) = match config.get(section, "control") {
         None if is_told => ([0.0; 3], None),
         Some("pid") => {

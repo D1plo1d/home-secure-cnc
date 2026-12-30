@@ -28,7 +28,7 @@ const LOADER: u8 = 0x11;
 const FIRST: u8 = 0x21;
 const SECOND: u8 = 0xdb;
 /// What the first one's bootloader says that it is.
-const KIND: u16 = 44;
+const KIND: u8 = 44;
 /// How many registers there are of each kind that is read or written, all of which go at once.
 const STATUS: usize = 15;
 const CONFIG: usize = 13;
@@ -36,9 +36,19 @@ const NODES: usize = 17;
 const BED_STATUS: usize = 8;
 const BED_CONFIG: usize = 3;
 const BED_LIGHT: usize = 10;
+const QUEUE: usize = 122;
+/// Where the coil is on the wire that finds out where a nozzle is, and what hears whatever that says.
+const COIL: u8 = 0xdf;
+/// What it is told: which of its two coils measures. With an INDX it is the second.
+const COIL_CONFIG: usize = 2;
+/// By which number what that one says is marked.
+const COIL_SAYS: u16 = 902;
 /// Its firmware is asked for by this number, and it is this one of what hangs on the first.
 const BED_FILE: u16 = 1;
 const BED_NODE: u16 = 1;
+/// The same of the coil.
+const COIL_FILE: u16 = 3;
+const COIL_NODE: u16 = 3;
 /// What a node is once it does what it is told.
 const READY: u16 = 3;
 
@@ -68,6 +78,14 @@ const STALE: [u64; 2] = [5_000_000, 1_500_000];
 /// How long the wire is listened on for the first byte, and after each. While motors move there is less time.
 const PATIENT: [u32; 2] = [20_000, 8_000];
 const GAP: u32 = 2_000;
+/// How often what the coil says is fetched. The first has room for two thirds of a second of that, and stops for good
+/// if there is more.
+const FETCHES: u64 = 50_000;
+/// How long all of that may take to come, in microseconds.
+pub(crate) const FETCH: u32 = 24_000;
+/// So long the coil may take until it is known, and if somebody still makes out its firmware: after that the machine
+/// goes on without it.
+const COMES: [u64; 2] = [6_000_000, 11_000_000];
 /// How long the bootloader may take to start its firmware.
 const LONG: u32 = 100_000;
 
@@ -159,6 +177,8 @@ pub struct Set {
     pub power: bool,
     /// Whether the second is there.
     pub bed: bool,
+    /// Whether a coil is that finds out where a nozzle is.
+    pub coil: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -203,6 +223,10 @@ enum Ask {
     BedConfig([u16; BED_CONFIG]),
     BedLight([u16; BED_LIGHT]),
     Digest,
+    /// That the coil measures, or not.
+    Coil(bool),
+    /// What it has said.
+    Fetch,
 }
 
 /// Something to say, how much of it there is, and how long to listen for the first byte of what comes back, and
@@ -231,6 +255,17 @@ impl Says {
         }
     }
 
+    /// Two parts, and how long to wait for the first byte of what comes back, if that is not as usual.
+    pub fn of(first: &[u8], second: &[u8], waits: u32) -> Self {
+        let mut out = Self::new();
+        out.put(first);
+        out.put(second);
+        if waits > 0 {
+            out.waits[0] = waits;
+        }
+        out.done()
+    }
+
     fn done(mut self) -> Self {
         let crc = crc(self.bytes());
         self.put(&crc.to_le_bytes());
@@ -241,7 +276,7 @@ impl Says {
         &self.bytes[..usize::from(self.len)]
     }
 
-    fn reads(at: u8, from: u16, count: usize) -> Self {
+    pub fn reads(at: u8, from: u16, count: usize) -> Self {
         let mut out = Self::new();
         out.put(&[at, 4]);
         out.put(&from.to_be_bytes());
@@ -289,8 +324,65 @@ fn is_written(at: u8, from: u16, count: usize, bytes: &[u8]) -> bool {
     out.done().bytes() == bytes
 }
 
-/// What something else has made out of the firmware of the second and some salt.
+/// What something else has made out of some firmware and some salt.
 pub type Print = [u8; 32];
+
+/// Which firmware is asked for, and with which salt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Salt {
+    /// What it is for, by Prusa's number.
+    file: u16,
+    /// What comes before it: four bytes, the lowest first.
+    pub salt: u32,
+}
+
+impl Salt {
+    /// For what heats the bed.
+    pub fn bed(salt: u32) -> Self {
+        Self {
+            file: BED_FILE,
+            salt,
+        }
+    }
+
+    /// What that firmware is called in the file that Prusa's comes in.
+    pub fn name(&self) -> &'static str {
+        match self.file {
+            BED_FILE => "puppies/fw-ac_controller.bin",
+            _ => "puppies/fw-tool_offset_sensor.bin",
+        }
+    }
+}
+
+/// How the coil is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Coil {
+    /// Nobody has said that it is there.
+    #[default]
+    Away,
+    /// It says nothing.
+    Rests,
+    /// What it had to say before is thrown away, until there is no more.
+    Empties,
+    /// It is to measure, and does.
+    Begins,
+    Says,
+    /// It is told to stop, until it has heard that.
+    Ends,
+}
+
+/// What it has said.
+#[derive(Debug, Default)]
+struct Heard {
+    samples: Vec<i32>,
+    /// Seconds between them, as it says.
+    every: f32,
+    /// When the first was, at the latest, in microseconds.
+    from: f64,
+    /// The number of its last message, and whether one is missing.
+    last: Option<u8>,
+    gaps: bool,
+}
 
 /// All that is known of them.
 pub(crate) struct Behind {
@@ -318,7 +410,7 @@ pub(crate) struct Behind {
     salt: [u8; 4],
     print: Print,
     /// What was made out for the salt that is asked for, or that nobody can.
-    digest: Option<(u32, Option<Print>)>,
+    digest: Option<(Salt, Option<Print>)>,
     /// What is wrong with them: `BoardFault::Behind`.
     pub fault: Option<u8>,
     /// Since when the second is there, and whether nobody could say what firmware that is to have.
@@ -326,6 +418,16 @@ pub(crate) struct Behind {
     is_unknown: bool,
     /// Which was asked last of what is only read.
     turn: bool,
+    /// Since when the first is there. The coil, whether somebody wants it to measure, and when that was last fetched.
+    ready: u64,
+    coil: Coil,
+    listens: bool,
+    until: u64,
+    settled: bool,
+    fetched: u64,
+    heard: Heard,
+    /// The board is to see to it that the coil stops if nobody fetches that any more, or no longer.
+    pub guards: Option<bool>,
 }
 
 impl Behind {
@@ -353,6 +455,14 @@ impl Behind {
             there: 0,
             is_unknown: false,
             turn: false,
+            ready: 0,
+            coil: Coil::Away,
+            listens: false,
+            until: 0,
+            settled: false,
+            fetched: 0,
+            heard: Heard::default(),
+            guards: None,
         }
     }
 
@@ -371,7 +481,146 @@ impl Behind {
             Place::Read(which @ ..TURNS) => self.reads(now, *which).is_some(),
             _ => true,
         };
-        self.step == Step::Ready && self.jobs.iter().all(|(_, place, _)| reads(place))
+        self.step == Step::Ready
+            && self.jobs.iter().all(|(_, place, _)| reads(place))
+            && self.has_coil(now)
+    }
+
+    /// It is there, or will not be. Before that nothing else may have the wire, as what makes it known is long.
+    fn has_coil(&self, now: u64) -> bool {
+        let waits = self.asks_for().is_some() || self.digest.is_some();
+        !self.set.coil
+            || self.settled
+            || self.coil != Coil::Away
+            || now.saturating_sub(self.ready) > COMES[usize::from(waits)]
+    }
+
+    /// Has the coil measure until then, unless somebody says something else before. `false` if there is none.
+    pub fn listen(&mut self, until: u64) -> bool {
+        self.heard = Heard::default();
+        (self.listens, self.until) = (self.coil != Coil::Away, until);
+        self.listens
+    }
+
+    /// Whether there is one.
+    pub fn has(&self) -> bool {
+        self.coil != Coil::Away
+    }
+
+    /// Whether it does, or is about to.
+    pub fn listens(&self) -> bool {
+        self.listens
+    }
+
+    /// How much it has said since, and whether none of it is missing.
+    pub fn hears(&self) -> (usize, bool) {
+        (self.heard.samples.len(), !self.heard.gaps)
+    }
+
+    /// All of that, how many seconds are between its samples, and when the first was at the latest, in microseconds.
+    pub fn take_heard(&mut self) -> (Vec<i32>, f32, u64) {
+        self.listens = false;
+        let heard = core::mem::take(&mut self.heard);
+        (heard.samples, heard.every, heard.from.max(0.0) as u64)
+    }
+
+    /// What has the coil stop.
+    pub fn quiets() -> Says {
+        Says::writes(COIL, 0x9000, &[0; COIL_CONFIG])
+    }
+
+    /// Notes what it has said, all of it before `now`.
+    fn listens_to(&mut self, now: u64, bytes: &[u8]) {
+        let heard = &mut self.heard;
+        // A message: how long, by which number, and then what its samples are apart, the first, and the steps from
+        // each to the next.
+        let mut rest = bytes;
+        while let [len, low, high, all @ ..] = rest {
+            let Some((says, more)) = all.split_at_checked(usize::from(*len)) else {
+                heard.gaps = true;
+                return;
+            };
+            rest = more;
+            if u16::from_le_bytes([*low, *high]) != COIL_SAYS {
+                continue;
+            }
+            // Zeros at its end are left out.
+            let at = |i: usize| says.get(i).copied().unwrap_or(0);
+            let four = |i: usize| u32::from_le_bytes([at(i), at(i + 1), at(i + 2), at(i + 3)]);
+            let number = at(0);
+            if heard
+                .last
+                .is_some_and(|last| last.wrapping_add(1) != number)
+            {
+                heard.gaps = true;
+            }
+            heard.last = Some(number);
+            // In microseconds, or how many there are in a second, 256 times that: the number says which.
+            heard.every = match four(0) >> 8 {
+                0 => heard.every,
+                pace @ 25_600.. => 256.0 / pace as f32,
+                pace => pace as f32 * 1e-6,
+            };
+            let mut sample = four(4) as i32;
+            heard.samples.push(sample);
+            for i in 0..usize::from(at(8)).min(27) {
+                let step = i16::from_le_bytes([at(9 + 2 * i), at(10 + 2 * i)]);
+                sample = sample.wrapping_add(step.into());
+                heard.samples.push(sample);
+            }
+            // Nobody listens for longer.
+            if heard.samples.len() > 1 << 16 {
+                heard.samples.clear();
+                heard.gaps = true;
+            }
+        }
+        let from = now as f64 - heard.samples.len() as f64 * f64::from(heard.every) * 1e6;
+        heard.from = match heard.from == 0.0 {
+            true => from,
+            false => heard.from.min(from),
+        };
+    }
+
+    /// What there is to say to the coil, or to fetch of it.
+    fn tends_coil(&mut self, now: u64) -> Option<(Ask, Says)> {
+        self.listens &= now < self.until;
+        let mut says = Says::reads(FIRST, 0x8100, QUEUE);
+        says.waits[0] = FETCH;
+        let fetch = (Ask::Fetch, says);
+        let tell = |on: bool| {
+            let says = Says::writes(COIL, 0x9000, &[0, u16::from(on)]);
+            Some((Ask::Coil(on), says))
+        };
+        let is_due = now.saturating_sub(self.fetched) >= FETCHES;
+        match (self.coil, self.listens) {
+            (Coil::Rests, true) => {
+                self.coil = Coil::Empties;
+                Some(fetch)
+            }
+            (Coil::Empties, _) => Some(fetch),
+            (Coil::Begins, _) => {
+                // Should its answer get lost, it may say something all the same.
+                self.guards = Some(true);
+                tell(true)
+            }
+            (Coil::Says, false) => {
+                self.coil = Coil::Ends;
+                tell(false)
+            }
+            (Coil::Says | Coil::Ends, _) if is_due => Some(fetch),
+            (Coil::Ends, _) => tell(false),
+            _ => None,
+        }
+    }
+
+    /// The first has heard what it is to do.
+    pub fn is_told(&self) -> bool {
+        self.told.is_some()
+    }
+
+    /// It is waited for one of them.
+    pub fn is_asked(&self) -> bool {
+        self.asked.is_some()
     }
 
     /// What one of [`READS`] is, °C.
@@ -433,18 +682,28 @@ impl Behind {
         }
     }
 
-    /// The salt with which the firmware of the second is to be made out, if that is waited for: its SHA-256 behind
-    /// the salt's four bytes, the lowest first.
-    pub fn wants(&self) -> Option<u32> {
+    /// What the first asks for, as far as anybody here would know.
+    fn asks_for(&self) -> Option<Salt> {
         let (all, _) = self.status?;
-        let salt = u32::from(all[10]) | u32::from(all[11]) << 16;
-        let is_wanted = all[9] == BED_FILE && self.digest.is_none_or(|(known, _)| known != salt);
-        is_wanted.then_some(salt)
+        let salt = Salt {
+            file: all[9],
+            salt: u32::from(all[10]) | u32::from(all[11]) << 16,
+        };
+        let is_ours = salt.file == BED_FILE || salt.file == COIL_FILE && self.set.coil;
+        is_ours.then_some(salt)
+    }
+
+    /// The firmware that is to be made out, if that is waited for: its SHA-256 behind the salt.
+    pub fn wants(&self) -> Option<Salt> {
+        let is_new = |salt: &Salt| self.digest.is_none_or(|(known, _)| known != *salt);
+        self.asks_for().filter(is_new)
     }
 
     /// What has come of that, or that nobody has that firmware.
-    pub fn answer(&mut self, salt: u32, print: Option<Print>) {
-        self.is_unknown = print.is_none();
+    pub fn answer(&mut self, salt: Salt, print: Option<Print>) {
+        if salt.file == BED_FILE {
+            self.is_unknown = print.is_none();
+        }
         self.digest = Some((salt, print));
     }
 
@@ -499,6 +758,7 @@ impl Behind {
         if self.asked.is_some() || now < self.from {
             return None;
         }
+        self.settled |= self.step == Step::Ready && self.set.coil && self.has_coil(now);
         let (ask, mut says) = self.pick(now, hushes)?;
         if hurries && says.waits[0] == PATIENT[0] {
             says.waits[0] = PATIENT[1];
@@ -547,6 +807,9 @@ impl Behind {
                 return Some((Ask::BedConfig(config), says));
             }
         }
+        if let Some(asks) = self.tends_coil(now) {
+            return Some(asks);
+        }
         let (all, at) = self.status?;
         let every = LOOKS[usize::from(hushes)];
         let looks = since(at) > every;
@@ -563,13 +826,13 @@ impl Behind {
         if hushes {
             return None;
         }
-        if self.set.bed && self.nodes != Some(all[14]) {
+        if (self.set.bed || self.set.coil) && self.nodes != Some(all[14]) {
             return Some((Ask::Nodes, Says::reads(FIRST, 0x8200, NODES)));
         }
-        let salt = u32::from(all[10]) | u32::from(all[11]) << 16;
         if let Some((known, print)) = self.digest
-            && all[9] == BED_FILE
-            && known == salt
+            && self.asks_for() == Some(known)
+            // It is too long for beside the head of an INDX, which has the wire once this is settled.
+            && (known.file == BED_FILE || !self.settled)
         {
             let mut out = [0; 20];
             out[..3].copy_from_slice(&all[9..12]);
@@ -616,6 +879,10 @@ impl Behind {
                 (self.is_bed_there, self.nodes) = (false, None);
                 (self.bed_told, self.light_told) = (None, None);
             }
+            // It may have stopped, or not.
+            (Step::Ready, Some((Ask::Coil(true), _))) => {
+                (self.coil, self.listens) = (Coil::Ends, false);
+            }
             (Step::Ready, _) if self.silent >= SILENT => self.begin(),
             (Step::Ready, _) => {}
         }
@@ -635,6 +902,7 @@ impl Behind {
             fault: self.fault,
             is_unknown: self.is_unknown,
             status: self.status,
+            settled: self.settled,
             ..Self::new(self.set)
         };
     }
@@ -654,7 +922,7 @@ impl Behind {
             Ask::Status => {
                 self.status = Some((registers(FIRST, bytes)?, now));
                 if matches!(self.step, Step::Look(_)) {
-                    self.step = Step::Ready;
+                    (self.step, self.ready) = (Step::Ready, now);
                 }
             }
             Ask::Config(config) => {
@@ -669,6 +937,13 @@ impl Behind {
                 if self.is_bed_there && !was {
                     self.there = now;
                     (self.bed_told, self.light_told) = (None, None);
+                }
+                let has = all[1..].contains(&(COIL_NODE << 8 | READY));
+                if !has {
+                    (self.coil, self.listens) = (Coil::Away, false);
+                } else if self.coil == Coil::Away {
+                    // It may still say something that nobody has asked for.
+                    self.coil = Coil::Ends;
                 }
             }
             Ask::BedStatus => {
@@ -698,6 +973,29 @@ impl Behind {
                     all[9] = 0;
                 }
             }
+            Ask::Coil(on) => {
+                written(COIL, 0x9000, COIL_CONFIG)?;
+                self.fetched = now;
+                if on {
+                    self.coil = Coil::Says;
+                } else {
+                    (self.coil, self.guards) = (Coil::Rests, Some(false));
+                }
+            }
+            Ask::Fetch => {
+                let all: [u16; QUEUE] = registers(FIRST, bytes)?;
+                self.fetched = now;
+                let said: Vec<u8> = all[2..].iter().flat_map(|two| two.to_le_bytes()).collect();
+                let said = &said[..usize::from(all[1]).min(said.len())];
+                match self.coil {
+                    Coil::Empties if said.is_empty() => self.coil = Coil::Begins,
+                    Coil::Says => {
+                        self.listens_to(now, said);
+                        self.guards = Some(true);
+                    }
+                    _ => {}
+                }
+            }
             Ask::Boot(boot) => return self.boots(now, boot, bytes),
         }
         Some(())
@@ -712,7 +1010,7 @@ impl Behind {
         match boot {
             Boot::Version => self.goes_on(now, Boot::Kind, 0),
             Boot::Kind => {
-                let is_it = body.first_chunk() == Some(&KIND.to_be_bytes());
+                let is_it = body.first() == Some(&KIND);
                 // It has something to start, too.
                 let has = body.get(7..11)?.iter().any(|byte| *byte != 0);
                 (is_it && has).then_some(())?;
@@ -784,7 +1082,7 @@ mod tests {
             match (bytes[0], bytes[1]) {
                 (LOADER, 0) if !self.runs => sealed(&[LOADER, 0, 2, 3, 2]),
                 (LOADER, 3) if !self.runs => {
-                    sealed(&[LOADER, 0, 11, 0, 44, 0, 1, 0, 0, 1, 0, 1, 2, 3])
+                    sealed(&[LOADER, 0, 11, 44, 0, 37, 0, 3, 0, 3, 0, 1, 0x40, 0])
                 }
                 (LOADER, 15) if !self.runs => Vec::new(),
                 (LOADER, 14) if !self.runs => {
@@ -846,6 +1144,7 @@ mod tests {
     const SET: Set = Set {
         power: false,
         bed: true,
+        coil: false,
     };
 
     #[test]
@@ -872,8 +1171,11 @@ mod tests {
         // The second is not listened to before somebody knows its firmware.
         made.wants = Some(0x1234_5678);
         runs(&mut it, &mut made, &mut now, 300);
-        assert_eq!((it.wants(), it.reads(now, 1)), (Some(0x1234_5678), None));
-        it.answer(0x1234_5678, Some([9; 32]));
+        assert_eq!(
+            (it.wants(), it.reads(now, 1)),
+            (Some(Salt::bed(0x1234_5678)), None)
+        );
+        it.answer(Salt::bed(0x1234_5678), Some([9; 32]));
         it.set(0, 0.5);
         it.set(BED, 60.0);
         runs(&mut it, &mut made, &mut now, 1000);

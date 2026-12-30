@@ -8,6 +8,7 @@
 
 pub mod board;
 pub mod gcode;
+pub mod indx;
 pub mod jig;
 pub mod machine;
 pub mod physics;

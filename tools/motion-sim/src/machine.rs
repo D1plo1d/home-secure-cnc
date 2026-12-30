@@ -370,6 +370,8 @@ pub struct Machine<const N: usize = 128> {
     /// How many grams it takes to push the nozzle a millimetre into the bed, for a load cell, and
     /// the most that it was pushed.
     pub stiff: f64,
+    /// Where the nozzle in it really is, from where it should be: one of several.
+    pub nozzle: [f64; 3],
     /// And how hard it is pushed besides, by filament that does not go.
     pub leans: f64,
     /// See `stiff`.
@@ -511,6 +513,7 @@ impl<const N: usize> Machine<N> {
             stock: None,
             held_up: 0,
             stiff: 2000.0,
+            nozzle: [0.0; 3],
             leans: 0.0,
             pushed: 0.0,
             ooze: ([0.0; 3], false),
@@ -972,7 +975,11 @@ impl<const N: usize> Machine<N> {
             let temps = core::array::from_fn(|i| self.blocks[i].now);
             boards.look(self.ms, &mut inputs, temps, at_end);
             // The nozzle goes into the bed, and the harder it does the further it bends.
-            let below = (self.bed)(at[0], at[1]) + self.probe_off - at[2];
+            let [x, y, z] = [0, 1, 2].map(|i| at[i] + self.nozzle[i]);
+            let below = (self.bed)(x, y) + self.probe_off - z;
+            if let Some(prusa) = boards.prusa() {
+                prusa.over = [x, y, z];
+            }
             let ([hangs, pulls, leaves], touches) = &mut self.ooze;
             if *touches && below < -*hangs - 0.2 {
                 *hangs = (*hangs - *leaves).max(0.0);
@@ -996,6 +1003,9 @@ impl<const N: usize> Machine<N> {
             inputs.crash = boards.boards.crash(now);
             if let Some(got) = boards.boards.want(self.controller.question()) {
                 self.controller.gets(got);
+            }
+            if let Some(samples) = boards.boards.coil() {
+                self.macros.hears_coil(samples);
             }
             let shakes = self.controller.shakes();
             let now = u64::from(self.ms) * 1000;

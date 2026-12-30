@@ -70,7 +70,7 @@ pub use motor::{
 };
 pub use pin::{
     BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
-    FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
+    FIRST_SWITCHES, HEAD_BLIND, HEAD_FAULT, HEAD_LOST, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
     BedArea, Eddy, FAULTS, Faults, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More,

@@ -31,14 +31,20 @@ pub struct Pin<'a> {
 }
 
 /// Boards of Prusa's that keep the firmware that they have, and hang on one of the machine's own by a wire of
-/// their own (`[puppybus]`): the one for the chamber, and behind that the one that heats a bed from the mains.
-/// Their pins are written `stock_extension:fan1`, and that is what [`Pin::name`] is then.
-pub const BEHIND: [&str; 2] = ["stock_extension", "stock_ac_controller"];
+/// their own (`[puppybus]`): the one for the chamber, behind that the one that heats a bed from the mains, and the
+/// head of an INDX. Their pins are written `stock_extension:fan1`, and that is what [`Pin::name`] is then.
+pub const BEHIND: [&str; 3] = ["stock_extension", "stock_ac_controller", "indx_head"];
 
 /// It does not start, or does not answer.
 pub const BEHIND_LOST: u8 = 255;
 /// What heats the bed waits until somebody knows what firmware it has, and nobody does.
 pub const BEHIND_UNKNOWN: u8 = 254;
+/// The head of an INDX does not start, or does not answer.
+pub const HEAD_LOST: u8 = 253;
+/// It has put far more into its nozzle than that shows: it does not see how hot that is.
+pub const HEAD_BLIND: u8 = 252;
+/// It has switched itself off: this, and which of its faults it says, by Prusa's numbers.
+pub const HEAD_FAULT: u8 = 64;
 
 /// What a pin of such a board is for, but for those of the motors and of what drives them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -154,7 +160,8 @@ pub enum BoardFault {
     Driver,
     /// A load cell on it says nothing, or that the nozzle is pushed far too hard.
     Cell,
-    /// One of [`BEHIND`] is not right: [`BEHIND_LOST`], [`BEHIND_UNKNOWN`], or which fault what heats the bed
+    /// One of [`BEHIND`] is not right: [`BEHIND_LOST`], [`BEHIND_UNKNOWN`], [`HEAD_LOST`], [`HEAD_FAULT`] and a
+    /// little more, or which fault what heats the bed
     /// says that it has, by Prusa's numbers.
     Behind(u8),
 }

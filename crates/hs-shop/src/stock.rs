@@ -3,11 +3,11 @@
 //! What boards of Prusa's want of the printer's own firmware even if that is no longer the one that runs.
 //!
 //! The one that heats the bed of a CORE One L from the mains is only listened to after somebody has shown that they
-//! know what firmware it has: the SHA-256 of some salt and all of that. It is in the file that Prusa's firmware
+//! know what firmware it has, and so is the coil of an INDX that finds out where a nozzle is: the SHA-256 of some salt and all of that. It is in the file that Prusa's firmware
 //! comes in, which its owner puts on the card: `PRUSA/FIRMWARE.BBF`, of the same version that the printer had last.
 
 use crate::shop::Files;
-use hs_boards::Print;
+use hs_boards::{Print, Salt};
 use sha2::{Digest, Sha256};
 
 /// Where on the card that file is.
@@ -18,8 +18,6 @@ const LENGTH: usize = 96;
 const FORM: usize = 112;
 /// Behind that come parts, each with what it is and how long: this one is a `tar` with everything else.
 const REST: u8 = 9;
-/// The file in that that is looked for.
-const NAME: &str = "puppies/fw-ac_controller.bin";
 /// A `tar` is made of these.
 const BLOCK: u32 = 512;
 /// How much is looked at each time, so that nothing else has to wait for long: files, and bytes.
@@ -39,14 +37,14 @@ enum Step {
 /// Somebody at that.
 #[derive(Clone, Debug)]
 pub(crate) struct Stock {
-    /// For which salt.
-    pub salt: u32,
+    /// Which it is, and for which salt.
+    pub salt: Salt,
     step: Option<Step>,
 }
 
 impl Stock {
-    /// For this salt.
-    pub fn new(salt: u32, files: &mut dyn Files) -> Self {
+    /// For this one.
+    pub fn new(salt: Salt, files: &mut dyn Files) -> Self {
         Self {
             salt,
             step: rest(files).map(|(at, end)| Step::Finds(at, end)),
@@ -91,10 +89,10 @@ impl Stock {
             let len = len.fold(0u64, |all, digit| all * 8 + u64::from(digit - b'0'));
             let len = u32::try_from(len).ok()?;
             at += BLOCK;
-            if name.ends_with(NAME.as_bytes()) {
+            if name.ends_with(self.salt.name().as_bytes()) {
                 let is_right = (1..=MOST).contains(&len) && len <= end - at;
                 let mut sum = Sha256::new();
-                sum.update(self.salt.to_le_bytes());
+                sum.update(self.salt.salt.to_le_bytes());
                 return is_right.then(|| Step::Reads(sum, at, at + len));
             }
             at = at.checked_add(len.checked_next_multiple_of(BLOCK)?)?;
@@ -186,7 +184,7 @@ mod tests {
 
     fn made_out(card: Vec<u8>, salt: u32) -> Option<Print> {
         let mut card = Card(card);
-        let mut stock = Stock::new(salt, &mut card);
+        let mut stock = Stock::new(Salt::bed(salt), &mut card);
         (0..100).find_map(|_| stock.work(&mut card)).unwrap()
     }
 

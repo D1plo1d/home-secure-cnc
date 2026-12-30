@@ -24,8 +24,8 @@ const LONGEST: u32 = 1500;
 /// Where it was, so many milliseconds each: it does not get much faster in that time.
 const EACH: u32 = 4;
 pub(super) const PLACES: usize = ((PRESSES[0] + EASES) / EACH) as usize + 1;
-/// How often it was weighed: 320 times a second is what the quickest does.
-pub(super) const SAMPLES: usize = 120;
+/// How often it was weighed: 366 times a second is what the quickest does.
+pub(super) const SAMPLES: usize = 136;
 /// Of a touch that a coil feels more than that have to have come: it measures 400 times a second.
 const TAPPED: usize = 48;
 /// As many as there have to be on either side: Klipper's.

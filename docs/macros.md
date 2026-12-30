@@ -18,7 +18,7 @@ gcode:
 
 Paste the whole `printer.cfg` when setting the printer up, and behind it the files that it
 includes. A macro that makes no sense is refused then, with its line. What is only for people
-(`#`, `;`, `description`) is left out. The settings have to fit into 9000 bytes with their macros.
+(`#`, `;`, `description`) is left out. The settings have to fit into 40,000 bytes with their macros.
 
 ## What there is
 
@@ -66,7 +66,15 @@ The same way these are run, when it is time:
 - **`press_gcode`** and **`release_gcode`** of a `[gcode_button]`.
 
 **`[homing_override]`** is what `G28` comes to, with `axes` and `set_position_x`, `_y` and `_z`, also
-when somebody presses Home. In it `G28` is the machine's own.
+when somebody presses Home. In it `G28` is the machine's own, and Z homes where the head is.
+
+**`TAKE_NOZZLE`**, if there is a macro of that name, is run before a print goes on after a crash, a power cut or a nozzle that
+has come off: X and Y are at home, and the head is over the print. It is to see to it that the right nozzle is in the head.
+If it fails, a person is asked, and it is run again. [`indx.cfg`](../tools/printers/prusa/indx.cfg) has one.
+
+**`CRASH_DETECTION`** is for a machine whose drivers feel that the head is held up. `ENABLE=0`: not now. `RECOVER=0`: then
+everything stops, as nobody could go on from there. `PAUSE=0`: the head is among things that it could not leave straight,
+so a pause and giving up wait until `PAUSE=1`.
 
 **Lights and pins by a template**: `[display_template]` with `param_`, `render()`, `SET_LED_TEMPLATE` and
 `SET_PIN TEMPLATE=`. They are worked out twice a second, whatever the machine does.

@@ -54,7 +54,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `TRINAMIC`, `15GT_BELTS` | ✓ | TMC2130 on four wires; distances are settings |
 | `BURST_STEPPING` | own | how steps are sent ([`boards.md`](boards.md#how-it-works)) |
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | part | homes X and Y by their drivers. Not to the microstep, as `[corexy_home_refine]` does |
-| `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | part | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. Not yet for the INDX |
+| `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | ✓ | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. If the nozzle of an INDX comes off, the head stops, gets out of the way and waits until it is back in its dock, takes it and goes on. In a dock a crash ends the print |
 | `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
 | `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
@@ -69,7 +69,7 @@ not there, **own** means that PrintSpool has its own in its place.
 
 | In Prusa's | | Here |
 |---|---|---|
-| `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
+| `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). With an INDX by the cell in its head |
 | `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | ✓ | `sheet_point`: after homing for a print the nozzle looks for the sheet where the heatbed has a hole. `uneven_bed: 2`: if the bed leans by more, the app offers to have it hang itself straight: it goes against its end until the motors slip, and is measured again. Prusa's tries that by itself first, as it feels if something is in the way; here somebody has to say so |
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
@@ -95,9 +95,9 @@ not there, **own** means that PrintSpool has its own in its place.
 
 | In Prusa's | | Here |
 |---|---|---|
-| `INDX`, `INDX_HEAD`, `TOOLCHANGER` | – | the head on its bus, and taking and putting away nozzles |
-| `TOOL_OFFSET_SENSOR` | – | where each nozzle is |
-| `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | – | the brush, the bin, and saying when that is full |
+| `INDX`, `INDX_HEAD`, `TOOLCHANGER` | part | the head on its bus; `T0` to `T7` and `P0` as Prusa's files have them, tried again if a lock jams, with a person asked in between. A pause waits until the head is out of a dock. Not: finding out where the docks are |
+| `TOOL_OFFSET_SENSOR` | ✓ | `G427` at the start of a print, or `MEASURE_NOZZLES`: each nozzle the print needs is cleaned, touches the bed and goes across the coil beside it. That coil is only listened to by somebody who has the firmware that it has: `PRUSA/FIRMWARE.BBF` on the card, of the version that the printer had last |
+| `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | part | `G12`, `G750`, and a pause once the bin is full (`INDX_BIN_EMPTY`). Not: finding out where they are |
 | `MMU2` | – | the MMU3 |
 | `FILAMENT_BASE_PRESET_PARAM` | own | the slicer's |
 
@@ -139,16 +139,19 @@ often, or not often enough.
 ## Settings
 
 [`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX, and
-[`coreonel.cfg`](../tools/printers/prusa/coreonel.cfg) a CORE One L+. With them, and with
+[`coreonel.cfg`](../tools/printers/prusa/coreonel.cfg) a CORE One L+. With an INDX they are
+[`coreone-indx.cfg`](../tools/printers/prusa/coreone-indx.cfg) and [`coreonel-indx.cfg`](../tools/printers/prusa/coreonel-indx.cfg).
+Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) and, with an INDX, [`indx.cfg`](../tools/printers/prusa/indx.cfg)
+and [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg). With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
-print. The app does not offer it yet: without what hangs on the extension board it is not finished.
+print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
 
 ## In which order
 
 1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
 2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
 3. Crashes and power cuts: notice them, and go on.
-4. The INDX: its head, its docks, offsets, the cleaner and the bin.
+4. What the INDX still lacks: finding its docks and its cleaner, and what else the table says.
 5. The rest of the table.
 
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how

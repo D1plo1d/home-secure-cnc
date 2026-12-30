@@ -51,6 +51,85 @@ const BLIND: u16 = 200;
 /// And so many of a load cell.
 const SILLY: u16 = 12;
 
+/// How something counts microseconds that has a clock of its own, by the board's clock.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pace {
+    /// Ticks of the board's in a second.
+    pub speed: f32,
+    /// What both have said at first, and the last few times.
+    first: Option<(f64, u64)>,
+    all: [(f64, u64); ANSWERS],
+    count: usize,
+}
+
+impl Pace {
+    pub fn new(speed: f32) -> Self {
+        Self {
+            speed,
+            first: None,
+            all: [(0.0, 0); ANSWERS],
+            count: 0,
+        }
+    }
+
+    /// Nothing has been heard yet.
+    pub fn is_new(&self) -> bool {
+        self.count == 0
+    }
+
+    /// It is known well enough to say when something was.
+    pub fn is_known(&self) -> bool {
+        self.count >= 3
+    }
+
+    /// The last that it has said, which wraps round after an hour.
+    fn last(&self) -> Option<u64> {
+        let last = self.count.checked_sub(1)?;
+        Some(self.all[last % ANSWERS].1)
+    }
+
+    fn whole(&self, micros: u32) -> u64 {
+        let Some(last) = self.last() else {
+            // So that there is something before that.
+            return u64::from(micros) + (1 << 32);
+        };
+        let ahead = micros.wrapping_sub(last as u32) as i32;
+        last.saturating_add_signed(ahead.into())
+    }
+
+    /// Its clock says this, and the board's that.
+    pub fn hear(&mut self, clock: u64, micros: u32) {
+        let micros = self.whole(micros);
+        if self.last().is_some_and(|last| micros < last) {
+            // It has started anew.
+            *self = Self::new(self.speed);
+            return self.hear(clock, micros as u32);
+        }
+        let answer = (clock as f64, micros);
+        self.first.get_or_insert(answer);
+        self.all[self.count % ANSWERS] = answer;
+        self.count += 1;
+    }
+
+    /// When that was, by the board's clock.
+    pub fn when(&self, micros: u32) -> Option<f64> {
+        let (last, (first, from)) = (self.last()?, self.first?);
+        let usual = f64::from(self.speed) * 1e-6;
+        let known = self.count.min(ANSWERS);
+        let (latest, _) = self.all[(self.count - 1) % ANSWERS];
+        let passed = (last - from) as f64;
+        // Each answer is off by some hundred microseconds.
+        let every = match passed > 5e6 {
+            true => ((latest - first) / passed).clamp(0.99 * usual, 1.01 * usual),
+            false => usual,
+        };
+        let since = |is: u64| is as i64 - last as i64;
+        let all = self.all[..known].iter();
+        let sum: f64 = all.map(|(at, is)| at - since(*is) as f64 * every).sum();
+        Some(sum / known as f64 + since(self.whole(micros)) as f64 * every)
+    }
+}
+
 /// What it is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Is {
@@ -177,6 +256,8 @@ pub(crate) struct Cell {
     /// The last that this one has said, and which was the last that jumped.
     last: [f32; 5],
     jumped: Option<u64>,
+    /// How what reads it by itself counts the time, if that is so: then [`Self::samples`] has that instead.
+    pub pace: Option<Pace>,
 }
 
 /// What a board is told so that it stops at the right moment.
@@ -230,6 +311,7 @@ impl Cell {
             is_there: None,
             last: [f32::NAN; 5],
             jumped: None,
+            pace: None,
         }
     }
 
@@ -465,6 +547,9 @@ impl Cell {
 
     /// Whether it is to be asked how many there have been.
     pub fn asks(&mut self, now: u64) -> bool {
+        if self.pace.is_some() {
+            return false;
+        }
         let asks = self.next.is_some() && now.saturating_sub(self.asked) >= ASKS;
         if asks {
             self.asked = now;
@@ -608,7 +693,10 @@ impl Cell {
     /// The next sample: when it was taken, by the board's clock, and grams more than at rest; or how
     /// fast a coil swings, in Hz, and how high it is by that.
     pub fn next(&mut self) -> Option<(f64, [f32; 2])> {
-        let begins = self.begins()?;
+        let begins = match self.pace {
+            Some(_) => 0.0,
+            None => self.begins()?,
+        };
         if self.samples.is_empty() {
             return None;
         }
@@ -620,7 +708,11 @@ impl Cell {
                 [hertz as f32, coil.height(hertz, self.warm)]
             }
         };
-        Some((begins + which as f64 * self.every(), is))
+        let when = match self.pace {
+            Some(pace) => pace.when(which as u32)?,
+            None => begins + which as f64 * self.every(),
+        };
+        Some((when, is))
     }
 
     /// When the last that jumped was taken, by the board's clock, once for each.
@@ -667,10 +759,45 @@ impl Cell {
         }
     }
 
+    /// The same if each says when it was taken.
+    fn hears_paced(&mut self, now: u64, sequence: u16, bytes: &[u8], pace: Pace) {
+        let (samples, _) = bytes.as_chunks::<8>();
+        let missing = sequence.wrapping_sub(self.next.unwrap_or(sequence));
+        self.errors[1] += u32::from(missing);
+        self.next = Some(sequence.wrapping_add(1));
+        self.heard = now;
+        for sample in samples {
+            let [micros, counts] = [0, 4].map(|at| {
+                let four = sample[at..at + 4].try_into().unwrap_or_default();
+                u32::from_le_bytes(four)
+            });
+            let counts = counts as i32;
+            if counts.unsigned_abs() > 0x0080_0000 {
+                self.errors[0] += 1;
+                continue;
+            }
+            self.keep(counts);
+            self.count += 1;
+            if let (Some(when), Some(rest)) = (pace.when(micros), self.rest)
+                && when > rest
+            {
+                self.sum = (self.sum.0 + f64::from(counts), self.sum.1 + 1);
+            }
+            if self.samples.len() == WAIT {
+                self.samples.remove(0);
+            }
+            self.samples.push((micros.into(), counts));
+        }
+    }
+
     /// Samples have come from it. Whether its wires went wrong, and it has to begin anew.
     pub fn hear(&mut self, now: u64, sequence: u16, bytes: &[u8]) -> bool {
         // One that is still from before it began anew does not count.
         if self.on.is_none() || self.next.is_none() && sequence > 3 {
+            return false;
+        }
+        if let Some(pace) = self.pace {
+            self.hears_paced(now, sequence, bytes, pace);
             return false;
         }
         let (samples, _) = bytes.as_chunks::<SAMPLE>();

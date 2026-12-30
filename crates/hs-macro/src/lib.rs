@@ -28,6 +28,7 @@ mod hand;
 mod look;
 mod mesh;
 mod number;
+mod offset;
 mod palette;
 mod parse;
 mod phase;
@@ -169,17 +170,21 @@ pub struct Macros {
     /// What the carriages of axes with several are called, as Klipper has them.
     carriages: Vec<String>,
     effector: [Option<f64>; 2],
+    /// Where a nozzle was found.
+    offset: offset::Offset,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 46] = [
+    const LOOK: [&str; 48] = [
         "ENDSTOP_PHASE_CALIBRATE",
         "PALETTE_WAIT",
         "O1",
         "BED_MESH_PROFILE",
         "BED_MESH_OUTPUT",
         "BED_MESH_MAP",
+        "TOOL_OFFSET_SENSOR_START",
+        "TOOL_OFFSET_SENSOR_FIND",
         "DUMP_TMC",
         "QUERY_ADC",
         "ASKED",

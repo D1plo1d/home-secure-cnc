@@ -32,6 +32,10 @@ pub enum Want {
     Shakes(u8, f32),
     /// What is in one of its registers, and with a value, that this is in there from now on.
     Shaker(u8, u8, Option<u8>),
+    /// That the coil measures which finds out where a nozzle is, for so many seconds at most.
+    Coil(f32),
+    /// What it has said since, which is a while longer than so many seconds.
+    Nozzle(f32),
     /// Where in a round of its magnets a motor stands.
     Turned(u8),
     /// How far what says that says that its motor has turned, for so many seconds: which of [`angles`].
@@ -76,6 +80,8 @@ impl Want {
             Self::Angler(which, at, to) => {
                 [12.0, which.into(), at.into(), to.map_or(-1.0, f32::from)]
             }
+            Self::Coil(seconds) => [13.0, seconds, 0.0, 0.0],
+            Self::Nozzle(seconds) => [14.0, seconds, 0.0, 0.0],
         }
     }
 
@@ -95,6 +101,8 @@ impl Want {
             10 => Self::Turned(a as u8),
             11 => Self::Angle(a as u8, b),
             12 => Self::Angler(a as u8, b as u16, (c >= 0.0).then_some(c as u16)),
+            13 => Self::Coil(a),
+            14 => Self::Nozzle(a),
             _ => return None,
         })
     }
@@ -128,6 +136,8 @@ pub enum Got {
     Holds(u8, u32),
     /// What an accelerometer has said.
     Shook(Shook),
+    /// How many seconds are between what the coil has said, and how long before this was asked for the first of it was.
+    Heard(f32, f32),
     /// Where in a round, and how many steps that has.
     Turned(u16, u16),
     /// How far a motor has turned.

@@ -2,7 +2,7 @@
 
 //! All boards that a printer has of its own, and the ways to them.
 
-use crate::behind::Print;
+use crate::behind::{Print, Salt};
 use crate::board::{Board, Felt, Moves, Step, Way};
 use crate::program::Program;
 use crate::wiring::{At, BOARDS, LINES, Takes, Wiring};
@@ -321,20 +321,25 @@ impl Boards {
         out
     }
 
-    /// The salt with which the firmware of what heats a bed from the mains is to be made out, if that waits for it:
-    /// the SHA-256 of its four bytes, the lowest first, and all of the firmware.
-    pub fn wants(&self) -> Option<u32> {
+    /// Which firmware of what hangs behind a board is to be made out, if that waits for it: the SHA-256 of the salt
+    /// and all of the firmware.
+    pub fn wants(&self) -> Option<Salt> {
         let mut all = self.boards.iter().filter_map(Board::behind);
         all.find_map(|behind| behind.wants())
     }
 
     /// What has come of that, or that nobody has that firmware.
-    pub fn made_out(&mut self, salt: u32, print: Option<Print>) {
+    pub fn made_out(&mut self, salt: Salt, print: Option<Print>) {
         for behind in self.boards.iter_mut().filter_map(Board::behind_mut) {
             if behind.wants() == Some(salt) {
                 behind.answer(salt, print);
             }
         }
+    }
+
+    /// What the coil has said that finds out where a nozzle is, once that is wanted ([`Want::Nozzle`]).
+    pub fn coil(&mut self) -> Option<alloc::vec::Vec<i32>> {
+        self.boards.iter_mut().find_map(|board| board.coil.take())
     }
 
     /// For how long the head has been held up in a print, for `Inputs::crash`.

@@ -52,6 +52,7 @@ impl Bench {
             pulse: 1e-7,
         };
         let board = |(i, motors): (usize, &&[u8])| Board {
+            head: None,
             name: i.to_string(),
             at: At::Can([i as u8; 6]),
             motors: motors.iter().map(motor).collect(),

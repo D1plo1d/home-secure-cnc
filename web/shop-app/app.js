@@ -298,7 +298,7 @@ const NEVER = {
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
   cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
-  "no touch": "the probe touched nothing", pin: "the probe's pin does not move", pressed: "something pushed the probe before it went down", "too fast": "Z would have to go faster than max_z_accel and max_z_velocity allow", fades: "the bed is too uneven for what [bed_mesh] says of fade_end or fade_target", "too much": "the file pushes more filament at once than the settings allow", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
+  "no touch": "the probe touched nothing", pin: "the probe's pin does not move", pressed: "something pushed the probe before it went down", "too fast": "Z would have to go faster than max_z_accel and max_z_velocity allow", fades: "the bed is too uneven for what [bed_mesh] says of fade_end or fade_target", "too much": "the file pushes more filament at once than the settings allow", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of", nozzle: "the nozzle came off its head",
 };
 const REFUSAL = {
   "may not": "That is up to an admin",
@@ -374,7 +374,18 @@ function behindIs(what) {
     28: ["The bed's board is too hot", `${off} Let it cool down, and check its fan.`],
     29: ["The bed's board was told nothing for too long", "It switched the bed off by itself, as it should."],
     30: ["The bed's board was told nothing for too long", "It switched the bed off by itself, as it should."],
-  }[what] || ["The bed's board says that something is wrong", `${off} It says number ${what}.`];
+    253: ["The print head does not answer", `${off} Check the cable to the head.`],
+    252: ["The head does not see how hot the nozzle is", `It has put far more heat into it than it sees. ${off} Let it cool down, and look whether the nozzle sits right and what looks at it is clean.`],
+    65: ["The nozzle is colder than it can be", `${off} The head's sensor for the nozzle may be broken or dirty.`],
+    66: ["The head cannot read how hot the nozzle is", `${off} Look whether what looks at the nozzle is clean.`],
+    67: ["The nozzle got too hot", `${off} Let it cool down. If it happens again, the head needs a repair.`],
+    71: ["The head's load cell is not right", `${off} What it says does not come through whole. Check the head's cable.`],
+    72: ["The print head has started anew by itself", "Everything is off. If it happens again, check the head's cable."],
+    75: ["The print head is too cold", `${off} It is made for a warmer room, or its sensor is broken.`],
+    76: ["The print head is too hot", `${off} Let it cool down, and check its fans. The chamber may be too warm.`],
+    77: ["The print head is too cold", `${off} It is made for a warmer room, or its sensor is broken.`],
+    78: ["The print head is too hot", `${off} Let it cool down, and check its fans. The chamber may be too warm.`],
+  }[what] || (what >= 64 && what < 80 && ["The print head says that something is wrong", `${off} It says number ${what - 64}.`]) || ["The bed's board says that something is wrong", `${off} It says number ${what}.`];
 }
 
 // -------------------------------------------------------------- machines
@@ -456,6 +467,7 @@ function asks(station, i) {
       uneven: () => box("The bed leans", "It is higher on one side than on the other by more than the nozzle should have to follow. It can hang itself straight: it goes all of the way down until its motors slip, which is loud, and is measured again. Nothing may lie below it.", act("align", "Hang it straight") + on(false)),
       ceiling: () => box("Is there room above?", "The bed goes far up again to make the next thing. What is made already may run into the lid or the filament's tube. If there is room, or the lid is off, carry on.", on(true) + act("cancel", "Give up", "", false)),
       dirty: () => box("The nozzle is not clean", "It touched the bed again and again, and something still hangs on it. Wipe it with a brass brush, and mind that it is hot. Then carry on.", on(true) + act("cancel", "Give up", "", false)),
+      nozzle: () => box("The head has lost its nozzle", "Or it could not take the right one. Look at the head and at the docks, and put the nozzle back into its own dock. It may be hot. Then carry on: the head takes it again by itself. If there is a nozzle in the head and the printer does not know which, say so first: Macros, under ⋯, INDX_HOLDS with its number, counted from 0.", on(true) + act("cancel", "Give up", "", false), true),
       "part fan": () => box("The fan for the print does not turn", "It gets power, and says that it stands still. Look whether something holds it, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       "nozzle fan": () => box("The nozzle's own fan does not turn", "Without it the filament melts above the nozzle and blocks it, so the nozzle is off. Look whether something holds the fan, then carry on.", on(true) + act("cancel", "Give up", "", false), true),
       crashed: () => box("The head runs into something", "Again and again. Take away what is in its way, such as a corner that has come up, then carry on.", on(true) + act("cancel", "Give up", "", false), true),

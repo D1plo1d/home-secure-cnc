@@ -226,6 +226,9 @@ pub enum Reason {
     Ceiling,
     /// The nozzle is not clean, however often it has touched the bed.
     Dirty,
+    /// The nozzle has come off its head, or could not be taken again: [`More::nozzle`](crate::More). It is off. It is taken
+    /// out of its dock once a person has the job go on.
+    Nozzle,
     /// The part's fan (0) or the nozzle's own (1) gets power and does not turn. In the second case the nozzle is off.
     Still(u8),
 }
@@ -297,6 +300,8 @@ pub enum Trouble {
     NoShake,
     /// The printer has a firmware of its own, which gave it up.
     Itself,
+    /// The nozzle has come off before anything was made.
+    Nozzle,
 }
 
 /// How the last job ended.
@@ -615,6 +620,8 @@ pub struct Outputs {
     pub heat: [f32; 2],
     /// How hot the bed is to be, °C, for what sees to that by itself: `HeaterConfig::is_told`. Zero is off.
     pub bed: f32,
+    /// The same of the nozzle.
+    pub nozzle: f32,
     /// What the board's spare pins do, for those that have something to do:
     /// [`Extras::slots`](crate::Extras).
     pub slots: [Level; SLOTS],
@@ -921,6 +928,8 @@ enum Then {
     Force(Force),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
     Stands([Option<f32>; 3], [Option<bool>; 3]),
+    /// What is to happen from now on if the head is held up.
+    Minds(Option<crash::Minds>, Option<bool>),
     /// A motor by itself is switched off, or on again.
     Limp(u8, bool),
     /// Another pressure advance for a motor, smoothed over another window.
@@ -1159,6 +1168,8 @@ struct Homing {
     job: bool,
     /// Where X and Y were before it went to where Z homes, if it is to go back there.
     back: Option<[f32; 2]>,
+    /// Z homes where the head is: `[homing_override]` has seen to that, as with Klipper.
+    here: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1291,6 +1302,8 @@ struct Returning {
     put: Option<f32>,
     /// It is not for want of power that it has to, but as the head was held up.
     crashed: bool,
+    /// There is no nozzle in the head: it has come off, or the power went as it was changed.
+    bare: bool,
     /// As far as the job has been read: where the head is after that, where it last laid
     /// anything down, how much filament has gone in, and how much at most.
     end: [f32; 3],
@@ -1303,6 +1316,9 @@ struct Returning {
     /// then, and where.
     riders: Riders,
 }
+
+/// The macro that sees to it that the right nozzle is in the head before a job goes on, if there is such a one.
+const TAKES: &[u8] = b"TAKE_NOZZLE";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Back {
@@ -1320,8 +1336,12 @@ enum Back {
     Pull,
     /// It goes straight up.
     Up,
+    /// It is over the print without a nozzle, until a person has put that back.
+    Bare,
     /// The axes home that can with something on the bed.
     Home,
+    /// It takes the nozzle that the job has: [`TAKES`].
+    Take,
     /// Two carriages on an axis go where they were.
     Ride,
     /// It goes over what was laid down last, and a person takes it down to there.
@@ -1692,6 +1712,11 @@ macro_rules! switched_on {
         lands: $profile.more.lands,
         armed: None,
         halted: false,
+        around: None,
+        quits: false,
+        failed: false,
+        takes: false,
+        holds: false,
         turning: None,
         touch_off: None,
         pressed: [false; 3],
@@ -1963,6 +1988,16 @@ pub struct Controller<const N: usize> {
     arms: Option<u8>,
     armed: Option<Option<u8>>,
     halted: bool,
+    /// The head is among things that it could not leave straight, since the job was here, in bytes: a pause waits, and what
+    /// goes wrong takes the job back to before that. And whether a person has given the job up meanwhile.
+    around: Option<u32>,
+    quits: bool,
+    /// The errand that is on has not come to what it should.
+    failed: bool,
+    /// It is [`TAKES`].
+    takes: bool,
+    /// There has been a nozzle in the head since it was changed last, in this job.
+    holds: bool,
     turning: Option<Turning>,
     /// The thickness of the plate being touched, when that is what for.
     touch_off: Option<f32>,
@@ -2477,13 +2512,27 @@ impl<const N: usize> Controller<N> {
                     self.state = State::Resuming;
                     Ok(())
                 }
+                State::Waiting(Reason::Nozzle) => {
+                    self.warm_again();
+                    if let Some(returning) = &mut self.returning
+                        && returning.step == Back::Bare
+                    {
+                        returning.step = Back::Up;
+                    }
+                    self.state = State::Returning;
+                    Ok(())
+                }
                 _ => Err(Refusal::Nothing),
             },
             Command::Cancel => {
                 if !self.job || self.state == State::Cancelling {
                     return Err(Refusal::Nothing);
                 }
-                self.cancel();
+                if self.around.is_some() && self.state == State::Running {
+                    self.quits = true;
+                } else {
+                    self.cancel();
+                }
                 Ok(())
             }
             Command::LeaveOut(object, out) => {
@@ -3299,6 +3348,13 @@ impl<const N: usize> Controller<N> {
     }
 
     fn pause(&mut self, reason: Reason) {
+        if self.around.is_some() && self.state == State::Running {
+            return self.pause_soon(reason);
+        }
+        self.pause_here(reason);
+    }
+
+    fn pause_here(&mut self, reason: Reason) {
         self.due = None;
         self.across = false;
         self.engine.hold();
@@ -3342,7 +3398,8 @@ impl<const N: usize> Controller<N> {
             // Nothing comes out any more, so there is nothing to wait for.
             return self.pause(Reason::Stuck);
         }
-        let Some(due) = self.due.filter(|_| self.hold != Some(Hold::Probe)) else {
+        let may = self.hold != Some(Hold::Probe) && self.around.is_none();
+        let Some(due) = self.due.filter(|_| may) else {
             return;
         };
         // Not where a line ends, too slowly for its filament to show.
@@ -3387,6 +3444,7 @@ impl<const N: usize> Controller<N> {
 
     fn begin(&mut self, len: u32) {
         (self.sheet, self.may_go_down, self.aligns) = (false, false, false);
+        (self.holds, self.around, self.quits) = (false, None, false);
         self.climate.begins();
         self.forget();
         // What a job says to them counts for that job.
@@ -3839,7 +3897,10 @@ impl<const N: usize> Controller<N> {
     fn beside(&self, up: [f32; 3]) -> Option<[f32; 3]> {
         let limits = &self.profile.engine.limits;
         let laid = self.laid.unwrap_or([up; 2]);
-        let ends = |i: usize| [limits.min[i] + FROM_END, limits.max[i] - FROM_END];
+        let ends = |i: usize| match self.profile.more.free {
+            Some(free) => [free[0][i], free[1][i]],
+            None => [limits.min[i] + FROM_END, limits.max[i] - FROM_END],
+        };
         let far = |at: f32, i: usize| (laid[0][i] - at).max(at - laid[1][i]).max(0.0);
         let mut best: Option<([f32; 3], f32)> = None;
         let mut take = |to: [f32; 3], far: f32| {
@@ -4011,7 +4072,7 @@ impl<const N: usize> Controller<N> {
     /// Whether it obeys lines while a job waits. That job's moves are held, and these are
     /// made beside them.
     fn is_beside(&self) -> bool {
-        self.state == State::Errand && self.job
+        self.state == State::Errand && self.job && self.returning.is_none()
     }
 
     /// Whether everything that it is to do now is done.
@@ -4024,7 +4085,9 @@ impl<const N: usize> Controller<N> {
 
     /// See [`Command::Errand`].
     fn errand(&mut self, tool: Kind) -> Result<(), Refusal> {
-        if self.returning.is_some() || !self.profile.tools.has(tool) {
+        // Somebody may have to say first which nozzle it is.
+        let asks = self.state == State::Waiting(Reason::Nozzle);
+        if self.returning.is_some() && !asks || !self.profile.tools.has(tool) {
             return Err(Refusal::CannotDo);
         }
         match self.state {
@@ -4048,7 +4111,7 @@ impl<const N: usize> Controller<N> {
             }
             State::Waiting(reason)
                 if self.tool == Kind::Printer
-                    && self.aside.is_some()
+                    && (self.aside.is_some() || asks)
                     && self.engine.is_still()
                     && !self.script.is_on
                     && self.hold.is_none()
@@ -4091,12 +4154,20 @@ impl<const N: usize> Controller<N> {
             self.since = self.now;
         }
         self.calling = false;
+        let failed = core::mem::take(&mut self.failed);
+        let takes = core::mem::take(&mut self.takes);
         self.state = match self.kept.take() {
             Some(kept) => {
                 (self.modes, self.zero, self.ends) = (kept.modes, kept.zero, kept.ends);
                 self.engine.set_pace(kept.pace);
                 self.bend.moved();
-                State::Waiting(kept.reason)
+                match &mut self.returning {
+                    Some(returning) if !failed && takes => {
+                        returning.step = Back::Ride;
+                        State::Returning
+                    }
+                    _ => State::Waiting(kept.reason),
+                }
             }
             None => {
                 self.ends = None;
@@ -4111,6 +4182,7 @@ impl<const N: usize> Controller<N> {
         self.script.forget();
         (self.pending, self.arc, self.ends) = (None, None, None);
         self.calling = false;
+        self.failed = true;
         if self.state == State::Errand {
             self.hold = Some(Hold::Moves(Then::Done));
         }
@@ -4159,6 +4231,9 @@ impl<const N: usize> Controller<N> {
                 }
                 self.hold = None;
                 self.has_made_all();
+                // What came before the wait holds from here on, also within a macro, all of
+                // whose moves are of one line.
+                self.make_changes();
                 self.then(then);
                 return true;
             }
@@ -4331,6 +4406,8 @@ impl<const N: usize> Controller<N> {
 
     fn then(&mut self, then: Then) {
         if self.state == State::Errand {
+            // Before a job goes on again, its moves are not there to be in the way.
+            let beside = self.job && self.returning.is_none();
             match then {
                 Then::Finish => return self.end_errand(),
                 // There is nothing to pause or to give up, or it waits already.
@@ -4352,7 +4429,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Axis(..)
                 | Then::Probe(..)
                 | Then::LetGo
-                    if self.job =>
+                    if beside =>
                 {
                     return self.fail(Trouble::CannotDo);
                 }
@@ -4362,7 +4439,7 @@ impl<const N: usize> Controller<N> {
                 | Then::SaveRiders(_)
                 | Then::Follow(_)
                 | Then::Shift(_)
-                    if self.job =>
+                    if beside =>
                 {
                     return;
                 }
@@ -4439,6 +4516,22 @@ impl<const N: usize> Controller<N> {
                 self.bend.moved();
             }
             Then::Stands(at, homed) => self.stands_at(at, homed),
+            Then::Minds(minds, around) => {
+                self.crashes.minds = minds.unwrap_or(self.crashes.minds);
+                match around {
+                    Some(true) if self.job && self.state == State::Running => {
+                        // From the first time on.
+                        let _ = self.around.get_or_insert(self.engine.mark().max(1));
+                    }
+                    Some(false) => {
+                        self.around = None;
+                        if core::mem::take(&mut self.quits) {
+                            self.cancel();
+                        }
+                    }
+                    _ => {}
+                }
+            }
             Then::Limp(motor, limp) => {
                 self.limp &= !(1 << motor);
                 self.limp |= u16::from(limp) << motor;
@@ -4490,7 +4583,7 @@ impl<const N: usize> Controller<N> {
                 Kind::Printer | Kind::Laser => {
                     // What was asked for before it is not to come in the middle of the pause.
                     self.make_changes();
-                    self.pause(reason);
+                    self.pause_here(reason);
                 }
                 // The tool is out of the work, or the job would not stop here.
                 // The machine can be moved by hand, to set the new tool up.
@@ -4927,6 +5020,7 @@ impl<const N: usize> Controller<N> {
             left_out: self.bend.out().map(|out| out.map(|(object, _)| object)),
             told: self.told,
             skew: self.bend.skew(),
+            reads: self.is_reading(),
             makes: self.job,
             tired: self.tired,
             ended: self.ended,
@@ -5499,6 +5593,21 @@ impl<const N: usize> Controller<N> {
             b"BED_MESH_OFFSET" => {
                 sound()?;
                 self.after(Then::Shift([number("X")?, number("Y")?, number("ZFADE")?]));
+            }
+            b"CRASH_DETECTION" if self.profile.more.crashes => {
+                sound()?;
+                let is_on = within("ENABLE", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
+                let goes_on = within("RECOVER", 0.0..=1.0)?.unwrap_or(1.0) != 0.0;
+                let minds = match (is_on, goes_on) {
+                    (false, _) => crash::Minds::Nothing,
+                    (_, false) => crash::Minds::Stops,
+                    _ => crash::Minds::GoesOn,
+                };
+                // `PAUSE=0`: the head is among things that it could not leave straight.
+                let around = within("PAUSE", 0.0..=1.0)?.map(|may| may == 0.0);
+                let says = |what| words.value(what).is_some();
+                let other = around.is_none() || says("ENABLE") || says("RECOVER");
+                self.after(Then::Minds(other.then_some(minds), around));
             }
             b"SET_Z_THERMAL_ADJUST" if self.profile.more.swelling.is_some() => {
                 sound()?;
@@ -6917,7 +7026,9 @@ impl<const N: usize> Controller<N> {
             && self.aside.is_some()
             && (z > end + NEAR || stands.is_some());
         Some(Place {
-            at: self.marks[0].min(self.len),
+            at: self.marks[0]
+                .min(self.around.unwrap_or(self.len))
+                .min(self.len),
             len: self.len,
             heat,
             head: self.train.extruder,
@@ -7012,6 +7123,7 @@ impl<const N: usize> Controller<N> {
             parks: false,
             put: put.map(|put| put.raised),
             crashed: false,
+            bare: self.is_bare(),
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -7069,6 +7181,7 @@ impl<const N: usize> Controller<N> {
             parks: true,
             put: None,
             crashed: false,
+            bare: false,
             end: [0.0; 3],
             laid: None,
             fed: 0.0,
@@ -7110,7 +7223,9 @@ impl<const N: usize> Controller<N> {
                 None => return false,
                 Some(z) => {
                     now.place.z = z;
-                    self.pull_here(self.profile.retract);
+                    if !now.bare {
+                        self.pull_here(self.profile.retract);
+                    }
                     Back::Pull
                 }
             },
@@ -7126,7 +7241,15 @@ impl<const N: usize> Controller<N> {
                 self.engine.set_position([x, y, place.z]);
                 self.move_up(place.z + NEAR, 2.0);
                 self.move_up(place.z + self.goes_up(&place), 10.0);
-                Back::Up
+                match now.bare {
+                    true => Back::Bare,
+                    false => Back::Up,
+                }
+            }
+            Back::Bare => {
+                self.state = State::Waiting(Reason::Nozzle);
+                self.since = self.now;
+                return false;
             }
             // A delta goes straight up to its switches all by itself.
             Back::Pull | Back::Up => {
@@ -7159,7 +7282,7 @@ impl<const N: usize> Controller<N> {
                 self.returning = None;
                 self.state = State::Idle;
                 self.since = self.now;
-                return now.crashed && self.reads_again(&place);
+                return now.crashed && self.reads_again(&place, now.bare);
             }
         };
         self.returning = Some(now);
@@ -7338,6 +7461,9 @@ impl<const N: usize> Controller<N> {
             }
             return false;
         };
+        if now.step == Back::Take {
+            return self.take_nozzle();
+        }
         let warm = |which: usize| self.heaters[which].is_none_or(|h| h.is_ready());
         let all_warm = || (0..EXTRUDERS).filter_map(|i| self.nozzle_of(i)).all(warm);
         // Over everything that is there, also what was made before.
@@ -7350,7 +7476,8 @@ impl<const N: usize> Controller<N> {
                 }
                 // It has not stuck to anything if it is still hot.
                 let less = if now.crashed { 0.0 } else { LETS_GO };
-                for (i, print) in now.place.heads.into_iter().enumerate() {
+                let heads = now.place.heads.into_iter().enumerate();
+                for (i, print) in heads.filter(|_| !now.bare) {
                     if let Some((heater, coldest)) = self.head(i) {
                         // What was that cold does not stick, and holds nothing.
                         let to = match print >= coldest {
@@ -7456,10 +7583,18 @@ impl<const N: usize> Controller<N> {
                     self.fail(trouble);
                     return true;
                 }
-                Back::Ride
+                match self.names.has(TAKES) {
+                    true => Back::Take,
+                    false => Back::Ride,
+                }
             }
+            Back::Take | Back::Bare => return false,
             Back::Ride if self.homed == [true; 3] => Back::Beside,
             Back::Ride => {
+                // A nozzle that was only taken now is cold.
+                if !all_warm() {
+                    return false;
+                }
                 let up = self.engine.end()[2];
                 let _ = self.push_quietly([laid[0], laid[1], up], 100.0);
                 self.move_up(laid[2] + NEAR, 10.0);
@@ -7536,6 +7671,34 @@ impl<const N: usize> Controller<N> {
             }
         };
         self.returning = Some(now);
+        true
+    }
+
+    /// Whether there is no nozzle in the head, as far as that says so.
+    fn is_bare(&self) -> bool {
+        let says = self.profile.more.nozzle;
+        says.is_some_and(|which| self.buttons >> which & 1 == 0)
+    }
+
+    /// Runs [`TAKES`], like something that is typed, and with X and Y where they are at home.
+    fn take_nozzle(&mut self) -> bool {
+        if !self.engine.is_done() {
+            return false;
+        }
+        self.kept = Some(Kept {
+            reason: Reason::Nozzle,
+            modes: self.modes,
+            zero: self.zero,
+            pace: self.engine.pace(),
+            ends: self.ends.take(),
+        });
+        (self.modes.relative, self.modes.relative_e) = (false, false);
+        (self.modes.inches, self.modes.motion) = (false, 0);
+        self.before = self.stands_now();
+        (self.failed, self.takes) = (false, true);
+        self.state = State::Errand;
+        (self.calling, self.called) = (true, 0);
+        self.call(TAKES);
         true
     }
 
@@ -7653,6 +7816,7 @@ impl<const N: usize> Controller<N> {
             turned: None,
             back: None,
             job,
+            here: job && self.script.is_on && self.names.has(b"G28"),
         });
         self.state = State::Homing;
     }
@@ -7937,11 +8101,20 @@ impl<const N: usize> Controller<N> {
         self.feel(Purpose::Sheet(at), how, true)
     }
 
+    /// To where the way to that place is free, if not from everywhere.
+    fn by_the_sheet(&mut self, across: f32) {
+        if let Some([x, y]) = self.profile.more.sheet_from {
+            let [.., z] = self.engine.end();
+            let _ = self.push([x, y, z], 0.0, across, Beam::Off);
+        }
+    }
+
     /// The job goes on after homing.
     fn homed_on(&mut self, job: bool) {
         // Once after it is switched on, before the first thing is made.
         let measured = self.engine.mesh().is_some() || self.homed != [true; 3];
         let wants = job && self.job && !measured && self.follows_bed();
+        let wants = wants && self.returning.is_none();
         if wants && self.can_measure() && self.will_measure() {
             self.measures = true;
         } else if wants && self.level(true) {
@@ -7954,7 +8127,7 @@ impl<const N: usize> Controller<N> {
         self.bend.moved();
         self.since = self.now;
         self.state = if job {
-            match self.job {
+            match self.job && self.returning.is_none() {
                 true => State::Running,
                 false => State::Errand,
             }
@@ -8360,7 +8533,7 @@ impl<const N: usize> Controller<N> {
                 if !homing.axes[axis] {
                     homing.riders = 0;
                 }
-                if axis == 2 && self.profile.home_z_over.is_some() {
+                if axis == 2 && self.profile.home_z_over.is_some() && !homing.here {
                     HomeStep::GoOver
                 } else {
                     HomeStep::Free
@@ -8778,6 +8951,9 @@ impl<const N: usize> Controller<N> {
                         self.move_up(from + samples.lift[0], samples.lift[1]);
                     } else if !here {
                         self.move_up(above, 10.0f32.max(samples.lift[1]));
+                        if let Purpose::Sheet(_) = now.purpose {
+                            self.by_the_sheet(across);
+                        }
                         let _ = self.push(to, 0.0, across, Beam::Off);
                     }
                     now.step = LevelStep::Feel;
@@ -8903,6 +9079,7 @@ impl<const N: usize> Controller<N> {
                     self.move_up(above, 10.0f32.max(samples.lift[1]));
                     self.leveling = Some(now);
                     if now.tries == LOOKS_FOR_SHEET {
+                        self.by_the_sheet(across);
                         self.leveling = None;
                         self.follow_as_before();
                         self.go_on(now.job);
@@ -9095,6 +9272,10 @@ impl<const N: usize> Controller<N> {
                 return true;
             }
             Purpose::Sheet(_) => {
+                if self.profile.more.sheet_from.is_some() {
+                    self.move_up(probe.height + 3.0, 10.0);
+                    self.by_the_sheet(self.profile.bed.map_or(50.0, |bed| bed.across[1]));
+                }
                 self.follow_as_before();
                 self.homed_on(now.job);
                 return true;
@@ -9305,6 +9486,7 @@ impl<const N: usize> Controller<N> {
         self.armed = inputs.armed;
         self.measured = inputs.shakes;
         self.guard();
+        self.look_for_nozzle();
         if let Some(late) = inputs.crash {
             self.crashed(late);
         }
@@ -9720,11 +9902,14 @@ impl<const N: usize> Controller<N> {
             Some(_) => [0.0; 2],
             None => [fan, nozzle_fan],
         };
+        let told = |which: usize| {
+            let on = self.heaters[which].filter(|_| self.power[which] > 0.0);
+            on.map_or(0.0, |heater| heater.target())
+        };
         Outputs {
             heat: [self.power[NOZZLE], self.power[BED]],
-            bed: self.heaters[BED]
-                .filter(|_| self.power[BED] > 0.0)
-                .map_or(0.0, |bed| bed.target()),
+            bed: told(BED),
+            nozzle: told(NOZZLE),
             slots,
             fan,
             nozzle_fan,

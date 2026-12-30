@@ -311,6 +311,9 @@ pub struct Board {
     pub clocks: Vec<(Pin, f32)>,
     /// What hangs behind it.
     pub behind: Option<Behinds>,
+    /// The head of an INDX, on the same wire: the pin that holds it in reset. How much filament a step is, in
+    /// millimetres, and whether that goes forwards while its pin is low.
+    pub head: Option<(Pin, (f32, bool))>,
     /// The pin by which a Smart Effector is told how easily it is to feel the bed.
     pub effector: Option<Pin>,
 }
@@ -679,6 +682,7 @@ impl Wiring {
                 sercoms: Vec::new(),
                 clocks: Vec::new(),
                 behind: None,
+                head: None,
                 effector: None,
             });
         }
@@ -1699,9 +1703,10 @@ impl Wiring {
     /// there.
     fn add_behind(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
         const BUS: &str = "puppybus";
-        let [first, second] = hs_cnc::BEHIND;
+        const COIL: &str = "stock_tool_offset_sensor";
+        let [first, second, head] = hs_cnc::BEHIND;
         let is_there = |name| config.behind(name).is_some();
-        for name in [first, second] {
+        for name in hs_cnc::BEHIND {
             if config.has(name) && !is_there(name) {
                 return Err(wrong(name, "puppybus", Why::Missing));
             }
@@ -1725,19 +1730,45 @@ impl Wiring {
                         .get(first, "head_power")
                         .is_none_or(|it| it != "False"),
                     bed: is_there(second),
+                    coil: config.has(COIL),
                 },
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
                 board.behind = Some(behind);
             }
         }
+        if config.has(COIL) && config.behind(head).is_none() {
+            return Err(wrong(COIL, "extension", Why::Unsupported));
+        }
+        if let Some(name) = config.behind(head) {
+            const KEY: &str = "reset_pin";
+            let pin = config
+                .get(head, KEY)
+                .ok_or(wrong(head, KEY, Why::Missing))?;
+            let pin = config.pin(pin).filter(|pin| pin.board == name);
+            let pin = pin.ok_or(wrong(head, KEY, Why::Unsupported))?;
+            let mut boards = self.boards.iter_mut();
+            let board = boards.find(|it| it.name == name && it.behind.is_some());
+            let board = board.ok_or(wrong(head, "puppybus", Why::Missing))?;
+            // It gets its power through the first.
+            if !board.behind.as_ref().is_some_and(|it| it.set.power) {
+                return Err(wrong(first, "head_power", Why::Unsupported));
+            }
+            const MOTOR: &str = "extruder";
+            let steps = hs_cnc::steps_per_mm(config, MOTOR, MOTOR)?;
+            let is_low = config.pin(config.get(MOTOR, "dir_pin").unwrap_or(""));
+            let is_low = is_low.is_some_and(|pin| pin.inverted);
+            board.head = Some((pin.into(), ((1.0 / steps) as f32, is_low)));
+        }
         for job in self.boards.iter().flat_map(|board| &board.jobs) {
             let name = &job.pin.name;
             let chip = name.split_once(':').map(|(chip, _)| chip);
             let is_behind = chip.is_some_and(|chip| hs_cnc::BEHIND.contains(&chip));
-            if is_behind && crate::behind::place(&job.does, name).is_none() {
-                let is = usize::from(name.starts_with(second));
-                return Err(wrong(hs_cnc::BEHIND[is], "pin", Why::Unsupported));
+            let is_known = crate::behind::place(&job.does, name).is_some()
+                || crate::head::place(&job.does, name).is_some();
+            if is_behind && !is_known {
+                let is = hs_cnc::BEHIND.into_iter().find(|it| chip == Some(*it));
+                return Err(wrong(is.unwrap_or(first), "pin", Why::Unsupported));
             }
         }
         Ok(())

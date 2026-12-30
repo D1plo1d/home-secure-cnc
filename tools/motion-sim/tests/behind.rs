@@ -83,7 +83,11 @@ fn it_is_not_ready_without_them() {
     // Nobody knows which firmware the bed's has.
     let mut m = off(L, |boards| boards.knows_firmware = false).unwrap();
     // It is never told, as that would have it think that it needs another one.
-    m.boards.as_mut().unwrap().boards.made_out(0, None);
+    m.boards
+        .as_mut()
+        .unwrap()
+        .boards
+        .made_out(hs_boards::Salt::bed(0), None);
     assert!(m.until(40, fault));
     let why = m.controller.status().state;
     assert!(
