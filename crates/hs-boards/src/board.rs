@@ -1113,7 +1113,8 @@ impl Board {
                     (P::Duty, cell::DUTY),
                 ]
             };
-            if !both {
+            // Only these chips have two channels to change between.
+            if !both && weigh == Say::Weigh {
                 self.tell(Say::Both, &parts(false), &[]);
             }
             let parts_of = [(P::Oid, oid), (P::Rest, rest), (P::Gain, gain)];
