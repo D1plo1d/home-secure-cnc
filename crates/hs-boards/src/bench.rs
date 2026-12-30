@@ -71,6 +71,7 @@ impl Bench {
         };
         let wiring = Wiring {
             is_bus_on_usb: false,
+            has_palette: false,
             boards: motors.iter().enumerate().map(board).collect(),
             goes_far: false,
             pulls: [3, 3, 4],

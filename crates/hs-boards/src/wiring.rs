@@ -314,6 +314,8 @@ pub struct Wiring {
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
     pub is_bus_on_usb: bool,
+    /// Whether a Palette 2 is on the USB port.
+    pub has_palette: bool,
     /// In which order each light of the chain on this chip's own pin wants its colours, or all
     /// alike.
     pub chain: Vec<Order>,
@@ -621,7 +623,7 @@ impl Wiring {
 
     /// Whether any of it needs the USB port, which a camera cannot have then.
     pub fn needs_usb(&self) -> bool {
-        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some()
+        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some() || self.has_palette
     }
 
     /// Reads a `printer.cfg`: the machine that it is, and what is wired to boards of its own.
@@ -669,12 +671,14 @@ impl Wiring {
             goes_far: false,
             pulls: [0, 1, 2].map(|i| settings.profile.pulls(i)),
             chain: Vec::new(),
+            has_palette: false,
             is_bus_on_usb: match config.get("home_secure", "canbus") {
                 None | Some("pins") => false,
                 Some("usb") => true,
                 Some(_) => return Err(wrong("home_secure", "canbus", Why::Unsupported)),
             },
         };
+        wiring.has_palette = config.get("palette2", "serial").is_some();
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
             if wiring.boards[..i].iter().any(|other| other.at == board.at) {
@@ -688,6 +692,11 @@ impl Wiring {
             .count();
         if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
             return Err(wrong("mcu", "serial", Why::Unsupported));
+        }
+        if on_usb + usize::from(wiring.is_bus_on_usb && !wiring.boards.is_empty()) > 0
+            && wiring.has_palette
+        {
+            return Err(wrong("palette2", "serial", Why::Clash));
         }
         wiring.add_motors(&config, settings)?;
         for (does, board, pin, how) in found.into_inner() {

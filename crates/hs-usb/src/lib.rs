@@ -2,7 +2,8 @@
 
 //! What a printer's own board is on USB: a serial port (CDC ACM), as Klipper makes it, or an
 //! adapter to a CAN bus (the protocol of `gs_usb`), as Klipper's "USB to CAN bus bridge" and the
-//! adapters that can be bought are. The board is alone on the port, without a hub.
+//! adapters that can be bought are. The board is alone on the port, without a hub. Or it is a Palette 2, whose serial port
+//! is a chip of FTDI's.
 //!
 //! No port in here: that is `embassy-usb-driver`'s, which the chip's library has. Nothing asks
 //! for memory either, so that it may run beside the motors.
@@ -52,7 +53,14 @@ pub enum Kind {
     Serial,
     /// An adapter to a CAN bus.
     Can,
+    /// A serial port that a chip of FTDI's makes: an FT232R or an FT230X.
+    Ftdi,
 }
+
+/// Who makes those chips.
+const FTDI: [u8; 2] = 0x0403u16.to_le_bytes();
+/// How many bytes of each packet from one say how the wires stand.
+pub const ABOUT: usize = 2;
 
 /// What it is called on the bus, where it is alone.
 pub const ADDRESS: u8 = 1;
@@ -183,7 +191,10 @@ pub async fn greet<'d, A: UsbHostAllocator<'d>>(
     let ask = setup(0x80, 6, 0x200, 0, LONGEST as u16);
     let got = pipe.control_in(&ask, &mut all).await?;
     let all = all.get(..got).ok_or(Fault::Usb)?;
-    let (kind, configuration, interface, ways) = read(all).ok_or(Fault::Other)?;
+    let (mut kind, configuration, interface, ways) = read(all).ok_or(Fault::Other)?;
+    if about[8..10] == FTDI {
+        kind = Kind::Ftdi;
+    }
     // Its number is in letters of two bytes, behind two that say what it is.
     let mut number = ([0; NUMBER], 0);
     if about[16] != 0 {
@@ -265,6 +276,26 @@ impl<P: UsbPipe<Control, InOut>> Device<P> {
         self.tell(0x21, 0x22, 3, &[]).await
     }
 
+    /// Has a chip of FTDI's speak so many bits a second, eight at a time.
+    pub async fn speak(&mut self, fast: u32) -> Result<(), Fault> {
+        let [low, high] = parts_of(fast).ok_or(Fault::Speed)?;
+        // From the start, how fast, eight bits without parity, nobody holds anybody up, somebody is there, and what came
+        // is to be passed on after 4 ms.
+        let all = [
+            (0, 0, 0),
+            (3, low, high),
+            (4, 8, 0),
+            (2, 0, 0),
+            (1, 0x0303, 0),
+            (9, 4, 0),
+        ];
+        for (request, value, index) in all {
+            let head = setup(0x40, request, value, index, 0);
+            self.pipe.control_out(&head, &[]).await?;
+        }
+        Ok(())
+    }
+
     /// Has an adapter go on the bus, at so many bits a second.
     pub async fn go_on(&mut self, rate: u32) -> Result<(), Fault> {
         // Numbers are to be as they are here.
@@ -288,6 +319,19 @@ impl<P: UsbPipe<Control, InOut>> Device<P> {
         self.tell(0x41, 1, 0, &bytes).await?;
         self.tell(0x41, 2, 0, &[1, 0, 0, 0, 0, 0, 0, 0]).await
     }
+}
+
+/// By what a chip of FTDI's divides its clock of 3 MHz to go so fast: whole parts, and above bit 14 which eighths.
+fn parts_of(fast: u32) -> Option<[u16; 2]> {
+    let eighths = (24_000_000 + fast / 2).checked_div(fast)?;
+    let which = [0, 3, 2, 4, 1, 5, 6, 7][(eighths % 8) as usize];
+    let parts = match eighths >> 3 | which << 14 {
+        1 => 0,
+        0x4001 => 1,
+        parts => parts,
+    };
+    let is_so = (8..1 << 17).contains(&eighths);
+    is_so.then_some([parts as u16, (parts >> 16) as u16])
 }
 
 /// How long the parts of a bit are, in what an adapter counts by: before it is looked at in two,
@@ -377,6 +421,25 @@ mod tests {
             timing([48_000_000, 1, 16, 1, 8, 4, 1, 1024, 1], 333_333),
             None
         );
+    }
+
+    #[test]
+    fn a_chip_of_ftdis_is_told_how_fast_as_by_linux() {
+        // drivers/usb/serial/ftdi_sio.c, `ftdi_232bm_baud_to_divisor`.
+        for (fast, parts) in [
+            (9600, [0x4138, 0]),
+            (57_600, [0xc034, 0]),
+            (115_200, [0x001a, 0]),
+            (250_000, [0x000c, 0]),
+            (230_400, [0x000d, 0]),
+            (921_600, [0x8003, 0]),
+            (2_000_000, [0x0001, 0]),
+            (3_000_000, [0, 0]),
+            (134_400, [0x0016, 1]),
+        ] {
+            assert_eq!(parts_of(fast), Some(parts), "{fast}");
+        }
+        assert_eq!((parts_of(0), parts_of(100)), (None, None));
     }
 
     #[test]

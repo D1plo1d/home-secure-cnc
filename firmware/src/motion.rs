@@ -367,7 +367,9 @@ pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     static STACK: StaticCell<Stack<{ 64 * 1024 }>> = StaticCell::new();
     // To read even that takes more of a stack than all that comes after it.
     let nothing = &outside(core::iter::once(Profile::nothing()))[0];
-    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link, nothing));
+    esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || {
+        run(parts, link, nothing)
+    });
 }
 
 /// So many of something in the memory outside the chip, for good.
@@ -1111,12 +1113,12 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
         let bytes = CHUNK * ways.width();
         let ready = ways.ahead() - (pulses.available_bytes() / bytes).min(ways.ahead());
         least = least.min(ready as u8);
+        if let Some(port) = link.port() {
+            // Without one the boards on it do not answer, and the app says so.
+            let _ = beside.start(port);
+        }
         if let Some(boards) = &mut boards {
             wires.tend(boards);
-            if let Some(port) = link.port() {
-                // Without one the boards on it do not answer, and the app says so.
-                let _ = beside.start(port);
-            }
             if boards.wiring().is_bus_on_usb {
                 port.tend_bus(boards, micros());
             } else {

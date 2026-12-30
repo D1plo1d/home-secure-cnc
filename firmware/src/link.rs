@@ -407,7 +407,7 @@ pub struct Remote {
 }
 
 impl Remote {
-    /// Whether a board of the printer's own is on the USB port, or an adapter to them.
+    /// Whether a board of the printer's own is on the USB port, an adapter to them, or a Palette.
     pub fn needs_usb(&self) -> bool {
         self.wiring.needs_usb()
     }
@@ -532,6 +532,14 @@ impl Drive for Remote {
         let answer = self.answer(ANSWER);
         self.link.with(|post| post.command = None);
         answer.unwrap_or(Err(Refusal::Busy))
+    }
+
+    fn palette_says(&mut self, fast: u32, hear: &mut dyn FnMut(&[u8])) {
+        crate::usb::palette_says(fast, hear);
+    }
+
+    fn tell_palette(&mut self, line: &str) {
+        crate::usb::tell_palette(line);
     }
 
     fn wants_print(&self) -> Option<u32> {

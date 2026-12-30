@@ -23,7 +23,7 @@ wired to this chip yet.
 | USB | a board's own cable, or an adapter's | the USB socket that is called USB@HS |
 | All | ground | of this chip's board, the other boards and the power supply together |
 
-There is one USB port, for one board or for one adapter to the CAN bus, and no webcam goes on it then. It gives out no 5 V: a
+There is one USB port, for one board or for one adapter to the CAN bus, or for a [Palette 2](shop.md#a-palette-2), and no webcam goes on it then. It gives out no 5 V: a
 board has its own power, and an adapter needs it from elsewhere. If the port changes hands, from a webcam to a board,
 the printer starts anew by itself.
 

@@ -24,7 +24,6 @@ mod usb;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use esp_hal::peripherals::USB_HS;

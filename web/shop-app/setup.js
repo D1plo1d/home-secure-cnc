@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "respond", "bed_screws", "axis_twist_compensation", "endstop_phase", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "respond", "bed_screws", "axis_twist_compensation", "endstop_phase", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "palette2", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
@@ -126,6 +126,8 @@ globalThis.hsSetup = (() => {
       // How it was wired to another computer says nothing here.
       if (/^mcu(\s|$)/.test(name)) { if (key === "canbus_uuid" || isWire(value)) section[key] = value; else if (key === "serial") section.serial = ""; else if (key === "baud") section[key] = value; continue; }
       if (/^tmc\d/.test(name)) { if (value) section[key] = value; continue; }
+      // There is one USB port here.
+      if (name === "palette2") { if (value) section[key] = key === "serial" ? "usb" : value; continue; }
       // What is on them is kept as it is, and what several pins do together, and what feels the end of an axis there.
       if (/_pins?$|^pins?$/.test(key) && (value.split(",").some((one) => isOn(boards, one)) || (boards.size && value.startsWith("multi_pin:")) || (key === "endstop_pin" && boards.size && (/^probe:[xy]_/.test(value) || (whole && /^tmc\w+\s*:\s*virtual_endstop/.test(value)))))) { section[key] = value.replace(/\s+/g, " ").replace(/\s*:\s*/g, ":"); continue; }
       if (boards.size && (section === out.extruder || section === out.heater_bed) && /^(pullup|inline)_resistor$/.test(key) && value) { section[key] = value; continue; }
@@ -425,6 +427,7 @@ globalThis.hsSetup = (() => {
     if (key === "lid_pin" || key === "cooling_pin") return `${key} ${why === "missing" ? "is missing. Say none if there is no such switch" : "has to connect to ground while all is well (^!), so that a wire that has come off counts as open"}.`;
     if (key === "pwm_pin") return "A laser that is on while its wire is low would be on while this chip starts. It needs an inverter in between.";
     if (section === "mcu" && key === "serial" && why === "unsupported") return "There is one USB port here, for one board or for one adapter to the CAN bus. The others have to be on that bus or on a serial wire.";
+    if (section === "palette2" && why === "clash") return "The Palette needs the USB port, and one of its own boards has that. That board has to be on a serial wire or on a CAN bus.";
     if (section === "mcu" && why === "clash") return key === "serial" ? "Two of its boards cannot be on one wire, and a wire takes the pins that a motor would have here: wire 1 those of X's, and wire 2 those of Y's. So those have to be on its own boards." : "The CAN bus takes the pins that the filament's motor would have here, so that has to be on one of its own boards.";
     if (key === "canbus_uuid") return why === "unsupported" ? "It can have four boards of its own at most." : "The canbus_uuid of a board has twelve digits and letters. Klipper calls it that, too.";
     if (/^tmc/.test(section) && why === "unsupported") return `${who}: ${key} is wired in a way that is not supported.`;

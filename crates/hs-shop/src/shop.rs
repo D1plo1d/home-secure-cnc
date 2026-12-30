@@ -23,7 +23,7 @@ use hs_cnc::{
     Refusal, Rule, SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections,
     setting,
 };
-use hs_macro::{Finding, Macros, While};
+use hs_macro::{Finding, Macros, PaletteWants, While};
 use hs_shake::Finder;
 
 /// [`Station::parks`] until somebody chooses: a nozzle is soft enough for a while after that.
@@ -78,6 +78,10 @@ pub trait Drive {
     /// Hands over what an accelerometer has measured since it was last asked:
     /// `hs_boards::Boards::shake`.
     fn shaken(&mut self, _tell: &mut dyn FnMut(&Shaken)) {}
+    /// Hands over what a Palette 2 on its USB port has said since it was last asked. `fast`: bits a second.
+    fn palette_says(&mut self, _fast: u32, _hear: &mut dyn FnMut(&[u8])) {}
+    /// Tells that a line.
+    fn tell_palette(&mut self, _line: &str) {}
     /// The salt with which the firmware of a board of Prusa's is to be made out, if one asks for that:
     /// `hs_boards::Boards::wants`.
     fn wants_print(&self) -> Option<u32> {
@@ -344,6 +348,13 @@ pub struct StationConfig {
 
 /// How much of finding out what suits a machine's head is done at once: a few milliseconds.
 const FINDS: u32 = 12;
+
+/// What a part's file is called for a Palette 2, if it is for one: the app has taken the end off.
+fn for_palette(part: &crate::Part) -> Option<String> {
+    let is = part.name.ends_with(".mcf");
+    is.then(|| format!("{}.gcode", part.name.replace(' ', "_")))
+}
+
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
@@ -1631,6 +1642,56 @@ impl<F: Files> Shop<F> {
         }
     }
 
+    /// Has a Palette 2 know what a machine makes, and does what it asks for: `hs_macro::PaletteWants`.
+    fn see_to_palette(&mut self, i: usize, drive: &mut dyn Drive) {
+        let Some(fast) = self.stations[i].macros.palette() else {
+            return;
+        };
+        let status = drive.status();
+        let there = self
+            .queue
+            .packages
+            .iter()
+            .flat_map(|package| &package.parts);
+        let macros = &mut self.stations[i].macros;
+        macros.palette_files(there.filter_map(for_palette));
+        drive.palette_says(fast, &mut |bytes| macros.palette_hears(bytes));
+        let is_still = matches!(status.state, State::Idle | State::Waiting(_));
+        let nozzle = status.nozzle.1[0];
+        while let Some(line) = macros.palette_says(is_still, nozzle) {
+            drive.tell_palette(&line);
+        }
+        while let Some(wants) = self.stations[i].macros.palette_wants() {
+            let _ = match wants {
+                PaletteWants::Pause => drive.command(Command::Pause),
+                PaletteWants::Resume if self.has_none(i, drive) => Err(Refusal::Busy),
+                PaletteWants::Resume => drive.command(Command::Resume),
+                PaletteWants::Cancel => drive.command(Command::Cancel),
+                PaletteWants::Print(name) => {
+                    self.print_next(i, &name);
+                    Ok(())
+                }
+            };
+        }
+    }
+
+    /// Has a machine print next what a Palette calls this, as somebody has chosen it on a screen of its own.
+    fn print_next(&mut self, i: usize, name: &str) {
+        let packages = self.queue.packages.iter_mut();
+        let found = packages.filter_map(|package| {
+            let mut parts = package.parts.iter_mut();
+            let part = parts.find(|part| for_palette(part).as_deref() == Some(name))?;
+            (part.held, package.held) = (false, false);
+            Some(package.id)
+        });
+        let Some(id) = found.take(1).next() else {
+            return;
+        };
+        self.move_package(id, 0);
+        self.stations[i].go = true;
+        self.changed();
+    }
+
     fn serve(&mut self, i: usize, drive: &mut dyn Drive) {
         self.see_to_stock(i, drive);
         if let Some(beyond) = drive.beyond().filter(|beyond| beyond.there) {
@@ -1638,6 +1699,7 @@ impl<F: Files> Shop<F> {
         }
         self.see_to_shakes(i, drive);
         self.watch_filament(i, drive);
+        self.see_to_palette(i, drive);
         self.send_on_errands(i, drive);
         self.see_to_sights(i, drive);
         self.see_to_macros(i, drive);

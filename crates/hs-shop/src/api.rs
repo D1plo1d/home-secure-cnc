@@ -628,7 +628,7 @@ impl<F: Files> Shop<F> {
 
     /// Puts a package in another place among those here: 0 is before everything of every
     /// device.
-    fn move_package(&mut self, id: u32, to: usize) -> Option<()> {
+    pub(crate) fn move_package(&mut self, id: u32, to: usize) -> Option<()> {
         let packages = &self.queue.packages;
         let called = |package: &Package| {
             let job = Self::job_of(package);
