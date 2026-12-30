@@ -35,7 +35,7 @@ pub(super) struct Pusher {
     at: f32,
 }
 
-/// What Klipper calls that: [`Rides`].
+/// What Klipper calls that: `Rides`.
 pub const RIDES: [&str; 4] = ["INACTIVE", "PRIMARY", "COPY", "MIRROR"];
 
 /// What a carriage of several on an axis does.
