@@ -281,6 +281,8 @@ impl Printer<'_> {
             ]),
             // What an MMU3 has said last. Its letters are its own.
             "stock_mmu" => {
+                let mut all = self.macros.sections.iter();
+                all.find(|section| section.name == "stock_mmu")?;
                 let mmu = now.mmu;
                 let letter = |it: u8| Value::text(char::from(it).to_string().trim_matches('\0'));
                 Value::named([
