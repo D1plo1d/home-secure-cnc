@@ -1779,7 +1779,7 @@ impl Board {
         };
         if let Some(head) = &mut program.head {
             let mut all = program.shakes.iter();
-            head.shakes = all.any(|it| it.kind == crate::shakes::IN_HEAD && it.wanted);
+            head.shakes = all.any(|it| it.kind == crate::shakes::IN_HEAD && it.is_wanted());
         }
         let mut all = program.shakes.iter_mut();
         let Some(shakes) = all.find(|shakes| shakes.is_due(now)) else {
@@ -1807,7 +1807,10 @@ impl Board {
                 // What a Klipper of before 2024 wants to know as well.
                 let clock = self.at(now + self.ahead()) as u32;
                 let rest = if on { self.ticks(rest) } else { 0 };
+                // As much of a tick as has room for how late it is asked in a byte.
+                let shift = (0..24).find(|shift| rest >> shift < 255);
                 let parts = [
+                    (P::Shift, shift.unwrap_or(0)),
                     (P::Oid, oid),
                     (P::Clock, if on { clock } else { 0 }),
                     (P::Rest, rest),
@@ -1844,6 +1847,20 @@ impl Board {
             shakes.wanted = wanted;
         }
         any
+    }
+
+    /// Records what these say, as bits, and nothing of the others: `hs_cnc::TAPES`.
+    pub(crate) fn record(&mut self, tapes: u16, tell: &mut dyn FnMut(u8, hs_cnc::Taped)) {
+        let is_ready = self.step == Step::Ready;
+        let Some(program) = self.program.as_mut() else {
+            return;
+        };
+        for shakes in &mut program.shakes {
+            let which = shakes.which;
+            // One that is recorded goes on being so if its board starts anew.
+            let on = tapes >> which & 1 != 0 && (is_ready || shakes.is_recorded());
+            shakes.record(on, |taped| tell(which, taped));
+        }
     }
 
     /// The one of its accelerometers that measures.

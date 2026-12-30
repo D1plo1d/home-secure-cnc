@@ -339,11 +339,13 @@ impl Link {
         self.with(|post| post.coil = Some(samples));
     }
 
-    /// Takes what an accelerometer has measured: `measure` hands it on.
-    pub fn shaken(&self, measure: impl FnOnce(&mut dyn FnMut(Shaken)) -> bool) -> bool {
+    /// Takes what an accelerometer has measured: `measure` hands it on, and is told whether there is room for all that
+    /// sensors keep themselves.
+    pub fn shaken(&self, measure: impl FnOnce(bool, &mut dyn FnMut(Shaken)) -> bool) -> bool {
         self.with(|post| {
             let (shaken, skips) = (&mut post.shaken, &mut post.skips);
-            measure(&mut |now| {
+            let has_room = shaken.capacity() - shaken.len() > SHAKES / 4;
+            measure(has_room, &mut |now| {
                 let room = shaken.capacity() - shaken.len();
                 let is_sample = matches!(now, Shaken::Sample(_));
                 if room <= ENDS && is_sample || room == 0 {
@@ -597,7 +599,7 @@ impl Drive for Remote {
         drop(left);
         let is_so = answer == Some(Ok(()));
         if is_so {
-            let shakes = wiring.boards.iter().any(|board| !board.shakes.is_empty());
+            let shakes = wiring.boards.iter().any(|board| !board.shakes.is_empty() || !board.angles.is_empty());
             self.wiring = wiring;
             let room = if shakes { SHAKES } else { 0 };
             self.room = Vec::with_capacity(room);

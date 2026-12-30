@@ -647,7 +647,7 @@ pub struct Station {
     /// The cameras that it finds its way by.
     pub(crate) sights: crate::sight::Sights,
     /// What finds out what suits how its head shakes.
-    finder: Finder,
+    pub(crate) finder: Finder,
     /// What was wrong with one of them last.
     pub said: Option<String>,
     /// How it stood last, for what is to happen when that changes: what it did, and whether nobody
@@ -830,6 +830,8 @@ pub struct Shop<F> {
     /// The webcam that is plugged in here, whichever that is.
     pub(crate) usb: Option<crate::Camera>,
     pub(crate) lapses: crate::lapse::Lapses,
+    /// What sensors have measured, the oldest first.
+    pub(crate) tapes: Vec<crate::tape::Recording>,
     pub(crate) files: F,
     /// How long the files lasted when last looked at.
     pub(crate) keeps: Keeps,
@@ -930,6 +932,7 @@ impl<F: Files> Shop<F> {
             through: None,
             usb: None,
             lapses: crate::lapse::Lapses::default(),
+            tapes: Vec::new(),
             keeps: files.keeps(),
             files,
             away: None,
@@ -1559,6 +1562,7 @@ impl<F: Files> Shop<F> {
             false => Err("!! There is no room for that among the settings".into()),
         };
         let mut room = Box::new(None);
+        let mut is_new = false;
         let done = new.and_then(|new| {
             let read = Wiring::read(&new.settings, &mut room);
             let done = read.is_ok_and(|(settings, wiring)| drive.set_up(settings, wiring));
@@ -1569,12 +1573,17 @@ impl<F: Files> Shop<F> {
                 // It counts from nothing again.
                 station.fed = None;
             }
+            is_new = done;
             done.then_some(())
                 .ok_or_else(|| "!! The machine is busy".into())
         });
         station
             .macros
             .say(&done.err().unwrap_or_else(|| "Written down".into()));
+        if is_new {
+            let machine = station.no;
+            self.end_tapes(machine);
+        }
         self.changed();
     }
 
@@ -1633,8 +1642,8 @@ impl<F: Files> Shop<F> {
 
     /// What suits how a machine's head shakes, a little at a time.
     fn see_to_shakes(&mut self, i: usize, drive: &mut dyn Drive) {
+        self.see_to_tapes(i, drive);
         let station = &mut self.stations[i];
-        drive.shaken(&mut |shaken| station.finder.hear(shaken));
         let Some((what, found)) = (0..FINDS).find_map(|_| station.finder.work()) else {
             return;
         };
@@ -1852,6 +1861,8 @@ impl<F: Files> Shop<F> {
             station.installed = true;
             // It counts from nothing again.
             station.fed = None;
+            let machine = station.no;
+            self.end_tapes(machine);
         }
     }
 

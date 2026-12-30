@@ -295,6 +295,7 @@ impl Finder {
                     waves.put(*sample);
                 }
             }
+            Shaken::Tape(..) => {}
             Shaken::Skips => {
                 if let Some(waves) = &mut self.waves {
                     waves.skip();

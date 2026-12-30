@@ -660,6 +660,20 @@ impl Program {
             if words.can(Say::Spi) && words.can(Say::SpiSend) && words.tells(Hear::Spi) {
                 let oid = maker.oid();
                 maker.four(oid, &one.wires)?;
+                // To record what it says the board has to ask it by itself.
+                if words.can(Say::ConfigAngle) && words.can(Say::Angle) && words.tells(Hear::Shakes)
+                {
+                    let asks = maker.oid();
+                    let parts = [
+                        (P::Oid, asks),
+                        (P::Wires, oid),
+                        (P::AngleIs, one.kind.into()),
+                    ];
+                    maker.tell(Say::ConfigAngle, &parts, &[])?;
+                    let which = [hs_cnc::ANGLE_TAPE + one.which, crate::shakes::TURNS];
+                    out.shakes
+                        .push(Shakes::new(which, false, [asks, oid]).every(one.every));
+                }
                 out.angles.push(crate::angle::Sensor {
                     which: one.which,
                     kind: one.kind,

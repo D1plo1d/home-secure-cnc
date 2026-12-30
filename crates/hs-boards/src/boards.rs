@@ -312,6 +312,14 @@ impl Boards {
         says && self.shakes
     }
 
+    /// Records what `Controller::tapes` says, and hands on what has come of that. To be called as often as
+    /// [`Self::shake`].
+    pub fn record(&mut self, tapes: u16, mut tell: impl FnMut(Shaken)) {
+        for board in &mut self.boards {
+            board.record(tapes, &mut |which, taped| tell(Shaken::Tape(which, taped)));
+        }
+    }
+
     /// How fast their fans turn, for `hs_cnc::Controller::set_turns`.
     pub fn turns(&self, now: u64) -> [u16; hs_cnc::FANS] {
         let mut out = [hs_cnc::UNKNOWN; hs_cnc::FANS];

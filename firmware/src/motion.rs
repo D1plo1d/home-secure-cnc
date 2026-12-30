@@ -1304,7 +1304,14 @@ fn run(parts: MotionParts, link: &'static Link, nothing: &'static Profile) {
             if let Some(got) = boards.want(controller.question()) {
                 controller.gets(got);
             }
-            shakes = link.shaken(|tell| boards.shake(now, controller.shakes(), tell));
+            shakes = link.shaken(|has_room, tell| {
+                let says = boards.shake(now, controller.shakes(), &mut *tell);
+                // Until there is they keep it, and count what gets lost.
+                if has_room {
+                    boards.record(controller.tapes(), tell);
+                }
+                says
+            });
             controller.set_boards(boards.stands());
             controller.set_far(boards.far());
             if let Some((board, fault)) = boards.fault() {

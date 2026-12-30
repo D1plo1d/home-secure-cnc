@@ -44,6 +44,7 @@ mod spots;
 mod stock;
 mod sure;
 mod talk;
+mod tape;
 mod trail;
 mod wire;
 

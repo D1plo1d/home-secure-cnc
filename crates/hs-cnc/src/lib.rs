@@ -82,8 +82,8 @@ pub use profile::{
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
 pub use shake::{
-    ACCELEROMETERS, Rang, Rings, SHAKES, Shake, ShakePlan, Shaken, Shakes, Shaking, Shaped,
-    accelerometer, accelerometers,
+    ACCELEROMETERS, ANGLE_TAPE, Rang, Rings, SHAKES, Shake, ShakePlan, Shaken, Shakes, Shaking,
+    Shaped, TAPES, Taped, accelerometer, accelerometers,
 };
 pub use swell::{Swelling, Twist};
 pub use want::{ANGLES, Angles, Gathered, Got, Mmu, MmuDo, SCALES, Shook, Want, Weight, angles};

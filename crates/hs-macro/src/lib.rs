@@ -37,6 +37,7 @@ mod printer;
 mod save;
 mod scale;
 mod show;
+mod tape;
 mod value;
 
 use alloc::collections::VecDeque;
@@ -59,6 +60,7 @@ pub use phase::middle;
 use printer::Printer;
 pub use save::{Finding, edited};
 use show::Shown;
+pub use tape::Records;
 pub use value::Error;
 use value::{Value, fail, put};
 
@@ -174,6 +176,8 @@ pub struct Macros {
     /// What the carriages of axes with several are called, as Klipper has them.
     carriages: Vec<String>,
     effector: [Option<f64>; 2],
+    /// What is recorded.
+    tapes: tape::Tapes,
     /// Where a nozzle was found.
     offset: offset::Offset,
     /// The section of the fan that cools the nozzle's own cold end.

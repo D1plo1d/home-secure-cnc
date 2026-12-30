@@ -4,7 +4,7 @@
 //! for boards asks: `tests/boards.rs` has more of those.
 
 use hs_boards::Wiring;
-use hs_cnc::{Boards, Command, Ended, Settings, Shaped, State, Told, Trouble};
+use hs_cnc::{Boards, Command, Ended, Settings, Shaped, State, Taped, Told, Trouble};
 use motion_sim::board::{Sim, UUID, built};
 use motion_sim::machine::Machine;
 use motion_sim::rings::Rings;
@@ -371,4 +371,92 @@ fn an_accelerometer_can_be_asked() {
         let found = runs(&mut machine, "SHAPER_CALIBRATE AXIS=X\n");
         suits(found[0], 52.0);
     }
+}
+
+/// `ACCELEROMETER_MEASURE` records every sample while the head goes wherever a job has it go, and the test records its
+/// own while it finds out where the head rings.
+#[test]
+fn what_it_measures_is_recorded() {
+    let wire = format!("canbus_uuid: {UUID}");
+    let Some(mut machine) = machine(&wire, PLACES, "") else {
+        return;
+    };
+    // Nothing rings, so that it measures how the head itself speeds up.
+    let mut stiff = Rings::new([150.0, 150.0]);
+    stiff.damping = [0.7; 3];
+    machine.rings = Some(stiff);
+    let job = "G1 X100 Y100 F6000\nM400\nACCELEROMETER_MEASURE CHIP=head\nG4 P500\nSET_VELOCITY_LIMIT ACCEL=2000\n\
+        G1 X200 F12000\nG1 X100\nG4 P200\nACCELEROMETER_MEASURE CHIP=head NAME=there-and_back\n";
+    let began = machine.ms;
+    machine.start(job);
+    assert!(machine.finish(60));
+    machine.run(500);
+    assert_eq!(machine.controller.status().ended, Some(Ended::Done));
+    let says: Vec<String> = machine.macros.says().lines.iter().cloned().collect();
+    let says = says.join("\n");
+    assert!(
+        says.contains("accelerometer measurements started"),
+        "{says}"
+    );
+    assert!(
+        says.contains("Writing raw accelerometer data to adxl345-head-there-and_back.csv"),
+        "{says}"
+    );
+    assert_eq!(
+        machine.macros.taped(0).as_deref(),
+        Some("adxl345-head-there-and_back")
+    );
+    let taped: Vec<Taped> = machine
+        .taped
+        .drain(..)
+        .map(|(which, taped)| {
+            assert_eq!(which, 0);
+            taped
+        })
+        .collect();
+    let (Some(Taped::Begins), Some(Taped::Ends(hertz, from))) = (taped.first(), taped.last())
+    else {
+        panic!("{:?} {:?}", taped.first(), taped.last());
+    };
+    assert!((hertz / 3154.0 - 1.0).abs() < 0.01, "{hertz}");
+    assert!(*from > u64::from(began) * 1000);
+    let samples: Vec<[f32; 3]> = taped[1..taped.len() - 1]
+        .iter()
+        .map(|taped| match taped {
+            Taped::Sample(sample) => sample.map(|part| f32::from(part) * 0.003774 * 9806.65),
+            other => panic!("nothing got lost: {other:?}"),
+        })
+        .collect();
+    // There and back takes 1.2 s: 0.1 s to get to 200 mm/s, and as long to stop, for each 100 mm. And it rests.
+    let seconds = samples.len() as f32 / hertz;
+    assert!((1.6..2.3).contains(&seconds), "{seconds}");
+    // How fast that makes it: there at 200 mm/s, and back as fast.
+    let mut speed = 0.0;
+    let (mut most, mut least) = (0.0f32, 0.0f32);
+    for sample in &samples {
+        speed += sample[0] / hertz;
+        (most, least) = (most.max(speed), least.min(speed));
+    }
+    println!("{most} {least} {speed}");
+    assert!((most - 200.0).abs() < 10.0 && (least + 200.0).abs() < 10.0);
+    assert!(speed.abs() < 10.0);
+
+    // A test does so by itself, on both axes, and finds the same as before.
+    machine.rings = Some(Rings::new([52.0, 37.0]));
+    let found = runs(&mut machine, "SHAPER_CALIBRATE NAME=it\n");
+    machine.run(500);
+    suits(found[0], 52.0);
+    suits(found[1], 37.0);
+    let ends = machine
+        .taped
+        .iter()
+        .filter(|(_, taped)| matches!(taped, Taped::Ends(..)));
+    assert_eq!(ends.count(), 2);
+    // From 15 to 80 Hz, by 2 Hz every second.
+    let samples = machine
+        .taped
+        .iter()
+        .filter(|(_, taped)| matches!(taped, Taped::Sample(_)));
+    let seconds = samples.count() as f32 / 3154.0;
+    assert!((60.0..80.0).contains(&seconds), "{seconds}");
 }

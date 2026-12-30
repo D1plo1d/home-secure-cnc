@@ -11,7 +11,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use hs_cnc::{Angles, Config, Got, Want};
+use hs_cnc::{ANGLE_TAPE, Angles, Config, Got, Want};
 
 use crate::ask::Asks;
 use crate::look::whole;
@@ -71,6 +71,8 @@ struct Seen {
 pub(crate) enum Angling {
     Turns(Box<Turning>),
     Reads(usize, u16),
+    /// It is told how to measure, before it is recorded.
+    Begins(usize),
     /// How fast an MT6826S wants to be turned, and how it goes.
     Fast(usize),
     Goes(usize, f64),
@@ -173,6 +175,7 @@ impl Macros {
             let is_its = it.section.split_whitespace().last() == Some(&*chip);
             is_its
                 && match name {
+                    "ANGLE_MEASURE" => true,
                     "ANGLE_CALIBRATE" => it.motor.is_some(),
                     "ANGLE_CHIP_CALIBRATE" => it.kind == "mt6826s",
                     "ANGLE_DEBUG_READ" => !["a1333", "as5047d"].contains(&it.kind),
@@ -202,6 +205,17 @@ impl Macros {
                 let to = whole(line, "VAL", 0xffff)? as u16;
                 let then = Asks::Tells("Unable to write to tle5012b chip");
                 self.asks(Want::Angler(no, at, Some(to)), then);
+            }
+            "ANGLE_MEASURE" => {
+                let (tape, section) = (ANGLE_TAPE + no, self.known.angles[which].section.clone());
+                match self.is_taped(tape) {
+                    true => self.records(tape, &section, line)?,
+                    // It has to be told first how it is to measure.
+                    false => {
+                        let then = Asks::Angle(Angling::Begins(which));
+                        self.asks(Want::Angle(no, LOOKS), then);
+                    }
+                }
             }
             "ANGLE_CHIP_CALIBRATE" => {
                 if self.known.angles[which].motor.is_none() {
@@ -264,6 +278,10 @@ impl Macros {
                 self.says_angle(which, at, is);
                 Ok(())
             }
+            (Angling::Begins(which), Got::Angles(angles)) if angles.count > 0 => {
+                let section = self.known.angles[which].section.clone();
+                self.records(ANGLE_TAPE + which as u8, &section, "")
+            }
             (Angling::Fast(which), Got::Word(is)) => {
                 let rpm = (3200 >> (is >> 4 & 7)) + 1;
                 let speed = f64::from(rpm) / 60.0;
@@ -296,9 +314,16 @@ impl Macros {
                 }
                 Ok(())
             }
-            (Angling::Reads(which, _) | Angling::Fast(which) | Angling::Goes(which, _), _) => fail(
-                format!("Unable to query {} chip", self.known.angles[which].kind),
-            ),
+            (
+                Angling::Begins(which)
+                | Angling::Reads(which, _)
+                | Angling::Fast(which)
+                | Angling::Goes(which, _),
+                _,
+            ) => fail(format!(
+                "Unable to query {} chip",
+                self.known.angles[which].kind
+            )),
         }
     }
 

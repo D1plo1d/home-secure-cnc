@@ -586,7 +586,10 @@ mod tests {
         ] {
             for i in 0..10 {
                 let power = heater.step(Some(temp)).unwrap();
-                assert!((power - wanted).abs() < 2e-4, "{temp}, {i}: {power}, not {wanted}");
+                assert!(
+                    (power - wanted).abs() < 2e-4,
+                    "{temp}, {i}: {power}, not {wanted}"
+                );
             }
             assert_eq!(heater.now(), temp);
         }

@@ -166,6 +166,8 @@ pub struct Angle {
     pub kind: u8,
     /// Which motor, if that is said.
     pub motor: Option<u8>,
+    /// How often it is asked while it is recorded, in seconds.
+    pub every: f32,
     /// How it is spoken to.
     pub wires: Wires,
 }
@@ -1566,6 +1568,13 @@ impl Wiring {
                     which: number as u8,
                     kind,
                     motor,
+                    every: config.number_in(
+                        section,
+                        "angle",
+                        "sample_period",
+                        0.0004,
+                        0.0001..=1.0,
+                    )?,
                     wires,
                 });
             }

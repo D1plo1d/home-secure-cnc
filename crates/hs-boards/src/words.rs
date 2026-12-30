@@ -48,6 +48,7 @@ parts! {
     Bus3 "bus", PinIs "sercom_pin_type",
     Tick "tick_ticks", Status "status_ticks", Within "response_ticks", Errors "max_errors", Id "id", Until "timeout_ticks",
     Result "result", Refresh "refresh", Seq "seq", Asserted "asserted",
+    AngleIs "spi_angle_type", Shift "time_shift",
     Sos4 "sos4", State0 "state0", State1 "state1",
 }
 
@@ -88,6 +89,7 @@ lists! {
     ConfigLis "config_lis2dw", Lis "query_lis2dw", ConfigBmi "config_bmi160", Bmi "query_bmi160",
     ConfigMpu "config_mpu9250", Mpu "query_mpu9250",
     ConfigIcm "config_icm20948", Icm "query_icm20948",
+    ConfigAngle "config_spi_angle", Angle "query_spi_angle",
     ConfigCell "config_hx71x", JoinCell "hx71x_attach_trigger_analog", Weigh "query_hx71x",
     AskCell "query_hx71x_status", Both "hx71x_interleave",
     ConfigCell1 "config_cs1237", JoinCell1 "cs1237_attach_trigger_analog", Weigh1 "query_cs1237",

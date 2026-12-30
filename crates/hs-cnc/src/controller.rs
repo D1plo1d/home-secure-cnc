@@ -27,7 +27,7 @@ use crate::{
     EXTRAS, EXTRUDERS, FAN_NUMBERS, FANS, FEEDS, FEELERS, Fan, Feeds, FilamentSensor, Got,
     HEAT_STEP, HEATERS, HeatFault, Heater, Hot, Kind, Level, Line, MESH, MORE_MOTORS, Mmu, MmuDo,
     NOZZLE, Names, PRESSED, Probe, Profile, Retraction, SCALES, SENSORS, SLOTS, Samples, Set,
-    Shaping, Stands, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
+    Shaping, Stands, TAPES, TILTS, UNKNOWN, Want, Weather, Weight, What, command,
 };
 use core::ops::RangeInclusive;
 use hs_motion::{
@@ -935,6 +935,8 @@ enum Then {
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
     Shake(ShakePlan),
+    /// This is recorded from now on, or no more: [`Controller::tapes`].
+    Tape(u8, bool),
     /// One motor moves by itself.
     Force(Force),
     /// The head goes until something is felt.
@@ -1618,6 +1620,7 @@ macro_rules! switched_on {
         state: State::Idle,
         delay: $delay,
         far: 0,
+        tapes: 0,
         ahead: 0,
         now: 0,
         since: 0,
@@ -1832,6 +1835,8 @@ pub struct Controller<const N: usize> {
     delay: f32,
     /// See [`Self::set_far`], and [`Self::is_ahead`].
     far: u8,
+    /// See [`Self::tapes`].
+    tapes: u16,
     ahead: u8,
     now: u32,
     since: u32,
@@ -4548,6 +4553,9 @@ impl<const N: usize> Controller<N> {
         }
         match then {
             Then::Nothing => {}
+            Then::Tape(which, on) => {
+                self.tapes = self.tapes & !(1 << which) | u16::from(on) << which;
+            }
             Then::Done => self.end_errand(),
             Then::Cool => self.hold = Some(Hold::Cool),
             // Not within one another.
@@ -5960,6 +5968,13 @@ impl<const N: usize> Controller<N> {
                 self.after(Then::Tune(which, to));
             }
             // The other core makes the second of what people write: `hs-macro`.
+            // `ACCELEROMETER_MEASURE`: at rest, as with Klipper.
+            b"RECORD" => {
+                let which = within("SOURCE", 0.0..=(TAPES - 1) as f32)?;
+                let which = which.ok_or(Trouble::Unreadable)?;
+                let on = within("ON", 0.0..=1.0)?.ok_or(Trouble::Unreadable)?;
+                self.after(Then::Tape(which as u8, on > 0.0));
+            }
             b"SHAPER_CALIBRATE" | b"SHAKE_HEAD" => {
                 sound()?;
                 let shakes = self.profile.more.shakes.ok_or(Trouble::CannotDo)?;
@@ -6001,6 +6016,7 @@ impl<const N: usize> Controller<N> {
                         _ => None,
                     },
                     finds: words.value("TEST").is_none(),
+                    records: words.value("RECORD").is_some(),
                     is_shaped: within("INPUT_SHAPING", 0.0..=1.0)? == Some(1.0),
                     how,
                 };
