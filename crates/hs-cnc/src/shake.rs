@@ -10,9 +10,15 @@ use crate::config::{Config, Why, Wrong, places, wrong};
 /// The most places at which the head is shaken.
 pub const SHAKES: usize = 4;
 /// The accelerometers that are known. All but the first can be asked by two wires, too, and the
-/// last two only by two.
-pub const ACCELEROMETERS: [&str; 6] = [
-    "adxl345", "lis2dw", "lis3dh", "bmi160", "mpu9250", "icm20948",
+/// two after that only by two. The last is the one in the head of an INDX, which that has asked by itself.
+pub const ACCELEROMETERS: [&str; 7] = [
+    "adxl345",
+    "lis2dw",
+    "lis3dh",
+    "bmi160",
+    "mpu9250",
+    "icm20948",
+    "indx_accelerometer",
 ];
 
 /// Klipper's `[resonance_tester]`.

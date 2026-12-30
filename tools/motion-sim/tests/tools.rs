@@ -879,3 +879,37 @@ fn a_nozzle_that_was_just_taken_stays_on_if_filament_goes_back_first() {
         assert!((m.position()[3] - from - least).abs() < 0.05);
     }
 }
+
+#[test]
+fn how_it_shakes_is_measured_in_the_head() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    let mut rings = motion_sim::rings::Rings::new([62.0, 45.0]);
+    rings.samples_a_second = 1604.0;
+    m.rings = Some(rings);
+    m.start("G28\nSHAPER_CALIBRATE\n");
+    let mut found = [None; 2];
+    let is_idle = |m: &Machine| m.controller.status().state == State::Idle;
+    for _ in 0..900_000 {
+        m.step();
+        docks.look(&mut m);
+        if let Told::Shaped(axis, shaped) = m.controller.status().told {
+            found[usize::from(axis)] = Some(shaped);
+        }
+        if is_idle(&m) {
+            break;
+        }
+    }
+    assert_eq!(
+        m.controller.status().ended,
+        Some(Ended::Done),
+        "{:?}",
+        m.said
+    );
+    for (found, rings) in found.into_iter().zip([62.0, 45.0]) {
+        println!("{rings} Hz: {found:?}");
+        let found = found.expect("something was found");
+        assert!((found.hertz / rings - 1.0).abs() < 0.15 && found.left < 0.05);
+    }
+}

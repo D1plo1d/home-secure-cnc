@@ -1738,6 +1738,10 @@ impl Board {
         let Some(program) = self.program.as_mut().filter(|_| !is_late) else {
             return;
         };
+        if let Some(head) = &mut program.head {
+            let mut all = program.shakes.iter();
+            head.shakes = all.any(|it| it.kind == crate::shakes::IN_HEAD && it.wanted);
+        }
         let mut all = program.shakes.iter_mut();
         let Some(shakes) = all.find(|shakes| shakes.is_due(now)) else {
             return;
@@ -1768,6 +1772,7 @@ impl Board {
                     (P::Oid, oid),
                     (P::Clock, if on { clock } else { 0 }),
                     (P::Rest, rest),
+                    (P::Enable, on.into()),
                 ];
                 self.tell(asks, &parts, &[]);
             }

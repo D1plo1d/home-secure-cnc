@@ -73,6 +73,8 @@ pub struct Indx {
     /// When the next sample is due, by its own clock, and those that wait.
     next: f64,
     samples: VecDeque<(u32, i32)>,
+    /// What its accelerometer has measured that nobody has asked for yet, as it sends that.
+    shook: VecDeque<u32>,
     /// What gets lost as nobody has asked for it.
     pub lost: u32,
 }
@@ -106,12 +108,32 @@ impl Default for Indx {
             asked: 0,
             next: 0.0,
             samples: VecDeque::new(),
+            shook: VecDeque::new(),
             lost: 0,
         }
     }
 }
 
 impl Indx {
+    /// How it is shaken, along X, Y and Z of the printer, in thousandths of what falls.
+    pub(crate) fn shook(&mut self, all: &[[f64; 3]]) {
+        if !self.runs() || self.config[10] & 1 == 0 {
+            return self.shook.clear();
+        }
+        for [x, y, z] in all {
+            // The chip stands upright in it.
+            let ten = |is: f64| (is / 3.906).clamp(-512.0, 511.0) as i32 as u32 & 0x3ff;
+            self.shook
+                .push_back(ten(*x) | ten(-z) << 10 | ten(*y) << 20);
+        }
+        while self.shook.len() > 64 {
+            self.shook.pop_front();
+            if let Some(next) = self.shook.front_mut() {
+                *next |= 1 << 30;
+            }
+        }
+    }
+
     /// Its firmware runs.
     pub fn runs(&self) -> bool {
         self.is == Is::Runs
@@ -272,6 +294,11 @@ impl Indx {
                     stream.push(2);
                     stream.extend(when.to_le_bytes());
                     stream.extend(counts.to_le_bytes());
+                }
+                while stream.len() + 9 <= 62 && self.shook.len() > 1 {
+                    stream.push(4);
+                    let two = self.shook.drain(..2);
+                    two.for_each(|one| stream.extend(one.to_le_bytes()));
                 }
                 if stream.len() % 2 == 1 {
                     stream.push(0);

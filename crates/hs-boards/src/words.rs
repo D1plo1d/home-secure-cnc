@@ -33,7 +33,7 @@ parts! {
     Offset "offset", Data "data", Position "pos", CsHigh "cs_active_high", Miso "miso_pin",
     Mosi "mosi_pin", Sclk "sclk_pin", Mode "mode", Rate "rate", PulseTicks "pulse_ticks",
     Bus "spi_bus", Size "data_size", BitMost "bit_max_ticks", ResetLeast "reset_min_ticks",
-    Gain "gain_channel", Enable "enable", FirstGain "chA_gc", SecondGain "chB_gc", Duty "duty", Dout "dout_pin", Trigger "trigger_analog_oid", Filter "sos_filter_oid",
+    Gain "gain_channel", Enable "enable", HeadOid "head_oid", FirstGain "chA_gc", SecondGain "chB_gc", Duty "duty", Dout "dout_pin", Trigger "trigger_analog_oid", Filter "sos_filter_oid",
     Sections "max_sections", Scale "scale", ScaleBits "scale_frac_bits", Auto "auto_offset",
     Uses "n_sections", UsesBits "coeff_frac_bits", RawLeast "raw_min", RawMost "raw_max",
     Rule "trigger_analog_type", Force "trigger_value", Wrong "error_reason",
@@ -114,6 +114,7 @@ lists! {
     PollHead "query_indx_head", TellHead "indx_head_set_config", HearHead "indx_head_keepalive",
     AskBeside "indx_head_aux_request", GuardBeside "indx_head_aux_final", JoinHead "indx_head_attach_trigger_analog",
     WeighHead "query_indx_head_loadcell",
+    ConfigHeadShakes "config_indx_head_accel", HeadShakes "query_indx_head_accel",
 }
 
 lists! {

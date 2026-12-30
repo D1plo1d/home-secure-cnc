@@ -46,6 +46,8 @@ enum Packs {
     Low,
     /// See `Low`.
     High,
+    /// Ten bits for each, and that some got lost before it, twice: as the head of an INDX has it.
+    Ten,
 }
 
 /// What there is to know of a kind.
@@ -176,7 +178,18 @@ const KINDS: [Kind; hs_cnc::ACCELEROMETERS.len()] = [
         ],
         ends: &[Set(0x67, 0x00), Ask, Set(0x06, 0x41), Set(0x07, 0x3f)],
     },
+    // An AIS2IH, that only the head itself speaks to.
+    Kind {
+        hertz: 1600.0,
+        packs: Packs::Ten,
+        ids: &[],
+        begins: &[Ask],
+        ends: &[Ask],
+    },
 ];
+
+/// Which of those is the one in the head of an INDX.
+pub(crate) const IN_HEAD: u8 = KINDS.len() as u8 - 1;
 
 /// One of them.
 pub(crate) struct Shakes {
@@ -242,6 +255,7 @@ impl Shakes {
             1 | 2 => (Say::ConfigLis, Say::Lis),
             3 => (Say::ConfigBmi, Say::Bmi),
             4 => (Say::ConfigMpu, Say::Mpu),
+            IN_HEAD => (Say::ConfigHeadShakes, Say::HeadShakes),
             _ => (Say::ConfigIcm, Say::Icm),
         }
     }
@@ -340,7 +354,11 @@ impl Shakes {
             return;
         }
         let packs = self.is().packs;
-        let size = if packs == Packs::Tight { 5 } else { 6 };
+        let size = match packs {
+            Packs::Tight => 5,
+            Packs::Ten => 4,
+            Packs::Low | Packs::High => 6,
+        };
         let samples = bytes.chunks_exact(size);
         // Whatever is not one was a fault on the wires between them. Those that are always all
         // the same say so if nothing is there at all.
@@ -366,8 +384,16 @@ impl Shakes {
             self.put(None);
         }
         for sample in samples.filter(|sample| is_one(sample)) {
+            if packs == Packs::Ten && sample[3] & 0xc0 != 0 {
+                self.put(None);
+            }
             self.put(Some(match (packs, sample) {
                 (Packs::Tight, &[x, y, z, xz, yz]) => read(&[x, y, z, xz, yz]),
+                (Packs::Ten, &[a, b, c, d]) => {
+                    let all = u32::from_le_bytes([a, b, c, d]);
+                    // The highest of ten bits is for less than nothing.
+                    [0, 10, 20].map(|from| ((all >> from) as i16) << 6 >> 6)
+                }
                 (Packs::Low, _) => {
                     [0, 2, 4].map(|at| i16::from_le_bytes([sample[at], sample[at + 1]]))
                 }
@@ -456,6 +482,18 @@ mod tests {
     }
 
     #[test]
+    fn the_head_of_an_indx_says_ten_bits() {
+        let mut shakes = Shakes::new([0, IN_HEAD], false, [0, 1]);
+        (shakes.wanted, shakes.is_on) = (true, true);
+        let [x, y, z] = [300, -2, -512].map(|it: i32| it as u32 & 0x3ff);
+        let one = x | y << 10 | z << 20;
+        let bytes = [one, one | 1 << 30, one | 1 << 31].map(u32::to_le_bytes);
+        shakes.hear(1, 0, bytes.as_flattened());
+        let is = Some([300, -2, -512]);
+        assert_eq!(shakes.samples, [is, None, is, None, is]);
+    }
+
+    #[test]
     fn it_is_told_one_after_the_other() {
         for kind in 0..KINDS.len() as u8 {
             let mut shakes = Shakes::new([0, kind], true, [0, 1]);
@@ -470,6 +508,9 @@ mod tests {
                     }
                 }
                 assert!(asks == 1 && shakes.is_on == wanted && !shakes.is_due(1 << 40));
+            }
+            if kind == IN_HEAD {
+                continue;
             }
             // Another chip, or none, is never asked for samples.
             for who in [Some(0xff), None] {

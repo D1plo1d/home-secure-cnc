@@ -58,7 +58,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
 | `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
 | `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
-| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | part | the one to plug into a One, and the L's own (an LIS2DH12, spoken to as an LIS3DH). Not: the one in the INDX head |
+| `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | ✓ | the one to plug into a One, the L's own (an LIS2DH12, spoken to as an LIS3DH), and the one in the head of an INDX (`[indx_accelerometer]`) |
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | ✓ | `TUNE_BELTS`: the head shakes, the light flashes as fast, and somebody says when the belt swings the widest. `ALIGN_GEARBOX`. Both ask with buttons in the app |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE` | ✓ | with an INDX: `SQUARE_CHECK` feels how far the head gets into the outermost docks |
 | `EXPANSION_JOINTS_GEN_2` | ✓ | `expansion_joints: 2`: the frame of such a bed is warm twice as soon, and up to 85 °C nobody waits for it |
