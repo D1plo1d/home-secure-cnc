@@ -132,8 +132,8 @@ fn its_nozzle_finds_the_bed() {
     m.bed = |x, y| 0.3 + 0.001 * x - 0.0004 * y;
     m.start("G28\nG1 Z1 F600\n");
     assert!(m.finish(120), "{:?}", m.controller.status());
-    let at = m.position();
-    let off = at[2] - 1.0 - (m.bed)(at[0], at[1]);
+    // Without macros it homes over the middle, and looks for the sheet elsewhere after that.
+    let off = m.position()[2] - 1.0 - (m.bed)(130.5, 86.0);
     println!("homed {off} off, pushed {} g", m.pushed);
     assert!(off.abs() < 0.02, "{off}");
     assert_eq!(head(&mut m).lost, 0);

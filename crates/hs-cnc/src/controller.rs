@@ -1142,6 +1142,8 @@ struct Homing {
     job: bool,
     /// Where X and Y were before it went to where Z homes, if it is to go back there.
     back: Option<[f32; 2]>,
+    /// Z homes where the head is: `[homing_override]` has seen to that, as with Klipper.
+    here: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7658,6 +7660,7 @@ impl<const N: usize> Controller<N> {
             riders: 0,
             back: None,
             job,
+            here: job && self.script.is_on && self.names.has(b"G28"),
         });
         self.state = State::Homing;
     }
@@ -8333,7 +8336,7 @@ impl<const N: usize> Controller<N> {
                 if first.is_some() && homing.riders == 0 {
                     homing.axes[axis] = false;
                 }
-                if axis == 2 && self.profile.home_z_over.is_some() {
+                if axis == 2 && self.profile.home_z_over.is_some() && !homing.here {
                     HomeStep::GoOver
                 } else {
                     HomeStep::Free

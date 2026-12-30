@@ -180,10 +180,14 @@ fn nozzles_are_changed() {
     let Some((mut m, mut docks)) = printer(ONE[0], None) else {
         return;
     };
+    m.bed = |x, y| 0.004 * x - 0.002 * y;
     m.start("G28 XY\nT0 S1 L2 D0\nG28 Z\nG1 X100 Y100 Z5 F6000\nM104 T0 S215\nM104 T5 S230\nM109 S215\n");
     finish(&mut m, &mut docks, 200);
     assert_eq!((docks.held, docks.taken, docks.put), (Some(0), 1, 0));
     assert!(head(&mut m).temp > 210.0);
+    // Z homes where Prusa has it, near where the sheet is looked for: Z_SAFE_HOMING_X_POINT.
+    let off = m.position()[2] - 5.0 - (m.bed)(10.0, 10.0);
+    assert!(off.abs() < 0.03, "{off}");
     m.start("G90\nG28\nM104 T0 S215\nM104 T5 S230\nG1 X100 Y100 Z5 F6000\nT5\nM400\nG4 P1\n");
     finish(&mut m, &mut docks, 200);
     let [x, y, z, _] = m.position();
