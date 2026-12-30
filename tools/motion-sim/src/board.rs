@@ -469,6 +469,20 @@ impl Sim {
         for shook in self.own.iter_mut().filter_map(|own| own.shook.as_mut()) {
             shook.extend(samples);
         }
+        if let Some(head) = self.prusa().and_then(|it| it.head.as_mut()) {
+            // As an ADXL345 has it.
+            let all = samples.iter();
+            let all: Vec<_> = all
+                .map(|[x, y, z]| {
+                    [
+                        f64::from(*x) * 3.774,
+                        f64::from(*y) * 3.774,
+                        f64::from(*z) * 3.906,
+                    ]
+                })
+                .collect();
+            head.shook(&all);
+        }
     }
 
     /// How hard the nozzle is pushed at the moment, in grams, and how high a coil beside it is over

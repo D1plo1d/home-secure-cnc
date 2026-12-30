@@ -314,6 +314,8 @@ pub struct Board {
     /// The head of an INDX, on the same wire: the pin that holds it in reset. How much filament a step is, in
     /// millimetres, and whether that goes forwards while its pin is low.
     pub head: Option<(Pin, (f32, bool))>,
+    /// Which of [`hs_cnc::accelerometers`] is in that.
+    pub head_shakes: Option<u8>,
     /// The pin by which a Smart Effector is told how easily it is to feel the bed.
     pub effector: Option<Pin>,
 }
@@ -683,6 +685,7 @@ impl Wiring {
                 clocks: Vec::new(),
                 behind: None,
                 head: None,
+                head_shakes: None,
                 effector: None,
             });
         }
@@ -1476,6 +1479,14 @@ impl Wiring {
             let Some((of, kind)) = kinds.find(|(_, kind)| Some(*kind) == named) else {
                 continue;
             };
+            // What it is wired to is found out later.
+            if of as u8 == crate::shakes::IN_HEAD {
+                let board = self.boards.iter_mut().find(|board| board.name == "mcu");
+                board
+                    .ok_or(wrong("indx_head", "", Why::Missing))?
+                    .head_shakes = Some(number as u8);
+                continue;
+            }
             let four_wires = config.get(section, "cs_pin").is_some();
             let board = match four_wires {
                 true => on("cs_pin").map(|pin| pin.board),

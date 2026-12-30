@@ -32,6 +32,7 @@ mod offset;
 mod palette;
 mod parse;
 mod phase;
+mod precise;
 mod printer;
 mod save;
 mod scale;
@@ -43,12 +44,12 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use hs_cnc::{LINES, Stands, Words, command};
+use hs_cnc::{Command, LINES, Pulled, Stands, Status, Words, command};
 
 pub use angle::settle;
 use bed::Parts;
 use config::Section;
-pub use errand::Says;
+pub use errand::{Button, Prompt, Says};
 use errand::{Errand, Later};
 pub use feel::While;
 use filters::Given;
@@ -105,6 +106,9 @@ pub struct Macros {
     renamed: Vec<(String, String)>,
     /// `SAVE_VARIABLE`'s, as Python writes them.
     kept: Vec<(String, String)>,
+    /// What of [`hs_cnc::Status::pulled`] is among that, and what is loaded in each place.
+    pulled: u32,
+    materials: Vec<(String, f32)>,
     levels: Vec<Level>,
     /// What it said last, all of it.
     gave: Vec<u8>,
@@ -172,11 +176,19 @@ pub struct Macros {
     effector: [Option<f64>; 2],
     /// Where a nozzle was found.
     offset: offset::Offset,
+    /// The section of the fan that cools the nozzle's own cold end.
+    nozzle_fan: Option<String>,
+    /// What is known of the ends of X and Y.
+    homed: precise::Homed,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 48] = [
+    const LOOK: [&str; 52] = [
+        "COREXY_HOME",
+        "COREXY_HOME_CALIBRATE",
+        "COREXY_HOME_MEASURE",
+        "HOME_FAILS",
         "ENDSTOP_PHASE_CALIBRATE",
         "PALETTE_WAIT",
         "O1",
@@ -285,6 +297,7 @@ impl Macros {
         new.ends = hs_cnc::ends_of(&settings).map(String::from);
         let motors = hs_cnc::motors_of(&settings).into_iter().flatten();
         new.motors = motors.map(|names| names.map(String::from)).collect();
+        new.nozzle_fan = hs_cnc::nozzle_fan_of(&settings).map(String::from);
         for section in &sections {
             let name = match section.name.strip_prefix("gcode_macro ") {
                 Some(name) => name.trim(),
@@ -331,6 +344,7 @@ impl Macros {
         show::check(&sections)?;
         new.palette = palette::Palette::of(&sections)?;
         new.sections = sections;
+        new.reads_precise();
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
             if section.name.starts_with("gcode_macro ") {
@@ -376,6 +390,65 @@ impl Macros {
             let all = all.iter().map(|(key, value)| (key.shown(), value.repr()));
             self.kept = all.collect();
         }
+    }
+
+    /// What is loaded in each place, and how hot the nozzle is for it: `printer.home_secure.materials` and `.heats`.
+    pub fn loads<'a>(&mut self, all: impl Iterator<Item = (&'a str, f32)> + Clone) {
+        let mut old = self.materials.iter();
+        let is_same = |(kind, heat): (&str, f32)| {
+            old.next().is_some_and(|old| old.0 == kind && old.1 == heat)
+        };
+        if !(all.clone().all(is_same) && old.len() == 0) {
+            self.materials = all.map(|(kind, heat)| (kind.into(), heat)).collect();
+        }
+    }
+
+    fn can_empty(&self) -> bool {
+        self.all.iter().any(|one| one.command == "EMPTY_NOZZLE")
+    }
+
+    /// Has the nozzle emptied that filament was just pushed through, so hot.
+    pub fn empties(&mut self, hot: f32) {
+        if self.can_empty() {
+            self.tell(&format!("EMPTY_NOZZLE S={hot}"));
+        }
+    }
+
+    /// Remembers how far the filaments are back, or says so to a printer that has just begun. The first is whether
+    /// something is different now.
+    pub fn pulls(&mut self, status: &Status) -> (bool, Option<Command>) {
+        const NAME: &str = "filament_pulled";
+        if !self.can_empty() {
+            return (false, None);
+        }
+        let Pulled { count, by } = status.pulled;
+        let at = self.kept.iter().position(|(key, _)| key == NAME);
+        if count == 0 {
+            let kept = at.map(|at| parse::literal(&self.kept[at].1));
+            let Some(Ok(Value::List(kept))) = kept else {
+                return (false, None);
+            };
+            let mut by = Pulled::NONE.by;
+            for (by, kept) in by.iter_mut().zip(kept.borrow().iter()) {
+                *by = match kept {
+                    Value::Int(kept) => *kept as f32,
+                    Value::Float(kept) => *kept as f32,
+                    _ => -1.0,
+                };
+            }
+            return (false, Some(Command::Pulled(by)));
+        }
+        if core::mem::replace(&mut self.pulled, count) == count {
+            return (false, None);
+        }
+        let list = by.map(|by| Value::Float(libm::round(f64::from(by) * 100.0) / 100.0));
+        let value = Value::list(list.to_vec()).repr();
+        match at {
+            Some(at) if self.kept[at].1 == value => return (false, None),
+            Some(at) => self.kept[at].1 = value,
+            None => self.kept.push((NAME.into(), value)),
+        }
+        (true, None)
     }
 
     fn saved(&self) -> Value {
@@ -646,6 +719,24 @@ impl Macros {
             }
             "SET_STEPPER_CARRIAGES" => give(&self.regears(line.trim())?)?,
             "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
+            // To a step, if it is known how.
+            "G28" if self.homed.origin.is_some() && !self.homes() => {
+                let axes = ["X", "Y", "Z"].map(|axis| rest().to_ascii_uppercase().contains(axis));
+                match axes {
+                    [true, true, z] | [false, false, z @ false] => {
+                        let z = z || axes == [false; 3];
+                        self.then(format!(
+                            "COREXY_HOME\n{}",
+                            if z { "HOME_RAW Z0" } else { "" }
+                        ));
+                    }
+                    _ => give(line)?,
+                }
+            }
+            "HOME_RAW" => give(&format!("G28 {}", rest()))?,
+            "HOME_FAILS" => {
+                return fail(format!("Precise homing failed: {}", told(line, "MSG")?));
+            }
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),

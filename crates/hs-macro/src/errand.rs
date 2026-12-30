@@ -7,6 +7,7 @@
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 use hs_cnc::{Config, Stands};
 
@@ -50,11 +51,78 @@ pub struct Says {
     pub lines: VecDeque<String>,
     /// What `M117` has a display show.
     pub shows: String,
+    /// What a macro asks somebody: Klipper's `action:prompt_begin` and the like.
+    pub asks: Option<Prompt>,
 }
+
+/// Something that a macro asks, with an answer to each that is a line of G-code.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prompt {
+    /// What it is about.
+    pub title: String,
+    /// What it says, one after the other.
+    pub texts: Vec<String>,
+    /// The answers.
+    pub buttons: Vec<Button>,
+    /// Whether all of it is there: before that nobody sees any of it.
+    pub is_shown: bool,
+}
+
+/// An answer to a [`Prompt`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Button {
+    /// What is on it.
+    pub label: String,
+    /// What the printer does then.
+    pub does: String,
+    /// `primary`, `secondary`, `info`, `warning` or `error`, if it says so.
+    pub style: String,
+}
+
+/// No more texts and answers than that.
+const ASKED: usize = 16;
 
 impl Says {
     pub(crate) fn say(&mut self, text: &str) {
+        // As a macro of its own says it, or `RESPOND TYPE=command`.
+        let bare = text.trim().trim_start_matches("// ");
+        if let Some(asks) = bare.strip_prefix("action:prompt_") {
+            return self.ask(asks);
+        }
         self.say_all(short(text));
+    }
+
+    /// Klipper's `action:prompt_begin`, `_text`, `_button`, `_footer_button`, `_show` and `_end`. That some go side by
+    /// side does not matter here.
+    fn ask(&mut self, line: &str) {
+        let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let rest = short(rest);
+        match what.trim() {
+            "begin" => {
+                self.asks = Some(Prompt {
+                    title: rest.into(),
+                    ..Prompt::default()
+                });
+            }
+            "end" => self.asks = None,
+            _ => {}
+        }
+        let Some(asks) = &mut self.asks else { return };
+        match what.trim() {
+            "text" if asks.texts.len() < ASKED => asks.texts.push(rest.into()),
+            "button" | "footer_button" if asks.buttons.len() < ASKED => {
+                let mut parts = rest.split('|').map(str::trim);
+                let label = parts.next().unwrap_or("");
+                let does = parts.next().filter(|does| !does.is_empty());
+                asks.buttons.push(Button {
+                    label: label.into(),
+                    does: does.unwrap_or(label).into(),
+                    style: parts.next().unwrap_or("").into(),
+                });
+            }
+            "show" => asks.is_shown = true,
+            _ => {}
+        }
     }
 
     /// The same of what is long, as a table is.
@@ -460,5 +528,38 @@ impl Macros {
     /// Has people know something, as a macro would.
     pub fn say(&mut self, text: &str) {
         self.says.say(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_macro_asks_somebody() {
+        let mut says = Says::default();
+        says.say("// action:prompt_begin The docks");
+        says.say("action:prompt_text Push the head into dock 1");
+        says.say("action:prompt_button_group_start");
+        says.say("action:prompt_button It is in it|INDX_DOCK_HERE|primary");
+        says.say("action:prompt_button INDX_DOCK_QUIT");
+        says.say("action:prompt_button_group_end");
+        assert!(!says.asks.as_ref().unwrap().is_shown);
+        says.say("action:prompt_show");
+        let asks = says.asks.clone().unwrap();
+        assert_eq!((&*asks.title, asks.is_shown), ("The docks", true));
+        assert_eq!(asks.texts, ["Push the head into dock 1"]);
+        let does: Vec<_> = asks.buttons.iter().map(|b| (&*b.label, &*b.does)).collect();
+        assert_eq!(
+            does,
+            [
+                ("It is in it", "INDX_DOCK_HERE"),
+                ("INDX_DOCK_QUIT", "INDX_DOCK_QUIT")
+            ]
+        );
+        // None of that is a message.
+        assert_eq!(says.count, 0);
+        says.say("action:prompt_end");
+        assert_eq!(says.asks, None);
     }
 }

@@ -22,7 +22,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
     BEHIND_LOST, BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, FIRST_SWITCHES, Got,
-    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, SWITCHES, TAPS, TOUCHES, Want, Weather, Weighed,
+    HEAD_LOST, Heeds, MORE_MOTORS, Outputs, SIDES, SWITCHES, TAPS, TOUCHES, Want, Weather, Weighed,
     Weight,
 };
 
@@ -803,7 +803,7 @@ impl Board {
     /// The motors that go to what is looked for, as bits: what the nozzle presses is Z's.
     fn pulled(&self, arms: u8) -> u8 {
         match arms {
-            CRASHES => self.pulls[0] | self.pulls[1],
+            CRASHES | SIDES => self.pulls[0] | self.pulls[1],
             _ => self.pulls[usize::from(arms).min(2)],
         }
     }
@@ -1666,7 +1666,7 @@ impl Board {
     /// reads.
     fn armed_by(&self, arms: u8) -> Option<(usize, bool)> {
         let switches = &self.program.as_ref()?.switches;
-        let touches = matches!(arms, TOUCHES | TAPS);
+        let touches = matches!(arms, TOUCHES | TAPS | SIDES);
         let is = |switch: &Switch| match touches {
             true => switch.weighs,
             false => switch.at == arms,
@@ -1738,6 +1738,10 @@ impl Board {
         let Some(program) = self.program.as_mut().filter(|_| !is_late) else {
             return;
         };
+        if let Some(head) = &mut program.head {
+            let mut all = program.shakes.iter();
+            head.shakes = all.any(|it| it.kind == crate::shakes::IN_HEAD && it.wanted);
+        }
         let mut all = program.shakes.iter_mut();
         let Some(shakes) = all.find(|shakes| shakes.is_due(now)) else {
             return;
@@ -1768,6 +1772,7 @@ impl Board {
                     (P::Oid, oid),
                     (P::Clock, if on { clock } else { 0 }),
                     (P::Rest, rest),
+                    (P::Enable, on.into()),
                 ];
                 self.tell(asks, &parts, &[]);
             }
@@ -2431,7 +2436,7 @@ impl Board {
         let mut out = [None; SWITCHES];
         for switch in self.program.iter().flat_map(|p| &p.switches) {
             // What a motor feels while nobody goes there is nothing.
-            let touches = switch.weighs && matches!(self.arms, Some(TOUCHES | TAPS));
+            let touches = switch.weighs && matches!(self.arms, Some(TOUCHES | TAPS | SIDES));
             if switch.stops && self.arms != Some(switch.at) && !touches {
                 continue;
             }

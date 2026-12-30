@@ -988,6 +988,23 @@ impl<F: Files> Shop<F> {
         if !says.shows.is_empty() {
             j.text("shows", &says.shows);
         }
+        if let Some(asks) = says.asks.as_ref().filter(|asks| asks.is_shown) {
+            j.object("prompt", |j| {
+                j.text("title", &asks.title);
+                j.list("texts", |j| {
+                    asks.texts.iter().for_each(|text| j.text("", text));
+                });
+                j.list("buttons", |j| {
+                    for button in &asks.buttons {
+                        j.object("", |j| {
+                            j.text("label", &button.label);
+                            j.text("does", &button.does);
+                            j.text("style", &button.style);
+                        });
+                    }
+                });
+            });
+        }
         if let Some(bed) = station.config.bed {
             j.list("area", |j| bed.iter().for_each(|v| j.number("", *v)));
         }

@@ -394,7 +394,7 @@ impl<const N: usize> Controller<N> {
                     },
                 ..
             }) => press,
-            _ => [0.0; 3],
+            _ => [self.pushes().unwrap_or(0.0), 0.0, 0.0],
         };
         Heeds {
             press,

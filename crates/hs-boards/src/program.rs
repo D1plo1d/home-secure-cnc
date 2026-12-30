@@ -619,6 +619,19 @@ impl Program {
             ];
             maker.tell(Say::HeadReset, &parts, &[])?;
             out.head = Some(Head::new(oid, words.speed, *step));
+            // It is no reason not to print that the board does not know of it.
+            let knows = [Say::ConfigHeadShakes, Say::HeadShakes].map(|say| words.can(say));
+            if let Some(which) = board.head_shakes
+                && knows == [true; 2]
+                && words.tells(Hear::Shakes)
+            {
+                let shakes = maker.oid();
+                let parts = [(P::Oid, shakes), (P::HeadOid, oid)];
+                maker.tell(Say::ConfigHeadShakes, &parts, &[])?;
+                let kind = crate::shakes::IN_HEAD;
+                out.shakes
+                    .push(Shakes::new([which, kind], false, [shakes; 2]));
+            }
         }
         for job in &board.jobs {
             out.add_job(&mut maker, board, job)?;

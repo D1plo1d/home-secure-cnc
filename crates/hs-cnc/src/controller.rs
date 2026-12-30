@@ -5,6 +5,7 @@ mod eddy;
 mod feel;
 mod motors;
 mod pin;
+mod pull;
 
 pub use self::motors::RIDES;
 use self::motors::{Adjust, GcodeAxis, Manual, Regear, Riders, Rides, Train};
@@ -38,18 +39,21 @@ use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 mod shake;
 mod spots;
 mod turns;
+mod until;
 mod weigh;
 
-pub use crash::{CRASHES, TAPS, TOUCHES};
+pub use crash::{CRASHES, SIDES, TAPS, TOUCHES};
 pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
 pub use feel::Thickness;
 pub use pin::{PinHow, PinSays};
+pub use pull::{NOZZLES, OUT as OUT_OF_HEAT, Pulled};
 
 use shake::Shaky;
 use turns::Turns;
 pub(crate) use turns::turns;
 pub use turns::{Goes as TurnGoes, Turn, Turned};
+use until::Until;
 
 /// Bytes of the job kept at hand.
 const FED: usize = 8192;
@@ -457,6 +461,8 @@ pub enum Command {
     Jog([f32; 3], f32),
     /// Push this much filament, in millimetres, at this speed, mm/s.
     Extrude(f32, f32),
+    /// How far the filament of each tool was back when somebody wrote that down: [`Status::pulled`].
+    Pulled([f32; NOZZLES]),
     /// Work with this tool from now on, if the machine has it: with it a job is done, and
     /// what [`Command::Zero`] says is remembered for each. The others are put away. What
     /// takes one of them does this by itself, as [`Command::Extrude`].
@@ -714,6 +720,8 @@ pub struct Status {
     pub may_light: bool,
     /// How often the head was held up in this job, and has found its place again.
     pub crashes: u16,
+    /// How far the filaments are back from their nozzles, which are empty then. That is to be remembered.
+    pub pulled: Pulled,
     /// Its fans that do not turn although they should, as bits of [`FANS`].
     pub stuck: u32,
     /// Whether its chamber is too hot, and how warm that is meant to be at most, °C, or zero.
@@ -830,6 +838,7 @@ impl Status {
             power: 1.0,
             may_light: false,
             crashes: 0,
+            pulled: Pulled::NONE,
             stuck: 0,
             hot: Hot::No,
             chamber: 0.0,
@@ -902,6 +911,8 @@ enum Then {
     LetGo,
     /// A laser burns where it is, with this power, for so many milliseconds.
     Burn(f32, u32),
+    /// X and Y go no faster than that from now on, and speed up no harder, and Z: `LIMIT_AXES`.
+    Limits([[f32; 2]; 2]),
     Heat(usize),
     HeatWithin(usize, f32, f32),
     Wait(Reason),
@@ -926,6 +937,8 @@ enum Then {
     Shake(ShakePlan),
     /// One motor moves by itself.
     Force(Force),
+    /// The head goes until something is felt.
+    Until(Until),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
     Stands([Option<f32>; 3], [Option<bool>; 3]),
     /// What is to happen from now on if the head is held up.
@@ -1098,6 +1111,10 @@ enum Feels {
     Probe,
     /// [`Inputs::presses`].
     Pressed,
+    /// That one of the first motors is held up, whichever way the head goes.
+    Held(u8),
+    /// That the nozzle is pushed from beside.
+    Side,
 }
 
 /// Looking for a switch.
@@ -1686,6 +1703,10 @@ macro_rules! switched_on {
         looping: 0,
         looped: false,
         force: None,
+        until: None,
+        empty: pull::Pull::NONE,
+        stays_low: false,
+        stopped: None,
         tilt: tilt_of($profile),
         skews: $profile.more.skews.unwrap_or([None; SKEWS]),
         told: Told::Nothing,
@@ -1944,6 +1965,12 @@ pub struct Controller<const N: usize> {
     looping: usize,
     looped: bool,
     force: Option<Force>,
+    until: Option<Until>,
+    empty: pull::Pull,
+    /// It homes next without going up before.
+    stays_low: bool,
+    /// See [`Self::has_stopped`].
+    stopped: Option<bool>,
     /// How the bed leans, and the skews that have a name.
     tilt: [f64; 3],
     skews: [Option<(u64, Skew)>; SKEWS],
@@ -2252,6 +2279,7 @@ impl<const N: usize> Controller<N> {
             power: self.power_share,
             may_light: self.may_light(),
             crashes: self.crash_count(),
+            pulled: self.empty.kept,
             stuck: self.turning_fans.stuck,
             hot: self.climate.hot,
             chamber: self.climate.target,
@@ -2722,7 +2750,9 @@ impl<const N: usize> Controller<N> {
             }
             Command::Extrude(by, speed) => {
                 self.take(Kind::Printer)?;
-                if !self.is_warm() {
+                // What is out of the nozzle can go back out of the machine as it is.
+                let is_out = by < 0.0 && self.empty.now().is_some_and(|now| now >= pull::OUT);
+                if !self.is_warm() && !is_out {
                     return Err(Refusal::Cold);
                 }
                 if !(fabsf(by) <= 1000.0 && speed > 0.0) {
@@ -2733,27 +2763,50 @@ impl<const N: usize> Controller<N> {
                     State::Waiting(_) if by > 0.0 => core::mem::take(&mut self.back[0]),
                     _ => 0.0,
                 };
-                let wanted = |to| Move {
+                if !matches!(self.state, State::Idle | State::Waiting(_)) {
+                    return Err(Refusal::Busy);
+                }
+                // What is back from an empty nozzle, too, and faster.
+                let lock = self.locks_first(by);
+                let (first, by) = self.pushes_back(by);
+                self.empty.went(by);
+                let mark = self.engine.mark();
+                let wanted = |to, extrude, speed| Move {
                     to,
-                    extrude: by + more,
+                    extrude,
                     speed,
                     // It gets no further with a job by this.
                     beam: Beam::Off,
-                    mark: self.engine.mark(),
+                    mark,
                 };
                 let done = match self.state {
                     State::Idle => {
-                        let done = self.engine.push(wanted(self.engine.end()));
+                        let at = self.engine.end();
+                        for (by, speed) in lock.into_iter().flatten() {
+                            let _ = self.engine.push(wanted(at, by, speed));
+                        }
+                        if first > 0.0 {
+                            let _ = self.engine.push(wanted(at, first, pull::BACK));
+                        }
+                        let done = self.engine.push(wanted(at, by, speed));
                         self.engine.go();
                         done
                     }
                     State::Waiting(_) if self.aside.is_some() => {
-                        self.engine.push_aside(wanted(self.engine.held_at()))
+                        let at = self.engine.held_at();
+                        for (by, speed) in lock.into_iter().flatten() {
+                            let _ = self.engine.push_aside(wanted(at, by, speed));
+                        }
+                        self.engine.push_aside(wanted(at, by + more + first, speed))
                     }
                     _ => return Err(Refusal::Busy),
                 };
                 self.since = self.now;
                 done.map_err(|_| Refusal::Busy)
+            }
+            Command::Pulled(by) => {
+                self.empty.know(&by);
+                Ok(())
             }
             Command::Feeds(feeds) => {
                 if self.job {
@@ -3317,6 +3370,7 @@ impl<const N: usize> Controller<N> {
         self.script.forget();
         self.ends = None;
         self.pending = None;
+        self.empty.then = None;
         (self.calls, self.calling, self.kept) = (false, false, None);
         self.meanwhile = None;
         if let Some(force) = self.force.take()
@@ -3325,6 +3379,7 @@ impl<const N: usize> Controller<N> {
             // It has stopped somewhere on its way.
             self.homed = self.profile.known();
         }
+        self.forgets_until();
     }
 
     fn cancel(&mut self) {
@@ -3520,6 +3575,7 @@ impl<const N: usize> Controller<N> {
         (self.opens, self.height) = (false, f32::MIN);
         self.minutes_left = None;
         self.waits = (0, false);
+        self.pull_begins();
         self.used_before = self.engine.position()[E];
         self.engine.set_mark(0);
         self.power_share = 1.0;
@@ -4030,12 +4086,16 @@ impl<const N: usize> Controller<N> {
                         mark: self.engine.mark(),
                     });
                 }
+                self.empty.went(-retract);
                 self.engine.go();
             }
             return false;
         }
         if !self.engine.is_done() {
             return false;
+        }
+        if self.trouble.is_none() && self.empties_first(Some(Ended::Cancelled)) {
+            return true;
         }
         self.finish(match self.trouble {
             Some(trouble) => Ended::Failed(trouble, self.line_no),
@@ -4116,7 +4176,8 @@ impl<const N: usize> Controller<N> {
                     && !self.script.is_on
                     && self.hold.is_none()
                     && self.arc.is_none()
-                    && self.pending.is_none() =>
+                    && self.pending.is_none()
+                    && self.empty.then.is_none() =>
             {
                 self.kept = Some(Kept {
                     reason,
@@ -4181,6 +4242,7 @@ impl<const N: usize> Controller<N> {
         self.tell(Told::Failed(trouble));
         self.script.forget();
         (self.pending, self.arc, self.ends) = (None, None, None);
+        self.empty.then = None;
         self.calling = false;
         self.failed = true;
         if self.state == State::Errand {
@@ -4216,7 +4278,7 @@ impl<const N: usize> Controller<N> {
     fn has_made_all(&mut self) {
         let made = self.engine.mark();
         // Those of a macro say that they are its whole line, and there may be more to come of it.
-        let is_line = made < self.fed_from && self.pending.is_none();
+        let is_line = made < self.fed_from && self.pending.is_none() && self.empty.then.is_none();
         if self.state == State::Running && self.job && is_line {
             self.marks = [made; 2];
         }
@@ -4284,7 +4346,8 @@ impl<const N: usize> Controller<N> {
             Some(Hold::Soak) => {
                 let bed = self.heaters[BED].map_or(0.0, |bed| bed.target());
                 // Nobody waits for one that gets colder: that goes slowly, and everywhere.
-                if bed - self.soaked > 1.0 && bed > ROOM && !core::mem::take(&mut self.skips) {
+                let least = self.profile.more.soaks[1].max(ROOM);
+                if bed - self.soaked > 1.0 && bed > least && !core::mem::take(&mut self.skips) {
                     return false;
                 }
                 self.hold = None;
@@ -4316,6 +4379,9 @@ impl<const N: usize> Controller<N> {
             self.force_on();
             return true;
         }
+        if self.until.is_some() {
+            return self.until_on();
+        }
         // Beside a job one move is made after the other. The queue is that job's.
         let is_full = match self.is_beside() {
             true => !self.engine.is_still(),
@@ -4330,6 +4396,18 @@ impl<const N: usize> Controller<N> {
         if self.changes_waiting + 4 > CHANGES {
             self.engine.go();
             return false;
+        }
+        if let Some(Pending {
+            to,
+            extrude,
+            speed,
+            beam,
+        }) = self.empty.then.take()
+        {
+            if let Err(trouble) = self.make(to, extrude, speed, beam) {
+                self.fail(trouble);
+            }
+            return true;
         }
         // A move that has something said before it waits for all that this comes to.
         if self.script.is_on
@@ -4418,6 +4496,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Level
                 | Then::Feel(..)
                 | Then::Force(_)
+                | Then::Until(_)
                 | Then::Go(..)
                 | Then::Stands(..)
                 | Then::Activate(_)
@@ -4476,6 +4555,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(plan) => self.shake(plan),
             Then::Force(force) => self.force = Some(force),
+            Then::Until(until) => (self.until, self.stopped) = (Some(until), None),
             Then::Asks(want) => {
                 (self.got, self.meanwhile) = (None, None);
                 self.hold = Some(Hold::Asks(want, self.now));
@@ -4568,6 +4648,16 @@ impl<const N: usize> Controller<N> {
                 self.move_up(end - 5.0, 15.0);
                 self.homed[2] = false;
                 self.home([false, false, true], true);
+            }
+            Then::Limits([xy, z]) => {
+                let mut limits = self.profile.engine.limits;
+                for (axis, [speed, accel]) in [xy, xy, z].into_iter().enumerate() {
+                    limits.axis_speed[axis] = limits.axis_speed[axis].min(speed);
+                    limits.axis_accel[axis] = limits.axis_accel[axis].min(accel);
+                }
+                if !self.engine.set_limits(&limits) {
+                    self.fail(Trouble::CannotDo);
+                }
             }
             Then::Soak => {
                 self.make_changes();
@@ -4668,7 +4758,8 @@ impl<const N: usize> Controller<N> {
             Then::Shift(by) => self.shift_mesh(by),
             Then::Cancel => self.cancel(),
             Then::Finish if !self.all_there() => self.hold = Some(Hold::Alone(then)),
-            Then::Finish => self.finish(Ended::Done),
+            Then::Finish if self.empties_first(None) => {}
+            Then::Finish => self.finish(self.ended_before().unwrap_or(Ended::Done)),
         }
     }
 
@@ -5039,6 +5130,7 @@ impl<const N: usize> Controller<N> {
             extras: self
                 .extras
                 .says(&self.profile.extras, &self.around(false), &self.power),
+            turns: self.turns,
             heat: [NOZZLE, BED].map(|i| {
                 let heater = self.heaters[i].as_ref()?;
                 let target = target(i).unwrap_or(heater.target());
@@ -5064,6 +5156,9 @@ impl<const N: usize> Controller<N> {
             follows: self.engine.mesh().is_some(),
             meshed: self.meshed,
             turned: self.phases.last,
+            stopped: self.stopped,
+            pulled: self.empty.now(),
+            hot: self.empty.hot,
             straight: self.straight,
             extruder: self.train.extruder,
             press: self.train.presses(),
@@ -5509,6 +5604,34 @@ impl<const N: usize> Controller<N> {
                     paces: 0.0,
                     follows: false,
                 }));
+            }
+            // One axis homes where the head is. The nozzle has got off what is below it before.
+            b"HOME_ENDS" => {
+                sound()?;
+                let axis = words.value("AXIS").and_then(|axis| axis.bytes().next());
+                let axis = axis.ok_or(Trouble::CannotDo)?.to_ascii_uppercase();
+                self.stays_low = true;
+                self.after(Then::Home(b"XYZ".map(|a| a == axis)));
+            }
+            b"LIMIT_AXES" => {
+                sound()?;
+                let most = |key: &str| {
+                    let most = within(key, 1.0..=1e6)?;
+                    Ok::<f32, Trouble>(most.unwrap_or(f32::INFINITY))
+                };
+                let xy = [most("XY_SPEED")?, most("XY_ACCEL")?];
+                let z = [most("Z_SPEED")?, most("Z_ACCEL")?];
+                self.at_rest(Then::Limits([xy, z]));
+            }
+            b"FILAMENT_PULLED" => {
+                let tool = within("TOOL", -1.0..=NOZZLES as f32 - 1.0)?;
+                let length = within("LENGTH", -1.0..=1000.0)?;
+                let lock = within("LOCK", 0.0..=10.0)?;
+                self.is_pulled(tool, length, lock);
+            }
+            b"GO_UNTIL" => {
+                let until = self.reads_until(words)?;
+                self.after(Then::Until(until));
             }
             // More print heads, and motors of all kinds.
             b"ACTIVATE_EXTRUDER" => {
@@ -6495,6 +6618,12 @@ impl<const N: usize> Controller<N> {
                         ends.for_each(|(end, at)| *end = at.unwrap_or(*end));
                     }
                 }
+                Then::Until(until) => {
+                    if let (Some(returning), None) = (&mut self.returning, until.ends) {
+                        let ends = returning.end.iter_mut().zip(until.by);
+                        ends.for_each(|(end, by)| *end += by);
+                    }
+                }
                 // Which print head is in use, and what goes by it.
                 Then::Activate(_)
                 | Then::Sync(..)
@@ -6668,6 +6797,19 @@ impl<const N: usize> Controller<N> {
             self.after(Then::Wait(Reason::Ceiling));
             return Ok(());
         }
+        let mut extrude = extrude;
+        if !self.is_reading() {
+            let pending = Pending {
+                to,
+                extrude,
+                speed,
+                beam,
+            };
+            if self.pushes_first(pending)? {
+                return Ok(());
+            }
+            extrude = self.pushes_back(extrude).1;
+        }
         let height = to[2] - f64::from(self.zero[2]);
         if let Some(says) = self.bend.tower_says(from, to, height, extrude) {
             let text = says.text();
@@ -6769,6 +6911,7 @@ impl<const N: usize> Controller<N> {
             self.was_there(to, extrude);
             return Ok(());
         }
+        self.notes_pull(extrude);
         let wanted = Move {
             to,
             extrude,
@@ -7789,7 +7932,10 @@ impl<const N: usize> Controller<N> {
             if (0..3).any(|i| hangs[i] && axes[i]) {
                 step = HomeStep::Together;
             }
-        } else if self.profile.hop[0] > 0.0 && !self.profile.by_hand()[self.profile.up()] {
+        } else if self.profile.hop[0] > 0.0
+            && !self.profile.by_hand()[self.profile.up()]
+            && !core::mem::take(&mut self.stays_low)
+        {
             step = HomeStep::Hop;
         }
         let z = axes[2];
@@ -7816,7 +7962,7 @@ impl<const N: usize> Controller<N> {
             turned: None,
             back: None,
             job,
-            here: job && self.script.is_on && self.names.has(b"G28"),
+            here: job && self.script.is_on && self.names.overrides,
         });
         self.state = State::Homing;
     }
@@ -9523,6 +9669,15 @@ impl<const N: usize> Controller<N> {
                 Feels::Switch => (self.is_pressed(seek.axis, Feels::Switch), own),
                 Feels::Not(_) => (self.is_pressed(seek.axis, seek.feels), 0.0),
                 Feels::Pressed => inputs.presses,
+                Feels::Held(motor) => {
+                    let motor = usize::from(motor);
+                    (inputs.home[motor], inputs.late[motor])
+                }
+                // What weighs says so as a switch of Z's own does.
+                Feels::Side => {
+                    let up = self.profile.up();
+                    (inputs.home[up], inputs.late[up])
+                }
                 Feels::Any => (self.hung_pressed(inputs.home), 0.0),
                 // How late is no matter: it is touched again.
                 Feels::Line => (self.is_pressed(seek.axis, Feels::Line), own),
@@ -9762,6 +9917,7 @@ impl<const N: usize> Controller<N> {
             || self.seek.is_some()
             || self.rise.is_on()
             || self.turning.is_some()
+            || self.until.is_some_and(|until| until.ends.is_some())
             || self.returning.is_some_and(|r| r.step == Back::Crash)
     }
 
@@ -9880,6 +10036,12 @@ impl<const N: usize> Controller<N> {
         let wanted = if is_laser { 0.0 } else { self.fan };
         let nozzle = self.profile.nozzle_fan;
         let warm = self.heaters[NOZZLE].is_some_and(|h| h.target() > 0.0 || h.now() > nozzle.above);
+        let is_hot =
+            self.heaters[NOZZLE].is_some_and(|h| h.now() > self.profile.more.fan_in_heat[0]);
+        let wanted = match is_hot {
+            true => wanted.min(self.profile.more.fan_in_heat[1]),
+            false => wanted,
+        };
         let fan = fan.step(wanted, TICK_MS);
         let is_stopped = matches!(self.state, State::Stopped(_));
         let cools = match nozzle.fan.stopped.filter(|_| is_stopped) {
@@ -10019,7 +10181,8 @@ impl<const N: usize> Controller<N> {
         }
         if let Some(bed) = readings[BED].filter(|bed| *bed > 0.0) {
             // Prusa's: some 150 s for 60 °C, and ten minutes for 100.
-            let step = (0.06 + (100.0 - bed) * 0.0015).max(0.0) * HEAT_STEP;
+            let step =
+                (0.06 + (100.0 - bed) * 0.0015).max(0.0) * HEAT_STEP * self.profile.more.soaks[0];
             self.soaked = match self.soaked < 0.0 {
                 true if bed < ROOM => bed,
                 true => ROOM + (bed - ROOM) * 0.7,

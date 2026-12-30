@@ -206,7 +206,7 @@ impl Printer<'_> {
                     ("available_monitors", Value::list(Vec::new())),
                 ])
             }
-            "fan" => Value::named([("speed", short(now.fan)), ("rpm", Value::None)]),
+            "fan" => Value::named([("speed", short(now.fan)), ("rpm", self.rpm(0))]),
             "configfile" => Value::named([
                 ("config", self.settings(false)),
                 ("settings", self.settings(true)),
@@ -271,7 +271,14 @@ impl Printer<'_> {
                 Value::named([("last_query", Value::dict(all.collect()))])
             }
             // Whether the job is only read again, after the power went or the head was held up.
-            "home_secure" => Value::named([("reads_again", Value::Bool(now.reads))]),
+            "home_secure" => Value::named([
+                ("reads_again", Value::Bool(now.reads)),
+                ("stopped", now.stopped.map_or(Value::None, Value::Bool)),
+                ("pulled", now.pulled.map_or(Value::None, short)),
+                ("hot", short(now.hot)),
+                ("materials", self.loaded(|(kind, _)| Value::text(&**kind))),
+                ("heats", self.loaded(|(_, heat)| short(*heat))),
+            ]),
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),
@@ -350,6 +357,19 @@ impl Printer<'_> {
         Some(Value::dict(out.collect()))
     }
 
+    /// Something of each filament that is loaded.
+    fn loaded(&self, what: impl Fn(&(alloc::string::String, f32)) -> Value) -> Value {
+        Value::list(self.macros.materials.iter().map(what).collect())
+    }
+
+    /// How fast this one of `hs_cnc::FANS` turns, if it says so.
+    fn rpm(&self, fan: usize) -> Value {
+        match self.stands.turns.get(fan) {
+            None | Some(&hs_cnc::UNKNOWN) => Value::None,
+            Some(turns) => Value::Float((turns - hs_cnc::STILL).into()),
+        }
+    }
+
     /// A fan, a pin and the like: `hs_cnc::Extras`.
     fn thing(&self, name: &str) -> Option<Value> {
         let sections = self.macros.sections.iter().map(|section| &*section.name);
@@ -357,6 +377,8 @@ impl Printer<'_> {
         let at = things.into_iter().position(|thing| thing == name)?;
         let [now, to, power] = *self.stands.extras.get(at)?;
         let (kind, _) = hs_cnc::is_extra(name)?;
+        let is_nozzles = self.macros.nozzle_fan.as_deref() == Some(name);
+        let rpm = self.rpm(if is_nozzles { 1 } else { at + 2 });
         let warm = || float(libm::round(f64::from(now) * 100.0) / 100.0);
         Some(match kind {
             "extruder" => {
@@ -389,7 +411,7 @@ impl Printer<'_> {
             ]),
             "temperature_fan" => Value::named([
                 ("speed", short(power)),
-                ("rpm", Value::None),
+                ("rpm", rpm),
                 ("temperature", warm()),
                 ("target", short(to)),
             ]),
@@ -404,7 +426,7 @@ impl Printer<'_> {
                 Value::named([("color_data", Value::list(vec![Value::list(colour)]))])
             }
             "neopixel" | "dotstar" | "pca9533" | "pca9632" => return None,
-            _ => Value::named([("speed", short(now)), ("rpm", Value::None)]),
+            _ => Value::named([("speed", short(now)), ("rpm", rpm)]),
         })
     }
 
@@ -462,6 +484,7 @@ impl Printer<'_> {
             "bed_mesh" => self.macros.meshes.value(self.stands.follows),
             "bed_screws" => self.macros.screws_by_hand(),
             "stock_tool_offset_sensor" => self.macros.offset_shown(),
+            "corexy_home_refine" => self.macros.precise_shown(),
             "probe" | "bltouch" => {
                 let is = [
                     (

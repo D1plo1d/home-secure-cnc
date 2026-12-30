@@ -64,6 +64,12 @@ fn nozzle(status: &Status) -> (usize, [f32; 3]) {
     }
 }
 
+/// Whether the filament in a place is back from the nozzle, out of what gets hot.
+fn is_out(status: &Status, spot: usize) -> bool {
+    let by = status.pulled.by.get(spot);
+    by.is_some_and(|by| *by >= hs_cnc::OUT_OF_HEAT)
+}
+
 impl Guide {
     /// `spot`: where in the machine. `head`: which print head that is, if it has several.
     pub(crate) fn new(
@@ -109,7 +115,9 @@ impl Guide {
         // Also of one that has run out there is a piece in the machine.
         if let Some(from) = from {
             guide.step = Step::HeatOld;
-            guide.hot = from.heat()[NOZZLE];
+            // What is out of the nozzle already needs no heat.
+            let is_out = state == State::Idle && is_out(&status, spot);
+            guide.hot = if is_out { 0.0 } else { from.heat()[NOZZLE] };
         } else {
             guide.hot = guide.new_heat();
         }
@@ -137,7 +145,9 @@ impl Guide {
             Step::HeatNew if hot => Step::PushIn,
             Step::Unload if !self.moving && hot => {
                 // A little forwards first, so that the tip is not a blob.
-                let _ = drive.command(Command::Extrude(8.0, 3.0));
+                if self.hot > 0.0 {
+                    let _ = drive.command(Command::Extrude(8.0, 3.0));
+                }
                 let _ = drive.command(Command::Extrude(-(way + 20.0), 40.0));
                 self.moving = true;
                 return false;

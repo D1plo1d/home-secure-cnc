@@ -90,7 +90,7 @@ const COMES: [u64; 2] = [6_000_000, 11_000_000];
 const LONG: u32 = 100_000;
 
 /// What can be said to them, by the name of the pin, in the order of [`Behind::outs`].
-const OUTS: [&str; 17] = [
+const OUTS: [&str; 18] = [
     "stock_extension:fan1",
     "stock_extension:fan2",
     "stock_extension:fan3",
@@ -108,11 +108,14 @@ const OUTS: [&str; 17] = [
     "stock_ac_controller:led_blue",
     "stock_ac_controller:led_white",
     "stock_ac_controller:progress",
+    // How often its white lights flash in a second, of a thousand. Not at all if that is nothing.
+    "stock_extension:strobe",
 ];
 const USB: usize = 8;
 const BED: usize = 9;
 const BED_FAN: usize = 10;
 const LIGHT: usize = 12;
+const STROBE: usize = 17;
 /// What they say.
 const READS: [&str; 9] = [
     "stock_extension:temperature",
@@ -719,6 +722,7 @@ impl Behind {
         }
         all[8] = u16::from(self.outs[USB] > 0.5);
         all[9] = u16::from(self.set.power);
+        all[11] = (self.outs[STROBE].clamp(0.0, 1.0) * 1000.0 + 0.5) as u16;
         all[12] = self.activity;
         all
     }

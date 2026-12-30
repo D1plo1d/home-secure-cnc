@@ -4,16 +4,18 @@
 //! What is in the way of the head, and what its lock does, is made up here out of where Prusa has the docks.
 
 use hs_boards::Wiring;
-use hs_cnc::{Boards, Command, Ended, Reason, State};
+use hs_cnc::{Boards, Command, Ended, Reason, State, Told};
 use motion_sim::board::{Sim, built};
 use motion_sim::indx::Indx;
-use motion_sim::machine::Machine;
+use motion_sim::machine::{Machine, Rough};
 
-const ONE: [&str; 4] = [
+const ONE: [&str; 6] = [
     include_str!("../../printers/prusa/coreone-indx.cfg"),
     include_str!("../../printers/prusa/gcode.cfg"),
     include_str!("../../printers/prusa/indx.cfg"),
     include_str!("../../printers/prusa/indx-offsets.cfg"),
+    include_str!("../../printers/prusa/indx-find.cfg"),
+    include_str!("../../printers/prusa/service.cfg"),
 ];
 const L: &str = include_str!("../../printers/prusa/coreonel-indx.cfg");
 
@@ -65,7 +67,9 @@ impl Docks {
             self.is_in = false;
             return;
         }
-        let near = self.at.iter().position(|dock| (dock[0] - x).abs() < 0.3);
+        // It has to be right in front of one only once it goes into it.
+        let wide = if y > deep + 8.0 { 1.5 } else { 0.3 };
+        let near = self.at.iter().position(|dock| (dock[0] - x).abs() < wide);
         let Some(which) = near else {
             // The sides of the docks, but for the grille's lever, which is worked in front of an empty one.
             let is_lever =
@@ -73,6 +77,7 @@ impl Docks {
             assert!(is_lever, "the head is among the docks, at {x} {y}");
             return;
         };
+        let deep = self.at[which][1];
         let there = self.docks[which].is_some();
         let clash = there && self.held.is_some();
         assert!(
@@ -144,7 +149,7 @@ fn printer_with(
     knows: bool,
 ) -> Option<(Machine, Docks)> {
     let path = built().filter(|path| path.join("klipper-serial/src/indx_head.c").exists())?;
-    let text = format!("{text}\n{}\n{}\n{}", ONE[1], ONE[2], ONE[3]);
+    let text = format!("{text}\n{}", ONE[1..].join("\n"));
     let mut out = None;
     let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
     let mut boards = Sim::new(&path, settings, wiring, 0);
@@ -352,6 +357,9 @@ fn a_file_for_an_indx_is_printed_as_it_is() {
             (None, all, all),
             "{name}"
         );
+        // What each has in its nozzle is remembered. The last one is put away as it has printed.
+        let by = m.controller.status().pulled.by;
+        assert!(by[2] == 0.0 && by[6] >= 8.0 && by[0] < 0.0, "{by:?}");
     }
 }
 
@@ -706,4 +714,202 @@ fn without_the_firmware_of_its_sensor_somebody_is_asked() {
         "{:?}",
         m.said
     );
+}
+
+/// Somebody types that. What it came to, and what was said meanwhile.
+fn types(m: &mut Machine, docks: &mut Docks, line: &str) -> (Told, String) {
+    // It keeps the last ones only.
+    m.macros.say("----");
+    assert!(m.macros.tell(line));
+    m.controller.command(Command::Errand).expect("it is free");
+    let told = |m: &Machine| m.controller.status().state == State::Idle && !m.macros.wants();
+    assert!(until(m, docks, 1, |m| m.controller.status().state != State::Idle));
+    assert!(
+        until(m, docks, 1500, told),
+        "{line}: {:?}",
+        m.controller.status()
+    );
+    let all = m.macros.says().lines.iter().rev();
+    let mut said: Vec<String> = all.take_while(|line| *line != "----").cloned().collect();
+    said.reverse();
+    let told = m.controller.status().told;
+    println!("{line}: {told:?} {said:?} {:?}", m.said);
+    (told, said.join("\n"))
+}
+
+fn does(m: &mut Machine, docks: &mut Docks, line: &str) -> bool {
+    !matches!(types(m, docks, line).0, Told::Failed(_))
+}
+
+#[test]
+fn docks_are_found_that_are_a_little_beside() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    m.rough = Rough::new(0.04, [0.4, 0.3], 0.315);
+    assert!(does(&mut m, &mut docks, "COREXY_HOME_CALIBRATE"));
+    for (dock, [by_x, by_y]) in [(2, [0.62, -0.38]), (7, [-0.45, 0.7])] {
+        let at = [docks.at[dock][0] + by_x, docks.at[dock][1] + by_y];
+        docks.at[dock] = at;
+        // The head is not quite flush in it.
+        m.docks = vec![[at[0], at[1] - 1.0, 2.0]];
+        assert!(does(
+            &mut m,
+            &mut docks,
+            &format!("INDX_DOCK_FIND DOCK={dock}\n")
+        ));
+        let z = m.position()[2];
+        // Somebody lets go too early once.
+        assert!(m.push([at[0], at[1] + 20.0, z]));
+        assert!(does(&mut m, &mut docks, "INDX_DOCK_HERE"));
+        assert!(m.position()[1] > at[1] + 15.0);
+        assert!(m.push([at[0], at[1] - 0.9, z]));
+        assert!(does(&mut m, &mut docks, "INDX_DOCK_HERE"));
+        // And then it goes there by itself.
+        assert!(does(&mut m, &mut docks, &format!("T{dock} S1\nP0")));
+        assert!(docks.docks[dock].is_some());
+    }
+    assert_eq!((docks.taken, docks.put), (2, 2));
+}
+
+#[test]
+fn its_cleaner_is_found() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    m.rough = Rough::new(0.04, [0.0; 2], 0.315);
+    assert!(does(&mut m, &mut docks, "COREXY_HOME_CALIBRATE"));
+    let by = [0.8, -1.1];
+    let middle = 260.35 - 6.03 + by[0];
+    m.walls = vec![[
+        [middle - 0.845, 63.5 + 20.0],
+        [middle + 0.845, 63.5 + 95.0 + by[1]],
+    ]];
+    assert!(does(&mut m, &mut docks, "INDX_BIN_FIND"));
+    let kept = m.macros.kept();
+    assert!(
+        kept.contains("'indx_bin': [0.8") && kept.contains(", -1.1"),
+        "{kept}"
+    );
+    // It is not there at all.
+    m.walls.clear();
+    assert!(!does(&mut m, &mut docks, "INDX_BIN_FIND"));
+}
+
+#[test]
+fn it_is_seen_whether_the_gantry_is_square() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    // Nobody left a nozzle in those.
+    (docks.docks[0], docks.docks[7]) = (None, None);
+    for (askew, says) in [(0.3, "is square"), (-0.9, "is not square")] {
+        m.docks = vec![[2.0, -30.0, 2.0], [259.0, -30.0 + askew, 2.0]];
+        assert!(does(&mut m, &mut docks, "_SQUARE_BEGINS"));
+        let asks = m.macros.says().asks.clone().expect("it says something");
+        println!("{asks:?}");
+        assert!(asks.title.contains(says), "{asks:?}");
+        let words = asks.texts[0].split_whitespace();
+        let by: f64 = words.filter_map(|word| word.parse().ok()).next().unwrap();
+        assert!((by - askew).abs() < 0.05, "{by} for {askew}");
+        let z = m.position()[2];
+        assert!(m.push([130.0, 100.0, z]));
+    }
+}
+
+#[test]
+fn a_nozzle_is_emptied_over_the_bin() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    let job = |tool: usize| {
+        format!(
+            "G90\nM83\nG28\nT{tool} S1\nM109 S215\nG1 X100 Y100 Z0.3 F9000\nG1 X120 E3 F1800\n\
+             G1 E-0.8 F2400\nG1 Z30 F720\nM104 S0\n"
+        )
+    };
+    m.start(&job(3));
+    let from = m.position()[3];
+    finish(&mut m, &mut docks, 900);
+    let [x, y, _, e] = m.position();
+    println!("{x} {y} {}", e - from);
+    // There is where it is cleaned.
+    assert!(x > 230.0 && y > 80.0, "{x} {y}");
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (8.0, -1.0), "{by:?}");
+    // Another one is not pushed in for that, and it is once it prints again.
+    m.start(&job(5));
+    finish(&mut m, &mut docks, 900);
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (8.0, 8.0), "{by:?}");
+    m.start(&job(3).replace("M104 S0\n", "G4 P3000\n"));
+    let prints = |m: &Machine| (m.position()[0] - 119.0).abs() < 0.5 && m.position()[2] < 0.5;
+    assert!(until(&mut m, &mut docks, 900, prints));
+    let by = m.controller.status().pulled.by;
+    assert_eq!((by[3], by[5]), (0.0, 8.0), "{by:?}");
+}
+
+#[test]
+fn a_nozzle_that_was_just_taken_stays_on_if_filament_goes_back_first() {
+    for (more, most, least) in [
+        ("", 1.2, -0.8),
+        ("G1 E1 F600\n", 1.2, 0.2),
+        ("G1 E2 F600\n", 2.0, 1.2),
+    ] {
+        let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+            return;
+        };
+        m.start(&format!("P0\nG90\nM83\nG28\nT3 S1\nM109 S215\nM400\nG4 P500\n{more}G1 E-0.8 F2400\nM400\nG4 P2000\nM112\n"));
+        let taken = |m: &Machine| {
+            m.controller.status().heat[0] > 210.0 && m.controller.status().homed == [true; 3]
+        };
+        assert!(until(&mut m, &mut docks, 900, taken));
+        let from = m.position()[3];
+        let (mut up, mut down) = (0.0_f64, f64::MAX);
+        for _ in 0..5000 {
+            m.step();
+            let e = m.position()[3] - from;
+            (up, down) = (up.max(e), if up > 0.0 { down.min(e) } else { down });
+            if m.controller.status().state != State::Running {
+                break;
+            }
+        }
+        println!("{more:?} {up} {down} {}", m.position()[3] - from);
+        assert!((up - most).abs() < 0.05, "{up}");
+        assert!((m.position()[3] - from - least).abs() < 0.05);
+    }
+}
+
+#[test]
+fn how_it_shakes_is_measured_in_the_head() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    let mut rings = motion_sim::rings::Rings::new([62.0, 45.0]);
+    rings.samples_a_second = 1604.0;
+    m.rings = Some(rings);
+    m.start("G28\nSHAPER_CALIBRATE\n");
+    let mut found = [None; 2];
+    let is_idle = |m: &Machine| m.controller.status().state == State::Idle;
+    for _ in 0..900_000 {
+        m.step();
+        docks.look(&mut m);
+        if let Told::Shaped(axis, shaped) = m.controller.status().told {
+            found[usize::from(axis)] = Some(shaped);
+        }
+        if is_idle(&m) {
+            break;
+        }
+    }
+    assert_eq!(
+        m.controller.status().ended,
+        Some(Ended::Done),
+        "{:?}",
+        m.said
+    );
+    for (found, rings) in found.into_iter().zip([62.0, 45.0]) {
+        println!("{rings} Hz: {found:?}");
+        let found = found.expect("something was found");
+        assert!((found.hertz / rings - 1.0).abs() < 0.15 && found.left < 0.05);
+    }
 }

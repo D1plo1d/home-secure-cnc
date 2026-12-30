@@ -170,6 +170,7 @@ impl Macros {
             "DUMP_TMC" => self.dumps(line)?,
             "QUERY_ADC" => self.reads(line, stands)?,
             _ if self.has("stock_tool_offset_sensor") && self.finds_nozzle(name, line)? => {}
+            _ if self.has("corexy_home_refine") && self.homes_precisely(name, line)? => {}
             "SET_DIGIPOT" if !self.known.pots.is_empty() => {
                 let digipot = told(line, "DIGIPOT")?;
                 let which = self.known.pots.iter().position(|(is, _)| *is == digipot);
@@ -636,6 +637,7 @@ impl Macros {
         match (asked, got) {
             (Asks::Dumps(dump), got) => return self.has_dumped(*dump, got),
             (Asks::Angle(asked), got) => return self.has_angled(asked, got),
+            (Asks::Homes(now), got) => return self.precise_on(now, got, stands),
             (Asks::Tells(_), Got::Word(_)) => {}
             (Asks::Tells(why), _) => return fail(why),
             (Asks::Does(said), Got::Yes) => self.says.say(&said),

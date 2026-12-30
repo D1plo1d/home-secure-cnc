@@ -18,7 +18,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 176;
+pub const NAMES: usize = 256;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -53,6 +53,8 @@ pub struct Names {
     len: usize,
     /// Those of a Palette 2 as well: `O0` to `O32`.
     omega: bool,
+    /// `[homing_override]` sees to how it homes.
+    pub(crate) overrides: bool,
 }
 
 impl Names {
@@ -61,6 +63,7 @@ impl Names {
         marks: [0; NAMES],
         len: 0,
         omega: false,
+        overrides: false,
     };
 
     fn mark(name: &[u8]) -> u32 {
@@ -127,7 +130,8 @@ impl Names {
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
         names.omega = has("palette2]");
-        let own: [(bool, &[&str]); 33] = [
+        names.overrides = has("homing_override]");
+        let own: [(bool, &[&str]); 34] = [
             // What people are to see.
             (
                 true,
@@ -259,7 +263,18 @@ impl Names {
             ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
-            (has("homing_override]") || has("endstop_phase"), &["G28"]),
+            (
+                has("homing_override]") || has("endstop_phase") || has("corexy_home_refine]"),
+                &["G28"],
+            ),
+            (
+                has("corexy_home_refine]"),
+                &[
+                    "COREXY_HOME",
+                    "COREXY_HOME_CALIBRATE",
+                    "COREXY_HOME_MEASURE",
+                ],
+            ),
             // What is to be written down.
             (
                 true,
@@ -364,6 +379,8 @@ pub struct Stands {
     pub heat: [Option<[f32; 3]>; 2],
     /// What the machine's other things are at: [`Status::extras`](crate::Status).
     pub extras: [[f32; 3]; EXTRAS],
+    /// See [`Controller::set_turns`](crate::Controller::set_turns).
+    pub turns: [u16; crate::FANS],
     /// Filament is not pushed through a nozzle colder than this, °C.
     pub coldest: f32,
     /// What the filament's sensor in the print head says, if that is on the chip of a load cell.
@@ -404,6 +421,12 @@ pub struct Stands {
     pub meshed: u16,
     /// See [`Controller::last_turns`](crate::Controller::last_turns).
     pub turned: [Option<Turned>; 3],
+    /// See [`Controller::has_stopped`](crate::Controller::has_stopped).
+    pub stopped: Option<bool>,
+    /// How far the filament in the print head is back from the nozzle, if that is known.
+    pub pulled: Option<f32>,
+    /// How hot the nozzle was to be when something came out of it last in this job, or zero.
+    pub hot: f32,
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -470,6 +493,7 @@ impl Stands {
             relative: [false; 2],
             heat: [None; 2],
             extras: [[0.0; 3]; EXTRAS],
+            turns: [crate::UNKNOWN; crate::FANS],
             coldest: 170.0,
             hall: None,
             fan: 0.0,
@@ -493,6 +517,9 @@ impl Stands {
             follows: false,
             meshed: 0,
             turned: [None; 3],
+            stopped: None,
+            pulled: None,
+            hot: 0.0,
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

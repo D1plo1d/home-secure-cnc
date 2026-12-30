@@ -37,6 +37,8 @@ pub(crate) enum Asks {
     Listens,
     /// Where one is that went so.
     Finds(hs_boards::sweep::Sweep),
+    /// Where a motor stands that X and Y home by.
+    Homes(Box<crate::precise::Precise>),
     /// What says how far a motor has turned.
     Angle(Angling),
     /// What was told is so, or else that is what is wrong.

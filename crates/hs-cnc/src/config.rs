@@ -1449,7 +1449,7 @@ fn sure(config: &Config<'_>) -> u32 {
     let extras = extras.map(|(i, section)| (2 + i, section));
     let all = extras
         .chain([(0, "fan")])
-        .chain(nozzle_fan_section(config).map(|it| (1, it)));
+        .chain(nozzle_fan_of(config).map(|it| (1, it)));
     all.filter(|(i, section)| *i < FANS && is_sure(section))
         .fold(0, |bits, (i, _)| bits | 1 << i)
 }
@@ -1458,7 +1458,9 @@ fn sure(config: &Config<'_>) -> u32 {
 fn more(config: &Config<'_>) -> Result<More, Wrong> {
     let mut more = More {
         force: config.is_yes("force_move", "enable_force_move"),
-        places: config.is_yes("force_move", "enable_force_move") || config.has("homing_override"),
+        places: config.is_yes("force_move", "enable_force_move")
+            || config.has("homing_override")
+            || config.has("corexy_home_refine"),
         // A line that goes on from the one before it is part of a macro.
         measures: config.0.lines().any(|line| {
             let line = line.trim_start();
@@ -1500,6 +1502,17 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         sheet_from: config.pair("home_secure", "sheet_from", false)?,
         uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
         ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
+        fan_in_heat: match config.pair("home_secure", "fan_in_heat", false)? {
+            Some([above, most]) if (0.0..=1.0).contains(&most) => [above, most],
+            Some(_) => return Err(wrong("home_secure", "fan_in_heat", Why::Number)),
+            None => More::NONE.fan_in_heat,
+        },
+        soaks: match config.maybe("expansion_joints", 1.0..=2.0)? {
+            // Prusa's of the second kind: `ejg2_frame_heatup_speedup` and `ejg2_frame_soak_min_target`.
+            Some(2.0) => [2.0, 85.0],
+            None | Some(1.0) => More::NONE.soaks,
+            Some(_) => return Err(wrong("home_secure", "expansion_joints", Why::Number)),
+        },
         prusa: config.is_yes("home_secure", "prusa_gcode"),
         ..More::NONE
     };
@@ -2196,7 +2209,7 @@ fn wired(
     }
     config.found(Does::Fan, "fan", "pin");
     tacho(config, "fan", 0)?;
-    if let Some(section) = nozzle_fan_section(config) {
+    if let Some(section) = nozzle_fan_of(config) {
         config.found(Does::NozzleFan, section, "pin");
         tacho(config, section, 1)?;
     }
@@ -3641,7 +3654,7 @@ fn is_nozzle_fan(config: &Config<'_>, section: &str) -> bool {
 /// a fan on every nozzle, or the filament melts above it.
 fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
     let usual = NozzleFan::USUAL;
-    let Some(section) = nozzle_fan_section(config) else {
+    let Some(section) = nozzle_fan_of(config) else {
         return Ok(usual);
     };
     let or = |key, usual, range| config.number_in(section, "heater_fan", key, usual, range);
@@ -3652,7 +3665,8 @@ fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
     })
 }
 
-fn nozzle_fan_section<'a>(config: &Config<'a>) -> Option<&'a str> {
+/// The section of the fan that cools the nozzle's own cold end.
+pub fn nozzle_fan_of<'a>(config: &Config<'a>) -> Option<&'a str> {
     let is_its = |name: &&str| is_nozzle_fan(config, name);
     config.0.lines().filter_map(heading).find(is_its)
 }
