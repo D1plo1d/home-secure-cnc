@@ -10231,7 +10231,7 @@ impl<const N: usize> Controller<N> {
             readings[usize::from(combined.at)] = combined.reads(&readings);
         }
         if let Some(config) = &self.profile.more.swelling
-            && let Some(temp) = readings[usize::from(config.sensor)]
+            && let Some(temp) = readings[usize::from(config.sensor)].filter(|temp| !temp.is_nan())
         {
             self.swells.read(config, temp, HEAT_STEP);
         }
@@ -10248,6 +10248,13 @@ impl<const N: usize> Controller<N> {
         let ranges = self.extras.ranges(&self.profile.extras);
         let hushed = self.hushed();
         for i in 0..SENSORS {
+            // It has not said anything yet: nobody knows how warm that is, and it gets no power.
+            if readings[i].is_some_and(f32::is_nan) {
+                if let Some(power) = self.power.get_mut(i) {
+                    *power = 0.0;
+                }
+                continue;
+            }
             let Some(Some(heater)) = self.heaters.get_mut(i) else {
                 let Some([low, high]) = ranges[i] else {
                     continue;

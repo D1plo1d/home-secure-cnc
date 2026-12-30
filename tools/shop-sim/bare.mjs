@@ -64,6 +64,16 @@ velocity: 20
 accel: 500
 [output_pin lamp]
 pin: PH5
+[temperature_sensor room]
+sensor_type: DS18B20
+serial_no: 28-0316a2794f1b
+sensor_mcu: rpi
+[temperature_sensor outside]
+sensor_type: DS18B20
+serial_no: 28-000005e2fdc3
+[temperature_sensor nowhere]
+sensor_type: DS18B20
+serial_no: 12345678
 [mcu]
 serial: /dev/ttyACM0
 `;
@@ -115,10 +125,15 @@ try {
 
   await paste("Still", STILL);
   check(!(await setup.locator("[data-home]").count()) && !(await setup.getByText("Move each motor").count()), "there is nothing to find");
+  const wiring = await setup.locator("#su-wiring").innerText();
+  check(/Room\s+its data wire on GPIO 7/.test(wiring) && /Outside\s+its data wire on GPIO 7/.test(wiring), `both sensors are on one wire (${wiring})`);
+  check(/Left out: Nowhere\. A DS18B20 has a serial_no/.test(wiring), "and one whose number makes no sense is left out");
   await picture("Still-check");
   await button("It works").click();
   await card("Still").getByRole("button", { name: /More about/ }).click();
   await sheet.getByText("nothing for X, Y and Z").waitFor();
+  await until(1, "the sensors say how warm it is", (s) => ["room", "outside"].every((name) => Math.abs(thing(name)(s)[0] - 22) < 1));
+  await sheet.locator("#things .row", { hasText: "Room" }).getByText("22 °C").waitFor();
   check(!(await sheet.getByRole("button", { name: "Home", exact: true }).count()), "it has no buttons to move it");
   await sheet.getByRole("button", { name: /^Macros/ }).click();
   await sheet.locator("#say").fill("SET_PIN PIN=lamp VALUE=1");

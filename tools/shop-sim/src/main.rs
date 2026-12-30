@@ -197,6 +197,7 @@ impl Drive for Rig {
         let new = (start, [22.0; 2], Vec::new());
         let (start, heat, lines) = self.left.take().unwrap_or(new);
         let mut machine = Machine::new(profile, start);
+        machine.wire(settings.wires);
         if profile.feeders[1].is_some() {
             // Its nozzle is like the first.
             machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);

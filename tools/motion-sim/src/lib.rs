@@ -12,6 +12,7 @@ pub mod indx;
 pub mod jig;
 pub mod machine;
 pub mod mmu;
+pub mod one_wire;
 pub mod physics;
 pub mod prusa;
 pub mod rings;

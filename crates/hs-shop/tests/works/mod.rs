@@ -64,6 +64,7 @@ impl Drive for Rig {
     fn set_up(&mut self, settings: &Settings, _: Wiring) -> bool {
         let ms = self.0.ms;
         self.0 = Machine::new(settings.profile, [30.0, 20.0, 5.0]);
+        self.0.wire(settings.wires);
         self.0.controller.set_names(&settings.names);
         (self.0.fed, self.0.ms) = (true, ms);
         true

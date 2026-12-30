@@ -180,8 +180,10 @@ globalThis.hsSetup = (() => {
   const OTHERS = ["PT1000", "PT100 INA826", "AD595", "AD597", "AD8494", "AD8495", "AD8496", "AD8497"], CHIPS = /^MAX(31855|31856|31865|6675)$/;
   /** Those that measure the air around them and say so by two wires. */
   const PAIRED = /^(BME280|HTU21D|SI70(13|20|21)|SHT21|SHT3X|LM75|SGP40|AHT(10|[123]X))$/;
+  /** Those that say it over one wire, which several may share: on a Raspberry Pi with Klipper, and on this board here. `28-…` is how Linux calls one. */
+  const WIRED = "DS18B20", isWired = (config, s) => config[s].sensor_type === WIRED, NUMBER = /^([0-9a-f]{2}-[0-9a-f]{12}|any)$/i;
   /** Whether the firmware can read it. */
-  const reads = (config, boards, section) => { const { sensor_type: type, sensor_pin: pin = "" } = section; return SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || PAIRED.test(type) && isPaired(boards, section) || /^temperature_(mcu|host)$/.test(type) || type === "temperature_combined" && (section.sensor_list ?? "").split(",").every((one) => config[one.trim()]); };
+  const reads = (config, boards, section) => { const { sensor_type: type, sensor_pin: pin = "" } = section; return type === WIRED || SENSORS.includes(type) || OTHERS.includes(type) || Object.keys(config).some((s) => isSensor(s) && s.replace(/^\S+\s+/, "").trim() === type) || CHIPS.test(type) && isOn(boards, pin) || PAIRED.test(type) && isPaired(boards, section) || /^temperature_(mcu|host)$/.test(type) || type === "temperature_combined" && (section.sensor_list ?? "").split(",").every((one) => config[one.trim()]); };
   /** Lights that only a board of the printer's own can tell their colours, by two wires, and whether it does. */
   const LIGHTS = /^(dotstar|pca9533|pca9632)\s/, hasLights = (config, boards, s) => (s.startsWith("dotstar ") ? ["data_pin", "clock_pin"].every((key) => isWhole(config, boards, config[s][key])) : isPaired(boards, config[s]));
   /** Whether it is the nozzle's own fan, which has a pin of its own. */
@@ -193,7 +195,7 @@ globalThis.hsSetup = (() => {
     if (GOES.test(s)) return (kind === "stepper" ? firstsOf(config).includes(s) ? [] : [["step_pin", "spare"], ["dir_pin", "spare"]] : kind === "carriage" ? [] : [["endstop_pin", "hears"]]).filter(([key]) => section[key] !== undefined);
     if (isNozzleFan(config, s) || kind === "verify_heater" || LIGHTS.test(s)) return [];
     const all = Object.keys(section).filter((key) => /^((red|green|blue|white|heater)_)?pin$/.test(key) || key === "pins" && kind !== "output_pin" || key === "switch_pin" || /^adc[12]$/.test(key)).map((key) => [key, { neopixel: "chain", gcode_button: section.analog_range ? "sense" : "hears", filament_switch_sensor: "hears", filament_motion_sensor: "hears", hall_filament_width_sensor: "sense", tsl1401cl_filament_width_sensor: "sense" }[kind] ?? "spare"]);
-    if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", "sense"]);
+    if (section.sensor_pin !== undefined && !/^temperature_(mcu|host)$/.test(section.sensor_type)) all.push(["sensor_pin", isWired(config, s) ? "hears" : "sense"]);
     if (MOTOR.test(s)) {
       all.push(["step_pin", "spare"], ["dir_pin", "spare"]);
       // One that goes with others may have the same switch.
@@ -231,6 +233,11 @@ globalThis.hsSetup = (() => {
    */
   function wire(config, foreign) {
     const free = freePins(config), left = [], got = new Map();
+    for (const s of Object.keys(config).filter((s) => isExtra(s) && isWired(config, s))) {
+      if (!NUMBER.test(config[s].serial_no ?? "")) { left.push([s, "number"]); delete config[s]; } else config[s].sensor_pin ??= "";
+    }
+    // The wire that all of those are on.
+    let wire = null; const joins = (s, at) => wire !== null && isWired(config, s) && at.startsWith(`${s} sensor_pin`);
     // What is on boards of the printer's own is wired there already.
     const boards = ownBoards(config), isTheirs = (s) => LIGHTS.test(s) || pinsOf(config, s).length > 0 && pinsOf(config, s).every(([key]) => isWhole(config, boards, config[s][key]));
     for (const s of Object.keys(config).filter((s) => LIGHTS.test(s) && !hasLights(config, boards, s))) { left.push([s, "lights"]); delete config[s]; }
@@ -253,16 +260,16 @@ globalThis.hsSetup = (() => {
     }
     const there = all.filter((s) => config[s]);
     // What is right already stays where it is, and few pins can measure: those go first.
-    if (!foreign) for (const s of there) for (const { at, pin, from } of needs(s)) { const n = ours(pin, from); if (n !== null) take(at, n); }
+    if (!foreign) for (const s of there) for (const { at, pin, from } of needs(s)) { const n = ours(pin, from), is = isWired(config, s) && at.startsWith(`${s} sensor_pin`); if (n !== null) { take(at, n); if (is) wire = n; } else if (is && wire !== null && bare(pin) === `gpio${wire}`) got.set(at, wire); }
     // Buttons that shared a wire do so here, too.
     const shared = new Map(), shares = (s, pin) => (config[s].analog_range ? shared.get(bare(pin)) : undefined);
     for (const s of there) for (const { at, pin, from } of needs(s)) if (from === "sense") { const n = got.get(at) ?? shares(s, pin) ?? PINS.sense.find((pin) => free.has(pin)); if (n === undefined) continue; take(at, n); if (config[s].analog_range) shared.set(bare(pin), n); }
     for (const s of there) {
       const wanted = needs(s), before = there.slice(0, there.indexOf(s)).filter((other) => config[other]);
-      for (const { at, from } of wanted) if (!got.has(at)) { const n = PINS[from].find((pin) => free.has(pin)); if (n !== undefined) take(at, n); }
+      for (const { at, from } of wanted) if (!got.has(at)) { const joined = joins(s, at), n = joined ? wire : PINS[from].find((pin) => free.has(pin)); if (n === undefined) continue; take(at, n); if (isWired(config, s) && at.startsWith(`${s} sensor_pin`)) wire = n; }
       const many = pinsOf(config, s).map(([key]) => /multi_pin:\s*(\S+)/.exec(config[s][key])?.[1]).filter(Boolean);
       if (wanted.some(({ at }) => !got.has(at)) || many.some((name) => !config[`multi_pin ${name}`]) || s.startsWith("servo ") && before.filter((other) => other.startsWith("servo ")).length >= 2) {
-        for (const { at } of wanted) if (got.has(at)) { free.add(got.get(at)); got.delete(at); }
+        for (const { at } of wanted) if (got.has(at)) { const n = got.get(at); got.delete(at); if (![...got.values()].includes(n)) free.add(n); if (wire === n && !free.has(n)) continue; if (wire === n) wire = null; }
         left.push([s, "pins"]); delete config[s];
         continue;
       }
@@ -946,12 +953,14 @@ globalThis.hsSetup = (() => {
     }
     /** Which pin of the board everything that not every machine has goes to. */
     function wiring(c) {
-      const WORDS = { pin: "", pins: "", heater_pin: "the heater", sensor_pin: "the thermistor", red_pin: "red", green_pin: "green", blue_pin: "blue", white_pin: "white", step_pin: "its steps", dir_pin: "its direction", endstop_pin: "its switch" };
-      const boards = ownBoards(c), rows = Object.keys(c).filter((s) => (isExtra(s) || GOES.test(s) && pinsOf(c, s).length) && !s.startsWith("multi_pin ") && !pinsOf(c, s).every(([key]) => isWhole(c, boards, c[s][key]))).map((s) => [s, pinsOf(c, s).map(([key]) => { const many = /multi_pin:\s*(\S+)/.exec(c[s][key]), pins = many ? c[Object.keys(c).find((m) => m.startsWith("multi_pin ") && m.slice(10).trim() === many[1])]?.pins || "" : c[s][key]; return `${WORDS[key] ? `${WORDS[key]} on ` : ""}${pins.replace(/gpio/g, "GPIO ").replace(/!/g, "")}`; }).join(", ")]).filter(([, pins]) => pins);
+      const WORDS = { pin: "", pins: "", heater_pin: "the heater", sensor_pin: "the thermistor", wire: "its data wire", red_pin: "red", green_pin: "green", blue_pin: "blue", white_pin: "white", step_pin: "its steps", dir_pin: "its direction", endstop_pin: "its switch" };
+      const boards = ownBoards(c), rows = Object.keys(c).filter((s) => (isExtra(s) || GOES.test(s) && pinsOf(c, s).length) && !s.startsWith("multi_pin ") && !pinsOf(c, s).every(([key]) => isWhole(c, boards, c[s][key]))).map((s) => [s, pinsOf(c, s).map(([key]) => { const many = /multi_pin:\s*(\S+)/.exec(c[s][key]), pins = many ? c[Object.keys(c).find((m) => m.startsWith("multi_pin ") && m.slice(10).trim() === many[1])]?.pins || "" : c[s][key]; const word = WORDS[key === "sensor_pin" && isWired(c, s) ? "wire" : key]; return `${word ? `${word} on ` : ""}${pins.replace(/gpio/g, "GPIO ").replace(/!/g, "")}`; }).join(", ")]).filter(([, pins]) => pins);
       if (!rows.length && !made.left.length) return "";
       const left = (why) => made.left.filter(([, because]) => because === why).map(([s]) => esc(nameOf(s)));
       return `<div class="group" id="su-wiring"><div><p>What else it has</p><p class="small muted">${rows.length ? "Wire each to this pin of the board, through a transistor or a driver as its own board had. Lights in a chain and servos take the pin itself." : ""}</p></div>
         ${rows.map(([s, pins]) => `<div class="row"><div class="grow">${esc(nameOf(s))}</div><span class="muted small" style="max-width:65%;text-align:right">${esc(pins)}</span></div>`).join("")}
+        ${rows.some(([s]) => isWired(c, s)) ? `<div><p class="small muted">A DS18B20 has three wires: ground, 3.3 V and data, with a 4.7 kΩ resistor from data to 3.3 V. Several of them go on the same three.</p></div>` : ""}
+        ${left("number").length ? `<div><p class="small"><strong>Left out:</strong> ${left("number").join(", ")}. A DS18B20 has a serial_no like 28-0316a2794f1b, as Linux lists it under /sys/bus/w1/devices. If it is the only one, any does as well.</p></div>` : ""}
         ${left("apart").length ? `<div><p class="small"><strong>Left out:</strong> ${left("apart").join(", ")}. Some of its pins are on a board of the printer's own, and some are not.</p></div>` : ""}
         ${left("sensor").length ? `<div><p class="small"><strong>Left out:</strong> ${left("sensor").join(", ")}. A sensor like that is not supported.</p></div>` : ""}
         ${left("lights").length ? `<div><p class="small"><strong>Left out:</strong> ${left("lights").join(", ")}. Lights like these have to be on a mainboard that stays in the printer.</p></div>` : ""}

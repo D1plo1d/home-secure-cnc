@@ -34,6 +34,8 @@ embassy-sync = "0.9"
 embassy-time = "0.5.2"
 embassy-usb-driver = "0.3"
 static_cell = "2"
+# To have nothing come between while a wire is timed.
+riscv = "0.15"
 # Memory outside the chip, for what few machines need.
 esp-alloc = "0.12.0"
 allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
