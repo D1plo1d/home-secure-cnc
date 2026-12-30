@@ -2,6 +2,7 @@
 
 //! One board: finding it, telling it what it is, and everything after that.
 
+use crate::angle::Op;
 use crate::cell::{self, Is, Tells};
 use crate::chore::{self, Asked, Chore};
 use crate::clock::Clock;
@@ -488,6 +489,7 @@ impl Board {
         for ladder in &mut program.ladders {
             (ladder.begun, ladder.last, ladder.pressed) = (false, (None, 0), None);
         }
+        program.angles.iter_mut().for_each(|it| it.begun = false);
         for shakes in &mut program.shakes {
             shakes.forget();
         }
@@ -1226,6 +1228,37 @@ impl Board {
                     shakes.wanted = true;
                 }
             }
+            Want::Turned(motor) => {
+                let mut drivers = program.drivers.iter_mut();
+                let Some(driver) = drivers.find(|driver| driver.motor == motor) else {
+                    return false;
+                };
+                driver.measure();
+            }
+            Want::Angle(which, _) | Want::Angler(which, ..) => {
+                let Some(sensor) = program.angles.iter_mut().find(|it| it.which == which) else {
+                    return false;
+                };
+                let ops = &mut chore.asking.ops;
+                if !core::mem::replace(&mut sensor.begun, true) {
+                    *ops = sensor.begins();
+                }
+                match want {
+                    Want::Angler(_, at, None) => ops.push_back(Op::Read(at)),
+                    Want::Angler(_, at, Some(to)) => {
+                        ops.push_back(Op::Write(at, to));
+                        if sensor.kind == crate::angle::TLE5012B {
+                            ops.push_back(Op::Check(at, to));
+                        }
+                    }
+                    _ => {
+                        ops.push_back(Op::Angle);
+                        if sensor.kind == crate::angle::TLE5012B {
+                            ops.push_back(Op::Warm);
+                        }
+                    }
+                }
+            }
         }
         self.chore = Some(Box::new(chore));
         true
@@ -1248,6 +1281,20 @@ impl Board {
                 let mut drivers = self.program.as_ref()?.drivers.iter();
                 let (at, is) = drivers.find(|driver| driver.motor == motor)?.read()?;
                 Some(Got::Holds(at, is))
+            }
+            Want::Turned(motor) => {
+                let (program, chore) = (self.program.as_mut()?, self.chore.as_mut()?);
+                let mut drivers = program.drivers.iter_mut();
+                let driver = drivers.find(|driver| driver.motor == motor)?;
+                let Some((at, of)) = driver.round().ok()? else {
+                    return Some(Got::Nothing);
+                };
+                // It may not have got there yet.
+                if chore.was.replace(at) != Some(at) {
+                    driver.measure();
+                    return None;
+                }
+                Some(Got::Turned(at, of))
             }
             _ => self.chore.as_ref()?.got,
         }
@@ -1378,6 +1425,45 @@ impl Board {
                 (chore.at, chore.asks) = (now, Some(Asked { oid, is_pair }));
                 self.asks_shaker(oid, is_pair, at);
             }
+            (Want::Angle(which, _) | Want::Angler(which, ..), _) => {
+                let mut all = program.angles.iter();
+                let Some(sensor) = all.find(|it| it.which == which) else {
+                    return;
+                };
+                let ops = &mut chore.asking.ops;
+                if ops.front() == Some(&Op::Angle) {
+                    let since = *chore.since.get_or_insert(now);
+                    let Want::Angle(_, seconds) = chore.want else {
+                        return;
+                    };
+                    if now.saturating_sub(since) as f32 * 1e-6 >= seconds {
+                        ops.pop_front();
+                    }
+                }
+                let Some(op) = ops.front().copied() else {
+                    chore.got = Some(match chore.want {
+                        Want::Angle(..) => Got::Angles(chore.asking.angles()),
+                        _ => Got::Word(chore.asking.word),
+                    });
+                    return;
+                };
+                let (bytes, len, answers) = sensor.sends(op);
+                let (oid, before) = (sensor.oid, sensor.before(op));
+                chore.at = now;
+                if answers {
+                    chore.asks = Some(Asked {
+                        oid,
+                        is_pair: false,
+                    });
+                } else {
+                    ops.pop_front();
+                }
+                if let Some(before) = before {
+                    self.tell(Say::SpiSend, &[(P::Oid, oid)], before);
+                }
+                let say = if answers { Say::Spi } else { Say::SpiSend };
+                self.tell(say, &[(P::Oid, oid)], &bytes[..len]);
+            }
             _ => {}
         }
     }
@@ -1390,6 +1476,15 @@ impl Board {
         let is_it = chore.asks == Some(Asked { oid, is_pair }) && !bytes.is_empty();
         if is_it {
             chore.asks = None;
+            if let Want::Angle(which, _) | Want::Angler(which, ..) = chore.want {
+                let mut all = self.program.iter().flat_map(|program| &program.angles);
+                let sensor = all.find(|it| it.which == which);
+                if !sensor.is_some_and(|sensor| chore.asking.hears(sensor, bytes)) {
+                    chore.got = Some(Got::Nothing);
+                }
+                self.chore = Some(chore);
+                return true;
+            }
             chore.got = Some(match (chore.want, bytes) {
                 (Want::Current, [high, low, ..]) => {
                     // It goes on as before.

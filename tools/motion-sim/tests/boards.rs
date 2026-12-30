@@ -898,7 +898,7 @@ safe_distance: 40
     let Some(mut machine) = with_boards(&text) else {
         return;
     };
-    machine.second = 200.0;
+    machine.others[0] = 200.0;
     assert!(machine.until(30, is_ready), "{:?}", status(&machine));
     let mut does = |job: &str, first: f64, second: f64, y: f64| {
         machine.start(job);
@@ -906,7 +906,7 @@ safe_distance: 40
         machine.run(150);
         assert_eq!(status(&machine).ended, Some(Ended::Done), "{job}");
         let at = machine.position();
-        let other = machine.second + machine.motors.gone()[3];
+        let other = machine.others[0] + machine.motors.gone()[3];
         let right = [(at[0], first), (other, second), (at[1], y)];
         assert!(
             right.iter().all(|(is, should)| (is - should).abs() < 0.05),
@@ -1113,6 +1113,44 @@ fn drivers_are_told_what_a_job_says() {
     assert!(machine.finish(60), "{:?}", status(&machine));
     // What a job has said counts for that one.
     print(&mut machine, &job);
+    assert_eq!(gives(&mut machine), usual);
+    // One that has forgotten everything stops it.
+    board(&mut machine).powered = false;
+    machine.run(3);
+    board(&mut machine).powered = true;
+    assert!(machine.until(3, |machine| stopped(machine).is_some()));
+    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+}
+
+/// One whose clock has to be made to run first.
+#[test]
+fn a_clock_begins_before_anything_moves() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let whole = text.replace("[tmc2240 stepper_z]", "[tmc5262 stepper_z]");
+    assert_ne!(whole, text);
+    let Some(mut machine) = with_boards(&whole) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.run(100);
+    // As Klipper works it out: the least range that is enough, and of 250.
+    let gives = |machine: &mut Machine| board(machine).gives(0)[2];
+    let usual = gives(&mut machine);
+    let amperes = f64::from(usual) / 250.0 * 18.0 / 48.0 * 3.0 / 2f64.sqrt();
+    assert!(
+        (amperes - 0.6).abs() < 0.002 || (amperes - 0.8).abs() < 0.002,
+        "{usual} is {amperes}"
+    );
+    machine.start("SET_TMC_CURRENT STEPPER=stepper_z CURRENT=0.4\nG28\nG1 Z5 F600\nINIT_TMC STEPPER=stepper_z\nG4 P500\n");
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    machine.run(100);
+    assert!(gives(&mut machine) < usual);
+    // What a job has said counts for that one.
+    machine.start("G28\nG1 Z5 F600\n");
+    assert!(machine.finish(60), "{:?}", status(&machine));
     assert_eq!(gives(&mut machine), usual);
     // One that has forgotten everything stops it.
     board(&mut machine).powered = false;
@@ -1346,6 +1384,80 @@ fn chips_have_lights_pins_and_sensors() {
     }
 }
 
+/// What says how far a motor has turned is asked at each step of it, there and back.
+#[test]
+fn a_magnet_says_how_far_a_motor_has_turned() {
+    for kind in hs_cnc::ANGLES {
+        let more = format!(
+            "[angle one]\nsensor_type: {kind}\ncs_pin: PB12\nspi_bus: spi2\nstepper: stepper_x\n[heater_bed]"
+        );
+        let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", &more);
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        machine.set_macros(&text).unwrap();
+        assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        machine.run(1000);
+        let mut says = |line: &str| {
+            let before = machine.macros.says().count;
+            machine.start(&format!("{line} CHIP=one\n"));
+            assert!(machine.finish(400), "{line}");
+            let says = machine.macros.says();
+            let new = (says.count - before) as usize;
+            let from = says.lines.len() - new;
+            let ended = machine.controller.status().ended;
+            let lines: Vec<String> = says.lines.iter().skip(from).cloned().collect();
+            (lines.join("\n"), ended == Some(Ended::Done))
+        };
+        let (said, is_done) = says("ANGLE_CALIBRATE");
+        assert!(is_done, "{said}");
+        assert!(said.starts_with("angle: stddev=0.000 "), "{said}");
+
+        // Those that have registers which anybody asks for.
+        let registers = match kind {
+            "tle5012b" => "ANGLE REG[0x08] = 0x0001",
+            "mt6816" => "ANGLE REG[0x83] = ",
+            "mt6826s" => "REG[0x0008] = 0x00",
+            _ => "",
+        };
+        let (said, is_done) = says("ANGLE_DEBUG_READ REG=0x08");
+        assert!(
+            said.starts_with(registers) && is_done != registers.is_empty(),
+            "{said}"
+        );
+        let (_, is_done) = says("ANGLE_DEBUG_WRITE REG=0x08 VAL=0x801");
+        assert_eq!(is_done, kind == "tle5012b");
+        if is_done {
+            let (said, _) = says("ANGLE_DEBUG_READ REG=8");
+            assert_eq!(said, "ANGLE REG[0x08] = 0x0801");
+        }
+        let (said, is_done) = says("ANGLE_CHIP_CALIBRATE");
+        assert_eq!(is_done, kind == "mt6826s");
+        assert_eq!(
+            is_done,
+            said.contains("Status: Calibration Successful"),
+            "{said}"
+        );
+
+        says("SAVE_CONFIG");
+        let found = machine.macros.take_findings(&[None; 0]).unwrap();
+        let (section, key, angles) = &found[0];
+        assert_eq!((&**section, &**key), ("angle one", "calibrate"));
+        let angles: Vec<f64> = angles.split(',').map(|is| is.parse().unwrap()).collect();
+        assert_eq!(angles.len(), 200);
+        // Each of them at a whole step, by what `board.c` makes of that.
+        let there = |step: u32| {
+            let part = f64::from(step) / 200.0;
+            (part + 0.3 + 0.04 * part * (1.0 - part)) * 65536.0 % 65535.0
+        };
+        for is in angles {
+            let near = (0..200).map(|step| (there(step) - is).abs());
+            let near = near.reduce(f64::min).unwrap();
+            assert!(near < 6.0, "{kind}: {is} is {near} from the nearest");
+        }
+    }
+}
+
 /// What is in drivers, on wires with buttons, and what else can be asked or told only once.
 #[test]
 fn boards_say_what_is_in_them() {
@@ -1508,4 +1620,83 @@ fn drivers_take_turns_on_a_wire() {
     // Two pins that are not the same are none.
     let other = text.replace("select_pins: !PD5", "select_pins: IR3:PB7");
     assert!(Wiring::read(&other, &mut None).is_err());
+}
+
+/// Z's switch closes a little earlier or later each time, and its motor knows better: `[endstop_phase]`.
+#[test]
+fn a_motor_says_where_it_is_when_its_switch_closes() {
+    let (before, rest) = {
+        let text = all_on_boards(WAYS[0].0);
+        let (before, rest) = text.split_once("[probe]").unwrap();
+        let (_, rest) = rest.split_once("[extruder]").unwrap();
+        (before.to_string(), format!("[extruder]{rest}"))
+    };
+    let own = "endstop_pin: ^PC0\nposition_endstop: 0.51\n";
+    let before = before.replace("endstop_pin: probe:z_virtual_endstop\n", own);
+    let text = |more: &str| {
+        format!("{before}[endstop_phase stepper_z]\nendstop_accuracy: 0.05\n{more}\n{rest}")
+    };
+    let home = |machine: &mut Machine, end: f64| {
+        machine.ends[2] = end;
+        machine.start("G28\nG90\nG1 X20 Y20 Z5 F1200\n");
+        machine.finish(90)
+    };
+    // By how much the head is off.
+    let off = |machine: &Machine| {
+        machine.position()[2] - f64::from(machine.controller.status().position[2])
+    };
+    let short = "[tmc2660 stepper_z]\nsense_resistor: 0.051\ncs_pin: PB12\nspi_software";
+    let long = "[tmc2240 stepper_z]\ncs_pin: PB12\nspi_software";
+    for (kind, is_there) in [(long, true), (short, true), ("", false)] {
+        let text = text("").replace(long, if is_there { kind } else { long });
+        let made = match is_there {
+            true => with_boards(&text),
+            // Nothing says where in a round it is. That counts from the beginning.
+            false => {
+                let text: String = text
+                    .split("\n[")
+                    .filter(|section| !section.starts_with("tmc"))
+                    .map(|section| format!("[{}\n", section.trim_start_matches('[')))
+                    .collect();
+                Some(wired(&text))
+            }
+        };
+        let Some(mut machine) = made else { continue };
+        let all = text.clone();
+        machine.set_macros(&all).unwrap();
+        if is_there {
+            assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        }
+        let first = {
+            assert!(home(&mut machine, 0.51), "{:?}", status(&machine));
+            off(&machine)
+        };
+        for by in [0.012, -0.018, 0.0, 0.009, -0.004] {
+            assert!(home(&mut machine, 0.51 + by), "{:?}", status(&machine));
+            let off = off(&machine);
+            assert!((off - first).abs() < 0.003, "{off} and {first} with {by}");
+        }
+        machine.start("ENDSTOP_PHASE_CALIBRATE STEPPER=stepper_z\n");
+        assert!(machine.finish(20));
+        let said = &machine.macros.says().lines;
+        let mut said = said.iter().filter(|line| line.contains("trigger_phase"));
+        assert!(said.next().is_some_and(|said| said.contains("stepper_z")));
+        // As far off as this it is not where it belongs.
+        assert!(!home(&mut machine, 0.58));
+        assert_eq!(status(&machine).state, State::Stopped(Fault::Phase(2)));
+    }
+    // Zero is where the motor stands at a whole step.
+    let aligned = text("trigger_phase: 7/64\nendstop_align_zero: True");
+    let aligned = aligned.replace("endstop_accuracy: 0.05\n", "");
+    let Some(mut machine) = with_boards(&aligned) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    for by in [0.0, 0.01] {
+        assert!(home(&mut machine, 0.51 + by), "{:?}", status(&machine));
+        machine.run(300);
+        let round = board(&mut machine).rounds(0)[2];
+        // Within one of its steps.
+        assert!([0, 16, 240].contains(&(round % 256)), "{round}");
+    }
 }

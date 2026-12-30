@@ -18,7 +18,7 @@ root = os.path.join(here, "..", "..")
 klippy = os.path.join(root, "target", "klipper", "klippy")
 sys.path.insert(0, klippy)
 
-CHIPS = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660"]
+CHIPS = ["tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660", "tmc5262"]
 # In the order that `hs_cnc::Chip` has them, what they are told by, and the most amperes.
 WIRES = {
     "tmc2130": ("Wire::Spi", 2.0),
@@ -27,6 +27,12 @@ WIRES = {
     "tmc2240": ("Wire::Either(7)", 0.0),
     "tmc5160": ("Wire::Spi", 10.0),
     "tmc2660": ("Wire::Short", 2.4),
+    "tmc5262": ("Wire::Spi", 0.0),
+}
+# What Klipper has in these whatever anybody says.
+FIXED = {
+    "tmc5262": ["en_pwm_mode", "tpwmthrs", "tcoolthrs", "thigh", "do0_error", "do0_scope_en", "clock_divider",
+                "clk_sys_sel", "clk_fsm_ena", "step_dir", "sgt", "current_range_scale"],
 }
 
 
@@ -63,7 +69,7 @@ def make():
         m = module(name)
         wire, most = WIRES[name]
         signed = getattr(m, "SignedFields", None) or module("tmc2208").SignedFields
-        homing = ["tpwmthrs", "en_spreadcycle", "en_pwm_mode", "diag0_stall", "diag1_stall",
+        homing = FIXED.get(name) or ["tpwmthrs", "en_spreadcycle", "en_pwm_mode", "diag0_stall", "diag1_stall",
                   "tcoolthrs", "thigh", "sg4_thrs"]
         own = ["mres", "intpol", "vsense", "irun", "ihold", "globalscaler", "current_range",
                "pdn_disable", "senddelay", "mstep_reg_select", "cs", "sdoff"]
@@ -225,7 +231,7 @@ def compare(first, last):
 
     tmc.TMCVirtualPinHelper = Pin
 
-    def helper(config, chip, *_):
+    def helper(config, chip, *_, **__):
         tmc.TMCMicrostepHelper(config, chip)
         return Anything()
 
@@ -254,14 +260,18 @@ def compare(first, last):
         m = module(kind)
         wire, most = WIRES[kind]
         section = {"run_current": "%.3f" % r.uniform(0.1, most or 2.0)}
+        if kind == "tmc5262":
+            section["run_current"] = "%.3f" % r.uniform(0.1, 4.2)
         if kind != "tmc2660" and r.random() < 0.6:
             section["hold_current"] = "%.3f" % r.uniform(0.1, most or 2.0)
-        if kind == "tmc2660" or kind != "tmc2240" and r.random() < 0.7:
+        if kind == "tmc2660" or kind not in ("tmc2240", "tmc5262") and r.random() < 0.7:
             section["sense_resistor"] = r.choice(["0.110", "0.150", "0.075", "0.050"])
         if kind == "tmc2660" and r.random() < 0.7:
             section["idle_current_percent"] = str(r.randint(0, 100))
         if kind == "tmc2240" and r.random() < 0.5:
             section["rref"] = r.choice(["12000", "15000", "24000"])
+        if kind == "tmc5262" and r.random() < 0.5:
+            section["rref"] = r.choice(["10000", "12000", "13500", "14000"])
         if "Uart" in wire or kind == "tmc2240" and r.random() < 0.5:
             section["uart_pin"] = "PA1"
         else:
@@ -269,11 +279,11 @@ def compare(first, last):
         if r.random() < 0.5:
             section["interpolate"] = r.choice(["True", "False"])
         for key in ("stealthchop_threshold", "coolstep_threshold", "high_velocity_threshold"):
-            has = {"stealthchop_threshold": kind != "tmc2660", "coolstep_threshold": kind not in ("tmc2208", "tmc2660"),
+            has = {"stealthchop_threshold": kind not in ("tmc2660", "tmc5262"), "coolstep_threshold": kind not in ("tmc2208", "tmc2660", "tmc5262"),
                    "high_velocity_threshold": kind in ("tmc2130", "tmc2240", "tmc5160")}[key]
             if has and r.random() < 0.6:
                 section[key] = r.choice(["0", "999999", "%.2f" % r.uniform(0.5, 400)])
-        diag = kind not in ("tmc2208", "tmc2660") and r.random() < 0.6
+        diag = kind not in ("tmc2208", "tmc2660", "tmc5262") and r.random() < 0.6
         if diag:
             section[r.choice(["diag0_pin", "diag1_pin"]) if kind not in ("tmc2209",) else "diag_pin"] = "PB1"
         signed = getattr(m, "SignedFields", None) or module("tmc2208").SignedFields

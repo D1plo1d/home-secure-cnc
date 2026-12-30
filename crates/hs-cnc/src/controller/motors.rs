@@ -9,7 +9,10 @@
 use super::{Controller, E, Feels, Hold, Pace, Purpose, Seek, Then, Trouble};
 use crate::gcode::Line;
 use crate::motor::{LIFTS, Tries, straighten};
-use crate::{Carriages, Driven, EXTRUDERS, Gantry, MORE_MOTORS, Profile, Role, Value, Words};
+use crate::{
+    ByCarriage, CARRIAGES, Carriages, Driven, EXTRUDERS, Gantry, MORE_MOTORS, Profile, Role, Rows,
+    Value, Words,
+};
 use hs_motion::{AXES, AxisLimits, Beam, Move};
 use libm::fabsf;
 
@@ -32,7 +35,10 @@ pub(super) struct Pusher {
     at: f32,
 }
 
-/// What a carriage of two on an axis does.
+/// What Klipper calls that: `Rides`.
+pub const RIDES: [&str; 4] = ["INACTIVE", "PRIMARY", "COPY", "MIRROR"];
+
+/// What a carriage of several on an axis does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rides {
     /// It stands.
@@ -53,25 +59,52 @@ pub(super) struct Rider {
 }
 
 impl Rider {
+    const FIRST: Self = Self {
+        rides: Rides::First,
+        offset: 0.0,
+    };
+
+    /// How far it goes for each millimetre of its axis.
+    fn goes(&self) -> f32 {
+        match self.rides {
+            Rides::Not => 0.0,
+            Rides::First | Rides::Copies => 1.0,
+            Rides::Mirrors => -1.0,
+        }
+    }
+
     fn at(&self, axis: f32) -> f32 {
-        self.offset
-            + match self.rides {
-                Rides::Not => 0.0,
-                Rides::Mirrors => -axis,
-                _ => axis,
-            }
+        self.offset + self.goes() * axis
     }
 }
 
-/// How both are, if there are two.
+/// A motor is to go by other shares of its carriages: which, and so much of each. Whether it does not matter if the head
+/// does not get everywhere then.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Regear {
+    pub(super) motor: u8,
+    pub(super) by: ByCarriage<f32>,
+    pub(super) unchecked: bool,
+}
+
+/// How all are, if an axis has several.
 pub(super) type Riders = Option<SavedRiders>;
 
-/// How both were, for `RESTORE_DUAL_CARRIAGE_STATE`.
+/// How all were, for `RESTORE_DUAL_CARRIAGE_STATE`: those of [`Carriages::all`].
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SavedRiders {
     mark: u64,
-    rides: [Rides; 2],
-    at: [f32; 2],
+    rides: ByCarriage<Rides>,
+    at: ByCarriage<f32>,
+    /// Where X and Y were.
+    end: [f32; 2],
+}
+
+/// Carriages that are being taken back to where they were, one after the other: these.
+#[derive(Clone, Copy, Debug)]
+struct Restores {
+    to: SavedRiders,
+    order: ByCarriage<Option<u8>>,
 }
 
 /// All of that, and what a job has changed of it.
@@ -80,10 +113,10 @@ pub(super) struct Train {
     pub(super) pushers: [Pusher; PUSHERS],
     /// The extruder in use.
     pub(super) extruder: u8,
-    pub(super) riders: [Rider; 2],
+    pub(super) riders: ByCarriage<Rider>,
     saved: [Option<SavedRiders>; 2],
     /// Carriages that are being taken back to where they were.
-    restores: Option<SavedRiders>,
+    restores: Option<Restores>,
     /// A `[manual_stepper]` that moves by the filament's line.
     manual: Option<Manual>,
     /// Those that are axes of G-code, by the lines after the first four.
@@ -132,14 +165,11 @@ impl Train {
         core::array::from_fn(|i| self.pushers[i].press)
     }
 
-    /// What both carriages do, as Klipper calls it.
-    pub(super) fn rides(&self) -> [&'static str; 2] {
-        self.riders.map(|rider| match rider.rides {
-            Rides::Not => "INACTIVE",
-            Rides::First => "PRIMARY",
-            Rides::Copies => "COPY",
-            Rides::Mirrors => "MIRROR",
-        })
+    /// What all carriages do, in Klipper's order: a place in [`RIDES`](crate::RIDES) of each.
+    pub(super) fn rides(&self, shared: &Carriages) -> ByCarriage<Option<u8>> {
+        shared
+            .order
+            .map(|at| Some(self.riders.get(usize::from(at?))?.rides as u8))
     }
 
     /// As the settings have it.
@@ -174,16 +204,16 @@ impl Train {
         Self {
             pushers,
             extruder: 0,
-            riders: [
-                Rider {
-                    rides: Rides::First,
-                    offset: 0.0,
-                },
-                Rider {
-                    rides: Rides::Not,
-                    offset: profile.carriages.map_or(0.0, |c| c.home[1].at),
-                },
-            ],
+            riders: core::array::from_fn(|i| {
+                let own = profile.carriages.and_then(|shared| shared.all[i]);
+                match own.filter(|_| i > 2) {
+                    None => Rider::FIRST,
+                    Some(own) => Rider {
+                        rides: Rides::Not,
+                        offset: own.home.at,
+                    },
+                }
+            }),
             saved: [None; 2],
             restores: None,
             manual: None,
@@ -246,10 +276,13 @@ impl<const N: usize> Controller<N> {
         }
         for line in 0..E {
             for motor in self.motors_of(line) {
-                let goes = match shared.filter(|c| usize::from(c.axis) == line) {
+                let goes = match shared.filter(|c| c.on(line).next().is_some()) {
                     None => true,
                     Some(c) => {
-                        let rider = self.train.riders[usize::from(motor == c.motor.into())];
+                        let own = c
+                            .on(line)
+                            .find(|(_, one)| one.motor.map(usize::from) == Some(motor));
+                        let rider = self.train.riders[own.map_or(line, |(at, _)| at)];
                         let turned = u16::from(rider.rides == Rides::Mirrors) << motor;
                         all.turned = all.turned & !(1 << motor) | turned;
                         rider.rides != Rides::Not
@@ -295,32 +328,40 @@ impl<const N: usize> Controller<N> {
         self.straight = false;
     }
 
+    /// The line that moves an axis, or, if another one of several carriages has it go, that of this one's motor.
+    pub(super) fn line_on(&self, axis: usize) -> usize {
+        let motor = self.rides_other(axis);
+        let motor = motor.and_then(|motor| self.profile.motors[motor]);
+        match motor {
+            Some(motor) if usize::from(motor.line) > E => motor.line.into(),
+            _ => axis,
+        }
+    }
+
     /// The motors of an axis that have a switch together, as bits, and which switch that is:
     /// the axis's own (0), or that of one of [`Profile::motors`](crate::Profile). Those that
     /// have none go by the axis's own. Nothing after the last.
     pub(super) fn switched(&self, axis: usize, group: usize) -> Option<(u16, Feels)> {
-        let own = |motor: usize| {
-            let motor = self.profile.motors.get(motor.checked_sub(AXES)?);
-            motor.copied().flatten()?.switch
+        // One of several carriages has the axis's own, or one of these.
+        let is_whole = |motor: usize| {
+            let mut all = self.profile.carriages.iter().flat_map(|all| all.in_order());
+            all.any(|(_, one)| one.motor.map(usize::from) == Some(motor))
         };
+        let own = |motor: usize| {
+            let own = self.profile.motors.get(motor.checked_sub(AXES)?);
+            own.copied().flatten()?.switch.filter(|_| !is_whole(motor))
+        };
+        let line = self.line_on(axis);
         match group {
             0 => {
-                let without = self.motors_of(axis).filter(|motor| own(*motor).is_none());
+                let without = self.motors_of(line).filter(|motor| own(*motor).is_none());
                 Some((
                     without.fold(0, |all, motor| all | 1 << motor),
                     Feels::Switch,
                 ))
             }
-            // One of two carriages homes by itself.
-            _ if self
-                .profile
-                .carriages
-                .is_some_and(|c| usize::from(c.axis) == axis) =>
-            {
-                None
-            }
             _ => {
-                let mut with = self.motors_of(axis).filter(|motor| own(*motor).is_some());
+                let mut with = self.motors_of(line).filter(|motor| own(*motor).is_some());
                 let motor = with.nth(group - 1)?;
                 Some((1 << motor, Feels::Own((motor - AXES) as u8)))
             }
@@ -331,23 +372,12 @@ impl<const N: usize> Controller<N> {
     pub(super) fn is_pressed(&self, axis: usize, feels: Feels) -> bool {
         match feels {
             Feels::Own(motor) => self.pressed_too >> motor & 1 != 0,
-            Feels::Line
-                if self
-                    .profile
-                    .carriages
-                    .is_some_and(|c| usize::from(c.axis) == axis) =>
-            {
-                self.is_pressed(axis, Feels::Switch)
-            }
             Feels::Line => {
-                self.pressed[axis]
-                    || self
-                        .motors_of(axis)
-                        .skip(1)
-                        .any(|motor| self.pressed_too >> (motor - AXES) & 1 != 0)
+                let mut groups = (0..MORE_MOTORS).map_while(|group| self.switched(axis, group));
+                groups.any(|(_, feels)| self.is_pressed(axis, feels))
             }
             Feels::Not(motor) => self.pressed_too >> motor & 1 == 0,
-            _ => match self.rides_second(axis) {
+            _ => match self.rides_other(axis) {
                 Some(motor) => self.pressed_too >> motor & 1 != 0,
                 None => self.pressed.get(axis).is_some_and(|pressed| *pressed),
             },
@@ -617,23 +647,31 @@ impl<const N: usize> Controller<N> {
         for (pusher, at) in self.train.pushers.iter_mut().zip(places) {
             pusher.at = at;
         }
-        let _ = self.ride(0, Rides::First);
+        if let Some((rows, turned)) = self.geared.take() {
+            self.profile.rows = Some(rows);
+            self.driven.turned = turned;
+        }
+        self.ride_first();
         let _ = self.gear();
         self.press_again();
     }
 
-    // ---- Two carriages on an axis ----
+    // ---- Several carriages on an axis ----
 
-    /// The switch of an axis, if that is the second carriage's.
-    pub(super) fn rides_second(&self, axis: usize) -> Option<usize> {
-        let shared = self.profile.carriages?;
-        (usize::from(shared.axis) == axis && self.train.riders[1].rides == Rides::First)
-            .then(|| usize::from(shared.motor) - AXES)
+    /// The switch of an axis, if that is of another carriage than its first.
+    pub(super) fn rides_other(&self, axis: usize) -> Option<usize> {
+        let shared = self.profile.carriages.as_ref()?;
+        let mut all = shared.on(axis);
+        let (_, first) = all.find(|(at, _)| self.train.riders[*at].rides == Rides::First)?;
+        first.motor.map(|motor| usize::from(motor) - AXES)
     }
 
     /// Whether the second of two is always further along than the first.
-    fn is_beyond(shared: &Carriages) -> bool {
-        let [first, second] = &shared.home;
+    fn is_beyond(shared: &Carriages, [first, second]: [usize; 2]) -> bool {
+        let [Some(first), Some(second)] = [first, second].map(|at| shared.all[at]) else {
+            return true;
+        };
+        let (first, second) = (first.home, second.home);
         match first.at_max == second.at_max {
             true => second.at >= first.at,
             // They home away from each other.
@@ -641,114 +679,250 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// Which of two carriages homes first.
-    pub(super) fn homes_first(&self, axis: usize) -> Option<usize> {
-        let shared = self
-            .profile
-            .carriages
-            .filter(|c| usize::from(c.axis) == axis)?;
-        // If both go the same way, the one that is nearer to that end is in the way of the other.
-        let beyond = Self::is_beyond(&shared);
-        Some(usize::from(beyond == shared.home[0].at_max))
+    /// Which carriage of an axis homes as this one of them, from nought on.
+    pub(super) fn homes_as(&self, axis: usize, nth: u8) -> Option<usize> {
+        let shared = self.profile.carriages.as_ref()?;
+        let mut left = usize::from(nth);
+        for (at, one) in shared.on(axis) {
+            let place = |of: usize| shared.order.iter().position(|at| *at == Some(of as u8));
+            let pair = match one.beside {
+                None => [Some(at), None],
+                // It has been with the other one.
+                Some((other, _)) if place(other.into()) < place(at) => continue,
+                Some((other, _)) => {
+                    let other = usize::from(other);
+                    // If both go the same way, the one that is nearer to that end is in the way of the other.
+                    match Self::is_beyond(shared, [at, other]) == one.home.at_max {
+                        true => [Some(other), Some(at)],
+                        false => [Some(at), Some(other)],
+                    }
+                }
+            };
+            for at in pair.into_iter().flatten() {
+                match left {
+                    0 => return Some(at),
+                    _ => left -= 1,
+                }
+            }
+        }
+        None
     }
 
-    /// Has a carriage do something else. Where it is stays, and so the axis is another place if
-    /// it is another one that says where. The machine rests.
+    /// The axes with several carriages go by the first of each again.
+    pub(super) fn ride_first(&mut self) {
+        let Some(shared) = self.profile.carriages else {
+            return;
+        };
+        for axis in 0..2 {
+            if shared.all[axis].is_some() {
+                let _ = self.ride(axis, Rides::First);
+            }
+        }
+    }
+
+    /// Has a carriage do something else: one of [`Carriages::all`]. Where it is stays, and so the axis is another
+    /// place if it is another one that says where. The machine rests.
     pub(super) fn ride(&mut self, which: usize, rides: Rides) -> Result<(), Trouble> {
         let Some(shared) = self.profile.carriages else {
             return Ok(());
         };
-        let axis = usize::from(shared.axis);
+        let own = shared.all.get(which).copied().flatten();
+        let own = own.ok_or(Trouble::CannotDo)?;
+        let axis = usize::from(own.axis);
         let mut end = self.end();
         let at = end[axis];
-        let other = 1 - which;
         let stands = |rider: &Rider| Rider {
             rides: Rides::Not,
             offset: rider.at(at),
         };
+        let mut others = shared.on(axis).filter(|(at, _)| *at != which);
         match rides {
             Rides::First => {
-                self.train.riders[other] = stands(&self.train.riders[other]);
-                let place = self.train.riders[which].at(at);
-                self.train.riders[which] = Rider { rides, offset: 0.0 };
-                end[axis] = place;
-                match &mut self.returning {
-                    // Nothing has moved: that is where it was.
-                    Some(returning) if returning.step == super::Back::Read => returning.end = end,
-                    _ => self.engine.set_position(end),
+                for (other, _) in others {
+                    self.train.riders[other] = stands(&self.train.riders[other]);
                 }
+                let place = self.train.riders[which].at(at);
+                self.train.riders[which] = Rider::FIRST;
+                end[axis] = place;
+                self.axes_are_at(end);
             }
             Rides::Not => {
-                if self.train.riders[which].rides == Rides::First {
+                let is_alone = others.all(|(at, _)| self.train.riders[at].rides == Rides::Not);
+                if is_alone && self.train.riders[which].rides != Rides::Not {
                     return Err(Trouble::CannotDo);
                 }
                 self.train.riders[which] = stands(&self.train.riders[which]);
             }
             Rides::Copies | Rides::Mirrors => {
                 let known = self.homed[axis] || self.is_reading();
-                if self.train.riders[other].rides != Rides::First || !known {
+                let has_first = others.any(|(at, _)| self.train.riders[at].rides == Rides::First);
+                if !has_first || !known {
                     return Err(Trouble::CannotDo);
                 }
-                let place = self.train.riders[which].at(at);
-                let sign = if rides == Rides::Copies { 1.0 } else { -1.0 };
-                self.train.riders[which] = Rider {
-                    rides,
-                    offset: place - sign * at,
-                };
+                self.follow_as(which, rides, at);
             }
         }
-        let first = usize::from(self.train.riders[1].rides == Rides::First);
-        self.profile.home[axis] = shared.home[first];
-        let [low, high] = self.reach(&shared, end[axis]);
+        self.rides_so(&shared, axis, end[axis])
+    }
+
+    /// The axis is at `end` then, by what a carriage of it has as its place.
+    fn axes_are_at(&mut self, end: [f32; 3]) {
+        match &mut self.returning {
+            // Nothing has moved: that is where it was.
+            Some(returning) if returning.step == super::Back::Read => returning.end = end,
+            _ => self.engine.set_position(end),
+        }
+    }
+
+    /// A carriage does the same as its axis does from there on, or the same the other way round.
+    fn follow_as(&mut self, which: usize, rides: Rides, at: f32) {
+        let place = self.train.riders[which].at(at);
+        let new = Rider { rides, offset: 0.0 };
+        self.train.riders[which] = Rider {
+            offset: place - new.goes() * at,
+            ..new
+        };
+    }
+
+    /// Goes by that from now on, with this axis there.
+    fn rides_so(&mut self, shared: &Carriages, axis: usize, at: f32) -> Result<(), Trouble> {
+        let mut all = shared.on(axis);
+        if let Some((which, first)) =
+            all.find(|(at, _)| self.train.riders[*at].rides == Rides::First)
+        {
+            self.profile.home[axis] = first.home;
+            self.shape_as(axis, which);
+        }
+        let [low, high] = self.reach(shared, axis, at);
         self.profile.engine.limits.min[axis] = low;
         self.profile.engine.limits.max[axis] = high;
         self.engine.set_limits(&self.profile.engine.limits);
         self.driven = self.all_together();
-        if let Some(rows) = &self.profile.rows {
-            let goes = self.train.riders.map(|rider| match rider.rides {
-                Rides::Not => 0.0,
-                Rides::First | Rides::Copies => 1.0,
-                Rides::Mirrors => -1.0,
-            });
-            let share = |by: &[f32; 4]| rows.share(by, goes, axis);
-            let first = rows.first.each_ref().map(share);
-            let more = rows.more.each_ref().map(|by| by.as_ref().map(share));
-            // While a job is only read nothing goes anywhere.
-            if !self.is_reading() && !self.engine.set_shares(first, more) {
-                return Err(Trouble::CannotDo);
-            }
+        // While a job is only read nothing goes anywhere.
+        if !self.is_reading() && !self.gear_carriages(false) {
+            return Err(Trouble::CannotDo);
         }
         self.bend.moved();
         Ok(())
     }
 
-    /// How far the axis goes now that it is at `at`, without the two getting too close:
+    /// Has the motors go by the carriages as those go now, if they go by more than one. Whether the head gets
+    /// everywhere so, or may do without.
+    fn gear_carriages(&mut self, anyhow: bool) -> bool {
+        let Some(rows) = &self.profile.rows else {
+            return true;
+        };
+        let (first, more) = self.shares(rows, &self.train.riders);
+        self.engine.set_shares(first, more, anyhow)
+    }
+
+    fn shares(
+        &self,
+        rows: &Rows,
+        riders: &ByCarriage<Rider>,
+    ) -> (
+        [hs_motion::Share; 3],
+        [Option<hs_motion::Share>; hs_motion::LINES],
+    ) {
+        let goes = riders.map(|rider| rider.goes());
+        let share = |by: &ByCarriage<f32>| rows.share(by, &goes);
+        let more = rows.more.each_ref().map(|by| by.as_ref().map(share));
+        (rows.first.each_ref().map(share), more)
+    }
+
+    /// `SET_STEPPER_CARRIAGES`: a motor goes by that much of each carriage from now on, or for this job if there is
+    /// one. The machine rests.
+    pub(super) fn regear(&mut self, new: Regear) -> Result<(), Trouble> {
+        let no = Trouble::CannotDo;
+        let was = (self.profile.rows.ok_or(no)?, self.driven.turned);
+        let line = self.line_of(new.motor.into());
+        let mut rows = was.0;
+        let by = match line {
+            0..3 => &mut rows.first[line],
+            E => return Err(no),
+            _ => rows.more[line - AXES].as_mut().ok_or(no)?,
+        };
+        let is_as = |sign: f32| by.iter().zip(new.by).all(|(by, new)| *by * sign == new);
+        let bit = 1 << new.motor;
+        let mut turned = was.1;
+        if is_as(1.0) {
+            turned &= !bit;
+        } else if self.motors_of(line).nth(1).is_none() {
+            (*by, turned) = (new.by, turned & !bit);
+        } else if is_as(-1.0) {
+            // It goes by the pulses of others, and now the other way round.
+            turned |= bit;
+        } else {
+            return Err(no);
+        }
+        if !new.unchecked && !self.moves_everywhere(&rows) {
+            return Err(no);
+        }
+        // What is said while nothing is made counts until it is restarted.
+        self.geared = match self.job {
+            true => self.geared.or(Some(was)),
+            false => None,
+        };
+        self.profile.rows = Some(rows);
+        self.driven.turned = turned;
+        if !self.is_reading() {
+            self.gear_carriages(true);
+        }
+        Ok(())
+    }
+
+    /// Whether the head gets everywhere whichever carriages go.
+    fn moves_everywhere(&self, rows: &Rows) -> bool {
+        let shared = self.profile.carriages.as_ref();
+        let on = |axis: usize| {
+            let own = shared.into_iter().flat_map(move |shared| shared.on(axis));
+            let there = own.map(|(at, _)| at);
+            let alone = shared.is_none_or(|shared| shared.all[axis].is_none());
+            there.chain(alone.then_some(axis))
+        };
+        on(0).all(|x| {
+            on(1).all(|y| {
+                let mut riders = [Rider {
+                    rides: Rides::Not,
+                    offset: 0.0,
+                }; CARRIAGES];
+                for at in [x, y, 2] {
+                    riders[at] = Rider::FIRST;
+                }
+                let (first, more) = self.shares(rows, &riders);
+                hs_motion::moves_everywhere(&first, &more)
+            })
+        })
+    }
+
+    /// How far the axis goes now that it is at `at`, without two getting too close:
     /// Klipper's `get_kin_range`.
-    fn reach(&self, shared: &Carriages, at: f32) -> [f32; 2] {
+    fn reach(&self, shared: &Carriages, axis: usize, at: f32) -> [f32; 2] {
         let riders = &self.train.riders;
-        let places = [0, 1].map(|i| riders[i].at(at));
-        let beyond = Self::is_beyond(shared);
         let (mut low, mut high) = (f32::MIN, f32::MAX);
-        for i in 0..2 {
-            let ([least, most], place) = (shared.reach[i], places[i]);
+        for (i, one) in shared.on(axis) {
+            let ([least, most], place) = (one.reach, riders[i].at(at));
             let (down, up) = match riders[i].rides {
                 Rides::Not => continue,
                 Rides::First | Rides::Copies => (at + least - place, at + most - place),
                 Rides::Mirrors => (at + place - most, at + place - least),
             };
             (low, high) = (low.max(down), high.min(up));
+            let Some((other, apart)) = one.beside else {
+                continue;
+            };
+            let other = usize::from(other);
             let mirrors = |i: usize| riders[i].rides == Rides::Mirrors;
-            let other = 1 - i;
             let stands = riders[other].rides == Rides::Not;
-            if shared.apart == 0.0 || !stands && mirrors(i) == mirrors(other) {
+            if apart == 0.0 || !stands && mirrors(i) == mirrors(other) {
                 continue;
             }
             // Whether this one is the further along of the two.
-            let further = (i == 1) == beyond;
-            let between = places[other] - place;
+            let further = !Self::is_beyond(shared, [i, other]);
+            let between = riders[other].at(at) - place;
             let mut room = match further {
-                true => between + shared.apart,
-                false => between - shared.apart,
+                true => between + apart,
+                false => between - apart,
             };
             if !stands {
                 room *= 0.5;
@@ -765,10 +939,7 @@ impl<const N: usize> Controller<N> {
 
     /// `SAVE_DUAL_CARRIAGE_STATE`.
     pub(super) fn save_riders(&mut self, mark: u64) -> Result<(), Trouble> {
-        let Some(shared) = self.profile.carriages else {
-            return Ok(());
-        };
-        let now = self.riders_at(mark, self.end()[usize::from(shared.axis)]);
+        let now = self.riders_at(mark, self.end());
         let saved = &mut self.train.saved;
         let there = saved.iter().position(|s| s.is_some_and(|s| s.mark == mark));
         let free = there.or(saved.iter().position(Option::is_none));
@@ -776,39 +947,55 @@ impl<const N: usize> Controller<N> {
         Ok(())
     }
 
-    fn riders_at(&self, mark: u64, axis: f32) -> SavedRiders {
+    fn riders_at(&self, mark: u64, [x, y, _]: [f32; 3]) -> SavedRiders {
+        let axes = self.profile.carriages.map(|shared| shared.all);
+        let axes = axes.unwrap_or([None; CARRIAGES]);
         SavedRiders {
             mark,
             rides: self.train.riders.map(|rider| rider.rides),
-            at: self.train.riders.map(|rider| rider.at(axis)),
+            at: core::array::from_fn(|i| {
+                let axis = axes[i].map_or(0, |one| one.axis);
+                self.train.riders[i].at(if axis == 0 { x } else { y })
+            }),
+            end: [x, y],
         }
     }
 
     // ---- The same after the power was gone ----
 
-    /// What both do, and where they are.
+    /// What all do, and where they are.
     pub(super) fn riders(&self) -> Riders {
-        let shared = self.profile.carriages?;
-        Some(self.riders_at(0, self.engine.end()[usize::from(shared.axis)]))
+        self.profile.carriages.as_ref()?;
+        Some(self.riders_at(0, self.engine.end()))
     }
 
-    /// While a job is only read: both were at their ends then, and the first in use.
+    /// While a job is only read: all of these axes were at their ends then, and the first of each in use.
     pub(super) fn has_ridden_home(&mut self, axes: [bool; 3]) {
         let Some(shared) = self.profile.carriages else {
             return;
         };
-        let axis = usize::from(shared.axis);
-        let Some(returning) = self.returning.as_mut().filter(|_| axes[axis]) else {
-            return;
-        };
-        let [first, second] = shared.home.map(|home| match home.at_max {
-            true => home.at - home.back_off,
-            false => home.at + home.back_off,
-        });
-        returning.end[axis] = first;
-        self.train.riders = [(Rides::First, 0.0), (Rides::Not, second)]
-            .map(|(rides, offset)| Rider { rides, offset });
-        let _ = self.ride(0, Rides::First);
+        for axis in (0..2).filter(|axis| axes[*axis]) {
+            let Some(returning) = &mut self.returning else {
+                return;
+            };
+            for (at, one) in shared.on(axis) {
+                let away = one.home.back_off;
+                let end = one.home.at + if one.home.at_max { -away } else { away };
+                self.train.riders[at] = match at {
+                    0..3 => {
+                        returning.end[axis] = end;
+                        Rider::FIRST
+                    }
+                    _ => Rider {
+                        rides: Rides::Not,
+                        offset: end,
+                    },
+                };
+            }
+            if shared.all[axis].is_some() {
+                let _ = self.ride(axis, Rides::First);
+            }
+        }
     }
 
     /// The job has been read: from here on they are where they are, which was `now`. Returns what
@@ -817,13 +1004,22 @@ impl<const N: usize> Controller<N> {
         let (Some(shared), Some(now)) = (self.profile.carriages, now) else {
             return None;
         };
-        let were = self.riders_at(0, self.end()[usize::from(shared.axis)]);
+        let were = self.riders_at(0, self.end());
         if let Some(returning) = &mut self.returning {
             returning.step = super::Back::Bed;
         }
-        self.train.riders = [(Rides::First, 0.0), (Rides::Not, now.at[1])]
-            .map(|(rides, offset)| Rider { rides, offset });
-        let _ = self.ride(0, Rides::First);
+        for (at, _) in shared.in_order() {
+            self.train.riders[at] = match at {
+                0..3 => Rider::FIRST,
+                _ => Rider {
+                    rides: Rides::Not,
+                    offset: now.at[at],
+                },
+            };
+        }
+        for axis in (0..2).filter(|axis| shared.all[*axis].is_some()) {
+            let _ = self.ride(axis, Rides::First);
+        }
         Some(were)
     }
 
@@ -844,7 +1040,7 @@ impl<const N: usize> Controller<N> {
         }
     }
 
-    /// `RESTORE_DUAL_CARRIAGE_STATE`: takes both to where they were first, one after the other,
+    /// `RESTORE_DUAL_CARRIAGE_STATE`: takes all to where they were first, one after the other,
     /// unless it is to leave them where they are.
     pub(super) fn restore_riders(&mut self, mark: u64, moves: Option<f32>) -> Result<(), Trouble> {
         if self.profile.carriages.is_none() {
@@ -855,41 +1051,57 @@ impl<const N: usize> Controller<N> {
         self.go_as(saved, moves)
     }
 
-    fn go_as(&mut self, saved: SavedRiders, moves: Option<f32>) -> Result<(), Trouble> {
+    fn go_as(&mut self, to: SavedRiders, moves: Option<f32>) -> Result<(), Trouble> {
         let Some(shared) = self.profile.carriages else {
             return Ok(());
         };
-        self.train.restores = Some(saved);
-        let Some(speed) = moves else {
-            return self.restored();
+        let now = self.riders_at(0, self.engine.end());
+        let mut order = [None; CARRIAGES];
+        let mut free = order.iter_mut();
+        for (at, one) in shared.in_order() {
+            let pair = match one.beside.map(|(other, _)| usize::from(other)) {
+                None => [Some(at), None],
+                Some(other) if other < at => continue,
+                // Away from the other one first.
+                Some(other) => {
+                    let up = to.at[at] - now.at[at] > 0.0;
+                    match up != Self::is_beyond(&shared, [at, other]) {
+                        true => [Some(at), Some(other)],
+                        false => [Some(other), Some(at)],
+                    }
+                }
+            };
+            for at in pair.into_iter().flatten() {
+                if let Some(free) = free.next() {
+                    *free = Some(at as u8);
+                }
+            }
+        }
+        self.train.restores = Some(Restores { to, order });
+        let speed = match moves {
+            None => return self.restored(),
+            Some(speed) if speed > 0.0 => speed,
+            Some(_) => {
+                let all = shared.in_order().map(|(_, one)| one.home.fast);
+                all.fold(f32::MAX, f32::min)
+            }
         };
-        let axis = usize::from(shared.axis);
-        let speed = match speed > 0.0 {
-            true => speed,
-            false => shared.home[0].fast.min(shared.home[1].fast),
-        };
-        // Away from the other one first.
-        let up = saved.at[0] - self.train.riders[0].at(self.engine.end()[axis]) > 0.0;
-        let first = usize::from(up != Self::is_beyond(&shared));
-        let order = [1 - first, first];
-        self.train.restores = Some(saved);
-        self.ride(order[0], Rides::First)?;
-        self.rides_to(axis, saved.at[order[0]], speed);
-        self.hold = Some(Hold::Moves(Then::Rides(order[1] as u8, speed)));
-        Ok(())
+        self.restore_on(0, speed)
     }
 
-    /// Goes on with that: the other one goes to its place, or both are there.
-    pub(super) fn restore_on(&mut self, which: u8, speed: f32) -> Result<(), Trouble> {
-        let (Some(saved), Some(shared)) = (self.train.restores, self.profile.carriages) else {
+    /// Goes on with that: this one of them goes to its place, or all are there.
+    pub(super) fn restore_on(&mut self, nth: u8, speed: f32) -> Result<(), Trouble> {
+        let (Some(restores), Some(shared)) = (self.train.restores, self.profile.carriages) else {
             return Ok(());
         };
-        let Some(at) = saved.at.get(usize::from(which)) else {
+        let which = restores.order.get(usize::from(nth)).copied().flatten();
+        let own = which.and_then(|which| Some((which, shared.all[usize::from(which)]?)));
+        let Some((which, own)) = own else {
             return self.restored();
         };
         self.ride(which.into(), Rides::First)?;
-        self.rides_to(shared.axis.into(), *at, speed);
-        self.hold = Some(Hold::Moves(Then::Rides(u8::MAX, speed)));
+        self.rides_to(own.axis.into(), restores.to.at[usize::from(which)], speed);
+        self.hold = Some(Hold::Moves(Then::Rides(nth + 1, speed)));
         Ok(())
     }
 
@@ -907,15 +1119,37 @@ impl<const N: usize> Controller<N> {
     }
 
     fn restored(&mut self) -> Result<(), Trouble> {
-        let Some(saved) = self.train.restores.take() else {
+        let (Some(restores), Some(shared)) = (self.train.restores.take(), self.profile.carriages)
+        else {
             return Ok(());
         };
-        let first = saved.rides.iter().position(|rides| *rides == Rides::First);
-        let first = first.unwrap_or(0);
-        self.ride(first, Rides::First)?;
-        match saved.rides[1 - first] {
-            Rides::Not => {}
-            rides => self.ride(1 - first, rides)?,
+        let to = restores.to;
+        for axis in (0..2).filter(|axis| shared.on(*axis).next().is_some()) {
+            let first = shared
+                .on(axis)
+                .find(|(at, _)| to.rides[*at] == Rides::First);
+            if let Some((first, _)) = first {
+                self.ride(first, Rides::First)?;
+            } else {
+                // None of them says where the axis is. That is where it was.
+                let mut end = self.end();
+                for (at, _) in shared.on(axis) {
+                    let place = self.train.riders[at].at(end[axis]);
+                    self.train.riders[at] = Rider {
+                        rides: Rides::Not,
+                        offset: place,
+                    };
+                }
+                end[axis] = to.end[axis];
+                self.axes_are_at(end);
+            }
+            let at = self.end()[axis];
+            for (which, _) in shared.on(axis) {
+                if matches!(to.rides[which], Rides::Copies | Rides::Mirrors) {
+                    self.follow_as(which, to.rides[which], at);
+                }
+            }
+            self.rides_so(&shared, axis, at)?;
         }
         Ok(())
     }

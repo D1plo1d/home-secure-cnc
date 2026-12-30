@@ -40,14 +40,14 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, digipots, eddy, ends_of,
-    feelers, feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
-    thermistor_of,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, carriages_of,
+    digipots, eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, scale_pin, scales,
+    sensor_of, setting, shares_of, steps_per_mm, thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
-    Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
-    Thickness, Told, Trouble, Weighed,
+    RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
+    Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};
@@ -60,18 +60,21 @@ pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use feeds::{FEEDS, Feeds, renumbered};
 pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
-pub use hs_motion::{MESH, Mesh};
+pub use hs_motion::{Bed, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
+
+/// The most places in a row at which somebody measures something by hand, and at which a gantry is twisted.
+pub const MESH: usize = 9;
 pub use motor::{
-    Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor,
-    Role, Rows,
+    ByCarriage, CARRIAGES, Carriage, Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry,
+    LIFTS, MORE_MOTORS, MOTORS, Motor, Role, Rows,
 };
 pub use pin::{
     BEHIND, BEHIND_LOST, BEHIND_UNKNOWN, BUTTONS, BoardFault, Boards, CUT, DOOR, Does, FEELERS,
     FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
-    BedArea, Eddy, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses, Probe,
-    Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
+    BedArea, Eddy, FAULTS, Faults, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More,
+    Presses, Probe, Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
@@ -80,7 +83,7 @@ pub use shake::{
     accelerometer, accelerometers,
 };
 pub use swell::{Swelling, Twist};
-pub use want::{Gathered, Got, SCALES, Shook, Want, Weight};
+pub use want::{ANGLES, Angles, Gathered, Got, SCALES, Shook, Want, Weight, angles};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

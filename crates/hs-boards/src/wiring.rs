@@ -18,7 +18,7 @@ use hs_cnc::{
 };
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
-pub const BOARDS: usize = 4;
+pub const BOARDS: usize = 8;
 /// The most that a chain of drivers for one wire has.
 const CHAIN: f32 = 8.0;
 
@@ -157,6 +157,19 @@ pub struct Accelerometer {
     pub wires: Result<Wires, Pair>,
 }
 
+/// What says how far a motor has turned.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Angle {
+    /// Which of [`hs_cnc::angles`] it is.
+    pub which: u8,
+    /// Which of [`hs_cnc::ANGLES`].
+    pub kind: u8,
+    /// Which motor, if that is said.
+    pub motor: Option<u8>,
+    /// How it is spoken to.
+    pub wires: Wires,
+}
+
 /// A load cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
@@ -277,6 +290,8 @@ pub struct Board {
     pub stalls: [Option<u8>; 3],
     /// Its accelerometers.
     pub shakes: Vec<Accelerometer>,
+    /// What says how far motors have turned.
+    pub angles: Vec<Angle>,
     /// Whether those of X and Y stop by themselves if one of them is held up in a print.
     pub crash: bool,
     /// What says how hard the nozzle is pushed, or how near the bed is.
@@ -314,6 +329,8 @@ pub struct Wiring {
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
     pub is_bus_on_usb: bool,
+    /// Whether a Palette 2 is on the USB port.
+    pub has_palette: bool,
     /// In which order each light of the chain on this chip's own pin wants its colours, or all
     /// alike.
     pub chain: Vec<Order>,
@@ -420,12 +437,6 @@ fn driver(
     (motor, known): (&str, &'static str),
     board: &str,
 ) -> Result<Option<Driver>, Wrong> {
-    if config.sections().any(|section| {
-        let kind = section.split_once(' ');
-        kind.is_some_and(|(kind, of)| kind == "tmc5262" && of.trim() == motor)
-    }) {
-        return Err(wrong("tmc5262", "cs_pin", Why::Unsupported));
-    }
     let Some((section, at)) = tmc::section(config, motor) else {
         return Ok(None);
     };
@@ -627,7 +638,7 @@ impl Wiring {
 
     /// Whether any of it needs the USB port, which a camera cannot have then.
     pub fn needs_usb(&self) -> bool {
-        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some()
+        self.is_bus_on_usb && !self.boards.is_empty() || self.usb().is_some() || self.has_palette
     }
 
     /// Reads a `printer.cfg`: the machine that it is, and what is wired to boards of its own.
@@ -658,6 +669,7 @@ impl Wiring {
                 jobs: Vec::new(),
                 stalls: [None; 3],
                 shakes: Vec::new(),
+                angles: Vec::new(),
                 crash: false,
                 cell: None,
                 balances: Vec::new(),
@@ -675,12 +687,14 @@ impl Wiring {
             goes_far: false,
             pulls: [0, 1, 2].map(|i| settings.profile.pulls(i)),
             chain: Vec::new(),
+            has_palette: false,
             is_bus_on_usb: match config.get("home_secure", "canbus") {
                 None | Some("pins") => false,
                 Some("usb") => true,
                 Some(_) => return Err(wrong("home_secure", "canbus", Why::Unsupported)),
             },
         };
+        wiring.has_palette = config.get("palette2", "serial").is_some();
         // Two at one place are one too many.
         for (i, board) in wiring.boards.iter().enumerate() {
             if wiring.boards[..i].iter().any(|other| other.at == board.at) {
@@ -695,6 +709,11 @@ impl Wiring {
         if on_usb + usize::from(wiring.is_bus_on_usb) > 1 {
             return Err(wrong("mcu", "serial", Why::Unsupported));
         }
+        if on_usb + usize::from(wiring.is_bus_on_usb && !wiring.boards.is_empty()) > 0
+            && wiring.has_palette
+        {
+            return Err(wrong("palette2", "serial", Why::Clash));
+        }
         wiring.add_motors(&config, settings)?;
         for (does, board, pin, how) in found.into_inner() {
             wiring.add(settings, does, &board, pin, how);
@@ -703,6 +722,7 @@ impl Wiring {
         wiring.add_balances(&config)?;
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
+        wiring.add_angles(&config, settings)?;
         wiring.add_chips(&config)?;
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
@@ -748,6 +768,7 @@ impl Wiring {
             !board.motors.is_empty()
                 || !board.jobs.is_empty()
                 || !board.shakes.is_empty()
+                || !board.angles.is_empty()
                 || !board.glows.is_empty()
         });
         Ok((settings, wiring))
@@ -1486,6 +1507,42 @@ impl Wiring {
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
                 board.shakes.push(new);
+            }
+        }
+        Ok(())
+    }
+
+    fn add_angles(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
+        for (number, (section, kind)) in hs_cnc::angles(config).enumerate() {
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let Some(board) = on("cs_pin").map(|pin| pin.board) else {
+                continue;
+            };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == board) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong("angle", key, Why::Clash)),
+                    },
+                }
+            };
+            let how = crate::angle::how(kind);
+            let wires = four(config, (section, "angle"), &pin, how, [1, 1])?;
+            let motor = match config.get(section, "stepper") {
+                None => None,
+                Some(name) => {
+                    let known = motor(settings, name.trim());
+                    Some(known.ok_or(wrong("angle", "stepper", Why::Clash))?.2)
+                }
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+                board.angles.push(Angle {
+                    which: number as u8,
+                    kind,
+                    motor,
+                    wires,
+                });
             }
         }
         Ok(())

@@ -52,8 +52,8 @@ end, and while a print that lost its power waits.
 ## More motors than four
 
 There are eight lines of pulses. The first four are those of X, Y and Z, or what stands for them, and of the filament.
-The others are for motors that go by neither of these: a fourth cable, or a second carriage whose belt goes by Y as well. Any number of motors can go by
-one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
+The others are for motors that go by neither of these: a fourth cable, or another carriage. Any number of motors can go by
+one line, up to twelve besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
 
 | Section | What it is for | Commands |
 |---|---|---|
@@ -61,7 +61,7 @@ one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Whi
 | `[z_tilt]`, `[quad_gantry_level]` | puts a gantry or a bed straight that hangs from several motors | `Z_TILT_ADJUST`, `QUAD_GANTRY_LEVEL` |
 | `[extruder1]` to `[extruder3]` | more print heads, each with its heater | `T0` to `T3`, `ACTIVATE_EXTRUDER`, `M104 T1` and the like |
 | `[extruder_stepper]` | another motor that pushes the same filament | `SYNC_EXTRUDER_MOTION` |
-| `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
+| `[dual_carriage]` | [several carriages](#several-carriages-on-an-axis) on X, or on Y, or on both | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
 | `[manual_stepper]` | a motor that goes where a line says, or [by itself](#motors-that-go-by-themselves) while a print goes on, or with the head as another axis | `MANUAL_STEPPER` |
 
 ### Motors that go by themselves
@@ -117,7 +117,22 @@ the app they are pasted: it asks nothing about them but what the filament's way 
 - After the power was gone a print goes on by itself on arms, but not on a turning bed or on cables: nobody knows how
   they were left.
 - `DELTA_CALIBRATE` finds a `rotary_delta`'s settings too. On the same heights it comes to the numbers that Klipper comes to.
-- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and on X or Y of `generic_cartesian`.
+- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and [up to four besides the first ones](#several-carriages-on-an-axis) on X and Y of
+  `generic_cartesian`.
+
+### Several carriages on an axis
+
+A `generic_cartesian` may have up to four `[dual_carriage]` besides the carriages of X, Y and Z: two heads with two belts each (Klipper's
+`sample-corexyuv.cfg`), or four heads on two gantries. Klipper's own test printers of that kind are read as they are.
+
+- Each homes by itself, in Klipper's order, and one that has motors with a switch each has them all touch. Any of them can be a copy or a mirror
+  image of the one in use, several at once, and `MODE=INACTIVE` has one stand while others go on.
+- `RESTORE_DUAL_CARRIAGE_STATE` takes them to their places one after the other, and Klipper all at once.
+- Each keeps the input shaper that `SET_INPUT_SHAPER` gave it while it was in use, as Klipper's documents tell to do it, in a
+  `[delayed_gcode]` for instance. What is said while nothing is made stays until a restart. Copies are shaped as the one that they
+  follow, and with Klipper each as it was told.
+- `SET_STEPPER_CARRIAGES` is Klipper's, for a job, or until a restart if nothing is made. Of several motors that go by the same pulses one alone
+  can only be turned round.
 
 ## What not every machine has
 
@@ -225,21 +240,27 @@ What was different by accident, and is as with Klipper now:
 | Lights in a chain of several kinds | each may want its colours in an order of its own | all want them alike |
 | `G20` | an error | inches |
 | `max_extrude_only_distance`, `max_extrude_cross_section` | 50 mm, and four times the nozzle's square, if nobody says otherwise | only if somebody says so |
+| `algorithm: lagrange` with more than six places in a row | refused | curves through the four nearest |
 | Arcs | pieces of 1 mm, or `resolution`; only with `[gcode_arcs]` | never more than a hundredth of a millimetre off |
+| Chips on two wires that say how warm or damp it is | asked every so often as `…_report_time` says, every 30 s for most, and as finely as `htu21d_resolution` says | every second or two, and as finely as they can |
 | `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
 
 ### What Klipper has and this does not
 
 Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
-printer's own board. All are taken in but one board for a small computer. What is missing:
+printer's own board. All are taken in but one board for a small computer. It takes those that Klipper is tested with, too, and refuses
+those that no printer is: without anything that moves, without a print head, with ten sensors, or with two ways to level one gantry.
+What is missing:
 
-- Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **Sensors of a new kind**: `[angle]`, `[endstop_phase]`.
+- **A machine without a head**: `kinematics: none`, or a printer without an `[extruder]`.
+- **More than there is room for**: eight boards, eight sensors on them besides those of the nozzle and the bed, six load cells, and
+  twenty-four fans, pins, heaters, lights and sensors that are not the first of their kind.
+
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
   else.
-- `ACCELEROMETER_MEASURE` and `TEST_RESONANCES OUTPUT=raw_data` write files of raw samples for another computer. There is no place for them here:
+- `ACCELEROMETER_MEASURE`, `TEST_RESONANCES OUTPUT=raw_data` and what an `[angle]` says in a print are raw samples for another computer. There is no place for them here:
   `TEST_RESONANCES`, `ACCELEROMETER_QUERY` and `MEASURE_AXES_NOISE` say what is in those samples.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
@@ -258,6 +279,11 @@ anywhere agrees to 0.04 mm.
 - On [machines that few have](#machines-that-move-in-ways-that-few-do) it is as the table there says.
 - A printer's axis stays where its switch closed, as with Klipper: with Z that is on the bed, or as high as the probe feels it, if
   `[safe_z_home]` has no `z_hop`. A mill or a laser goes off its switches again, as they are there to stop it, too.
+- **`[endstop_phase stepper_z]`**: a switch closes a little earlier or later each time, but its motor stands at the same place in a round
+  of its magnets whenever it does so at the same height, and a TMC driver says where that is. The settings and
+  `ENDSTOP_PHASE_CALIBRATE` are Klipper's. What the switches of X, Y and Z have done so far is counted, not those of further motors, and the
+  second of two carriages goes by its switch alone. If the switch closes too far from where it belongs, the printer stops and says so.
+  Without such a driver steps are counted from when it is switched on, as with Klipper, which only helps if both are switched on together.
 - With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
   only while it feels, never while the head goes across. What it is told, and when, is Klipper's
   (`stow_on_each_sample`, `probe_with_touch_mode`, `set_output_mode`, `pin_move_time` and so on), with `BLTOUCH_DEBUG` and `BLTOUCH_STORE`. If the
@@ -272,12 +298,22 @@ anywhere agrees to 0.04 mm.
 
 ## A bed that is not flat
 
-`G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 9 × 9.
-Where the probe does not get to, the nearest place counts. With up to five places in a row there are more in between, on a curve through all of them, as with Klipper. Pulses are worked out
+`G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 1600 (40 × 40), and 200 in a row.
+Where the probe does not get to, the nearest place counts. In between it is followed on curves, through all places of a row or
+through the four nearest, as `algorithm`, `mesh_pps` and `bicubic_tension` say. Pulses are worked out
 every 100 µs, and the height of the bed under the nozzle is added there, so long
-lines follow it as well as short ones. It is followed whole up to `fade_start`, and
-no more from `fade_end` on. With `[bed_mesh]` a printer does this by itself before
-its first print.
+lines follow it as well as short ones, and `split_delta_z` and `move_check_distance` have nothing to do. It is followed whole up to
+`fade_start`, and from `fade_end` on the head is as much higher as the bed is on average, or as `fade_target` says. With `[bed_mesh]` a
+printer does this by itself before its first print.
+
+- Where a magnet is in the way, `faulty_region_1_min` and `_max` have it felt around that. There may be eight.
+- What was measured has a name, `default` if nobody gives it another (`BED_MESH_CALIBRATE PROFILE=hot`). `BED_MESH_PROFILE LOAD=hot` has it
+  followed again, `SAVE=` gives it a second name, `REMOVE=` forgets it, and `SAVE_CONFIG` writes all of them down. If nothing is known by
+  any name, `LOAD=` measures.
+- `BED_MESH_OUTPUT` and `BED_MESH_MAP` say how high it is everywhere, and `BED_MESH_OUTPUT PGP=1` where it is felt.
+
+Where it is felt, what is in between and what is added at any height is what Klipper's own code comes to (`tools/klipper/meshes.py`), for
+4000 made-up beds. Of a round one Klipper refuses some whose rows it does not get right.
 
 ## Its tools
 
@@ -404,7 +440,7 @@ and where. The place says how hot each print head was, and where the filaments c
 - All print heads that were hot enough to stick let go before anything lifts, as they may be on the
   same carriage. Only the one in use is filled again; the others get their heat back, and a slicer's
   prime tower or skirt does the rest.
-- Two carriages home, each at its end, and go back to what they did, a copy or a mirrored one too.
+- Several carriages home, each at its end, and go back to what they did, a copy or a mirrored one too.
 - Where one nozzle serves for several filaments, by hand or with a changer, the machine cannot see
   which one is in it. It says which one **has to come out** when it has filled the nozzle, and
   waits. If the power went while a person was changing it, it asks for the same one again.
@@ -442,8 +478,8 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, in the plane that `G1
   - filament that the machine pulls back by itself, if it has `[firmware_retraction]`: `G10`,
     `G11`, `SET_RETRACTION`, `GET_RETRACTION`;
   - whether a filament sensor stops the job: `SET_FILAMENT_SENSOR`, `QUERY_FILAMENT_SENSOR`;
-  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`, `BED_MESH_OFFSET`. There is one
-    mesh, whatever its name. If none is known, the last one measures it;
+  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE`, `BED_MESH_OFFSET`, `BED_MESH_OUTPUT`, `BED_MESH_MAP`:
+    [above](#a-bed-that-is-not-flat);
   - what is done to a move on its way to the motors: `SET_SKEW`, `SKEW_PROFILE LOAD=`, `GET_CURRENT_SKEW`,
     `CALC_MEASURED_SKEW` (with `[skew_correction]`), `[bed_tilt]`, `TUNING_TOWER`, and
     `EXCLUDE_OBJECT` and what goes with it: see [below](#something-has-come-off);
@@ -454,7 +490,7 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, in the plane that `G1
   - asking what is pressed: `QUERY_ENDSTOPS`, `M119`, `QUERY_PROBE`, `QUERY_BUTTON`;
   - with somebody's hand in it, step by step: see [below](#with-a-sheet-of-paper);
   - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`, `DUMP_TMC`, `SET_DIGIPOT`;
-  - looking into it: `QUERY_ADC`, `ACCELEROMETER_QUERY`, `ACCELEROMETER_DEBUG_READ`, `ACCELEROMETER_DEBUG_WRITE`, `MEASURE_AXES_NOISE`,
+  - looking into it: `QUERY_ADC`, `ANGLE_CALIBRATE` and its kin, `ACCELEROMETER_QUERY`, `ACCELEROMETER_DEBUG_READ`, `ACCELEROMETER_DEBUG_WRITE`, `MEASURE_AXES_NOISE`,
     `TEST_RESONANCES`, `LDC_CALIBRATE_DRIVE_CURRENT`, `SET_SMART_EFFECTOR`, `RESET_SMART_EFFECTOR`, `BLTOUCH_DEBUG`, `BLTOUCH_STORE`;
   - one motor by itself: `STEPPER_BUZZ`, and with `[force_move]` `FORCE_MOVE` and
     `SET_KINEMATIC_POSITION`;

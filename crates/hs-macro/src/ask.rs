@@ -9,6 +9,7 @@ use alloc::string::String;
 use hs_cnc::{Stands, Want};
 
 use crate::Macros;
+use crate::angle::Angling;
 use crate::look::Dump;
 use crate::scale::Weighs;
 use crate::value::Error;
@@ -32,6 +33,10 @@ pub(crate) enum Asks {
     Shakes(usize, Option<f32>),
     /// What is in one of its registers, or should be from now on.
     Shaker(Option<u8>),
+    /// What says how far a motor has turned.
+    Angle(Angling),
+    /// What was told is so, or else that is what is wrong.
+    Tells(&'static str),
 }
 
 impl Macros {

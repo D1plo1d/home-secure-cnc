@@ -191,3 +191,59 @@ SGCSCONF c w cs:1f sgt-:7f00 sfilt:10000
 SMARTEN a w semin:f seup:60 semax:f00 sedn:6000 seimin:8000
 CHOPCONF 8 w toff:f hstrt:70 hend:780 hdec:1800 rndtf:2000 chm:4000 tbl:18000
 DRVCTRL 0 w mres:f dedge:100 intpol:200
+tmc5262
+GCONF 0 r fast_standstill:1 en_pwm_mode:2 multistep_filt:4 shaft:8 small_hysteresis:10 stop_enable:20 direct_mode:40 length_steppulse:f00 ov_nn:1000 step_dir:80000000
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4 register_reset:8 vm_uvlo:10 vccio_uv:20
+DO_CONF 2 r do0_error:1 do0_otpw:2 do0_stall:4 do0_index:8 do0_step:10 do0_dir:20 do0_xcomp:40 do0_ov:80 do0_udcstep:100 do0_ev_stop_ref:200 do0_ev_stop_sg:400 do0_ev_pos_reached:800 do0_ev_n_deviation:1000 do1_error:2000 do1_otpw:4000 do1_stall:8000 do1_index:10000 do1_step:20000 do1_dir:40000 do1_xcomp:80000 do1_ov:100000 do1_udcstep:200000 do1_ev_stop_ref:400000 do1_ev_stop_sg:800000 do1_ev_pos_reached:1000000 do1_ev_n_deviation:2000000 do0_npp_pp:10000000 do0_invpp:20000000 do1_npp_pp:40000000 do1_invpp:80000000
+DO_SCOPE_CONF 3 r do0_scope_en:1 do0_scope_sel:1f0 do1_scope_en:1000 do1_scope_sel:1f0000
+IOIN 4 r refl:1 refr:2 encb:4 enca:8 drv_enn:10 encn:20 ext_res_det:2000 ext_clk:4000 silicon_rv:70000
+DRV_CONF a r current_range:3 current_range_scale:c slope_control:30
+PLL b r commit:1 ext_not_int:2 clk_sys_sel:4 clk_fsm_ena:8 clock_divider:3e0 clk_1m0_tmo:1000 clk_loss:2000 clk_is_stuck:4000
+IHOLD_IRUN 10 r ihold:ff irun:ff00 iholddelay:ff0000 irundelay:f000000
+TPOWERDOWN 11 r tpowerdown:ff
+TSTEP 12 r tstep:fffff
+TPWMTHRS 13 r tpwmthrs:fffff
+TCOOLTHRS 14 r tcoolthrs:fffff
+THIGH 15 r thigh:fffff
+TSGP_LOW_VEL_THRS 16 r tsgp_low_vel_thrs:fffff
+T_RCOIL_MEAS 17 r t_rcoil_meas:fffff
+STEPS_LOST 1a r steps_lost:fffff
+CURRENT_PI_REG 40 r cur_p:fff cur_i:3ff0000
+ANGLE_PI_REG 41 r angle_p:fff angle_i:3ff0000
+CUR_ANGLE_LIMIT 42 r angle_pi_limit:3ff angle_pi_int_pos_clip:1000 angle_pi_int_neg_clip:2000 angle_pi_pos_clip:4000 angle_pi_neg_clip:8000 cur_pi_limit:fff0000 cur_pi_int_pos_clip:10000000 cur_pi_int_neg_clip:20000000 cur_pi_pos_clip:40000000 cur_pi_neg_clip:80000000
+ANGLE_LOWER_LIMIT 43 r angle_lower_i_limit:3ff angle_error-:3ff0000
+CUR_ANGLE_MEAS 44 r ampl_meas:fff angle_meas-:3ff0000
+PI_RESULTS 45 r pwm_calc:1fff angle_corr_calc-:3ff0000
+COIL_INDUCT 46 r coil_induct:7fff rcoil_manual:10000 rcoil_thermal_coupling:20000
+R_COIL 47 r r_coil_auto_b:fff r_coil_auto_a:fff0000
+R_COIL_USER 48 r r_coil_user_b:fff r_coil_user_a:fff0000
+SGP_CONF 49 r sgp_thrs-:1ff sgp_filt_en:1000 sgp_low_vel_freeze:2000 sgp_clear_cur_pi:4000 sgp_low_vel_slope:ff0000 sgp_low_vel_cnts:30000000
+SGP_IND_2_3 4a r sgp_ind_2-:3ff sgp_ind_3-:3ff0000
+SGP_IND_0_1 4b r sgp_ind_0-:3ff sgp_ind_1-:3ff0000
+INDUCTANCE_VOLTAGE 4c r ul_b-:fff ul_a-:fff0000
+SGP_BEMF 4d r sgp_raw-:3ff ubemf_abs:fff0000
+COOLSTEPPLUS_CONF 4e r cool_cur_div:f load_filt_en:10
+COOLSTEPPLUS_PI_REG 4f r coolstep_p:fff coolstep_i:3ff0000
+COOLSTEPPLUS_PI_DOWN 50 r cool_pi_down_limit:fff cool_pi_off_speed:fff0000
+COOLSTEPPLUS_RESERVE_CONF 51 r cool_low_load_reserve:ff cool_hi_load_reserve:ff00 cool_low_generatoric_reserve:ff0000 cool_hi_generatoric_reserve:ff000000
+COOLSTEPPLUS_LOAD_RESERVE 52 r sgp_result-:3ff coolstep_load_reserve:1ff0000
+TSTEP_VELOCITY 53 r tstep_velocity:7fffff
+ADC_VSUPPLY_TEMP 58 r adc_vsupply:1ff adc_temp:1ff0000
+ADC_I 59 r adc_i_a-:fff adc_i_b-:fff0000
+OTW_OV_VTH 5a r overvoltage_vth:1ff overtempprewarning_vth:1ff0000
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_b-:1ff cur_a-:1ff0000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 fd3:800 disfdcc:1000 chm:4000 tbl:18000 tpfd:f00000 mres:f000000 intpol:10000000 dedge:20000000
+COOLCONF 6d r semin:f seup:60 semax:f00 sedn:7000 seimin:8000 sgt-:7f0000 thigh_sg_off:800000 sfilt:1000000
+DRV_STATUS 6f r sg_result:3ff seq_stopped:400 ov:800 s2vsa:1000 s2vsb:2000 stealth:4000 cs_actual:ff0000 stallguard:1000000 ot:2000000 otpw:4000000 s2ga:8000000 s2gb:10000000 ola:20000000 olb:40000000 stst:80000000
+PWMCONF 70 r pwm_freq:f freewheel:30 ol_thrsh:c0 sd_on_meas_lo:f000 sd_on_meas_hi:f0000
+MSLUT0 60 w mslut0:ffffffff
+MSLUT1 61 w mslut1:ffffffff
+MSLUT2 62 w mslut2:ffffffff
+MSLUT3 63 w mslut3:ffffffff
+MSLUT4 64 w mslut4:ffffffff
+MSLUT5 65 w mslut5:ffffffff
+MSLUT6 66 w mslut6:ffffffff
+MSLUT7 67 w mslut7:ffffffff
+MSLUTSEL 68 w w0:3 w1:c w2:30 w3:c0 x1:ff00 x2:ff0000 x3:ff000000
+MSLUTSTART 69 w start_sin:ff start_sin90:ff0000 offset_sin90-:ff000000

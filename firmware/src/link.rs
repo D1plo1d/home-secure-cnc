@@ -21,7 +21,8 @@ use esp_hal::peripherals::USB_HS;
 use esp_hal::time::{Duration, Instant};
 use hs_boards::{BOARDS, Boards, Print, Program, Wiring, Words};
 use hs_cnc::{
-    Ahead, Answer, Ask, Colour, Command, Order, Place, Refusal, Settings, Shaken, Status,
+    Ahead, Answer, Ask, Bed, Colour, Command, MEASURED, Order, Place, Refusal, Settings, Shaken,
+    Status,
 };
 use hs_shop::Drive;
 
@@ -64,6 +65,10 @@ struct Post {
     told: Option<Told>,
     /// What each of its boards understands, in its own words, as far as it has come.
     lists: &'static mut [u8],
+    /// How high its bed is where it was measured, which of those of `Controller::bed_measured` that is, and where: or
+    /// for the core with the motors what it was like, with [`Self::back_to`].
+    heights: &'static mut [f32],
+    bed: Option<(u16, Bed)>,
     listed: [usize; BOARDS],
     reading: [Reading; BOARDS],
     /// What each is told because of that, or what it was told before, which comes back.
@@ -119,6 +124,18 @@ struct Told {
     is_new: bool,
 }
 
+impl Post {
+    /// What the bed was like, for the core with the motors.
+    fn had_bed(&mut self, place: &Place, heights: &[f32]) {
+        let known = place.mesh.map_or(0, |bed| bed.places());
+        match heights.len() == known {
+            true => self.heights[..known].copy_from_slice(heights),
+            false => self.heights[..known].fill(f32::NAN),
+        }
+        self.bed = None;
+    }
+}
+
 /// The place where the cores leave things for each other.
 pub struct Link(Mutex<CriticalSectionRawMutex, RefCell<Post>>);
 
@@ -138,6 +155,8 @@ impl Link {
             ask: None,
             told: None,
             lists: &mut [],
+            heights: &mut [],
+            bed: None,
             listed: [0; BOARDS],
             reading: [Reading::Comes; BOARDS],
             programs: [const { None }; BOARDS],
@@ -199,9 +218,27 @@ impl Link {
         });
     }
 
-    /// Where in its job it is to go on, if somebody has said so, or what to get off.
-    pub fn back_to(&self) -> Option<(Place, Option<f32>)> {
-        self.with(|post| post.back_to.take())
+    /// Where in its job it is to go on, if somebody has said so, or what to get off. How high its bed was goes into
+    /// `heights`.
+    pub fn back_to(&self, heights: &mut [f32]) -> Option<(Place, Option<f32>)> {
+        self.with(|post| {
+            let back = post.back_to.take()?;
+            let known = back.0.mesh.map_or(0, |bed| bed.places());
+            for (to, height) in heights.iter_mut().zip(&post.heights[..known]) {
+                *to = *height;
+            }
+            Some(back)
+        })
+    }
+
+    /// Says how high its bed is where it was measured, unless that has been said.
+    pub fn say_bed(&self, no: u16, bed: &Bed, heights: &[f32]) {
+        self.with(|post| {
+            if post.back_to.is_none() && post.bed.is_none_or(|(known, _)| known != no) {
+                post.heights[..heights.len()].copy_from_slice(heights);
+                post.bed = Some((no, *bed));
+            }
+        });
     }
 
     /// Says where its job could go on from.
@@ -365,10 +402,12 @@ pub struct Remote {
     lacks: Option<String>,
     /// Room for what its accelerometer measures while the other core has the other.
     room: Vec<Shaken>,
+    /// How high its bed is, for whoever wants to know.
+    beds: RefCell<Vec<f32>>,
 }
 
 impl Remote {
-    /// Whether a board of the printer's own is on the USB port, or an adapter to them.
+    /// Whether a board of the printer's own is on the USB port, an adapter to them, or a Palette.
     pub fn needs_usb(&self) -> bool {
         self.wiring.needs_usb()
     }
@@ -380,11 +419,17 @@ impl Remote {
 
     /// With memory for what is ahead of the motion. Waits for the other core to say how it
     /// stands, which it does within a few milliseconds.
-    /// `lists` is for what its boards understand: [`LISTS`].
-    pub fn new(link: &'static Link, memory: &'static mut [u8], lists: &'static mut [u8]) -> Self {
+    /// `lists` is for what its boards understand: [`LISTS`]. `heights` is for how high its bed is: `hs_cnc::MEASURED`.
+    pub fn new(
+        link: &'static Link,
+        memory: &'static mut [u8],
+        lists: &'static mut [u8],
+        heights: &'static mut [f32],
+    ) -> Self {
         link.with(|post| {
             post.job = Ahead::new(memory);
             post.lists = lists;
+            post.heights = heights;
         });
         let status = loop {
             if let Some(status) = link.with(|post| post.status) {
@@ -398,6 +443,7 @@ impl Remote {
             wiring: Arc::default(),
             lacks: None,
             room: Vec::new(),
+            beds: RefCell::new(alloc::vec![0.0; MEASURED]),
         }
     }
 
@@ -488,6 +534,14 @@ impl Drive for Remote {
         answer.unwrap_or(Err(Refusal::Busy))
     }
 
+    fn palette_says(&mut self, fast: u32, hear: &mut dyn FnMut(&[u8])) {
+        crate::usb::palette_says(fast, hear);
+    }
+
+    fn tell_palette(&mut self, line: &str) {
+        crate::usb::tell_palette(line);
+    }
+
     fn wants_print(&self) -> Option<u32> {
         // Not while what was made out is still on its way.
         let post = |post: &mut Post| post.salt.filter(|_| post.print.is_none());
@@ -549,9 +603,22 @@ impl Drive for Remote {
         self.link.with(|post| post.place)
     }
 
-    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+    fn bed_measured(&self, known: Option<u16>, take: &mut dyn FnMut(u16, &Bed, &[f32])) {
+        // It is copied first: nobody waits here for what is made of it.
+        let measured = self.link.with(|post| {
+            let (no, bed) = post.bed.filter(|(no, _)| known != Some(*no))?;
+            self.beds.borrow_mut()[..bed.places()].copy_from_slice(&post.heights[..bed.places()]);
+            Some((no, bed))
+        });
+        if let Some((no, bed)) = measured {
+            take(no, &bed, &self.beds.borrow()[..bed.places()]);
+        }
+    }
+
+    fn return_to(&mut self, place: &Place, heights: &[f32]) -> Result<(), Refusal> {
         self.link.with(|post| {
             post.answer = None;
+            post.had_bed(place, heights);
             post.back_to = Some((*place, None));
             // It reads the job from its beginning, to know what is done.
             post.job.begin(place.len);
@@ -561,9 +628,10 @@ impl Drive for Remote {
         answer.unwrap_or(Err(Refusal::Busy))
     }
 
-    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+    fn put_aside(&mut self, place: &Place, heights: &[f32], warm: f32) -> Result<(), Refusal> {
         self.link.with(|post| {
             post.answer = None;
+            post.had_bed(place, heights);
             post.back_to = Some((*place, Some(warm)));
         });
         let answer = self.answer(ANSWER);

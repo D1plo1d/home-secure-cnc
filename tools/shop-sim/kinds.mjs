@@ -191,7 +191,8 @@ try {
   // The outer lines run half a line inside the model.
   const near = (a, b, by) => Math.abs(a - b) < by;
   const [dee, bea, cora] = [await measure(0), await measure(1), await measure(2)];
-  check(near(dee.wide, 23.6, 0.15) && near(dee.deep, 15.6, 0.15) && near(dee.high, 4, 0.1), "the delta's is as big as the model");
+  // Its last lines are at 3.8, and the bed is up to 0.12 higher there, which is followed less and less further up.
+  check(near(dee.wide, 23.6, 0.15) && near(dee.deep, 15.6, 0.15) && near(dee.high, 3.9, 0.05), "the delta's is as big as the model");
   check(near(dee.x, 0, 0.1) && near(dee.y, 0, 0.1), "and in the middle of its round bed");
   check(near(cora.wide, 23.6, 0.15) && near(cora.deep, 15.6, 0.15) && near(cora.high, 4, 0.35), "the probe's is");
   check(near(bea.wide, 23.6, 0.3) && near(bea.deep, 16, 0.6) && near(bea.high, 4, 0.4), "and the belt's is, as it lies on the belt");

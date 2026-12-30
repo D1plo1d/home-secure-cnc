@@ -228,8 +228,10 @@ impl<const N: usize> Controller<N> {
                 let all = [&mut self.profile.shaping, &mut self.modes.shaping];
                 for shaping in all.into_iter().flatten() {
                     let shaping = &mut shaping[which];
-                    (shaping.name, shaping.hertz) = (shaped.name, shaped.hertz);
+                    (shaping.name, shaping.tells, shaping.hertz) =
+                        (shaped.name, None, shaped.hertz);
                 }
+                self.shapes_carriages(true);
                 self.shape();
                 self.tell(Told::Shaped(which as u8, shaped));
             }

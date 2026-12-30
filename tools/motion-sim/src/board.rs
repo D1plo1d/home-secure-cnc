@@ -898,12 +898,22 @@ impl Own {
                         None => [126, 125, 124],
                     };
                     let kind = hs_boards::KINDS[usize::from(driver.registers.kind)];
-                    let kind = if kind == "tmc2660" { "short" } else { "spi" };
+                    let kind = match kind {
+                        "tmc2660" => "short",
+                        "tmc5262" => "clocked",
+                        _ => "spi",
+                    };
                     format!("{kind}={},{clock},{mosi},{miso}{diag}", number(&cs.name))
                 }
             });
             let pins = [&motor.step, &motor.dir].map(|pin| number(&pin.name));
             arguments.push(format!("steps={},{}", pins[0], pins[1]));
+            for one in &board.angles {
+                if let (true, Wires::Spi { cs, .. }) = (one.motor == Some(motor.number), &one.wires)
+                {
+                    arguments.push(format!("angle={},{}", one.kind, number(&cs.name)));
+                }
+            }
         }
         for one in &board.shakes {
             let (cs, address) = match &one.wires {

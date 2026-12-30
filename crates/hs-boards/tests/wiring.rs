@@ -183,6 +183,9 @@ fn what_it_cannot_do_is_said() {
     wrong(is, usb, "mcu", "serial", Unsupported);
     let both = "canbus: usb\nfilament_path: 80\n[mcu TWO]\nserial: usb";
     wrong("filament_path: 80", both, "mcu", "serial", Unsupported);
+    // A Palette needs that, too.
+    let palette = format!("{usb}[palette2]\nserial: usb\n").replace("[mcu TWO]\nserial: usb\n", "");
+    wrong(is, &palette, "palette2", "serial", Clash);
     wrong(
         "filament_path: 80",
         "canbus: can0",
@@ -193,7 +196,7 @@ fn what_it_cannot_do_is_said() {
     // Two boards at one place, and more than there is room for.
     let two = "[mcu TWO]\ncanbus_uuid: ef8cf24c2b30\n[mcu EBB]";
     wrong("[mcu EBB]", two, "mcu", "serial", Clash);
-    let many = (0..4).map(|i| format!("[mcu M{i}]\ncanbus_uuid: 11223344556{i}\n"));
+    let many = (0..8).map(|i| format!("[mcu M{i}]\ncanbus_uuid: 11223344556{i}\n"));
     let many = many.collect::<String>() + "[mcu EBB]";
     wrong("[mcu EBB]", &many, "mcu", "canbus_uuid", Unsupported);
     wrong("run_current: 0.65", "", "tmc2209", "run_current", Missing);
@@ -216,7 +219,7 @@ fn what_it_cannot_do_is_said() {
         "[tmc5262 extruder]",
         "tmc5262",
         "cs_pin",
-        Unsupported,
+        Missing,
     );
 }
 
@@ -302,4 +305,45 @@ fn accelerometers_are_asked_by_their_boards() {
         (&*missing.0, &*missing.1),
         ("resonance_tester", "probe_points")
     );
+}
+
+/// Each heater and each fan is told apart, also those that only a large printer has.
+#[test]
+fn the_last_of_many_heaters_has_the_last_of_many_fans() {
+    let mut more = String::new();
+    for i in 0..8 {
+        more += &format!(
+            "[heater_generic h{i}]\nheater_pin: EBB:PC{i}\nsensor_pin: EBB:PA{i}\nsensor_type: Generic 3950\n\
+             control: watermark\nmin_temp: 0\nmax_temp: 90\ngcode_id: H{i}\n"
+        );
+    }
+    for i in 0..15 {
+        more += &format!("[fan_generic f{i}]\npin: EBB:PD{i}\n");
+    }
+    more += "[heater_fan last]\npin: EBB:PE1\nheater: h7\n[homing_heaters]\nheaters: heater_generic h7\n";
+    let text = printer()
+        .replace("EBB:PA3", "EBB:PF1")
+        .replace("EBB:PA0", "EBB:PF2")
+        .replace("[home_secure]", &format!("{more}[home_secure]"))
+        .replace("EBB:PD", "EBB:PG")
+        .replace("EBB: PD1", "EBB: PG20")
+        .replace("step_pin: EBB:PG0", "step_pin: EBB:PG21")
+        .replace("enable_pin: !EBB:PG2", "enable_pin: !EBB:PG22");
+    let mut out = None;
+    let (settings, _) = Wiring::read(&text, &mut out).unwrap();
+    let last = hs_cnc::HEATERS - 1;
+    let profile = &settings.profile;
+    assert!(profile.heaters[last].is_some());
+    let fan = profile.extras.all[23].unwrap();
+    let hs_cnc::What::Fan(.., hs_cnc::Rule::Heaters(which, _)) = fan.what else {
+        panic!("{fan:?}");
+    };
+    assert_eq!(which, 1 << last);
+    assert_eq!(profile.more.hushes.unwrap()[0], 1 << last);
+    // One more of either is one too many.
+    let many = text.replace(
+        "[homing_heaters]",
+        "[fan_generic f15]\npin: EBB:PE2\n[homing_heaters]",
+    );
+    assert!(read_text(&many).is_err());
 }

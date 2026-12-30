@@ -167,17 +167,23 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
             "It did not find the bed".into(),
             "Check that nothing is in the way and that the probe feels the bed.",
         ),
-        Fault::Switch(which) => {
+        Fault::Switch(which) | Fault::Phase(which) => {
             let round = matches!(config.can.shape, Shape::Round(_));
             let names = match round {
                 true => ["The left tower", "The right tower", "The back tower"],
                 false => ["X", "Y", "Z"],
             };
             let name = names.get(which).unwrap_or(&"An axis");
-            (
-                format!("{name} did not find its switch"),
-                "Check that nothing is in the way and that the switch clicks.",
-            )
+            match fault {
+                Fault::Phase(_) => (
+                    format!("{name}: its switch closed at the wrong place"),
+                    "It may be loose, or have been moved. If it is where it belongs, find its phase out anew.",
+                ),
+                _ => (
+                    format!("{name} did not find its switch"),
+                    "Check that nothing is in the way and that the switch clicks.",
+                ),
+            }
         }
         Fault::Board(_, fault) => {
             let off = "Everything is off. Check the cables to the printer's own boards.";
@@ -255,6 +261,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::Pressed => "something pushed the probe before it went down",
         Trouble::Pin => "the probe's pin does not move",
         Trouble::TooFast => "Z would have to go faster than max_z_accel and max_z_velocity allow",
+        Trouble::Fades => "the bed is too uneven for fade_end or fade_target",
         Trouble::TooMuch => "it pushes more filament at once than the settings allow",
         Trouble::Unsteady => "the probe is not steady",
         Trouble::Uneven => "the bed's screws need a turn",

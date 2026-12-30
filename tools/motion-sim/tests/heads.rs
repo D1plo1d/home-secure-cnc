@@ -83,7 +83,7 @@ safe_distance: 40
 fn machine(text: &str) -> Machine {
     let settings = Settings::read(text).unwrap_or_else(|why| panic!("{why:?}"));
     let mut m = Machine::new(settings.profile, [40.0, 60.0, 20.0]);
-    m.second = 250.0;
+    m.others[0] = 250.0;
     // The second nozzle is like the first.
     m.blocks[2] = Block::new(5.0, 0.012);
     m
@@ -163,7 +163,7 @@ fn another_motor_helps_to_push() {
 #[test]
 fn two_carriages_go_by_themselves_and_together() {
     let mut m = homed(&format!("{COMMON}{CARRIAGE}"));
-    let of = |m: &Machine| (m.position()[0], m.second + m.motors.height(4));
+    let of = |m: &Machine| (m.position()[0], m.others[0] + m.motors.height(4));
     // Each is at its own end.
     let (first, second) = of(&m);
     close(first, 0.0);

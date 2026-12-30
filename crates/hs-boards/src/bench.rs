@@ -58,6 +58,7 @@ impl Bench {
             jobs: Vec::new(),
             stalls: [None; 3],
             shakes: Vec::new(),
+            angles: Vec::new(),
             behind: None,
             effector: None,
             crash: false,
@@ -71,6 +72,7 @@ impl Bench {
         };
         let wiring = Wiring {
             is_bus_on_usb: false,
+            has_palette: false,
             boards: motors.iter().enumerate().map(board).collect(),
             goes_far: false,
             pulls: [3, 3, 4],

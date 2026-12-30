@@ -4974,15 +4974,25 @@ pub struct BedShape {
     pub max: Vec<f32>,
     /// Places along X.
     pub across: u32,
-    /// By Y, then X.
+    /// By Y, then X. Those of before 2027; now it is `fine`.
     pub height: Vec<f32>,
     /// Up to where it is followed whole, and from where on not at all.
     pub fade: Vec<f32>,
+    /// By Y, then X, with two bytes for each, the lower one first: so many times 0.4 µm, above or below zero.
+    pub fine: Vec<u8>,
+    /// How many places there are between two along X, and along Y, and how much the curves through them bend, if they do
+    /// not go through all of a row.
+    pub between: Vec<u32>,
+    pub tension: Option<f32>,
+    /// What it is followed to further up, if somebody has said so.
+    pub target: Option<f32>,
+    /// How much further along X and Y, and higher, it is looked up than the nozzle is.
+    pub shift: Vec<f32>,
 }
 
 impl BedShape {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 5;
+    pub const LAST: u32 = 10;
 }
 
 impl Owned for BedShape {
@@ -4993,6 +5003,11 @@ impl Owned for BedShape {
             24 => To::U32(&mut self.across),
             37 | 34 => To::F32s(&mut self.height),
             45 | 42 => To::F32s(&mut self.fade),
+            50 => To::Bytes(&mut self.fine),
+            56 | 58 => To::U32s(&mut self.between),
+            69 => To::F32(self.tension.get_or_insert_with(Default::default)),
+            77 => To::F32(self.target.get_or_insert_with(Default::default)),
+            85 | 82 => To::F32s(&mut self.shift),
             _ => return None,
         })
     }
@@ -5003,5 +5018,10 @@ impl Owned for BedShape {
         some_u64(out, 3, u64::from(self.across));
         f32::put_all(out, 4, &self.height);
         f32::put_all(out, 5, &self.fade);
+        some_bytes(out, 6, &self.fine);
+        u32::put_all(out, 7, &self.between);
+        if let Some(v) = &self.tension { put_fixed32(out, 8, v.to_bits()); }
+        if let Some(v) = &self.target { put_fixed32(out, 9, v.to_bits()); }
+        f32::put_all(out, 10, &self.shift);
     }
 }

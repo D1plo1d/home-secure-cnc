@@ -245,6 +245,20 @@ of its own. "One thing" and "Side by side" stay among the buttons for all files 
 
 **Not there:** a sensor for each place, as the one there is feels what goes into the first print head, or behind a changer.
 
+### A Palette 2
+
+Mosaic's Palette 2 splices up to four filaments into one before the printer's head, with `[palette2]` as in Klipper: its settings, its
+commands (`PALETTE_CONNECT`, `PALETTE_CLEAR`, `PALETTE_CUT`, `PALETTE_SMART_LOAD`, `PALETTE_DISCONNECT`), `printer.palette2`, and the lines
+that begin with `O` in a file that was made for it. What it is told, and when, is worked out by the same rules, and compared with Klipper's own
+(`tools/klipper/palettes.py`).
+
+- It goes on the USB port, with its own cable. So no webcam is there, and none of the printer's own boards: those are on a CAN bus or a serial
+  wire then. Whatever `serial` says, it is this port.
+- Files for it have names that end in `.mcf.gcode`. Those in the queue are what its screen has to choose from, and what is chosen there comes first
+  in the queue and begins as soon as the bed is free.
+- For the queue such a file has one filament.
+- **No Palette has been on it yet.** Its serial port is a chip of FTDI's, and that is spoken to as Linux does it.
+
 ## A print that was cut short
 
 If the power goes in the middle of a print, or somebody presses Stop, the print can go on

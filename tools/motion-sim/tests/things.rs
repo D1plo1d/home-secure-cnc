@@ -257,7 +257,8 @@ fn a_sensor_that_cuts_out_now_and_then_is_counted() {
     assert!(machine.finish(100));
     let status = machine.controller.status();
     assert_eq!(status.ended, Some(Ended::Done));
-    assert_eq!(status.glitches, [5, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(status.glitches[0], 5);
+    assert!(status.glitches[1..].iter().all(|count| *count == 0));
     // The next job begins from nothing.
     machine.start("G4 P100\n");
     assert!(machine.finish(100));

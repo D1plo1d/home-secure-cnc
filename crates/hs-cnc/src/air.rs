@@ -28,7 +28,7 @@ pub struct Air {
     /// The sensor.
     pub sensor: u8,
     /// The fans that cool it, as bits of [`Extras::all`](crate::Extras), and how fast they go at most by themselves.
-    pub cools: (u16, f32),
+    pub cools: (u32, f32),
     /// The warmest that somebody may ask for, °C.
     pub most: f32,
     /// How much warmer it is than the sensor says while the bed is hot: Prusa's number, and for which temperature of the
@@ -38,14 +38,14 @@ pub struct Air {
     pub filters: Option<Filter>,
     /// The fans that go as fast as they can when it is too hot. From when on, from when on everything
     /// that heats is off, and until when, °C.
-    pub protects: Option<(u16, [f32; 3])>,
+    pub protects: Option<(u32, [f32; 3])>,
 }
 
 /// `[chamber_filtration]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Filter {
     /// Its fans, as bits.
-    pub fans: u16,
+    pub fans: u32,
     /// How fast while something gives off fumes, and after a job.
     pub speeds: [f32; 2],
     /// How long after, in seconds.
@@ -103,7 +103,7 @@ pub(crate) struct Climate {
     /// What the fans were at last, in 255ths.
     last: f32,
     /// The fans that somebody has set, as bits.
-    by_hand: u16,
+    by_hand: u32,
     under: Option<(u8, [f32; 3])>,
     pub hot: Hot,
     filters: Option<bool>,
@@ -256,7 +256,7 @@ impl Climate {
         self.hot = is_hot;
         let all = cools | air.filters.map_or(0, |it| it.fans);
         for (i, wants) in self.wants.iter_mut().enumerate() {
-            let bit = 1u16 << i;
+            let bit = 1u32 << i;
             if self.hot > Hot::No && air.protects.is_some_and(|(fans, _)| fans & bit != 0) {
                 *wants = Some(1.0);
                 continue;

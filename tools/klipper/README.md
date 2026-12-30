@@ -64,7 +64,7 @@ These run Klipper as on a printer (`live.py`), with a clock that is not real and
 simulated as Print Secure's are, where `reference.py` runs it without.
 
 - `node tools/klipper/all.mjs target/release/examples/reads` (after `cargo build --release -p hs-boards --examples`) takes every
-  `printer.cfg` that comes with Klipper through the app and into the firmware's own reading of it, and says which are refused.
+  `printer.cfg` that comes with Klipper, or that it is tested with, through the app and into the firmware's own reading of it, and says which are refused.
 - `heat.py 1 100` makes up heaters, sensors and what those read, also when something is wrong, and
   compares every reading: the power, when it is there, what is noticed, what `PID_CALIBRATE` comes to. It
   needs `target/release/heat`, which is built with `steps`.
@@ -85,3 +85,26 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 `templates.py 1 20000` makes up templates, works them out with Jinja as Klipper sets it up and with
 `crates/hs-macro`, and compares. `templates.py show <seed>` shows one. It needs
 `cargo build --release -p hs-macro --example render`. CI does the first 20,000.
+
+## Uneven beds
+
+`meshes.py 1 1000` makes up `[bed_mesh]` sections and beds, and compares where those are felt, what is made of that, and by how much
+the nozzle goes up or down at places anywhere with what Klipper's `bed_mesh.py` does. It needs
+`cargo build --release -p hs-macro --example mesh`.
+
+## What says how far a motor has turned
+
+`angles.py 1 1000` makes up what an `[angle]` says at each step of a motor, and compares what `ANGLE_CALIBRATE` makes of that with
+Klipper's `angle.py`. It needs `cargo build --release -p hs-macro --example angle`.
+
+## A Palette 2
+
+`palettes.py 1 1000` makes up prints for a Palette 2 and what that says meanwhile, and compares what it is told, and what the printer does, with
+Klipper's `palette2.py`. A quarter of them asks for more than a file has, and Klipper goes down with those. It needs
+`cargo build --release -p hs-macro --example palette`.
+
+## Where a motor is when its switch closes
+
+`phases.py 1 2000` makes up `[endstop_phase]` sections and where the motor was each time, and compares by how much the axis is
+further than its switch says, and what `ENDSTOP_PHASE_CALIBRATE` finds, with Klipper's `endstop_phase.py`. It needs
+`cargo build --release -p hs-macro --example phase`.

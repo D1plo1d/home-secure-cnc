@@ -7,7 +7,7 @@
 use crate::tmc::{Table, Wire};
 
 /// By `hs_cnc::Chip`.
-pub const TABLES: [Table; 6] = [
+pub const TABLES: [Table; 7] = [
     Table {
         wire: Wire::Spi,
         hertz: 13200000.0,
@@ -604,6 +604,118 @@ pub const TABLES: [Table; 6] = [
             ("slpl", 0x0),
             ("diss2g", 0x0),
             ("ts2g", 0x3),
+        ],
+    },
+    Table {
+        wire: Wire::Spi,
+        hertz: 16000000.0,
+        most: 0.0,
+        registers: &[
+            0x00, // GCONF
+            0x02, // DO_CONF
+            0x03, // DO_SCOPE_CONF
+            0x0a, // DRV_CONF
+            0x0b, // PLL
+            0x10, // IHOLD_IRUN
+            0x11, // TPOWERDOWN
+            0x13, // TPWMTHRS
+            0x14, // TCOOLTHRS
+            0x15, // THIGH
+            0x60, // MSLUT0
+            0x61, // MSLUT1
+            0x62, // MSLUT2
+            0x63, // MSLUT3
+            0x64, // MSLUT4
+            0x65, // MSLUT5
+            0x66, // MSLUT6
+            0x67, // MSLUT7
+            0x68, // MSLUTSEL
+            0x69, // MSLUTSTART
+            0x6c, // CHOPCONF
+            0x6d, // COOLCONF
+        ],
+        fields: &[
+            ("en_pwm_mode", 0, 0x2, false),
+            ("multistep_filt", 0, 0x4, false),
+            ("step_dir", 0, 0x80000000, false),
+            ("do0_error", 1, 0x1, false),
+            ("do0_scope_en", 2, 0x1, false),
+            ("current_range", 3, 0x3, false),
+            ("current_range_scale", 3, 0xc, false),
+            ("slope_control", 3, 0x30, false),
+            ("clk_sys_sel", 4, 0x4, false),
+            ("clk_fsm_ena", 4, 0x8, false),
+            ("clock_divider", 4, 0x3e0, false),
+            ("ihold", 5, 0xff, false),
+            ("irun", 5, 0xff00, false),
+            ("iholddelay", 5, 0xff0000, false),
+            ("irundelay", 5, 0xf000000, false),
+            ("tpowerdown", 6, 0xff, false),
+            ("tpwmthrs", 7, 0xfffff, false),
+            ("tcoolthrs", 8, 0xfffff, false),
+            ("thigh", 9, 0xfffff, false),
+            ("mslut0", 10, 0xffffffff, false),
+            ("mslut1", 11, 0xffffffff, false),
+            ("mslut2", 12, 0xffffffff, false),
+            ("mslut3", 13, 0xffffffff, false),
+            ("mslut4", 14, 0xffffffff, false),
+            ("mslut5", 15, 0xffffffff, false),
+            ("mslut6", 16, 0xffffffff, false),
+            ("mslut7", 17, 0xffffffff, false),
+            ("x3", 18, 0xff000000, false),
+            ("x2", 18, 0xff0000, false),
+            ("x1", 18, 0xff00, false),
+            ("w3", 18, 0xc0, false),
+            ("w2", 18, 0x30, false),
+            ("w1", 18, 0xc, false),
+            ("w0", 18, 0x3, false),
+            ("start_sin", 19, 0xff, false),
+            ("start_sin90", 19, 0xff0000, false),
+            ("offset_sin90", 19, 0xff000000, true),
+            ("toff", 20, 0xf, false),
+            ("hstrt", 20, 0x70, false),
+            ("hend", 20, 0x780, false),
+            ("fd3", 20, 0x800, false),
+            ("disfdcc", 20, 0x1000, false),
+            ("chm", 20, 0x4000, false),
+            ("tbl", 20, 0x18000, false),
+            ("tpfd", 20, 0xf00000, false),
+            ("mres", 20, 0xf000000, false),
+            ("intpol", 20, 0x10000000, false),
+            ("sgt", 21, 0x7f0000, true),
+        ],
+        usual: &[
+            ("mslut0", 0xaaaab554),
+            ("mslut1", 0x4a9554aa),
+            ("mslut2", 0x24492929),
+            ("mslut3", 0x10104222),
+            ("mslut4", 0xfbffffff),
+            ("mslut5", 0xb5bb777d),
+            ("mslut6", 0x49295556),
+            ("mslut7", 0x404222),
+            ("w0", 0x2),
+            ("w1", 0x1),
+            ("w2", 0x1),
+            ("w3", 0x1),
+            ("x1", 0x80),
+            ("x2", 0xff),
+            ("x3", 0xff),
+            ("start_sin", 0x0),
+            ("start_sin90", 0xf7),
+            ("offset_sin90", 0x0),
+            ("multistep_filt", 0x1),
+            ("toff", 0x3),
+            ("hstrt", 0x5),
+            ("hend", 0x2),
+            ("fd3", 0x0),
+            ("disfdcc", 0x0),
+            ("chm", 0x0),
+            ("tbl", 0x2),
+            ("tpfd", 0x4),
+            ("iholddelay", 0x7),
+            ("irundelay", 0x4),
+            ("tpowerdown", 0xa),
+            ("slope_control", 0x3),
         ],
     },
 ];

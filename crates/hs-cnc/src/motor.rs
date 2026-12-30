@@ -17,7 +17,7 @@ use crate::controller::Trouble;
 use hs_motion::{Kinematics, Share};
 
 /// The most motors besides the first of each line.
-pub const MORE_MOTORS: usize = 8;
+pub const MORE_MOTORS: usize = 12;
 /// All of them. The first four are those of the lines.
 pub const MOTORS: usize = LINES + MORE_MOTORS;
 /// The most motors that lift the same thing.
@@ -29,7 +29,7 @@ const LINES: usize = hs_motion::AXES;
 pub enum Role {
     /// The same as the first of its line, together with it: `[stepper_z1]`.
     Joins,
-    /// The other carriage of an axis: `[dual_carriage]`.
+    /// Another carriage of an axis: `[dual_carriage]`.
     Carriage,
     /// Another print head's, by its number from one on: `[extruder1]`.
     Extruder(u8),
@@ -65,31 +65,66 @@ pub struct Feeder {
     pub coldest: f32,
 }
 
-/// An axis with two carriages on it that go by themselves: `[dual_carriage]`.
+/// The most carriages: those of X, Y and Z, and others on the same axes: `[dual_carriage]`.
+pub const CARRIAGES: usize = 7;
+/// So much for each of them.
+pub type ByCarriage<T> = [T; CARRIAGES];
+
+/// A carriage of an axis that has more than one, which go by themselves.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Carriages {
-    /// What a line calls each: [`Words::mark`](crate::Words).
-    pub marks: [u64; 2],
+pub struct Carriage {
+    /// What a line calls it: [`Words::mark`](crate::Words).
+    pub mark: u64,
     /// The axis: X or Y.
     pub axis: u8,
-    /// The motor of the second, one of [`MOTORS`].
-    pub motor: u8,
-    /// How far down and up each gets.
-    pub reach: [[f32; 2]; 2],
-    /// How each finds its place.
-    pub home: [HomeConfig; 2],
-    /// How close they may come to each other.
-    pub apart: f32,
+    /// The motor with whose switch it finds its place, one of [`MOTORS`], if that is not the axis's own.
+    pub motor: Option<u8>,
+    /// How far down and up it gets.
+    pub reach: [f32; 2],
+    /// How it finds its place.
+    pub home: HomeConfig,
+    /// The one that it may run into, and how close it may come to that.
+    pub beside: Option<(u8, f32)>,
 }
 
-/// How much of X, Y and Z the motors go by, and of a second carriage, on machines whose motors move
+/// The carriages of axes that have more than one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carriages {
+    /// The first three are those of X, Y and Z, if there are others on theirs.
+    pub all: ByCarriage<Option<Carriage>>,
+    /// In which order Klipper has them, as places in [`Self::all`].
+    pub order: ByCarriage<Option<u8>>,
+}
+
+impl Carriages {
+    /// Those of an axis, in that order.
+    pub fn on(&self, axis: usize) -> impl Iterator<Item = (usize, &Carriage)> {
+        self.in_order()
+            .filter(move |(_, one)| usize::from(one.axis) == axis)
+    }
+
+    /// All of them, in that order.
+    pub fn in_order(&self) -> impl Iterator<Item = (usize, &Carriage)> {
+        let order = self.order.iter().flatten().map(|at| usize::from(*at));
+        order.filter_map(|at| Some((at, self.all.get(at)?.as_ref()?)))
+    }
+}
+
+/// How much of X, Y and Z the motors go by, and of other carriages, on machines whose motors move
 /// more than one of these: that changes with which carriage is in use.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rows {
     /// The first three lines.
-    pub first: [[f32; 4]; 3],
+    pub first: [ByCarriage<f32>; 3],
     /// Those of [`MachineConfig::more`](hs_motion::MachineConfig).
-    pub more: [Option<[f32; 4]>; hs_motion::LINES],
+    pub more: [Option<ByCarriage<f32>>; hs_motion::LINES],
+    /// The axis of each carriage.
+    pub axes: ByCarriage<u8>,
+}
+
+/// So much of X, Y, Z and the second carriage.
+const fn row([x, y, z, second]: [f32; 4]) -> ByCarriage<f32> {
+    [x, y, z, second, 0.0, 0.0, 0.0]
 }
 
 impl Rows {
@@ -101,18 +136,30 @@ impl Rows {
             _ => return None,
         };
         let mut more = [None; hs_motion::LINES];
-        more[0] = Some(second);
+        more[0] = Some(row(second));
         Some(Self {
-            first: [first, [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+            first: [
+                row(first),
+                row([0.0, 1.0, 0.0, 0.0]),
+                row([0.0, 0.0, 1.0, 0.0]),
+            ],
             more,
+            axes: Self::AXES,
         })
     }
 
-    /// What such a motor goes by if the first carriage and the second go so far along `axis` for each
-    /// millimetre that the head does.
-    pub(crate) fn share(&self, by: &[f32; 4], [first, second]: [f32; 2], axis: usize) -> Share {
-        let mut of = [by[0], by[1], by[2]];
-        of[axis] = by[axis] * first + by[3] * second;
+    /// The axes of the first three, and all others on X.
+    pub(crate) const AXES: ByCarriage<u8> = [0, 1, 2, 0, 0, 0, 0];
+    /// Only the first three are in use.
+    pub(crate) const FIRST: ByCarriage<f32> = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+
+    /// What such a motor goes by if every carriage goes so far for each millimetre that the head does along the axis of
+    /// that.
+    pub(crate) fn share(&self, by: &ByCarriage<f32>, goes: &ByCarriage<f32>) -> Share {
+        let mut of = [0.0; 3];
+        for ((by, goes), axis) in by.iter().zip(goes).zip(self.axes) {
+            of[usize::from(axis)] += by * goes;
+        }
         Share::new(of)
     }
 }
