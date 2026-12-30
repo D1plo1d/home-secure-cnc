@@ -9,12 +9,13 @@ use motion_sim::board::{Sim, built};
 use motion_sim::indx::Indx;
 use motion_sim::machine::{Machine, Rough};
 
-const ONE: [&str; 5] = [
+const ONE: [&str; 6] = [
     include_str!("../../printers/prusa/coreone-indx.cfg"),
     include_str!("../../printers/prusa/gcode.cfg"),
     include_str!("../../printers/prusa/indx.cfg"),
     include_str!("../../printers/prusa/indx-offsets.cfg"),
     include_str!("../../printers/prusa/indx-find.cfg"),
+    include_str!("../../printers/prusa/service.cfg"),
 ];
 const L: &str = include_str!("../../printers/prusa/coreonel-indx.cfg");
 
@@ -148,7 +149,7 @@ fn printer_with(
     knows: bool,
 ) -> Option<(Machine, Docks)> {
     let path = built().filter(|path| path.join("klipper-serial/src/indx_head.c").exists())?;
-    let text = format!("{text}\n{}\n{}\n{}\n{}", ONE[1], ONE[2], ONE[3], ONE[4]);
+    let text = format!("{text}\n{}", ONE[1..].join("\n"));
     let mut out = None;
     let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
     let mut boards = Sim::new(&path, settings, wiring, 0);
@@ -790,4 +791,25 @@ fn its_cleaner_is_found() {
     // It is not there at all.
     m.walls.clear();
     assert!(!does(&mut m, &mut docks, "INDX_BIN_FIND"));
+}
+
+#[test]
+fn it_is_seen_whether_the_gantry_is_square() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    // Nobody left a nozzle in those.
+    (docks.docks[0], docks.docks[7]) = (None, None);
+    for (askew, says) in [(0.3, "is square"), (-0.9, "is not square")] {
+        m.docks = vec![[2.0, -30.0, 2.0], [259.0, -30.0 + askew, 2.0]];
+        assert!(does(&mut m, &mut docks, "_SQUARE_BEGINS"));
+        let asks = m.macros.says().asks.clone().expect("it says something");
+        println!("{asks:?}");
+        assert!(asks.title.contains(says), "{asks:?}");
+        let words = asks.texts[0].split_whitespace();
+        let by: f64 = words.filter_map(|word| word.parse().ok()).next().unwrap();
+        assert!((by - askew).abs() < 0.05, "{by} for {askew}");
+        let z = m.position()[2];
+        assert!(m.push([130.0, 100.0, z]));
+    }
 }

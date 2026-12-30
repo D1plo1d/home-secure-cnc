@@ -5061,6 +5061,7 @@ impl<const N: usize> Controller<N> {
             extras: self
                 .extras
                 .says(&self.profile.extras, &self.around(false), &self.power),
+            turns: self.turns,
             heat: [NOZZLE, BED].map(|i| {
                 let heater = self.heaters[i].as_ref()?;
                 let target = target(i).unwrap_or(heater.target());

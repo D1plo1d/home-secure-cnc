@@ -41,8 +41,8 @@ pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
     Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, carriages_of,
-    digipots, eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, scale_pin, scales,
-    sensor_of, setting, shares_of, steps_per_mm, thermistor_of,
+    digipots, eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, nozzle_fan_of, scale_pin,
+    scales, sensor_of, setting, shares_of, steps_per_mm, thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,

@@ -442,6 +442,11 @@ function asks(station, i) {
   }
   if (station.unchecked) return box("Not tried yet", "Somebody has to see that its motors and switches are right. It gets nothing to make before.", act("setup", "Go on", 'data-at="check"'));
   if (station.guide) return box("Changing the material", "", act("guide", "Go on"));
+  // What a macro asks somebody: Klipper's action:prompt_begin.
+  if (station.prompt) {
+    const { title, texts, buttons } = station.prompt, first = Math.max(0, buttons.findIndex((b) => b.style === "primary")), no = live.state === "errand" ? "disabled" : "";
+    return box(esc(title), texts.map(esc).join("<br>"), buttons.length ? buttons.map((b, k) => act("answer", esc(b.label), `data-k="${k}" ${no}`, k === first)).join("") : act("answer", "Close", "", true));
+  }
   if (station.off) return box("The filament was taken out", `Write <strong class="tag">${esc(station.off.id)}</strong> on the roll. With that it is known again when you put it back on${station.off.left === undefined ? "" : `, with ${leftWords(station.off)}`}.`, act("off", "It is on it", 'data-empty="0"') + labelButtons(station.off) + act("off", "The roll is empty", 'data-empty="1"', false));
   if (live.state === "waiting") {
     const now = station.live.feeds || 0, on1 = spotsOf(station)[now], change = act("material", "Change the filament", `data-spot="${now}"`);
@@ -2289,7 +2294,19 @@ const command = (machine, what) => ask("command", { machine, ...what });
 const filament = (machine, what) => ask("filament", { machine, ...what });
 const change = (id, what) => ask("changePackage", { package: +id, ...what });
 const changePart = (id, part, what) => ask("changePart", { package: +id, part: +part, ...what });
+/** What somebody answers to what a macro asks. The line before may take a moment. */
+async function answer(i, k) {
+  const line = shop.stations[i].prompt?.buttons[k]?.does ?? "RESPOND TYPE=command MSG=action:prompt_end";
+  for (let tries = 0; ; tries += 1) {
+    try { await command(i, { say: line }); break; } catch (why) {
+      if (why?.message !== "busy" || tries > 20) throw why;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  await look();
+}
 const ACTS = {
+  answer: (d) => answer(+d.i, d.k),
   close: () => { if (sheet && adding) return; close(); }, leave: () => { if (sheet && adding) return; close(true); },
   farm: () => { farmView = { pick: null, text: "", rows: [], found: 0, looked: false }; open(farmSheet); return watchFarm(); },
   "farm-pick": (d) => pickFarm({ pick: d.pick }), "farm-more": () => moreFarm(),

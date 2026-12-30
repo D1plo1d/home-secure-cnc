@@ -1449,7 +1449,7 @@ fn sure(config: &Config<'_>) -> u32 {
     let extras = extras.map(|(i, section)| (2 + i, section));
     let all = extras
         .chain([(0, "fan")])
-        .chain(nozzle_fan_section(config).map(|it| (1, it)));
+        .chain(nozzle_fan_of(config).map(|it| (1, it)));
     all.filter(|(i, section)| *i < FANS && is_sure(section))
         .fold(0, |bits, (i, _)| bits | 1 << i)
 }
@@ -2198,7 +2198,7 @@ fn wired(
     }
     config.found(Does::Fan, "fan", "pin");
     tacho(config, "fan", 0)?;
-    if let Some(section) = nozzle_fan_section(config) {
+    if let Some(section) = nozzle_fan_of(config) {
         config.found(Does::NozzleFan, section, "pin");
         tacho(config, section, 1)?;
     }
@@ -3643,7 +3643,7 @@ fn is_nozzle_fan(config: &Config<'_>, section: &str) -> bool {
 /// a fan on every nozzle, or the filament melts above it.
 fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
     let usual = NozzleFan::USUAL;
-    let Some(section) = nozzle_fan_section(config) else {
+    let Some(section) = nozzle_fan_of(config) else {
         return Ok(usual);
     };
     let or = |key, usual, range| config.number_in(section, "heater_fan", key, usual, range);
@@ -3654,7 +3654,8 @@ fn nozzle_fan(config: &Config<'_>) -> Result<NozzleFan, Wrong> {
     })
 }
 
-fn nozzle_fan_section<'a>(config: &Config<'a>) -> Option<&'a str> {
+/// The section of the fan that cools the nozzle's own cold end.
+pub fn nozzle_fan_of<'a>(config: &Config<'a>) -> Option<&'a str> {
     let is_its = |name: &&str| is_nozzle_fan(config, name);
     config.0.lines().filter_map(heading).find(is_its)
 }

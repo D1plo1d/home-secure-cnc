@@ -49,7 +49,7 @@ use hs_cnc::{LINES, Stands, Words, command};
 pub use angle::settle;
 use bed::Parts;
 use config::Section;
-pub use errand::Says;
+pub use errand::{Button, Prompt, Says};
 use errand::{Errand, Later};
 pub use feel::While;
 use filters::Given;
@@ -173,6 +173,8 @@ pub struct Macros {
     effector: [Option<f64>; 2],
     /// Where a nozzle was found.
     offset: offset::Offset,
+    /// The section of the fan that cools the nozzle's own cold end.
+    nozzle_fan: Option<String>,
     /// What is known of the ends of X and Y.
     homed: precise::Homed,
 }
@@ -292,6 +294,7 @@ impl Macros {
         new.ends = hs_cnc::ends_of(&settings).map(String::from);
         let motors = hs_cnc::motors_of(&settings).into_iter().flatten();
         new.motors = motors.map(|names| names.map(String::from)).collect();
+        new.nozzle_fan = hs_cnc::nozzle_fan_of(&settings).map(String::from);
         for section in &sections {
             let name = match section.name.strip_prefix("gcode_macro ") {
                 Some(name) => name.trim(),

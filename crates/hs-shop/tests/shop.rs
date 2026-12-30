@@ -1180,6 +1180,45 @@ gcode:
     assert!(all.contains(said), "{all}");
 }
 
+#[test]
+fn a_macro_asks_a_person_something() {
+    let asks = "\
+[gcode_macro ASKS]
+gcode:
+  RESPOND TYPE=command MSG=\"action:prompt_begin Is it <empty>?\"
+  RESPOND TYPE=command MSG=\"action:prompt_text Look at it.\"
+  RESPOND TYPE=command MSG=\"action:prompt_button Yes|ANSWERED|primary\"
+  RESPOND TYPE=command MSG=\"action:prompt_show\"
+[gcode_macro ANSWERED]
+gcode:
+  RESPOND TYPE=command MSG=\"action:prompt_end\"
+[respond]
+";
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    let set_up = What::SetUp(w::SetUp {
+        machine: None,
+        name: "Ada".into(),
+        model: "Creality Ender-3".into(),
+        cura: "creality_ender3".into(),
+        slicing: "{}".into(),
+        settings: format!("{asks}{ENDER}"),
+    });
+    let said = works.with(|shop, drives| ask(shop, drives, set_up));
+    assert_eq!(said, Said::Number(0));
+    let prompt = "\"prompt\":{\"title\":\"Is it \\u003cempty>?\",\"texts\":[\"Look at it.\"],\
+        \"buttons\":[{\"label\":\"Yes\",\"does\":\"ANSWERED\",\"style\":\"primary\"}]}";
+    assert!(!works.with(look).contains("\"prompt\""));
+    for (line, is_there) in [("ASKS", true), ("ANSWERED", false)] {
+        let what = Some(w::CommandWhat::Say(line.into()));
+        let tell = What::Command(w::Command { machine: 0, what });
+        let said = works.with(|shop, drives| ask(shop, drives, tell));
+        assert!(!matches!(said, Said::Wrong(_)), "{said:?}");
+        (0..500).for_each(|_| works.step());
+        let all = works.with(look);
+        assert_eq!(all.contains(prompt), is_there, "{all}");
+    }
+}
+
 /// `ENDER`'s hot end on a machine that moves in another way.
 fn moved_by(steppers: &str) -> String {
     let rest = ENDER.find("[extruder]").unwrap();

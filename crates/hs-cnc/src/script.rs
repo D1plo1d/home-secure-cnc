@@ -18,7 +18,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 176;
+pub const NAMES: usize = 256;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -379,6 +379,8 @@ pub struct Stands {
     pub heat: [Option<[f32; 3]>; 2],
     /// What the machine's other things are at: [`Status::extras`](crate::Status).
     pub extras: [[f32; 3]; EXTRAS],
+    /// See [`Controller::set_turns`](crate::Controller::set_turns).
+    pub turns: [u16; crate::FANS],
     /// Filament is not pushed through a nozzle colder than this, °C.
     pub coldest: f32,
     /// What the filament's sensor in the print head says, if that is on the chip of a load cell.
@@ -487,6 +489,7 @@ impl Stands {
             relative: [false; 2],
             heat: [None; 2],
             extras: [[0.0; 3]; EXTRAS],
+            turns: [crate::UNKNOWN; crate::FANS],
             coldest: 170.0,
             hall: None,
             fan: 0.0,
