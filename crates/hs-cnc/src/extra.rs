@@ -174,7 +174,7 @@ impl Extras {
 
 /// The sections that are counted for the place of something in [`Extras::all`], by what comes
 /// before their names.
-pub const KINDS: [&str; 14] = [
+pub const KINDS: [&str; 17] = [
     "fan_generic",
     "heater_fan",
     "controller_fan",
@@ -184,6 +184,9 @@ pub const KINDS: [&str; 14] = [
     "pwm_cycle_time",
     "led",
     "neopixel",
+    "dotstar",
+    "pca9533",
+    "pca9632",
     "servo",
     "heater_generic",
     "temperature_sensor",
@@ -359,7 +362,6 @@ const COLOURS: usize = 16;
 /// Everything of [`Extras`], at work.
 #[derive(Clone, Debug)]
 pub(crate) struct Works {
-    config: Extras,
     now: [Now; EXTRAS],
     colours: [Colour; COLOURS],
     waiting: usize,
@@ -409,7 +411,6 @@ impl Works {
             }
         });
         let mut new = Self {
-            config: *config,
             now,
             colours: [Colour::default(); COLOURS],
             waiting: 0,
@@ -431,10 +432,16 @@ impl Works {
         new
     }
 
-    fn find(&self, words: &Words<'_>, key: &str, is: impl Fn(&What) -> bool) -> Found {
+    fn find(
+        &self,
+        config: &Extras,
+        words: &Words<'_>,
+        key: &str,
+        is: impl Fn(&What) -> bool,
+    ) -> Found {
         let mut any = false;
         let mark = words.value(key).map(|name| name.mark());
-        for (i, extra) in self.config.all.iter().enumerate() {
+        for (i, extra) in config.all.iter().enumerate() {
             let Some(extra) = extra.as_ref().filter(|extra| is(&extra.what)) else {
                 continue;
             };
@@ -451,7 +458,7 @@ impl Works {
     }
 
     /// One of the heaters or sensors, as `HEATER=` and `SENSOR=` have it.
-    pub(crate) fn sensor(&self, name: &str, only_heaters: bool) -> Option<usize> {
+    pub(crate) fn sensor(&self, config: &Extras, name: &str, only_heaters: bool) -> Option<usize> {
         let is = |what: &What| match *what {
             What::Heater(at, _) => Some(("heater_generic", at)),
             What::Sensor(at, _) if !only_heaters => {
@@ -466,7 +473,7 @@ impl Works {
             }
             _ => None,
         };
-        self.config.all.iter().flatten().find_map(|extra| {
+        config.all.iter().flatten().find_map(|extra| {
             let (kind, at) = is(&extra.what)?;
             let bare = match name.split_once(' ') {
                 Some((of, name)) if of == kind => name.trim(),
@@ -479,7 +486,11 @@ impl Works {
     }
 
     /// What a command has one of them do, if it is one of these.
-    pub(crate) fn read(&self, words: &Words<'_>) -> Result<Option<(u8, Set)>, Trouble> {
+    pub(crate) fn read(
+        &self,
+        config: &Extras,
+        words: &Words<'_>,
+    ) -> Result<Option<(u8, Set)>, Trouble> {
         let sound = || words.check().map_err(|_| Trouble::Unreadable);
         let number = |key: &str| match words.number(key) {
             Ok(number) => Ok(number.map(|number| number as f32)),
@@ -492,7 +503,7 @@ impl Works {
         let alone = |value: f32, cycle: u32| Set::To([value, 0.0, 0.0, 0.0], cycle);
         Ok(if words.is("SET_FAN_SPEED") {
             let is = |what: &What| matches!(what, What::Fan(.., Rule::Asked));
-            let Some((at, _)) = self.find(words, "FAN", is)? else {
+            let Some((at, _)) = self.find(config, words, "FAN", is)? else {
                 return Ok(None);
             };
             sound()?;
@@ -502,7 +513,7 @@ impl Works {
             }
             Some((at, alone(speed, 0)))
         } else if words.is("SET_PIN") {
-            let found = self.find(words, "PIN", |what| matches!(what, What::Pin(..)))?;
+            let found = self.find(config, words, "PIN", |what| matches!(what, What::Pin(..)))?;
             let Some((at, What::Pin(_, scale, shares, _))) = found else {
                 return Ok(None);
             };
@@ -514,7 +525,9 @@ impl Works {
             let cycle = within("CYCLE_TIME", 10.0)?.map_or(0, |s| (s * 1e6) as u32);
             Some((at, alone(value, cycle)))
         } else if words.is("SET_SERVO") {
-            let found = self.find(words, "SERVO", |what| matches!(what, What::Servo(..)))?;
+            let found = self.find(config, words, "SERVO", |what| {
+                matches!(what, What::Servo(..))
+            })?;
             let Some((at, What::Servo(_, [least, most], angle, _))) = found else {
                 return Ok(None);
             };
@@ -530,7 +543,7 @@ impl Works {
             Some((at, alone(pulse / SERVO, 0)))
         } else if words.is("SET_LED") {
             let is = |what: &What| matches!(what, What::Light(..) | What::Chain(..));
-            let Some((at, what)) = self.find(words, "LED", is)? else {
+            let Some((at, what)) = self.find(config, words, "LED", is)? else {
                 return Ok(None);
             };
             sound()?;
@@ -556,7 +569,7 @@ impl Works {
             Some((at, set))
         } else if words.is("SET_TEMPERATURE_FAN_TARGET") {
             let is = |what: &What| matches!(what, What::Fan(.., Rule::Cools(_)));
-            let found = self.find(words, "TEMPERATURE_FAN", is)?;
+            let found = self.find(config, words, "TEMPERATURE_FAN", is)?;
             let Some((at, What::Fan(.., Rule::Cools(cooling)))) = found else {
                 return Ok(None);
             };
@@ -637,9 +650,9 @@ impl Works {
     }
 
     /// What a light is told next: one of those on this chip's pin, or of the others.
-    pub(crate) fn colour(&mut self, here: bool) -> Option<Colour> {
+    pub(crate) fn colour(&mut self, config: &Extras, here: bool) -> Option<Colour> {
         let is_it = |colour: &Colour| {
-            let extra = self.config.all.get(usize::from(colour.thing));
+            let extra = config.all.get(usize::from(colour.thing));
             let extra = extra.and_then(Option::as_ref);
             extra.is_some_and(|extra| matches!(extra.what, What::Chain(.., is) if is == here))
         };
@@ -654,13 +667,14 @@ impl Works {
     /// what the heaters get. `sees_to` is how fast a fan goes that sees to that itself.
     pub(crate) fn tick(
         &mut self,
+        config: &Extras,
         ms: u32,
         around: &Around,
         power: &[f32; HEATERS],
         sees_to: impl Fn(usize) -> Option<f32>,
     ) -> [Level; SLOTS] {
         let mut levels = [Level::default(); SLOTS];
-        let slots = self.config.slots;
+        let slots = config.slots;
         let mut put = |slot: u8, share: f32, cycle: u32| {
             if let Some((level, Some(slot))) = levels
                 .get_mut(slot as usize)
@@ -670,7 +684,7 @@ impl Works {
                 *level = Level { share, cycle };
             }
         };
-        for (i, (extra, now)) in self.config.all.iter().zip(&mut self.now).enumerate() {
+        for (i, (extra, now)) in config.all.iter().zip(&mut self.now).enumerate() {
             let Some(extra) = extra else { continue };
             match extra.what {
                 What::Fan(slot, _, speed, rule) => {
@@ -745,9 +759,14 @@ impl Works {
 
     /// What each of them is at, for people and macros: how fast, how much, how hot, or its
     /// colour; what it is meant to be, or how white; and how fast or hard it goes for that.
-    pub(crate) fn says(&self, around: &Around, power: &[f32; HEATERS]) -> [[f32; 3]; EXTRAS] {
+    pub(crate) fn says(
+        &self,
+        config: &Extras,
+        around: &Around,
+        power: &[f32; HEATERS],
+    ) -> [[f32; 3]; EXTRAS] {
         let mut out = [[0.0; 3]; EXTRAS];
-        for ((out, extra), now) in out.iter_mut().zip(&self.config.all).zip(&self.now) {
+        for ((out, extra), now) in out.iter_mut().zip(&config.all).zip(&self.now) {
             let Some(extra) = extra else { continue };
             *out = match extra.what {
                 What::Fan(.., Rule::Cools(cooling)) => {
@@ -778,9 +797,9 @@ impl Works {
     }
 
     /// What each sensor that is nobody's heater can say, °C.
-    pub(crate) fn ranges(&self) -> [Option<[f32; 2]>; SENSORS] {
+    pub(crate) fn ranges(&self, config: &Extras) -> [Option<[f32; 2]>; SENSORS] {
         let mut out = [None; SENSORS];
-        for extra in self.config.all.iter().flatten() {
+        for extra in config.all.iter().flatten() {
             let (at, range) = match extra.what {
                 What::Sensor(at, range) => (at, range),
                 What::Fan(.., Rule::Cools(cooling)) => (cooling.sensor, cooling.range),

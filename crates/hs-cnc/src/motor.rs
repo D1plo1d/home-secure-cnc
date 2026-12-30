@@ -14,6 +14,7 @@
 
 use crate::HomeConfig;
 use crate::controller::Trouble;
+use hs_motion::{Kinematics, Share};
 
 /// The most motors besides the first of each line.
 pub const MORE_MOTORS: usize = 8;
@@ -67,6 +68,8 @@ pub struct Feeder {
 /// An axis with two carriages on it that go by themselves: `[dual_carriage]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Carriages {
+    /// What a line calls each: [`Words::mark`](crate::Words).
+    pub marks: [u64; 2],
     /// The axis: X or Y.
     pub axis: u8,
     /// The motor of the second, one of [`MOTORS`].
@@ -79,6 +82,41 @@ pub struct Carriages {
     pub apart: f32,
 }
 
+/// How much of X, Y and Z the motors go by, and of a second carriage, on machines whose motors move
+/// more than one of these: that changes with which carriage is in use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rows {
+    /// The first three lines.
+    pub first: [[f32; 4]; 3],
+    /// Those of [`MachineConfig::more`](hs_motion::MachineConfig).
+    pub more: [Option<[f32; 4]>; hs_motion::LINES],
+}
+
+impl Rows {
+    /// Those of a hybrid of CoreXY or CoreXZ with two carriages along X.
+    pub(crate) fn of(kinematics: Kinematics) -> Option<Self> {
+        let (first, second) = match kinematics {
+            Kinematics::HybridCoreXy => ([1.0, -1.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.0]),
+            Kinematics::HybridCoreXz => ([1.0, 0.0, -1.0, 0.0], [0.0, 0.0, 1.0, 1.0]),
+            _ => return None,
+        };
+        let mut more = [None; hs_motion::LINES];
+        more[0] = Some(second);
+        Some(Self {
+            first: [first, [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+            more,
+        })
+    }
+
+    /// What such a motor goes by if the first carriage and the second go so far along `axis` for each
+    /// millimetre that the head does.
+    pub(crate) fn share(&self, by: &[f32; 4], [first, second]: [f32; 2], axis: usize) -> Share {
+        let mut of = [by[0], by[1], by[2]];
+        of[axis] = by[axis] * first + by[3] * second;
+        Share::new(of)
+    }
+}
+
 /// A motor that is not the first of its line: `[stepper_z1]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motor {
@@ -87,7 +125,8 @@ pub struct Motor {
     pub marks: [u64; 2],
     /// What it is for.
     pub role: Role,
-    /// The line that it goes by: X, Y, Z or the filament.
+    /// The line that it goes by: X, Y, Z or the filament, or one of
+    /// [`MachineConfig::more`](hs_motion::MachineConfig), and it may be the first of that.
     pub line: u8,
     /// Whether it turns the other way for the same pulses.
     pub turned: bool,

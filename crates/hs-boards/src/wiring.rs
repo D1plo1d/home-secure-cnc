@@ -6,10 +6,14 @@
 use crate::behind::{Behinds, Set};
 use crate::cell::Is;
 use crate::eddy::{Drift, Eddy};
+use crate::lights::Shines;
+use crate::talk::Measures;
 use crate::tmc::{self, Registers};
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{Config, Does, Kind, PRESSED, SWITCHES, Settings, Thermistor, Why, Words, Wrong};
+use hs_cnc::{
+    Config, Does, Kind, Ohms, Order, PRESSED, SWITCHES, Settings, Thermistor, Why, Words, Wrong,
+};
 
 /// The most boards. Each has a number on a CAN bus, and memory of its own.
 pub const BOARDS: usize = 4;
@@ -126,6 +130,12 @@ pub struct Job {
     /// Which of [`hs_cnc::PAIRED`] it is, if it is one, what it is told of how to measure, and how
     /// it is spoken to.
     pub paired: Option<(u8, [u8; 2], Pair)>,
+    /// In which order each light of a chain wants its colours, if they are not all alike.
+    pub orders: Vec<Order>,
+    /// The chip that a sensor is on, if it is on one.
+    pub converter: Option<Converter>,
+    /// The button that this is on a wire that several share.
+    pub ohms: Option<Ohms>,
 }
 
 /// An accelerometer, which says how the head shakes, or the bed.
@@ -185,6 +195,40 @@ pub struct Pot {
     pub says: Vec<Vec<u8>>,
 }
 
+/// A chip with more pins: an SX1509.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expands {
+    /// What comes before the names of its pins, with a colon.
+    pub name: String,
+    /// How it is spoken to.
+    pub pair: Pair,
+}
+
+/// A chip that measures the voltage of a sensor, how, and how it is spoken to: an ADS1115 or its
+/// kin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Converter {
+    /// How it is spoken to.
+    pub pair: Pair,
+    /// How it is told to measure that one.
+    pub how: Measures,
+}
+
+/// Lights that are told by two wires: `[dotstar]`, `[pca9533]` or `[pca9632]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glow {
+    /// Which of the machine's things they are.
+    pub which: u8,
+    /// How they are told.
+    pub how: Shines,
+    /// How they are spoken to.
+    pub wires: Result<Wires, Pair>,
+    /// How many there are.
+    pub count: u16,
+    /// Which of its colours a chip gives each.
+    pub orders: Vec<Order>,
+}
+
 /// Two wires, on which each has an address.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pair {
@@ -228,6 +272,15 @@ pub struct Board {
     pub cell: Option<Is>,
     /// What says how much its motors get.
     pub pots: Vec<Pot>,
+    /// Its lights that are not in a chain on one wire.
+    pub glows: Vec<Glow>,
+    /// Its chips with more pins.
+    pub expanders: Vec<Expands>,
+    /// Which of its pins are the wires of which bus, for chips that have to be told, as Atmel's:
+    /// what is said there, its clock, and what is heard.
+    pub sercoms: Vec<(String, [Option<Pin>; 3])>,
+    /// Pins that give others a clock, and how often a second.
+    pub clocks: Vec<(Pin, f32)>,
     /// What hangs behind it.
     pub behind: Option<Behinds>,
 }
@@ -241,11 +294,14 @@ pub struct Wiring {
     /// [`Controller::set_far`](hs_cnc::Controller::set_far).
     pub goes_far: bool,
     /// Which of the first three motors have to turn for X, Y and Z each, as bits:
-    /// `hs_motion::Kinematics::pulls`.
+    /// [`hs_cnc::Profile::pulls`].
     pub pulls: [u8; 3],
     /// Whether the CAN bus is behind an adapter on the USB port, or behind one of the boards that
     /// is one, and not on the pins of the extruder's motor.
     pub is_bus_on_usb: bool,
+    /// In which order each light of the chain on this chip's own pin wants its colours, or all
+    /// alike.
+    pub chain: Vec<Order>,
 }
 
 impl From<hs_cnc::Pin<'_>> for Pin {
@@ -265,41 +321,45 @@ fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong {
 /// What a motor is called if something is wrong with it, whose steps it makes, and which of the
 /// machine's it is.
 fn motor(settings: &Settings, section: &str) -> Option<(&'static str, u8, u8)> {
-    const ALL: [(&str, u8); 7] = [
-        ("stepper_x", 0),
-        ("stepper_y", 1),
-        ("stepper_z", 2),
-        ("stepper_a", 0),
-        ("stepper_b", 1),
-        ("stepper_c", 2),
-        ("extruder", 3),
-    ];
-    if let Some((known, axis)) = ALL.into_iter().find(|(name, _)| *name == section) {
-        return Some((known, axis, axis));
-    }
-    let mark = Words::mark(section.as_bytes());
-    let motors = settings.profile.motors.iter().enumerate();
-    let (i, axis) = motors
-        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
-        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
-    const MORE: [&str; 5] = [
+    const ALL: [&str; 20] = [
         "extruder_stepper",
         "manual_stepper",
         "dual_carriage",
         "stepper_x",
         "stepper_y",
+        "stepper_z",
+        "stepper_a",
+        "stepper_bed",
+        "stepper_b",
+        "stepper_c",
+        "stepper_d",
+        "stepper_e",
+        "stepper_f",
+        "stepper_g",
+        "stepper_left",
+        "stepper_right",
+        "stepper_arm",
+        "stepper",
+        "extruder",
+        "",
     ];
-    let known = MORE.into_iter().find(|name| section.starts_with(name));
-    let known = known.or_else(|| {
-        ALL.into_iter()
-            .map(|(name, _)| name)
-            .find(|name| section.starts_with(name))
-    });
-    Some((known?, axis, (ALL_LINES + i) as u8))
+    let known = ALL.into_iter().find(|name| section.starts_with(name))?;
+    let mark = Words::mark(section.as_bytes());
+    let firsts = &settings.profile.firsts;
+    if let Some(axis) = firsts.iter().position(|marks| marks[0] == mark) {
+        return Some((known, axis as u8, axis as u8));
+    }
+    let motors = settings.profile.motors.iter().enumerate();
+    let (i, axis) = motors
+        .filter_map(|(i, motor)| Some((i, motor.as_ref()?)))
+        .find_map(|(i, motor)| (motor.marks[0] == mark).then_some((i, motor.line)))?;
+    Some((known, axis, (ALL_LINES + i) as u8))
 }
 
-/// How many lines there are, each with a first motor.
+/// How many lines every machine has, each with a first motor.
 const ALL_LINES: usize = 4;
+/// How many there are at most: what a word of pulses has room for.
+pub(crate) const LINES: usize = 8;
 
 /// Twelve digits, as Klipper writes them.
 fn uuid(text: &str) -> Option<[u8; 6]> {
@@ -455,6 +515,21 @@ fn two(
     })
 }
 
+/// The pins that the settings of something name that is on this board.
+fn pins_of(
+    config: &Config<'_>,
+    (section, kind): (&str, &'static str),
+    board: &str,
+) -> impl Fn(&'static str) -> Result<Option<Pin>, Wrong> {
+    move |key| match config.get(section, key) {
+        None => Ok(None),
+        Some(text) => match config.pin(text).filter(|pin| pin.board == board) {
+            Some(pin) => Ok(Some(pin.into())),
+            None => Err(wrong(kind, key, Why::Clash)),
+        },
+    }
+}
+
 /// What a MAX31856 has to know: how it measures, of how many it takes the average and which kind
 /// of thermocouple it has, and that one that is off, or has a wire at a supply, is wrong.
 fn chip_31856(config: &Config<'_>, section: &str, kind: &'static str) -> Result<Vec<u8>, Wrong> {
@@ -550,13 +625,18 @@ impl Wiring {
                 crash: false,
                 cell: None,
                 pots: Vec::new(),
+                glows: Vec::new(),
+                expanders: Vec::new(),
+                sercoms: Vec::new(),
+                clocks: Vec::new(),
                 behind: None,
             });
         }
         let mut wiring = Self {
             boards,
             goes_far: false,
-            pulls: [0, 1, 2].map(|i| settings.profile.engine.machine.kinematics.pulls(i)),
+            pulls: [0, 1, 2].map(|i| settings.profile.pulls(i)),
+            chain: Vec::new(),
             is_bus_on_usb: match config.get("home_secure", "canbus") {
                 None | Some("pins") => false,
                 Some("usb") => true,
@@ -587,6 +667,12 @@ impl Wiring {
         wiring.add_chips(&config)?;
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
+        wiring.add_lights(&config)?;
+        wiring.add_expanders(&config)?;
+        wiring.add_sercoms(&config)?;
+        wiring.add_clocks(&config)?;
+        wiring.add_converters(&config)?;
+        wiring.check_chips(&config)?;
         wiring.add_scales(&config)?;
         wiring.add_behind(&config)?;
         // The wires to them are where the motors would be that are on them.
@@ -605,10 +691,17 @@ impl Wiring {
         }
         let tools = &settings.profile.tools;
         let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
-        wiring.goes_far = !tools.has(Kind::Laser) && motors[..lines].iter().all(|there| *there);
+        let more = settings.profile.engine.machine.more.iter();
+        let more = more.zip(&motors[ALL_LINES..]);
+        let far = more.fold(true, |all, (line, there)| all && (line.is_none() || *there));
+        wiring.goes_far =
+            !tools.has(Kind::Laser) && far && motors[..lines].iter().all(|there| *there);
         // One with nothing on it needs no looking after.
         wiring.boards.retain(|board| {
-            !board.motors.is_empty() || !board.jobs.is_empty() || !board.shakes.is_empty()
+            !board.motors.is_empty()
+                || !board.jobs.is_empty()
+                || !board.shakes.is_empty()
+                || !board.glows.is_empty()
         });
         Ok((settings, wiring))
     }
@@ -693,6 +786,12 @@ impl Wiring {
             Does::Reads(at, _) => settings.sensors[usize::from(at)],
             _ => Thermistor::epcos(),
         };
+        const FIRST: usize = SWITCHES - hs_cnc::BUTTONS;
+        let ohms = match does {
+            Does::Feels(at) => usize::from(at).checked_sub(FIRST),
+            _ => None,
+        };
+        let ohms = ohms.and_then(|button| settings.ohms[button]);
         if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
             if let Does::Selects(fan) = does {
                 // It comes right after the pin that it is for.
@@ -713,6 +812,9 @@ impl Wiring {
                 chip: None,
                 scaled: None,
                 paired: None,
+                orders: Vec::new(),
+                converter: None,
+                ohms,
             });
         }
     }
@@ -891,6 +993,255 @@ impl Wiring {
                 Err(two(config, (section, kind), &pin, (usual as u8, 1e5))?)
             };
             board.pots.push(Pot { wires, says });
+        }
+        Ok(())
+    }
+
+    /// `[samd_sercom]`.
+    fn add_sercoms(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "samd_sercom";
+        let all = config
+            .sections()
+            .filter(|section| section.split_ascii_whitespace().next() == Some(KIND));
+        for section in all {
+            let missing = |key| wrong(KIND, key, Why::Missing);
+            let sercom = config.get(section, "sercom").ok_or(missing("sercom"))?;
+            let tx = config.get(section, "tx_pin").ok_or(missing("tx_pin"))?;
+            let Some(on) = config.pin(tx) else { continue };
+            let pin = pins_of(config, (section, KIND), on.board);
+            let clock = pin("clk_pin")?.ok_or(missing("clk_pin"))?;
+            let pins = [pin("tx_pin")?, Some(clock), pin("rx_pin")?];
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == on.board) {
+                board.sercoms.push((sercom.into(), pins));
+            }
+        }
+        Ok(())
+    }
+
+    /// `[static_pwm_clock]`.
+    fn add_clocks(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "static_pwm_clock";
+        let all = config
+            .sections()
+            .filter(|section| section.split_ascii_whitespace().next() == Some(KIND));
+        for section in all {
+            let pin = config.get(section, "pin");
+            let pin = pin.ok_or(wrong(KIND, "pin", Why::Missing))?;
+            let hertz = config.number_in(section, KIND, "frequency", 100.0, 3.34..=5.2e8)?;
+            let on = config
+                .pin(pin)
+                .ok_or(wrong(KIND, "pin", Why::Unsupported))?;
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == on.board) {
+                board.clocks.push((on.into(), hertz));
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds how the chips are spoken to that have more pins, if anything is on them.
+    fn add_expanders(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "sx1509";
+        for board in &mut self.boards {
+            for section in config.sections() {
+                let Some((KIND, name)) = section.split_once(' ') else {
+                    continue;
+                };
+                let name = alloc::format!("sx1509_{}:", name.trim());
+                let on_it = |job: &Job| job.pin.name.starts_with(&name);
+                if !board.jobs.iter().any(on_it) {
+                    continue;
+                }
+                let pin = pins_of(config, (section, KIND), &board.name);
+                let pair = two(config, (section, KIND), &pin, (62, 4e5))?;
+                board.expanders.push(Expands { name, pair });
+            }
+        }
+        // Without its own way to share out the time a pin of it can only be on or off.
+        for section in config.extras() {
+            let kind = hs_cnc::is_extra(section).map_or("", |(kind, _)| kind);
+            let only = kind == "output_pin" && !config.is_yes(section, "pwm");
+            for key in ["pin", "red_pin", "green_pin", "blue_pin", "white_pin"] {
+                let pin = config.get(section, key).and_then(|pin| config.pin(pin));
+                let is_it = pin.is_some_and(|pin| pin.name.starts_with("sx1509_"));
+                if is_it && !only && !config.is_yes(section, "hardware_pwm") {
+                    return Err(wrong(kind, "hardware_pwm", Why::Missing));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds how the chips are spoken to that measure the voltage of a sensor.
+    fn add_converters(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        const KIND: &str = "ads1x1x";
+        const PINS: [&str; 8] = [
+            "DIFF01", "DIFF03", "DIFF13", "DIFF23", "AIN0", "AIN1", "AIN2", "AIN3",
+        ];
+        const MOST: [(&str, f32); 6] = [
+            ("6.144V", 6.144),
+            ("4.096V", 4.096),
+            ("2.048V", 2.048),
+            ("1.024V", 1.024),
+            ("0.512V", 0.512),
+            ("0.256V", 0.256),
+        ];
+        for board in &mut self.boards {
+            for section in config.sections() {
+                let Some((KIND, name)) = section.split_once(' ') else {
+                    continue;
+                };
+                let name = alloc::format!("{}:", name.trim());
+                let mut own = board.jobs.iter_mut();
+                let own = own.by_ref().filter(|job| {
+                    matches!(job.does, Does::Reads(..)) && job.pin.name.starts_with(&name)
+                });
+                let own: Vec<&mut Job> = own.collect();
+                if own.is_empty() {
+                    continue;
+                }
+                let is_short = match config.get(section, "chip") {
+                    Some("ADS1013" | "ADS1014" | "ADS1015") => true,
+                    Some("ADS1113" | "ADS1114" | "ADS1115") => false,
+                    Some(_) => return Err(wrong(KIND, "chip", Why::Unsupported)),
+                    None => return Err(wrong(KIND, "chip", Why::Missing)),
+                };
+                let usual = match config.get(section, "address_pin") {
+                    None | Some("GND") => 0x48,
+                    Some("VCC") => 0x49,
+                    Some("SDA") => 0x4a,
+                    Some("SCL") => 0x4b,
+                    Some(_) => return Err(wrong(KIND, "address_pin", Why::Unsupported)),
+                };
+                let gain = config.get(section, "pga").unwrap_or("4.096V");
+                let gain = MOST.iter().position(|(known, _)| *known == gain);
+                let gain = gain.ok_or(wrong(KIND, "pga", Why::Unsupported))?;
+                let supply = config.number_in(section, KIND, "adc_voltage", 3.3, 0.1..=100.0)?;
+                let pin = pins_of(config, (section, KIND), &board.name);
+                let pair = two(config, (section, KIND), &pin, (usual, 1e5))?;
+                let count = own.len() as u8;
+                for (i, job) in own.into_iter().enumerate() {
+                    let which = &job.pin.name[name.len()..];
+                    let which = PINS.iter().position(|known| *known == which);
+                    let which = which.ok_or(wrong(KIND, "sensor_pin", Why::Unsupported))?;
+                    // One measurement, 128 of which it could do in a second.
+                    let speed = if is_short { 0x0000 } else { 0x0080 };
+                    let whole = if is_short { 2047.0 } else { 32767.0 };
+                    job.converter = Some(Converter {
+                        pair: pair.clone(),
+                        how: Measures {
+                            how: 0x8103 | (which as u16) << 12 | (gain as u16) << 9 | speed,
+                            share: MOST[gain].1 / supply / whole,
+                            is_short,
+                            turn: [i as u8, count],
+                        },
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Nothing else can be on such chips.
+    fn check_chips(&self, config: &Config<'_>) -> Result<(), Wrong> {
+        for board in &self.boards {
+            let motors = board.motors.iter();
+            let steps = motors.flat_map(|m| [Some(&m.step), Some(&m.dir), m.enable.as_ref()]);
+            if steps.flatten().any(|pin| pin.name.contains(':')) {
+                return Err(wrong("sx1509", "step_pin", Why::Unsupported));
+            }
+            for job in &board.jobs {
+                let Some((chip, _)) = job.pin.name.split_once(':') else {
+                    continue;
+                };
+                let can = match job.does {
+                    Does::Slot { heats: false, .. } if chip.starts_with("sx1509_") => true,
+                    Does::Reads(..) => job.converter.is_some(),
+                    // What hangs behind a board: `add_behind` sees to those.
+                    _ => hs_cnc::BEHIND.contains(&chip),
+                };
+                if !can {
+                    let kind = match config.chip(chip) {
+                        Some(section) if section.starts_with("ads1x1x") => "ads1x1x",
+                        _ => "sx1509",
+                    };
+                    return Err(wrong(kind, "pin", Why::Unsupported));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds the lights that are told by two wires, and in which order those in a chain on one want
+    /// their colours.
+    fn add_lights(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
+        for (i, section) in config.extras().enumerate() {
+            let Some((kind, _)) = hs_cnc::is_extra(section) else {
+                continue;
+            };
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            if kind == "neopixel" && on("pin").is_none() {
+                let count = config.number_in(section, kind, "chain_count", 1.0, 1.0..=300.0)?;
+                let orders = (0..count as usize).filter_map(|k| config.order(section, k));
+                self.chain = orders.collect();
+                continue;
+            }
+            if kind == "neopixel" {
+                let mut jobs = self.boards.iter_mut().flat_map(|board| &mut board.jobs);
+                let is_it = |job: &&mut Job| matches!(job.does, Does::Chain(which, ..) if usize::from(which) == i);
+                if let Some(job) = jobs.find(is_it)
+                    && let Does::Chain(_, count, _) = job.does
+                {
+                    let orders = (0..count.into()).filter_map(|k| config.order(section, k));
+                    job.orders = orders.collect();
+                }
+                continue;
+            }
+            let how = match kind {
+                "dotstar" => Shines::Dots,
+                "pca9533" => Shines::Pca9533,
+                "pca9632" => Shines::Pca9632,
+                _ => continue,
+            };
+            let name = match how {
+                Shines::Dots => on("data_pin").map(|pin| pin.board),
+                _ => Some(config.get(section, "i2c_mcu").unwrap_or("mcu").trim()),
+            };
+            let mut boards = self.boards.iter_mut();
+            let Some(board) = name.and_then(|name| boards.find(|board| board.name == name)) else {
+                continue;
+            };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == board.name) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong(kind, key, Why::Clash)),
+                    },
+                }
+            };
+            let wires = match how {
+                Shines::Dots => {
+                    let needs = |key| pin(key)?.ok_or(wrong(kind, key, Why::Missing));
+                    let (data, clock) = (needs("data_pin")?, needs("clock_pin")?);
+                    Ok(Wires::Spi {
+                        cs: data.clone(),
+                        soft: Some([data.clone(), data, clock]),
+                        bus: None,
+                        speed: 500_000,
+                        mode: 0,
+                        chain: [1, 1],
+                    })
+                }
+                _ => Err(two(config, (section, kind), &pin, (98, 1e5))?),
+            };
+            let count = config.number_in(section, kind, "chain_count", 1.0, 1.0..=300.0)?;
+            board.glows.push(Glow {
+                which: i as u8,
+                how,
+                wires,
+                count: if how == Shines::Dots { count as u16 } else { 1 },
+                orders: config.order(section, 0).into_iter().collect(),
+            });
         }
         Ok(())
     }
@@ -1189,7 +1540,9 @@ impl Wiring {
         }
         for job in self.boards.iter().flat_map(|board| &board.jobs) {
             let name = &job.pin.name;
-            if name.contains(':') && crate::behind::place(&job.does, name).is_none() {
+            let chip = name.split_once(':').map(|(chip, _)| chip);
+            let is_behind = chip.is_some_and(|chip| hs_cnc::BEHIND.contains(&chip));
+            if is_behind && crate::behind::place(&job.does, name).is_none() {
                 let is = usize::from(name.starts_with(second));
                 return Err(wrong(hs_cnc::BEHIND[is], "pin", Why::Unsupported));
             }
@@ -1200,13 +1553,14 @@ impl Wiring {
     /// Finds the motors that feel for themselves that they are at their end.
     fn add_stalls(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
         const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
-        for (i, section) in AXES.into_iter().enumerate() {
+        let ends = hs_cnc::ends_of(config);
+        for (i, (section, own)) in AXES.into_iter().zip(ends).enumerate() {
             let weighs = i == 2 && settings.profile.probe.is_some_and(|probe| probe.weighs);
             if !settings.profile.home[i].stalls || weighs {
                 continue;
             }
             let no = wrong(section, "endstop_pin", Why::NoSwitch);
-            let pin = config.get(section, "endstop_pin").ok_or(no)?;
+            let pin = config.get(own, "endstop_pin").ok_or(no)?;
             let of = hs_cnc::feels_itself(config, pin).ok_or(no)?;
             let (_, _, number) = motor(settings, of).ok_or(no)?;
             let feels = |motor: &Motor| motor.number == number;
@@ -1278,7 +1632,7 @@ impl Wiring {
         });
         Takes {
             motors: self.boards.iter().flat_map(|board| &board.motors).fold(
-                [false; 4],
+                [false; LINES],
                 |mut all, motor| {
                     all[usize::from(motor.axis)] = true;
                     all
@@ -1292,7 +1646,8 @@ impl Wiring {
             feels: (0..SWITCHES as u8)
                 .filter(|i| self.does(|does| [Does::Weighs(*i), Does::Feels(*i)].contains(does)))
                 .fold(0, |all, i| all | 1 << i),
-            lights: self.does(|does| matches!(does, Does::Chain(..))),
+            lights: self.does(|does| matches!(does, Does::Chain(..)))
+                || self.boards.iter().any(|board| !board.glows.is_empty()),
         }
     }
 }
@@ -1300,8 +1655,8 @@ impl Wiring {
 /// What is on boards of the printer's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Takes {
-    /// The motors of X, Y, Z and the filament.
-    pub motors: [bool; 4],
+    /// The motors of X, Y, Z and the filament, and those of further lines.
+    pub motors: [bool; LINES],
     /// The heaters and the sensors, as bits.
     pub heats: u16,
     /// See `heats`.

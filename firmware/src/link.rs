@@ -72,7 +72,9 @@ struct Post {
     /// there are if that has changed.
     colours: [Colour; COLOURS],
     told_colours: usize,
-    chain: Option<Option<(u16, Order)>>,
+    chain: Option<u16>,
+    /// In which order each of those wants its colours.
+    orders: Vec<Order>,
     /// What an accelerometer has measured, with room for [`SHAKES`] if there is one, and whether
     /// some of it had none. That room is the other core's to give and to take.
     shaken: Vec<Shaken>,
@@ -142,6 +144,7 @@ impl Link {
             colours: [const { Colour::NONE }; COLOURS],
             told_colours: 0,
             chain: None,
+            orders: Vec::new(),
             shaken: Vec::new(),
             skips: false,
             salt: None,
@@ -312,8 +315,8 @@ impl Link {
     }
 
     /// Which lights there are in a chain from now on.
-    pub fn say_chain(&self, chain: Option<(u16, Order)>) {
-        self.with(|post| (post.chain, post.told_colours) = (Some(chain), 0));
+    pub fn say_chain(&self, count: u16) {
+        self.with(|post| (post.chain, post.told_colours) = (Some(count), 0));
     }
 
     /// Whether the core with the network has looked in since this was last asked.
@@ -331,8 +334,8 @@ impl Link {
     // For the lights.
 
     /// Which there are, if that has changed.
-    pub fn chain(&self) -> Option<Option<(u16, Order)>> {
-        self.with(|post| post.chain.take())
+    pub fn chain(&self) -> Option<(u16, Vec<Order>)> {
+        self.with(|post| Some((post.chain.take()?, post.orders.clone())))
     }
 
     /// What they are told next.
@@ -514,6 +517,7 @@ impl Drive for Remote {
         drop(self.link.with(|post| {
             post.answer = None;
             post.is_other = true;
+            post.orders.clone_from(&wiring.chain);
             (
                 post.settings.replace(settings),
                 core::mem::replace(&mut post.boards, boards),

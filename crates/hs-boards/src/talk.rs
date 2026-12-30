@@ -59,9 +59,39 @@ pub(crate) struct Talk {
     asked: Option<u64>,
     /// What it knows of itself.
     notes: [f64; 4],
+    measures: Option<Measures>,
 }
 
+/// How a chip that measures voltages is told to measure one: an ADS1115 or its kin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measures {
+    /// What it is told for that.
+    pub how: u16,
+    /// What share of its supply one more of what it says is.
+    pub share: f32,
+    /// Whether what it says is only in the highest twelve bits.
+    pub is_short: bool,
+    /// Which of those is it that take turns, and of how many.
+    pub turn: [u8; 2],
+}
+
+/// How long each of them has its turn, in microseconds.
+const TURN: u64 = 100_000;
+
 impl Talk {
+    /// With a chip that measures voltages. It says what share of the supply that is.
+    pub fn measures(how: Measures) -> Self {
+        Self {
+            measures: Some(how),
+            ..Self::new(0, [0; 2])
+        }
+    }
+
+    /// Whether it is such a one.
+    pub fn is_share(&self) -> bool {
+        self.measures.is_some()
+    }
+
     pub fn new(kind: u8, how: [u8; 2]) -> Self {
         Self {
             kind,
@@ -71,6 +101,7 @@ impl Talk {
             from: 0,
             asked: None,
             notes: [0.0; 4],
+            measures: None,
         }
     }
 
@@ -78,11 +109,23 @@ impl Talk {
     pub fn forget(&mut self, from: u64) {
         *self = Self {
             from,
+            measures: self.measures,
             ..Self::new(self.kind, self.how)
         };
     }
 
     fn says(&self) -> Say {
+        if let Some(measures) = self.measures {
+            let [high, low] = measures.how.to_be_bytes();
+            return match self.at {
+                // At its slowest here it takes 8 ms for that.
+                0 => Write([1, high, low], 3, 12),
+                1 => Read([1, 0], 1, 2),
+                2 => Read([0, 0], 1, 2),
+                // Klipper asks a sensor every 300 ms.
+                _ => Again(0, 200),
+            };
+        }
         let [often, smooth] = self.how;
         let name = hs_cnc::PAIRED[usize::from(self.kind)];
         match (name, self.is, self.at) {
@@ -143,6 +186,15 @@ impl Talk {
         if self.asked.is_some() || now < self.from {
             return None;
         }
+        // The others on that chip must not come in between.
+        if let Some(Measures {
+            turn: [own, all], ..
+        }) = self.measures
+            && self.at == 0
+            && now / TURN % u64::from(all) != own.into()
+        {
+            return None;
+        }
         let after = |ms: u16| now + u64::from(ms) * 1000;
         match self.says() {
             Again(at, ms) => {
@@ -185,6 +237,17 @@ impl Talk {
         let at = self.at;
         self.at += 1;
         let high = |i: usize| u16::from_be_bytes([bytes[i], bytes[i + 1]]);
+        if let Some(measures) = self.measures {
+            if at == 1 {
+                // It has measured that, and nothing else, once it rests.
+                if high(0) != measures.how {
+                    self.forget(now + TURN / 2);
+                }
+                return None;
+            }
+            let says = i32::from(high(0) >> if measures.is_short { 4 } else { 0 });
+            return Some(says as f32 * measures.share);
+        }
         let low = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
         let signed = |value: u16| f64::from(value as i16);
         let temp = match (hs_cnc::PAIRED[usize::from(self.kind)], self.is, at) {

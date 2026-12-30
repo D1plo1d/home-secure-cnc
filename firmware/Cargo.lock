@@ -1865,11 +1865,13 @@ dependencies = [
 name = "hs-printer"
 version = "0.0.0"
 dependencies = [
+ "allocator-api2",
  "embassy-executor",
  "embassy-futures",
  "embassy-sync 0.9.0",
  "embassy-time",
  "embassy-usb-driver",
+ "esp-alloc",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",

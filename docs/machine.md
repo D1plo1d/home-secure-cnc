@@ -51,8 +51,9 @@ end, and while a print that lost its power waits.
 
 ## More motors than four
 
-There are four lines of pulses: X, Y and Z, or what stands for them, and the filament. Any number of motors can go by
-one of them, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
+There are eight lines of pulses. The first four are those of X, Y and Z, or what stands for them, and of the filament.
+The others are for motors that go by neither of these: a fourth cable, or a second carriage whose belt goes by Y as well. Any number of motors can go by
+one line, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). Which ones do changes only while everything rests.
 
 | Section | What it is for | Commands |
 |---|---|---|
@@ -61,7 +62,27 @@ one of them, up to eight besides the first four (`crates/hs-cnc/src/motor.rs`). 
 | `[extruder1]` to `[extruder3]` | more print heads, each with its heater | `T0` to `T3`, `ACTIVATE_EXTRUDER`, `M104 T1` and the like |
 | `[extruder_stepper]` | another motor that pushes the same filament | `SYNC_EXTRUDER_MOTION` |
 | `[dual_carriage]` | two carriages on X, or on Y | `SET_DUAL_CARRIAGE`, also as a copy or a mirror image, `SAVE_DUAL_CARRIAGE_STATE`, `RESTORE_DUAL_CARRIAGE_STATE` |
-| `[manual_stepper]` | a motor that goes where a line says | `MANUAL_STEPPER` |
+| `[manual_stepper]` | a motor that goes where a line says, or [by itself](#motors-that-go-by-themselves) while a print goes on, or with the head as another axis | `MANUAL_STEPPER` |
+
+### Motors that go by themselves
+
+A motor of `[manual_stepper]` is what a changer for filament, a turntable or a wiper is moved by.
+
+- `MANUAL_STEPPER STEPPER=name MOVE=50 SPEED=20` waits until it is there. With `SYNC=0` nothing waits: it sets off with
+  the next move of the head, which comes to rest for that as it does with Klipper, and the print goes on
+  meanwhile. `SYNC=1` without a `MOVE` waits for it. A job is over once all of them are there.
+- With `STOP_ON_ENDSTOP` it stops at its switch, that hard if it has an `ACCEL`, and at once otherwise.
+- `GCODE_AXIS=A` makes it an axis of the moves: `G1 X50 A12` has both begin and end together. Any letter will do but
+  X, Y, Z, E, F and N. `LIMIT_VELOCITY`, `LIMIT_ACCEL` and `INSTANTANEOUS_CORNER_VELOCITY` hold the head back for its sake,
+  `position_min` and `position_max` say where it may go, and `GCODE_AXIS=` makes it one that goes by itself again. As
+  everything that a job changes, it is for that job only.
+- There are four lines besides those of X, Y, Z and the filament, and each such motor has one as long as there are any:
+  machines [that move in ways that few do](#machines-that-move-in-ways-that-few-do), and those with two carriages, need some for
+  themselves. One that comes too late goes by the filament's line instead: then everything waits for it, and it cannot be
+  an axis.
+- After a pause it goes on from where it was. After the power was gone it is taken to be where the file had it last.
+
+`tools/klipper/manual.py` compares when they step with Klipper.
 
 A job's filaments can come from other print heads than its lines say, or from a person's hands:
 [several filaments](shop.md#several-filaments). `Command::Feeds` says so before `Command::Start`, and
@@ -71,7 +92,32 @@ They are on the printer's own mainboard, if it has one ([`boards.md`](boards.md)
 wired to two pins of this chip's board ([`setup.md`](setup.md#pins)). How the motors have to turn for a gantry to be straight is worked out as in
 Klipper. If they cannot make it straight, the job ends and the app says so.
 
+With a motor on a line beyond the first four that is wired to this chip's own pins the pulses take twice the room,
+so that 6 ms of them are ready instead of 12. On a board of the printer's own that makes no difference.
+
 Only one motor makes steps while another is let go of for a moment to put a gantry straight, or for a switch each. Klipper does the same.
+
+## Machines that move in ways that few do
+
+Klipper's other kinds of machines are the same here: which way each motor turns, how far the head gets, and where it
+has to go slower (`crates/hs-motion/src/kinds.rs`, `crates/hs-cnc/src/config/kinds.rs`). Their settings are Klipper's, and in
+the app they are pasted: it asks nothing about them but what the filament's way is.
+
+| `kinematics` | What it is | How it finds its place |
+|---|---|---|
+| `rotary_delta` | three arms with an elbow each, turned at the shoulder | all three go up to their switches |
+| `deltesian` | a head between two arms, and a bed that goes along Y | the two carriages like a delta's, and Y by itself |
+| `polar` | an arm that goes in and out over a bed that turns | the arm's switch. Which way the bed is turned counts from where it is then |
+| `winch` | a head that hangs from three to seven cables | nothing feels it: a person takes it to where all is zero, and says so in the app |
+| `generic_cartesian` | each `[stepper]` says which carriages it goes by, such as `x-0.5*y` | each `[carriage]` has a switch |
+
+- A **turning bed** cannot turn as fast as the head goes past its middle. With Klipper all of a line is as slow as it has to
+  be where it is nearest. Here a line that comes within 5 mm is cut, and only what is near goes slow. No line goes right
+  through the middle, where the bed would have to be the other way round at once: it goes past by 0.01 mm.
+- After the power was gone a print goes on by itself on arms, but not on a turning bed or on cables: nobody knows how
+  they were left.
+- `DELTA_CALIBRATE` finds a `rotary_delta`'s settings too. On the same heights it comes to the numbers that Klipper comes to.
+- Two carriages (`[dual_carriage]`) may be on X of `hybrid_corexy` and `hybrid_corexz`, and on X or Y of `generic_cartesian`.
 
 ## What not every machine has
 
@@ -84,7 +130,7 @@ a name (`crates/hs-cnc/src/extra.rs`). What they do, and the commands for them, 
 | `[heater_fan]`, `[controller_fan]` | go by themselves |
 | `[temperature_fan]` | `SET_TEMPERATURE_FAN_TARGET` |
 | `[output_pin]`, `[pwm_cycle_time]`, `[pwm_tool]`, `[static_digital_output]` | `SET_PIN` |
-| `[led]`, `[neopixel]` | `SET_LED` |
+| `[led]`, `[neopixel]`, and on a [mainboard that stays](boards.md) `[dotstar]`, `[pca9533]`, `[pca9632]` | `SET_LED` |
 | `[servo]` | `SET_SERVO` |
 | `[heater_generic]` | `SET_HEATER_TEMPERATURE`, `TEMPERATURE_WAIT` |
 | `[temperature_sensor]` | `TEMPERATURE_WAIT` |
@@ -98,7 +144,7 @@ everything is stopped, pins go to their `shutdown_value`, fans that cool somethi
 can, and the rest is off.
 
 How many there can be is up to the board: [`setup.md`](setup.md#pins). There are 16 at most, two of
-them servos, and four buttons besides.
+them servos, and eight buttons besides.
 
 ## What stops the machine
 
@@ -168,18 +214,16 @@ What was different by accident, and is as with Klipper now:
 
 ### What Klipper has and this does not
 
-Of the 205 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
-printer's own board. All are taken in but five examples of other ways to move and one board for a small computer. What is missing:
+Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
+printer's own board. All are taken in but one board for a small computer. What is missing:
 
-- **Other ways to move**: `polar`, `deltesian`, `rotary_delta`, `winch` and `generic_cartesian`. Of the settings that come with
-  Klipper only its examples have these.
-- **`MANUAL_STEPPER`** always waits until its motor has stopped (no `SYNC=0`), and its motor cannot be an axis of G-code
-  (`GCODE_AXIS`): there are [four lines of pulses](#more-motors-than-four). Two carriages on a hybrid of CoreXY or CoreXZ would take a fifth.
+- Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
 - **Scales and sensors of a new kind**: `[load_cell]` by itself (there is `[load_cell_probe]`),
   `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`, and sensors for how thick filament is.
-- A DS18B20, how good the air is (SGP40), and how damp; lights and pins on chips of their own
-  (`[dotstar]`, `[pca9685]`, `[sx1509]` and the like); displays, as there is one here already.
-- **Buttons** that share a wire and are told apart by resistors (`analog_range`), and dials.
+- A DS18B20, how good the air is (SGP40), and how damp.
+- Displays and the dials beside them, as there is one here already.
+- **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
+  else.
 - `TEST_RESONANCES`, `MEASURE_AXES_NOISE`, `ACCELEROMETER_QUERY`: `SHAPER_CALIBRATE` does what they are for. `SET_DIGIPOT`, `DUMP_TMC`, `QUERY_ADC`.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
@@ -195,6 +239,7 @@ The pins run some milliseconds behind the plan, so the place where the switch
 closed is worked out from how far behind they are. In simulation, homing from
 anywhere agrees to 0.04 mm.
 
+- On [machines that few have](#machines-that-move-in-ways-that-few-do) it is as the table there says.
 - With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
   only while it feels, never while the head goes across.
 - A **delta**'s three carriages go up together until the first closes its switch;

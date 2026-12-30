@@ -81,7 +81,8 @@ impl Macros {
             .filter(|s| hs_cnc::is_extra(&s.name).is_some());
         let found = extras.enumerate().find(|(_, section)| {
             hs_cnc::is_extra(&section.name).is_some_and(|(kind, name)| {
-                let is_light = matches!(kind, "led" | "neopixel");
+                let is_light =
+                    matches!(kind, "led" | "neopixel" | "dotstar" | "pca9533" | "pca9632");
                 let is_pin = matches!(kind, "output_pin" | "pwm_tool" | "pwm_cycle_time");
                 name == of && if light { is_light } else { is_pin }
             })

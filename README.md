@@ -5,7 +5,7 @@ one chip, no second computer, no cloud, and nothing but your own browser let in.
 
 - **Motion** planned and stepped on the chip: look-ahead, input shaping, pressure
   advance ([`docs/motion.md`](docs/motion.md)).
-- **The machine**: a motor for each axis, CoreXY, deltas and belts; G-code, heaters
+- **The machine**: a motor for each axis, CoreXY, deltas, belts and all else that Klipper moves; G-code, heaters
   that stop when something is wrong, homing with switches or a probe or by a push to the corner, uneven beds,
   pauses that come back to the very place, and prints that go on after a power cut once you
   have had a look ([`docs/machine.md`](docs/machine.md)).

@@ -185,6 +185,7 @@ impl Printer {
             laser: None,
             turns: false,
             corner: [None; 3],
+            moves: String::new(),
             cura: String::new(),
             way: 80.0,
             slicing: String::new(),

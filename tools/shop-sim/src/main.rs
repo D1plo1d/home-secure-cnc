@@ -142,8 +142,21 @@ impl Drive for Rig {
         let profile = settings.profile;
         let [x, y, z] = profile.engine.limits.max.map(f64::from);
         let start = match (profile.engine.limits.round, profile.belt) {
-            (Some(_), _) => [x * 0.2, y * -0.3, z * 0.4],
+            (Some(_), _) => match profile.engine.machine.kinematics {
+                // Its bed counts from wherever it is.
+                hs_motion::Kinematics::Polar(_) => [x * 0.4, 0.0, 12.0],
+                hs_motion::Kinematics::Deltesian(_) => [x * 0.4, y * 0.3, z * 0.4],
+                _ => [x * 0.2, y * -0.3, z * 0.4],
+            },
             (_, Some(_)) => [x * 0.4, y * 0.3, 0.0],
+            // Somebody holds it where everything is zero.
+            _ if matches!(
+                profile.engine.machine.kinematics,
+                hs_motion::Kinematics::Winch(_)
+            ) =>
+            {
+                [0.0; 3]
+            }
             _ if profile.is_flat() => [x * 0.4, y * 0.3, 0.0],
             _ => [x * 0.4, y * 0.3, if z > 0.0 { 12.0 } else { -12.0 }],
         };
@@ -719,6 +732,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         laser: profile.laser,
         turns: false,
         corner: hs_shop::corner(&profile),
+        moves: String::new(),
         cura: cura.into(),
         way: 120.0,
         levels: false,

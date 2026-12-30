@@ -101,6 +101,8 @@ pub fn printer_profile() -> Profile {
         tools: Tools::only(Kind::Printer),
         offset: [[0.0; 2]; 4],
         engine,
+        firsts: hs_cnc::usual_firsts(),
+        rows: None,
         home_order: [0, 1, 2],
         home: [
             home(-2.0, 60.0, 8.0),
@@ -198,6 +200,7 @@ pub fn mill_profile() -> Profile {
         min: [0.0, 0.0, -80.0],
         max: [300.0, 200.0, 0.0],
         round: None,
+        swing: None,
     };
     profile
 }
@@ -464,6 +467,7 @@ impl<const N: usize> Machine<N> {
             motors: {
                 let mut motors = Printer::new(profile.engine.machine);
                 motors.more = profile.motors.iter().flatten().copied().collect();
+                motors.rows = profile.rows;
                 motors.hang(start);
                 motors
             },
@@ -550,6 +554,7 @@ impl<const N: usize> Machine<N> {
         }
         self.motors = Printer::new(machine);
         self.motors.more = self.profile.motors.iter().flatten().copied().collect();
+        self.motors.rows = self.profile.rows;
         self.motors.hang(self.start);
     }
 
@@ -791,12 +796,14 @@ impl<const N: usize> Machine<N> {
             uncooled: self.uncooled,
             ..Inputs::default()
         };
-        let delta = matches!(self.profile.engine.machine.kinematics, Kinematics::Delta(_));
+        let kinematics = self.profile.engine.machine.kinematics;
+        let hangs = kinematics.hangs().unwrap_or_default();
         let carriages = self.motors.carriages();
         for i in 0..3 {
             let home = self.profile.home[i];
             let at = match i {
-                _ if delta => carriages[i],
+                _ if hangs[i] => carriages[i],
+                0 if matches!(kinematics, Kinematics::Polar(_)) => at[0].hypot(at[1]),
                 // Next to its motor.
                 2 if !self.lifts.is_empty() => {
                     self.start[2] + self.motors.height(2) + self.lifts[0].1
@@ -816,13 +823,32 @@ impl<const N: usize> Machine<N> {
                 continue;
             }
             let line = usize::from(motor.line);
-            if line == 3 {
+            if matches!(motor.role, Role::Manual(..)) || line == 3 {
                 inputs.more[i] = (self.ends_of)(self.motors.height(i + 4));
+                continue;
+            }
+            if line > 3 && motor.role != Role::Carriage {
+                // Another carriage beside the first one of its axis.
+                let rows = self.profile.rows.expect("it has lines of its own");
+                let by = rows.more[line - 4].expect("it goes by something");
+                let axis = (0..3).find(|i| by[*i] != 0.0).expect("it goes by an axis");
+                let home = self.profile.home[axis];
+                let end = self.ends[axis];
+                let there = if home.at_max {
+                    at[axis] >= end
+                } else {
+                    at[axis] <= end
+                };
+                inputs.more[i] = self.switches && there;
                 continue;
             }
             if motor.role == Role::Carriage {
                 let home = self.profile.carriages.expect("it has one").home[1];
-                let (at, end) = (self.second + self.motors.height(i + 4), f64::from(home.at));
+                let gone = match self.motors.rows {
+                    Some(_) => self.motors.gone()[3],
+                    None => self.motors.height(i + 4),
+                };
+                let (at, end) = (self.second + gone, f64::from(home.at));
                 inputs.more[i] = if home.at_max { at >= end } else { at <= end };
                 continue;
             }

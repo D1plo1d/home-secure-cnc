@@ -1983,6 +1983,7 @@ dependencies = [
  "hs-cnc",
  "hs-crypto",
  "hs-device",
+ "hs-motion",
  "hs-provision",
  "hs-relay",
  "hs-screen",

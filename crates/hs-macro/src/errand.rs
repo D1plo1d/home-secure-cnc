@@ -348,34 +348,26 @@ impl Macros {
         }
     }
 
-    /// The motors but for the first of each line, in the order of `hs_cnc::Profile::motors`.
-    fn more_motors(&self) -> alloc::vec::Vec<String> {
-        let has = |name: &str| self.sections.iter().any(|s| s.name == name);
-        let mut out = alloc::vec::Vec::new();
-        for axis in ["x", "y", "z", "a", "b", "c"] {
-            let all = (1..).map(|i| format!("stepper_{axis}{i}"));
-            out.extend(all.take_while(|name| has(name)));
-        }
-        out.extend(
-            ["dual_carriage".to_string()]
-                .into_iter()
-                .filter(|name| has(name)),
-        );
-        for i in 1..hs_cnc::EXTRUDERS {
-            let name = format!("extruder{i}");
-            let head = self.sections.iter().find(|s| s.name == name);
-            if head.is_some_and(|head| head.get("step_pin").is_some()) {
-                out.push(name);
-            }
-        }
-        let named = self.sections.iter().map(|section| &section.name);
-        let named = named.filter(|name| {
-            ["extruder_stepper ", "manual_stepper "]
+    /// What the two carriages of an axis are called, if there is one with two.
+    pub(crate) fn carriages(&self) -> Option<[String; 2]> {
+        let is = |section: &&Section| section.name.split(' ').next() == Some("dual_carriage");
+        let second = self.sections.iter().find(is)?;
+        let Some((_, name)) = second.name.split_once(' ') else {
+            let axis = second.get("axis").unwrap_or("x").trim();
+            return Some([format!("stepper_{axis}"), second.name.clone()]);
+        };
+        // Which one it is beside is said, or it is on an axis.
+        let axis = || {
+            ["x", "y"]
                 .iter()
-                .any(|kind| name.starts_with(kind))
-        });
-        out.extend(named.cloned());
-        out
+                .position(|axis| second.get("axis") == Some(axis))
+        };
+        let of = |section: &String| section.split_once(' ').map(|(_, name)| name.trim().into());
+        let first = match second.get("primary_carriage") {
+            Some(first) => first.trim().into(),
+            None => of(&self.ends[axis()?])?,
+        };
+        Some([first, name.trim().into()])
     }
 
     /// Says which switches are pressed, or whether the probe feels something.
@@ -390,20 +382,25 @@ impl Macros {
             sections.find(|s| s.name == section)?.get("endstop_pin")
         };
         let mut all = alloc::vec::Vec::new();
-        for (at, names) in [["x", "a"], ["y", "b"], ["z", "c"]].into_iter().enumerate() {
-            let name = names
-                .into_iter()
-                .find(|name| pin(&format!("stepper_{name}")).is_some());
-            if let Some(name) = name {
-                all.push((name.to_string(), stands.pressed[at]));
+        // What comes after the kind, or `stepper_`, is what Klipper calls it.
+        let short = |section: &str| {
+            let bare = match section.split_once(' ') {
+                Some(("carriage" | "extra_carriage" | "dual_carriage" | "stepper", name)) => name,
+                _ => section.strip_prefix("stepper_").unwrap_or(section),
+            };
+            String::from(bare.trim())
+        };
+        for (at, section) in self.ends.iter().enumerate() {
+            if pin(section).is_some() {
+                all.push((short(section), stands.pressed[at]));
             }
         }
-        for (at, name) in self.more_motors().into_iter().enumerate() {
+        for (at, [motor, ends]) in self.motors.iter().enumerate() {
             // Those that share a switch have one between them.
-            let first = pin(name.trim_end_matches(|c: char| c.is_ascii_digit()));
-            if pin(&name).is_some_and(|pin| Some(pin) != first || name == "dual_carriage") {
-                let short = name.strip_prefix("stepper_").unwrap_or(&name);
-                all.push((short.into(), stands.pressed_too >> at & 1 != 0));
+            let first = pin(motor.trim_end_matches(|c: char| c.is_ascii_digit()));
+            let own = ends != motor || *motor == "dual_carriage";
+            if pin(ends).is_some_and(|pin| Some(pin) != first || own) {
+                all.push((short(ends), stands.pressed_too >> at & 1 != 0));
             }
         }
         let text = all

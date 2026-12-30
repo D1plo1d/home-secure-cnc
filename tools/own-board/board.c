@@ -10,7 +10,9 @@
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
 // TMC2660, `warm=IS_HTU,ADDRESS` for an LM75 or an HTU21D on two wires, which says the 16 bits that it gets and is
 // not there if those are all set, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
-// gets the first 16 bits of what it says, `shakes=KIND,CS,ADDRESS` for an accelerometer,
+// gets the first 16 bits of what it says, `volts=ADDRESS,WHICH` for one input of an ADS1115 on two wires, which says
+// the 16 bits that it gets, `notes=ADDRESS` for any other chip on two wires that is only told something, `log=FILE` for
+// where that is written down, `shakes=KIND,CS,ADDRESS` for an accelerometer,
 // of `hs_cnc::ACCELEROMETERS`, on the chip's own four, or on two if CS is 255, and
 // `hx71=DOUT,SCLK,HERTZ` for an HX717 with a load cell, or `coil=ADDRESS[,INTB]` for an LDC1612 with
 // a coil on two wires. Pins are by their numbers.
@@ -74,6 +76,12 @@ static uint8_t analog_pins[8], analog_count;
 static uint8_t chips[8], chip_told[8][4];
 // Those that say by two wires how warm it is: their addresses, or 0
 static uint8_t warm[8], warm_is_htu[8];
+// Those that measure a voltage: their addresses, or 0, which input it is, and what each was told
+static uint8_t volts[8], volts_at[8];
+static uint16_t volts_told[8];
+// Those that are only told something, and where that goes
+static uint8_t notes_at[8], notes_count;
+static FILE *notes_to;
 static uint16_t held;
 static uint8_t powered;
 
@@ -497,7 +505,7 @@ struct gpio_adc gpio_adc_setup(uint8_t pin) {
 uint32_t gpio_adc_sample(struct gpio_adc g) { return 0; }
 uint16_t gpio_adc_read(struct gpio_adc g) {
     for (int i = 0; i < analog_count; i++)
-        if (analog_pins[i] == g.pin && !chips[i] && !warm[i])
+        if (analog_pins[i] == g.pin && !chips[i] && !warm[i] && !volts[i])
             return analog[i];
     return 4095;
 }
@@ -680,6 +688,25 @@ i2c_write(struct i2c_config config, uint8_t write_len, uint8_t *write)
     }
     if (warm_at(config.cfg) >= 0)
         return I2C_BUS_SUCCESS;
+    for (int i = 0; i < analog_count; i++) {
+        if (volts[i] != config.cfg || !volts[i] || !powered)
+            continue;
+        // All that are on it hear that
+        for (int k = i; k < analog_count && write_len == 3 && write[0] == 1; k++)
+            if (volts[k] == config.cfg)
+                volts_told[k] = write[1] << 8 | write[2];
+        return I2C_BUS_SUCCESS;
+    }
+    for (int i = 0; i < notes_count; i++) {
+        if (notes_at[i] != config.cfg || !powered)
+            continue;
+        fprintf(notes_to, "%d:", config.cfg);
+        for (int k = 0; k < write_len; k++)
+            fprintf(notes_to, " %d", write[k]);
+        fprintf(notes_to, "\n");
+        fflush(notes_to);
+        return I2C_BUS_SUCCESS;
+    }
     if (!shakes.is_there || shakes.is_off || config.cfg != shakes.address)
         return I2C_BUS_NACK;
     if (write_len > 1)
@@ -694,6 +721,16 @@ i2c_read(struct i2c_config config, uint8_t reg_len, uint8_t *reg, uint8_t read_l
         if (shakes.is_off || !powered || reg_len != 1)
             return I2C_BUS_NACK;
         uint16_t is = coil_get(reg[0]);
+        uint8_t says[2] = { is >> 8, is };
+        memcpy(read, says, read_len < 2 ? read_len : 2);
+        return I2C_BUS_SUCCESS;
+    }
+    for (int k = 0; k < analog_count; k++) {
+        // It measures what it was told last
+        if (!volts[k] || volts[k] != config.cfg || !powered
+            || (volts_told[k] >> 12 & 7) != volts_at[k])
+            continue;
+        uint16_t is = reg[0] ? volts_told[k] : analog[k];
         uint8_t says[2] = { is >> 8, is };
         memcpy(read, says, read_len < 2 ? read_len : 2);
         return I2C_BUS_SUCCESS;
@@ -1132,6 +1169,14 @@ main(int argc, char **argv)
             warm_is_htu[analog_count] = p[0];
             warm[analog_count] = p[1];
             analog_pins[analog_count++] = NONE;
+        } else if (sscanf(argv[i], "volts=%d,%d", &p[0], &p[1]) == 2) {
+            volts[analog_count] = p[0];
+            volts_at[analog_count] = p[1];
+            analog_pins[analog_count++] = NONE;
+        } else if (sscanf(argv[i], "notes=%d", &p[0]) == 1) {
+            notes_at[notes_count++] = p[0];
+        } else if (!strncmp(argv[i], "log=", 4)) {
+            notes_to = fopen(argv[i] + 4, "w");
         } else if (sscanf(argv[i], "shakes=%d,%d,%d", &p[0], &p[1], &p[2]) == 3) {
             shakes.is_there = 1;
             shakes.kind = p[0];

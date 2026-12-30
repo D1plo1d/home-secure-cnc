@@ -21,7 +21,8 @@ import tempfile
 import numpy as np
 
 import printers
-from compare import STEPS, head, without
+from compare import STEPS, without
+from ways import head, ways
 from heat import Live
 from outputs import FAN, NOZZLE_FAN, PLACED, ROWS, Moments, fans, levels
 
@@ -268,7 +269,7 @@ def compare(live, seed, place, tell=False):
     told = json.loads(done.stdout)
     if not told["done"]:
         return [f"PrintSpool: { {k: told[k] for k in ('done', 'ended')} }"]
-    x, y, z = head(made.config, told["stands"][:3])
+    x, y, z = head(ways(made.config), told["stands"][:3], made.at)
     with open(name, "w") as file:
         file.write(f"SET_KINEMATIC_POSITION X={x:.9f} Y={y:.9f} Z={z:.9f}\nG90\n")
         file.write("G1 X{:.4f} Y{:.4f} Z{:.4f} F600\n".format(*made.at))

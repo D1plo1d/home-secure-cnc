@@ -38,10 +38,10 @@ use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
     BUTTONS, CHIP, Controller, Driven, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Motor, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
+    Motor, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS, SPARE_PINS, Scale,
     Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
-use hs_motion::SLOT_HZ;
+use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::link::{Link, PIECE, micros};
@@ -49,7 +49,10 @@ use crate::usb::{self, Beside};
 
 /// Pulse words rendered at a time: a millisecond.
 const CHUNK: usize = 1000;
-/// Milliseconds of pulses ahead: as long as anything on this core may take.
+/// Moves that there is room for in the queue.
+const MOVES: usize = 128;
+/// Milliseconds of pulses ahead: as long as anything on this core may take. Half as many with
+/// motors here that go by further lines, as each microsecond takes two bytes then.
 const AHEAD: usize = 12;
 /// A buffer that has not made room for this long is not being played.
 const STUCK: Duration = Duration::from_millis(2 * AHEAD as u64);
@@ -106,12 +109,16 @@ pub struct MotionParts {
     pub watchdog: TIMG1<'static>,
 }
 
-/// The step and the direction of each line, of the eight that the pulses have.
-const LINES: [[OutputSignal; 2]; 4] = [
+/// The step and the direction of each line, of the sixteen that the pulses have.
+const LINES: [[OutputSignal; 2]; 8] = [
     [OutputSignal::LCD_DATA_0, OutputSignal::LCD_DATA_1],
     [OutputSignal::LCD_DATA_2, OutputSignal::LCD_DATA_3],
     [OutputSignal::LCD_DATA_4, OutputSignal::LCD_DATA_5],
     [OutputSignal::LCD_DATA_6, OutputSignal::LCD_DATA_7],
+    [OutputSignal::LCD_DATA_8, OutputSignal::LCD_DATA_9],
+    [OutputSignal::LCD_DATA_10, OutputSignal::LCD_DATA_11],
+    [OutputSignal::LCD_DATA_12, OutputSignal::LCD_DATA_13],
+    [OutputSignal::LCD_DATA_14, OutputSignal::LCD_DATA_15],
 ];
 
 /// What the pins of motors are connected to.
@@ -127,6 +134,20 @@ struct Ways {
     /// If X's motor and Y's are on boards of the printer's own, theirs may be serial wires to
     /// one, with so many bits a second.
     serial: [Option<u32>; 2],
+    /// Whether a motor with pins here goes by a line after the first four.
+    wide: bool,
+}
+
+impl Ways {
+    /// Bytes that a microsecond takes.
+    fn width(&self) -> usize {
+        1 + usize::from(self.wide)
+    }
+
+    /// Milliseconds of pulses that there is room for.
+    fn ahead(&self) -> usize {
+        AHEAD / self.width()
+    }
 }
 
 /// What the pulses leave by, and the wires to boards of the printer's own.
@@ -199,7 +220,11 @@ impl Bus {
                 LINES[line][1].connect_to(&turned_round(off(dir.reborrow()), turned));
             }
         }
-        Some((bus.send(BusCommand::<u8>::None, 0, ahead).ok()?, wires))
+        let pulses = match ways.wide {
+            true => bus.send(BusCommand::<u16>::None, 0, ahead).ok()?,
+            false => bus.send(BusCommand::<u8>::None, 0, ahead).ok()?,
+        };
+        Some((pulses, wires))
     }
 }
 
@@ -346,6 +371,24 @@ pub fn start(parts: MotionParts, core: CPU_CTRL<'static>, link: &'static Link) {
     esp_rtos::start_second_core(core, STACK.init(Stack::new()), move || run(parts, link));
 }
 
+/// So many of something in the memory outside the chip, for good.
+fn outside<T>(all: impl ExactSizeIterator<Item = T>) -> &'static mut [T] {
+    let mut room = allocator_api2::vec::Vec::with_capacity_in(all.len(), esp_alloc::ExternalMemory);
+    room.extend(all);
+    room.leak()
+}
+
+/// Room for motors that go by themselves, as few machines have.
+#[inline(never)]
+fn owns() -> Owns {
+    let past = core::array::from_fn(|_| outside((0..Owns::PAST).map(|_| 0)));
+    let along = outside((0..MOVES).map(|_| Along::NONE));
+    Owns::new(
+        outside(core::iter::once(Plans::new(along))),
+        outside(core::iter::once(Motors::new(past))),
+    )
+}
+
 /// Reads the thermistors, and how warm the chip is.
 ///
 /// The chip's converter has no calibration that software can read, and gives
@@ -360,6 +403,11 @@ struct Sensors {
     half: AdcPin<GPIO53<'static>, ADC2<'static>>,
     chip: Option<TemperatureSensor<'static>>,
     thermistors: [Thermistor; HEATERS],
+    /// The buttons that share one of those wires, what that had of its supply last, and which were
+    /// pressed.
+    ohms: [Option<Ohms>; BUTTONS],
+    shares: [Option<f32>; HEATERS],
+    pressed: [bool; BUTTONS],
     /// Of the thermistors, ground and half. `None` once one has failed.
     sums: [Option<f32>; HEATERS + 2],
     taken: u16,
@@ -404,12 +452,28 @@ impl Sensors {
                     f32::from(FULL_SCALE),
                 )
             });
+        let before = self.shares;
+        self.shares = core::array::from_fn(|i| Some(scale?.share(read[i]?)));
+        for (pressed, ohms) in self.pressed.iter_mut().zip(&self.ohms) {
+            let Some(ohms) = ohms else { continue };
+            let is = |shares: &[Option<f32>; HEATERS]| {
+                // The nozzle's and the bed's come first.
+                let at = 2 + usize::from(ohms.pin?);
+                Some(ohms.is_pressed(shares[at]?))
+            };
+            // It has to be so twice.
+            if let (Some(was), Some(is)) = (is(&before), is(&self.shares))
+                && was == is
+            {
+                *pressed = is;
+            }
+        }
         core::array::from_fn(|i| match i {
             CHIP => {
                 let temp = self.chip.as_mut()?.get_temperature();
                 Some(temp.to_celsius().unwrap_or(temp.to_uncalibrated_celsius()))
             }
-            _ => Some(self.thermistors[i].read(scale?.share(read[i]?))),
+            _ => Some(self.thermistors[i].read(self.shares[i]?)),
         })
     }
 }
@@ -562,6 +626,15 @@ impl<'p> Spare<'p> {
         slots.filter(|slot| slot.servo).count() <= SERVOS.len()
     }
 
+    /// Whether one of those that go by further lines is here.
+    fn is_wide(&self, driven: Driven) -> bool {
+        self.motors.iter().enumerate().any(|(i, motor)| {
+            motor.is_some_and(|motor| {
+                driven.has(4 + i) && usize::from(motor.line) >= 4 && motor.pins.is_some()
+            })
+        })
+    }
+
     /// Connects the motors that go to their lines, and has the others stand still.
     fn turn(&mut self, driven: Driven) {
         for i in 0..MORE_MOTORS {
@@ -569,7 +642,7 @@ impl<'p> Spare<'p> {
             else {
                 continue;
             };
-            let which = LINES.len() + i;
+            let which = 4 + i;
             for (kind, number) in pins.into_iter().enumerate() {
                 let turned = motor.turned != (driven.turned >> which & 1 != 0);
                 let goes = driven.has(which).then_some(turned && kind == 1);
@@ -888,6 +961,9 @@ fn run(parts: MotionParts, link: &'static Link) {
         half: adc.enable_pin(parts.half, Attenuation::_11dB),
         chip: TemperatureSensor::new(parts.chip_sensor, Default::default()).ok(),
         thermistors: [Thermistor::epcos(); HEATERS],
+        ohms: [None; BUTTONS],
+        shares: [None; HEATERS],
+        pressed: [false; BUTTONS],
         sums: [Some(0.0); HEATERS + 2],
         taken: 0,
         last: Instant::now(),
@@ -913,19 +989,21 @@ fn run(parts: MotionParts, link: &'static Link) {
         lights: false,
         can: false,
         serial: [None; 2],
+        wide: false,
     };
     let Some((mut pulses, mut wires)) = bus.play(ahead, ways) else {
         return;
     };
     // When the next word of the pulses is on the pins. They are counted by the same crystal as
     // time is.
-    let ahead_us = (AHEAD * CHUNK) as u64;
-    let mut plays = micros() + ahead_us;
+    let ahead_us = |ways: &Ways| (ways.ahead() * CHUNK) as u64;
+    let mut plays = micros() + ahead_us(&ways);
 
-    let delay = (AHEAD * CHUNK) as f32 / SLOT_HZ as f32;
+    let delay = |ways: &Ways| (ways.ahead() * CHUNK) as f32 / SLOT_HZ as f32;
     // No machine, and so no heat, until somebody has said what this drives.
-    static SPACE: ConstStaticCell<Space<128>> = ConstStaticCell::new(Space::NEW);
-    let mut controller = Controller::with(SPACE.take().lend(), &Profile::nothing(), delay);
+    static SPACE: ConstStaticCell<Space<MOVES>> = ConstStaticCell::new(Space::NEW);
+    let rooms = SPACE.take().lend().and(owns());
+    let mut controller = Controller::with(rooms, &Profile::nothing(), delay(&ways));
     controller.wake();
     // Whether each switch, a probe that is not Z's, and the filament connects its pin to ground
     // when it is pressed; and whether the probe is Z's switch.
@@ -959,6 +1037,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             lights: controller.lights(),
             can: own.is_some_and(|boards| boards.rate_of_pins().is_some()),
             serial: [0, 1].map(|wire| Some(own?.serial(wire)?.1)),
+            wide: powers.spare.is_wide(controller.driven()),
         };
         if wanted != ways {
             powers.spare.gate(false);
@@ -982,7 +1061,9 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             };
             (pulses, wires) = again;
-            plays = micros() + ahead_us;
+            plays = micros() + ahead_us(&ways);
+            controller.set_delay(delay(&ways));
+            least = least.min(ways.ahead() as u8);
             powers.spare.shine(ways.lights);
             filled = Instant::now();
         }
@@ -998,7 +1079,8 @@ fn run(parts: MotionParts, link: &'static Link) {
                 core::hint::spin_loop();
             }
         }
-        let ready = AHEAD - (pulses.available_bytes() / CHUNK).min(AHEAD);
+        let bytes = CHUNK * ways.width();
+        let ready = ways.ahead() - (pulses.available_bytes() / bytes).min(ways.ahead());
         least = least.min(ready as u8);
         if let Some(boards) = &mut boards {
             wires.tend(boards);
@@ -1017,7 +1099,7 @@ fn run(parts: MotionParts, link: &'static Link) {
                 }
             }
         }
-        while pulses.available_bytes() >= CHUNK {
+        while pulses.available_bytes() >= bytes {
             filled = Instant::now();
             let low = [0, 1, 2].map(|i| switches[i].is_low());
             let felt = powers.spare.is_low(PROBE);
@@ -1034,7 +1116,10 @@ fn run(parts: MotionParts, link: &'static Link) {
                 late: [0.0; 4],
                 more: powers.spare.pressed(),
                 more_late: [0.0; MORE_MOTORS],
-                buttons: powers.spare.buttons(),
+                buttons: {
+                    let own = powers.spare.buttons();
+                    core::array::from_fn(|i| own[i] || sensors.pressed[i])
+                },
                 presses: (false, 0.0),
                 armed: None,
                 shakes,
@@ -1065,11 +1150,18 @@ fn run(parts: MotionParts, link: &'static Link) {
             plays += CHUNK as u64;
             powers.spare.gate(controller.may_light());
             let mut done = 0;
-            while done < CHUNK {
+            while done < bytes {
                 let took = pulses.push_with(|out| {
-                    let count = out.len().min(CHUNK - done);
-                    for (out, word) in out[..count].iter_mut().zip(&words[done..]) {
-                        *out = *word as u8;
+                    let count = out.len().min(bytes - done);
+                    let out = &mut out[..count];
+                    if ways.wide {
+                        for (at, out) in (done..).zip(out) {
+                            *out = (words[at / 2] >> (8 * (at % 2))) as u8;
+                        }
+                    } else {
+                        for (out, word) in out.iter_mut().zip(&words[done..]) {
+                            *out = *word as u8;
+                        }
                     }
                     count
                 });
@@ -1111,8 +1203,10 @@ fn run(parts: MotionParts, link: &'static Link) {
             let answer = if resting && !status.moving && !status.job {
                 match become_another(&mut controller, &settings) {
                     true => {
-                        link.say_chain(settings.profile.extras.chain());
+                        let chain = settings.profile.extras.chain();
+                        link.say_chain(chain.map_or(0, |(count, _)| count));
                         sensors.thermistors = settings.sensors;
+                        (sensors.ohms, sensors.pressed) = (settings.ohms, [false; BUTTONS]);
                         closes = settings.closes;
                         closes_more = settings.profile.closes_more();
                         probe_is_z = settings.profile.probe_is_z();

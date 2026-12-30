@@ -32,7 +32,7 @@ use crate::{
     Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
     Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FIRST_SWITCHES, FanConfig, Feeder,
     FilamentSensor, Filter, Gantry, HEATERS, HeaterConfig, HomeConfig, Kind, LIFTS, Laser,
-    MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Order, PRESSED, Pin, Presses, Probe,
+    MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin, Presses, Probe,
     Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples,
     Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
@@ -68,6 +68,8 @@ pub struct Settings {
     pub unmeasured: bool,
     /// The names of its macros.
     pub names: Names,
+    /// Those of its [buttons](Profile::buttons) that share a wire.
+    pub ohms: [Option<Ohms>; BUTTONS],
 }
 
 /// What is wrong with a machine's settings.
@@ -298,6 +300,12 @@ pub(crate) fn wrong(section: &'static str, key: &'static str, why: Why) -> Wrong
     Wrong { section, key, why }
 }
 
+mod kinds;
+
+use crate::motor::Rows;
+use hs_motion::{Goes, LINES, Line};
+use kinds::{Frame, reach_of};
+
 const AXES: [&str; 3] = ["stepper_x", "stepper_y", "stepper_z"];
 const TOWERS: [&str; 3] = ["stepper_a", "stepper_b", "stepper_c"];
 /// How far a belt goes in one job, in millimetres; and a position that a belt has in
@@ -362,6 +370,11 @@ impl Settings {
             Some("hybrid_corexy") if prints => Kinematics::HybridCoreXy,
             Some("hybrid_corexz") if prints => Kinematics::HybridCoreXz,
             Some("delta") if prints => return Self::delta(config, out),
+            Some("rotary_delta") if prints => return Self::rotary(config, out),
+            Some("deltesian") if prints => return Self::deltesian(config, out),
+            Some("polar") if prints => return Self::polar(config, out),
+            Some("winch") if prints => return Self::winch(config, out),
+            Some("generic_cartesian") if prints => return Self::generic(config, out),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
@@ -459,7 +472,8 @@ impl Settings {
             closes[3] = on;
         }
 
-        let all = Self::others(config, kinematics, steppers, [min, max], out)?;
+        let frame = Frame::new(kinematics, steppers, [min, max], AXES);
+        let all = Self::others(config, frame, out)?;
         let profile = &mut all.profile;
         profile.home = home;
         profile.more.crashes = crashes(config, [home[0].stalls, home[1].stalls])?;
@@ -500,11 +514,33 @@ impl Settings {
     #[inline(never)]
     fn others<'o>(
         config: &Config<'_>,
-        kinematics: Kinematics,
-        steppers: [StepperConfig; 4],
-        [min, max]: [[f32; 3]; 2],
+        frame: Frame<'_>,
         out: &'o mut Option<Self>,
     ) -> Result<&'o mut Self, Wrong> {
+        let Frame {
+            mut kinematics,
+            steppers,
+            min,
+            max,
+            ..
+        } = frame;
+        let mut more = match &frame.generic {
+            Some(generic) => generic.more(config)?,
+            None => frame.more,
+        };
+        let mut rows = frame.generic.as_ref().map(|generic| generic.rows);
+        if config.has(OTHER)
+            && let Some(own) = Rows::of(kinematics)
+        {
+            // The motor of the second carriage goes by Y or Z as well, so it has a line of its own.
+            let steps = stepper(config, OTHER, 0)?.steps_per_mm;
+            more[0] = Some(Line {
+                stepper: motor(4, steps, false),
+                goes: Goes::By(own.share(&own.more[0].unwrap_or_default(), [1.0, 0.0], 0)),
+            });
+            kinematics = Kinematics::Mix(own.first.map(|by| own.share(&by, [1.0, 0.0], 0)));
+            rows = Some(own);
+        }
         let tools = tools(config);
         let prints = tools.has(Kind::Printer);
         let filament = match prints {
@@ -530,23 +566,40 @@ impl Settings {
         // How much faster than the head a motor may have to go.
         let most = match kinematics {
             Kinematics::Cartesian => FASTEST,
-            Kinematics::Delta(_) => {
+            Kinematics::Delta(_) | Kinematics::Rotary(_) | Kinematics::Deltesian(_) => {
                 let finest = steppers[..3].iter().map(|m| m.steps_per_mm);
                 MOST_STEPS / (Round::STEEPEST * finest.fold(0.0, f32::max))
+            }
+            // How fast the bed turns is seen to by itself.
+            Kinematics::Polar(_) => MOST_STEPS / steppers[1].steps_per_mm,
+            Kinematics::Winch(_) => {
+                let finest = steppers[..3].iter().map(|m| m.steps_per_mm);
+                MOST_STEPS / finest.fold(0.0, f32::max)
             }
             // Those that go by two axes, when both of these go as fast.
             _ => {
                 let mix = kinematics.mix().unwrap_or_default();
-                let both = |by: &[i8; 3]| by.iter().filter(|by| **by != 0).count() > 1;
+                let both = |by: &[f32; 3]| by.iter().filter(|by| **by != 0.0).count() > 1;
                 let all = mix.iter().zip(&steppers).filter(|(by, _)| both(by));
-                let finest = all.fold(0.0, |most: f32, (_, motor)| most.max(motor.steps_per_mm));
-                MOST_STEPS / (core::f32::consts::SQRT_2 * finest)
+                let finest = all.fold(0.0, |most: f32, (by, motor)| {
+                    let much = by.iter().map(|by| by * by).sum::<f32>();
+                    most.max(libm::sqrtf(much) * motor.steps_per_mm)
+                });
+                if finest > 0.0 {
+                    MOST_STEPS / finest
+                } else {
+                    FASTEST
+                }
             }
         };
         let speed = max_speed.min(FASTEST).min(most);
         let accel = config.number("printer", "max_accel", 1.0..=100_000.0)?;
         let z_speed = config.number_or("printer", "max_z_velocity", speed, 0.1..=100_000.0)?;
-        let z_accel = config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?;
+        let z_accel = match kinematics {
+            // Klipper has none there.
+            Kinematics::Rotary(_) => accel,
+            _ => config.number_or("printer", "max_z_accel", accel, 1.0..=100_000.0)?,
+        };
         let e = "extruder";
         let turns = turns(config);
         // What Klipper has an extruder do by itself unless it is told: as much as when the
@@ -579,6 +632,7 @@ impl Settings {
                 kinematics,
                 steppers,
                 shapers,
+                more,
                 pressure_advance: config.number_or(e, "pressure_advance", 0.0, 0.0..=2.0)?,
                 pressure_smooth: match prints {
                     // Nothing is late for it then.
@@ -638,7 +692,8 @@ impl Settings {
                 )?,
                 min,
                 max,
-                round: None,
+                round: frame.round,
+                swing: frame.swing,
             },
             start: 0.25,
             patience: 0.1,
@@ -655,8 +710,17 @@ impl Settings {
                 }
             }
         }
-        for (speed, motor) in engine.limits.axis_speed.iter_mut().zip(&steppers) {
-            *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
+        for (i, (speed, motor)) in engine
+            .limits
+            .axis_speed
+            .iter_mut()
+            .zip(&steppers)
+            .enumerate()
+        {
+            // What turns the bed is no motor of X's.
+            if i > 1 || !matches!(kinematics, Kinematics::Polar(_)) {
+                *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
+            }
         }
         let start = [0, 1, 2].map(|i| 0.0f32.clamp(min[i], max[i]));
         if !engine.is_sound(start) {
@@ -683,13 +747,30 @@ impl Settings {
             taken: &mut taken,
             all: [None; MORE_MOTORS],
         };
-        motors.add_joining(kinematics)?;
-        let carriages = carriages(&mut motors, kinematics, [min, max])?;
+        let carriages = match &frame.generic {
+            Some(generic) => {
+                let motor = generic.add(&mut motors)?;
+                let second = generic.second.zip(motor);
+                second
+                    .map(|((section, axis), motor)| {
+                        let first = generic.carriages[axis];
+                        two_on(config, axis, [(first, CARRIAGE), (section, OTHER)], motor)
+                    })
+                    .transpose()?
+            }
+            None => {
+                motors.add_joining(frame.firsts.map(|(section, _)| section))?;
+                if let Kinematics::Winch(_) = kinematics {
+                    motors.add_cables()?;
+                }
+                carriages(&mut motors, kinematics)?
+            }
+        };
         let feeders = match prints {
             true => feeders(config, &mut motors, first, [max_speed, accel])?,
             false => [Some(first), None, None, None],
         };
-        motors.add_named()?;
+        motors.add_named(&mut engine.machine.more)?;
         let motors = motors.all;
         let lifts = 1 + motors
             .iter()
@@ -703,6 +784,8 @@ impl Settings {
                 offset,
                 engine,
                 home_order: [0, 1, 2],
+                firsts: marks_of(&frame),
+                rows,
                 home: [HomeConfig {
                     by_hand: false,
                     stalls: false,
@@ -770,6 +853,7 @@ impl Settings {
             unchecked: config.get("home_secure", "unchecked").is_some() || is_unmeasured,
             unmeasured: is_unmeasured,
             names: Names::NONE,
+            ohms: ohms(config)?,
         });
         all.add_rest(config, taken)?;
         Ok(all)
@@ -882,9 +966,10 @@ impl Settings {
             stepper(config, "extruder", 3)?,
         ];
         // Everything that is not about how it moves is as with any other printer.
-        let all = Self::others(config, Kinematics::Delta(delta), steppers, [min, max], out)?;
+        let mut frame = Frame::new(Kinematics::Delta(delta), steppers, [min, max], TOWERS);
+        frame.round = Some(round);
+        let all = Self::others(config, frame, out)?;
         let profile = &mut all.profile;
-        profile.engine.limits.round = Some(round);
         for (to, home) in profile.home.iter_mut().zip(home.into_iter().flatten()) {
             *to = home;
         }
@@ -1074,12 +1159,17 @@ fn eddy_probe(config: &Config<'_>, section: &str, homes: bool) -> Result<Probe, 
     })
 }
 
+/// Whether Z homes by the probe.
+fn homes_by_probe(config: &Config<'_>) -> bool {
+    let own = kinds::carriage_of(config, 2).unwrap_or("stepper_z");
+    let pin = config.get(own, "endstop_pin");
+    pin.is_some_and(|pin| pin.contains("z_virtual_endstop"))
+}
+
 /// What feels the bed, if anything, and whether its pin is connected to ground when
 /// it does.
 fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
-    let homes = config
-        .get("stepper_z", "endstop_pin")
-        .is_some_and(|pin| pin.contains("z_virtual_endstop"));
+    let homes = homes_by_probe(config);
     if let Some(section) = eddy(config) {
         return Ok(Some((eddy_probe(config, section, homes)?, false)));
     }
@@ -1708,6 +1798,16 @@ impl<'a> Config<'a> {
         let (board, name) = name.split_once(':').unwrap_or(("mcu", name));
         let (board, name) = (board.trim(), name.trim());
         let is_board = |name: &str| self.boards().any(|(it, _)| it == name);
+        // One of a chip that has more of them is told by what that is on.
+        let whole = &text[marks.len()..];
+        let chip = self.chip(board).filter(|_| !is_board(board));
+        let (board, name) = match chip {
+            Some(chip) => (
+                self.get(chip, "i2c_mcu").unwrap_or("mcu").trim(),
+                whole.trim(),
+            ),
+            None => (board, name),
+        };
         // One that is measured beside two others is on their board.
         let board = match is_board(board) {
             true => board,
@@ -1739,6 +1839,21 @@ impl<'a> Config<'a> {
             cycle: None,
             range: None,
             hard: false,
+        })
+    }
+
+    /// The section of a chip that has pins of its own, by what comes before those: `[ads1x1x name]`
+    /// and `[sx1509 name]`. What [`Self::pin`] calls one of them has that before it.
+    pub fn chip(&self, name: &str) -> Option<&'a str> {
+        self.sections().find(|section| {
+            let Some((kind, of)) = section.split_once(' ') else {
+                return false;
+            };
+            match kind {
+                "ads1x1x" => of.trim() == name,
+                "sx1509" => name.strip_prefix("sx1509_") == Some(of.trim()),
+                _ => false,
+            }
         })
     }
 
@@ -1876,6 +1991,10 @@ impl Config<'_> {
         let board = name
             .split_once(':')
             .map_or("mcu", |(board, _)| board.trim());
+        let board = match self.chip(board) {
+            Some(chip) => self.get(chip, "i2c_mcu").unwrap_or("mcu").trim(),
+            None => board,
+        };
         self.boards().any(|(it, _)| it == board) || self.behind(board).is_some()
     }
 }
@@ -1919,11 +2038,7 @@ fn wired(
             tacho(config, section, 2 + i)?;
         }
     }
-    let ends = match config.has(TOWERS[0]) {
-        true => TOWERS,
-        false => AXES,
-    };
-    for (i, section) in ends.into_iter().enumerate() {
+    for (i, section) in ends_of(config).into_iter().enumerate() {
         let does = Does::Feels(i as u8);
         let pin = config.get(section, "endstop_pin").unwrap_or("");
         if i < 2 && pin.starts_with("probe:") {
@@ -1956,8 +2071,7 @@ fn wired(
     {
         config.found(probe, "smart_effector", "pin");
     }
-    let homes = config.get("stepper_z", "endstop_pin");
-    let homes = homes.is_some_and(|pin| pin.contains("z_virtual_endstop"));
+    let homes = homes_by_probe(config);
     let weighs = Does::Weighs(if homes { 2 } else { 3 });
     if let Some(section) = eddy(config) {
         // It has no pin of its own.
@@ -2152,6 +2266,72 @@ fn unmeasured(config: &Config<'_>, kinematics: Kinematics) -> Result<[Option<f32
     Ok(out)
 }
 
+/// The sections that have the switches of X, Y and Z, or what stands for those.
+pub fn ends_of<'a>(config: &Config<'a>) -> [&'a str; 3] {
+    match config.get("printer", "kinematics") {
+        Some("delta" | "rotary_delta" | "winch") => TOWERS,
+        Some("deltesian") => ["stepper_left", "stepper_y", "stepper_right"],
+        Some("polar") => ["stepper_arm", "", "stepper_z"],
+        Some("generic_cartesian") => {
+            [0, 1, 2].map(|axis| kinds::carriage_of(config, axis).unwrap_or(""))
+        }
+        _ => AXES,
+    }
+}
+
+/// The sections of [`Profile::motors`], in their order, and those with the switches that they stop
+/// at.
+pub fn motors_of<'a>(config: &Config<'a>) -> [Option<[&'a str; 2]>; MORE_MOTORS] {
+    let mut out = [None; MORE_MOTORS];
+    let mut free = out.iter_mut();
+    let mut add = |section: &'a str, ends: &'a str| {
+        if let Some(to) = free.next() {
+            *to = Some([section, ends]);
+        }
+    };
+    let of = |section: &str| config.sections().find(|other| *other == section);
+    let generic = config.get("printer", "kinematics") == Some("generic_cartesian");
+    if let Some(generic) = generic.then(|| kinds::Generic::read(config).ok()).flatten() {
+        generic
+            .others()
+            .for_each(|[section, ends]| add(section, ends));
+    } else {
+        for (_, section) in MORE {
+            let first = section.trim_end_matches(|c: char| c.is_ascii_digit());
+            let there = of(section).filter(|_| config.has(first));
+            there.into_iter().for_each(|section| add(section, section));
+        }
+        let winch = config.get("printer", "kinematics") == Some("winch");
+        let cables = kinds::CABLES.into_iter().filter(|_| winch).map_while(of);
+        cables.for_each(|section| add(section, section));
+        of(OTHER)
+            .into_iter()
+            .for_each(|section| add(section, section));
+    }
+    for head in HEADS.into_iter().map_while(of) {
+        let own = ["step_pin", "dir_pin", "rotation_distance"];
+        if own.iter().any(|key| config.get(head, key).is_some()) {
+            add(head, head);
+        }
+    }
+    for section in config.sections() {
+        let kind = section.split_once(' ').map(|(kind, _)| kind);
+        if kind.is_some_and(|kind| NAMED.contains(&kind)) {
+            add(section, section);
+        }
+    }
+    out
+}
+
+/// What the first motors of X, Y, Z and the extruder are called.
+fn marks_of(frame: &Frame<'_>) -> [[u64; 2]; 4] {
+    let [x, y, z] = frame.firsts.map(|(section, _)| section);
+    [x, y, z, "extruder"].map(|section| {
+        let bare = section.split_once(' ').map_or(section, |(_, name)| name);
+        [section, bare.trim()].map(|name| Words::mark(name.as_bytes()))
+    })
+}
+
 fn turn(steps: f32) -> f32 {
     TURN.max(steps / 2500.0)
 }
@@ -2267,6 +2447,46 @@ fn take_pin(text: &str, taken: &mut u64) -> Result<u8, Why> {
 /// The pin of a button, if it is on this chip, and whether that is low while somebody presses it.
 type Button = (Option<u8>, bool);
 
+/// Those of them that share a wire.
+fn ohms(config: &Config<'_>) -> Result<[Option<Ohms>; BUTTONS], Wrong> {
+    const SECTION: &str = "gcode_button";
+    let mut out = [None; BUTTONS];
+    let is_it = |section: &&str| section.split_ascii_whitespace().next() == Some(SECTION);
+    for (to, section) in out.iter_mut().zip(config.sections().filter(is_it)) {
+        if config.get(section, "analog_range").is_none() {
+            continue;
+        }
+        let no = |why| wrong(SECTION, "analog_range", why);
+        let mut all = config.pieces(section, "analog_range").map(str::parse);
+        let (Some(Ok(least)), Some(Ok(most)), None) = (all.next(), all.next(), all.next()) else {
+            return Err(no(Why::Number));
+        };
+        let pin = config.get(section, "pin").unwrap_or("");
+        let pin = match config.is_on_board(pin) {
+            true => None,
+            false => {
+                let bare = pin.trim_start_matches(['^', '~', '!', ' ']);
+                let number = bare.strip_prefix("gpio").and_then(|n| n.parse().ok());
+                let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
+                let at = at.ok_or(wrong(SECTION, "pin", Why::Unsupported))?;
+                // What says how warm something is needs it for itself.
+                let mut others = config.sections();
+                if others.any(|other| config.get(other, "sensor_pin") == Some(bare)) {
+                    return Err(wrong(SECTION, "pin", Why::Clash));
+                }
+                Some(at as u8)
+            }
+        };
+        let pullup = "analog_pullup_resistor";
+        *to = Some(Ohms {
+            pin,
+            is: [least, most],
+            pullup: config.number_in(section, SECTION, pullup, 4_700.0, 0.001..=1e9)?,
+        });
+    }
+    Ok(out)
+}
+
 /// `[gcode_button name]`: the pins, and whether they are low while somebody presses.
 fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTTONS], Wrong> {
     const SECTION: &str = "gcode_button";
@@ -2290,10 +2510,17 @@ fn buttons(config: &Config<'_>, taken: &mut u64) -> Result<[Option<Button>; BUTT
         let pin = config.get(section, "pin");
         let pin = pin.ok_or(wrong(SECTION, "pin", Why::Missing))?;
         let there = config.is_on_board(pin);
-        // Several on one wire, told apart by their resistors. This chip has nothing for that.
-        if config.get(section, "analog_range").is_some()
-            && !(there && analog(config, section).is_some())
-        {
+        // Several on one wire are told apart by their resistors: [`ohms`].
+        let is_shared = config.get(section, "analog_range").is_some();
+        if is_shared && i < DOOR {
+            if there {
+                let does = Does::Feels((FIRST_SWITCHES + MORE_MOTORS + i) as u8);
+                config.found(does, section, "pin");
+            }
+            *to = Some((None, true));
+            continue;
+        }
+        if is_shared && !(there && analog(config, section).is_some()) {
             return Err(wrong(SECTION, "analog_range", Why::Unsupported));
         }
         let number = match there {
@@ -2323,6 +2550,8 @@ const NAMED: [&str; 2] = ["extruder_stepper", "manual_stepper"];
 /// The other print heads.
 const HEADS: [&str; EXTRUDERS - 1] = ["extruder1", "extruder2", "extruder3"];
 const OTHER: &str = "dual_carriage";
+/// What `generic_cartesian` calls what moves along an axis.
+const CARRIAGE: &str = "carriage";
 
 /// Every motor but the first four. The pins that they need are taken then.
 struct Motors<'a, 'c> {
@@ -2340,7 +2569,8 @@ impl Motors<'_, '_> {
         known: &'static str,
         line: u8,
         role: Role,
-        first: Option<&str>,
+        // The section that has its switch, and one that may have the same.
+        (ends, first): (&str, Option<&str>),
     ) -> Result<u8, Wrong> {
         let config = self.config;
         let turn = steps_in_a_turn_of(config, section, known)?;
@@ -2357,25 +2587,25 @@ impl Motors<'_, '_> {
             let text = config.get(section, key).ok_or(missing(key))?;
             take_pin(text, self.taken).map_err(|why| wrong(known, key, why))
         };
-        let there = |key| {
+        let there = |section: &str, key| {
             let pin = config.get(section, key);
             pin.is_some_and(|pin| config.is_on_board(pin))
         };
         // On a board of the machine's own they are for `hs-boards` to read.
-        let pins = match there("step_pin") {
+        let pins = match there(section, "step_pin") {
             true => None,
             false => Some([pin("step_pin")?, pin("dir_pin")?]),
         };
         let free = self.all.iter().position(Option::is_none);
         let free = free.ok_or(wrong(known, "step_pin", Why::Unsupported))?;
-        let own = config.get(section, "endstop_pin");
+        let own = config.get(ends, "endstop_pin");
         let own = own.filter(|pin| !pin.contains("virtual_endstop"));
         let shared = first.and_then(|first| config.get(first, "endstop_pin"));
         let switch = match own.filter(|own| Some(*own) != shared) {
             None => None,
-            Some(_) if there("endstop_pin") => {
+            Some(_) if there(ends, "endstop_pin") => {
                 let does = Does::Feels((FIRST_SWITCHES + free) as u8);
-                config.found(does, section, "endstop_pin");
+                config.found(does, ends, "endstop_pin");
                 Some((None, is_reversed(own)))
             }
             Some(own) => {
@@ -2390,7 +2620,12 @@ impl Motors<'_, '_> {
             marks: [section, bare.trim()].map(|name| Words::mark(name.as_bytes())),
             role,
             line,
-            turned: turned != self.steppers[usize::from(line)].reversed,
+            // A line of its own has nobody's direction.
+            turned: turned
+                != self
+                    .steppers
+                    .get(usize::from(line))
+                    .is_some_and(|m| m.reversed),
             steps,
             turn,
             pins,
@@ -2400,12 +2635,8 @@ impl Motors<'_, '_> {
     }
 
     /// Those that go together with the first of their line.
-    fn add_joining(&mut self, kinematics: Kinematics) -> Result<(), Wrong> {
+    fn add_joining(&mut self, firsts: [&str; 3]) -> Result<(), Wrong> {
         let config = self.config;
-        let firsts = match kinematics {
-            Kinematics::Delta(_) => TOWERS,
-            _ => AXES,
-        };
         for (line, section) in MORE {
             let first = firsts[usize::from(line)];
             // Klipper counts on from one until there is none.
@@ -2426,13 +2657,26 @@ impl Motors<'_, '_> {
                     return Err(wrong(section, "rotation_distance", Why::Clash));
                 }
             }
-            self.add(section, section, line, Role::Joins, Some(first))?;
+            self.add(section, section, line, Role::Joins, (section, Some(first)))?;
+        }
+        Ok(())
+    }
+
+    /// Those of the cables beyond the first three.
+    fn add_cables(&mut self) -> Result<(), Wrong> {
+        for (i, section) in kinds::CABLES.into_iter().enumerate() {
+            if !self.config.has(section) {
+                break;
+            }
+            self.add(section, section, 4 + i as u8, Role::Joins, (section, None))?;
         }
         Ok(())
     }
 
     /// Those with a name.
-    fn add_named(&mut self) -> Result<(), Wrong> {
+    /// Those that people give a name. One that nothing else takes along gets a line of its own as
+    /// long as there are any, and has to share that of the filament otherwise.
+    fn add_named(&mut self, more: &mut [Option<Line>; LINES]) -> Result<(), Wrong> {
         let config = self.config;
         for section in config.sections() {
             let Some((kind, _)) = section.split_once(' ') else {
@@ -2463,7 +2707,19 @@ impl Motors<'_, '_> {
                     ],
                 ),
             };
-            self.add(section, known, 3, role, None)?;
+            let own = matches!(role, Role::Manual(..))
+                .then(|| more.iter().position(Option::is_none))
+                .flatten();
+            let line = own.map_or(3, |own| (self.steppers.len() + own) as u8);
+            self.add(section, known, line, role, (section, None))?;
+            if let Some(own) = own
+                && let Some(added) = self.all.iter().flatten().last()
+            {
+                more[own] = Some(Line {
+                    stepper: motor(line, added.steps, false),
+                    goes: Goes::Alone,
+                });
+            }
         }
         Ok(())
     }
@@ -2474,7 +2730,6 @@ impl Motors<'_, '_> {
 fn carriages(
     motors: &mut Motors<'_, '_>,
     kinematics: Kinematics,
-    [min, max]: [[f32; 3]; 2],
 ) -> Result<Option<Carriages>, Wrong> {
     let config = motors.config;
     if !config.has(OTHER) {
@@ -2486,38 +2741,63 @@ fn carriages(
         Some(_) => return Err(wrong(OTHER, "axis", Why::Unsupported)),
         None => return Err(wrong(OTHER, "axis", Why::Missing)),
     };
-    // The motors of the others move both axes.
-    if kinematics != Kinematics::Cartesian {
-        return Err(wrong("printer", "kinematics", Why::Unsupported));
-    }
-    let own = [
-        config.number_or(OTHER, "position_min", 0.0, -FAR..=FAR)?,
-        config.number(OTHER, "position_max", -FAR..=FAR)?,
-    ];
-    let first = [min[axis], max[axis]];
-    if own[1] - own[0] < 10.0 {
-        return Err(wrong(OTHER, "position_max", Why::Clash));
-    }
-    let (home, _) = switch(config, OTHER, own[0], own[1])?;
-    let (of_first, _) = switch(config, AXES[axis], first[0], first[1])?;
-    if home.by_hand || of_first.by_hand {
-        return Err(wrong(OTHER, "endstop_pin", Why::NoSwitch));
-    }
-    let usual = fabsf(first[0] - own[0]).min(fabsf(first[1] - own[1]));
-    let motor = motors.add(OTHER, OTHER, axis as u8, Role::Carriage, None)?;
+    // With Klipper those are the only ones that can have them.
+    let line = match kinematics {
+        Kinematics::Cartesian => axis,
+        Kinematics::Mix(_) if axis == 0 => 4,
+        _ => return Err(wrong("printer", "kinematics", Why::Unsupported)),
+    };
+    let motor = motors.add(OTHER, OTHER, line as u8, Role::Carriage, (OTHER, None))?;
     let main = motors.steppers[axis].steps_per_mm;
-    let same =
-        motors.all[usize::from(motor) - 4].is_some_and(|m| fabsf(m.steps / main - 1.0) < 1e-5);
+    let same = line == 4
+        || motors.all[usize::from(motor) - 4].is_some_and(|m| fabsf(m.steps / main - 1.0) < 1e-5);
     if !same {
         return Err(wrong(OTHER, "rotation_distance", Why::Clash));
     }
-    Ok(Some(Carriages {
+    two_on(
+        config,
+        axis,
+        [(AXES[axis], AXES[axis]), (OTHER, OTHER)],
+        motor,
+    )
+    .map(Some)
+}
+
+/// Two carriages on an axis, of which the second has this motor: their sections, and what these are
+/// called if one is wrong.
+fn two_on(
+    config: &Config<'_>,
+    axis: usize,
+    [first, second]: [(&str, &'static str); 2],
+    motor: u8,
+) -> Result<Carriages, Wrong> {
+    let of = |(section, known): (&str, &'static str)| {
+        let (low, high) = reach_of(config, section, known)?;
+        let (home, _) = switch_of(config, section, known, [low, high], false)?;
+        match home.by_hand {
+            true => Err(wrong(known, "endstop_pin", Why::NoSwitch)),
+            false => Ok((home, [low, high])),
+        }
+    };
+    let names = [first.0, second.0];
+    let ((of_first, first), (home, own)) = (of(first)?, of(second)?);
+    let (section, known) = second;
+    let usual = fabsf(first[0] - own[0]).min(fabsf(first[1] - own[1]));
+    // As Klipper has it: without `stepper_`, or the name behind the kind.
+    let name = |section: &str| {
+        let bare = section
+            .split_once(' ')
+            .map_or(section, |(_, name)| name.trim());
+        Words::mark(bare.strip_prefix("stepper_").unwrap_or(bare).as_bytes())
+    };
+    Ok(Carriages {
+        marks: [name(names[0]), name(names[1])],
         axis: axis as u8,
         motor,
         reach: [first, own],
         home: [of_first, home],
-        apart: config.number_or(OTHER, "safe_distance", usual, 0.0..=FAR)?,
-    }))
+        apart: config.number_in(section, known, "safe_distance", usual, 0.0..=FAR)?,
+    })
 }
 
 /// How filament is pushed into each nozzle but the first, of which this is.
@@ -2538,7 +2818,7 @@ fn feeders(
             .iter()
             .any(|key| config.get(e, key).is_some())
         {
-            true => Some(motors.add(e, e, 3, Role::Extruder(i as u8 + 1), None)?),
+            true => Some(motors.add(e, e, 3, Role::Extruder(i as u8 + 1), (e, None))?),
             false => None,
         };
         let steps = motor
@@ -2701,10 +2981,23 @@ fn switch(
     min: f32,
     max: f32,
 ) -> Result<(HomeConfig, bool), Wrong> {
-    let pin = switch_pin(config, axis);
+    switch_of(config, axis, axis, [min, max], axis == "stepper_z")
+}
+
+/// The same of a section that has a name that people give it, `known` if it is wrong. `is_z` if it is
+/// Z's.
+fn switch_of(
+    config: &Config<'_>,
+    section: &str,
+    axis: &'static str,
+    [min, max]: [f32; 2],
+    is_z: bool,
+) -> Result<(HomeConfig, bool), Wrong> {
+    let or = |key, usual, range| config.number_in(section, axis, key, usual, range);
+    let pin = switch_pin(config, section, is_z);
     let by_hand = is_none(pin);
     // How high a nozzle is a hand cannot say well enough, before every first layer.
-    let vague = by_hand && axis == "stepper_z" && tools(config).has(Kind::Printer);
+    let vague = by_hand && is_z && tools(config).has(Kind::Printer);
     let stalls = pin.and_then(|pin| {
         let (kind, motor) = pin.split_once(':')?.0.trim().split_once('_')?;
         feels_itself(config, pin)?;
@@ -2718,13 +3011,13 @@ fn switch(
         return Err(wrong(axis, "endstop_pin", Why::NoSwitch));
     }
     let pin = stalls.or(pin);
-    let end = config.get(axis, "homing_positive_dir");
+    let end = config.get(section, "homing_positive_dir");
     let what = if axis == "stepper_x" {
         "end-x"
     } else {
         "end-y"
     };
-    let at = if axis != "stepper_z" && config.is_unmeasured(what) {
+    let at = if !is_z && config.is_unmeasured(what) {
         // Which end it is at has to be known all the same. As if it were right at the
         // edge of the bed, until somebody has measured.
         match end {
@@ -2733,7 +3026,10 @@ fn switch(
             None => return Err(wrong(axis, "homing_positive_dir", Why::Missing)),
         }
     } else {
-        config.number(axis, "position_endstop", -FAR..=FAR)?
+        if config.get(section, "position_endstop").is_none() {
+            return Err(wrong(axis, "position_endstop", Why::Missing));
+        }
+        or("position_endstop", 0.0, -FAR..=FAR)?
     };
     if !(min..=max).contains(&at) {
         return Err(wrong(axis, "position_endstop", Why::Clash));
@@ -2745,24 +3041,24 @@ fn switch(
         None if at >= max - quarter => true,
         None => return Err(wrong(axis, "position_endstop", Why::Clash)),
     };
-    let fast = config.number_or(axis, "homing_speed", 5.0, 0.1..=500.0)?;
+    let fast = or("homing_speed", 5.0, 0.1..=500.0)?;
     let home = HomeConfig {
         by_hand,
         stalls: stalls.is_some(),
         at_max,
         at,
         fast,
-        slow: config.number_or(axis, "second_homing_speed", fast / 2.0, 0.05..=500.0)?,
-        back_off: config.number_or(axis, "homing_retract_dist", 5.0, 0.0..=50.0)?,
+        slow: or("second_homing_speed", fast / 2.0, 0.05..=500.0)?,
+        back_off: or("homing_retract_dist", 5.0, 0.0..=50.0)?,
     };
     Ok((home, is_reversed(pin)))
 }
 
 /// The pin of an axis's switch. X and Y may have the probe for one, `probe:y_virtual_endstop`,
 /// if that is on the print head's board: it is the nozzle then, which feels being pushed.
-fn switch_pin<'a>(config: &Config<'a>, axis: &str) -> Option<&'a str> {
+fn switch_pin<'a>(config: &Config<'a>, axis: &str, is_z: bool) -> Option<&'a str> {
     let pin = config.get(axis, "endstop_pin");
-    if axis == "stepper_z" || !pin?.starts_with("probe:") {
+    if is_z || !pin?.starts_with("probe:") {
         return pin;
     }
     let probe = ["probe", "smart_effector"].iter().find_map(|section| {
@@ -3063,8 +3359,8 @@ impl Pins {
 const SERVOS: usize = 2;
 
 /// The sections of these, for what is said if something is wrong with one.
-const KNOWN: [&str; 14] = {
-    let mut all = ["static_digital_output"; 14];
+const KNOWN: [&str; crate::KINDS.len()] = {
+    let mut all = ["static_digital_output"; crate::KINDS.len()];
     let mut i = 0;
     while i < crate::KINDS.len() {
         all[i] = crate::KINDS[i];
@@ -3279,14 +3575,43 @@ fn extras(
                     return Err(no("pin", Why::Clash));
                 }
                 let count = or("chain_count", 1.0, 1.0..=300.0)? as u16;
-                // Klipper takes one for each light. Here they are all alike.
-                let name = config.get(section, "color_order").unwrap_or("GRB");
-                let mut names = name.split(',').map(str::trim);
-                let name = names.next().unwrap_or("");
-                let order = order(name).filter(|_| names.all(|other| other == name));
+                // One for all of them, or one for each.
+                let names = config.get(section, "color_order");
+                let names = names.map_or(1, |names| names.split(',').count());
+                if names != 1 && names != usize::from(count) {
+                    return Err(no("color_order", Why::Clash));
+                }
+                let orders = (0..count.into()).map(|k| config.order(section, k));
+                let mut orders = orders.enumerate();
+                let wrong = orders.find(|(_, order)| order.is_none());
+                let order = config.order(section, 0).filter(|_| wrong.is_none());
                 let order = order.ok_or(no("color_order", Why::Unsupported))?;
                 config.found(Does::Chain(i as u8, count, order), section, "pin");
                 What::Chain(count, order, colour()?, !is_on_board)
+            }
+            "dotstar" | "pca9533" | "pca9632" => {
+                // For `hs-boards` to read. This chip has nothing that they could be on.
+                let (key, is_there) = match kind {
+                    "dotstar" => {
+                        let pin = config.get(section, "data_pin");
+                        let pin = pin.ok_or(no("data_pin", Why::Missing))?;
+                        ("data_pin", config.is_on_board(pin))
+                    }
+                    _ => {
+                        let name = config.get(section, "i2c_mcu").unwrap_or("mcu").trim();
+                        ("i2c_mcu", config.boards().any(|(board, _)| board == name))
+                    }
+                };
+                if !is_there {
+                    return Err(no(key, Why::Unsupported));
+                }
+                let count = match kind {
+                    "dotstar" => or("chain_count", 1.0, 1.0..=300.0)? as u16,
+                    _ => 1,
+                };
+                let order = config.order(section, 0);
+                let order = order.ok_or(no("color_order", Why::Unsupported))?;
+                What::Chain(count, order, colour()?, false)
             }
             "servo" => {
                 let least = or("minimum_pulse_width", 0.001, 0.0001..=0.019)?;
@@ -3385,6 +3710,30 @@ pub fn sensor_of(config: &Config<'_>, section: &str, known: &'static str) -> Res
     let at = SENSE_PINS.iter().position(|pin| Some(*pin) == number);
     at.map(|at| at + 2)
         .ok_or(wrong(known, "sensor_pin", Why::Unsupported))
+}
+
+impl<'a> Config<'a> {
+    /// The sections of [`Extras::all`](crate::Extras), in their order.
+    pub fn extras(&self) -> impl Iterator<Item = &'a str> {
+        extra_sections(self.0)
+    }
+
+    /// In which order this one of the lights of a section wants its colours, counted from zero.
+    pub fn order(&self, section: &str, light: usize) -> Option<Order> {
+        let usual = match section.split_ascii_whitespace().next() {
+            Some("neopixel") => "GRB",
+            // Klipper asks nobody.
+            Some("dotstar" | "pca9533") => return order("RGBW"),
+            _ => "RGBW",
+        };
+        let names = self.get(section, "color_order").unwrap_or(usual);
+        let mut names = names.split(',').map(str::trim);
+        let first = names.next()?;
+        order(match light {
+            0 => first,
+            _ => names.nth(light - 1).unwrap_or(first),
+        })
+    }
 }
 
 /// In which order a light wants its colours: `GRB`, say.
@@ -3671,7 +4020,7 @@ mod tests {
         let wrongs = [
             (
                 "kinematics: cartesian",
-                "kinematics: polar",
+                "kinematics: hexapod",
                 "printer",
                 "kinematics",
                 Why::Unsupported,

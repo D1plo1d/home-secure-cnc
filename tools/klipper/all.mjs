@@ -45,6 +45,45 @@ horizontal_move_z: 1
 #*# 	3207826.512, -10.5, 0.12
 #*# 	3190826.512, -9.5, 0.11
 `],
+  "more-chips.cfg": ["printer-biqu-b1-se-plus-2022.cfg", [], `
+[pca9533 bar]
+i2c_bus: i2c1_PB6_PB7
+[pca9632 logo]
+i2c_software_scl_pin: PB8
+i2c_software_sda_pin: PB9
+color_order: BGRW
+[dotstar dots]
+data_pin: PE1
+clock_pin: PE2
+chain_count: 7
+[neopixel chain]
+pin: PE3
+chain_count: 3
+color_order: GRB, GRBW, RGB
+[sx1509 more]
+[output_pin lamp]
+pin: !sx1509_more:PIN_3
+[ads1x1x volts]
+chip: ADS1115
+[temperature_sensor inlet]
+sensor_type: Generic 3950
+sensor_pin: volts:AIN0
+[static_pwm_clock beat]
+pin: PE5
+frequency: 1000
+[samd_sercom one]
+sercom: sercom1
+tx_pin: PE6
+clk_pin: PE7
+[gcode_button up]
+pin: PA5
+analog_range: 900, 1100
+press_gcode: M117 up
+[gcode_button down]
+pin: PA5
+analog_range: 2100, 2300
+press_gcode: M117 down
+`],
 };
 const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
 for (const [name, [base, gone, there]] of Object.entries(MORE)) {

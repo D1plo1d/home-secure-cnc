@@ -6,7 +6,8 @@
     compare.py seed <number> [dir]   one of them, in more detail, and kept in a directory
     compare.py bends [first] [count] the same with objects left out, skew, a bed that leans and
                                      towers to find a setting with; and `bend <number> [dir]`
-    compare.py ways [first] [count]  the first again, on CoreXZ and the hybrids of CoreXY and CoreXZ
+    compare.py ways [first] [count]  the first again, on each of the machines that few people have:
+                                     CoreXZ, hybrids, polar, winch and so on
     compare.py job <printer.cfg> <job.gcode> [X Y Z]
 
 Both get the same printer.cfg and the same G-code. Klipper (`reference.py`) says when its
@@ -28,6 +29,7 @@ import numpy as np
 
 import printers
 from motion import SHARE, Motion
+from ways import head, mark, setting, ways
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -40,6 +42,17 @@ REST = "G4 P2000"
 CLOSE = 5e-6
 DRIFT = 2e-6
 PLACE = 0.001
+# Machines that hardly any printer is.
+WAYS = (
+    "corexz",
+    "hybrid_corexy",
+    "hybrid_corexz",
+    "rotary_delta",
+    "deltesian",
+    "polar",
+    "winch",
+    "generic_cartesian",
+)
 # To count by: from a thousandth of a µs or µm on, each a hundredth more than the last.
 SIZES = 1.01 ** np.arange(-700, 1800)
 
@@ -72,63 +85,6 @@ def without(config, *sections):
     return "\n".join(kept) + "\n"
 
 
-def setting(config, section, key, otherwise=None):
-    inside = False
-    for line in config.splitlines():
-        if line.startswith("["):
-            inside = line == f"[{section}]"
-        elif inside and line.split(":")[0].strip() == key:
-            return line.split(":", 1)[1].strip()
-    return otherwise
-
-
-def towers(config):
-    """Where a delta's towers stand, and how long the arm of each is."""
-    radius = float(setting(config, "printer", "delta_radius"))
-    first = setting(config, "stepper_a", "arm_length")
-    for name, angle in zip("abc", (210, 330, 90)):
-        section = f"stepper_{name}"
-        angle = np.radians(float(setting(config, section, "angle", angle)))
-        arm = float(setting(config, section, "arm_length", first))
-        yield (radius * np.cos(angle), radius * np.sin(angle)), arm
-
-
-# So much of X, Y and Z for each motor.
-MIXES = {
-    "corexy": [[1, 1, 0], [1, -1, 0], [0, 0, 1]],
-    "corexz": [[1, 0, 1], [0, 1, 0], [1, 0, -1]],
-    "hybrid_corexy": [[1, -1, 0], [0, 1, 0], [0, 0, 1]],
-    "hybrid_corexz": [[1, 0, -1], [0, 1, 0], [0, 0, 1]],
-}
-
-
-def head(config, stands):
-    """Where the head is with the motors there, for Klipper to begin from the same."""
-    a, b, c = stands
-    kinematics = setting(config, "printer", "kinematics")
-    if kinematics in MIXES:
-        return [float(v) for v in np.linalg.solve(np.array(MIXES[kinematics], float), [a, b, c])]
-    if kinematics != "delta":
-        return [a, b, c]
-    places, arms = zip(*towers(config))
-    spheres, arms = np.column_stack([places, [a, b, c]]), np.array(arms)
-    # The lower of the two places that are an arm's length from all three.
-    x = spheres[1] - spheres[0]
-    d = np.linalg.norm(x)
-    x /= d
-    y = spheres[2] - spheres[0]
-    i = x @ y
-    y = y - i * x
-    j = np.linalg.norm(y)
-    y /= j
-    z = np.cross(x, y)
-    u = (arms[0] ** 2 - arms[1] ** 2 + d * d) / (2 * d)
-    v = (arms[0] ** 2 - arms[2] ** 2 + i * i + j * j - 2 * i * u) / (2 * j)
-    w = np.sqrt(arms[0] ** 2 - u * u - v * v)
-    both = [spheres[0] + u * x + v * y + s * w * z for s in (1, -1)]
-    return list(min(both, key=lambda p: p[2]))
-
-
 def record(klipper, config, job, at, place):
     """Runs a job on both. Returns the steps of each motor of both, how Print Secure went
     and Klipper's plan."""
@@ -153,12 +109,15 @@ def record(klipper, config, job, at, place):
     if not told["done"]:
         raise RuntimeError(f"Print Secure: {told}")
     words = np.fromfile(out, "<u8")
+    # In the order that Print Secure has them: those of its first lines, the extruder, and more.
+    marks = [name for name, _ in told["named"]]
+    all_ways = sorted(ways(config), key=lambda way: marks.index(mark(way.name)))
     us = []
-    for motor in range(4):
+    for motor in [0, 1, 2, 3, *(marks.index(mark(way.name)) for way in all_ways[3:])]:
         of = words[(words >> 1 & 15) == motor]
         us.append(((of >> 5) / 1e6, np.where(of & 1, 1, -1)))
     # Klipper begins with its motors at the same places between two steps.
-    x, y, z = head(config, told["stands"][:3])
+    x, y, z = head(all_ways, told["stands"][:3], at)
     with open(name, "w") as file:
         file.write(f"SET_KINEMATIC_POSITION X={x:.9f} Y={y:.9f} Z={z:.9f}\nG90\n")
         file.write("G1 X{:.4f} Y{:.4f} Z{:.4f} F600\n".format(*at))
@@ -168,18 +127,30 @@ def record(klipper, config, job, at, place):
     if said != "ok":
         raise RuntimeError(f"Klipper: {said}")
     with np.load(npz) as found:
-        them = [(np.abs(found[m]), np.sign(found[m]).astype(int)) for m in "xyze"]
+        names = [way.name for way in all_ways]
+        them = [
+            (np.abs(found[m]), np.sign(found[m]).astype(int))
+            for m in [*names[:3], "extruder", *names[3:]]
+        ]
         plan = found["plan"]
-        kinematics = setting(config, "printer", "kinematics")
         motion = Motion(
             plan,
             (found["shaped"], found["shapers"]),
             (found["smoothed"], found["smooth"]),
-            list(towers(config)) if kinematics == "delta" else None,
-            MIXES.get(kinematics),
+            all_ways,
         )
-    # Where the motors stood when both began.
+    turn, fine = (float(setting(config, "extruder", k)) for k in ("rotation_distance", "microsteps"))
+    motion.length = [way.length for way in all_ways]
+    motion.length.insert(3, turn / 200 / fine)
+    # Where the motors stood when both began. Klipper begins with those that are not the first
+    # three wherever the head has them, and Print Secure at a whole step.
     motion.stands = [*(told["stands"][:3]), 0.0]
+    motion.theirs = list(motion.stands)
+    for way in all_ways[3:]:
+        line = told["named"][marks.index(mark(way.name))][1]
+        near = told["stands"][line] if line < 4 else told["others"][line - 4]
+        motion.stands.append(near)
+        motion.theirs.append(float(way.goes(lambda k: (x, y, z)[k])))
     begins = plan[:, 0]
     ends = begins + plan[:, 1:4].sum(axis=1)
     rests = np.flatnonzero(begins[1:] - ends[:-1] > 1.0)
@@ -239,14 +210,6 @@ def apart(us, them):
     return int(np.abs(begin + path).max())
 
 
-def lengths(config):
-    """How far a step of each motor goes, in millimetres."""
-    names = "abc" if setting(config, "printer", "kinematics") == "delta" else "xyz"
-    for section in [*(f"stepper_{name}" for name in names), "extruder"]:
-        turn = float(setting(config, section, "rotation_distance"))
-        yield turn / 200 / float(setting(config, section, "microsteps"))
-
-
 def gains(plan, begin):
     """How much sooner Klipper is by then than its own rules have it, in seconds.
 
@@ -267,14 +230,15 @@ def settle(us, shift, begin, motion):
     """What is still wrong with how much later ours are, by the first steps of all motors: a
     quick one tells the time better than a slow one."""
     late, speed = [np.zeros(0)], [np.zeros(0)]
-    for i, (t, d, n) in enumerate(us):
+    for i, (t, d, n) in enumerate(us[:4]):
         t, d = begin + t[:400] - shift, d[:400]
         if len(t) < 2:
             continue
         there, before, after = (motion.motor(i, t + by) for by in (0, -5e-6, 5e-6))
         going = (after - before) / 1e-5
         steady = np.r_[False, d[1:] == d[:-1]] & (np.abs(going) > 1.0)
-        off = there - motion.stands[i] - (n[:400] - 0.5 * d) * motion.length[i]
+        off = motion.wrap(i, there - motion.stands[i] - (n[:400] - 0.5 * d) * motion.length[i])
+        going = motion.wrap(i, after - before) / 1e-5
         late.append(off[steady] / going[steady])
         speed.append(np.abs(going[steady]))
     late, speed = np.concatenate(late), np.concatenate(speed)
@@ -287,8 +251,8 @@ def settle(us, shift, begin, motion):
     return found if abs(found) < 2e-4 else 0.0
 
 
-def compare(us, them, scenes, motion, length):
-    """What is different in each scene. `length` is that of each motor's steps."""
+def compare(us, them, scenes, motion):
+    """What is different in each scene."""
     ours, theirs = parts(us), parts(them)
     found = []
     # The first of Klipper's is only its way to the place where the job begins, which it may
@@ -297,7 +261,6 @@ def compare(us, them, scenes, motion, length):
         theirs = theirs[1:]
     if len(theirs) != len(ours):
         raise RuntimeError(f"{len(ours)} scenes, {len(theirs)} of Klipper's")
-    motion.length = length
     us, them = ([(t, d, np.cumsum(d)) for t, d in motors] for motors in (us, them))
     for index, ((a0, a1), (b0, b1)) in enumerate(zip(ours, theirs)):
 
@@ -307,7 +270,7 @@ def compare(us, them, scenes, motion, length):
 
         us_now = [cut(m, a0, a1) for m in us]
         them_now = [cut(m, b0, b1) for m in them]
-        matches = [match(a, b) for a, b in zip(us_now, them_now)]
+        matches = [match(a, b) for a, b in zip(us_now[:4], them_now)]
         # Everything is as late as the slowest filter, by design.
         begin = np.concatenate([late[:400] for late in matches])
         shift = float(np.median(begin)) if len(begin) else 0.0
@@ -327,7 +290,7 @@ def compare(us, them, scenes, motion, length):
             "start": b0,
         }
         for i, (theirs_now, (t_us, d_us, n_us), one) in enumerate(
-            zip(them_now, us_now, length)
+            zip(them_now, us_now, motion.length)
         ):
             t, d, n = theirs_now
             if not len(t) and not len(t_us):
@@ -339,8 +302,11 @@ def compare(us, them, scenes, motion, length):
             # Where Klipper has the motor when it steps, and where it does when ours does,
             # less where a step is due: halfway to the next place that a motor can be at.
             off = [
-                motion.motor(i, b0 + when) - motion.stands[i] - (place - 0.5 * way) * one
-                for when, way, place in ((t, d, n), (ours, d_us, n_us))
+                motion.wrap(i, motion.motor(i, b0 + when) - from_[i] - (place - 0.5 * way) * one)
+                for when, way, place, from_ in (
+                    (t, d, n, motion.theirs),
+                    (ours, d_us, n_us, motion.stands),
+                )
             ]
             # Next to where it turns round, or may have since the last scene.
             turned = np.r_[True, d_us[1:] != d_us[:-1]] if len(t_us) else np.zeros(0, bool)
@@ -350,10 +316,16 @@ def compare(us, them, scenes, motion, length):
                     "way": d_us,
                     "turned": turned,
                     "length": one,
+                    # Those after the extruder's do not begin at the same place.
+                    "begins": np.ceil(abs(motion.theirs[i] - motion.stands[i]) / one),
+                    "place": PLACE * (motion.ways[i].steep if motion.ways[i] else 1),
                     "off": off[1],
                     "speed": np.abs(
-                        motion.motor(i, b0 + ours + 5e-6)
-                        - motion.motor(i, b0 + ours - 5e-6)
+                        motion.wrap(
+                            i,
+                            motion.motor(i, b0 + ours + 5e-6)
+                            - motion.motor(i, b0 + ours - 5e-6),
+                        )
                     )
                     / 1e-5,
                     # What is wrong with the sums here, which should be next to nothing.
@@ -373,7 +345,7 @@ def judge(scene):
     may be apart. The first step after it has turned round may come up to a quarter of a step
     later (README.md)."""
     wrong = []
-    for name, motor in zip("XYZE", scene["motors"]):
+    for name, motor in zip("XYZE1234", scene["motors"]):
         if motor is None:
             continue
         if motor["sums"] > 2e-5:
@@ -383,7 +355,8 @@ def judge(scene):
         late = np.where(motor["turned"], 0.25 * motor["length"], 0.0)
         speed = motor["speed"]
         drift = (CLOSE + DRIFT * motor["at"]) * speed
-        bad = (off < -PLACE - drift) | (off > PLACE + late + drift)
+        place = motor["place"]
+        bad = (off < -place - drift) | (off > place + late + drift)
         if bad.any():
             worst = np.argmax(np.where(bad, np.abs(off), 0))
             wrong.append(
@@ -391,8 +364,8 @@ def judge(scene):
                 f" {motor['at'][np.argmax(bad)]:.4f} s on, up to {1e3 * off[worst]:.2f} um at"
                 f" {motor['at'][worst]:.4f} s, {speed[worst]:.1f} mm/s"
             )
-        most = np.ceil(((PLACE + drift) / motor["length"]).max(initial=0))
-        if motor["apart"] > 1 + most * (drift.max(initial=0) > PLACE):
+        most = np.ceil(((place + drift) / motor["length"]).max(initial=0))
+        if motor["apart"] > 1 + motor["begins"] + most * (drift.max(initial=0) > place):
             wrong.append(f"{name}: {motor['apart']} steps apart")
     return wrong
 
@@ -411,7 +384,7 @@ def tell(scene):
         f"  scene {scene['scene']}: {scene['seconds']:.3f} s,"
         f" ours {1e6 * scene['drift']:+.0f} us later at the end"
     ]
-    for name, motor in zip("XYZE", scene["motors"]):
+    for name, motor in zip("XYZE1234", scene["motors"]):
         if motor is None or not len(motor["off"]):
             continue
         late, off = measures(motor)
@@ -432,7 +405,7 @@ def made(seed):
 def one(klipper, config, at, job):
     with tempfile.TemporaryDirectory() as place:
         us, them, told, scenes, motion = record(klipper, config, job, at, place)
-    return compare(us, them, scenes, motion, list(lengths(config))), told
+    return compare(us, them, scenes, motion), told
 
 
 def tally(values):
@@ -496,6 +469,9 @@ def fuzz(first, count):
         if wrong:
             bad += 1
             print(f"seed {seed}: " + "\n    ".join(wrong[: int(os.environ.get("TELL", 1))]), flush=True)
+    if not scenes:
+        print(f"{bad} jobs wrong")
+        return 1
     late, off = zip(*all_tallies)
     steps = sum(counts.sum() for counts, _ in off) + turns
     print(
@@ -514,7 +490,7 @@ def fuzz(first, count):
     return 1 if bad else 0
 
 
-def ways(kinematics, first, count):
+def with_kind(kinematics, first, count):
     os.environ["KINEMATICS"] = kinematics
     print(kinematics)
     return fuzz(first, count)
@@ -549,8 +525,8 @@ def main():
     if what == "ways":
         # Those that hardly any printer has.
         return any([
-            ways(way, *(int(v) for v in (rest + ["1", "10"][len(rest) :])))
-            for way in ("corexz", "hybrid_corexy", "hybrid_corexz")
+            with_kind(way, *(int(v) for v in (rest + ["1", "10"][len(rest) :])))
+            for way in WAYS
         ])
     raise SystemExit(__doc__)
 

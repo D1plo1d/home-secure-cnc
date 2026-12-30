@@ -7,9 +7,10 @@
 //! What a machine does that has more than one motor for something: [`crate::Driven`].
 
 use super::{Controller, E, Feels, Hold, Pace, Purpose, Seek, Then, Trouble};
+use crate::gcode::Line;
 use crate::motor::{LIFTS, Tries, straighten};
 use crate::{Carriages, Driven, EXTRUDERS, Gantry, MORE_MOTORS, Profile, Role, Value, Words};
-use hs_motion::{AXES, Beam, Move};
+use hs_motion::{AXES, AxisLimits, Beam, Move};
 use libm::fabsf;
 
 /// The first extruder's motor and all of [`Profile::motors`], for what goes by the line of the
@@ -83,8 +84,10 @@ pub(super) struct Train {
     saved: [Option<SavedRiders>; 2],
     /// Carriages that are being taken back to where they were.
     restores: Option<SavedRiders>,
-    /// A `[manual_stepper]` that moves.
+    /// A `[manual_stepper]` that moves by the filament's line.
     manual: Option<Manual>,
+    /// Those that are axes of G-code, by the lines after the first four.
+    axes: [Option<GcodeAxis>; hs_motion::LINES],
 }
 
 /// `MANUAL_STEPPER`.
@@ -101,6 +104,26 @@ pub(super) struct Manual {
     fed: i64,
     accel_before: f32,
     moves: bool,
+    /// What one with a line of its own is to do besides: whether it goes at all, whether the rest
+    /// waits until it is there, and where it is before that.
+    goes: bool,
+    waits: bool,
+    set: Option<f32>,
+    /// Its switch has done what it was to do.
+    hit: bool,
+}
+
+/// A `[manual_stepper]` that is an axis of G-code: `GCODE_AXIS=A`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct GcodeAxis {
+    /// Its letter.
+    letter: u8,
+    motor: u8,
+    /// Where the last line said that it goes, and where the last move takes it.
+    to: f64,
+    sent: f64,
+    reach: [f32; 2],
+    pub(super) limits: AxisLimits,
 }
 
 impl Train {
@@ -164,6 +187,7 @@ impl Train {
             saved: [None; 2],
             restores: None,
             manual: None,
+            axes: [None; hs_motion::LINES],
         }
     }
 }
@@ -198,7 +222,8 @@ impl<const N: usize> Controller<N> {
         let more = self.profile.motors.iter().enumerate();
         let more = more
             .filter(move |(_, motor)| motor.is_some_and(|motor| usize::from(motor.line) == line));
-        core::iter::once(line).chain(more.map(|(i, _)| i + AXES))
+        let first = Some(line).filter(|line| *line < AXES);
+        first.into_iter().chain(more.map(|(i, _)| i + AXES))
     }
 
     /// All that go together now, unless some of them are let go of for a moment.
@@ -207,7 +232,18 @@ impl<const N: usize> Controller<N> {
             on: 0,
             turned: self.driven.turned,
         };
-        let shared = self.profile.carriages;
+        // Where each goes by its share of both, all go.
+        let shared = self
+            .profile
+            .carriages
+            .filter(|_| self.profile.rows.is_none());
+        for motor in self.profile.motors.iter().enumerate() {
+            if let (i, Some(motor)) = motor
+                && usize::from(motor.line) > E
+            {
+                all.on |= 1 << (i + AXES);
+            }
+        }
         for line in 0..E {
             for motor in self.motors_of(line) {
                 let goes = match shared.filter(|c| usize::from(c.axis) == line) {
@@ -391,11 +427,8 @@ impl<const N: usize> Controller<N> {
 
     /// The motor that has this name.
     pub(super) fn motor_named(&self, name: Value<'_>) -> Option<usize> {
-        let names = match self.is_delta() {
-            true => ["stepper_a", "stepper_b", "stepper_c", "extruder"],
-            false => ["stepper_x", "stepper_y", "stepper_z", "extruder"],
-        };
-        let first = names.iter().position(|known| name.is(known));
+        let mut firsts = self.profile.firsts.iter();
+        let first = firsts.position(|marks| marks.contains(&name.mark()));
         first.or_else(|| {
             let more = self.profile.motors.iter().flatten();
             let at = more
@@ -573,6 +606,7 @@ impl<const N: usize> Controller<N> {
     /// Everything is as the settings have it: what a job has changed was for that job. The
     /// machine rests.
     pub(super) fn first_again(&mut self) {
+        self.drop_axes();
         let riders = self.train.riders;
         let places = self.train.pushers.map(|pusher| pusher.at);
         let _ = self.activate(0);
@@ -591,7 +625,7 @@ impl<const N: usize> Controller<N> {
     // ---- Two carriages on an axis ----
 
     /// The switch of an axis, if that is the second carriage's.
-    fn rides_second(&self, axis: usize) -> Option<usize> {
+    pub(super) fn rides_second(&self, axis: usize) -> Option<usize> {
         let shared = self.profile.carriages?;
         (usize::from(shared.axis) == axis && self.train.riders[1].rides == Rides::First)
             .then(|| usize::from(shared.motor) - AXES)
@@ -670,6 +704,20 @@ impl<const N: usize> Controller<N> {
         self.profile.engine.limits.max[axis] = high;
         self.engine.set_limits(&self.profile.engine.limits);
         self.driven = self.all_together();
+        if let Some(rows) = &self.profile.rows {
+            let goes = self.train.riders.map(|rider| match rider.rides {
+                Rides::Not => 0.0,
+                Rides::First | Rides::Copies => 1.0,
+                Rides::Mirrors => -1.0,
+            });
+            let share = |by: &[f32; 4]| rows.share(by, goes, axis);
+            let first = rows.first.each_ref().map(share);
+            let more = rows.more.each_ref().map(|by| by.as_ref().map(share));
+            // While a job is only read nothing goes anywhere.
+            if !self.is_reading() && !self.engine.set_shares(first, more) {
+                return Err(Trouble::CannotDo);
+            }
+        }
         self.bend.moved();
         Ok(())
     }
@@ -789,7 +837,11 @@ impl<const N: usize> Controller<N> {
 
     /// While a job is only read: that is where the motor was after that.
     pub(super) fn was_moved(&mut self, manual: Manual) {
-        self.train.pushers[usize::from(manual.motor) + 1].at = manual.to;
+        let at = &mut self.train.pushers[usize::from(manual.motor) + 1].at;
+        *at = manual.set.unwrap_or(*at);
+        if manual.goes {
+            *at = manual.to;
+        }
     }
 
     /// `RESTORE_DUAL_CARRIAGE_STATE`: takes both to where they were first, one after the other,
@@ -888,7 +940,51 @@ impl<const N: usize> Controller<N> {
             Ok(number) => Ok(number.map(|number| number as f32)),
             Err(_) => Err(Trouble::Unreadable),
         };
-        if words.value("GCODE_AXIS").is_some() {
+        let line = usize::from(motor.line).checked_sub(AXES);
+        let is_axis = line.is_some_and(|line| self.train.axes[line].is_some());
+        if let Some(letter) = words.value("GCODE_AXIS") {
+            let line = line.ok_or(Trouble::CannotDo)?;
+            let mut room = [0; 4];
+            let letter = letter.text(&mut room).map_err(|_| Trouble::CannotDo)?;
+            let axis = match (letter.as_bytes(), is_axis) {
+                ([], _) => None,
+                (_, true) => return Err(Trouble::CannotDo),
+                ([letter], false) => {
+                    let letter = letter.to_ascii_uppercase();
+                    let mut others = self.train.axes.iter().flatten();
+                    let taken = others.any(|axis| axis.letter == letter);
+                    if !letter.is_ascii_uppercase() || b"XYZEFN".contains(&letter) || taken {
+                        return Err(Trouble::CannotDo);
+                    }
+                    let limit = |key: &str| match number(key)? {
+                        // As Klipper has it.
+                        None => Ok(999_999.9),
+                        Some(limit) if limit > 0.0 => Ok(limit),
+                        Some(_) => Err(Trouble::CannotDo),
+                    };
+                    let most = super::STEPS / fabsf(motor.steps);
+                    Some(GcodeAxis {
+                        letter,
+                        motor: i as u8,
+                        to: 0.0,
+                        sent: 0.0,
+                        reach,
+                        limits: AxisLimits {
+                            speed: limit("LIMIT_VELOCITY")?.min(most),
+                            accel: limit("LIMIT_ACCEL")?,
+                            alone: usual[1],
+                            jump: number("INSTANTANEOUS_CORNER_VELOCITY")?
+                                .unwrap_or(1.0)
+                                .max(0.0),
+                        },
+                    })
+                }
+                _ => return Err(Trouble::CannotDo),
+            };
+            self.after(Then::Axis(line as u8, axis));
+            return Ok(());
+        }
+        if is_axis {
             return Err(Trouble::CannotDo);
         }
         let speed = number("SPEED")?.unwrap_or(usual[0]);
@@ -922,6 +1018,38 @@ impl<const N: usize> Controller<N> {
         if until.is_some() && to.is_none() {
             return Err(Trouble::CannotDo);
         }
+        if let Some(line) = line {
+            let waits = number("SYNC")?;
+            let now = Manual {
+                motor: i as u8,
+                to: to.unwrap_or(0.0),
+                speed: speed.min(super::STEPS / fabsf(motor.steps)),
+                accel,
+                until,
+                fed: 0,
+                accel_before: 0.0,
+                moves: false,
+                goes: to.is_some(),
+                waits: waits.unwrap_or(1.0) != 0.0,
+                set,
+                hit: false,
+            };
+            if let Some(on) = number("ENABLE")? {
+                let bit = 1 << (i + AXES);
+                self.limp = self.limp & !bit | if on == 0.0 { bit } else { 0 };
+            }
+            let rests = now.goes && now.waits || until.is_some() || set.is_some();
+            let syncs = waits.is_some_and(|waits| waits != 0.0);
+            if self.is_reading() {
+                self.was_moved(now);
+            } else if rests || (now.goes || syncs) && !self.engine.is_there(line) {
+                self.after(Then::Manual(now));
+            } else if now.goes {
+                // It sets off when the next move does, and nothing waits for it.
+                self.sets_off(line, &now)?;
+            }
+            return Ok(());
+        }
         if let Some(at) = set {
             self.train.pushers[i + 1].at = at;
         }
@@ -935,14 +1063,207 @@ impl<const N: usize> Controller<N> {
                 fed: 0,
                 accel_before: 0.0,
                 moves: false,
+                goes: true,
+                waits: true,
+                set: None,
+                hit: false,
             }));
         }
         Ok(())
     }
 
+    /// One with a line of its own goes by itself.
+    fn sets_off(&mut self, line: usize, now: &Manual) -> Result<(), Trouble> {
+        let at = &mut self.train.pushers[usize::from(now.motor) + 1].at;
+        let by = now.to - *at;
+        *at = now.to;
+        match self.engine.go_alone(line, by, now.speed, now.accel) {
+            true => Ok(()),
+            false => Err(Trouble::CannotDo),
+        }
+    }
+
+    /// The line of its own that a `[manual_stepper]` has, after the first four, if this is one:
+    /// a bit of [`Driven`].
+    pub(super) fn own_line(&self, motor: usize) -> Option<usize> {
+        let motor = self
+            .profile
+            .motors
+            .get(motor.checked_sub(AXES)?)?
+            .as_ref()?;
+        let line = usize::from(motor.line).checked_sub(AXES);
+        line.filter(|_| matches!(motor.role, Role::Manual(..)))
+    }
+
+    /// All that have one, as bits.
+    pub(super) fn own_mask(&self) -> u16 {
+        let all = AXES..AXES + self.profile.motors.len();
+        all.filter(|motor| self.own_line(*motor).is_some())
+            .fold(0, |all, motor| all | 1 << motor)
+    }
+
+    /// Whether every motor that goes by itself is there.
+    pub(super) fn all_there(&self) -> bool {
+        (0..hs_motion::LINES).all(|line| self.engine.is_there(line))
+    }
+
+    /// Whether the motor that goes by itself is there that this is about, or all of them.
+    pub(super) fn has_come(&self, then: Then) -> bool {
+        let line = match then {
+            Then::Manual(now) => self.own_line(usize::from(now.motor) + AXES),
+            Then::Axis(line, _) => Some(line.into()),
+            Then::Force(now) => self.own_line(now.motor),
+            _ => return self.all_there(),
+        };
+        line.is_none_or(|line| self.engine.is_there(line))
+    }
+
+    /// If one goes until its switch does something, and it has, it is told to stop.
+    pub(super) fn stop_at_switch(&mut self) {
+        let Some(Hold::Alone(Then::Manual(mut now))) = self.hold else {
+            return;
+        };
+        let line = self.own_line(usize::from(now.motor) + AXES);
+        if let (Some((closes, _)), false, true) = (now.until, now.hit, now.moves) {
+            let feels = match closes {
+                true => Feels::Own(now.motor),
+                false => Feels::Not(now.motor),
+            };
+            if self.is_pressed(E, feels)
+                && let Some(line) = line
+            {
+                now.hit = true;
+                self.engine.brake_alone(line, now.accel);
+                self.hold = Some(Hold::Alone(Then::Manual(now)));
+            }
+        }
+    }
+
+    /// Goes on with one that has a line of its own, and is there. All rests.
+    fn own_on(&mut self, line: usize, mut now: Manual) -> Result<(), Trouble> {
+        if !self.engine.is_there(line) {
+            self.hold = Some(Hold::Alone(Then::Manual(now)));
+            return Ok(());
+        }
+        let at = usize::from(now.motor) + 1;
+        if now.moves {
+            if let Some((_, tries)) = now.until {
+                self.train.pushers[at].at = self.engine.alone()[line];
+                if !now.hit && !tries {
+                    return Err(Trouble::NoTouch);
+                }
+            }
+            return Ok(());
+        }
+        if let Some(set) = now.set {
+            self.engine.set_alone(line, set);
+            self.train.pushers[at].at = set;
+        }
+        if now.goes {
+            self.sets_off(line, &now)?;
+            if now.waits || now.until.is_some() {
+                self.engine.set_off();
+                now.moves = true;
+                self.hold = Some(Hold::Alone(Then::Manual(now)));
+            }
+        }
+        Ok(())
+    }
+
+    /// `GCODE_AXIS`: a motor is another axis of the moves from now on, or no longer. All rests.
+    pub(super) fn axis_on(&mut self, line: usize, axis: Option<GcodeAxis>) {
+        let before = self.train.axes[line].take();
+        if let Some(before) = before {
+            self.train.pushers[usize::from(before.motor) + 1].at = before.to as f32;
+        }
+        let limits = axis.map(|axis| axis.limits);
+        self.engine.set_axis(line, limits);
+        self.train.axes[line] = axis.map(|axis| {
+            let at = self.train.pushers[usize::from(axis.motor) + 1].at.into();
+            GcodeAxis {
+                to: at,
+                sent: at,
+                ..axis
+            }
+        });
+    }
+
+    /// None of them is an axis any more: that was for one job.
+    pub(super) fn drop_axes(&mut self) {
+        for line in 0..hs_motion::LINES {
+            if self.train.axes[line].is_some() {
+                self.axis_on(line, None);
+            }
+        }
+    }
+
+    /// For macros: see [`Stands::axes`](crate::Stands).
+    pub(super) fn gcode_axes(&self) -> [Option<(u8, u64, f64)>; hs_motion::LINES] {
+        self.train.axes.map(|axis| {
+            let axis = axis?;
+            let motor = self.profile.motors[usize::from(axis.motor)]?;
+            Some((axis.letter, motor.marks[0], axis.to))
+        })
+    }
+
+    /// Whether a line says anything of these axes.
+    pub(super) fn has_axes(&self, line: &Line) -> bool {
+        let mut axes = self.train.axes.iter().flatten();
+        self.modes.motion < 2 && axes.any(|axis| line.has(axis.letter))
+    }
+
+    /// Takes what a line says of these axes.
+    pub(super) fn axes_go(&mut self, line: &Line, scale: f64) -> Result<(), Trouble> {
+        for axis in self.train.axes.iter_mut().flatten() {
+            let Some(value) = line.number(axis.letter) else {
+                continue;
+            };
+            let value = value * scale;
+            axis.to = match self.modes.relative {
+                true => axis.to + value,
+                false => value,
+            };
+            if !(axis.reach[0]..=axis.reach[1]).contains(&(axis.to as f32)) {
+                return Err(Trouble::OutOfBounds);
+            }
+        }
+        Ok(())
+    }
+
+    /// Has them go with the move that is queued next.
+    pub(super) fn carry_axes(&mut self) {
+        if self.train.axes.iter().all(Option::is_none) {
+            return;
+        }
+        let by = self.train.axes.each_mut().map(|axis| {
+            axis.as_mut().map_or(0.0, |axis| {
+                let by = axis.to - axis.sent;
+                axis.sent = axis.to;
+                by as f32
+            })
+        });
+        self.engine.carry(by);
+    }
+
+    /// Those with a line of their own are where they were said to be: they have not been moved
+    /// since the power was gone.
+    pub(super) fn own_stand(&mut self) {
+        for i in 0..self.profile.motors.len() {
+            if let Some(line) = self.own_line(i + AXES) {
+                let axis = self.train.axes[line];
+                let at = axis.map_or(self.train.pushers[i + 1].at, |axis| axis.sent as f32);
+                self.engine.set_alone(line, at);
+                self.engine.set_axis(line, axis.map(|axis| axis.limits));
+            }
+        }
+    }
+
     /// Goes on with that. The machine rests. It gets the line of the filament for as long as it
-    /// takes.
+    /// takes, if it has none of its own.
     pub(super) fn manual_on(&mut self, mut now: Manual) -> Result<(), Trouble> {
+        if let Some(line) = self.own_line(usize::from(now.motor) + AXES) {
+            return self.own_on(line, now);
+        }
         let at = usize::from(now.motor) + 1;
         let pusher = self.train.pushers[at];
         if now.moves {

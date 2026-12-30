@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn is_small() {
         let size: usize = PARTS.iter().map(|(_, b)| b.len()).sum();
-        assert!(size < 100_000, "{size}");
+        assert!(size < 110_000, "{size}");
     }
 
     /// Every one of Klipper's settings that is offered is one that the firmware

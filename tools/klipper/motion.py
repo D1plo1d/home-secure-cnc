@@ -14,12 +14,13 @@ START, SHARE, ADVANCE = 9, 13, 17
 
 
 class Motion:
-    def __init__(self, plan, shapers, smooth, towers=None, mix=None):
+    def __init__(self, plan, shapers, smooth, ways=()):
         # Both change now and then, while everything rests: from when on, and what to.
         self.shaped_from, self.shapers = shapers
         self.smooth_from, self.smooth = smooth
-        # So much of X, Y and Z for each motor, if it is not one for each.
-        self.towers, self.mix = towers, mix
+        # The motors that move the head (`ways.py`): the first three, and those after the
+        # extruder.
+        self.ways = [*ways[:3], None, *ways[3:]]
         rows = []
         for m in plan:
             at, along = m[BEGIN], 0.0
@@ -109,10 +110,9 @@ class Motion:
     def motor(self, i, t):
         if i == 3:
             return self.extruder(t)
-        if self.towers is not None:
-            x, y, z = (self.shaped(k, t) for k in range(3))
-            tower, arm = self.towers[i]
-            return z + np.sqrt(arm**2 - (tower[0] - x) ** 2 - (tower[1] - y) ** 2)
-        if self.mix is not None:
-            return sum(by * self.shaped(k, t) for k, by in enumerate(self.mix[i]) if by)
-        return self.shaped(i, t)
+        return self.ways[i].goes(lambda k: self.shaped(k, t))
+
+    def wrap(self, i, off):
+        """How far a motor is off, if it is something that turns round and round."""
+        period = self.ways[i].period if self.ways[i] else None
+        return off if period is None else (off + period / 2) % period - period / 2

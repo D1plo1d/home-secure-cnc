@@ -11,7 +11,8 @@ times (see `MAX_STEPCOMPRESS_ERROR`): its reading of the
 settings and the G-code, its look-ahead, its shaping and its step times are what a printer
 gets. What comes out is a numpy archive:
 
-- `x`, `y`, `z`, `e`: when each motor steps, in seconds, less than nothing for backwards.
+- `stepper_x` and so on, and `extruder`: when each motor steps, in seconds, less than nothing
+  for backwards.
 - `plan`: a row for each move: when it begins, how long it speeds up, goes on and slows down,
   how fast it begins, goes and ends, its acceleration and its length; where X, Y, Z and E
   begin, how far each goes for a millimetre of it, and the pressure advance.
@@ -209,12 +210,13 @@ def run(klipper, config, job, out):
         steps = {}
         if result == "exit" and not kept.said:
             kin = printer.lookup_object("toolhead").get_kinematics()
-            steppers = kin.get_steppers()
-            assert len(steppers) == 3
-            for name, stepper in zip("xyz", steppers):
-                steps[name] = expand(stepper)
+            for stepper in kin.get_steppers():
+                steps[stepper.get_name()] = expand(stepper)
+            for _, manual in printer.lookup_objects("manual_stepper"):
+                for stepper in manual.get_steppers():
+                    steps[stepper.get_name()] = expand(stepper)
             extruder = printer.lookup_object("extruder")
-            steps["e"] = expand(extruder.extruder_stepper.stepper)
+            steps["extruder"] = expand(extruder.extruder_stepper.stepper)
             for when, what, notes in (
                 ("shaped", "shapers", shapers),
                 ("smoothed", "smooth", windows),

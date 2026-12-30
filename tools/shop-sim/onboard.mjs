@@ -104,7 +104,7 @@ try {
   await setup().getByText("All settings, or a printer.cfg").click();
   const macro = "[gcode_macro START_PRINT]\ndescription: never read\nvariable_x: 1 ; one\ngcode:\n    # home, and so on\n    {% if params.BED %}M140 S{params.BED}{% endif %}{x}\n\n      G28  # never read\n";
   const settings = app.locator("#su-config"), good = await settings.inputValue();
-  await settings.fill(good.replace("kinematics: cartesian", "kinematics: polar"));
+  await settings.fill(good.replace("kinematics: cartesian", "kinematics: hexapod"));
   await button("Set it up").click();
   await setup().getByText("not supported yet").waitFor();
   await picture("wrong");

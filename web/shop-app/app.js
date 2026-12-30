@@ -307,14 +307,18 @@ const REFUSAL = {
   "old slicer": "The slicer here is from before assemblies. Update it first", "lid open": "It is open: shut the lid or the door first", "no board": "One of its own boards does not answer yet", "not cooled": "It is not cooled: look at the chiller or the pump", "no size": "Say how many mm that is", "no picture": "The camera shows nothing yet", "not touched": "First say when the tip is on the dot",
 };
 // Where a person pushes a machine that has no switches at the ends of some of its axes.
-function placeWords({ corner: ends = [], tools }) {
+function placeWords({ corner: ends = [], tools, min }) {
+  // One that hangs from cables has its zero somewhere in the middle, and not at an end.
+  if (ends[0] && ends[1] && ends[2] && min[0] < -20) return "By hand, take the head to where X, Y and Z are all 0, and keep the cables tight.";
   const word = (k, low, high) => (ends[k] ? (ends[k] === "high" ? high : low) : ""), x = word(0, "left", "right"), y = word(1, "front", "back"), z = word(2, "down to where it is 0", "all the way up");
   const what = tools.includes("printer") || tools.includes("laser") ? "the head" : "the tool", to = x && y ? `to the ${y} ${x} corner` : x ? `all the way to the ${x}` : y && `all the way to the ${y}`;
   const push = [to && `push ${what} ${to}`, z && `turn Z ${z}`].filter(Boolean).join(", and ");
   return push && `By hand, ${push}.${y ? ` If ${tools.includes("mill") ? "the table" : "the bed"} moves instead, push that: ${what} has to end up over its ${to.replace(/^(to|all the way to) the /, "")}${x ? "" : " edge"}.` : ""}`;
 }
+/** What finds a switch on machines whose head hangs from something, or that turn their bed. */
+const ENDS = { delta: ["The left tower", "The right tower", "The back tower"], rotary_delta: ["The first arm", "The second arm", "The third arm"], deltesian: ["The left carriage", "", "The right carriage"], polar: ["The arm"] };
 /** `fan_generic chamber_fan`, as people say it. */
-const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); if (section === "z_thermal_adjust") return "The frame"; if (/^(stepper_|extruder\d|dual_carriage$)/.test(section)) return section === "dual_carriage" ? "The second carriage" : section.startsWith("extruder") ? `Print head ${Number(section.slice(8)) + 1}` : `${section.slice(8, -1).toUpperCase()}'s motor no. ${Number(section.slice(-1)) + 1}`; return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
+const nameOf = (section) => { const [kind, ...name] = section.split(/\s+/), words = name.join(" ").replace(/_/g, " "); if (section === "z_thermal_adjust") return "The frame"; if (/^stepper_[d-g]$/.test(section)) return `The ${["fourth", "fifth", "sixth", "seventh"]["defg".indexOf(section[8])]} cable`; if (/^(stepper|dual_carriage|extra_carriage) /.test(section)) return `The ${section.startsWith("stepper") ? "motor" : "carriage"} ${words}`; if (/^(stepper_|extruder\d|dual_carriage$)/.test(section)) return section === "dual_carriage" ? "The second carriage" : section.startsWith("extruder") ? `Print head ${Number(section.slice(8)) + 1}` : `${section.slice(8, -1).toUpperCase()}'s motor no. ${Number(section.slice(-1)) + 1}`; return kind === "verify_heater" ? `The heater ${words}` : words.replace(/^./, (c) => c.toUpperCase()); };
 /** What a sensor belongs to: the nozzle, the bed, or something that not every machine has. */
 const sensorOf = (station, which) => ["nozzle", "bed"][which] || esc(nameOf(station.things?.find((thing) => thing.sensor === which)?.is || "thing it").toLowerCase());
 /** Sensors that have read nonsense now and then. One bad reading is passed over, so nobody would know. */
@@ -332,7 +336,7 @@ function stopped(live, station) {
     "not heating": [`The ${heater} is not getting hotter`, "Everything is off. The heater or its sensor may have come loose."],
     "losing heat": [`The ${heater} lost its heat`, "Everything is off. The heater or its sensor may have come loose."],
     switch: probe ? ["It did not find the bed", "Check that nothing is in the way and that the probe feels the bed."]
-      : [`${station.round ? ["The left tower", "The right tower", "The back tower"][live.which] : axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
+      : [`${ENDS[station.moves]?.[live.which] || axis} did not find its switch`, "Check that nothing is in the way and that the switch clicks."],
     "board lost": [`${board} does not answer`, "Everything is off. Check the cable to it."],
     "board sensor": [`A sensor on ${boardIs(live.board)} is not reading`, "Everything is off. Switch the machine off at the wall and check the wires of its sensors."],
     "board late": [`${board} was told too late`, "Everything is off. Check the cable to it, and if that is a CAN bus, that both of its ends have their resistor."],
@@ -1061,7 +1065,7 @@ function things(station, i) {
       case "heater_fan": case "controller_fan": return row(`Fan, goes by itself · ${now > 0 ? share(now) : "off"}`);
       case "temperature_fan": return row(`${degrees(now)}, cooled to ${degrees(to)} · fan ${power > 0 ? `${Math.round(100 * power)}%` : "off"}`, field("°C"));
       case "output_pin": case "pwm_tool": case "pwm_cycle_time": return thing.between ? row("Output", stepper(share(now), "thing-by", act)) : row("Output", `<button class="side" role="switch" aria-checked="${now > 0}" aria-label="${esc(nameOf(thing.is))}" data-act="thing-switch" ${act}>${now > 0 ? "On" : "Off"}</button>`);
-      case "led": case "neopixel": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
+      case "led": case "neopixel": case "dotstar": case "pca9533": case "pca9632": return row("Light", `<input type="color" value="#${kind === "led" && now ? now.toString(16).padStart(6, "0") : "ffffff"}" style="width:3.5rem;height:2.75rem;padding:.2rem" data-light="${k}" data-i="${i}" aria-label="Colour of ${esc(nameOf(thing.is))}"><button class="side" data-act="light-off" ${act}>Off</button>`);
       case "servo": return row("Servo", field("°"));
       case "heater_generic": return row(`${degrees(now)}${to ? `, set to ${degrees(to)}` : ""}`, field("°C"));
       case "temperature_sensor": case "temperature_probe": return row(degrees(now));
