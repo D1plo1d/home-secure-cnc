@@ -278,7 +278,8 @@ mod tests {
     #[test]
     fn says_more_in_brackets() {
         // What Klipper's `init_shaper` makes of these, at 60 Hz.
-        let known: [(&str, [f32; 2], &[(f32, f32)]); 3] = [
+        type Known<'a> = (&'a str, [f32; 2], &'a [(f32, f32)]);
+        let known: [Known<'_>; 3] = [
             (
                 "mzv",
                 [5.0, 1.4],

@@ -147,6 +147,10 @@ pub fn printer_profile() -> Profile {
             None,
             None,
             None,
+            None,
+            None,
+            None,
+            None,
         ],
         extras: Extras::NONE,
         fan: FanConfig::USUAL,
@@ -493,18 +497,12 @@ impl<const N: usize> Machine<N> {
             ends: profile.home.map(|home| f64::from(home.at)),
             profile,
             start,
-            blocks: [
-                Block::new(5.0, 0.012),
-                Block::new(1.2, 0.006),
-                // A chamber, and something that the bed warms.
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                // What boards of its own have a sensor for.
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-            ],
+            blocks: core::array::from_fn(|i| match i {
+                0 => Block::new(5.0, 0.012),
+                1 => Block::new(1.2, 0.006),
+                // A chamber, something that the bed warms, and what boards of its own have a sensor for.
+                _ => Block::new(0.6, 0.008),
+            }),
             colours: Vec::new(),
             heat_late: 0,
             powers: VecDeque::new(),
@@ -1020,7 +1018,8 @@ impl<const N: usize> Machine<N> {
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;
             // What nothing heats the bed warms.
-            let mut heat = [nozzle, bed, bed, bed, 0.0, 0.0, 0.0, 0.0];
+            let mut heat = [0.0; HEATERS];
+            heat[..4].copy_from_slice(&[nozzle, bed, bed, bed]);
             for extra in self.profile.extras.all.iter().flatten() {
                 if let What::Heater(at, slot) = extra.what {
                     heat[at as usize] = self.outputs.slots[slot as usize].share;

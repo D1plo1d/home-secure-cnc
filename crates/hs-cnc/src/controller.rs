@@ -3161,7 +3161,7 @@ impl<const N: usize> Controller<N> {
     /// What one of the machine's boards is to find out now. What came of it goes to [`Self::gets`].
     pub fn question(&self) -> Option<Want> {
         match self.hold {
-            Some(Hold::Asks(want, _)) => Some(want).filter(|_| self.got.is_none()),
+            Some(Hold::Asks(want, _)) => self.got.is_none().then_some(want),
             _ => {
                 let (want, from) = self.meanwhile?;
                 (self.now.wrapping_sub(from) < u32::MAX / 2).then_some(want)

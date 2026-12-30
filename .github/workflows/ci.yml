@@ -150,7 +150,7 @@ jobs:
         run: venv/bin/python tools/klipper/heat.py 1 80
       - name: What Klipper makes of chips on two wires is still what is written down
         run: venv/bin/python tools/klipper/paired.py 2> /dev/null | diff - crates/hs-boards/src/paired.txt
-      - name: Every printer that comes with Klipper is read, but for one
+      - name: Every printer that comes with Klipper is read, but for those that are none
         run: |
           cargo build --release --locked -p hs-boards --example reads
           node tools/klipper/all.mjs target/release/examples/reads | tee all.txt
