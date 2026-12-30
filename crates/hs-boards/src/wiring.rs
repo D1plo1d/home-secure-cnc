@@ -157,6 +157,19 @@ pub struct Accelerometer {
     pub wires: Result<Wires, Pair>,
 }
 
+/// What says how far a motor has turned.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Angle {
+    /// Which of [`hs_cnc::angles`] it is.
+    pub which: u8,
+    /// Which of [`hs_cnc::ANGLES`].
+    pub kind: u8,
+    /// Which motor, if that is said.
+    pub motor: Option<u8>,
+    /// How it is spoken to.
+    pub wires: Wires,
+}
+
 /// A load cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
@@ -277,6 +290,8 @@ pub struct Board {
     pub stalls: [Option<u8>; 3],
     /// Its accelerometers.
     pub shakes: Vec<Accelerometer>,
+    /// What says how far motors have turned.
+    pub angles: Vec<Angle>,
     /// Whether those of X and Y stop by themselves if one of them is held up in a print.
     pub crash: bool,
     /// What says how hard the nozzle is pushed, or how near the bed is.
@@ -654,6 +669,7 @@ impl Wiring {
                 jobs: Vec::new(),
                 stalls: [None; 3],
                 shakes: Vec::new(),
+                angles: Vec::new(),
                 crash: false,
                 cell: None,
                 balances: Vec::new(),
@@ -706,6 +722,7 @@ impl Wiring {
         wiring.add_balances(&config)?;
         wiring.add_stalls(&config, settings)?;
         wiring.add_shakes(&config)?;
+        wiring.add_angles(&config, settings)?;
         wiring.add_chips(&config)?;
         wiring.add_paired(&config)?;
         wiring.add_pots(&config)?;
@@ -751,6 +768,7 @@ impl Wiring {
             !board.motors.is_empty()
                 || !board.jobs.is_empty()
                 || !board.shakes.is_empty()
+                || !board.angles.is_empty()
                 || !board.glows.is_empty()
         });
         Ok((settings, wiring))
@@ -1489,6 +1507,42 @@ impl Wiring {
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
                 board.shakes.push(new);
+            }
+        }
+        Ok(())
+    }
+
+    fn add_angles(&mut self, config: &Config<'_>, settings: &Settings) -> Result<(), Wrong> {
+        for (number, (section, kind)) in hs_cnc::angles(config).enumerate() {
+            let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
+            let Some(board) = on("cs_pin").map(|pin| pin.board) else {
+                continue;
+            };
+            let pin = |key: &'static str| -> Result<Option<Pin>, Wrong> {
+                match config.get(section, key) {
+                    None => Ok(None),
+                    Some(_) => match on(key).filter(|pin| pin.board == board) {
+                        Some(pin) => Ok(Some(pin.into())),
+                        None => Err(wrong("angle", key, Why::Clash)),
+                    },
+                }
+            };
+            let how = crate::angle::how(kind);
+            let wires = four(config, (section, "angle"), &pin, how, [1, 1])?;
+            let motor = match config.get(section, "stepper") {
+                None => None,
+                Some(name) => {
+                    let known = motor(settings, name.trim());
+                    Some(known.ok_or(wrong("angle", "stepper", Why::Clash))?.2)
+                }
+            };
+            if let Some(board) = self.boards.iter_mut().find(|it| it.name == board) {
+                board.angles.push(Angle {
+                    which: number as u8,
+                    kind,
+                    motor,
+                    wires,
+                });
             }
         }
         Ok(())

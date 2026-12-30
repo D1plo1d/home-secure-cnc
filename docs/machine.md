@@ -249,12 +249,11 @@ What was different by accident, and is as with Klipper now:
 Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/klipper/all.mjs` takes each as somebody would who keeps the
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
-- **Sensors of a new kind**: `[angle]`.
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
   else.
-- `ACCELEROMETER_MEASURE` and `TEST_RESONANCES OUTPUT=raw_data` write files of raw samples for another computer. There is no place for them here:
+- `ACCELEROMETER_MEASURE`, `TEST_RESONANCES OUTPUT=raw_data` and what an `[angle]` says in a print are raw samples for another computer. There is no place for them here:
   `TEST_RESONANCES`, `ACCELEROMETER_QUERY` and `MEASURE_AXES_NOISE` say what is in those samples.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
@@ -484,7 +483,7 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, in the plane that `G1
   - asking what is pressed: `QUERY_ENDSTOPS`, `M119`, `QUERY_PROBE`, `QUERY_BUTTON`;
   - with somebody's hand in it, step by step: see [below](#with-a-sheet-of-paper);
   - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`, `DUMP_TMC`, `SET_DIGIPOT`;
-  - looking into it: `QUERY_ADC`, `ACCELEROMETER_QUERY`, `ACCELEROMETER_DEBUG_READ`, `ACCELEROMETER_DEBUG_WRITE`, `MEASURE_AXES_NOISE`,
+  - looking into it: `QUERY_ADC`, `ANGLE_CALIBRATE` and its kin, `ACCELEROMETER_QUERY`, `ACCELEROMETER_DEBUG_READ`, `ACCELEROMETER_DEBUG_WRITE`, `MEASURE_AXES_NOISE`,
     `TEST_RESONANCES`, `LDC_CALIBRATE_DRIVE_CURRENT`, `SET_SMART_EFFECTOR`, `RESET_SMART_EFFECTOR`, `BLTOUCH_DEBUG`, `BLTOUCH_STORE`;
   - one motor by itself: `STEPPER_BUZZ`, and with `[force_move]` `FORCE_MOVE` and
     `SET_KINEMATIC_POSITION`;

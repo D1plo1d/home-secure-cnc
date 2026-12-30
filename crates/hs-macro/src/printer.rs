@@ -450,6 +450,11 @@ impl Printer<'_> {
         Some(match name {
             "save_variables" => Value::named([("variables", self.macros.saved())]),
             "palette2" => self.macros.palette.as_ref()?.value(),
+            _ if name.starts_with("angle ") => {
+                let mut all = self.macros.known.angles.iter();
+                let warm = all.find(|it| it.section == name)?.warm;
+                Value::named([("temperature", warm.map_or(Value::None, short))])
+            }
             "endstop_phase" => self.macros.phases.as_ref()?.value(self.stands),
             "bed_mesh" => self.macros.meshes.value(self.stands.follows),
             "bed_screws" => self.macros.screws_by_hand(),

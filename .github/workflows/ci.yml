@@ -127,13 +127,15 @@ jobs:
           cargo build --release --locked -p hs-shake --example find
           venv/bin/python tools/klipper/shapers.py target/klipper target/release/examples/find 60
       - run: cargo build --release --locked -p motion-sim
-      - run: cargo build --release --locked -p hs-macro --example render --example mesh --example phase --example palette
+      - run: cargo build --release --locked -p hs-macro --example render --example mesh --example phase --example palette --example angle
       - name: Twenty thousand made-up templates of macros
         run: venv/bin/python tools/klipper/templates.py 1 20000
       - name: An uneven bed, and where a motor is when its switch closes, are the same as for Klipper
         run: |
           venv/bin/python tools/klipper/meshes.py 1 1000
           venv/bin/python tools/klipper/phases.py 1 2000
+      - name: What angle sensors say of a thousand motors
+        run: venv/bin/python tools/klipper/angles.py 1 1000
       - name: A thousand prints with a Palette 2
         run: venv/bin/python tools/klipper/palettes.py 1 1000
       - name: Sixty made-up printers and jobs

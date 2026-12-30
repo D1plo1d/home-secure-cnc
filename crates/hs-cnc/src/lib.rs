@@ -83,7 +83,7 @@ pub use shake::{
     accelerometer, accelerometers,
 };
 pub use swell::{Swelling, Twist};
-pub use want::{Gathered, Got, SCALES, Shook, Want, Weight};
+pub use want::{ANGLES, Angles, Gathered, Got, SCALES, Shook, Want, Weight, angles};
 
 /// The nozzle, among the heaters.
 pub const NOZZLE: usize = 0;

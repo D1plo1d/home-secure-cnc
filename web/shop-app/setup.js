@@ -27,7 +27,7 @@ globalThis.hsSetup = (() => {
   /** What of a section is places, which may be on several lines. */
   const PLACES = { bed_tilt: /^points$/, z_tilt: /^(points|z_positions)$/, quad_gantry_level: /^(points|gantry_corners)$/, resonance_tester: /^probe_points$/ };
   /** Several pins may be, as well. */
-  const placesOf = (name) => PLACES[name] ?? (isCoil(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^bed_mesh\s/.test(name) ? /^points$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
+  const placesOf = (name) => PLACES[name] ?? (isCoil(name) || /^angle\s/.test(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^bed_mesh\s/.test(name) ? /^points$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
   /** A skew that somebody has kept, with its name, how uneven the bed was, or where a motor is when its switch closes. */
   const isSkew = (name) => /^(skew_correction|bed_mesh|endstop_phase)\s+\S/.test(name);
   /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
@@ -49,7 +49,7 @@ globalThis.hsSetup = (() => {
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|load_cell(\s+\S.*)?|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|dac084S085|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|load_cell(\s+\S.*)?|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|dac084S085|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock|angle)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());

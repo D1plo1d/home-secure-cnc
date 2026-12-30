@@ -327,6 +327,16 @@ is as they come, so that a minute of them need not be kept, and then tries 2,500
 `tools/klipper/shapers.py` makes up heads that ring at one to three frequencies and compares, and of 250 none came out
 otherwise.
 
+## What says how far a motor has turned
+
+`[angle]` with an a1333, as5047d, tle5012b, mt6816 or mt6826s on four wires of a board, as in Klipper, with `ANGLE_CALIBRATE`,
+`ANGLE_CHIP_CALIBRATE`, `ANGLE_DEBUG_READ` and `ANGLE_DEBUG_WRITE`. The first of these turns the motor to each whole step, there and back,
+and says how much the sensor strays there. `SAVE_CONFIG` writes down the angle of each step, as Klipper has it.
+
+Klipper then hands what the sensor says in a print to another computer, for `motan`. That has no place here, so the angles
+that are written down only tell people something: no print goes by them. `sample_period` has nothing to do, as the sensor is
+asked as often as it can answer, some fifty times at each step.
+
 ## Two printers as they come
 
 `tools/own-board/makers.mjs` prints with the settings and macros that are published for these, without a change but for

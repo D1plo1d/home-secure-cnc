@@ -9,7 +9,8 @@
 // to it while a pin is so,
 // `spi=CS,SCLK,MOSI,MISO[,DIAG]` for a TMC2130 or one of its kin on four, `short=` for a
 // TMC2660, `clocked=` for a TMC5262, whose clock has to be begun, `warm=IS_HTU,ADDRESS` for an LM75 or an HTU21D on two wires, which says the 16 bits that it gets and is
-// not there if those are all set, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
+// not there if those are all set, `angle=KIND,CS` for a chip that says how far a motor has turned (of `hs_cnc::ANGLES`), that of the driver
+// that is named last before it, `heat=KIND,CS` for a chip that reads a sensor (Klipper's `thermocouple_type`) and
 // gets the first 16 bits of what it says, `volts=ADDRESS,WHICH` for one input of an ADS1115 on two wires, which says
 // the 16 bits that it gets, `notes=ADDRESS` for any other chip on two wires that is only told something, `log=FILE` for
 // where that is written down, `shakes=KIND,CS,ADDRESS` for an accelerometer,
@@ -183,6 +184,8 @@ static struct driver {
     // The pins that have it make a step and say which way, and where in a round it is: 256 of a step
     uint8_t has_steps, step, dir;
     uint16_t round;
+    // The same of a whole turn, of 200 whole steps
+    uint32_t turned;
 } drivers[8];
 static uint8_t driver_count;
 
@@ -481,6 +484,7 @@ set(uint8_t pin, uint8_t value)
             uint16_t by = 1 << (d->is_short ? d->registers[0] & 15 : d->registers[0x6c] >> 24 & 15);
             d->round = (d->round + (outputs[d->dir] ? 1024 - by : by)) & 1023;
             d->registers[0x6a] = d->round;
+            d->turned = (d->turned + (outputs[d->dir] ? 200 * 256 - by : by)) % (200 * 256);
         }
     outputs[pin] = value;
 }
@@ -1030,6 +1034,95 @@ chip_transfer(int i, uint8_t receive_data, uint8_t len, uint8_t *data)
         memcpy(&data[1], says, len > 3 ? 3 : len - 1);
 }
 
+/****************************************************************
+ * How far a motor has turned
+ ****************************************************************/
+
+enum { A1333, AS5047D, TLE5012B, MT6816, MT6826S };
+
+static struct angle {
+    uint8_t is_there, kind, pin, driver, asked[2];
+    uint16_t registers[0x200];
+} angle;
+
+// Of 65536. The magnet is not quite in the middle, and does not begin where the motor does
+static uint16_t
+angle_is(void)
+{
+    double part = drivers[angle.driver].turned / (200. * 256.);
+    return (uint32_t)((part + 0.3 + 0.01 * 4 * part * (1 - part)) * 65536.) & 0xffff;
+}
+
+static uint8_t
+angle_crc(uint8_t crc, uint8_t is, uint8_t *data, int len)
+{
+    while (len--) {
+        crc ^= *data++;
+        for (int i = 0; i < 8; i++)
+            crc = crc & 0x80 ? crc << 1 ^ is : crc << 1;
+    }
+    return crc;
+}
+
+static void
+angle_transfer(uint8_t len, uint8_t *data)
+{
+    uint16_t is = angle_is(), *all = angle.registers;
+    uint8_t told[8] = { };
+    memcpy(told, data, len < 8 ? len : 8);
+    memset(data, 0, len);
+    if (!powered)
+        return;
+    if (angle.kind == A1333 && len == 2) {
+        // Of what it was asked before
+        if (angle.asked[0] == 0x32) {
+            data[0] = is >> 9;
+            data[1] = is >> 1;
+        }
+    } else if (angle.kind == AS5047D && len == 2) {
+        if (angle.asked[0] == 0x7f && angle.asked[1] == 0xfe) {
+            data[0] = is >> 10;
+            data[1] = is >> 2;
+            data[0] |= __builtin_parity(data[0] ^ data[1]) << 7;
+        }
+    } else if (angle.kind == MT6816 && told[0] == 0x83 && len == 3) {
+        data[1] = is >> 8;
+        data[2] = is & 0xfc;
+        data[2] |= __builtin_parity(data[1] ^ data[2]);
+    } else if (angle.kind == MT6826S && len >= 3) {
+        uint16_t at = (told[0] & 15) << 8 | told[1];
+        all[3] = is >> 8;
+        all[4] = is & 0xfe;
+        all[5] = 0;
+        all[6] = angle_crc(0, 0x07, (uint8_t[]){ all[3], all[4], all[5] }, 3);
+        if (told[0] >> 4 == 3)
+            for (int i = 2; i < len; i++)
+                data[i] = all[(at + i - 2) & 0x1ff];
+        else if (told[0] >> 4 == 6) {
+            all[at & 0x1ff] = told[2];
+            // It finds out itself how its magnet sits, and is content
+            if (at == 0x155 && told[2] == 0x5e)
+                all[0x113] = 3 << 6;
+        }
+    } else if (angle.kind == TLE5012B && len == 6) {
+        uint8_t at = (told[0] & 3) << 4 | told[1] >> 4;
+        if (told[0] & 0x80) {
+            uint16_t says = at == 2 ? 0x8000 | is >> 1 : at == 5 ? 0x1000 | (uint16_t)-60 & 0x1ff : all[at];
+            data[2] = says >> 8;
+            data[3] = says;
+        } else {
+            all[at] = told[2] << 8 | told[3];
+            data[2] = told[2];
+            data[3] = told[3];
+        }
+        uint8_t crc[] = { told[0], told[1], data[2], data[3] };
+        data[4] = 0xf0;
+        data[5] = ~angle_crc(0xff, 0x1d, crc, 4);
+    }
+    angle.asked[0] = told[0];
+    angle.asked[1] = told[1];
+}
+
 struct spi_config spi_setup(uint32_t bus, uint8_t mode, uint32_t rate) {
     return (struct spi_config){ };
 }
@@ -1038,6 +1131,14 @@ void spi_transfer(struct spi_config config, uint8_t receive_data, uint8_t len
                   , uint8_t *data) {
     if (shakes.is_there && shakes.pin != NONE && !outputs[shakes.pin] && len)
         return shakes_transfer(receive_data, len, data);
+    if (angle.is_there && !outputs[angle.pin] && len) {
+        uint8_t room[16];
+        memcpy(room, data, len < 16 ? len : 16);
+        angle_transfer(len, room);
+        if (receive_data)
+            memcpy(data, room, len);
+        return;
+    }
     for (int i = 0; i < cell_count; i++)
         if (cells[i].kind > CS1237 && !outputs[cells[i].clock] && len) {
             uint8_t room[40];
@@ -1309,6 +1410,13 @@ main(int argc, char **argv)
             d->has_steps = 1;
             d->step = p[0];
             d->dir = p[1];
+        } else if (sscanf(argv[i], "angle=%d,%d", &p[0], &p[1]) == 2) {
+            angle.is_there = 1;
+            angle.kind = p[0];
+            angle.pin = p[1];
+            angle.driver = driver_count - 1;
+            angle.registers[0x00e] = 7 << 4;
+            outputs[p[1]] = 1;
         } else if (sscanf(argv[i], "adc=%d", &p[0]) == 1)
             analog_pins[analog_count++] = p[0];
         else if (sscanf(argv[i], "cell=%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4]) == 5) {

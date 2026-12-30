@@ -11,6 +11,8 @@
 use alloc::vec::Vec;
 use hs_cnc::{Got, Shook, Want};
 
+use crate::angle::Asking;
+
 /// How long each bit for a Smart Effector takes, and how much earlier the board is told, in microseconds.
 const BIT: u64 = 1000;
 pub(crate) const EARLY: u64 = 100_000;
@@ -29,6 +31,11 @@ pub(crate) struct Chore {
     /// For a Smart Effector: when its pin is to be another, and how.
     pub turns: Vec<(u64, bool)>,
     pub shook: Sums,
+    /// For what says how far a motor has turned.
+    pub asking: Asking,
+    pub since: Option<u64>,
+    /// Where a motor stood in its round the last time.
+    pub was: Option<u16>,
 }
 
 /// Who is asked: the number of its wires, and by which wires.
@@ -48,6 +55,9 @@ impl Chore {
             got: None,
             turns: Vec::new(),
             shook: Sums::default(),
+            asking: Asking::default(),
+            since: None,
+            was: None,
         }
     }
 

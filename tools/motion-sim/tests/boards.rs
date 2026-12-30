@@ -1384,6 +1384,80 @@ fn chips_have_lights_pins_and_sensors() {
     }
 }
 
+/// What says how far a motor has turned is asked at each step of it, there and back.
+#[test]
+fn a_magnet_says_how_far_a_motor_has_turned() {
+    for kind in hs_cnc::ANGLES {
+        let more = format!(
+            "[angle one]\nsensor_type: {kind}\ncs_pin: PB12\nspi_bus: spi2\nstepper: stepper_x\n[heater_bed]"
+        );
+        let text = all_on_boards(WAYS[0].0).replace("[heater_bed]", &more);
+        let Some(mut machine) = with_boards(&text) else {
+            return;
+        };
+        machine.set_macros(&text).unwrap();
+        assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        machine.run(1000);
+        let mut says = |line: &str| {
+            let before = machine.macros.says().count;
+            machine.start(&format!("{line} CHIP=one\n"));
+            assert!(machine.finish(400), "{line}");
+            let says = machine.macros.says();
+            let new = (says.count - before) as usize;
+            let from = says.lines.len() - new;
+            let ended = machine.controller.status().ended;
+            let lines: Vec<String> = says.lines.iter().skip(from).cloned().collect();
+            (lines.join("\n"), ended == Some(Ended::Done))
+        };
+        let (said, is_done) = says("ANGLE_CALIBRATE");
+        assert!(is_done, "{said}");
+        assert!(said.starts_with("angle: stddev=0.000 "), "{said}");
+
+        // Those that have registers which anybody asks for.
+        let registers = match kind {
+            "tle5012b" => "ANGLE REG[0x08] = 0x0001",
+            "mt6816" => "ANGLE REG[0x83] = ",
+            "mt6826s" => "REG[0x0008] = 0x00",
+            _ => "",
+        };
+        let (said, is_done) = says("ANGLE_DEBUG_READ REG=0x08");
+        assert!(
+            said.starts_with(registers) && is_done != registers.is_empty(),
+            "{said}"
+        );
+        let (_, is_done) = says("ANGLE_DEBUG_WRITE REG=0x08 VAL=0x801");
+        assert_eq!(is_done, kind == "tle5012b");
+        if is_done {
+            let (said, _) = says("ANGLE_DEBUG_READ REG=8");
+            assert_eq!(said, "ANGLE REG[0x08] = 0x0801");
+        }
+        let (said, is_done) = says("ANGLE_CHIP_CALIBRATE");
+        assert_eq!(is_done, kind == "mt6826s");
+        assert_eq!(
+            is_done,
+            said.contains("Status: Calibration Successful"),
+            "{said}"
+        );
+
+        says("SAVE_CONFIG");
+        let found = machine.macros.take_findings(&[None; 0]).unwrap();
+        let (section, key, angles) = &found[0];
+        assert_eq!((&**section, &**key), ("angle one", "calibrate"));
+        let angles: Vec<f64> = angles.split(',').map(|is| is.parse().unwrap()).collect();
+        assert_eq!(angles.len(), 200);
+        // Each of them at a whole step, by what `board.c` makes of that.
+        let there = |step: u32| {
+            let part = f64::from(step) / 200.0;
+            (part + 0.3 + 0.04 * part * (1.0 - part)) * 65536.0 % 65535.0
+        };
+        for is in angles {
+            let near = (0..200).map(|step| (there(step) - is).abs());
+            let near = near.reduce(f64::min).unwrap();
+            assert!(near < 6.0, "{kind}: {is} is {near} from the nearest");
+        }
+    }
+}
+
 /// What is in drivers, on wires with buttons, and what else can be asked or told only once.
 #[test]
 fn boards_say_what_is_in_them() {

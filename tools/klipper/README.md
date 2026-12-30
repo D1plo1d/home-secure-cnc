@@ -92,6 +92,11 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 the nozzle goes up or down at places anywhere with what Klipper's `bed_mesh.py` does. It needs
 `cargo build --release -p hs-macro --example mesh`.
 
+## What says how far a motor has turned
+
+`angles.py 1 1000` makes up what an `[angle]` says at each step of a motor, and compares what `ANGLE_CALIBRATE` makes of that with
+Klipper's `angle.py`. It needs `cargo build --release -p hs-macro --example angle`.
+
 ## A Palette 2
 
 `palettes.py 1 1000` makes up prints for a Palette 2 and what that says meanwhile, and compares what it is told, and what the printer does, with

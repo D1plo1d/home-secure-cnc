@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod angle;
 mod ask;
 mod bed;
 mod coil;
@@ -43,6 +44,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use hs_cnc::{LINES, Stands, Words, command};
 
+pub use angle::settle;
 use bed::Parts;
 use config::Section;
 pub use errand::Says;

@@ -1728,6 +1728,7 @@ macro_rules! switched_on {
         airs: [(0, Weather::default()); 4],
         weights: [Weight::NONE; SCALES],
         got: None,
+        meanwhile: None,
         loose: false,
         changes: [(0, Change::Fan(0.0)); CHANGES],
         changes_waiting: 0,
@@ -2025,6 +2026,8 @@ pub struct Controller<const N: usize> {
     weights: [Weight; SCALES],
     /// See [`Self::gets`].
     got: Option<Got>,
+    /// What a board is to do while something else goes on, from this many milliseconds on.
+    meanwhile: Option<(Want, u32)>,
     /// Whether the motors have been let go of since they moved last.
     loose: bool,
     changes: [(u32, Change); CHANGES],
@@ -3158,14 +3161,20 @@ impl<const N: usize> Controller<N> {
     /// What one of the machine's boards is to find out now. What came of it goes to [`Self::gets`].
     pub fn question(&self) -> Option<Want> {
         match self.hold {
-            Some(Hold::Asks(want, _)) if self.got.is_none() => Some(want),
-            _ => None,
+            Some(Hold::Asks(want, _)) => Some(want).filter(|_| self.got.is_none()),
+            _ => {
+                let (want, from) = self.meanwhile?;
+                (self.now.wrapping_sub(from) < u32::MAX / 2).then_some(want)
+            }
         }
     }
 
     /// See [`Self::question`].
     pub fn gets(&mut self, got: Got) {
-        self.got = Some(got);
+        match self.hold {
+            Some(Hold::Asks(..)) => self.got = Some(got),
+            _ => self.meanwhile = None,
+        }
     }
 
     /// What a load cell has said of late: which of [`scales`](crate::scales) it is.
@@ -3260,6 +3269,7 @@ impl<const N: usize> Controller<N> {
         self.ends = None;
         self.pending = None;
         (self.calls, self.calling, self.kept) = (false, false, None);
+        self.meanwhile = None;
         if let Some(force) = self.force.take()
             && force.moves
         {
@@ -4390,7 +4400,7 @@ impl<const N: usize> Controller<N> {
             Then::Shake(plan) => self.shake(plan),
             Then::Force(force) => self.force = Some(force),
             Then::Asks(want) => {
-                self.got = None;
+                (self.got, self.meanwhile) = (None, None);
                 self.hold = Some(Hold::Asks(want, self.now));
             }
             Then::Tapped => self.tell(Told::Tapped(self.tapped)),
@@ -5375,9 +5385,11 @@ impl<const N: usize> Controller<N> {
                 });
                 self.after(Then::Stands(at, homed));
             }
-            b"FORCE_MOVE" | b"STEPPER_BUZZ" => {
+            b"FORCE_MOVE" | b"STEPPER_BUZZ" | b"TURN_MOTOR" => {
                 let buzzes = &*name == b"STEPPER_BUZZ";
-                if !buzzes && !self.profile.more.force {
+                // What says how far a motor has turned has to have it turn.
+                let turns = &*name == b"TURN_MOTOR" && self.names.has(b"ANGLE_CALIBRATE");
+                if !buzzes && !turns && !self.profile.more.force {
                     return Ok(());
                 }
                 sound()?;
@@ -5443,7 +5455,13 @@ impl<const N: usize> Controller<N> {
                     all[1] = self.motor_named(name).ok_or(Trouble::CannotDo)? as f32;
                 }
                 let want = Want::read(all).ok_or(Trouble::CannotDo)?;
-                self.after(Then::Asks(want));
+                match within("AFTER", 0.0..=1e5)? {
+                    Some(seconds) => {
+                        let from = self.now.wrapping_add((seconds * 1000.0) as u32);
+                        self.meanwhile = Some((want, from));
+                    }
+                    None => self.after(Then::Asks(want)),
+                }
             }
             // For a coil of which nobody knows yet what it does, and which Z would home by.
             b"TAKE_HEIGHT" if self.has_coil() => {

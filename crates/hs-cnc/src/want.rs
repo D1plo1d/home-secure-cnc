@@ -32,6 +32,27 @@ pub enum Want {
     Shakes(u8, f32),
     /// What is in one of its registers, and with a value, that this is in there from now on.
     Shaker(u8, u8, Option<u8>),
+    /// Where in a round of its magnets a motor stands.
+    Turned(u8),
+    /// How far what says that says that its motor has turned, for so many seconds: which of [`angles`].
+    Angle(u8, f32),
+    /// What is in a register of that, and with a value, that this is in there from now on.
+    Angler(u8, u16, Option<u16>),
+}
+
+/// The chips that say how far a motor has turned: `sensor_type` of an `[angle]`.
+pub const ANGLES: [&str; 5] = ["a1333", "as5047d", "tle5012b", "mt6816", "mt6826s"];
+
+/// Every one of them that a board of the printer's own can ask, in the order of the settings, and which of [`ANGLES`]
+/// it is.
+pub fn angles<'a>(config: &crate::Config<'a>) -> impl Iterator<Item = (&'a str, u8)> {
+    config.sections().filter_map(|name| {
+        name.strip_prefix("angle ")?;
+        let is = config.get(name, "sensor_type")?.trim();
+        let kind = ANGLES.iter().position(|kind| *kind == is)?;
+        let is_there = config.is_on_board(config.get(name, "cs_pin")?);
+        is_there.then_some((name, kind as u8))
+    })
 }
 
 impl Want {
@@ -50,6 +71,11 @@ impl Want {
             Self::Shaker(which, at, to) => {
                 [9.0, which.into(), at.into(), to.map_or(-1.0, f32::from)]
             }
+            Self::Turned(motor) => [10.0, motor.into(), 0.0, 0.0],
+            Self::Angle(which, seconds) => [11.0, which.into(), seconds, 0.0],
+            Self::Angler(which, at, to) => {
+                [12.0, which.into(), at.into(), to.map_or(-1.0, f32::from)]
+            }
         }
     }
 
@@ -66,6 +92,9 @@ impl Want {
             7 => Self::Current,
             8 => Self::Shakes(a as u8, b),
             9 => Self::Shaker(a as u8, b as u8, (c >= 0.0).then_some(c as u8)),
+            10 => Self::Turned(a as u8),
+            11 => Self::Angle(a as u8, b),
+            12 => Self::Angler(a as u8, b as u16, (c >= 0.0).then_some(c as u16)),
             _ => return None,
         })
     }
@@ -76,7 +105,7 @@ impl Want {
             Self::Tap(seconds) => seconds,
             // The slowest takes ten a second.
             Self::Weigh(_, count, seconds) => 5.0 + seconds.max(count as f32 / 10.0),
-            Self::Shakes(_, seconds) => 5.0 + seconds,
+            Self::Shakes(_, seconds) | Self::Angle(_, seconds) => 5.0 + seconds,
             _ => 5.0,
         };
         (seconds * 1000.0) as u32
@@ -99,6 +128,25 @@ pub enum Got {
     Holds(u8, u32),
     /// What an accelerometer has said.
     Shook(Shook),
+    /// Where in a round, and how many steps that has.
+    Turned(u16, u16),
+    /// How far a motor has turned.
+    Angles(Angles),
+    /// What is in a register of what says that.
+    Word(u32),
+}
+
+/// What says how far a motor has turned has said for a while, of 65536.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Angles {
+    /// How often.
+    pub count: u32,
+    /// What it comes to on average. It can be beyond a turn.
+    pub average: f32,
+    /// How much it strays from that, squared.
+    pub strays: f32,
+    /// How warm the chip is, °C, if it says that.
+    pub warm: Option<f32>,
 }
 
 /// What an accelerometer has said for a while, as it counts.

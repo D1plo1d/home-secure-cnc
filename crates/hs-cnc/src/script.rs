@@ -127,7 +127,7 @@ impl Names {
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
         names.omega = has("palette2]");
-        let own: [(bool, &[&str]); 31] = [
+        let own: [(bool, &[&str]); 32] = [
             // What people are to see.
             (
                 true,
@@ -186,6 +186,15 @@ impl Names {
             // What looks into it.
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
+            (
+                has("angle "),
+                &[
+                    "ANGLE_CALIBRATE",
+                    "ANGLE_CHIP_CALIBRATE",
+                    "ANGLE_DEBUG_READ",
+                    "ANGLE_DEBUG_WRITE",
+                ],
+            ),
             (has("mcp4018 "), &["SET_DIGIPOT"]),
             (has("bltouch]"), &["BLTOUCH_DEBUG", "BLTOUCH_STORE"]),
             (
