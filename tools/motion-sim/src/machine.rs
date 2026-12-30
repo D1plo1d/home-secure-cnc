@@ -767,6 +767,12 @@ impl<const N: usize> Machine<N> {
             .expect("the machine is free");
     }
 
+    /// What whoever has it go on after the power was gone has to know besides: how uneven its bed is.
+    pub fn measured(&self) -> Vec<f32> {
+        let known = self.controller.bed_measured();
+        known.map_or(Vec::new(), |(_, _, heights)| heights.to_vec())
+    }
+
     /// Takes the nozzle off a print, if it is this hot.
     pub fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
         self.has_heights();
