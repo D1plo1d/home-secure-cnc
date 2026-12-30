@@ -153,3 +153,93 @@ fn filament_is_felt_in_the_print_head() {
     let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Stuck);
     assert!(m.until(30, waits), "{:?}", m.controller.status().state);
 }
+
+/// There is no sheet: at that place there is a hole.
+fn bare(x: f64, y: f64) -> f64 {
+    if x > 243.0 && y < 2.0 { -4.0 } else { 0.0 }
+}
+
+#[test]
+fn a_bed_without_a_sheet_is_noticed() {
+    let Some(mut m) = printer(ONE) else { return };
+    m.bed = bare;
+    m.start("G28\nG1 X100 Y100 F9000\n");
+    let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Sheet);
+    assert!(m.until(200, waits), "{:?}", m.controller.status());
+    // There is still none.
+    m.controller.command(Command::Resume).unwrap();
+    m.run(2000);
+    assert!(m.until(100, waits), "{:?}", m.controller.status());
+    m.bed = |_, _| 0.0;
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(100));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn a_bed_that_leans_hangs_itself_straight() {
+    let Some(mut m) = printer(ONE) else { return };
+    m.bed = |x, _| 0.01 * x;
+    m.start("G28\nBED_MESH_CALIBRATE PROBE_COUNT=3,3\nG1 X100 Y100 F9000\n");
+    let leans = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Uneven);
+    assert!(m.until(300, leans), "{:?}", m.controller.status());
+    m.controller.command(Command::Align).unwrap();
+    // As far as it goes, and somewhat further.
+    assert!(
+        m.until(100, |m| m.position()[2] > 280.0),
+        "{:?}",
+        m.position()
+    );
+    m.bed = |x, _| 0.001 * x;
+    m.run(3000);
+    m.slips(265.0);
+    assert!(m.finish(600), "{:?}", m.controller.status());
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn what_is_made_already_may_be_too_high() {
+    let Some(mut m) = printer(ONE) else { return };
+    let tall = "M104 S200\nG28\nM109 S200\nM83\nG1 X50 Y50 Z120 F6000\nG1 X60 E1\nG1 Z121\nG1 X200 Y200\n\
+                G1 Z30\nG1 X190\nG1 Z0.2\nG1 X180 E1\n";
+    m.start(tall);
+    // 90 mm are nothing, and 120 are.
+    let waits = |m: &Machine| m.controller.status().state == State::Waiting(Reason::Ceiling);
+    assert!(m.until(400, waits), "{:?}", m.controller.status());
+    assert!(m.position()[2] > 29.0, "{:?}", m.position());
+    m.controller.command(Command::Resume).unwrap();
+    assert!(m.finish(200));
+    assert_eq!(m.controller.status().ended, Some(Ended::Done));
+}
+
+#[test]
+fn its_lights_and_its_filter_are_seen_to() {
+    let Some(mut m) = printer(ONE) else { return };
+    let light = |m: &mut Machine| {
+        let there = m.boards.as_mut().unwrap().prusa().unwrap();
+        [
+            there.config[4],
+            there.config[5],
+            there.config[6],
+            there.config[7],
+        ]
+    };
+    m.run(6000);
+    assert_eq!(light(&mut m), [0; 4]);
+    // It prints with something that gives off fumes, for a while.
+    let waits = "G4 S10\n".repeat(75);
+    m.start(&format!(
+        "M104 S200\nG28\nSET_FAN_SPEED FAN=filtration_fan SPEED=0.5\n{waits}G1 X100 F6000\n"
+    ));
+    m.run(120_000);
+    let is = light(&mut m);
+    assert!(is[1] > 100 && is[2] == 255 && is[0] == 0, "{is:?}");
+    assert!(m.finish(1000));
+    m.run(3000);
+    assert_eq!(light(&mut m)[..3], [0, 255, 0]);
+    let kept = m.macros.kept();
+    assert!(
+        kept.contains("filter_minutes") && kept.contains("10"),
+        "{kept}"
+    );
+}

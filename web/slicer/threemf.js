@@ -81,7 +81,7 @@ const UNITS = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 
 
 /** One `.model`: its objects, what is to be built, and its colours by group. */
 function modelOf(xml) {
-  const doc = { objects: new Map(), items: [], colours: new Map(), unit: 1 };
+  const doc = { objects: new Map(), items: [], colours: new Map(), unit: 1, by: /<metadata name="Application">([^<]*)/.exec(xml.slice(0, 5000))?.[1] };
   let object = null, group = null;
   eachTag(xml, (name, tag, ends, after) => {
     if (ends) { if (name === "object") object = null; if (name === "colorgroup" || name === "basematerials") group = null; return; }
@@ -92,13 +92,14 @@ function modelOf(xml) {
         const n = object.corners.length / 3;
         object.corners.push(numberIn(tag, ' v1="'), numberIn(tag, ' v2="'), numberIn(tag, ' v3="'));
         if (tag.length < 40 && !tag.includes("p")) break;
+        object.isHeld ||= /(custom|paint)_supports="[^"]/.test(tag); object.isSeamed ||= /(custom|paint)_seam="[^"]/.test(tag);
         const paint = attribute(tag, "paint_color") ?? attribute(tag, "mmu_segmentation"), p = attribute(tag, "p1");
         if (paint) { object.paint.set(n, paint); object.isPrusa ||= tag.includes("mmu_segmentation"); }
         else if (p !== undefined) object.dyed.set(n, [attribute(tag, "pid") ?? object.pid, +p]);
         break;
       }
       case "object":
-        object = { name: attribute(tag, "name"), type: attribute(tag, "type") ?? "model", pid: attribute(tag, "pid"), index: +(attribute(tag, "pindex") ?? 0), points: [], corners: [], paint: new Map(), dyed: new Map(), parts: [] };
+        object = { name: attribute(tag, "name"), type: attribute(tag, "type") ?? "model", pid: attribute(tag, "pid"), index: +(attribute(tag, "pindex") ?? 0), points: [], corners: [], paint: new Map(), dyed: new Map(), parts: [], said: {} };
         doc.objects.set(attribute(tag, "id"), object);
         break;
       case "component": object?.parts.push({ id: attribute(tag, "objectid"), path: attribute(tag, "path")?.replace(/^\//, ""), at: matrixOf(attribute(tag, "transform")) }); break;
@@ -110,6 +111,7 @@ function modelOf(xml) {
       case "metadata":
         // Cura's own, whose first one is number 0.
         if (object && attribute(tag, "name") === "cura:extruder_nr") object.cura = parseInt(after, 10);
+        else if (object && attribute(tag, "name")?.startsWith("cura:")) object.said[attribute(tag, "name").slice(5)] = plainText(after.slice(0, Math.max(0, after.indexOf("<"))).trim());
         break;
     }
   });
@@ -122,19 +124,21 @@ function partsOf(xml) {
   let object = null, part = null, plate = null;
   eachTag(xml, (name, tag, ends) => {
     if (ends) { if (name === "object") object = null; if (name === "volume" || name === "part") part = null; if (name === "plate") plate = null; return; }
-    if (name === "object") objects.set(attribute(tag, "id"), object = { parts: [] });
-    else if (name === "volume" || name === "part") object?.parts.push(part = { id: attribute(tag, "id"), first: attribute(tag, "firstid"), last: attribute(tag, "lastid"), type: attribute(tag, "subtype") });
+    if (name === "object") objects.set(attribute(tag, "id"), object = { parts: [], said: {} });
+    else if (name === "volume" || name === "part") object?.parts.push(part = { id: attribute(tag, "id"), first: attribute(tag, "firstid"), last: attribute(tag, "lastid"), type: attribute(tag, "subtype"), said: {} });
     else if (name === "plate") plate = { objects: [] };
     else if (name === "metadata") {
       const [key, value] = [attribute(tag, "key"), attribute(tag, "value")];
       if (plate) { if (key === "plater_id") plates.set(value, plate); if (key === "object_id") plate.objects.push(value); }
-      else if (part) { if (key === "volume_type") part.type = value; else if (["name", "extruder"].includes(key)) part[key] = value; }
-      else if (object && ["name", "extruder"].includes(key)) object[key] = value;
+      else if (part) { if (key === "volume_type") part.type = value; else if (["name", "extruder"].includes(key)) part[key] = value; else part.said[key] = value; }
+      else if (object) { if (["name", "extruder"].includes(key)) object[key] = value; else object.said[key] = value; }
     }
   });
   return { objects, plates };
 }
 /** What such a part is for, by both programs' names. Nothing: it is printed. */
+/** What Cura calls an object that is there for others. */
+const PURPOSES_OF_CURA = { infill_mesh: "fill", cutting_mesh: "change", support_mesh: "support", anti_overhang_mesh: "block" };
 const PURPOSES = { ParameterModifier: "change", modifier_part: "change", SupportBlocker: "block", support_blocker: "block", SupportEnforcer: "none", support_enforcer: "none", NegativeVolume: "hole", negative_part: "hole" };
 
 /**
@@ -178,14 +182,16 @@ const aroundAll = (boxes) => [[0, 1, 2].map((k) => Math.min(...boxes.map((b) => 
 const blockOf = ([low, high]) => { const p = (i) => [0, 1, 2].map((k) => (i >> k & 1 ? high : low)[k]); return Float32Array.from([[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flatMap(p)); };
 
 /**
- * Reads a file: `{ things, filaments, left }`.
+ * Reads a file: `{ things, filaments, left, said }`.
  *
  * `filaments` are those that something is printed with: `{ colour, kind }`, empty where the file does not say.
  * A thing is what stays together: `{ name, parts, like }`, with `like` the number of an earlier one that is the same.
  * A part is `{ name, triangles, filament, role, paint }`: millimetres as they are in the file, the number of a filament,
  * nothing if it is printed, `change` if it only changes the filament within it or `block` if there are no supports in
  * it, and which triangles are painted: a map from their number to their pieces (`piecesOf`), whose states are numbers
- * of filaments too, or -1. `left` are sentences on what is not taken over.
+ * of filaments too, or -1. `left` are sentences on what is not taken over. A part's own settings are in its `said`, by the
+ * names of the slicer that wrote them; one that is there only for them has `isOnlySaid`. What the file says of settings for
+ * all of it is `{ form, by, printer, said, other, changed, codes, lost }`, for `given3mf`, or null.
  */
 async function read3mf(bytes) {
   const zip = zipOf(bytes), docs = new Map();
@@ -198,13 +204,13 @@ async function read3mf(bytes) {
 
   // Which filaments there are, and which part has which.
   const filaments = [], left = new Set();
-  let settings = partsOf(await zip.read("Metadata/model_settings.config")), thick = 0.2;
+  let settings = partsOf(await zip.read("Metadata/model_settings.config")), thick = 0.2, all = null;
   const isBambu = settings.objects.size > 0, listed = (list, kinds) => list.forEach((c, k) => { filaments[k] = { colour: colourIn(c), kind: (/^[A-Z]+/.exec((kinds[k] ?? "").toUpperCase()) ?? [""])[0] }; });
   if (isBambu) {
-    try { const all = JSON.parse(await zip.read("Metadata/project_settings.config")); listed(all.filament_colour ?? [], all.filament_type ?? []); thick = parseFloat(all.layer_height) || thick; } catch { /* There is none, or it says nothing. */ }
+    try { all = JSON.parse(await zip.read("Metadata/project_settings.config")); listed(all.filament_colour ?? [], all.filament_type ?? []); thick = parseFloat(all.layer_height) || thick; } catch { /* There is none, or it says nothing. */ }
   } else {
     settings = partsOf(await zip.read("Metadata/Slic3r_PE_model.config"));
-    const said = Object.fromEntries((await zip.read("Metadata/Slic3r_PE.config")).split("\n").map((l) => /^;\s*(\w+)\s*=\s*(.*?)\s*$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]])), list = (key) => (said[key] ? said[key].split(";") : []).map((v) => v.replace(/^"|"$/g, ""));
+    const said = all = Object.fromEntries((await zip.read("Metadata/Slic3r_PE.config")).split("\n").map((l) => /^;\s*(\w+)\s*=\s*(.*?)\s*$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]])), list = (key) => (said[key] ? said[key].split(";") : []).map((v) => v.replace(/^"|"$/g, ""));
     // An extruder's own colour counts before that of its filament.
     listed(list("filament_colour").map((c, k) => colourIn(list("extruder_colour")[k]) || c), list("filament_type"));
     thick = parseFloat(said.layer_height) || thick;
@@ -220,21 +226,25 @@ async function read3mf(bytes) {
   };
 
   // Everything that is to be built, piece by piece, where it belongs.
-  const isSaid = settings.objects.size > 0;
+  const isSaid = settings.objects.size > 0, lost = new Set();
   const builds = [];
   for (const item of top.items) {
     const about = settings.objects.get(item.id), parts = [], name = about?.name;
     const walk = async (path, id, at, depth, part) => {
       const file = await doc(path), o = file.objects.get(id);
       if (!o || depth > 20 || o.type !== "model") return;
+      if (o.isHeld) lost.add("Painted supports");
+      if (o.isSeamed) lost.add("Painted seams");
       for (const p of o.parts) await walk(p.path ?? path, p.id, bothOf(p.at, at), depth + 1, about?.parts.find((x) => x.id === p.id && x.first === undefined) ?? part);
       const count = o.corners.length / 3;
       if (!count) return;
       const slices = about?.parts.filter((p) => p.first !== undefined) ?? [];
       for (const s of slices.length ? slices : [{ ...part, first: 0, last: count - 1 }]) {
-        const role = PURPOSES[s.type] ?? "", said = parseInt(s.extruder ?? 0, 10) || parseInt(about?.extruder ?? 0, 10);
+        const role = PURPOSES[s.type] ?? Object.entries(PURPOSES_OF_CURA).find(([key]) => o.said[key] === "True")?.[1] ?? "", own = { ...about?.said, ...s.said, ...Object.fromEntries(Object.entries(o.said).filter(([key]) => !(key in PURPOSES_OF_CURA) && !/^(print_order|drop_to_buildplate|extruder_nr)$/.test(key))) }, said = parseInt(s.extruder ?? 0, 10) || parseInt(about?.extruder ?? 0, 10);
         if (role === "hole") left.add("Parts that make holes are left out: Cura knows none.");
-        if (role === "none" || role === "hole" || (role === "change" && !(parseInt(s.extruder ?? 0, 10) > 0))) continue;
+        // One that changes no filament may still change settings.
+        const isOnlySaid = role === "fill" || (role === "change" && !(parseInt(s.extruder ?? 0, 10) > 0 || o.cura >= 0));
+        if (role === "none" || role === "hole" || (isOnlySaid && !Object.keys(own).some((key) => !/^(matrix|source_|mesh)/.test(key)))) continue;
         const [first, last] = [Math.max(0, +s.first), Math.min(count - 1, +s.last)];
         const base = said > 0 ? numbered(said) : isSaid ? numbered(1) : o.cura >= 0 ? numbered(o.cura + 1) : byColour(file, o.pid, o.index);
         const triangles = new Float32Array(Math.max(0, last - first + 1) * 9), paint = new Map(), turned = det(at) < 0;
@@ -251,10 +261,18 @@ async function read3mf(bytes) {
           if (pieces?.some((p) => p.state >= 0 && p.state !== base)) paint.set(n, pieces);
           n += 1;
         }
-        if (n) parts.push({ name: s.name ?? o.name ?? name ?? "", triangles: triangles.subarray(0, 9 * n), filament: base, role, paint });
+        if (n) parts.push({ name: s.name ?? o.name ?? name ?? "", triangles: triangles.subarray(0, 9 * n), filament: base, role, paint, said: own, ...(isOnlySaid ? { isOnlySaid } : {}) });
       }
     };
     await walk(item.path ?? main, item.id, item.at, 0, undefined);
+    // It is of the filament of what it lies in, and has what that has unless it says otherwise.
+    for (const p of parts.filter((x) => x.isOnlySaid)) {
+      const box = boxOf(p.triangles), in_ = parts.filter((x) => { const b = x.role ? null : boxOf(x.triangles); return b && [0, 1, 2].every((k) => b[0][k] < box[1][k] && box[0][k] < b[1][k]); });
+      if (!in_.length || new Set(in_.map((x) => x.filament)).size > 1 || in_.some((x) => x.paint.size)) { if (in_.length) lost.add("Settings for a block in it that lies in several colours"); p.isOut = true; continue; }
+      p.filament = in_[0].filament;
+      if (in_.length === 1) p.said = { ...in_[0].said, ...p.said };
+    }
+    for (let i = parts.length - 1; i >= 0; i -= 1) if (parts[i].isOut) parts.splice(i, 1);
     if (parts.some((p) => !p.role)) builds.push({ item, name: name ?? (await doc(item.path ?? main)).objects.get(item.id)?.name ?? "", parts });
   }
   if (!builds.length) throw new Error("There is no solid in this file.");
@@ -262,11 +280,16 @@ async function read3mf(bytes) {
   // Where the filament changes with the height: one print head that prints all of a layer with one.
   const changes = [];
   const byHeight = await zip.read(isBambu ? "Metadata/custom_gcode_per_layer.xml" : "Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml");
-  let plate = null, list = [], first = true;
+  let plate = null, list = [], first = true, hasCodes = false;
   eachTag(byHeight, (name, tag, ends) => {
     if (name === "plate" || name === "custom_gcodes_per_print_z") { if (!ends) { list = []; plate = null; } return; }
     if (ends) return;
     if (name === "plate_info") plate = attribute(tag, "id");
+    if (name === "layer" || name === "code") {
+      const type = attribute(tag, "type");
+      if (type === "1") lost.add(`Pause at ${Math.round(parseFloat(attribute(tag, "top_z") ?? attribute(tag, "print_z")) * 100) / 100} mm`);
+      if (type === "3" || type === "4") hasCodes = true;
+    }
     if (name === "layer" || name === "code") list.push({ z: parseFloat(attribute(tag, "top_z") ?? attribute(tag, "print_z")), type: attribute(tag, "type"), extruder: +attribute(tag, "extruder"), colour: colourIn(attribute(tag, "color")) });
     if (name === "mode") { if (list.length && attribute(tag, "value") !== "MultiExtruder" && (isBambu || first)) changes.push({ plate, list }); first = false; }
   });
@@ -321,6 +344,50 @@ async function read3mf(bytes) {
     }
     use(p.filament, bare);
   }
-  return { things, filaments: filaments.map((f, k) => ({ ...f, area: used.get(k) ?? 0 })), left: [...left] };
+  for (const [file, name] of [["Slic3r_PE_layer_heights_profile.txt", "Layers of different height"], ["layer_heights_profile.txt", "Layers of different height"], ["Prusa_Slicer_layer_config_ranges.xml", "Settings for a range of heights"], ["layer_config_ranges.xml", "Settings for a range of heights"]]) if (/\d/.test((await zip.read(`Metadata/${file}`)).replace(/<\?xml.*?\?>/, ""))) lost.add(name);
+  return { things, filaments: filaments.map((f, k) => ({ ...f, area: used.get(k) ?? 0 })), left: [...left], said: await saidIn(zip, all, isBambu, top.by, hasCodes, lost) };
+}
+/** What a file says of settings for everything in it. */
+async function saidIn(zip, all, isBambu, application, hasCodes, lost) {
+  const none = [...lost].map((name) => ({ name, why: "Not read from files yet" }));
+  if (all && Object.keys(all).length) {
+    const filled = (v) => (Array.isArray(v) ? v.some(filled) : !/^("?"?;?)*$|^[01]$/.test(v ?? "")), codes = hasCodes || Object.entries(all).some(([key, v]) => /_gcode$/.test(key) && filled(v));
+    const [process] = isBambu ? all.different_settings_to_system ?? [] : [], by = /^\w*(Slicer|Studio)/.exec(application ?? "")?.[0];
+    return {
+      form: isBambu ? "bambu" : "prusa", by: (by === "BambuStudio" ? "Bambu Studio" : by) ?? (isBambu ? "Bambu Studio" : "PrusaSlicer"), said: all, other: [], codes, lost: none,
+      printer: (isBambu ? all.printer_model : all.printer_settings_id || all.printer_model)?.replace(/^"|"$/g, "") ?? "", changed: process ? process.split(";").filter(Boolean) : null,
+    };
+  }
+  // Cura has a file for each of its lists: those that somebody has changed, and those of a profile of their own.
+  const lists = new Map();
+  let codes = false, printer = "", quality = "";
+  for (const name of zip.names.filter((n) => /^Cura\/[^/]+\.cfg$/i.test(n))) {
+    const sections = {};
+    let own = null;
+    for (const line of (await zip.read(name)).split(/\r?\n/)) {
+      const head = /^\[(.+)\]\s*$/.exec(line), pair = /^([\w.]+)\s*=\s*(.*)$/.exec(line);
+      if (head) own = sections[head[1]] = {}; else if (pair && own) own[pair[1]] = pair[2];
+    }
+    const about = sections.metadata ?? {};
+    if (/\.global\.cfg$/.test(name)) printer = sections.general?.name ?? "";
+    lists.set(sections.general?.id ?? name.slice(5).replace(/\.inst\.cfg$|\.\w+\.cfg$/, ""), { type: about.type, position: about.position, nozzle: about.extruder, values: sections.values ?? {}, quality: about.quality_type });
+  }
+  const said = {}, nozzles = [];
+  for (const type of ["quality_changes", "user"]) for (const { type: is, position, nozzle, values, quality: q } of lists.values()) {
+    if (is !== type) continue;
+    if (type === "quality_changes") quality ||= q ?? "";
+    const k = position ?? lists.get(nozzle)?.position;
+    Object.assign(k === undefined ? said : (nozzles[+k] ??= {}), values);
+  }
+  try {
+    const { global = {}, ...more } = JSON.parse(await zip.read("Cura/user-settings.json"));
+    const text = (some) => Object.fromEntries(Object.entries(some).map(([k, v]) => [k, v === true ? "True" : v === false ? "False" : String(v)]));
+    Object.assign(said, text(global));
+    for (const [name, some] of Object.entries(more)) { const k = /^extruder_(\d+)$/.exec(name)?.[1]; if (k) Object.assign(nozzles[+k] ??= {}, text(some)); }
+  } catch { /* There is none. */ }
+  codes = [said, ...nozzles].some((some) => Object.keys(some ?? {}).some((key) => /gcode/.test(key)));
+  if (!lists.size && !Object.keys(said).length && !nozzles.length && !none.length) return null;
+  if (quality && said.layer_height === undefined) none.push({ name: "Layers", why: `The file only names Cura's profile “${inWords(quality)}”, which is different for every printer` });
+  return { form: "cura", by: "Cura", printer, said: { ...nozzles[0], ...said }, other: nozzles.slice(1).map((some) => some ?? {}), changed: null, codes, lost: none };
 }
 const det = (m) => m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);

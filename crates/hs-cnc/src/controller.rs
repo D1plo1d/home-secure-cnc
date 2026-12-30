@@ -204,6 +204,13 @@ pub enum Reason {
     /// The power is going. The nozzle is off the print, and nothing is warmed. It goes on by itself if the power
     /// stays after all.
     Power,
+    /// There is no sheet on the bed: [`More::sheet`](crate::More).
+    Sheet,
+    /// The bed leans, or is bent, by more than [`More::uneven`](crate::More).
+    Uneven,
+    /// The job wants the bed so much higher that what lies on it may run into what is above:
+    /// [`More::ceiling`](crate::More).
+    Ceiling,
     /// The nozzle is not clean, however often it has touched the bed.
     Dirty,
     /// The part's fan (0) or the nozzle's own (1) gets power and does not turn. In the second case the nozzle is off.
@@ -371,6 +378,9 @@ pub enum Command {
     Fumes(bool),
     /// Go on although something is not as warm or as cold as the job waits for (`TEMPERATURE_WAIT`, `M191`).
     Skip,
+    /// In [`Reason::Uneven`]: takes the bed all of the way down and a little further, so that the motors that lift it
+    /// slip until it hangs straight, measures it once more, and goes on. Nothing may lie below it.
+    Align,
     /// In a pause, pull the filament back again after some was pushed through, so that
     /// none comes out until the job goes on.
     PullBack,
@@ -862,6 +872,9 @@ enum Then {
     Feel(Purpose, How),
     /// Until all of the bed is as warm as its sensor says.
     Soak,
+    /// See [`Command::Align`], and once that is done.
+    Align,
+    Aligned,
     /// A heater finds out its settings at this temperature.
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
@@ -1135,7 +1148,13 @@ enum Purpose {
     /// Nothing: touching it again and again leaves behind what hangs on the nozzle. From where, and how many places
     /// across and along, [`WIPES`] apart, until it has been clean a few times in a row.
     Clean([f32; 2], [u8; 2]),
+    /// Whether there is a sheet on the bed, here.
+    Sheet([f32; 2]),
 }
+
+/// How far below the bed a sheet is looked for, in millimetres, and how often: Prusa's.
+const NO_SHEET: f32 = 1.0;
+const LOOKS_FOR_SHEET: u8 = 3;
 
 /// How far apart that is, in millimetres, how high the nozzle goes in between, and how often in a row it has to be
 /// clean: Prusa's.
@@ -1544,6 +1563,9 @@ macro_rules! switched_on {
         went: (0, 0),
         jumps: [None; 2],
         soaked: -1.0,
+        sheet: false,
+        may_go_down: false,
+        aligns: false,
         clear: 0.0,
         wiped: 0,
         limp: 0,
@@ -1761,6 +1783,12 @@ pub struct Controller<const N: usize> {
     jumps: [Option<u32>; 2],
     /// How warm all of the bed is, about, °C, by how long it has been that hot.
     soaked: f32,
+    /// Whether a sheet is to be looked for again, and whether somebody has said that the bed may go higher than is
+    /// safe for sure.
+    sheet: bool,
+    may_go_down: bool,
+    /// See [`Command::Align`].
+    aligns: bool,
     /// How clearly the nozzle touched the bed the last time, from 0 to 1, and how often in a row it was clean.
     clear: f32,
     wiped: u8,
@@ -2247,6 +2275,13 @@ impl<const N: usize> Controller<N> {
                 Some(Hold::HeatWithin(..) | Hold::Soak) => {
                     self.skips = true;
                     Ok(())
+                }
+                _ => Err(Refusal::Nothing),
+            },
+            Command::Align => match self.state {
+                State::Waiting(Reason::Uneven) => {
+                    self.aligns = true;
+                    self.command(Command::Resume)
                 }
                 _ => Err(Refusal::Nothing),
             },
@@ -3254,6 +3289,7 @@ impl<const N: usize> Controller<N> {
     // ---- Jobs ----
 
     fn begin(&mut self, len: u32) {
+        (self.sheet, self.may_go_down, self.aligns) = (false, false, false);
         self.climate.begins();
         self.forget();
         // What a job says to them counts for that job.
@@ -4144,6 +4180,14 @@ impl<const N: usize> Controller<N> {
             self.hold = Some(Hold::Moves(Then::Done));
             return true;
         }
+        // There was none before, and somebody has put one on.
+        if core::mem::take(&mut self.sheet) && self.look_for_sheet() {
+            return true;
+        }
+        if core::mem::take(&mut self.aligns) {
+            self.after(Then::Align);
+            return true;
+        }
         self.calling = false;
         if self.calls {
             self.call_errand();
@@ -4306,6 +4350,23 @@ impl<const N: usize> Controller<N> {
             Then::Heat(which) => {
                 self.make_changes();
                 self.hold = Some(Hold::Heat(which));
+            }
+            Then::Align => {
+                self.unfollow();
+                self.mesh = None;
+                let end = self.profile.engine.limits.max[2];
+                // As fast and as far as Prusa's firmware does it.
+                self.move_up(end - 5.0, 15.0);
+                self.move_up(end + 15.0, 15.0);
+                self.hold = Some(Hold::Moves(Then::Aligned));
+            }
+            Then::Aligned => {
+                let end = self.profile.engine.limits.max[2];
+                let [x, y, _] = self.engine.end();
+                self.engine.set_position([x, y, end]);
+                self.move_up(end - 5.0, 15.0);
+                self.homed[2] = false;
+                self.home([false, false, true], true);
             }
             Then::Soak => {
                 self.make_changes();
@@ -6202,6 +6263,18 @@ impl<const N: usize> Controller<N> {
         Ok(to)
     }
 
+    /// In a machine that is closed what has been made may run into the lid, or the filament's tube, if the bed goes up
+    /// again by much, to make something else beside it. Somebody has to have a look, once in a job.
+    fn minds_ceiling(&mut self, to: f32) -> bool {
+        let (Some(most), Some(laid)) = (self.profile.more.ceiling, self.laid) else {
+            return false;
+        };
+        let runs = self.job && self.state == State::Running && !self.is_beside();
+        let minds = runs && !self.may_go_down && laid[1][2] - to > most;
+        self.may_go_down |= minds;
+        minds
+    }
+
     /// A move of the job. What it has to say before is said first, and what is left out of it is
     /// not made.
     fn make(&mut self, to: [f64; 3], extrude: f32, speed: f32, beam: Beam) -> Result<(), Trouble> {
@@ -6216,6 +6289,16 @@ impl<const N: usize> Controller<N> {
                 beam,
             });
             self.after(Then::Level);
+            return Ok(());
+        }
+        if self.minds_ceiling(to[2] as f32) {
+            self.pending = Some(Pending {
+                to,
+                extrude,
+                speed,
+                beam,
+            });
+            self.after(Then::Wait(Reason::Ceiling));
             return Ok(());
         }
         let height = to[2] - f64::from(self.zero[2]);
@@ -7479,7 +7562,8 @@ impl<const N: usize> Controller<N> {
     /// Everything has homed: goes on with the job, or rests.
     fn homed_all(&mut self, job: bool) {
         self.homing = None;
-        if core::mem::take(&mut self.lifts_anew) {
+        let z = core::mem::take(&mut self.lifts_anew);
+        if z {
             self.swells.homed();
             self.bend.set_lifts(0.0);
         }
@@ -7500,6 +7584,24 @@ impl<const N: usize> Controller<N> {
         {
             self.engine.set_mesh(Some(mesh));
         }
+        if z && job && self.job && self.returning.is_none() && self.look_for_sheet() {
+            return;
+        }
+        self.homed_on(job);
+    }
+
+    /// The nozzle goes down where there is only a hole without a sheet, if there is such a place.
+    fn look_for_sheet(&mut self) -> bool {
+        let how = self.profile.probe.map(|probe| How::usual(probe.samples));
+        let (Some(at), Some(how), [true, true, true]) = (self.profile.more.sheet, how, self.homed)
+        else {
+            return false;
+        };
+        self.feel(Purpose::Sheet(at), how, true)
+    }
+
+    /// The job goes on after homing.
+    fn homed_on(&mut self, job: bool) {
         // Once after it is switched on, before the first thing is made.
         let measured = self.engine.mesh().is_some() || self.homed != [true; 3];
         let wants = job && self.job && !measured && self.follows_bed();
@@ -8153,6 +8255,7 @@ impl<const N: usize> Controller<N> {
                 let place = [x + probe.offset[0], y + probe.offset[1]];
                 (now.place == 0).then_some((place, [0; 2]))
             }
+            Purpose::Sheet(at) => (now.place == 0).then_some((*at, [0; 2])),
             Purpose::Clean([x, y], [across, along]) => {
                 let (i, k) = (
                     now.place % usize::from(*across),
@@ -8311,6 +8414,7 @@ impl<const N: usize> Controller<N> {
                     return false;
                 }
                 let below = match self.tool {
+                    _ if matches!(now.purpose, Purpose::Sheet(_)) => NO_SHEET,
                     Kind::Mill => BELOW_STOCK,
                     _ => BELOW,
                 };
@@ -8383,6 +8487,21 @@ impl<const N: usize> Controller<N> {
                     let from = self.engine.end()[up];
                     self.move_up(from.max(above), 10.0f32.max(samples.lift[1]));
                     self.leveling = Some(now);
+                    return true;
+                }
+                if let (Purpose::Sheet(_), None) = (now.purpose, hit) {
+                    // What hangs on the nozzle may have kept it from it.
+                    now.tries += 1;
+                    now.step = LevelStep::Go;
+                    self.move_up(above, 10.0f32.max(samples.lift[1]));
+                    self.leveling = Some(now);
+                    if now.tries == LOOKS_FOR_SHEET {
+                        self.leveling = None;
+                        self.follow_as_before();
+                        self.go_on(now.job);
+                        self.sheet = true;
+                        self.pause(Reason::Sheet);
+                    }
                     return true;
                 }
                 let Some(hit) = hit else {
@@ -8533,6 +8652,22 @@ impl<const N: usize> Controller<N> {
                 }
                 self.engine.set_mesh(mesh.map(Mesh::curved));
                 self.partial = self.profile.bed != Some(bed);
+                let known = || {
+                    now.height
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .filter(|h| h.is_finite())
+                };
+                let [low, high] = [
+                    known().fold(f32::MAX, f32::min),
+                    known().fold(f32::MIN, f32::max),
+                ];
+                let is_uneven = self
+                    .profile
+                    .more
+                    .uneven
+                    .is_some_and(|most| high - low >= most);
                 if let Some(back) = now.back {
                     let up = self.profile.up();
                     let mut over = back;
@@ -8541,6 +8676,14 @@ impl<const N: usize> Controller<N> {
                     let _ = self.push(back, 0.0, bed.across[1], Beam::Off);
                 }
                 self.go_on(now.job);
+                if is_uneven && now.job && self.state == State::Running {
+                    self.pause(Reason::Uneven);
+                }
+                return true;
+            }
+            Purpose::Sheet(_) => {
+                self.follow_as_before();
+                self.homed_on(now.job);
                 return true;
             }
             Purpose::Clean(..) => {

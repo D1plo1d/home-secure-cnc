@@ -62,7 +62,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | – | leading somebody through it |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE`, `EXPANSION_JOINTS_GEN_2` | – | |
 | `MOTOR_CURRENT_PROFILES` | – | stealth mode |
-| `CEILING_CLEARANCE` | – | not higher than the lid lets the filament's tube go |
+| `CEILING_CLEARANCE` | ✓ | `ceiling_clearance: 100`: before the bed goes far up again with something tall on it, somebody is asked, once in a print |
 | `HEATBED_SCREWS_DURING_TRANSPORT` | – | asking whether the L's screws are out, before anything moves |
 
 ### Feeling
@@ -70,7 +70,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `LOADCELL`, `LOVE_BOARD`, `NEXTRUDER` | ✓ | [the nozzle feels the bed](boards.md#a-nozzle-that-weighs-what-it-touches). The INDX has its cell in its head, which is not read yet |
-| `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | – | is there a sheet, and is the bed straight |
+| `PRINT_SHEET_DETECTION`, `UNEVEN_BED_DETECTION` | ✓ | `sheet_point`: after homing for a print the nozzle looks for the sheet where the heatbed has a hole. `uneven_bed: 2`: if the bed leans by more, the app offers to have it hang itself straight: it goes against its end until the motors slip, and is measured again. Prusa's tries that by itself first, as it feels if something is in the way; here somebody has to say so |
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
@@ -84,7 +84,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `REMOTE_BED`, `AC_CONTROLLER` | ✓ | [the L's bed](boards.md#boards-of-prusas-behind-the-board) is told how hot to be, watched as any heater, and what its controller says is wrong stops everything |
 | `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
-| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | part | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. Not: how many hours the filter has had |
+| `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
 | `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | part | the app's check of a new machine: motors and switches |
 | `COLDPULL` | – | |
@@ -116,7 +116,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
-| `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | part | the light in the chamber and the strip can be set. Not: by themselves |
+| `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | ✓ | the strip says how the printer is, in Prusa's colours, and the light in the chamber goes down to 40 % while nobody uses it: templates in [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), for anybody to change. It does not blink |
 
 ### Files as PrusaSlicer makes them
 

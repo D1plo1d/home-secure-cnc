@@ -1650,6 +1650,8 @@ pub enum CommandWhat {
     Say(String),
     /// Goes on although something is not as warm or as cold as the job waits for.
     Skip,
+    /// The bed leans: its motors are to slip at its end until it hangs straight.
+    Align,
 }
 
 impl CommandWhat {
@@ -1684,6 +1686,7 @@ impl CommandWhat {
     pub const LEAVE_OUT: u32 = 30;
     pub const SAY: u32 = 31;
     pub const SKIP: u32 = 32;
+    pub const ALIGN: u32 = 33;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1695,7 +1698,7 @@ pub struct Command {
 
 impl Command {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 32;
+    pub const LAST: u32 = 33;
 }
 
 impl Owned for Command {
@@ -1809,6 +1812,7 @@ impl Owned for Command {
                 To::Text(v)
             }
             258 => { self.what = Some(CommandWhat::Skip); return None }
+            266 => { self.what = Some(CommandWhat::Align); return None }
             _ => return None,
         })
     }
@@ -1848,6 +1852,7 @@ impl Owned for Command {
             Some(CommandWhat::LeaveOut(v)) => { put_message(out, 30, v); }
             Some(CommandWhat::Say(v)) => { put_bytes(out, 31, v.as_bytes()); }
             Some(CommandWhat::Skip) => put_length(out, 32, 0),
+            Some(CommandWhat::Align) => put_length(out, 33, 0),
         }
     }
 }
