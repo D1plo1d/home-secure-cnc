@@ -1477,6 +1477,7 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             .has(STUCK)
             .then(|| config.is_not_no(STUCK, "default_enabled")),
         cut: config.has("power_panic"),
+        mmu: config.has("stock_mmu"),
         nozzle: config
             .sections()
             .filter(|section| section.starts_with("gcode_button "))

@@ -17,6 +17,7 @@
 //! them says to the second every second whether whoever is on this wire is well, which it takes from a number that
 //! has to have changed since. It is only changed here as long as [`Behind::tend`] is told what to do.
 
+use crate::mmu::{Mmu, Talk};
 use crate::wiring::Pin;
 use alloc::vec::Vec;
 use hs_cnc::{BEHIND_LOST, BEHIND_UNKNOWN, Does, SWITCHES, UNKNOWN};
@@ -182,6 +183,8 @@ pub struct Set {
     pub bed: bool,
     /// Whether a coil is that finds out where a nozzle is.
     pub coil: bool,
+    /// Whether an MMU3 is.
+    pub mmu: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,6 +233,7 @@ enum Ask {
     Coil(bool),
     /// What it has said.
     Fetch,
+    Mmu(Talk),
 }
 
 /// Something to say, how much of it there is, and how long to listen for the first byte of what comes back, and
@@ -242,7 +246,7 @@ pub(crate) struct Says {
 }
 
 impl Says {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             bytes: [0; MOST],
             len: 0,
@@ -280,14 +284,19 @@ impl Says {
     }
 
     pub fn reads(at: u8, from: u16, count: usize) -> Self {
+        Self::asks((at, 4), from, count)
+    }
+
+    /// The same of registers of another kind.
+    pub fn asks((at, kind): (u8, u8), from: u16, count: usize) -> Self {
         let mut out = Self::new();
-        out.put(&[at, 4]);
+        out.put(&[at, kind]);
         out.put(&from.to_be_bytes());
         out.put(&(count as u16).to_be_bytes());
         out.done()
     }
 
-    fn writes(at: u8, from: u16, all: &[u16]) -> Self {
+    pub fn writes(at: u8, from: u16, all: &[u16]) -> Self {
         let mut out = Self::new();
         out.put(&[at, 16]);
         out.put(&from.to_be_bytes());
@@ -309,8 +318,13 @@ pub(crate) fn crc(bytes: &[u8]) -> u16 {
 
 /// The registers that an answer has in it, if it is one to that.
 fn registers<const N: usize>(at: u8, bytes: &[u8]) -> Option<[u16; N]> {
+    values((at, 4), bytes)
+}
+
+/// The same of registers of any kind.
+pub(crate) fn values<const N: usize>((at, kind): (u8, u8), bytes: &[u8]) -> Option<[u16; N]> {
     let (all, end) = bytes.split_at_checked(3 + 2 * N)?;
-    let is_it = all[..3] == [at, 4, 2 * N as u8] && end == crc(all).to_le_bytes();
+    let is_it = all[..3] == [at, kind, 2 * N as u8] && end == crc(all).to_le_bytes();
     let mut out = [0; N];
     for (to, two) in out.iter_mut().zip(all[3..].as_chunks::<2>().0) {
         *to = u16::from_be_bytes(*two);
@@ -319,7 +333,7 @@ fn registers<const N: usize>(at: u8, bytes: &[u8]) -> Option<[u16; N]> {
 }
 
 /// Whether that has been written.
-fn is_written(at: u8, from: u16, count: usize, bytes: &[u8]) -> bool {
+pub(crate) fn is_written(at: u8, from: u16, count: usize, bytes: &[u8]) -> bool {
     let mut out = Says::new();
     out.put(&[at, 16]);
     out.put(&from.to_be_bytes());
@@ -431,6 +445,7 @@ pub(crate) struct Behind {
     heard: Heard,
     /// The board is to see to it that the coil stops if nobody fetches that any more, or no longer.
     pub guards: Option<bool>,
+    pub mmu: Option<Mmu>,
 }
 
 impl Behind {
@@ -466,6 +481,7 @@ impl Behind {
             fetched: 0,
             heard: Heard::default(),
             guards: None,
+            mmu: set.mmu.then(Mmu::new),
         }
     }
 
@@ -721,7 +737,9 @@ impl Behind {
             *to = whole(*share);
         }
         all[8] = u16::from(self.outs[USB] > 0.5);
-        all[9] = u16::from(self.set.power);
+        all[9] = u16::from(self.set.power || self.set.mmu);
+        // It is held in reset otherwise. With an INDX that is something else.
+        all[10] = u16::from(self.set.mmu);
         all[11] = (self.outs[STROBE].clamp(0.0, 1.0) * 1000.0 + 0.5) as u16;
         all[12] = self.activity;
         all
@@ -830,6 +848,9 @@ impl Behind {
         if hushes {
             return None;
         }
+        if let Some((talk, says)) = self.mmu.as_mut().and_then(|mmu| mmu.next(now)) {
+            return Some((Ask::Mmu(talk), says));
+        }
         if (self.set.bed || self.set.coil) && self.nodes != Some(all[14]) {
             return Some((Ask::Nodes, Says::reads(FIRST, 0x8200, NODES)));
         }
@@ -861,6 +882,10 @@ impl Behind {
     /// Nothing that makes sense has come of it.
     fn fails(&mut self, now: u64) {
         let asked = self.asked.take();
+        if let (Some(mmu), Some((Ask::Mmu(_), _))) = (&mut self.mmu, asked) {
+            // It may be off, or not be there, and all of the others are.
+            return mmu.fails(now);
+        }
         self.silent = self.silent.saturating_add(1);
         self.from = now + AGAIN;
         match (self.step, asked) {
@@ -1000,6 +1025,7 @@ impl Behind {
                     _ => {}
                 }
             }
+            Ask::Mmu(talk) => self.mmu.as_mut()?.takes(now, talk, bytes)?,
             Ask::Boot(boot) => return self.boots(now, boot, bytes),
         }
         Some(())
@@ -1149,6 +1175,7 @@ mod tests {
         power: false,
         bed: true,
         coil: false,
+        mmu: false,
     };
 
     #[test]

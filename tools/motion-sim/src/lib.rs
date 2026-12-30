@@ -11,6 +11,7 @@ pub mod gcode;
 pub mod indx;
 pub mod jig;
 pub mod machine;
+pub mod mmu;
 pub mod physics;
 pub mod prusa;
 pub mod rings;

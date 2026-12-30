@@ -56,7 +56,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | ✓ | [X and Y to a step](boards.md): `COREXY_HOME_CALIBRATE` once, and from then on every `G28` ends on the same step. How sensitive the drivers are to be is not found out by itself |
 | `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | ✓ | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. If the nozzle of an INDX comes off, the head stops, gets out of the way and waits until it is back in its dock, takes it and goes on. In a dock a crash ends the print |
 | `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
-| `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors. The port has it, switched off |
+| `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors, on purpose not here. The Klipper on the xBuddy has it, but those who wrote it have it switched off, as the head was not where it was to be after a while. It drives timers of that chip straight, which no simulation here has: that can only be put right on a real one |
 | `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
 | `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | ✓ | the one to plug into a One, the L's own (an LIS2DH12, spoken to as an LIS3DH), and the one in the head of an INDX (`[indx_accelerometer]`) |
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | ✓ | `TUNE_BELTS`: the head shakes, the light flashes as fast, and somebody says when the belt swings the widest. `ALIGN_GEARBOX`. Both ask with buttons in the app |
@@ -99,7 +99,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `INDX`, `INDX_HEAD`, `TOOLCHANGER` | ✓ | the head on its bus; `T0` to `T7` and `P0` as Prusa's files have them, tried again if a lock jams, with a person asked in between. A pause waits until the head is out of a dock. Where the docks are: `INDX_DOCK_FIND`, and somebody pushes the head in |
 | `TOOL_OFFSET_SENSOR` | ✓ | `G427` at the start of a print, or `MEASURE_NOZZLES`: each nozzle the print needs is cleaned, touches the bed and goes across the coil beside it. That coil is only listened to by somebody who has the firmware that it has: `PRUSA/FIRMWARE.BBF` on the card, of the version that the printer had last |
 | `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | ✓ | `G12`, `G750`, and a pause once the bin is full (`INDX_BIN_EMPTY`). Where it is: `INDX_BIN_FIND` |
-| `MMU2` | – | the MMU3 |
+| `MMU2` | ✓ | [the MMU3](boards.md#an-mmu3), with its own firmware from 3.0.4 on: `T0` to `T4`, `Tc`, `M1704` and `M708` as Prusa's files have them, with [`mmu.cfg`](../tools/printers/prusa/mmu.cfg). Before each filament is used, whether it went in is felt by the sensor in the head. If not, it is tried once more, and then somebody is asked. It is not updated from here |
 | `FILAMENT_BASE_PRESET_PARAM` | own | the slicer's |
 
 ### A print
@@ -144,7 +144,7 @@ often, or not often enough.
 [`coreone-indx.cfg`](../tools/printers/prusa/coreone-indx.cfg) and [`coreonel-indx.cfg`](../tools/printers/prusa/coreonel-indx.cfg).
 Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`](../tools/printers/prusa/service.cfg) and, with an INDX,
 [`indx.cfg`](../tools/printers/prusa/indx.cfg), [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg) and
-[`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
+[`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), or with an MMU3 [`mmu.cfg`](../tools/printers/prusa/mmu.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
 print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
 

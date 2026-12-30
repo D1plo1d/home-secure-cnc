@@ -42,6 +42,51 @@ pub enum Want {
     Angle(u8, f32),
     /// What is in a register of that, and with a value, that this is in there from now on.
     Angler(u8, u16, Option<u16>),
+    /// That an MMU3 has heard what it is to do.
+    Mmu(MmuDo),
+    /// How it stands once it does nothing more by itself, or after so many seconds.
+    MmuEnds(f32),
+}
+
+/// What an MMU3 can be told.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MmuDo {
+    /// A command, by its letter, and with which of its filaments.
+    Command(u8, u8),
+    /// One of its registers is set to that.
+    Set(u8, u16),
+    /// One of its buttons is pressed: from the right, counted from 0.
+    Button(u8),
+}
+
+/// How an MMU3 is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mmu {
+    /// It answers, and has a firmware that is known.
+    pub is_there: bool,
+    /// By its own letters: `F` if it has done all, `P` while it does something, `E` if something is wrong, `B` if somebody has
+    /// pressed a button on it. `R` if it would not take what it was told, and `I` if it has forgotten that. 0 before all.
+    pub is: u8,
+    /// What it is at, or what is wrong, by its own numbers.
+    pub code: u16,
+    /// The letter of what it does, and with which filament.
+    pub does: [u8; 2],
+    /// Whether there is filament behind its own sensor.
+    pub finda: bool,
+    /// Which firmware it has.
+    pub version: [u16; 3],
+}
+
+impl Mmu {
+    /// Nobody has asked.
+    pub const NONE: Self = Self {
+        is_there: false,
+        is: 0,
+        code: 0,
+        does: [0; 2],
+        finda: false,
+        version: [0; 3],
+    };
 }
 
 /// The chips that say how far a motor has turned: `sensor_type` of an `[angle]`.
@@ -82,6 +127,10 @@ impl Want {
             }
             Self::Coil(seconds) => [13.0, seconds, 0.0, 0.0],
             Self::Nozzle(seconds) => [14.0, seconds, 0.0, 0.0],
+            Self::Mmu(MmuDo::Command(what, with)) => [15.0, what.into(), with.into(), 0.0],
+            Self::Mmu(MmuDo::Set(at, to)) => [16.0, at.into(), to.into(), 0.0],
+            Self::Mmu(MmuDo::Button(which)) => [17.0, which.into(), 0.0, 0.0],
+            Self::MmuEnds(seconds) => [18.0, seconds, 0.0, 0.0],
         }
     }
 
@@ -103,6 +152,10 @@ impl Want {
             12 => Self::Angler(a as u8, b as u16, (c >= 0.0).then_some(c as u16)),
             13 => Self::Coil(a),
             14 => Self::Nozzle(a),
+            15 => Self::Mmu(MmuDo::Command(a as u8, b as u8)),
+            16 => Self::Mmu(MmuDo::Set(a as u8, b as u16)),
+            17 => Self::Mmu(MmuDo::Button(a as u8)),
+            18 => Self::MmuEnds(a),
             _ => return None,
         })
     }
@@ -113,7 +166,9 @@ impl Want {
             Self::Tap(seconds) => seconds,
             // The slowest takes ten a second.
             Self::Weigh(_, count, seconds) => 5.0 + seconds.max(count as f32 / 10.0),
-            Self::Shakes(_, seconds) | Self::Angle(_, seconds) => 5.0 + seconds,
+            Self::Shakes(_, seconds) | Self::Angle(_, seconds) | Self::MmuEnds(seconds) => {
+                5.0 + seconds
+            }
             _ => 5.0,
         };
         (seconds * 1000.0) as u32
@@ -144,6 +199,8 @@ pub enum Got {
     Angles(Angles),
     /// What is in a register of what says that.
     Word(u32),
+    /// How an MMU3 is.
+    Mmu(Mmu),
 }
 
 /// What says how far a motor has turned has said for a while, of 65536.

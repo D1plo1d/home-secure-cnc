@@ -1742,11 +1742,18 @@ impl Wiring {
                         .is_none_or(|it| it != "False"),
                     bed: is_there(second),
                     coil: config.has(COIL),
+                    mmu: config.has("stock_mmu"),
                 },
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
                 board.behind = Some(behind);
             }
+        }
+        // What is said on the wire of an INDX is passed on by something else, and Prusa has none with that.
+        if config.has("stock_mmu")
+            && (config.behind(first).is_none() || config.behind(head).is_some())
+        {
+            return Err(wrong("stock_mmu", "extension", Why::Unsupported));
         }
         if config.has(COIL) && config.behind(head).is_none() {
             return Err(wrong(COIL, "extension", Why::Unsupported));

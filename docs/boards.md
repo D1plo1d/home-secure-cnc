@@ -212,6 +212,22 @@ that has a time is told it 20 ms earlier. While the nozzle feels for the bed the
 
 A bed like that has no `control`: it is told how hot to be. It is watched as any other (`[verify_heater]`).
 
+### An MMU3
+
+`[stock_mmu]`, with nothing in it, is Prusa's MMU3 on the plug for it on the extension board, which gives it its power and passes on what is
+said to it. It is told which filament is wanted, and whether there is any in the print head, and does the rest by itself. So
+`[hx71x_filament_sensor]` has to be there. Not together with an INDX.
+
+| For macros | |
+|---|---|
+| `MMU_DO COMMAND=T SLOT=2` | what it is to do: `T` load, `U` unload, `L` only as far as its own sensor, `E` eject, `K` cut, `X` begin anew |
+| `MMU_WAIT` | until it has done that, or says what is wrong, or for so many `SECONDS=`. The head can move meanwhile |
+| `MMU_SET REGISTER= VALUE=` | one of its settings |
+| `MMU_BUTTON BUTTON=` | as if somebody pressed one of the three on it: 0 to 2 |
+| `printer.stock_mmu` | `is_there`, `state` (`P` does it, `F` done, `E` wrong, `R` refused, `I` has begun anew), `code` what is wrong, `command` and `slot`, `finda` whether its own sensor has filament, `version` |
+
+With firmware older than 3.0.4, or of another version than 3, it is not there: nobody has said what that one would do.
+
 ## A machine that is closed
 
 What a chamber needs is as Prusa's firmware does it, and the sections are called as in

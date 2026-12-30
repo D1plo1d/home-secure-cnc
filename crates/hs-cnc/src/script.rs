@@ -427,6 +427,8 @@ pub struct Stands {
     pub pulled: Option<f32>,
     /// How hot the nozzle was to be when something came out of it last in this job, or zero.
     pub hot: f32,
+    /// What an MMU3 has said last.
+    pub mmu: crate::Mmu,
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -520,6 +522,7 @@ impl Stands {
             stopped: None,
             pulled: None,
             hot: 0.0,
+            mmu: crate::Mmu::default(),
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

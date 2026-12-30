@@ -42,6 +42,9 @@ pub struct Prusa {
     pub heats: bool,
     /// The head of an INDX, which gets its power through the first.
     pub head: Option<Indx>,
+    /// An MMU3, and whether that has taken what it was told last.
+    pub mmu: Option<crate::mmu::Mmu>,
+    is_taken: bool,
     /// The coil that finds out where a nozzle is, if one is there.
     pub coil: Option<Coil>,
     /// Where the nozzle is.
@@ -190,6 +193,8 @@ impl Prusa {
             heats: false,
             head: None,
             coil: None,
+            mmu: None,
+            is_taken: true,
             over: [0.0, 0.0, 1000.0],
             quiet: 0,
             activity: 0,
@@ -326,6 +331,35 @@ impl Prusa {
             (0xdf, 4, true) if self.coil.as_ref().is_some_and(|it| it.proven) => {
                 let on = self.coil.as_ref().map_or([false; 2], |it| it.on);
                 registers(&[u16::from(on[0]) | u16::from(on[1]) << 1, 0])
+            }
+            (0xdc, kind @ (3 | 4), true) => {
+                let taken = core::mem::replace(&mut self.is_taken, true);
+                let Some(mmu) = self
+                    .mmu
+                    .as_mut()
+                    .filter(|it| it.there && self.config[9] != 0 && self.config[10] != 0)
+                else {
+                    return Vec::new();
+                };
+                let all = (two(2)..two(2) + two(4)).map(|at| match (at, kind) {
+                    (254, 3) => u16::from(if taken { b'A' } else { b'R' }),
+                    _ => mmu.reads(at),
+                });
+                let all: Vec<u16> = all.collect();
+                let mut out = vec![0xdc, kind, 2 * all.len() as u8];
+                all.iter().for_each(|one| out.extend(one.to_be_bytes()));
+                sealed(out)
+            }
+            (0xdc, 16, true) => {
+                let Some(mmu) = self
+                    .mmu
+                    .as_mut()
+                    .filter(|it| it.there && self.config[9] != 0 && self.config[10] != 0)
+                else {
+                    return Vec::new();
+                };
+                self.is_taken = mmu.writes(two(2), two(7));
+                sealed(all[..6].to_vec())
             }
             (at @ (0x21 | 0xdb | 0xdf), 16, true) => {
                 let count = usize::from(two(4));

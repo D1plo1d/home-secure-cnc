@@ -244,6 +244,8 @@ pub struct More {
     pub soaks: [f32; 2],
     /// While the nozzle is hotter than that, in °C, the fan beside it does not go any faster than that.
     pub fan_in_heat: [f32; 2],
+    /// An MMU3 puts filament into the print head: `[stock_mmu]`.
+    pub mmu: bool,
     /// Something says when the power goes: [`CUT`](crate::CUT).
     pub cut: bool,
     /// It is noticed if the filament is stuck, by how hard the nozzle is pushed, and whether that is so without `M591`.
@@ -313,6 +315,7 @@ impl More {
         ceiling: None,
         soaks: [1.0, 0.0],
         fan_in_heat: [f32::INFINITY, 1.0],
+        mmu: false,
         jumps: None,
         prepares: None,
         swelling: None,

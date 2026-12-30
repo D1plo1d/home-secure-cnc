@@ -279,6 +279,26 @@ impl Printer<'_> {
                 ("materials", self.loaded(|(kind, _)| Value::text(&**kind))),
                 ("heats", self.loaded(|(_, heat)| short(*heat))),
             ]),
+            // What an MMU3 has said last. Its letters are its own.
+            "stock_mmu" => {
+                let mmu = now.mmu;
+                let letter = |it: u8| Value::text(char::from(it).to_string().trim_matches('\0'));
+                Value::named([
+                    ("is_there", Value::Bool(mmu.is_there)),
+                    ("state", letter(mmu.is)),
+                    ("code", Value::Int(mmu.code.into())),
+                    ("command", letter(mmu.does[0])),
+                    ("slot", Value::Int(mmu.does[1].into())),
+                    ("finda", Value::Bool(mmu.finda)),
+                    (
+                        "version",
+                        Value::text(format!(
+                            "{}.{}.{}",
+                            mmu.version[0], mmu.version[1], mmu.version[2]
+                        )),
+                    ),
+                ])
+            }
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),

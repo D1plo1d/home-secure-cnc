@@ -35,6 +35,7 @@ mod fans;
 mod head;
 mod lights;
 mod line;
+mod mmu;
 mod nozzle;
 mod program;
 mod scale;

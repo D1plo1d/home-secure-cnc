@@ -376,7 +376,12 @@ impl Boards {
             return (!any).then_some(Got::Nothing);
         }
         let want = wanted?;
-        self.boards.iter_mut().find_map(|board| board.got(want))
+        let got = self.boards.iter_mut().find_map(|board| board.got(want));
+        if got.is_some() {
+            // The same once more is something else.
+            self.wanted = None;
+        }
+        got
     }
 
     /// For `Inputs::rounds`: where in a round of their magnets the motors of X, Y and Z stand, from the time on that
