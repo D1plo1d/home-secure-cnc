@@ -229,6 +229,9 @@ fn a_recording_that_nobody_ends_fills_no_card() {
     );
     assert!(json.contains("\"ready\":true"), "{json}");
     assert_eq!(number(&json, "len"), 3 << 20);
+    // One of a sensor that says nothing is none, and that is said.
+    let json = make("none", 0);
+    assert!(!json.contains("-none"), "{json}");
     // And there are never more than twenty.
     (0..25).for_each(|n| _ = make(&format!("n{n}"), 10));
     let json = works.list();

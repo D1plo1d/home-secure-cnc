@@ -10,6 +10,7 @@
 //! Where some got lost there is one whose three numbers are all [`GAP`], and one more that has in its first two how many.
 
 use crate::shop::{Drive, Files, Keeps, Shop};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hs_cnc::{ANGLE_TAPE, Shaken, Shaking, TAPES, Taped};
@@ -110,7 +111,8 @@ impl<F: Files> Shop<F> {
 
     fn tape(&mut self, i: usize, which: u8, taped: Taped) {
         let machine = self.stations[i].no;
-        if matches!(taped, Taped::Begins) && usize::from(which) < TAPES {
+        let is_new = matches!(taped, Taped::Begins) && self.taping(machine, which).is_none();
+        if is_new && usize::from(which) < TAPES {
             let Some(of) = self.stations[i].macros.records_of(which) else {
                 return;
             };
@@ -161,6 +163,13 @@ impl<F: Files> Shop<F> {
                     tape.name = name;
                 }
                 tape.ends = Some((hertz, from));
+                if tape.count == 0 && !tape.is_extra {
+                    let text = format!(
+                        "Nothing came from {}, so there is no recording. Its wires may be loose, or its board needs a newer Klipper",
+                        tape.of.section
+                    );
+                    self.stations[i].macros.say(&text);
+                }
                 // One that nobody has asked for would be in the way without a card.
                 let is_kept = !tape.is_extra || self.files.keeps() == Keeps::Lasting;
                 if tape.count == 0 || !is_kept {

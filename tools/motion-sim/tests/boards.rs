@@ -1729,7 +1729,7 @@ fn how_a_motor_turns_is_recorded() {
             machine.macros.says().lines
         );
         assert_eq!(machine.macros.taped(8).as_deref(), Some("angle-one-x"));
-        let (mut turned, mut last, mut count) = (0i64, None, 0);
+        let (mut turned, mut last, mut count, mut begun) = (0i64, None, 0, 0);
         for (which, taped) in machine.taped.drain(..) {
             assert_eq!(which, hs_cnc::ANGLE_TAPE);
             match taped {
@@ -1738,9 +1738,15 @@ fn how_a_motor_turns_is_recorded() {
                     (last, count) = (Some(is), count + 1);
                 }
                 Taped::Skips(lost) => count += u32::from(lost),
+                // A Klipper of 2023 does not know the last two, and says so with nothing at all.
+                Taped::Ends(1.0, _) => assert!(kind.starts_with("mt68") && count == 0),
                 Taped::Ends(hertz, _) => assert!((hertz - 1000.0).abs() < 10.0, "{hertz}"),
-                Taped::Begins => {}
+                Taped::Begins => begun += 1,
             }
+        }
+        assert_eq!(begun, 1);
+        if count == 0 && std::env::var("OWN_BOARD").is_ok_and(|at| at.contains("v0.12")) {
+            continue;
         }
         // 2.05 s for the way, and a little before and after it.
         assert!((2100..3000).contains(&count), "{kind}: {count}");

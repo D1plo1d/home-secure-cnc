@@ -420,10 +420,14 @@ fn what_it_measures_is_recorded() {
     };
     assert!((hertz / 3154.0 - 1.0).abs() < 0.01, "{hertz}");
     assert!(*from > u64::from(began) * 1000);
+    // The Klipper of 2023 has no room for all that has waited in the chip when it begins, and says so.
+    let is_old = std::env::var("OWN_BOARD").is_ok_and(|at| at.contains("v0.12"));
     let samples: Vec<[f32; 3]> = taped[1..taped.len() - 1]
         .iter()
-        .map(|taped| match taped {
-            Taped::Sample(sample) => sample.map(|part| f32::from(part) * 0.003774 * 9806.65),
+        .enumerate()
+        .filter_map(|(i, taped)| match taped {
+            Taped::Sample(sample) => Some(sample.map(|part| f32::from(part) * 0.003774 * 9806.65)),
+            Taped::Skips(lost) if is_old && i < 32 && *lost <= 20 => None,
             other => panic!("nothing got lost: {other:?}"),
         })
         .collect();

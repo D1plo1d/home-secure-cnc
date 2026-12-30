@@ -12,7 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use hs_cnc::{
     BUTTONS, BoardFault, Colour, Drive, FIRST_SWITCHES, Got, HEATERS, Heeds, Inputs, MORE_MOTORS,
-    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Want, Weather, Weighed, Weight,
+    MORE_SWITCHES, Outputs, SWITCHES, Shaken, Shaking, Taped, Want, Weather, Weighed, Weight,
 };
 
 /// How fast a bus may be, in bits a second, the usual first. Klipper's settings do not say.
@@ -61,6 +61,8 @@ pub struct Boards {
     /// What is being found out.
     wanted: Option<Want>,
     shakes: bool,
+    /// What is to be recorded that no board can.
+    lacks: u16,
     /// See [`Self::rounds`].
     rounds: u32,
 }
@@ -82,6 +84,7 @@ impl Boards {
         });
         let mut out = Self {
             rounds: 0,
+            lacks: 0,
             boards: boards.collect(),
             takes: wiring.takes(),
             wiring: wiring.clone(),
@@ -314,8 +317,18 @@ impl Boards {
     }
 
     /// Records what `Controller::tapes` says, and hands on what has come of that. To be called as often as
-    /// [`Self::shake`].
+    /// [`Self::shake`]. Of a sensor that no board can ask nothing is there in the end.
     pub fn record(&mut self, tapes: u16, mut tell: impl FnMut(Shaken)) {
+        let has = self.boards.iter().fold(0, |has, board| has | board.tapes());
+        let lacks = tapes & !has;
+        for which in 0..u16::BITS as u8 {
+            match [self.lacks, lacks].map(|bits| bits >> which & 1 != 0) {
+                [false, true] => tell(Shaken::Tape(which, Taped::Begins)),
+                [true, false] => tell(Shaken::Tape(which, Taped::Ends(1.0, 0))),
+                _ => {}
+            }
+        }
+        self.lacks = lacks;
         for board in &mut self.boards {
             board.record(tapes, &mut |which, taped| tell(Shaken::Tape(which, taped)));
         }

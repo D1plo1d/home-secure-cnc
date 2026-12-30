@@ -1861,7 +1861,13 @@ impl Board {
         any
     }
 
-    /// Records what these say, as bits, and nothing of the others: `hs_cnc::TAPES`.
+    /// What it can record, as bits: `hs_cnc::TAPES`.
+    pub(crate) fn tapes(&self) -> u16 {
+        let shakes = self.program.iter().flat_map(|program| &program.shakes);
+        shakes.fold(0, |all, shakes| all | 1 << shakes.which)
+    }
+
+    /// Records what these say, and nothing of the others.
     pub(crate) fn record(&mut self, tapes: u16, tell: &mut dyn FnMut(u8, hs_cnc::Taped)) {
         let is_ready = self.step == Step::Ready;
         let Some(program) = self.program.as_mut() else {
@@ -2841,7 +2847,7 @@ impl Board {
                     self.fails(now, BoardFault::Driver);
                 }
             }
-            Hear::Shakes | Hear::OldShakes => {
+            Hear::Shakes | Hear::OldShakes | Hear::OldTurns => {
                 let sequence = part(P::Sequence) as u16;
                 if let Some(cell) = self.cell_by(|cell| cell.oids[0] == oid) {
                     // If its wires went wrong it is told anew: `see_to_cell`.

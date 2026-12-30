@@ -665,14 +665,16 @@ impl Program {
                 let oid = maker.oid();
                 maker.four(oid, &one.wires)?;
                 // To record what it says the board has to ask it by itself.
-                if words.can(Say::ConfigAngle) && words.can(Say::Angle) && words.tells(Hear::Shakes)
+                let kind = words.angle(hs_cnc::ANGLES[usize::from(one.kind)]);
+                if let Some(kind) = kind
+                    && words.can(Say::ConfigAngle)
+                    && words.can(Say::Angle)
+                    && [Hear::Shakes, Hear::OldTurns]
+                        .iter()
+                        .any(|hear| words.tells(*hear))
                 {
                     let asks = maker.oid();
-                    let parts = [
-                        (P::Oid, asks),
-                        (P::Wires, oid),
-                        (P::AngleIs, one.kind.into()),
-                    ];
+                    let parts = [(P::Oid, asks), (P::Wires, oid), (P::AngleIs, kind)];
                     maker.tell(Say::ConfigAngle, &parts, &[])?;
                     let which = [hs_cnc::ANGLE_TAPE + one.which, crate::shakes::TURNS];
                     out.shakes
