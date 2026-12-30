@@ -346,17 +346,16 @@ impl BedArea {
         let apart = |i: usize| {
             let long = said(self.max[i]) - said(self.min[i]);
             let apart = long / (self.count[i] - 1).max(1) as f64;
-            (libm::floor(apart * 100.0) / 100.0) as f32
+            libm::floor(apart * 100.0) / 100.0
         };
         let apart = [apart(0), apart(1)];
         for i in 0..2 {
-            let long = apart[self.round.map_or(i, |_| 0)] * (self.count[i] - 1) as f32;
-            if self.round.is_some() {
-                let middle = (self.min[i] + self.max[i]) / 2.0;
-                (self.min[i], self.max[i]) = (middle - long / 2.0, middle + long / 2.0);
-            } else {
-                self.max[i] = self.min[i] + long;
-            }
+            let long = apart[self.round.map_or(i, |_| 0)] * (self.count[i] - 1) as f64;
+            let from = match self.round {
+                Some(_) => (said(self.min[i]) + said(self.max[i]) - long) / 2.0,
+                None => said(self.min[i]),
+            };
+            (self.min[i], self.max[i]) = (said(from as f32) as f32, (from + long) as f32);
         }
         self
     }

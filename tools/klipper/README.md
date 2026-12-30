@@ -85,3 +85,9 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 `templates.py 1 20000` makes up templates, works them out with Jinja as Klipper sets it up and with
 `crates/hs-macro`, and compares. `templates.py show <seed>` shows one. It needs
 `cargo build --release -p hs-macro --example render`. CI does the first 20,000.
+
+## Uneven beds
+
+`meshes.py 1 1000` makes up `[bed_mesh]` sections and beds, and compares where those are felt, what is made of that, and by how much
+the nozzle goes up or down at places anywhere with what Klipper's `bed_mesh.py` does. It needs
+`cargo build --release -p hs-macro --example mesh`.

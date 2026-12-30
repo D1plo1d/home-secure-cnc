@@ -155,7 +155,7 @@ some of them: those are used as they are, with their pins and their drivers ([`b
 | `[stepper_a]`, `_b`, `_c` | a delta's towers: `arm_length`, `angle`, `position_endstop` too. The arms of a `rotary_delta`, and the cables of a `winch` up to `_g` |
 | `[stepper_left]`, `[stepper_right]`; `[stepper_bed]`, `[stepper_arm]`; `[carriage name]`, `[extra_carriage name]`, `[stepper name]` | a `deltesian`'s, a `polar`'s, and those of a `generic_cartesian`: [machines that few have](machine.md#machines-that-move-in-ways-that-few-do) |
 | `[probe]`, `[bltouch]` | offsets, speed, `samples` and what goes with it, `activate_gcode`, `deactivate_gcode`. It finds Z if that has `endstop_pin: probe:z_virtual_endstop` |
-| `[bed_mesh]` | where the bed is measured, up to 9 × 9 places, and up to where it is followed. On a belt a single row |
+| `[bed_mesh]` | [where the bed is measured](machine.md#a-bed-that-is-not-flat), and up to where it is followed. On a belt a single row. `[bed_mesh name]` is how it was once |
 | `[extruder]`, `[heater_bed]` | steps, nozzle, sensors, heaters, pressure advance |
 | `[stepper_z1]`, `[extruder1]`, `[dual_carriage]`, `[z_tilt]` and the like | [more motors than four](machine.md#more-motors-than-four) |
 | `[fan]`, `[heater_fan name]` | `max_power`, `kick_start_time`, `off_below`; the nozzle's own also `heater_temp`, `fan_speed` |

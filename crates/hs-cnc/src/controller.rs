@@ -4578,19 +4578,24 @@ impl<const N: usize> Controller<N> {
         self.profile.bed.is_some() && self.profile.probe.is_some()
     }
 
-    /// Whether what the job is about to say, or a macro of the machine's, has the bed measured.
+    /// Whether what the job is about to say, or a macro of the machine's, has the bed measured, or followed as it was once
+    /// measured.
     fn will_measure(&self) -> bool {
-        const SAYS: &[u8] = b"BED_MESH_CALIBRATE";
+        const SAYS: [&[u8]; 2] = [b"BED_MESH_CALIBRATE", b"BED_MESH_PROFILE"];
         let next = (self.fed_from..self.fed_to).map(|at| self.fed[at as usize % FED]);
-        let mut same = 0;
+        let mut same = [0; 2];
         let mut says = next.map(|byte| {
-            same = match byte.to_ascii_uppercase() {
-                byte if byte == SAYS[same] => same + 1,
-                b'B' => 1,
-                _ => 0,
-            };
-            let all = same == SAYS.len();
-            same %= SAYS.len();
+            let byte = byte.to_ascii_uppercase();
+            let mut all = false;
+            for (same, says) in same.iter_mut().zip(SAYS) {
+                *same = match byte {
+                    byte if byte == says[*same] => *same + 1,
+                    b'B' => 1,
+                    _ => 0,
+                };
+                all |= *same == says.len();
+                *same %= says.len();
+            }
             all
         });
         self.profile.more.measures || says.any(|says| says)

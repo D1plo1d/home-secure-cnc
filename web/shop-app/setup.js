@@ -27,9 +27,9 @@ globalThis.hsSetup = (() => {
   /** What of a section is places, which may be on several lines. */
   const PLACES = { bed_tilt: /^points$/, z_tilt: /^(points|z_positions)$/, quad_gantry_level: /^(points|gantry_corners)$/, resonance_tester: /^probe_points$/ };
   /** Several pins may be, as well. */
-  const placesOf = (name) => PLACES[name] ?? (isCoil(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
-  /** A skew that somebody has kept, with its name. */
-  const isSkew = (name) => name.startsWith("skew_correction ");
+  const placesOf = (name) => PLACES[name] ?? (isCoil(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^bed_mesh\s/.test(name) ? /^points$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
+  /** A skew that somebody has kept, with its name, or how uneven the bed was. */
+  const isSkew = (name) => /^(skew_correction|bed_mesh)\s+\S/.test(name);
   /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
   const PINS = { spare: [56, 57, 1, 49, 9, 8, 7, 55, 54], hears: [7, 8, 9, 49, 1, 57, 56], sense: [54, 55], chain: [42] };
   /** Those that nothing else of a machine needs. */

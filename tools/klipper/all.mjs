@@ -131,6 +131,41 @@ sensor_adc1: 0.4
 sensor_temperature2: 80
 sensor_adc2: 0.6
 `],
+  // A bed at many places, with a magnet in it, and as Klipper itself writes down how it was.
+  "more-bed.cfg": ["printer-artillery-sidewinder-x2-2022.cfg", [/^\[bed_mesh\]\n([^[]+\n)*/m], `
+[bed_mesh]
+mesh_min: 30, 20
+mesh_max: 270, 250
+probe_count: 9, 7
+algorithm: bicubic
+bicubic_tension: 0.3
+mesh_pps: 2, 3
+fade_end: 10
+fade_target: 0
+zero_reference_position: 150, 150
+faulty_region_1_min: 100, 40
+faulty_region_1_max: 120, 60
+
+#*# <---------------------- SAVE_CONFIG ---------------------->
+#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.
+#*#
+#*# [bed_mesh default]
+#*# version = 1
+#*# points =
+#*# 	  0.032500, 0.037500, 0.020000
+#*# 	  0.010000, 0.000000, -0.012500
+#*# 	  -0.012500, 0.007500, 0.027500
+#*# x_count = 3
+#*# y_count = 3
+#*# mesh_x_pps = 2
+#*# mesh_y_pps = 2
+#*# algo = lagrange
+#*# tension = 0.2
+#*# min_x = 30.0
+#*# max_x = 270.0
+#*# min_y = 20.0
+#*# max_y = 250.0
+`],
 };
 const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
 for (const [name, [base, gone, there]] of Object.entries(MORE)) {

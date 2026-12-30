@@ -225,6 +225,7 @@ What was different by accident, and is as with Klipper now:
 | Lights in a chain of several kinds | each may want its colours in an order of its own | all want them alike |
 | `G20` | an error | inches |
 | `max_extrude_only_distance`, `max_extrude_cross_section` | 50 mm, and four times the nozzle's square, if nobody says otherwise | only if somebody says so |
+| `algorithm: lagrange` with more than six places in a row | refused | curves through the four nearest |
 | Arcs | pieces of 1 mm, or `resolution`; only with `[gcode_arcs]` | never more than a hundredth of a millimetre off |
 | `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
 
@@ -272,12 +273,22 @@ anywhere agrees to 0.04 mm.
 
 ## A bed that is not flat
 
-`G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 9 × 9.
-Where the probe does not get to, the nearest place counts. With up to five places in a row there are more in between, on a curve through all of them, as with Klipper. Pulses are worked out
+`G29`, or `BED_MESH_CALIBRATE`, or the app has a grid of places felt, up to 1600 (40 × 40), and 200 in a row.
+Where the probe does not get to, the nearest place counts. In between it is followed on curves, through all places of a row or
+through the four nearest, as `algorithm`, `mesh_pps` and `bicubic_tension` say. Pulses are worked out
 every 100 µs, and the height of the bed under the nozzle is added there, so long
-lines follow it as well as short ones. It is followed whole up to `fade_start`, and
-no more from `fade_end` on. With `[bed_mesh]` a printer does this by itself before
-its first print.
+lines follow it as well as short ones, and `split_delta_z` and `move_check_distance` have nothing to do. It is followed whole up to
+`fade_start`, and from `fade_end` on the head is as much higher as the bed is on average, or as `fade_target` says. With `[bed_mesh]` a
+printer does this by itself before its first print.
+
+- Where a magnet is in the way, `faulty_region_1_min` and `_max` have it felt around that. There may be eight.
+- What was measured has a name, `default` if nobody gives it another (`BED_MESH_CALIBRATE PROFILE=hot`). `BED_MESH_PROFILE LOAD=hot` has it
+  followed again, `SAVE=` gives it a second name, `REMOVE=` forgets it, and `SAVE_CONFIG` writes all of them down. If nothing is known by
+  any name, `LOAD=` measures.
+- `BED_MESH_OUTPUT` and `BED_MESH_MAP` say how high it is everywhere, and `BED_MESH_OUTPUT PGP=1` where it is felt.
+
+Where it is felt, what is in between and what is added at any height is what Klipper's own code comes to (`tools/klipper/meshes.py`), for
+4000 made-up beds. Of a round one Klipper refuses some whose rows it does not get right.
 
 ## Its tools
 
@@ -442,8 +453,8 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, in the plane that `G1
   - filament that the machine pulls back by itself, if it has `[firmware_retraction]`: `G10`,
     `G11`, `SET_RETRACTION`, `GET_RETRACTION`;
   - whether a filament sensor stops the job: `SET_FILAMENT_SENSOR`, `QUERY_FILAMENT_SENSOR`;
-  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE LOAD=`, `BED_MESH_OFFSET`. There is one
-    mesh, whatever its name. If none is known, the last one measures it;
+  - the uneven bed: `BED_MESH_CALIBRATE`, `BED_MESH_CLEAR`, `BED_MESH_PROFILE`, `BED_MESH_OFFSET`, `BED_MESH_OUTPUT`, `BED_MESH_MAP`:
+    [above](#a-bed-that-is-not-flat);
   - what is done to a move on its way to the motors: `SET_SKEW`, `SKEW_PROFILE LOAD=`, `GET_CURRENT_SKEW`,
     `CALC_MEASURED_SKEW` (with `[skew_correction]`), `[bed_tilt]`, `TUNING_TOWER`, and
     `EXCLUDE_OBJECT` and what goes with it: see [below](#something-has-come-off);
