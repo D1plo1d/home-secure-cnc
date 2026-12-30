@@ -1,10 +1,10 @@
 # In place of Prusa's firmware
 
 The CORE One+ (also the Gen 2) and the CORE One L+, each with or without the INDX, driven by PrintSpool itself.
-The other way, with Prusa's firmware kept, is a [relay](relay.md): that is there now, and this is not.
+The other way, with Prusa's firmware kept, is a [relay](relay.md).
 
-**Being built. Do not break the seal of a printer for this yet.** The table below says what is there. The aim is that
-nothing is lost: everything that Prusa's firmware does on these printers has a line in it.
+**Tried in simulation only. Do not break the seal of a printer for this unless you can do without the printer.** The aim is that
+nothing is lost: everything that Prusa's firmware does on these printers has a line in the table below, which says what is there.
 
 ## How it is to go
 
@@ -167,14 +167,7 @@ Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`]
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
 print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app offers them in its list of printers, and asks what is on the printer.
 
-## In which order
-
-1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
-2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
-3. Crashes and power cuts: notice them, and go on.
-4. The INDX: its docks and its cleaner are found, and an empty nozzle between two prints.
-5. What Prusa's leads somebody through: self test, belts, gears, cold pull.
-6. The rest of the table.
+## How it was tried
 
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how
 something is said. **Nobody has a real one here.** What a table says is there has not moved a real printer until
