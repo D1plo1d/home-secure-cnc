@@ -258,7 +258,7 @@ fn says_where_it_rings() {
         "TEST_RESONANCES AXIS=0,0",
         "TEST_RESONANCES AXIS=X CHIPS=adxl345",
         "TEST_RESONANCES AXIS=X POINT=1,2",
-        "TEST_RESONANCES AXIS=X OUTPUT=raw_data",
+        "TEST_RESONANCES AXIS=X OUTPUT=samples",
         "TEST_RESONANCES AXIS=X NAME=a/b",
         "SHAPER_CALIBRATE AXIS=1,1",
     ] {

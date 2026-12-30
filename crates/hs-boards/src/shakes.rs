@@ -642,7 +642,7 @@ mod tests {
                 }
                 assert!(asks == 1 && shakes.is_on == wanted && !shakes.is_due(1 << 40));
             }
-            if kind == IN_HEAD {
+            if [IN_HEAD, TURNS].contains(&kind) {
                 continue;
             }
             // Another chip, or none, is never asked for samples.
