@@ -1670,3 +1670,42 @@ fn a_printer_that_was_not_pushed_to_its_corner_waits_for_that() {
     works.shop.clear(0, true);
     works.until(600, "so does the next", printed);
 }
+
+/// Nothing is loaded into a machine without a print head, and it makes what needs none.
+#[test]
+fn a_machine_without_a_print_head_only_moves() {
+    const STILL: &str = "[printer]\nkinematics: none\nmax_velocity: 300\nmax_accel: 3000\n[manual_stepper arm]\nstep_pin: gpio7\ndir_pin: gpio8\nrotation_distance: 40\nmicrosteps: 16\nvelocity: 7\naccel: 500\n";
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.step();
+    let read = |settings: &str| {
+        let none = String::new;
+        StationConfig::read("Arm".into(), none(), none(), none(), settings.into()).unwrap()
+    };
+    works.set_up(None, read(STILL)).unwrap();
+    let config = &works.shop.stations[0].config;
+    assert!(!config.can.has_head());
+    assert_eq!(config.moves, "none");
+    works.shop.clear(0, true);
+    // No filament, and no head to put it in.
+    assert!(!works.with(|shop, drives| shop.change_roll(0, 0, None, drives[0])));
+    let ring = works.file("ring.gcode", &gcode("PLA", 0.2, 40));
+    let ring = package("Ring", 1, vec![part("ring", 1, &[ring])]);
+    let ring = works.shop.add(ring).unwrap();
+    let part_of = |works: &Works| works.shop.queue.packages[0].parts[0].clone();
+    assert_eq!(
+        works.shop.best_fit(&part_of(&works)),
+        Fit::Never(Never::Nozzle)
+    );
+    works.shop.remove(ring);
+    let moves = "G28\nG1 X20 Y20 Z10 F6000\nMANUAL_STEPPER STEPPER=arm MOVE=5\nG4 P500\n";
+    let moves = works.file("moves.gcode", moves);
+    let moves = package("Moves", 1, vec![part("moves", 1, &[moves])]);
+    works.shop.add(moves).unwrap();
+    assert_eq!(works.shop.best_fit(&part_of(&works)), Fit::Ready);
+    works.until(100, "it starts", |w| {
+        matches!(w.shop.stations[0].work, Work::Making(_))
+    });
+    works.until(100, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+}

@@ -3927,6 +3927,9 @@ impl<const N: usize> Controller<N> {
     /// up the gantry.
     fn out_of_the_way(&self, at: [f32; 3]) -> [[f32; 3]; 2] {
         let limits = &self.profile.engine.limits;
+        if self.stays_put() {
+            return [at; 2];
+        }
         if self.profile.belt.is_some() {
             let on = [at[0], at[1], at[2] + 1.0];
             let up = (at[1] + self.profile.lift).min(limits.max[1]);
@@ -3951,11 +3954,19 @@ impl<const N: usize> Controller<N> {
             .unwrap_or(at)
     }
 
+    /// Whether nothing is in the way of what it makes: it has no nozzle that drips, or that goes nowhere.
+    fn stays_put(&self) -> bool {
+        self.tool == Kind::Printer && (self.profile.more.headless || self.profile.more.still)
+    }
+
     /// A place next to what is being made, from up here, where the nozzle can drip and
     /// be cleaned: the corner furthest from it, or one at the front if that is much the
     /// same. `None` if there may be something in the way there.
     fn beside(&self, up: [f32; 3]) -> Option<[f32; 3]> {
         let limits = &self.profile.engine.limits;
+        if self.stays_put() {
+            return None;
+        }
         let laid = self.laid.unwrap_or([up; 2]);
         let ends = |i: usize| match self.profile.more.free {
             Some(free) => [free[0][i], free[1][i]],
@@ -5148,7 +5159,8 @@ impl<const N: usize> Controller<N> {
             }),
             coldest: self.profile.coldest,
             fan: fan.unwrap_or(self.fan),
-            homed: self.homed,
+            // Klipper says of one without axes that none is.
+            homed: self.homed.map(|homed| homed && !self.profile.more.still),
             reach: [limits.min, limits.max],
             pace: self.engine.pace(),
             smooth: self.modes.smooth,
@@ -6760,7 +6772,8 @@ impl<const N: usize> Controller<N> {
     fn allowed(&self, to: [f64; 3], extrude: f32, straight: bool) -> Result<[f64; 3], Trouble> {
         // A needle that turns has nothing to do with filament.
         let turns = self.tool == Kind::Needle && self.profile.turns;
-        if extrude != 0.0 && self.tool != Kind::Printer && !turns {
+        let pushes = self.tool == Kind::Printer && !self.profile.more.headless;
+        if extrude != 0.0 && !pushes && !turns {
             return Err(Trouble::CannotDo);
         }
         if extrude != 0.0 && !turns && !self.is_warm() && !self.is_reading() {
@@ -7982,9 +7995,9 @@ impl<const N: usize> Controller<N> {
             step = HomeStep::Hop;
         }
         let z = axes[2];
-        if self.profile.known()[2] {
+        for (axis, known) in axes.iter_mut().zip(self.profile.known()) {
             // A belt begins wherever it is, and what does not move is there.
-            axes[2] = false;
+            *axis &= !known;
         }
         if self.turns_bed() {
             // Only how far out it is says anything. Which way that is counts from where it is then.

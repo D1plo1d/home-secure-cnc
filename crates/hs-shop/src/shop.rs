@@ -425,7 +425,7 @@ impl StationConfig {
             laser: read.profile.laser,
             turns: read.profile.turns,
             corner: corner(&read.profile),
-            moves: match limits.round.is_some() {
+            moves: match limits.round.is_some() || read.profile.more.still {
                 true => setting(&settings, "printer", "kinematics")
                     .unwrap_or_default()
                     .into(),
@@ -2136,7 +2136,7 @@ impl<F: Files> Shop<F> {
                     && (self.stations[i].by_hand && !self.stations[i].go
                         // Somebody has to push it to its end first.
                         || drives[i].status().lost
-                            && self.tool_of(job) == Some(Kind::Printer)) =>
+                            && self.tool_of(i, job) == Some(Kind::Printer)) =>
                 {
                     next = Some(job)
                 }
@@ -2200,8 +2200,9 @@ impl<F: Files> Shop<F> {
     }
 
     /// What the file of a job is made with.
-    pub(crate) fn tool_of(&self, job: Job) -> Option<Kind> {
-        self.queue.file(job.file).map(|file| file.needs.kind)
+    pub(crate) fn tool_of(&self, i: usize, job: Job) -> Option<Kind> {
+        let can = &self.stations[i].config.can;
+        self.queue.file(job.file).map(|file| can.uses(&file.needs))
     }
 
     /// Has the machine take the tool of what it is being set up for, so that what a person
@@ -2209,7 +2210,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn take_tool(&self, i: usize, drive: &mut dyn Drive) -> Result<(), Refusal> {
         match self.stations[i].work {
             Work::SetUp(job) => {
-                let tool = self.tool_of(job).ok_or(Refusal::Nothing)?;
+                let tool = self.tool_of(i, job).ok_or(Refusal::Nothing)?;
                 drive.command(Command::Take(tool))
             }
             _ => Ok(()),
@@ -2219,7 +2220,7 @@ impl<F: Files> Shop<F> {
     /// Starts on something whose file is here, or has a spindle, a laser or a needle set up for it:
     /// none of these ever begins by itself.
     pub(crate) fn begin_job(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> bool {
-        let Some(tool) = self.tool_of(job) else {
+        let Some(tool) = self.tool_of(i, job) else {
             return false;
         };
         if tool != Kind::Printer {
@@ -2236,10 +2237,13 @@ impl<F: Files> Shop<F> {
 
     fn start(&mut self, i: usize, job: Job, drive: &mut dyn Drive) -> Result<(), Refusal> {
         let file = self.queue.file(job.file).ok_or(Refusal::Nothing)?;
-        drive.command(Command::Take(file.needs.kind))?;
+        let tool = self.stations[i].config.can.uses(&file.needs);
+        drive.command(Command::Take(tool))?;
         self.call(i, job, drive);
-        let pairs = match file.needs.kind {
-            Kind::Printer => Some(self.pairs(i, &job).ok_or(Refusal::Nothing)?),
+        let pairs = match tool {
+            Kind::Printer if self.stations[i].config.can.has_head() => {
+                Some(self.pairs(i, &job).ok_or(Refusal::Nothing)?)
+            }
             _ => None,
         };
         let feeds = pairs.and_then(|pairs| self.feeds(i, &job, &pairs));
@@ -2381,7 +2385,8 @@ impl<F: Files> Shop<F> {
         let Some(on) = station.spots.get(spot) else {
             return false;
         };
-        if station.guide.is_some() || !station.config.can.tools.has(Kind::Printer) {
+        let can = &station.config.can;
+        if station.guide.is_some() || !can.tools.has(Kind::Printer) || !can.has_head() {
             return false;
         }
         // It may stick to what is on the bed. When it goes on there is a time for this.
@@ -2532,6 +2537,7 @@ impl<F: Files> Shop<F> {
         let station = &self.stations[i];
         let status = drive.status();
         status.tool == Kind::Printer
+            && station.config.can.has_head()
             && matches!(status.state, State::Waiting(_))
             && (station.spots[station.spot_at(status.feed)].loaded.is_none()
                 || status.filament == Some(false) && station.feels())

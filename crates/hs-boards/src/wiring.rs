@@ -758,13 +758,23 @@ impl Wiring {
                 At::Serial(wire, _) => usize::from(wire),
                 At::Usb(_) => continue,
             };
-            if !motors[needs] {
+            // Nothing is wired to the pins of a motor that it does not have.
+            let is_free = match needs {
+                3 => settings.profile.more.headless,
+                _ => settings.profile.more.still,
+            };
+            if !motors[needs] && !is_free {
                 let key = if needs == 3 { "canbus_uuid" } else { "serial" };
                 return Err(wrong("mcu", key, Why::Clash));
             }
         }
         let tools = &settings.profile.tools;
-        let lines = if tools.has(Kind::Printer) { 4 } else { 3 };
+        let more = &settings.profile.more;
+        let lines = match tools.has(Kind::Printer) {
+            _ if more.still => 0,
+            true if !more.headless => 4,
+            _ => 3,
+        };
         let more = settings.profile.engine.machine.more.iter();
         let more = more.zip(&motors[ALL_LINES..]);
         let far = more.fold(true, |all, (line, there)| all && (line.is_none() || *there));

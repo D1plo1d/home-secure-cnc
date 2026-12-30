@@ -240,6 +240,21 @@ impl Can {
         self.heat == Self::ITS_OWN
     }
 
+    /// Whether filament can go into it, if it prints at all.
+    pub fn has_head(&self) -> bool {
+        self.nozzle > 0 || self.sees_to_itself()
+    }
+
+    /// What it would make that with. A file that lays nothing down looks like a mill's, and a machine without a print
+    /// head goes by it as a printer does.
+    pub fn uses(&self, needs: &Needs) -> Kind {
+        let only_moves = needs.kind == Kind::Mill && needs.spindle == 0.0;
+        match only_moves && !self.has_head() && self.tools.has(Kind::Printer) {
+            true => Kind::Printer,
+            false => needs.kind,
+        }
+    }
+
     /// Whether what was sliced for this machine can go on another: it is of the same model, and
     /// nothing about it is different.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
@@ -311,17 +326,18 @@ pub fn fit(
     if let Some(why) = never(needs, wish, station, can) {
         return Fit::Never(why);
     }
-    if needs.kind != Kind::Printer {
+    if needs.kind != Kind::Printer || !can.has_head() {
         return Fit::Ready;
     }
     fits(needs, wish, can, on, goes_on)
 }
 
 fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never> {
+    let kind = can.uses(needs);
     if needs.version > crate::group::VERSION {
         return Some(Never::Version);
     }
-    if !can.tools.has(needs.kind) {
+    if !can.tools.has(kind) {
         return Some(Never::Kind);
     }
     if wish.station.is_some_and(|wanted| wanted != station) {
@@ -333,7 +349,7 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     // Whoever sliced it for exactly this one knew where it may go: some of them wipe their
     // nozzle beside the bed. If not, the printer stops it.
     let trusted = can.sees_to_itself() && !needs.model.is_empty();
-    let fits = |i: usize| match needs.kind {
+    let fits = |i: usize| match kind {
         // Slicers write down places on the bed.
         Kind::Printer => needs.min[i] >= can.min[i] - 0.01 && needs.max[i] <= can.max[i] + 0.01,
         // Any other job has a zero of its own: only its size matters.
@@ -349,7 +365,8 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if !trusted && (!(0..3).all(fits) || !round) {
         return Some(Never::Size);
     }
-    if needs.nozzle > 0 && needs.nozzle.abs_diff(can.nozzle) > 20 {
+    let pushes = kind == Kind::Printer && needs.filament > 0.0;
+    if needs.nozzle > 0 && needs.nozzle.abs_diff(can.nozzle) > 20 || pushes && !can.has_head() {
         return Some(Never::Nozzle);
     }
     if needs.layer > 0 && needs.layer < can.finest {
@@ -358,7 +375,7 @@ fn never(needs: &Needs, wish: &Wish, station: Which, can: &Can) -> Option<Never>
     if (0..2).any(|i| needs.heat[i] > can.heat[i]) {
         return Some(Never::Heat);
     }
-    let most = match needs.kind {
+    let most = match kind {
         Kind::Laser => can.scale,
         _ => can.spindle,
     };

@@ -314,6 +314,8 @@ const TOWERS: [&str; 3] = ["stepper_a", "stepper_b", "stepper_c"];
 const BELT: (f32, f32) = (15_000.0, 10_000.0);
 /// As far as the planner reckons, in millimetres.
 const FAR: f32 = 1000.0;
+/// How far a machine that has nothing for X, Y and Z may be told to go.
+const STILL: f32 = 2000.0;
 /// As fast as the planner goes, in mm/s. Settings may say more, and often do.
 const FASTEST: f32 = hs_motion::FASTEST;
 /// As hard as the planner accelerates, in mm/s².
@@ -376,6 +378,7 @@ impl Settings {
             Some("polar") if prints => return Self::polar(config, out),
             Some("winch") if prints => return Self::winch(config, out),
             Some("generic_cartesian") if prints => return Self::generic(config, out),
+            Some("none") if prints => return Self::still(config, out),
             Some(_) => return Err(wrong("printer", "kinematics", Why::Unsupported)),
             None => return Err(wrong("printer", "kinematics", Why::Missing)),
         };
@@ -390,11 +393,7 @@ impl Settings {
                 false => stepper(config, z, 2)?,
             },
             // The engine has four, whether or not there is a fourth.
-            match prints {
-                true => stepper(config, "extruder", 3)?,
-                false if turns(config) => stepper(config, NEEDLE, 3)?,
-                false => motor(3, 100.0, false),
-            },
+            fourth(config)?,
         ];
         let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
         let mut home = [HomeConfig {
@@ -570,6 +569,8 @@ impl Settings {
                 }
             }
         }
+        // One without has no filament either.
+        let prints = prints && config.has("extruder");
         let max_speed = config.number("printer", "max_velocity", 1.0..=100_000.0)?;
         // How much faster than the head a motor may have to go.
         let most = match kinematics {
@@ -726,7 +727,8 @@ impl Settings {
             .enumerate()
         {
             // What turns the bed is no motor of X's.
-            if i > 1 || !matches!(kinematics, Kinematics::Polar(_)) {
+            let turns = i < 2 && matches!(kinematics, Kinematics::Polar(_));
+            if !turns && motor.steps_per_mm != hs_motion::NO_MOTOR {
                 *speed = speed.min(MOST_STEPS / motor.steps_per_mm);
             }
         }
@@ -821,7 +823,7 @@ impl Settings {
                 pauses: feelers(config)
                     .next()
                     .is_none_or(|name| pauses(config, name)),
-                feelers: match prints {
+                feelers: match tools.has(Kind::Printer) {
                     true => more_feelers(config, &mut taken)?,
                     false => [None; FEELERS],
                 },
@@ -886,7 +888,9 @@ impl Settings {
         let sensors = &mut self.sensors;
         if tools.has(Kind::Printer) {
             let e = "extruder";
-            (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
+            if config.has(e) {
+                (heaters[NOZZLE], sensors[NOZZLE]) = heater(config, e, e)?;
+            }
             if config.has("heater_bed") {
                 (heaters[BED], sensors[BED]) = heater(config, "heater_bed", "heater_bed")?;
             }
@@ -917,6 +921,16 @@ impl Settings {
         self.names =
             Names::read(config.0).ok_or(wrong("gcode_macro", "gcode", Why::Unsupported))?;
         Ok(())
+    }
+
+    /// A machine that has nothing for X, Y and Z, but heaters, fans or motors that go by themselves: Klipper's
+    /// `kinematics/none.py`. Moves take as long as they would.
+    fn still<'o>(config: &Config<'_>, out: &'o mut Option<Self>) -> Result<&'o mut Self, Wrong> {
+        let none = |axis| motor(axis, hs_motion::NO_MOTOR, false);
+        let steppers = [none(0), none(1), none(2), fourth(config)?];
+        let ends = [[-STILL; 3], [STILL; 3]];
+        let frame = Frame::new(Kinematics::Cartesian, steppers, ends, AXES);
+        Self::others(config, frame, out)
     }
 
     /// A printer whose head hangs from three carriages: Klipper's
@@ -990,7 +1004,7 @@ impl Settings {
             stepper(config, a, 0)?,
             stepper(config, b, 1)?,
             stepper(config, c, 2)?,
-            stepper(config, "extruder", 3)?,
+            fourth(config)?,
         ];
         // Everything that is not about how it moves is as with any other printer.
         let mut frame = Frame::new(Kinematics::Delta(delta), steppers, [min, max], TOWERS);
@@ -1036,13 +1050,22 @@ const OTHERS: [(Kind, &str); 3] = [
 /// switches the vacuum is an `[output_pin vacuum]`.
 const NEEDLE: &str = "needle";
 
+/// The motor on the fourth line: the filament's or the needle's, or one that is not there.
+fn fourth(config: &Config<'_>) -> Result<StepperConfig, Wrong> {
+    match config.has("extruder") {
+        true => stepper(config, "extruder", 3),
+        false if turns(config) => stepper(config, NEEDLE, 3),
+        false => Ok(motor(3, 100.0, false)),
+    }
+}
+
 /// Whether a motor turns the needle.
 fn turns(config: &Config<'_>) -> bool {
     config.get(NEEDLE, "rotation_distance").is_some() && !config.has("extruder")
 }
 
 /// What a machine has, by its sections: `[extruder]`, `[spindle]`, `[laser]` and `[needle]`, in any
-/// combination. One with none of them is a printer whose extruder has been forgotten.
+/// combination. One with none of them goes by files as a printer does: [`More::headless`](crate::More).
 fn tools(config: &Config<'_>) -> Tools {
     OTHERS
         .into_iter()
@@ -1515,6 +1538,8 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
             Some(_) => return Err(wrong("home_secure", "expansion_joints", Why::Number)),
         },
         prusa: config.is_yes("home_secure", "prusa_gcode"),
+        headless: !config.has("extruder"),
+        still: config.get("printer", "kinematics") == Some("none"),
         ..More::NONE
     };
     let skew = "skew_correction";

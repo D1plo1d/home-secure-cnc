@@ -154,7 +154,7 @@ jobs:
         run: |
           cargo build --release --locked -p hs-boards --example reads
           node tools/klipper/all.mjs target/release/examples/reads | tee all.txt
-          grep -q "printers, 13 refused" all.txt
+          grep -q "printers, 4 refused" all.txt
       - name: Sixty made-up prints with fans, heat and waits
         run: venv/bin/python tools/klipper/outputs.py 1 60
       - name: Sixty made-up printers with more fans, pins, lights and the like
