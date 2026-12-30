@@ -6332,9 +6332,11 @@ impl<const N: usize> Controller<N> {
         }
         let from = self.said_end();
         let [ratio, little, longest] = self.profile.more.pushes;
-        if extrude != 0.0 && self.tool == Kind::Printer {
-            let by = [0, 1, 2].map(|i| to[i] - from[i]);
-            let far = libm::sqrt(by.iter().map(|by| by * by).sum::<f64>()) as f32;
+        // Most machines have no such limits, and lines come thick and fast.
+        let is_limited = ratio < f32::MAX || longest < f32::MAX;
+        if is_limited && extrude != 0.0 && self.tool == Kind::Printer {
+            let by = [0, 1, 2].map(|i| (to[i] - from[i]) as f32);
+            let far = sqrtf(by.iter().map(|by| by * by).sum());
             let is_alone = extrude < 0.0 || straight && by[..2] == [0.0; 2];
             let is_too_much = match is_alone {
                 true => fabsf(extrude) > longest,
