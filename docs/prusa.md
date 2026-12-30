@@ -75,7 +75,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `PRECISE_HOMING_COREXY`, `SWITCHABLE_HOMING_CALIBRATION` | ✓ | [X and Y to a step](boards.md): `COREXY_HOME_CALIBRATE` once, and from then on every `G28` ends on the same step. How sensitive the drivers are to be is not found out by itself |
 | `CRASH_DETECTION`, `TOOL_CRASH_RECOVERY` | ✓ | [the head runs into something](boards.md#the-head-runs-into-something): stops, homes up there, goes on, and waits for a person after three. If the nozzle of an INDX comes off, the head stops, gets out of the way and waits until it is back in its dock, takes it and goes on. In a dock a crash ends the print |
 | `POWER_PANIC` | ✓ | [the power goes](machine.md#a-board-that-says-when-the-power-goes): the nozzle is off the print a moment later, and the print goes on by itself once the power is back, unless the bed got more than 10 °C colder. This chip has to stay on some half a second longer than the printer |
-| `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors, on purpose not here. The Klipper on the xBuddy has it, but those who wrote it have it switched off, as the head was not where it was to be after a while. It drives timers of that chip straight, which no simulation here has: that can only be put right on a real one |
+| `PHASE_STEPPING`, `PHASE_STEPPING_CALIBRATION`, `PHASE_STEPPING_SELFTEST` | – | quieter motors, not here yet. The Klipper on the xBuddy has it on that board, where it drives timers of the chip and the drivers' coils straight. In the port that it began in, for a CORE One without INDX, prints are made with it, after several faults that moved the head off its place were found on that printer. With an INDX nobody has tried it, and there it is off. What works out its path and measures the motors is on the computer beside it, and PrintSpool has none of that. Crash detection does not work beside it, there as with Prusa's: it is one or the other |
 | `INPUT_SHAPER_CALIBRATION` | ✓ | `SHAPER_CALIBRATE`, with the chip of the next line. Until then it goes by Prusa's numbers |
 | `LOCAL_ACCELEROMETER`, `REMOTE_ACCELEROMETER`, `ATTACHABLE_ACCELEROMETER` | ✓ | the one to plug into a One, the L's own (an LIS2DH12, spoken to as an LIS3DH), and the one in the head of an INDX (`[indx_accelerometer]`) |
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | ✓ | `TUNE_BELTS`: the head shakes, the light flashes as fast, and somebody says when the belt swings the widest. `ALIGN_GEARBOX`. Both ask with buttons in the app |
@@ -135,7 +135,7 @@ not there, **own** means that PrintSpool has its own in its place.
 
 | In Prusa's | | Here |
 |---|---|---|
-| `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark. English only |
+| `GUI`, `GUI_W480H320`, `XLCD`, `RESOURCES`, `TRANSLATIONS` | part | the app, and [a touch screen](screen.md) on this chip. The printer's own screen and knob stay dark, though the Klipper on the xBuddy can draw on the one and read the other. English only |
 | `LEDS`, `SIDE_LEDS`, `LIGHT_DIMMING` | ✓ | the strip says how the printer is, in Prusa's colours, and the light in the chamber goes down to 40 % while nobody uses it: templates in [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), for anybody to change. It does not blink |
 
 ### Files as PrusaSlicer makes them
@@ -172,3 +172,6 @@ print; with an INDX they print files with several nozzles, too, against the Klip
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how
 something is said. **Nobody has a real one here.** What a table says is there has not moved a real printer until
 this page says so.
+
+What needs an INDX is tried with the code of that Klipper itself, at one commit, which every change to PrintSpool is checked with:
+`tools/own-board/build.sh 44d8f69fd87a1b4a703597bbd5113666ba4d93fb target/own-board/hyiger https://github.com/hyiger/coreone-indx-klipper`.

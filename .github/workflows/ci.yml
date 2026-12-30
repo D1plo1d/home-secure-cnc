@@ -72,6 +72,34 @@ jobs:
             --config '{"version":"v2","modules":[{"path":"proto"}],"breaking":{"use":["WIRE"]}}'
       - run: cargo doc --workspace --no-deps --locked
 
+  indx:
+    name: A Prusa with an INDX
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses Git's SHA-256 object format, which
+      # actions/checkout cannot fetch, so check out with plain git.
+      - name: Check out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --quiet --depth 1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git submodule update --init --depth 1 home-safe
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # docs/prusa.md. Only that Klipper has what speaks to an INDX. It is one commit of it, and nothing newer.
+      - name: Build the board that it hangs on
+        run: tools/own-board/build.sh 44d8f69fd87a1b4a703597bbd5113666ba4d93fb target/own-board/hyiger https://github.com/hyiger/coreone-indx-klipper
+      - name: Nozzles are changed, measured and found, and spools are read
+        run: OWN_BOARD="$PWD/target/own-board/hyiger" cargo test --release --locked -p motion-sim --test indx --test tools --test precise --test tag
+
   klipper:
     name: Every step beside Klipper
     runs-on: ubuntu-latest
