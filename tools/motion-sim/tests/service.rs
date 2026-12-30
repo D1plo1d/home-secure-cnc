@@ -255,3 +255,96 @@ fn what_is_still_in_the_nozzle_is_pulled_back_before_it_is_cleaned() {
         assert!(m.blocks[0].now < 176.0, "{}", m.blocks[0].now);
     }
 }
+
+#[test]
+fn it_is_slower_and_quieter_if_somebody_wants_that() {
+    let Some(mut m) = printer(ONE) else { return };
+    let fastest = |m: &mut Machine| {
+        m.start("G28\nG90\nM204 S5000\nG1 X10 Y10 Z20 F21000\nG4 P500\nG1 X240 F21000\n");
+        let rests = |m: &Machine| {
+            (m.position()[0] - 10.0).abs() < 1.0 && (m.position()[2] - 20.0).abs() < 0.2
+        };
+        assert!(m.until(300, rests), "{:?}", m.controller.status());
+        let (mut last, mut most) = (m.position(), [0.0_f64; 3]);
+        while m.controller.status().state != State::Idle {
+            m.run(10);
+            let now = m.position();
+            most = std::array::from_fn(|i| most[i].max((now[i] - last[i]).abs() * 100.0));
+            last = now;
+        }
+        assert_eq!(m.controller.status().ended, Some(hs_cnc::Ended::Done));
+        most
+    };
+    let before = fastest(&mut m);
+    types(&mut m, "M9150");
+    assert!(m.macros.kept().contains("'stealth': 1"));
+    let quiet = fastest(&mut m);
+    types(&mut m, "M9140");
+    let after = fastest(&mut m);
+    println!("{before:?} {quiet:?} {after:?}");
+    assert!(before[0] > 200.0 && (after[0] - before[0]).abs() < 10.0);
+    assert!((150.0..161.0).contains(&quiet[0]));
+}
+
+#[test]
+fn a_hotend_for_400_degrees() {
+    let text = format!("{ONE}\n[none]\n");
+    let hot = include_str!("../../printers/prusa/high-temp.cfg");
+    let Some(path) = built() else { return };
+    let text = format!("{text}\n{}\n{}\n{hot}", MORE[0], MORE[1]).replace("[none]\n", "");
+    let mut out = None;
+    let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
+    let boards = Sim::new(&path, settings, wiring, 0);
+    let mut m = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
+    m.set_macros(&text).unwrap();
+    assert!(m.until(20, |m| m.controller.status().boards == Boards::Ready));
+    m.start("M106 S255\nM104 S390\nG4 P600000\n");
+    m.run(3000);
+    assert_eq!(m.controller.status().fan, 1.0);
+    let is_hot = |m: &Machine| m.controller.status().heat[0] > 388.0;
+    assert!(m.until(500, is_hot), "{:?}", m.controller.status());
+    println!("{} {}", m.blocks[0].now, m.controller.status().heat[0]);
+    assert!((m.blocks[0].now - 390.0).abs() < 5.0);
+}
+
+#[test]
+fn the_nozzle_is_rubbed_over_the_cleaner() {
+    for (text, [x, y], off) in [(ONE, [206.5, -15.0], -1.5), (L, [299.5, -7.5], 0.0)] {
+        let Some(mut m) = printer(text) else { return };
+        types(&mut m, "CLEANER_INSTALLED ON=1");
+        m.start("G90\nM109 S170\nG28\nG29 P9 X208 Y-2.5 W32 H4\n");
+        let (mut rubs, mut area, mut turns, mut last) = (0, [[f64::MAX; 2], [f64::MIN; 2]], 0, 0.0);
+        let (mut low, mut way) = (f64::MAX, 0.0);
+        while m.controller.status().state != State::Idle {
+            m.step();
+            let at = m.position();
+            if at[2] < -0.2 && at[1] < y + 4.0 {
+                rubs += 1;
+                low = low.min(at[2]);
+                for i in 0..2 {
+                    area[0][i] = f64::min(area[0][i], at[i]);
+                    area[1][i] = f64::max(area[1][i], at[i]);
+                }
+                let by = at[0] - last;
+                if by.abs() > 0.001 {
+                    turns += u32::from(by.signum() != way);
+                    way = by.signum();
+                }
+            }
+            last = at[0];
+        }
+        println!("{rubs} ms, {area:?}, {turns} turns, {low} mm, {:?}", m.said);
+        assert_eq!(
+            m.controller.status().ended,
+            Some(hs_cnc::Ended::Done),
+            "{:?}",
+            m.said
+        );
+        assert_eq!(turns, 14);
+        assert!((area[0][0] - (x - 40.0)).abs() < 0.3 && (area[1][0] - (x - 10.0)).abs() < 0.3);
+        assert!(area[0][1] > y + off - 0.1 && area[1][1] < y + off + 3.1);
+        assert!(area[1][1] - area[0][1] > 2.5);
+        // It stays colder for what comes next.
+        assert_eq!(m.controller.status().heat_target[0], 0.0);
+    }
+}

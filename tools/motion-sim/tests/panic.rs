@@ -177,6 +177,8 @@ fn somebody_can_give_up_meanwhile() {
     m.run(700);
     m.controller.command(Command::Cancel).unwrap();
     m.buttons[CUT] = false;
-    m.run(5000);
+    // The nozzle is emptied before it is over.
+    let over = |m: &motion_sim::machine::Machine| m.controller.status().state == State::Idle;
+    assert!(m.until(120, over));
     assert_eq!(m.controller.status().ended, Some(Ended::Cancelled));
 }

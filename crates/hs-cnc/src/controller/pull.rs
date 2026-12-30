@@ -17,6 +17,8 @@ pub(super) const EMPTIES: &[u8] = b"EMPTY_NOZZLE";
 /// Of how many tools that is known.
 pub const NOZZLES: usize = 8;
 
+/// How far it has to be back to be out of what gets hot, in millimetres: Prusa's `full_retract_distance`.
+pub const OUT: f32 = 20.0;
 /// How fast it goes in again, in mm/s.
 pub(super) const BACK: f32 = 25.0;
 /// How fast that shuts the lock of a tool, and goes back: `E_LOCK_FEEDRATE` and `E_FULL_OPEN_FEEDRATE`.
@@ -90,12 +92,15 @@ impl Pull {
     /// So much goes in, or out again.
     pub fn went(&mut self, by: f32) {
         let Some(at) = self.at() else { return };
-        self.by[at] = match self.by[at] {
-            Some(back) => Some((back - by).max(0.0)),
+        match &mut self.by[at] {
+            Some(back) => *back = (*back - by).max(0.0),
             // It is in the nozzle now.
-            None if by > 0.0 => Some(0.0),
-            None => None,
-        };
+            it @ None if by > 0.0 => {
+                *it = Some(0.0);
+                self.keep();
+            }
+            None => {}
+        }
     }
 
     fn keep(&mut self) {

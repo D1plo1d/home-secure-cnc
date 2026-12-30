@@ -53,6 +53,7 @@ impl Bench {
         };
         let board = |(i, motors): (usize, &&[u8])| Board {
             head: None,
+            head_shakes: None,
             name: i.to_string(),
             at: At::Can([i as u8; 6]),
             motors: motors.iter().map(motor).collect(),

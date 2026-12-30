@@ -1502,6 +1502,11 @@ fn more(config: &Config<'_>) -> Result<More, Wrong> {
         sheet_from: config.pair("home_secure", "sheet_from", false)?,
         uneven: config.maybe("uneven_bed", 0.1..=20.0)?,
         ceiling: config.maybe("ceiling_clearance", 1.0..=1000.0)?,
+        fan_in_heat: match config.pair("home_secure", "fan_in_heat", false)? {
+            Some([above, most]) if (0.0..=1.0).contains(&most) => [above, most],
+            Some(_) => return Err(wrong("home_secure", "fan_in_heat", Why::Number)),
+            None => More::NONE.fan_in_heat,
+        },
         soaks: match config.maybe("expansion_joints", 1.0..=2.0)? {
             // Prusa's of the second kind: `ejg2_frame_heatup_speedup` and `ejg2_frame_soak_min_target`.
             Some(2.0) => [2.0, 85.0],

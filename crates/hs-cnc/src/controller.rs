@@ -47,7 +47,7 @@ pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
 pub use feel::Thickness;
 pub use pin::{PinHow, PinSays};
-pub use pull::{NOZZLES, Pulled};
+pub use pull::{NOZZLES, OUT as OUT_OF_HEAT, Pulled};
 
 use shake::Shaky;
 use turns::Turns;
@@ -911,6 +911,8 @@ enum Then {
     LetGo,
     /// A laser burns where it is, with this power, for so many milliseconds.
     Burn(f32, u32),
+    /// X and Y go no faster than that from now on, and speed up no harder, and Z: `LIMIT_AXES`.
+    Limits([[f32; 2]; 2]),
     Heat(usize),
     HeatWithin(usize, f32, f32),
     Wait(Reason),
@@ -2748,7 +2750,9 @@ impl<const N: usize> Controller<N> {
             }
             Command::Extrude(by, speed) => {
                 self.take(Kind::Printer)?;
-                if !self.is_warm() {
+                // What is out of the nozzle can go back out of the machine as it is.
+                let is_out = by < 0.0 && self.empty.now().is_some_and(|now| now >= pull::OUT);
+                if !self.is_warm() && !is_out {
                     return Err(Refusal::Cold);
                 }
                 if !(fabsf(by) <= 1000.0 && speed > 0.0) {
@@ -4645,6 +4649,16 @@ impl<const N: usize> Controller<N> {
                 self.homed[2] = false;
                 self.home([false, false, true], true);
             }
+            Then::Limits([xy, z]) => {
+                let mut limits = self.profile.engine.limits;
+                for (axis, [speed, accel]) in [xy, xy, z].into_iter().enumerate() {
+                    limits.axis_speed[axis] = limits.axis_speed[axis].min(speed);
+                    limits.axis_accel[axis] = limits.axis_accel[axis].min(accel);
+                }
+                if !self.engine.set_limits(&limits) {
+                    self.fail(Trouble::CannotDo);
+                }
+            }
             Then::Soak => {
                 self.make_changes();
                 self.skips = false;
@@ -5598,6 +5612,16 @@ impl<const N: usize> Controller<N> {
                 let axis = axis.ok_or(Trouble::CannotDo)?.to_ascii_uppercase();
                 self.stays_low = true;
                 self.after(Then::Home(b"XYZ".map(|a| a == axis)));
+            }
+            b"LIMIT_AXES" => {
+                sound()?;
+                let most = |key: &str| {
+                    let most = within(key, 1.0..=1e6)?;
+                    Ok::<f32, Trouble>(most.unwrap_or(f32::INFINITY))
+                };
+                let xy = [most("XY_SPEED")?, most("XY_ACCEL")?];
+                let z = [most("Z_SPEED")?, most("Z_ACCEL")?];
+                self.at_rest(Then::Limits([xy, z]));
             }
             b"FILAMENT_PULLED" => {
                 let tool = within("TOOL", -1.0..=NOZZLES as f32 - 1.0)?;
@@ -10012,6 +10036,12 @@ impl<const N: usize> Controller<N> {
         let wanted = if is_laser { 0.0 } else { self.fan };
         let nozzle = self.profile.nozzle_fan;
         let warm = self.heaters[NOZZLE].is_some_and(|h| h.target() > 0.0 || h.now() > nozzle.above);
+        let is_hot =
+            self.heaters[NOZZLE].is_some_and(|h| h.now() > self.profile.more.fan_in_heat[0]);
+        let wanted = match is_hot {
+            true => wanted.min(self.profile.more.fan_in_heat[1]),
+            false => wanted,
+        };
         let fan = fan.step(wanted, TICK_MS);
         let is_stopped = matches!(self.state, State::Stopped(_));
         let cools = match nozzle.fan.stopped.filter(|_| is_stopped) {

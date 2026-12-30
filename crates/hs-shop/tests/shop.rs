@@ -1219,6 +1219,80 @@ gcode:
     }
 }
 
+#[test]
+fn what_is_out_of_the_nozzle_is_changed_cold() {
+    let macros = "\
+[gcode_macro EMPTY_NOZZLE]
+gcode:
+  {% if printer.home_secure.pulled|default(0) < 20 %}
+  M109 S{params.S|default(printer.home_secure.hot)}
+  M83
+  G1 E-30 F2400
+  FILAMENT_PULLED LENGTH=30
+  M104 S0
+  {% endif %}
+[save_variables]
+";
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    let set_up = What::SetUp(w::SetUp {
+        machine: None,
+        name: "Ada".into(),
+        model: "Creality Ender-3".into(),
+        cura: "creality_ender3".into(),
+        slicing: "{}".into(),
+        settings: format!("{macros}{ENDER}"),
+    });
+    assert_eq!(
+        works.with(|shop, drives| ask(shop, drives, set_up)),
+        Said::Number(0)
+    );
+    works.load(0, "PLA", "#ffffff");
+    let head = "; filament_type = PLA\n; layer_height = 0.2\n; nozzle_diameter = 0.4\n";
+    let job =
+        format!("{head}G28\nM83\nM109 S205\nG1 X20 Y10 Z0.2 F9000\nG1 X60 E2 F3000\nM104 S0\n");
+    let id = works.file("one", &job);
+    works
+        .shop
+        .add(package("One", 1, vec![part("one", 1, &[id])]))
+        .unwrap();
+    works.shop.clear(0, true);
+    works.until(300, "it is printed", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(..))
+    });
+    let back = |w: &Works| w.rigs[0].0.controller.status().pulled.by[0];
+    assert_eq!(back(&works), 30.0);
+    let kept = |w: &Works, what: &str| {
+        let kept = w.shop.to_bytes();
+        kept.windows(what.len()).any(|w| w == what.as_bytes())
+    };
+    (0..200).for_each(|_| works.step());
+    assert!(kept(&works, "'filament_pulled': [30.0, "));
+
+    // Nothing gets hot until the new one is there.
+    works.shop.clear(0, true);
+    works.rigs[0].0.blocks[0].set(25.0);
+    let step = |w: &Works| w.shop.stations[0].guide.as_ref().map(|g| g.step);
+    let petg = Material {
+        kind: "PETG".into(),
+        ..works.shop.stations[0].spots[0].loaded.clone().unwrap()
+    };
+    assert!(works.with(|shop, d| shop.change_material(0, Some(petg.clone()), d[0])));
+    let before = works.rigs[0].0.position()[3];
+    works.until(60, "the old is out", |w| step(w) == Some(Step::TakeAway));
+    let out = works.rigs[0].0.position()[3] - before;
+    println!("{out} mm at {} C", works.rigs[0].0.blocks[0].now);
+    assert!(out < -20.0 && works.rigs[0].0.blocks[0].now < 40.0);
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
+    works.until(120, "hot enough for the new", |w| {
+        step(w) == Some(Step::PushIn)
+    });
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
+    works.until(120, "it comes out", |w| step(w) == Some(Step::Look));
+    assert_eq!(back(&works), 0.0);
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
+    works.until(120, "it is back from the nozzle", |w| back(w) == 30.0);
+}
+
 /// `ENDER`'s hot end on a machine that moves in another way.
 fn moved_by(steppers: &str) -> String {
     let rest = ENDER.find("[extruder]").unwrap();

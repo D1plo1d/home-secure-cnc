@@ -62,7 +62,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `MANUAL_BELT_TUNING`, `GEARBOX_ALIGNMENT` | ✓ | `TUNE_BELTS`: the head shakes, the light flashes as fast, and somebody says when the belt swings the widest. `ALIGN_GEARBOX`. Both ask with buttons in the app |
 | `GANTRY_SQUARENESS_CHECK`, `GANTRY_SQUARENESS_FIXTURE` | ✓ | with an INDX: `SQUARE_CHECK` feels how far the head gets into the outermost docks |
 | `EXPANSION_JOINTS_GEN_2` | ✓ | `expansion_joints: 2`: the frame of such a bed is warm twice as soon, and up to 85 °C nobody waits for it |
-| `MOTOR_CURRENT_PROFILES` | part | `M906 P0` to `P2` with an INDX. Not: stealth mode |
+| `MOTOR_CURRENT_PROFILES` | ✓ | `M906 P0` to `P2` with an INDX, and stealth mode for all: `M9150`, and `M9140` for off again |
 | `CEILING_CLEARANCE` | ✓ | `ceiling_clearance: 100`: before the bed goes far up again with something tall on it, somebody is asked, once in a print |
 | `HEATBED_SCREWS_DURING_TRANSPORT` | ✓ | the L asks once whether they are out |
 
@@ -86,11 +86,11 @@ not there, **own** means that PrintSpool has its own in its place.
 | `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
 | `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
-| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | – | the hotend for 400 °C |
+| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | part | the hotend for 400 °C: [`high-temp.cfg`](../tools/printers/prusa/high-temp.cfg) says that it is there. Not: finding that out, and warning that it is hot while the door is open |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how fast each fan turns, and how fast nozzle and bed get warm. Motors and switches: the app's check of a new machine |
 | `COLDPULL` | ✓ | `COLD_PULL` leads somebody through it |
-| `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. Not: unloading what is back without heating |
-| `NOZZLE_CLEANER_LITE` | part | as a macro |
+| `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. What is back is unloaded without heat |
+| `NOZZLE_CLEANER_LITE` | ✓ | `CLEANER_INSTALLED ON=1`, and then it is used before each print, and by `G12` |
 
 ### Several tools
 
@@ -142,8 +142,9 @@ often, or not often enough.
 [`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX, and
 [`coreonel.cfg`](../tools/printers/prusa/coreonel.cfg) a CORE One L+. With an INDX they are
 [`coreone-indx.cfg`](../tools/printers/prusa/coreone-indx.cfg) and [`coreonel-indx.cfg`](../tools/printers/prusa/coreonel-indx.cfg).
-Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) and, with an INDX, [`indx.cfg`](../tools/printers/prusa/indx.cfg)
-and [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg). With them, and with
+Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`](../tools/printers/prusa/service.cfg) and, with an INDX,
+[`indx.cfg`](../tools/printers/prusa/indx.cfg), [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg) and
+[`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
 print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
 
@@ -152,8 +153,9 @@ print; with an INDX they print files with several nozzles, too, against the Klip
 1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
 2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
 3. Crashes and power cuts: notice them, and go on.
-4. What the INDX still lacks: finding its docks and its cleaner, and what else the table says.
-5. The rest of the table.
+4. The INDX: its docks and its cleaner are found, and an empty nozzle between two prints.
+5. What Prusa's leads somebody through: self test, belts, gears, cold pull.
+6. The rest of the table.
 
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how
 something is said. **Nobody has a real one here.** What a table says is there has not moved a real printer until
