@@ -342,7 +342,9 @@ static uint32_t
 is_well(struct driver *d)
 {
     uint32_t what = d->registers[0xe] >> 4 & 3;
-    return (what == 2 ? (d->registers[0xc] & 0x1f) << 14 : 0) | 0x800;
+    // Or where in a round it has that
+    uint32_t is = what == 2 ? d->registers[0xc] & 0x1f : what ? 0 : d->round;
+    return is << 14 | 0x800;
 }
 
 // Four wires: what was asked last comes out while the next goes in
@@ -476,7 +478,7 @@ set(uint8_t pin, uint8_t value)
             if (!d->has_steps || d->step != pin)
                 continue;
             // As Klipper has it: high is down
-            uint16_t by = 1 << (d->registers[0x6c] >> 24 & 15);
+            uint16_t by = 1 << (d->is_short ? d->registers[0] & 15 : d->registers[0x6c] >> 24 & 15);
             d->round = (d->round + (outputs[d->dir] ? 1024 - by : by)) & 1023;
             d->registers[0x6a] = d->round;
         }

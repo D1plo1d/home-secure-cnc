@@ -9,7 +9,7 @@
 
 use crate::{
     EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Thickness, Told,
-    Weather, Weight,
+    Turned, Weather, Weight,
 };
 use hs_motion::{AXES, Pace, Room};
 
@@ -115,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 28] = [
+        let own: [(bool, &[&str]); 29] = [
             // What people are to see.
             (
                 true,
@@ -156,6 +156,8 @@ impl Names {
                 &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            // The other core counts how often it was where. It has to see all of them.
+            (has("endstop_phase"), &["ENDSTOP_PHASE_CALIBRATE"]),
             // What looks into it.
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
@@ -219,7 +221,7 @@ impl Names {
             ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
-            (has("homing_override]"), &["G28"]),
+            (has("homing_override]") || has("endstop_phase"), &["G28"]),
             // What is to be written down.
             (
                 true,
@@ -362,6 +364,8 @@ pub struct Stands {
     pub follows: bool,
     /// See [`Status::meshed`](crate::Status).
     pub meshed: u16,
+    /// See [`Controller::last_turns`](crate::Controller::last_turns).
+    pub turned: [Option<Turned>; 3],
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -447,6 +451,7 @@ impl Stands {
             paused: false,
             follows: false,
             meshed: 0,
+            turned: [None; 3],
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

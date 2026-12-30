@@ -1547,3 +1547,82 @@ fn drivers_take_turns_on_a_wire() {
     let other = text.replace("select_pins: !PD5", "select_pins: IR3:PB7");
     assert!(Wiring::read(&other, &mut None).is_err());
 }
+
+/// Z's switch closes a little earlier or later each time, and its motor knows better: `[endstop_phase]`.
+#[test]
+fn a_motor_says_where_it_is_when_its_switch_closes() {
+    let (before, rest) = {
+        let text = all_on_boards(WAYS[0].0);
+        let (before, rest) = text.split_once("[probe]").unwrap();
+        let (_, rest) = rest.split_once("[extruder]").unwrap();
+        (before.to_string(), format!("[extruder]{rest}"))
+    };
+    let own = "endstop_pin: ^PC0\nposition_endstop: 0.51\n";
+    let before = before.replace("endstop_pin: probe:z_virtual_endstop\n", own);
+    let text = |more: &str| {
+        format!("{before}[endstop_phase stepper_z]\nendstop_accuracy: 0.05\n{more}\n{rest}")
+    };
+    let home = |machine: &mut Machine, end: f64| {
+        machine.ends[2] = end;
+        machine.start("G28\nG90\nG1 X20 Y20 Z5 F1200\n");
+        machine.finish(90)
+    };
+    // By how much the head is off.
+    let off = |machine: &Machine| {
+        machine.position()[2] - f64::from(machine.controller.status().position[2])
+    };
+    let short = "[tmc2660 stepper_z]\nsense_resistor: 0.051\ncs_pin: PB12\nspi_software";
+    let long = "[tmc2240 stepper_z]\ncs_pin: PB12\nspi_software";
+    for (kind, is_there) in [(long, true), (short, true), ("", false)] {
+        let text = text("").replace(long, if is_there { kind } else { long });
+        let made = match is_there {
+            true => with_boards(&text),
+            // Nothing says where in a round it is. That counts from the beginning.
+            false => {
+                let text: String = text
+                    .split("\n[")
+                    .filter(|section| !section.starts_with("tmc"))
+                    .map(|section| format!("[{}\n", section.trim_start_matches('[')))
+                    .collect();
+                Some(wired(&text))
+            }
+        };
+        let Some(mut machine) = made else { continue };
+        let all = text.clone();
+        machine.set_macros(&all).unwrap();
+        if is_there {
+            assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+        }
+        let first = {
+            assert!(home(&mut machine, 0.51), "{:?}", status(&machine));
+            off(&machine)
+        };
+        for by in [0.012, -0.018, 0.0, 0.009, -0.004] {
+            assert!(home(&mut machine, 0.51 + by), "{:?}", status(&machine));
+            let off = off(&machine);
+            assert!((off - first).abs() < 0.003, "{off} and {first} with {by}");
+        }
+        machine.start("ENDSTOP_PHASE_CALIBRATE STEPPER=stepper_z\n");
+        assert!(machine.finish(20));
+        let said = &machine.macros.says().lines;
+        let mut said = said.iter().filter(|line| line.contains("trigger_phase"));
+        assert!(said.next().is_some_and(|said| said.contains("stepper_z")));
+        // As far off as this it is not where it belongs.
+        assert!(!home(&mut machine, 0.58));
+        assert_eq!(status(&machine).state, State::Stopped(Fault::Phase(2)));
+    }
+    // Zero is where the motor stands at a whole step.
+    let aligned = text("trigger_phase: 7/64\nendstop_align_zero: True");
+    let aligned = aligned.replace("endstop_accuracy: 0.05\n", "");
+    let Some(mut machine) = with_boards(&aligned) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    for by in [0.0, 0.01] {
+        assert!(home(&mut machine, 0.51 + by), "{:?}", status(&machine));
+        machine.run(300);
+        let round = board(&mut machine).rounds(0)[2];
+        // Within one of its steps.
+        assert!([0, 16, 240].contains(&(round % 256)), "{round}");
+    }
+}

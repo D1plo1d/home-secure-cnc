@@ -28,6 +28,7 @@ mod look;
 mod mesh;
 mod number;
 mod parse;
+mod phase;
 mod printer;
 mod save;
 mod scale;
@@ -156,12 +157,15 @@ pub struct Macros {
     known: look::Known,
     /// How uneven its bed is.
     meshes: mesh::Meshes,
+    /// Where in a round of their magnets its motors are when their switches close.
+    phases: Option<phase::Phases>,
     effector: [Option<f64>; 2],
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 43] = [
+    const LOOK: [&str; 44] = [
+        "ENDSTOP_PHASE_CALIBRATE",
         "BED_MESH_PROFILE",
         "BED_MESH_OUTPUT",
         "BED_MESH_MAP",
@@ -304,6 +308,7 @@ impl Macros {
         new.scales = scale::scales(text);
         new.known = look::known(text)?;
         new.meshes = mesh::Meshes::of(text, &sections);
+        new.phases = phase::Phases::of(&settings);
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
         new.sections = sections;
@@ -378,6 +383,9 @@ impl Macros {
         out.clear();
         self.seen = Some(*stands);
         self.hear_scales(stands);
+        if let Some(phases) = &mut self.phases {
+            phases.count(stands);
+        }
         if self.job != stands.job {
             self.job = stands.job;
             self.begin();
@@ -403,7 +411,13 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.is_called(&line).is_some() || looks(&line) || waits && is_said(&line);
+            // Each time that it homes is counted.
+            let counts =
+                self.phases.is_some() && command(line.as_bytes()).eq_ignore_ascii_case(b"G28");
+            let calls = self.is_called(&line).is_some()
+                || looks(&line)
+                || counts
+                || waits && is_said(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
                 self.gave.clone_from(out);
                 return Ok(false);
@@ -604,6 +618,7 @@ impl Macros {
             | "TEMPERATURE_PROBE_CALIBRATE"
             | "TEMPERATURE_PROBE_NEXT"
             | "TEMPERATURE_PROBE_COMPLETE" => self.see_to_coil(&name, line.trim(), stands)?,
+            "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),

@@ -449,6 +449,7 @@ impl Printer<'_> {
         };
         Some(match name {
             "save_variables" => Value::named([("variables", self.macros.saved())]),
+            "endstop_phase" => self.macros.phases.as_ref()?.value(self.stands),
             "bed_mesh" => self.macros.meshes.value(self.stands.follows),
             "bed_screws" => self.macros.screws_by_hand(),
             "probe" | "bltouch" => {

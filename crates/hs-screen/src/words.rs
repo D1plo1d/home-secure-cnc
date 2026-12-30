@@ -167,17 +167,23 @@ pub fn stopped(fault: Fault, config: &StationConfig) -> (String, &'static str) {
             "It did not find the bed".into(),
             "Check that nothing is in the way and that the probe feels the bed.",
         ),
-        Fault::Switch(which) => {
+        Fault::Switch(which) | Fault::Phase(which) => {
             let round = matches!(config.can.shape, Shape::Round(_));
             let names = match round {
                 true => ["The left tower", "The right tower", "The back tower"],
                 false => ["X", "Y", "Z"],
             };
             let name = names.get(which).unwrap_or(&"An axis");
-            (
-                format!("{name} did not find its switch"),
-                "Check that nothing is in the way and that the switch clicks.",
-            )
+            match fault {
+                Fault::Phase(_) => (
+                    format!("{name}: its switch closed at the wrong place"),
+                    "It may be loose, or have been moved. If it is where it belongs, find its phase out anew.",
+                ),
+                _ => (
+                    format!("{name} did not find its switch"),
+                    "Check that nothing is in the way and that the switch clicks.",
+                ),
+            }
         }
         Fault::Board(_, fault) => {
             let off = "Everything is off. Check the cables to the printer's own boards.";

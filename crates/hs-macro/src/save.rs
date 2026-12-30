@@ -176,6 +176,9 @@ impl Macros {
         (self.kept, self.says, self.now) = (old.kept, old.says, old.now);
         (self.waiting, self.parts) = (old.waiting, old.parts);
         self.meshes.go_on(old.meshes);
+        if let (Some(new), Some(old)) = (&mut self.phases, old.phases) {
+            new.go_on(old);
+        }
     }
 
     /// What is to be written down now, if `SAVE_CONFIG` has said so. `tuned`: what every heater

@@ -41,13 +41,13 @@ pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
     Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, digipots,
-    eddy, ends_of, feelers, feels_itself, motors_of, scale_pin, scales, sensor_of, setting,
-    steps_per_mm, thermistor_of,
+    eddy, ends_of, feelers, feels_itself, firsts_of, motors_of, scale_pin, scales, sensor_of,
+    setting, steps_per_mm, thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
     Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
-    Thickness, Told, Trouble, Weighed, bed_part, bed_spots, fill,
+    Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};

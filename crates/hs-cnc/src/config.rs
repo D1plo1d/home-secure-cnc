@@ -879,8 +879,11 @@ impl Settings {
             extras: things,
             more: rest,
             tools,
+            firsts,
+            engine,
             ..
         } = &mut self.profile;
+        let steps_per_mm = [0, 1, 2].map(|i| engine.machine.steppers[i].steps_per_mm);
         let sensors = &mut self.sensors;
         if tools.has(Kind::Printer) {
             let e = "extruder";
@@ -909,6 +912,7 @@ impl Settings {
             numbers: numbers(config, things)?,
             sure: sure(config),
             gantry: rest.gantry,
+            turns: crate::controller::turns(config, firsts, steps_per_mm)?,
             ..more(config)?
         };
         self.names =
@@ -2419,6 +2423,18 @@ pub fn ends_of<'a>(config: &Config<'a>) -> [&'a str; 3] {
             [0, 1, 2].map(|axis| kinds::carriage_of(config, axis).unwrap_or(""))
         }
         _ => AXES,
+    }
+}
+
+/// The sections of the first motors of X, Y and Z.
+pub fn firsts_of<'a>(config: &Config<'a>) -> [&'a str; 3] {
+    match config.get("printer", "kinematics") {
+        Some("polar") => ["stepper_bed", "stepper_arm", "stepper_z"],
+        Some("generic_cartesian") => match kinds::Generic::read(config) {
+            Ok(generic) => [0, 1, 2].map(|i| generic.first(i)),
+            Err(_) => [""; 3],
+        },
+        _ => ends_of(config),
     }
 }
 

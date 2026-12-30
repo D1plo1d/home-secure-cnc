@@ -345,7 +345,7 @@ impl Driver {
 
     /// Finds out where in a round of its magnets it has its motor, which has to stand still.
     pub fn measure(&mut self) {
-        (self.round, self.measures) = (None, !self.is_short());
+        (self.round, self.measures) = (None, true);
     }
 
     /// That, once it is known, as steps go forwards, and how many steps such a round has. An error while it is
@@ -435,6 +435,8 @@ impl Driver {
                 // How it is it says if its last register is told to ask for that.
                 let (register, value) = match self.step {
                     Step::Look => (SAYS.0, self.registers.of(SAYS.0) | SAYS.1),
+                    // The first of its answers.
+                    Step::Round => (SAYS.0, self.registers.of(SAYS.0) & !0x30),
                     Step::Read => {
                         let rest = self.registers.of(SAYS.0) & !0x30;
                         (SAYS.0, rest | u32::from(self.wanted() & 3) << 4)
@@ -544,6 +546,7 @@ impl Driver {
         }
         match self.step {
             Step::Read => return self.is_read(value),
+            Step::Round => return self.is_at(value >> 14),
             Step::Write(i) => self.goes_on(now, i),
             _ if value & 0x1a0 != 0 || value >> 14 & 0x1f == 0 => {
                 // It may be so for a moment.

@@ -345,6 +345,7 @@ function stopped(live, station) {
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
     behind: behindIs(live.behind),
+    phase: [`${ENDS[station.moves]?.[live.which] || axis}: its switch closed at the wrong place`, "It may be loose, or have been moved. If it is where it belongs, find its phase out anew: ENDSTOP_PHASE_CALIBRATE."],
     pin: ["The probe's pin does not move", "Everything is off. Look whether something is in its way, and at its cable."],
     door: ["The door was opened while something moved", "Everything is off. Shut it, and start again."],
     crashed: ["The head ran into something", "Everything is off. Take away what is in its way, and start the print again."],

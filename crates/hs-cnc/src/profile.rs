@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::controller::PinHow;
+use crate::controller::{PinHow, Turn};
 use crate::motor::Rows;
 use crate::{
     Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FEELERS,
@@ -268,6 +268,8 @@ pub struct More {
     pub faults: Faults,
     /// How a probe's pin is treated, if it has one: [`Profile::pin`].
     pub pin: PinHow,
+    /// `[endstop_phase]`: where in a round of their magnets the motors of X, Y and Z are when their switches close.
+    pub turns: Option<[Option<Turn>; 3]>,
 }
 
 impl More {
@@ -306,6 +308,7 @@ impl More {
         goes_back: false,
         pushes: [f32::MAX; 3],
         pin: PinHow::USUAL,
+        turns: None,
         faults: [None; FAULTS],
     };
 }

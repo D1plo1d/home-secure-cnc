@@ -252,7 +252,7 @@ impl<'a> Generic<'a> {
     }
 
     /// The first motor of a line.
-    fn first(&self, line: usize) -> &'a str {
+    pub(super) fn first(&self, line: usize) -> &'a str {
         let mut all = self.all.iter().flatten();
         all.find(|own| usize::from(own.line) == line)
             .map_or("", |own| own.section)

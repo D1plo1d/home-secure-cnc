@@ -1708,7 +1708,7 @@ fn write_live(
             );
         }
         State::Stopped(fault) => {
-            if let Fault::Heat(which, _) | Fault::Switch(which) = fault {
+            if let Fault::Heat(which, _) | Fault::Switch(which) | Fault::Phase(which) = fault {
                 j.count("which", which as u32);
             }
             j.text(
@@ -1724,6 +1724,7 @@ fn write_live(
                     Fault::Crashed => "crashed",
                     Fault::Door => "door",
                     Fault::Pin => "pin",
+                    Fault::Phase(_) => "phase",
                     Fault::Board(_, BoardFault::Lost) => "board lost",
                     Fault::Board(_, BoardFault::Sensor) => "board sensor",
                     Fault::Board(_, BoardFault::Late) => "board late",

@@ -36,6 +36,7 @@ use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
 mod shake;
 mod spots;
+mod turns;
 mod weigh;
 
 pub use crash::{CRASHES, TAPS, TOUCHES};
@@ -45,6 +46,9 @@ pub use feel::Thickness;
 pub use pin::{PinHow, PinSays};
 
 use shake::Shaky;
+use turns::Turns;
+pub(crate) use turns::turns;
+pub use turns::{Goes as TurnGoes, Turn, Turned};
 
 /// Bytes of the job kept at hand.
 const FED: usize = 8192;
@@ -245,6 +249,9 @@ pub enum Fault {
     Door,
     /// The pin of its probe does not do what it is told.
     Pin,
+    /// The motor of this axis stood elsewhere in a round of its magnets than it does when its switch closes, or what
+    /// drives it does not say where that is: `[endstop_phase]`.
+    Phase(usize),
 }
 
 /// What is wrong with a job.
@@ -1143,6 +1150,8 @@ struct Homing {
     group: u8,
     /// How many carriages of an axis with two have homed.
     riders: u8,
+    /// How much further the axis is than its switch says: see [`Controller::turned`].
+    turned: Option<f32>,
     /// Whether a job asked for it.
     job: bool,
     /// Where X and Y were before it went to where Z homes, if it is to go back there.
@@ -1612,6 +1621,7 @@ macro_rules! switched_on {
         turning_fans: Fans::NEW,
         skips: false,
         cut: Cut::NONE,
+        phases: Turns::NEW,
         rounds: 0,
         hall: None,
         pushes: None,
@@ -1830,6 +1840,7 @@ pub struct Controller<const N: usize> {
     skips: bool,
     /// What becomes of it when the power goes.
     cut: Cut,
+    phases: Turns,
     rounds: u32,
     hall: Option<i32>,
     /// Since which of [`Self::moments`] filament has been pushed forward, if it is, and when the last two times were
@@ -4896,6 +4907,7 @@ impl<const N: usize> Controller<N> {
             paused: self.ends.is_some_and(|ends| ends != Ends::Cancels),
             follows: self.engine.mesh().is_some(),
             meshed: self.meshed,
+            turned: self.phases.last,
             straight: self.straight,
             extruder: self.train.extruder,
             press: self.train.presses(),
@@ -7539,6 +7551,7 @@ impl<const N: usize> Controller<N> {
             step,
             group: 0,
             riders: 0,
+            turned: None,
             back: None,
             job,
         });
@@ -8111,8 +8124,26 @@ impl<const N: usize> Controller<N> {
                 None => return false,
                 Some(hit) => Some(hit),
             },
-            None => self.seek.take().map(|seek| seek.hit),
+            None => {
+                // Of several motors with a switch each the first is the one that counts.
+                if homing.step == HomeStep::Off
+                    && homing.group == 0
+                    && homing.turned.is_none()
+                    && let Some(hit) = self.seek.and_then(|seek| seek.hit)
+                {
+                    match self.turned(&homing, hit) {
+                        None => return false,
+                        Some(Err(fault)) => {
+                            self.stop(fault);
+                            return false;
+                        }
+                        Some(Ok(by)) => homing.turned = Some(by),
+                    }
+                }
+                self.seek.take().map(|seek| seek.hit)
+            }
         };
+        let turned = homing.turned.unwrap_or(0.0);
         let mut fail = false;
         let [hop, hop_speed, over_speed] = self.profile.hop;
         homing.step = match homing.step {
@@ -8205,6 +8236,7 @@ impl<const N: usize> Controller<N> {
                     self.unfollow();
                 }
                 homing.axis = axis;
+                homing.turned = None;
                 self.homed[axis] = false;
                 if axis == 0 && self.turns_bed() {
                     self.homed[1] = false;
@@ -8358,7 +8390,7 @@ impl<const N: usize> Controller<N> {
             HomeStep::Even => {
                 self.driven = self.all_together();
                 let mut at = self.engine.end();
-                at[axis] = config.at - towards * config.back_off;
+                at[axis] = config.at + turned - towards * config.back_off;
                 self.engine.set_position(at);
                 self.homed[axis] = true;
                 if self.stays_there() {
@@ -8369,7 +8401,7 @@ impl<const N: usize> Controller<N> {
             HomeStep::Off => {
                 if let Some(Some(hit)) = hit {
                     let mut at = self.engine.end();
-                    at[axis] = config.at + (self.engine.position()[axis] - hit);
+                    at[axis] = config.at + turned + (self.engine.position()[axis] - hit);
                     self.engine.set_position(at);
                     self.homed[axis] = true;
                     if axis == 0 && self.turns_bed() {
@@ -9180,6 +9212,7 @@ impl<const N: usize> Controller<N> {
         }
         (self.open, self.uncooled) = (inputs.open, inputs.uncooled);
         self.see_to_door();
+        self.hears_rounds(inputs.rounds);
         self.see_to_power(inputs.rounds);
         if self.tool == Kind::Laser {
             self.keep_in();
