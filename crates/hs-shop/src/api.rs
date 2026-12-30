@@ -583,6 +583,8 @@ impl<F: Files> Shop<F> {
                     name: wire::short(new.name)?,
                     size: wire::size(new.size),
                     left: new.left.filter(|left| *left >= 0.0),
+                    tag: wire::tag(&new.tag),
+                    hot: wire::hot(new.hot),
                 };
                 Some(self.add_roll(material, new))
             }
@@ -1003,6 +1005,26 @@ impl<F: Files> Shop<F> {
                         });
                     }
                 });
+            });
+        }
+        if let Some(tag) = &station.tag {
+            j.object("tag", |j| {
+                j.text("uid", &hex(&tag.uid));
+                j.text("kind", &tag.kind);
+                j.text("brand", &tag.brand);
+                j.text("name", &tag.name);
+                j.text("finish", tag.finish);
+                if let Some([r, g, b]) = tag.colour {
+                    j.text("colour", &alloc::format!("#{r:02x}{g:02x}{b:02x}"));
+                }
+                if let Some([from, to]) = tag.heat {
+                    j.number("hot", (from + to) / 2.0);
+                }
+                if let Some(left) = crate::rolls::left(tag) {
+                    j.number("full", tag.length);
+                    j.number("weight", 1000.0 * tag.full / tag.length);
+                    j.number("left", left);
+                }
             });
         }
         if let Some(bed) = station.config.bed {
@@ -1549,6 +1571,12 @@ fn write_roll(j: &mut Json, roll: &Roll) {
     j.number("weight", roll.size.weight);
     if let Some(left) = roll.left {
         j.number("left", left);
+    }
+    if let Some(tag) = &roll.tag {
+        j.text("tag", &hex(tag));
+    }
+    if roll.hot > 0.0 {
+        j.number("hot", roll.hot);
     }
 }
 

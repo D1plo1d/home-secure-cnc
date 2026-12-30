@@ -45,6 +45,8 @@ pub struct Prusa {
     /// An MMU3, and whether that has taken what it was told last.
     pub mmu: Option<crate::mmu::Mmu>,
     is_taken: bool,
+    /// What reads the tags of spools.
+    pub reader: crate::tag::Reader,
     /// The coil that finds out where a nozzle is, if one is there.
     pub coil: Option<Coil>,
     /// Where the nozzle is.
@@ -195,6 +197,7 @@ impl Prusa {
             coil: None,
             mmu: None,
             is_taken: true,
+            reader: crate::tag::Reader::default(),
             over: [0.0, 0.0, 1000.0],
             quiet: 0,
             activity: 0,
@@ -214,6 +217,9 @@ impl Prusa {
             coil.run(self.ms, self.over);
             // It is stuck, and says nothing any more.
             self.runs &= !coil.full;
+        }
+        if self.ms.is_multiple_of(100) {
+            self.reader.run();
         }
         // Once a second it says whether it has heard anything new; and the second takes that seriously.
         if self.ms.is_multiple_of(1000) {
@@ -313,6 +319,9 @@ impl Prusa {
                 if let Some(coil) = &self.coil {
                     out[6] = 0x300 | if coil.proven { 3 } else { 1 };
                 }
+                if self.reader.there {
+                    out[4] = 0x203;
+                }
                 if self.has_bed {
                     out[2] = 0x100 | if self.proven { 3 } else { 1 };
                 }
@@ -361,6 +370,19 @@ impl Prusa {
                 self.is_taken = mmu.writes(two(2), two(7));
                 sealed(all[..6].to_vec())
             }
+            (0xdd, 4, true) if two(2) == 0x8000 && two(4) == 63 && self.reader.there => {
+                let mut out = vec![0xdd, 4, 126];
+                let event = self.reader.event();
+                event.iter().for_each(|one| out.extend(one.to_be_bytes()));
+                sealed(out)
+            }
+            (0xdd, 16, true) if self.reader.there => {
+                let values: Vec<u16> = (0..usize::from(two(4))).map(|i| two(7 + 2 * i)).collect();
+                match self.reader.told(two(2), &values) {
+                    true => sealed(all[..6].to_vec()),
+                    false => Vec::new(),
+                }
+            }
             (at @ (0x21 | 0xdb | 0xdf), 16, true) => {
                 let count = usize::from(two(4));
                 let values: Vec<u16> = (0..count).map(|i| two(7 + 2 * i)).collect();
@@ -396,7 +418,9 @@ impl Prusa {
 impl Prusa {
     /// Another number whenever what is there is another.
     fn list(&self) -> u16 {
-        1 + u16::from(self.proven) + 2 * u16::from(self.coil.as_ref().is_some_and(|it| it.proven))
+        1 + u16::from(self.proven)
+            + 4 * u16::from(self.reader.there)
+            + 2 * u16::from(self.coil.as_ref().is_some_and(|it| it.proven))
     }
 }
 

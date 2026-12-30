@@ -228,6 +228,18 @@ said to it. It is told which filament is wanted, and whether there is any in the
 
 With firmware older than 3.0.4, or of another version than 3, it is not there: nobody has said what that one would do.
 
+### Tags of spools
+
+`[stock_tag_reader]`, with nothing in it, is the reader beside the spool of a CORE One, if it has one: it reads and writes
+[OpenPrintTag](https://openprinttag.org). What it says is offered in the app when filament is loaded: what it is, its colour, how hot
+the nozzle is to be to load it, and how much is left. What is used after that is written on the tag, every 10 g in a print and at its end, so
+another printer knows, too. If it was used elsewhere, the tag is believed.
+
+What the reader is told is 135 bytes long, and 52 are the most that the Klipper on the xBuddy passes on. So it takes
+[`puppybus_long.c`](../tools/printers/prusa/xbuddy/puppybus_long.c), which `tools/printers/prusa/xbuddy/add.sh` puts into a checkout of that
+Klipper. A board that does not know `puppybus_long` has no reader, and nothing else changes. The reader may also want to know
+its firmware, as the L's bed does: `PRUSA/FIRMWARE.BBF`.
+
 ## A machine that is closed
 
 What a chamber needs is as Prusa's firmware does it, and the sections are called as in

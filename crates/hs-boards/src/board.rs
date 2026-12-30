@@ -120,6 +120,8 @@ const MUCH: usize = 3500;
 /// take to answer, in microseconds: `AUX_TIMEOUT_US`.
 const BESIDE: usize = 35;
 const BESIDE_WAITS: u32 = 10_000;
+/// How much of something long is said at once to the board that passes it on.
+const PART: usize = 48;
 /// The coil is told to stop if nobody has fetched what it says for so long, in seconds.
 const GUARDS: f32 = 0.3;
 /// For how long it may hear nothing if something hangs behind it, in microseconds.
@@ -1059,8 +1061,18 @@ impl Board {
             let parts = [(P::Oid, oid), (P::Id, 0), (P::Within, within)];
             return self.tell(Say::AskBeside, &parts, says.bytes());
         }
-        let parts = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
-        self.tell(Say::Behind, &parts, says.bytes());
+        let waits = [(P::Patient, says.waits[0]), (P::Gap, says.waits[1])];
+        if !says.is_long {
+            return self.tell(Say::Behind, &waits, says.bytes());
+        }
+        self.beside.clear();
+        for (i, part) in says.bytes().chunks(PART).enumerate() {
+            let at = (i * PART) as u32;
+            self.tell(Say::PartBehind, &[(P::Offset, at)], part);
+        }
+        let [patient, gap] = waits;
+        let parts = [(P::Len, says.bytes().len() as u32), patient, gap];
+        self.tell(Say::LongBehind, &parts, &[]);
     }
 
     /// Sees to the head of an INDX, if there is one. Whether nobody else is to say anything on its wire now.
@@ -2902,6 +2914,18 @@ impl Board {
                 }
                 if let Some(behind) = self.behind_mut() {
                     behind.hear(now, &all);
+                }
+            }
+            Hear::LongBehind => {
+                if part(P::Offset) as usize == self.beside.len() {
+                    self.beside.extend(bytes);
+                }
+                let count = part(P::Count) as usize;
+                if part(P::Offset) as usize + bytes.len() >= count {
+                    let all = core::mem::take(&mut self.beside);
+                    if let Some(behind) = self.behind_mut() {
+                        behind.hear(now, &all);
+                    }
                 }
             }
             Hear::BesideMore => {

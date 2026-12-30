@@ -258,6 +258,8 @@ fn red(works: &mut Works, left: Option<f32>) -> RollId {
         },
         left,
         id: None,
+        tag: None,
+        hot: 0.0,
     };
     works.shop.add_roll(material, new)
 }
@@ -352,6 +354,74 @@ fn a_roll_is_known_again_by_its_name() {
         w.shop.stations[0].off == Some(id) && w.shop.stations[0].spots[0].loaded.is_none()
     });
     assert!(works.shop.off_seen(0, false) && works.shop.roll(id).is_some());
+}
+
+/// What is on a spool with a tag is counted on that, too, so that another printer knows.
+#[test]
+fn a_roll_with_a_tag_says_how_much_is_left() {
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    let tag = hs_boards::Tag {
+        uid: [1, 2, 3, 4, 5, 6, 7, 0xe0],
+        kind: "PA11".into(),
+        full: 1000.0,
+        used: 200.0,
+        length: 330_000.0,
+        heat: Some([280.0, 290.0]),
+        ..hs_boards::Tag::default()
+    };
+    works.rigs[0].3.0 = Some(tag.clone());
+    works.run(2);
+    // As the app would have it.
+    assert_eq!(works.shop.stations[0].tag, Some(tag.clone()));
+    let material = Material {
+        kind: "PA11".into(),
+        ..Material::default()
+    };
+    let new = NewRoll {
+        size: Size {
+            full: 330_000.0,
+            weight: 3.03,
+        },
+        left: Some(264_000.0),
+        tag: Some(tag.uid),
+        hot: 285.0,
+        ..NewRoll::default()
+    };
+    let id = works.shop.add_roll(material, new);
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, Some(id), d[0])));
+    // As hot as its tag says.
+    assert_eq!(works.shop.stations[0].guide.as_ref().unwrap().hot, 285.0);
+    walk(&mut works, false);
+    works.run(5);
+    // Some was pushed through: 140 mm are not half a gram.
+    assert!(works.rigs[0].3.1.is_empty());
+    assert!(works.shop.set_left(id, Some(230_000.0)));
+    works.run(5);
+    let told = works.rigs[0].3.1.clone();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!((told[0] - 303.0).abs() < 0.1, "{told:?}");
+
+    // It comes off, somebody uses it elsewhere, the power goes, and it is back.
+    works.rigs[0].3.0 = None;
+    assert!(works.with(|shop, d| shop.change_roll(0, 0, None, d[0])));
+    works.until(200, "it is out", |w| step_of(w) == Some(Step::TakeAway));
+    assert!(works.with(|shop, d| shop.guide_done(0, d[0])));
+    let kept = works.shop.to_bytes();
+    let mut works = Works::new(vec![printer("Ada", 250.0, 100)]);
+    assert!(works.shop.restore_bytes(&kept));
+    works.rigs[0].3.0 = Some(hs_boards::Tag {
+        used: 500.0,
+        ..tag.clone()
+    });
+    works.run(2);
+    assert!(works.rigs[0].3.1.is_empty());
+    assert!(works.shop.is_loaded(0, 0, Some(id)));
+    assert!((left(&works, id) - 165_000.0).abs() < 1.0);
+    // Another one beside it is nobody's business.
+    works.rigs[0].3.0 = Some(hs_boards::Tag { uid: [9; 8], ..tag });
+    assert!(works.shop.set_left(id, Some(100_000.0)));
+    works.run(5);
+    assert!(works.rigs[0].3.1.is_empty());
 }
 
 #[test]

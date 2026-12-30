@@ -27,6 +27,8 @@ nothing is lost: everything that Prusa's firmware does on these printers has a l
   currents, from a real L+. That one flashes the extension board as well, which is not done here.
 
 - That Klipper has to be built with `PG2` on from the start: through that the extension board gets its power.
+- For the reader of spool tags [`xbuddy/add.sh`](../tools/printers/prusa/xbuddy/add.sh) adds a file of PrintSpool's to it before it is
+  built: what that reader is told is longer than a message of Klipper. Without it all else is the same.
 
 **The L's bed is on mains power,** and its controller keeps it at the temperature that it was told. What switches it off
 when nobody is there any more is Prusa's own: the extension board says to it once a second whether whoever drives the
@@ -75,7 +77,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
-| `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
+| `NFC`, `ANFC` | ✓ | [the tag of a spool](boards.md#tags-of-spools) (OpenPrintTag): what it is, how hot and how much is left come from it, and what is used is written back. The Klipper on the xBuddy needs one more file for that. As with Prusa's not with an MMU3 or an INDX |
 
 ### Heat and air
 

@@ -1743,6 +1743,11 @@ impl Wiring {
                     bed: is_there(second),
                     coil: config.has(COIL),
                     mmu: config.has("stock_mmu"),
+                    // Nobody could say of which of the five that would be, and Prusa's has it off then, too. Nor is there
+                    // one beside an INDX.
+                    tags: config.has("stock_tag_reader")
+                        && !config.has("stock_mmu")
+                        && config.behind(head).is_none(),
                 },
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
