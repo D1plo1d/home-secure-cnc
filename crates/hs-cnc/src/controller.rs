@@ -7966,6 +7966,13 @@ impl<const N: usize> Controller<N> {
         self.arms = None;
     }
 
+    /// Whether one of those is pressed that belong to what hangs from each other: another axis may rest at its own.
+    fn hung_pressed(&self, pressed: [bool; 3]) -> bool {
+        let hangs = self.profile.engine.machine.kinematics.hangs();
+        let hangs = hangs.unwrap_or([true; 3]);
+        (0..3).any(|i| hangs[i] && pressed[i])
+    }
+
     /// Goes towards (`away` false) or away from an axis's switch.
     fn home_move(&mut self, axis: usize, by: f32, speed: f32) {
         let mut to = self.engine.end();
@@ -8073,7 +8080,7 @@ impl<const N: usize> Controller<N> {
             }
             HomeStep::Together => {
                 self.part();
-                if self.pressed == [false; 3] {
+                if !self.hung_pressed(self.pressed) {
                     self.seek = Some(Seek {
                         axis: 0,
                         feels: Feels::Any,
@@ -9112,7 +9119,7 @@ impl<const N: usize> Controller<N> {
                 Feels::Switch => (self.is_pressed(seek.axis, Feels::Switch), own),
                 Feels::Not(_) => (self.is_pressed(seek.axis, seek.feels), 0.0),
                 Feels::Pressed => inputs.presses,
-                Feels::Any => (inputs.home != [false; 3], 0.0),
+                Feels::Any => (self.hung_pressed(inputs.home), 0.0),
                 // How late is no matter: it is touched again.
                 Feels::Line => (self.is_pressed(seek.axis, Feels::Line), own),
                 Feels::Own(motor) => {
