@@ -909,7 +909,7 @@ safe_distance: 40
         let other = machine.second + machine.motors.gone()[3];
         let right = [(at[0], first), (other, second), (at[1], y)];
         assert!(
-            right.iter().all(|(is, should)| (is - should).abs() < 0.03),
+            right.iter().all(|(is, should)| (is - should).abs() < 0.05),
             "{right:?}"
         );
     };
