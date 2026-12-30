@@ -1,10 +1,10 @@
 # In place of Prusa's firmware
 
 The CORE One+ (also the Gen 2) and the CORE One L+, each with or without the INDX, driven by PrintSpool itself.
-The other way, with Prusa's firmware kept, is a [relay](relay.md): that is there now, and this is not.
+The other way, with Prusa's firmware kept, is a [relay](relay.md).
 
-**Being built. Do not break the seal of a printer for this yet.** The table below says what is there. The aim is that
-nothing is lost: everything that Prusa's firmware does on these printers has a line in it.
+**Tried in simulation only. Do not break the seal of a printer for this unless you can do without the printer.** The aim is that
+nothing is lost: everything that Prusa's firmware does on these printers has a line in the table below, which says what is there.
 
 ## How it is to go
 
@@ -27,6 +27,8 @@ nothing is lost: everything that Prusa's firmware does on these printers has a l
   currents, from a real L+. That one flashes the extension board as well, which is not done here.
 
 - That Klipper has to be built with `PG2` on from the start: through that the extension board gets its power.
+- For the reader of spool tags [`xbuddy/add.sh`](../tools/printers/prusa/xbuddy/add.sh) adds a file of PrintSpool's to it before it is
+  built: what that reader is told is longer than a message of Klipper. Without it all else is the same.
 
 **The L's bed is on mains power,** and its controller keeps it at the temperature that it was told. What switches it off
 when nobody is there any more is Prusa's own: the extension board says to it once a second whether whoever drives the
@@ -40,6 +42,23 @@ That controller is only listened to after somebody has shown that they know its 
 SHA-256 of some salt and that firmware, which is in Prusa's `.bbf`. Its owner puts the `.bbf` of the version that the printer had last
 on the card of this chip, as `PRUSA/FIRMWARE.BBF`. With another version the extension board would want to flash the controller,
 which it cannot from here: the bed stays off, until the printer has been off and the right file is there.
+
+## The main board
+
+**Nobody has done this yet**, neither with the file that is made here nor back again. What is certain is only that the file is built, that it
+is one that Prusa's bootloader would take by what Prusa's own tools say of it, and what that Klipper does on a simulated board.
+
+1. Have Prusa's `.bbf` of the version that is on the printer now: it is the way back. With an L or an INDX it goes on this chip's card
+   too, as `PRUSA/FIRMWARE.BBF`.
+2. `tools/printers/prusa/xbuddy/make.sh one` makes `firmware.bbf`; `one-indx`, `l` or `l-indx` for the others. It wants
+   `arm-none-eabi-gcc` 14.2.1, fetches that Klipper at the commit that all of this was tried with, and adds PrintSpool's file. For a printer with an MMU3
+   take the one without INDX.
+3. With an INDX the image is for an xBuddy of a newer kind (its BOM id is 37 or higher): on an older one the pins of the head's reset and
+   of a fan are the other way round.
+4. Switch the printer off and break the appendix of the xBuddy, as Prusa describes it for firmware of one's own. That cannot be undone.
+5. Put `firmware.bbf` on a USB stick with FAT32, put it into the printer, and switch it on. Prusa's bootloader asks about firmware that is not signed.
+6. Take the stick out, connect this chip with the printer's USB socket, and add the printer in the app: "Which one do you have?", then
+   CORE One. What comes next is said there.
 
 ## Everything that Prusa's firmware does
 
@@ -75,7 +94,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `DOOR_SENSOR`, `DOOR_SENSOR_CALIBRATION`, `EMERGENCY_STOP` | ✓ | [with the door open nothing moves](boards.md#a-machine-that-is-closed), and a print goes on by itself once it is shut |
 | `SIDE_FSENSOR`, `SIDE_FSENSOR_INVERTIBLE`, `FILAMENT_SENSOR_ADC`, `FILAMENT_SENSORS_MENU` | ✓ | the one beside the spool, and [the one in the print head](boards.md#filament-on-the-load-cells-chip), once somebody has shown it what it is like with and without filament |
 | `FILAMENT_TRACKER` | own | what is left on each roll, and running out while it prints |
-| `NFC`, `ANFC` | – | the tag of a spool (OpenPrintTag) |
+| `NFC`, `ANFC` | ✓ | [the tag of a spool](boards.md#tags-of-spools) (OpenPrintTag): what it is, how hot and how much is left come from it, and what is used is written back. The Klipper on the xBuddy needs one more file for that. As with Prusa's not with an MMU3 or an INDX |
 
 ### Heat and air
 
@@ -86,8 +105,8 @@ not there, **own** means that PrintSpool has its own in its place.
 | `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
 | `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
-| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | part | the hotend for 400 °C: [`high-temp.cfg`](../tools/printers/prusa/high-temp.cfg) says that it is there. Not: finding that out, and warning that it is hot while the door is open |
-| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how fast each fan turns, and how fast nozzle and bed get warm. Motors and switches: the app's check of a new machine |
+| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | part | the hotend for 400 °C: [`high-temp.cfg`](../tools/printers/prusa/high-temp.cfg) says that it is there. If it is not said, the app asks once the printer is on, and nothing heats after "It is cold". With the door open and 290 °C the app says not to reach in. Prusa's changes the setting by itself |
+| `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how far X and Y get (not with an INDX, where docks are in the way), how fast each fan turns, and how fast nozzle and bed get warm |
 | `COLDPULL` | ✓ | `COLD_PULL` leads somebody through it |
 | `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. What is back is unloaded without heat |
 | `NOZZLE_CLEANER_LITE` | ✓ | `CLEANER_INSTALLED ON=1`, and then it is used before each print, and by `G12` |
@@ -146,16 +165,9 @@ Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`]
 [`indx.cfg`](../tools/printers/prusa/indx.cfg), [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg) and
 [`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), or with an MMU3 [`mmu.cfg`](../tools/printers/prusa/mmu.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
-print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
+print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app offers them in its list of printers, and asks what is on the printer.
 
-## In which order
-
-1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
-2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
-3. Crashes and power cuts: notice them, and go on.
-4. The INDX: its docks and its cleaner are found, and an empty nozzle between two prints.
-5. What Prusa's leads somebody through: self test, belts, gears, cold pull.
-6. The rest of the table.
+## How it was tried
 
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how
 something is said. **Nobody has a real one here.** What a table says is there has not moved a real printer until

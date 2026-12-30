@@ -209,6 +209,33 @@ try {
   await tap(card("Bo"), "Print");
   await card("Bo").getByText("Printing", { exact: false }).waitFor({ timeout: 90000 });
   step("a printer can wait for somebody to press Print");
+
+  // A spool with a tag, in front of a printer that can read it.
+  const begins = async (more) => {
+    await browser.close();
+    running.device.kill();
+    running = await start(0, [], "tags", { SHOP_MACHINES: "ada", ...more });
+    ({ browser, page, app } = await visit(running, () => { failed = true; }));
+    return { sheet: app.locator("#sheet"), ada: app.locator("#stations .card").first(), put: () => fetch(`http://localhost:${running.manifest.control_port}/bed/0/tag`) };
+  };
+  const { sheet: box, ada, put } = await begins({});
+  await tap(ada, "It is empty");
+  await put();
+  await page.waitForTimeout(3000);
+  await tap(ada, "Say what it is");
+  await box.getByText("Prusament PETG Jet Black").waitFor();
+  await box.getByText("about 750 g left").waitFor();
+  await picture("tag");
+  // Somebody has a look at another colour, and takes what the tag says after all.
+  await tap(box, "red");
+  await tap(box, "It is this one");
+  await tap(box, "It is in there already");
+  await ada.getByText("PETG").first().waitFor();
+  await ada.getByRole("button", { name: /More about/ }).click();
+  await box.getByText("about 750 g left").first().waitFor();
+  await tap(box, "Rolls of filament", { exact: false });
+  await box.locator(".roll", { hasText: "Prusament PETG Jet Black" }).waitFor();
+  step("what is on a spool is read from its tag");
 } catch (error) {
   failed = true;
   console.log(`FAILED: ${error.message}`);

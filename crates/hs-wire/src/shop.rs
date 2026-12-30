@@ -536,11 +536,15 @@ pub struct Roll {
     /// In mm. Not there if nobody knows.
     pub left: Option<f32>,
     pub told: bool,
+    /// The number of the tag on it (OpenPrintTag), if there is one: 8 bytes.
+    pub tag: Vec<u8>,
+    /// How hot the nozzle is to be for it, °C, if its tag says so.
+    pub hot: f32,
 }
 
 impl Roll {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for Roll {
@@ -552,6 +556,8 @@ impl Owned for Roll {
             34 => To::Message(self.size.get_or_insert_with(Default::default)),
             45 => To::F32(self.left.get_or_insert_with(Default::default)),
             48 => To::Bool(&mut self.told),
+            58 => To::Bytes(&mut self.tag),
+            69 => To::F32(&mut self.hot),
             _ => return None,
         })
     }
@@ -563,6 +569,8 @@ impl Owned for Roll {
         if let Some(v) = &self.size { put_message(out, 4, v); }
         if let Some(v) = &self.left { put_fixed32(out, 5, v.to_bits()); }
         some_u64(out, 6, u64::from(self.told));
+        some_bytes(out, 7, &self.tag);
+        if self.hot.to_bits() != 0 { put_fixed32(out, 8, self.hot.to_bits()); }
     }
 }
 
@@ -2342,11 +2350,15 @@ pub struct SetUp {
     pub slicing: String,
     /// As in Klipper's `printer.cfg`.
     pub settings: String,
+    /// These are not all of its settings: the rest comes with others. One like this has no name, and nothing is done yet.
+    pub more: bool,
+    /// How many bytes of them came before, with those that said so.
+    pub before: u32,
 }
 
 impl SetUp {
     /// The highest number of a field, for `hs_proto::unknown`.
-    pub const LAST: u32 = 6;
+    pub const LAST: u32 = 8;
 }
 
 impl Owned for SetUp {
@@ -2358,6 +2370,8 @@ impl Owned for SetUp {
             34 => To::Text(&mut self.cura),
             42 => To::Text(&mut self.slicing),
             50 => To::Text(&mut self.settings),
+            56 => To::Bool(&mut self.more),
+            64 => To::U32(&mut self.before),
             _ => return None,
         })
     }
@@ -2369,6 +2383,8 @@ impl Owned for SetUp {
         some_bytes(out, 4, self.cura.as_bytes());
         some_bytes(out, 5, self.slicing.as_bytes());
         some_bytes(out, 6, self.settings.as_bytes());
+        some_u64(out, 7, u64::from(self.more));
+        some_u64(out, 8, u64::from(self.before));
     }
 }
 

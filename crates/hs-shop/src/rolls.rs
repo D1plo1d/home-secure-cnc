@@ -45,6 +45,10 @@ pub struct Roll {
     pub left: Option<f32>,
     /// Whether a person has been told its name.
     pub told: bool,
+    /// The number of the tag on it, if it has one.
+    pub tag: Option<[u8; 8]>,
+    /// How hot the nozzle is to be for it, °C, if its tag says so, or 0.
+    pub hot: f32,
 }
 
 /// A roll that a person says something about for the first time.
@@ -58,6 +62,10 @@ pub struct NewRoll {
     pub left: Option<f32>,
     /// Its name, if another device gave it one.
     pub id: Option<RollId>,
+    /// See [`Roll::tag`].
+    pub tag: Option<[u8; 8]>,
+    /// See [`Roll::hot`].
+    pub hot: f32,
 }
 
 impl Size {
@@ -76,6 +84,12 @@ pub fn roll_id(text: &str) -> Option<RollId> {
 /// The name, to be shown.
 pub fn roll_name(id: &RollId) -> &str {
     core::str::from_utf8(id).unwrap_or("")
+}
+
+/// How much a tag says is left, in millimetres.
+pub(crate) fn left(tag: &hs_boards::Tag) -> Option<f32> {
+    (tag.full > 0.0 && tag.length > 0.0)
+        .then(|| tag.length * (1.0 - tag.used / tag.full).clamp(0.0, 1.0))
 }
 
 impl<F: Files> Shop<F> {
@@ -105,7 +119,7 @@ impl<F: Files> Shop<F> {
     /// Takes in a roll that is new here. Another that has not been used for long is
     /// forgotten if there are too many.
     pub fn add_roll(&mut self, material: Material, new: NewRoll) -> RollId {
-        while self.rolls.len() >= MOST || !self.has_room(80 + new.name.len()) {
+        while self.rolls.len() >= MOST || !self.has_room(96 + new.name.len()) {
             let idle = self.rolls.iter().position(|roll| !self.is_on(roll.id));
             let Some(idle) = idle else { break };
             self.rolls.remove(idle);
@@ -120,6 +134,8 @@ impl<F: Files> Shop<F> {
             size: Some(new.size).filter(Size::is_sound).unwrap_or_default(),
             left: new.left.filter(|left| (0.0..=1e8).contains(left)),
             told: new.id == Some(id),
+            tag: new.tag,
+            hot: new.hot,
         });
         self.changed();
         id
@@ -165,6 +181,52 @@ impl<F: Files> Shop<F> {
         roll.left = left;
         self.changed();
         true
+    }
+
+    /// Goes by what a tag says of how much is left on its roll: it may have been on another printer meanwhile.
+    pub(crate) fn heed_tag(&mut self, i: usize, id: Option<RollId>) {
+        let tag = self.stations.get(i).and_then(|station| station.tag.clone());
+        let roll = id.and_then(|id| self.roll_mut(id));
+        if let (Some(tag), Some(roll)) = (tag, roll)
+            && roll.tag == Some(tag.uid)
+            && let Some(left) = left(&tag)
+        {
+            (roll.size.full, roll.left) = (tag.length, Some(left));
+        }
+    }
+
+    /// Sees to the tag of the roll that is in front of a machine's reader: how much of it is gone is written on it.
+    pub(crate) fn see_to_tag(&mut self, i: usize, drive: &mut dyn crate::shop::Drive) {
+        let station = &mut self.stations[i];
+        let was = station.tag.as_ref().map(|tag| tag.uid);
+        drive.tag(&mut station.tag);
+        let Some(tag) = &station.tag else {
+            station.tag_told = None;
+            return;
+        };
+        if was != Some(tag.uid) {
+            station.tag_told = None;
+        }
+        // Only of one that is on it: a hand's breadth away there may be another.
+        let on = station.spots.iter().filter_map(|spot| spot.roll);
+        let mut on = on.filter_map(|id| self.rolls.iter().find(|roll| roll.id == id));
+        let Some(roll) = on.find(|roll| roll.tag == Some(tag.uid)) else {
+            return;
+        };
+        let (Some(left), true) = (roll.left, tag.full > 0.0 && tag.length > 0.0) else {
+            return;
+        };
+        let gone = (tag.full * (1.0 - left / tag.length)).max(0.0);
+        let told = station.tag_told.unwrap_or(tag.used);
+        // While it prints not every gram: a tag can only be written on so many times.
+        let least = match drive.status().state {
+            hs_cnc::State::Idle | hs_cnc::State::Waiting(_) => 0.5,
+            _ => 10.0,
+        };
+        if (gone - told).abs() >= least {
+            station.tag_told = Some(gone);
+            drive.tag_used(tag.uid, gone);
+        }
     }
 
     /// Takes what the motor has pushed since the last look off the roll it came from. `at`: which

@@ -45,7 +45,7 @@ mod table;
 
 use bed::Bed;
 use card::Card;
-use hs_boards::Wiring;
+use hs_boards::{Tag, Wiring};
 use hs_cnc::{
     Ahead, Answer, Ask, Command, Kind, Place, Profile, Refusal, Settings, Shaken, State, Status,
 };
@@ -82,6 +82,24 @@ struct Rig {
     /// What the last power cut left, and what the next will.
     left: Option<left::Left>,
     leaves: Option<left::Leaves>,
+    /// The tag of the spool in front of its reader.
+    tag: Option<Tag>,
+}
+
+/// One that somebody has put there, of which a quarter is gone.
+fn spool() -> Tag {
+    Tag {
+        uid: [1, 2, 3, 4, 5, 6, 4, 0xe0],
+        kind: "PETG".into(),
+        brand: "Prusament".into(),
+        name: "PETG Jet Black".into(),
+        colour: Some([0x24, 0x24, 0x26]),
+        full: 1000.0,
+        used: 250.0,
+        length: 327_400.0,
+        heat: Some([240.0, 260.0]),
+        ..Tag::default()
+    }
 }
 
 /// Numbers with commas in between, from the environment.
@@ -142,6 +160,14 @@ impl Drive for Rig {
             .shaken
             .drain(..)
             .for_each(|shaken| tell(&shaken));
+    }
+    fn tag(&self, known: &mut Option<Tag>) {
+        known.clone_from(&self.tag);
+    }
+    fn tag_used(&mut self, uid: [u8; 8], grams: f32) {
+        if let Some(tag) = self.tag.as_mut().filter(|tag| tag.uid == uid) {
+            tag.used = grams;
+        }
     }
     fn lacks(&self) -> Option<&str> {
         self.machine.boards.as_ref()?.lacks.as_deref()
@@ -376,6 +402,7 @@ impl World {
             // Somebody pushes some through its wheel.
             Some("push") => rig.machine.went_by += 10.0,
             Some("filament") => rig.machine.no_filament = !rig.machine.no_filament,
+            Some("tag") => rig.tag = rig.tag.is_none().then(spool),
             Some("sensor") => rig.machine.sensor = !rig.machine.sensor,
             Some("glitch") => rig.machine.glitches = 3,
             Some("lid") => rig.machine.open = !rig.machine.open,
@@ -859,7 +886,7 @@ fn main() {
         signed: hs_shop_device::signed,
         first: hs_slicer::RELEASES,
     });
-    shop.set_most_kept(64_000);
+    shop.set_most_kept(190_000);
     let camera = setting("SHOP_CAMERA").map(|of| camera::Camera::new(&of));
     shop.set_camera(camera.as_ref().map(camera::Camera::is));
     shop.has_screen = setting("SHOP_SCREEN").as_deref() != Some("none");
@@ -906,6 +933,7 @@ fn main() {
                 hand: None,
                 steps: None,
                 start: None,
+                tag: None,
             })
             .collect(),
         relays,

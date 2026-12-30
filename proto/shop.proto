@@ -174,6 +174,10 @@ message Roll {
   // In mm. Not there if nobody knows.
   optional float left = 5;
   bool told = 6;
+  // The number of the tag on it (OpenPrintTag), if there is one: 8 bytes.
+  bytes tag = 7;
+  // How hot the nozzle is to be for it, °C, if its tag says so.
+  float hot = 8;
 }
 
 message Label {
@@ -591,6 +595,10 @@ message SetUp {
   string slicing = 5;
   // As in Klipper's `printer.cfg`.
   string settings = 6;
+  // These are not all of its settings: the rest comes with others. One like this has no name, and nothing is done yet.
+  bool more = 7;
+  // How many bytes of them came before, with those that said so.
+  uint32 before = 8;
 }
 
 message Barcode {

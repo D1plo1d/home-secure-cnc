@@ -41,6 +41,8 @@ pub struct Guide {
     pub spent: bool,
     /// How hot to be for this step, °C.
     pub hot: f32,
+    /// How hot for the new, if its tag says so, or 0.
+    new: f32,
     /// How hot the nozzle was asked to be before.
     before: f32,
     /// Whether this step's moves are on their way.
@@ -71,12 +73,13 @@ fn is_out(status: &Status, spot: usize) -> bool {
 }
 
 impl Guide {
-    /// `spot`: where in the machine. `head`: which print head that is, if it has several.
+    /// `spot`: where in the machine. `head`: which print head that is, if it has several. `hots`: how hot for the old
+    /// and the new, if somebody has said, or 0.
     pub(crate) fn new(
-        spot: usize,
-        head: Option<u8>,
+        (spot, head): (usize, Option<u8>),
         from: Option<&Material>,
         to: Option<(Material, RollId)>,
+        hots: [f32; 2],
         way: f32,
         drive: &mut dyn Drive,
     ) -> Option<Self> {
@@ -110,6 +113,7 @@ impl Guide {
             spent: false,
             moving: false,
             push: way + PURGE,
+            new: hots[1],
             to,
         };
         // Also of one that has run out there is a piece in the machine.
@@ -117,7 +121,11 @@ impl Guide {
             guide.step = Step::HeatOld;
             // What is out of the nozzle already needs no heat.
             let is_out = state == State::Idle && is_out(&status, spot);
-            guide.hot = if is_out { 0.0 } else { from.heat()[NOZZLE] };
+            guide.hot = match hots[0] {
+                _ if is_out => 0.0,
+                0.0 => from.heat()[NOZZLE],
+                hot => hot,
+            };
         } else {
             guide.hot = guide.new_heat();
         }
@@ -126,7 +134,10 @@ impl Guide {
     }
 
     fn new_heat(&self) -> f32 {
-        self.to.as_ref().map_or(0.0, |m| m.heat()[NOZZLE])
+        match &self.to {
+            Some(_) if self.new > 0.0 => self.new,
+            to => to.as_ref().map_or(0.0, |m| m.heat()[NOZZLE]),
+        }
     }
 
     /// Whether it waits for a person.

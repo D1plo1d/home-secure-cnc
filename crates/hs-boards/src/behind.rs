@@ -18,12 +18,13 @@
 //! has to have changed since. It is only changed here as long as [`Behind::tend`] is told what to do.
 
 use crate::mmu::{Mmu, Talk};
+use crate::tag::{self, Tags};
 use crate::wiring::Pin;
 use alloc::vec::Vec;
 use hs_cnc::{BEHIND_LOST, BEHIND_UNKNOWN, Does, SWITCHES, UNKNOWN};
 
 /// The most bytes that go there and back at a time: `PUPPYBUS_TXRX_MAX`.
-pub(crate) const MOST: usize = 52;
+pub(crate) const MOST: usize = 140;
 /// Where they are on the wire: the first until it has started, and then, and the second.
 const LOADER: u8 = 0x11;
 const FIRST: u8 = 0x21;
@@ -50,6 +51,9 @@ const BED_NODE: u16 = 1;
 /// The same of the coil.
 const COIL_FILE: u16 = 3;
 const COIL_NODE: u16 = 3;
+/// The same of what reads the tags of spools.
+const TAG_FILE: u16 = 2;
+const TAG_NODE: u16 = 2;
 /// What a node is once it does what it is told.
 const READY: u16 = 3;
 
@@ -185,6 +189,8 @@ pub struct Set {
     pub coil: bool,
     /// Whether an MMU3 is.
     pub mmu: bool,
+    /// Whether something may be that reads the tags of spools.
+    pub tags: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,6 +240,7 @@ enum Ask {
     /// What it has said.
     Fetch,
     Mmu(Talk),
+    Tag(tag::Talk),
 }
 
 /// Something to say, how much of it there is, and how long to listen for the first byte of what comes back, and
@@ -243,6 +250,8 @@ pub(crate) struct Says {
     bytes: [u8; MOST],
     len: u8,
     pub waits: [u32; 2],
+    /// It is longer than one message to the board takes, or its answer is.
+    pub is_long: bool,
 }
 
 impl Says {
@@ -251,6 +260,7 @@ impl Says {
             bytes: [0; MOST],
             len: 0,
             waits: [PATIENT[0], GAP],
+            is_long: false,
         }
     }
 
@@ -317,7 +327,7 @@ pub(crate) fn crc(bytes: &[u8]) -> u16 {
 }
 
 /// The registers that an answer has in it, if it is one to that.
-fn registers<const N: usize>(at: u8, bytes: &[u8]) -> Option<[u16; N]> {
+pub(crate) fn registers<const N: usize>(at: u8, bytes: &[u8]) -> Option<[u16; N]> {
     values((at, 4), bytes)
 }
 
@@ -366,6 +376,7 @@ impl Salt {
     pub fn name(&self) -> &'static str {
         match self.file {
             BED_FILE => "puppies/fw-ac_controller.bin",
+            TAG_FILE => "puppies/fw-anfc.bin",
             _ => "puppies/fw-tool_offset_sensor.bin",
         }
     }
@@ -446,6 +457,9 @@ pub(crate) struct Behind {
     /// The board is to see to it that the coil stops if nobody fetches that any more, or no longer.
     pub guards: Option<bool>,
     pub mmu: Option<Mmu>,
+    /// What reads the tags of spools, and whether it is there.
+    pub tags: Option<Tags>,
+    reads_tags: bool,
 }
 
 impl Behind {
@@ -482,6 +496,8 @@ impl Behind {
             heard: Heard::default(),
             guards: None,
             mmu: set.mmu.then(Mmu::new),
+            tags: set.tags.then(Tags::new),
+            reads_tags: false,
         }
     }
 
@@ -632,6 +648,16 @@ impl Behind {
         }
     }
 
+    /// Whether anything is there of which the first has a list.
+    fn has_nodes(&self) -> bool {
+        self.set.bed || self.set.coil || self.set.tags
+    }
+
+    /// The board that they hang on cannot say as much at once as that takes.
+    pub fn has_no_tags(&mut self) {
+        (self.set.tags, self.tags) = (false, None);
+    }
+
     /// The first has heard what it is to do.
     pub fn is_told(&self) -> bool {
         self.told.is_some()
@@ -708,7 +734,9 @@ impl Behind {
             file: all[9],
             salt: u32::from(all[10]) | u32::from(all[11]) << 16,
         };
-        let is_ours = salt.file == BED_FILE || salt.file == COIL_FILE && self.set.coil;
+        let is_ours = salt.file == BED_FILE
+            || salt.file == COIL_FILE && self.set.coil
+            || salt.file == TAG_FILE && self.set.tags;
         is_ours.then_some(salt)
     }
 
@@ -851,13 +879,13 @@ impl Behind {
         if let Some((talk, says)) = self.mmu.as_mut().and_then(|mmu| mmu.next(now)) {
             return Some((Ask::Mmu(talk), says));
         }
-        if (self.set.bed || self.set.coil) && self.nodes != Some(all[14]) {
+        if self.has_nodes() && self.nodes != Some(all[14]) {
             return Some((Ask::Nodes, Says::reads(FIRST, 0x8200, NODES)));
         }
         if let Some((known, print)) = self.digest
             && self.asks_for() == Some(known)
             // It is too long for beside the head of an INDX, which has the wire once this is settled.
-            && (known.file == BED_FILE || !self.settled)
+            && (known.file != COIL_FILE || !self.settled)
         {
             let mut out = [0; 20];
             out[..3].copy_from_slice(&all[9..12]);
@@ -876,6 +904,11 @@ impl Behind {
                 return Some((Ask::BedLight(light), says));
             }
         }
+        if self.reads_tags
+            && let Some((talk, says)) = self.tags.as_mut().and_then(|tags| tags.next(now))
+        {
+            return Some((Ask::Tag(talk), says));
+        }
         None
     }
 
@@ -885,6 +918,9 @@ impl Behind {
         if let (Some(mmu), Some((Ask::Mmu(_), _))) = (&mut self.mmu, asked) {
             // It may be off, or not be there, and all of the others are.
             return mmu.fails(now);
+        }
+        if let (Some(tags), Some((Ask::Tag(_), _))) = (&mut self.tags, asked) {
+            return tags.fails(now);
         }
         self.silent = self.silent.saturating_add(1);
         self.from = now + AGAIN;
@@ -967,6 +1003,12 @@ impl Behind {
                     self.there = now;
                     (self.bed_told, self.light_told) = (None, None);
                 }
+                let reads = all[1..].contains(&(TAG_NODE << 8 | READY));
+                if reads != self.reads_tags {
+                    // It knows nothing any more, or is gone.
+                    self.reads_tags = reads;
+                    self.tags = self.set.tags.then(Tags::new);
+                }
                 let has = all[1..].contains(&(COIL_NODE << 8 | READY));
                 if !has {
                     (self.coil, self.listens) = (Coil::Away, false);
@@ -1026,6 +1068,7 @@ impl Behind {
                 }
             }
             Ask::Mmu(talk) => self.mmu.as_mut()?.takes(now, talk, bytes)?,
+            Ask::Tag(talk) => self.tags.as_mut()?.takes(now, talk, bytes)?,
             Ask::Boot(boot) => return self.boots(now, boot, bytes),
         }
         Some(())
@@ -1176,6 +1219,7 @@ mod tests {
         bed: true,
         coil: false,
         mmu: false,
+        tags: false,
     };
 
     #[test]
