@@ -363,8 +363,8 @@ gcode:
     let said: Vec<&str> = m.macros.says().lines.iter().map(|line| &**line).collect();
     // Its switches are where zero is.
     let wanted = [
-        "x:open y:open z:open",
-        "x:TRIGGERED y:open z:open",
+        "x:open y:TRIGGERED z:TRIGGERED",
+        "x:TRIGGERED y:TRIGGERED z:TRIGGERED",
         "1",
         "lamp: RELEASED",
     ];

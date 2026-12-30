@@ -289,7 +289,7 @@ fn a_bed_that_turns() {
     // Which way the bed is turned at first nobody knows: that is where it counts from.
     for start in [20.0, 295.0, 300.5] {
         let mut m = homed(TURNS, [start, 0.0, 30.0]);
-        near(&m, [295.0, 0.0, 5.5], 0.03);
+        near(&m, [300.0, 0.0, 0.5], 0.03);
         goes(
             &mut m,
             &[
@@ -345,7 +345,7 @@ fn cables() {
 #[test]
 fn each_motor_says_what_it_goes_by() {
     let mut m = homed(GENERIC, [100.0, 100.0, 30.0]);
-    near(&m, [5.0, 235.0, 5.0], 0.03);
+    near(&m, [0.0, 240.0, 0.0], 0.03);
     let start = m.motors.height(4);
     goes(
         &mut m,
@@ -353,7 +353,7 @@ fn each_motor_says_what_it_goes_by() {
         &[[251.0, 0.0, 20.0], [0.0, 0.0, -1.0]],
     );
     assert_eq!(does(&mut m, "G1 Y100\n"), Some(Ended::Done));
-    assert!((m.motors.height(4) - start + 135.0).abs() < 0.03);
+    assert!((m.motors.height(4) - start + 140.0).abs() < 0.03);
     prints(&mut m, [40.0, 60.0]);
 }
 
@@ -427,7 +427,7 @@ safe_distance: 40
                 "{right:?}"
             );
         };
-        is(&m, 5.0, 285.0, 235.0);
+        is(&m, 0.0, 290.0, 240.0);
         let job = "G1 X100 Y50 F6000\nSET_DUAL_CARRIAGE CARRIAGE=1\nG1 X200 Y80\n\
                    SET_DUAL_CARRIAGE CARRIAGE=0\nG1 X120 Y70\n";
         assert_eq!(does(&mut m, job), Some(Ended::Done));
@@ -439,7 +439,7 @@ safe_distance: 40
         assert_eq!(does(&mut m, job), Some(Ended::Done));
         is(&m, 40.0, 160.0, 30.0);
         assert_eq!(does(&mut m, "G28\n"), Some(Ended::Done));
-        is(&m, 5.0, 285.0, 235.0);
+        is(&m, 0.0, 290.0, 240.0);
     }
 }
 

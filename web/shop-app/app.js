@@ -298,7 +298,7 @@ const NEVER = {
 const TROUBLE = {
   unreadable: "a line of the file could not be read", "out of bounds": "the file goes outside the machine", "not homed": "the file moves before homing",
   cold: "the file pushes filament through a cold nozzle", "too hot": "the file wants more heat than allowed", cannot: "the file asks for something this machine cannot do",
-  "no touch": "the probe touched nothing", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
+  "no touch": "the probe touched nothing", pin: "the probe's pin does not move", pressed: "something pushed the probe before it went down", "too fast": "Z would have to go faster than max_z_accel and max_z_velocity allow", "too much": "the file pushes more filament at once than the settings allow", unsteady: "the probe felt the same place at heights that are too far apart", uneven: "the bed's screws need a turn", askew: "the motors that lift it could not put it straight", macro: "something that the machine itself has to work out did not come out", "no shake": "its accelerometer says nothing that anything can be made of",
 };
 const REFUSAL = {
   "may not": "That is up to an admin",
@@ -345,6 +345,7 @@ function stopped(live, station) {
     "board driver": [`What drives a motor on ${boardIs(live.board)} does not answer`, "Everything is off. Check that the motors have power, and what the settings say of the drivers."],
     "board cell": [`The nozzle's load cell on ${boardIs(live.board)} is not right`, "It says nothing, or that the nozzle is pushed far too hard. Everything is off. Check that nothing pushes on the nozzle, and the cell's cable."],
     behind: behindIs(live.behind),
+    pin: ["The probe's pin does not move", "Everything is off. Look whether something is in its way, and at its cable."],
     door: ["The door was opened while something moved", "Everything is off. Shut it, and start again."],
     crashed: ["The head ran into something", "Everything is off. Take away what is in its way, and start the print again."],
     motion: ["The motors could not keep up", "Everything is off. This is a fault in the software: please report it."],

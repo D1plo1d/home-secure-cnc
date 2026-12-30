@@ -1835,6 +1835,7 @@ dependencies = [
 name = "hs-macro"
 version = "0.0.0"
 dependencies = [
+ "hs-boards",
  "hs-cnc",
  "libm",
 ]

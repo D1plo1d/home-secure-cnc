@@ -249,7 +249,7 @@ impl<const N: usize> Engine<N> {
         self.is_done() && self.renderer.set_shapers(shapers)
     }
 
-    /// Shakes the head from where it rests, with no shaping meanwhile, and slows down when that is
+    /// Shakes the head from where it rests, usually with no shaping meanwhile, and slows down when that is
     /// over. `false` if it cannot, because it is not done with every move, or because that makes
     /// no sense.
     pub fn shake(&mut self, how: Sweep) -> bool {
@@ -259,7 +259,9 @@ impl<const N: usize> Engine<N> {
         let Some(sweeping) = sweeping.filter(|_| self.is_done()) else {
             return false;
         };
-        self.renderer.set_shapers(&[Shaper::NONE; 3]);
+        if !how.is_shaped {
+            self.renderer.set_shapers(&[Shaper::NONE; 3]);
+        }
         self.sweeping = Some((sweeping, before));
         true
     }

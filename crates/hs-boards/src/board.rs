@@ -3,6 +3,7 @@
 //! One board: finding it, telling it what it is, and everything after that.
 
 use crate::cell::{self, Is, Tells};
+use crate::chore::{self, Asked, Chore};
 use crate::clock::Clock;
 use crate::driver::{Ask, List};
 use crate::fans::{self, Counter};
@@ -17,8 +18,8 @@ use crate::words::{Hear, Part as P, Say};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hs_cnc::{
-    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, Got, Heeds, Outputs, SWITCHES, TAPS,
-    TOUCHES, Want, Weather, Weighed, Weight,
+    BoardFault, CRASHES, Colour, Does, Drive, Driven, FANS, FIRST_SWITCHES, Got, Heeds,
+    MORE_MOTORS, Outputs, SWITCHES, TAPS, TOUCHES, Want, Weather, Weighed, Weight,
 };
 
 /// How a board is reached, as far as that matters for when to say something.
@@ -105,9 +106,6 @@ const LOOKS: f32 = 0.000_25;
 const SURE: (u32, f32) = (4, 0.000_015);
 /// How often it is said again whether a switch has changed, in case that got lost.
 const REPEATS: f32 = 0.1;
-/// How long the pulses are that tell a BLTouch to take its pin in, and to put it out, as a share
-/// of those that come fifty times a second: Klipper's.
-const PROBE_PIN: [f32; 2] = [1475.0 / 20_000.0, 650.0 / 20_000.0];
 /// Steps have to be said this long before their time, in microseconds.
 const EARLY: u64 = 1_000;
 /// How long it is put off at most to wait for a switch again, in microseconds.
@@ -125,9 +123,10 @@ fn share_of(does: Does, wanted: &Outputs) -> f32 {
         Does::Heats(which) => wanted.heat[usize::from(which)],
         Does::Fan => wanted.fan,
         Does::NozzleFan => wanted.nozzle_fan,
+        // They come fifty times a second.
         Does::ProbePin => wanted
-            .probe_out
-            .map_or(0.0, |out| PROBE_PIN[usize::from(out)]),
+            .pin_says
+            .map_or(0.0, |says| f32::from(says.pulse()) / 20_000.0),
         Does::Slot { at, .. } => wanted.slots[usize::from(at)].share,
         _ => 0.0,
     }
@@ -230,6 +229,8 @@ pub struct Board {
     /// It has answered at least once since it was last called.
     pub(crate) answered: bool,
     near: bool,
+    /// What somebody wants to know, or to be done.
+    chore: Option<Box<Chore>>,
     /// See [`Self::set_coil`].
     warm: Option<f32>,
     taps: f32,
@@ -285,6 +286,7 @@ impl Board {
             clock: Clock::new(1e6),
             asking: None,
             asked_clock: 0,
+            chore: None,
             heard: now,
             answered: false,
             near: false,
@@ -730,7 +732,7 @@ impl Board {
                 }
                 return;
             }
-            sensor.reads = notes.line();
+            sensor.reads = notes.line().known(sensor.known);
         }
         sensor.begun = true;
         let is_chip = matches!(sensor.reads, Reads::Chip(..));
@@ -972,6 +974,7 @@ impl Board {
         self.see_to_cell(now);
         self.see_to_arms(now);
         self.see_to_shakes(now);
+        self.see_to_chore(now);
     }
 
     /// Asks what hangs behind it, one thing at a time.
@@ -1155,15 +1158,77 @@ impl Board {
         all.filter_map(|cell| Some((cell.number()?, cell.weight()?)))
     }
 
-    /// Finds out something that only it can say. Whether it can.
+    /// Finds out something that only it can say, or does it. Whether it can.
     pub(crate) fn wants(&mut self, want: Want) -> bool {
+        self.chore = None;
+        let Some(program) = self.program.as_mut().filter(|_| self.step == Step::Ready) else {
+            return false;
+        };
+        let mut chore = Chore::new(want);
         match want {
             Want::Weigh(which, count, seconds) => {
                 let cell = self.cell_by(|cell| cell.number() == Some(which));
-                cell.map(|cell| cell.gather(count, seconds)).is_some()
+                return cell.map(|cell| cell.gather(count, seconds)).is_some();
             }
-            Want::Tap(_) => self.armed_by(TOUCHES).is_some(),
+            Want::Tap(_) => return self.armed_by(TOUCHES).is_some(),
+            Want::Register(motor, register) => {
+                let mut drivers = program.drivers.iter_mut();
+                let driver = drivers.find(|driver| driver.motor == motor);
+                return driver.map(|driver| driver.reads(register)).is_some();
+            }
+            Want::Written(motor, i) => {
+                let mut drivers = program.drivers.iter();
+                let Some(driver) = drivers.find(|driver| driver.motor == motor) else {
+                    return false;
+                };
+                let written = driver.written(usize::from(i));
+                chore.got = Some(written.map_or(Got::Nothing, |(at, is)| Got::Holds(at, is)));
+            }
+            Want::Share(button) => {
+                let at = (FIRST_SWITCHES + MORE_MOTORS) as u8 + button;
+                let mut all = program.ladders.iter();
+                let ladder = all.find(|ladder| ladder.all.iter().any(|(is, _)| *is == at));
+                let Some(share) = ladder.and_then(|ladder| ladder.share) else {
+                    return false;
+                };
+                chore.got = Some(Got::Is(share));
+            }
+            Want::Pot(which, to) => {
+                let Some((_, oid)) = program.pots.iter().find(|(is, _)| *is == which).copied()
+                else {
+                    return false;
+                };
+                self.write_pair(oid, &[to]);
+                chore.got = Some(Got::Yes);
+            }
+            Want::Effector(to) => {
+                if program.effector.is_none() {
+                    return false;
+                }
+                let (turns, over) = match to {
+                    Some(to) => chore::bits(&[105, to, 255 - to]),
+                    None => chore::bits(&[131, 131]),
+                };
+                (chore.turns, chore.at) = (turns, over);
+            }
+            Want::Current => {
+                let mut all = program.cell.iter();
+                if !all.any(|cell| matches!(cell.is, Is::Coil(_))) {
+                    return false;
+                }
+            }
+            Want::Shakes(which, _) | Want::Shaker(which, ..) => {
+                let Some(shakes) = program.shakes.iter_mut().find(|it| it.which == which) else {
+                    return false;
+                };
+                if matches!(want, Want::Shakes(..)) {
+                    shakes.begin();
+                    shakes.wanted = true;
+                }
+            }
         }
+        self.chore = Some(Box::new(chore));
+        true
     }
 
     /// What came of it, once that is known.
@@ -1179,7 +1244,166 @@ impl Board {
                 (self.armed && self.arms == Some(TOUCHES) && switch.high == Some(true))
                     .then_some(Got::Yes)
             }
+            Want::Register(motor, _) => {
+                let mut drivers = self.program.as_ref()?.drivers.iter();
+                let (at, is) = drivers.find(|driver| driver.motor == motor)?.read()?;
+                Some(Got::Holds(at, is))
+            }
+            _ => self.chore.as_ref()?.got,
         }
+    }
+
+    /// Nobody wants to know that any more.
+    pub(crate) fn rests(&mut self) {
+        if let Some(chore) = self.chore.take()
+            && let Want::Shakes(which, _) = chore.want
+        {
+            let mut shakes = self.program.iter_mut().flat_map(|p| &mut p.shakes);
+            if let Some(shakes) = shakes.find(|it| it.which == which) {
+                shakes.wanted = false;
+            }
+        }
+    }
+
+    /// Tells something that it speaks to by two wires.
+    fn write_pair(&mut self, oid: u32, bytes: &[u8]) {
+        let program = self.program.as_ref();
+        let is_new = program.is_some_and(|p| p.says[Say::PairSend as usize].is_some());
+        let say = if is_new {
+            Say::PairSend
+        } else {
+            Say::OldPairSend
+        };
+        self.tell(say, &[(P::Oid, oid)], bytes);
+    }
+
+    /// Goes on with what somebody wants.
+    fn see_to_chore(&mut self, now: u64) {
+        let Some(mut chore) = self.chore.take() else {
+            return;
+        };
+        if chore.got.is_none() && !chore.is_late(now) {
+            self.does(now, &mut chore);
+        } else if chore.is_late(now) {
+            // Nobody answers.
+            chore.got.get_or_insert(Got::Nothing);
+        }
+        self.chore = Some(chore);
+    }
+
+    fn does(&mut self, now: u64, chore: &mut Chore) {
+        if chore.asks.is_some() || self.line.room() <= SPARE {
+            return;
+        }
+        let Some(program) = &mut self.program else {
+            return;
+        };
+        match (chore.want, chore.step) {
+            (Want::Effector(_), 0) => {
+                let from = now + chore::EARLY;
+                chore.turns.iter_mut().for_each(|(at, _)| *at += from);
+                (chore.at, chore.step) = (chore.at + from, 1);
+            }
+            (Want::Effector(_), _) => {
+                let Some((oid, inverted)) = program.effector else {
+                    return;
+                };
+                if chore.turns.is_empty() {
+                    chore.got = (now > chore.at).then_some(Got::Yes);
+                    return;
+                }
+                let (at, high) = chore.turns.remove(0);
+                let parts = [
+                    (P::Oid, oid),
+                    (P::Clock, self.at(at) as u32),
+                    (P::On, u32::from(high != inverted)),
+                ];
+                self.tell(Say::Power, &parts, &[]);
+            }
+            // As Klipper has it: it measures by itself for a tenth of a second how hard is best.
+            (Want::Current, step) => {
+                let Some(cell) = &mut program.cell else {
+                    return;
+                };
+                cell.wanted = now;
+                let oid = cell.oids[3];
+                if cell.is_new() || cell.on.is_none() {
+                    chore.at = now;
+                    return;
+                }
+                const LONG: u64 = 100_000;
+                if now.saturating_sub(chore.at) < LONG {
+                    return;
+                }
+                (chore.at, chore.step) = (now, step + 1);
+                match step {
+                    0 => self.write_pair(oid, &[0x1a, 0x02, 0x01]),
+                    _ => {
+                        chore.asks = Some(Asked { oid, is_pair: true });
+                        let parts = [(P::Oid, oid), (P::ReadLen, 2)];
+                        self.tell(Say::PairSend, &parts, &[0x1e]);
+                    }
+                }
+            }
+            (Want::Shakes(which, seconds), step) => {
+                let mut all = program.shakes.iter_mut();
+                let Some(shakes) = all.find(|it| it.which == which) else {
+                    return;
+                };
+                shakes.wanted = true;
+                let samples = shakes.samples.drain(..).flatten();
+                samples.for_each(|sample| chore.shook.add(sample));
+                if step == 0 {
+                    // It counts from its first.
+                    (chore.at, chore.step) = (now, u8::from(shakes.says(now)));
+                    chore.shook = Default::default();
+                } else if now.saturating_sub(chore.at) as f32 * 1e-6 >= seconds {
+                    shakes.wanted = false;
+                    chore.got = Some(Got::Shook(chore.shook.shook()));
+                }
+            }
+            (Want::Shaker(which, at, to), step) => {
+                let mut all = program.shakes.iter();
+                let Some(shakes) = all.find(|it| it.which == which) else {
+                    return;
+                };
+                let (oid, is_pair) = (shakes.oids[1], shakes.is_pair);
+                chore.step = step + 1;
+                if let (Some(to), 0) = (to, step) {
+                    return match is_pair {
+                        true => self.write_pair(oid, &[at, to]),
+                        false => self.tell(Say::SpiSend, &[(P::Oid, oid)], &[at, to]),
+                    };
+                }
+                (chore.at, chore.asks) = (now, Some(Asked { oid, is_pair }));
+                self.asks_shaker(oid, is_pair, at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Somebody has answered what was asked for that. Whether it was so.
+    fn is_answer(&mut self, oid: u32, is_pair: bool, bytes: &[u8]) -> bool {
+        let Some(mut chore) = self.chore.take() else {
+            return false;
+        };
+        let is_it = chore.asks == Some(Asked { oid, is_pair }) && !bytes.is_empty();
+        if is_it {
+            chore.asks = None;
+            chore.got = Some(match (chore.want, bytes) {
+                (Want::Current, [high, low, ..]) => {
+                    // It goes on as before.
+                    self.write_pair(oid, &[0x1a, 0x16, 0x01]);
+                    let is = u16::from_be_bytes([*high, *low]);
+                    Got::Is(f32::from(is >> 6 & 0x1f))
+                }
+                (Want::Shaker(_, at, _), [is, ..]) if is_pair => Got::Holds(at, (*is).into()),
+                (Want::Shaker(_, at, _), [_, is, ..]) => Got::Holds(at, (*is).into()),
+                _ => Got::Nothing,
+            });
+        }
+        self.chore = Some(chore);
+        is_it
     }
 
     /// Which of its switches stops the motors if this is looked for, and whether that is what a chip
@@ -1279,15 +1503,7 @@ impl Board {
             Some(Next::Set(at, to) | Next::Four(at, to)) if !is_pair => {
                 self.tell(Say::SpiSend, &[(P::Oid, wires)], &[at, to]);
             }
-            Some(Next::Who(at)) if is_pair => {
-                let now = self.program.as_ref();
-                let now = now.is_some_and(|p| p.says[Say::PairSend as usize].is_some());
-                let say = if now { Say::PairSend } else { Say::OldPairRead };
-                self.tell(say, &[(P::Oid, wires), (P::ReadLen, 1)], &[at]);
-            }
-            Some(Next::Who(at)) => {
-                self.tell(Say::Spi, &[(P::Oid, wires)], &[at | 0x80, 0]);
-            }
+            Some(Next::Who(at)) => self.asks_shaker(wires, is_pair, at),
             Some(Next::Ask) => {
                 // What a Klipper of before 2024 wants to know as well.
                 let clock = self.at(now + self.ahead()) as u32;
@@ -1303,13 +1519,24 @@ impl Board {
         }
     }
 
-    /// Has the accelerometer for this axis measure, or none. Whether there is one.
-    pub(crate) fn set_shakes(&mut self, axis: Option<u8>) -> bool {
+    /// Asks an accelerometer what is in a register.
+    fn asks_shaker(&mut self, wires: u32, is_pair: bool, at: u8) {
+        if is_pair {
+            let now = self.program.as_ref();
+            let now = now.is_some_and(|p| p.says[Say::PairSend as usize].is_some());
+            let say = if now { Say::PairSend } else { Say::OldPairRead };
+            self.tell(say, &[(P::Oid, wires), (P::ReadLen, 1)], &[at]);
+        } else {
+            self.tell(Say::Spi, &[(P::Oid, wires)], &[at | 0x80, 0]);
+        }
+    }
+
+    /// Has this accelerometer measure, or none. Whether there is one.
+    pub(crate) fn set_shakes(&mut self, chip: Option<u8>) -> bool {
         let program = self.program.as_mut().filter(|_| self.step == Step::Ready);
         let mut any = false;
         for shakes in program.into_iter().flat_map(|program| &mut program.shakes) {
-            let mut wanted = axis.is_some_and(|axis| shakes.axes[usize::from(axis)]);
-            wanted &= !any;
+            let wanted = chip == Some(shakes.which);
             any |= wanted;
             if wanted && !shakes.wanted {
                 shakes.begin();
@@ -2225,6 +2452,9 @@ impl Board {
                 }
             }
             Hear::Uart | Hear::Spi => {
+                if hear == Hear::Spi && self.is_answer(oid, false, bytes) {
+                    return;
+                }
                 let is_it = |cell: &cell::Cell| {
                     hear == Hear::Spi && cell.chip().is_some_and(|i| i > 1) && cell.oids[3] == oid
                 };
@@ -2264,6 +2494,9 @@ impl Board {
             }
             Hear::Pair | Hear::OldPair => {
                 let is_there = part(P::WiresSay) == 0;
+                if is_there && self.is_answer(oid, true, bytes) {
+                    return;
+                }
                 let cell = self.program.as_mut().and_then(|p| p.cell.as_mut());
                 if let Some(cell) =
                     cell.filter(|cell| matches!(cell.is, Is::Coil(_)) && cell.oids[3] == oid)
@@ -2388,6 +2621,20 @@ impl Sensor {
 }
 
 impl Reads {
+    /// What it says if somebody has measured what it does at one temperature, or at two, °C.
+    pub(crate) fn known(self, known: [Option<(f32, f32)>; 2]) -> Self {
+        match (self, known) {
+            (Self::Line(..), [Some((temp, share)), Some((hot, more))]) if more != share => {
+                let slope = (hot - temp) / (more - share);
+                Self::Line(temp - share * slope, slope)
+            }
+            (Self::Line(_, slope), [Some((temp, share)), _]) => {
+                Self::Line(temp - share * slope, slope)
+            }
+            (reads, _) => reads,
+        }
+    }
+
     fn at(&self, share: f32) -> f32 {
         match self {
             Self::Curve(sensor) | Self::Chip(sensor, _) => sensor.read(share),

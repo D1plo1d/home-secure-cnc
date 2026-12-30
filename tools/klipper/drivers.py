@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """What is in the registers of motor drivers, from Klipper's klippy/extras/tmc*.py.
 
-    drivers.py make                     writes crates/hs-boards/src/chips.rs
+    drivers.py make                     writes chips.rs and dump.txt of crates/hs-boards/src
     drivers.py compare [first] [last]   sets up made-up drivers with Klipper's code and with ours
                                         (cargo build --release -p hs-boards --example drivers)
 """
@@ -91,6 +91,29 @@ def make():
     path = os.path.join(root, "crates", "hs-boards", "src", "chips.rs")
     open(path, "w").write("\n".join(out))
     subprocess.run(["rustfmt", "--edition", "2024", path], check=True)
+
+
+    # What `DUMP_TMC` shows: each register, its address, whether it is asked for, and its fields.
+    lines = []
+    for name in CHIPS:
+        m = module(name)
+        signed = getattr(m, "SignedFields", None) or module("tmc2208").SignedFields
+        asked = list(m.ReadRegisters)
+        lines.append(name)
+        for register in asked + [one for one in m.Registers if one not in asked]:
+            at = asked.index(register) if "@" in register else m.Registers[register]
+            what = m.Fields.get(register, {})
+            if name == "tmc2208" and register == "IOIN":
+                # Which of two kinds it is says one of its bits.
+                for of in ("TMC222x", "TMC220x"):
+                    all = sorted((mask, field) for field, mask in m.Fields["IOIN@" + of].items())
+                    lines.append(" ".join(["IOIN@" + of, "%x" % at, "r"] + ["%s%s:%x" % (field, "-" * (field in signed), mask) for mask, field in all]))
+                continue
+            all = sorted((mask, field) for field, mask in what.items())
+            fields = ["%s%s:%x" % (field, "-" * (field in signed), mask) for mask, field in all]
+            lines.append(" ".join([register, "%x" % at, "r" if register in asked else "w"] + fields))
+    path = os.path.join(root, "crates", "hs-boards", "src", "dump.txt")
+    open(path, "w").write("\n".join(lines) + "\n")
 
 
 class Wrong(Exception):
@@ -313,6 +336,26 @@ def compare(first, last):
             if bad > 3:
                 break
     print("%d drivers, %d differ" % (last - first + 1, bad))
+    # And what is said of what they hold.
+    r, asks, says = random.Random(first), [], []
+    for _ in range(4 * (last - first + 1)):
+        kind = r.choice(CHIPS)
+        m = module(kind)
+        signed = getattr(m, "SignedFields", None) or module("tmc2208").SignedFields
+        fields = tmc.FieldHelper(m.Fields, signed, m.FieldFormatters)
+        name = r.choice(list(m.Registers) if kind != "tmc2660" else m.ReadRegisters + list(m.Registers))
+        value = r.getrandbits(32) & r.choice([0xFFFFFFFF, r.getrandbits(32), 0])
+        asks.append("%s %s %d" % (kind, name, value))
+        if kind == "tmc2208" and name == "IOIN":
+            name = "IOIN@TMC220x" if value & 0x100 else "IOIN@TMC222x"
+        # A round of 256 steps cannot be halved more often than that.
+        says.append(fields.pretty_format(name, value))
+    ours = subprocess.run([binary, "says"], input="\n".join(asks), capture_output=True, text=True, check=True).stdout.splitlines()
+    differ = [(a, b, c) for a, b, c in zip(asks, says, ours) if b != c]
+    print("%d registers, %d said in another way" % (len(says), len(differ)))
+    for one in differ[:4]:
+        print("  %s\n  %s\n  %s" % one)
+    bad += len(differ)
     sys.exit(bool(bad))
 
 

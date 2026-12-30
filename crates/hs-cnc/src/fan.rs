@@ -15,6 +15,9 @@ pub struct FanConfig {
     pub kick_start_time: f32,
     /// It does not turn if it is asked for less than this, from 0 to 1, and is left off.
     pub off_below: f32,
+    /// How fast it goes if everything is stopped because something is wrong, if that is said:
+    /// `shutdown_speed`.
+    pub stopped: Option<f32>,
 }
 
 impl FanConfig {
@@ -23,6 +26,7 @@ impl FanConfig {
         max_power: 1.0,
         kick_start_time: 0.1,
         off_below: 0.0,
+        stopped: None,
     };
 }
 
@@ -171,6 +175,7 @@ mod tests {
             max_power: 0.5,
             kick_start_time: 0.25,
             off_below: 0.3,
+            stopped: None,
         });
         let mut step = |to| fan.step(to, 100);
         assert_eq!([step(0.29), step(0.4), step(0.8)], [0.0, 0.5, 0.5]);

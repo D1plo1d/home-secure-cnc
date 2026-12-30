@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "bed_screws", "axis_twist_compensation", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "respond", "bed_screws", "axis_twist_compensation", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
@@ -38,7 +38,7 @@ globalThis.hsSetup = (() => {
     return new Set([...PINS.spare, ...PINS.chain].filter((pin) => !taken.includes(pin)));
   };
   /** Of these only what the firmware knows is kept (`hs_cnc::Settings`): it is long enough as it is. */
-  const ONLY = (name) => name === "fan" ? /^(max_power|kick_start_time|off_below)$/ : name === "idle_timeout" ? /^timeout$/ : null;
+  const ONLY = (name) => name === "fan" ? /^(max_power|kick_start_time|off_below|shutdown_speed)$/ : name === "idle_timeout" ? /^timeout$/ : null;
   // These are kept as they are written, line by line, but for what is only said about them.
   const isMacro = (name) => /^(gcode_macro|delayed_gcode|display_template)\s/.test(name) || name === "homing_override";
   /** What else has lines of G-code in it, and which of its settings do. */
@@ -47,9 +47,9 @@ globalThis.hsSetup = (() => {
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
   const LONGEST = 40000;
   // What is the board's, and not the machine's: this board has its own.
-  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|max_extrude_cross_section|max_extrude_only_distance|extruder_type)$/;
+  const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).
-  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|load_cell(\s+\S.*)?|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
+  const isOwn = (name) => /^(mcu(\s+\S+)?|tmc\d+\s+\S.*|crash_detect\s+stepper_[xy]|smart_effector|load_cell_probe|load_cell(\s+\S.*)?|probe_eddy_current(\s+\S.*)?|stepper_[xyz][1-7]|board_pins(\s.*)?|(adxl345|lis2dw|lis3dh|bmi160|mpu9250|icm20948)(\s+\S.*)?|(ad5206|mcp4451|mcp4728|mcp4018|dac084S085|adc_scaled|ads1x1x|sx1509|samd_sercom|static_pwm_clock)\s+\S.*)$/.test(name);
   /** What of a board's `serial` is a wire of this chip. */
   const isWire = (serial) => /^(uart[12]|usb(:\S+)?)$/.test(serial);
   const boardName = (section) => (section === "mcu" ? "mcu" : section.slice(4).trim());
@@ -98,7 +98,7 @@ globalThis.hsSetup = (() => {
     for (const line of all.split(/\r?\n/)) {
       const head = /^\[([^\]]+)\]/.exec(line);
       // Klipper's people give what feels filament any name. The first of them has pins of its own.
-      if (head) { name = head[1].trim(); if (/^filament_(switch|motion)_sensor\s/.test(name)) name = (first ??= name) === name ? name.replace(/\s.*/, " filament") : name.replace(/\s+filament$/, " filament_2"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isExtra(name) || GOES.test(name) || isSkew(name) || (boards.size && isOwn(name) && (!/^mcu(\s|$)/.test(name) || boards.has(boardName(name)))) ? (out[name] ||= {}) : null; only = /^mcu(\s|$)/.test(name) ? /^(canbus_uuid|serial|baud)$/ : ONLY(name); pairs = null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
+      if (head) { name = head[1].trim(); if (/^filament_(switch|motion)_sensor\s/.test(name)) name = (first ??= name) === name ? name.replace(/\s.*/, " filament") : name.replace(/\s+filament$/, " filament_2"); section = SECTIONS.includes(name) || isSensor(name) || isMacro(name) || isExtra(name) || GOES.test(name) || isSkew(name) || (boards.size && isOwn(name) && (!/^mcu(\s|$)/.test(name) || boards.has(boardName(name)))) ? (out[name] ||= {}) : null; only = /^mcu(\s|$)/.test(name) ? /^(canbus_uuid|serial|baud)$/ : name === "fan" && boards.size ? null : ONLY(name); pairs = null; macro = section && isMacro(name) ? (section.lines ??= []) : null; continue; }
       if (macro) {
         // What is behind # or a space and ; is for people, and how far in a line begins says nothing more than that it goes on.
         const bare = line.replace(/#.*/, "").replace(/(^|\s);.*/, "").trimEnd();

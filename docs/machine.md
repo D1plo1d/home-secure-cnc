@@ -224,6 +224,8 @@ What was different by accident, and is as with Klipper now:
 | A servo that is told `WIDTH=0` first | goes on with where it began | is off |
 | Lights in a chain of several kinds | each may want its colours in an order of its own | all want them alike |
 | `G20` | an error | inches |
+| `max_extrude_only_distance`, `max_extrude_cross_section` | 50 mm, and four times the nozzle's square, if nobody says otherwise | only if somebody says so |
+| Arcs | pieces of 1 mm, or `resolution`; only with `[gcode_arcs]` | never more than a hundredth of a millimetre off |
 | `RESTART`, `FIRMWARE_RESTART` in a print | start it anew | passed over |
 
 ### What Klipper has and this does not
@@ -232,12 +234,13 @@ Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/kl
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **Sensors of a new kind**: `[smart_effector]`'s own commands; `[angle]`, `[endstop_phase]`.
+- **Sensors of a new kind**: `[angle]`, `[endstop_phase]`.
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
   else.
-- `TEST_RESONANCES`, `MEASURE_AXES_NOISE`, `ACCELEROMETER_QUERY`: `SHAPER_CALIBRATE` does what they are for. `SET_DIGIPOT`, `DUMP_TMC`, `QUERY_ADC`.
+- `ACCELEROMETER_MEASURE` and `TEST_RESONANCES OUTPUT=raw_data` write files of raw samples for another computer. There is no place for them here:
+  `TEST_RESONANCES`, `ACCELEROMETER_QUERY` and `MEASURE_AXES_NOISE` say what is in those samples.
 
 `CLEAR_PAUSE`, `M73`, `SDCARD_PRINT_FILE` and `M20` to `M27` have nothing to do here: what is printed when is the queue's, and how far
 a print is it knows itself.
@@ -253,13 +256,19 @@ closed is worked out from how far behind they are. In simulation, homing from
 anywhere agrees to 0.04 mm.
 
 - On [machines that few have](#machines-that-move-in-ways-that-few-do) it is as the table there says.
+- A printer's axis stays where its switch closed, as with Klipper: with Z that is on the bed, or as high as the probe feels it, if
+  `[safe_z_home]` has no `z_hop`. A mill or a laser goes off its switches again, as they are there to stop it, too.
 - With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
-  only while it feels, never while the head goes across.
+  only while it feels, never while the head goes across. What it is told, and when, is Klipper's
+  (`stow_on_each_sample`, `probe_with_touch_mode`, `set_output_mode`, `pin_move_time` and so on), with `BLTOUCH_DEBUG` and `BLTOUCH_STORE`. If the
+  pin does not do what it is told after three tries, everything stops, or the job if it was only to feel something.
+- One that says that it touches something before it has moved ends the job, as with Klipper: go up before `PROBE`.
 - A **delta**'s three carriages go up together until the first closes its switch;
   then each looks for its own, and goes no further than it can have hung below the
   others.
 - A **belt** has no home. Each job begins where the belt is. The nozzle may [feel it](boards.md#a-belt-that-the-nozzle-feels).
-- With `z_hop` in `[safe_z_home]` it goes up before anything homes, wherever it is.
+- With `z_hop` in `[safe_z_home]` it goes up before anything homes, wherever it is, and again after Z has. With
+  `move_to_previous` it then goes back to where it was over the bed.
 
 ## A bed that is not flat
 
@@ -416,7 +425,7 @@ What a slicer has a printer do before and after a print often counts on Marlin,
 which stops at the edge. So a printer's move that lays nothing down goes no further
 than it can. A move that does lay something down outside ends the job.
 
-Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
+Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, in the plane that `G17`, `G18` or `G19` says),
 `G4`, `G10`, `G11`, `G10 L20`, `G20`, `G21`, `G28`, `G38.2`, `G53`, `G90` to `G92`, `M0`, `M1`,
 `M2`, `M3` to `M9`, `M25`, `M30`, `M73`, `M82`, `M83`, `M104`, `M106`, `M107`,
 `M18`, `M84`, `M109`, `M140`, `M190`, `M204`, `M220`, `M221`, `M400`, `M600`, `M601`.
@@ -444,7 +453,9 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
     ([load cells](boards.md#a-nozzle-that-weighs-what-it-touches));
   - asking what is pressed: `QUERY_ENDSTOPS`, `M119`, `QUERY_PROBE`, `QUERY_BUTTON`;
   - with somebody's hand in it, step by step: see [below](#with-a-sheet-of-paper);
-  - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`;
+  - what drives a motor, on boards of the printer's own: `SET_TMC_CURRENT`, `SET_TMC_FIELD`, `INIT_TMC`, `DUMP_TMC`, `SET_DIGIPOT`;
+  - looking into it: `QUERY_ADC`, `ACCELEROMETER_QUERY`, `ACCELEROMETER_DEBUG_READ`, `ACCELEROMETER_DEBUG_WRITE`, `MEASURE_AXES_NOISE`,
+    `TEST_RESONANCES`, `LDC_CALIBRATE_DRIVE_CURRENT`, `SET_SMART_EFFECTOR`, `RESET_SMART_EFFECTOR`, `BLTOUCH_DEBUG`, `BLTOUCH_STORE`;
   - one motor by itself: `STEPPER_BUZZ`, and with `[force_move]` `FORCE_MOVE` and
     `SET_KINEMATIC_POSITION`;
   - going round: `SDCARD_LOOP_BEGIN`, `SDCARD_LOOP_END`, `SDCARD_LOOP_DESIST` (`[sdcard_loop]`);
@@ -458,8 +469,9 @@ Moves (`G0`, `G1`), arcs (`G2`, `G3`, by centre or radius, on the bed's plane),
 - As with Klipper, `G90` says nothing about filament: after `M83` that stays from where it is.
 - Other `M` codes and word commands are passed over, as Klipper passes over what it does not
   know.
-- Canned drilling cycles, cutter compensation and other planes end the job with
+- Canned drilling cycles and cutter compensation end the job with
   a reason and the line: leaving them out would spoil the work.
+- After `G18` a printer goes round the other way than a mill: which of the two is clockwise is Klipper's there, and every mill's here.
 
 ### With a sheet of paper
 

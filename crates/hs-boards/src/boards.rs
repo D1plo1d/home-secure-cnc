@@ -303,10 +303,10 @@ impl Boards {
         }
         if wanted != self.shaking {
             (self.shaking, self.shakes, says) = (wanted, false, false);
-            let axis = wanted.map(|shaking| shaking.axis);
+            let chip = wanted.map(|shaking| shaking.chip);
             let mut any = false;
             for board in &mut self.boards {
-                any |= board.set_shakes(axis.filter(|_| !any));
+                any |= board.set_shakes(chip.filter(|_| !any));
             }
         }
         says && self.shakes
@@ -362,6 +362,7 @@ impl Boards {
     pub fn want(&mut self, wanted: Option<Want>) -> Option<Got> {
         if wanted != self.wanted {
             self.wanted = wanted;
+            self.boards.iter_mut().for_each(Board::rests);
             let want = wanted?;
             let mut any = false;
             for board in &mut self.boards {
@@ -415,7 +416,7 @@ impl Boards {
             wanted.nozzle_fan = 0.0;
         }
         if self.takes.probe_pin {
-            wanted.probe_out = None;
+            wanted.pin_says = None;
         }
     }
 

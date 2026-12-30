@@ -33,9 +33,9 @@ use crate::{
     Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FEELERS, FIRST_SWITCHES, FanConfig,
     Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS, HeaterConfig, HomeConfig, Kind,
     LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin,
-    Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME,
-    SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor, Tools, Twist,
-    Verify, What, Words,
+    PinHow, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS,
+    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor,
+    Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
@@ -405,6 +405,7 @@ impl Settings {
             fast: 5.0,
             slow: 2.0,
             back_off: 4.0,
+            back_speed: 20.0,
         }; 3];
         let mut closes = [false; FIRST_SWITCHES];
         let endless = config.number_or(z, "position_max", 0.0, -FAR..=1e9)? >= BELT.1;
@@ -449,6 +450,7 @@ impl Settings {
                         fast,
                         slow: probe.speed.min(fast),
                         back_off: 3.0,
+                        back_speed: 20.0,
                     };
                     (home, closes)
                 }
@@ -795,6 +797,7 @@ impl Settings {
                     fast: 5.0,
                     slow: 2.0,
                     back_off: 4.0,
+                    back_speed: 20.0,
                 }; 3],
                 home_z_over: None,
                 hop: [0.0, 15.0, 50.0],
@@ -891,6 +894,16 @@ impl Settings {
         *rest = More {
             swelling: swelling(config, things)?,
             gauge: gauge(config)?,
+            pushes: pushes(config)?,
+            pin: pin_how(config)?,
+            goes_back: config.is_yes("safe_z_home", "move_to_previous"),
+            lands: match feels_by_effector(config) {
+                false => [0.0; 2],
+                true => [
+                    config.number_or("smart_effector", "probe_accel", 0.0, 0.0..=1e6)?,
+                    config.number_or("smart_effector", "recovery_time", 0.4, 0.0..=60.0)?,
+                ],
+            },
             air: air(config, things)?,
             numbers: numbers(config, things)?,
             sure: sure(config),
@@ -958,6 +971,7 @@ impl Settings {
                 back_off: config
                     .number_or(a, "homing_retract_dist", 5.0, 0.0..=20.0)?
                     .max(1.0),
+                back_speed: config.number_or(a, "homing_retract_speed", fast, 0.1..=500.0)?,
             });
         }
         let reach = config.number_or(p, "print_radius", radius, 10.0..=FAR)?;
@@ -1119,6 +1133,12 @@ pub fn scales<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a
     })
 }
 
+/// The sections of what says how much motors get, and may be told another amount later: `SET_DIGIPOT`.
+pub fn digipots<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> + use<'a> {
+    let is_it = |name: &&str| name.split_ascii_whitespace().next() == Some("mcp4018");
+    config.sections().filter(is_it)
+}
+
 /// The setting of such a section that says on which pin its chip has something new.
 pub fn scale_pin(config: &Config<'_>, section: &str) -> &'static str {
     let is = config.get(section, "sensor_type").unwrap_or("").trim();
@@ -1241,6 +1261,10 @@ fn probe(config: &Config<'_>) -> Result<Option<(Probe, bool)>, Wrong> {
         eddy: None,
     };
     Ok(Some((probe, is_reversed(config.get(section, key)))))
+}
+
+fn feels_by_effector(config: &Config<'_>) -> bool {
+    config.has("smart_effector") && !config.has("bltouch") && !config.has("probe")
 }
 
 /// How often the probe feels each place.
@@ -2860,6 +2884,47 @@ fn feeders(
     Ok(out)
 }
 
+/// How a BLTouch is treated.
+fn pin_how(config: &Config<'_>) -> Result<PinHow, Wrong> {
+    let section = "bltouch";
+    let usual = PinHow::USUAL;
+    let is = |key, usual| match config.get(section, key) {
+        None => usual,
+        Some(_) => config.is_yes(section, key),
+    };
+    Ok(PinHow {
+        stows: is("stow_on_each_sample", usual.stows),
+        touches: is("probe_with_touch_mode", usual.touches),
+        volts: match config.get(section, "set_output_mode") {
+            None => None,
+            Some("5V") => Some(true),
+            Some("OD") => Some(false),
+            Some(_) => return Err(wrong(section, "set_output_mode", Why::Unsupported)),
+        },
+        says_in: is("pin_up_reports_not_triggered", usual.says_in),
+        says_touch: is("pin_up_touch_mode_reports_triggered", usual.says_touch),
+        takes: (1000.0 * config.number_or(section, "pin_move_time", 0.68, 0.001..=60.0)?) as u32,
+    })
+}
+
+/// How much filament a job may push: [`More::pushes`](crate::More). Klipper has a limit without being told,
+/// which stops many a print that begins with a long line at the edge of the bed. Here there is
+/// one if somebody wants it.
+fn pushes(config: &Config<'_>) -> Result<[f32; 3], Wrong> {
+    let e = "extruder";
+    let mut out = [f32::MAX; 3];
+    if config.get(e, "max_extrude_cross_section").is_some() {
+        let filament = config.number_or(e, "filament_diameter", 1.75, 1.0..=5.0)?;
+        let area = config.number(e, "max_extrude_cross_section", 0.001..=1000.0)?;
+        out[0] = area / (core::f32::consts::PI * 0.25 * filament * filament);
+        out[1] = out[0] * config.number_or(e, "nozzle_diameter", 0.4, 0.05..=3.0)?;
+    }
+    if config.get(e, "max_extrude_only_distance").is_some() {
+        out[2] = config.number(e, "max_extrude_only_distance", 0.0..=1e6)?;
+    }
+    Ok(out)
+}
+
 /// What an extruder does unless it is told otherwise.
 fn feeder(
     config: &Config<'_>,
@@ -3220,6 +3285,7 @@ fn switch_of(
         fast,
         slow: or("second_homing_speed", fast / 2.0, 0.05..=500.0)?,
         back_off: or("homing_retract_dist", 5.0, 0.0..=50.0)?,
+        back_speed: or("homing_retract_speed", fast, 0.1..=500.0)?,
     };
     Ok((home, is_reversed(pin)))
 }
@@ -3337,6 +3403,11 @@ fn heater(
     Ok((Some(heater), sensor(config, section, known)?))
 }
 
+/// What reads how warm something is that has a pin of its own for that: `sensor_pin`.
+pub fn thermistor_of(config: &Config<'_>, section: &str) -> Option<Thermistor> {
+    sensor(config, section, "extruder").ok()
+}
+
 /// The thermistor of a section.
 fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<Thermistor, Wrong> {
     let or = |key, usual, range| config.number_in(section, known, key, usual, range);
@@ -3382,6 +3453,10 @@ fn fan(config: &Config<'_>, section: &str, known: &'static str) -> Result<FanCon
         max_power: or("max_power", usual.max_power, 0.01..=1.0)?,
         kick_start_time: or("kick_start_time", usual.kick_start_time, 0.0..=60.0)?,
         off_below: or("off_below", usual.off_below, 0.0..=1.0)?,
+        stopped: match config.get(section, "shutdown_speed") {
+            None => None,
+            Some(_) => Some(or("shutdown_speed", 0.0, 0.0..=1.0)?),
+        },
     })
 }
 
@@ -3706,8 +3781,10 @@ fn extras(
                     }
                 };
                 let stays = matches!(kind, "heater_fan" | "temperature_fan");
+                let fan = fan(config, section, kind)?;
+                let stays = fan.stopped.map_or(stays, |speed| speed > 0.5);
                 let slot = pins.slot(config, here, "pin", cycle(0.01)?, stays)?;
-                What::Fan(slot, fan(config, section, kind)?, speed(1.0)?, rule)
+                What::Fan(slot, fan, speed(1.0)?, rule)
             }
             "output_pin" | "pwm_tool" | "pwm_cycle_time" => {
                 let shares = kind != "output_pin" || config.is_yes(section, "pwm");
@@ -4328,6 +4405,7 @@ mod tests {
             max_power: 0.8,
             kick_start_time: 0.5,
             off_below: 0.1,
+            stopped: None,
         };
         assert_eq!(profile.fan, fan);
         let nozzle_fan = NozzleFan {

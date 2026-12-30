@@ -287,7 +287,7 @@ fn a_probe_has_lines_of_its_own() {
                deactivate_gcode: RESPOND MSG=in\n[output_pin reset]\npin: gpio7\nvalue: 1\n\
                [gcode_macro RESET]\ngcode:\n  SET_PIN PIN=reset VALUE=0\n  G4 P300\n\
                \x20 SET_PIN PIN=reset VALUE=1\n[gcode_macro START]\ngcode:\n  G28\n  G90\n\
-               \x20 PROBE SAMPLES=2\n  RESPOND MSG=done\n  G1 Z5 F600\n  RESPOND MSG=up\n";
+               \x20 G1 Z5\n  PROBE SAMPLES=2\n  RESPOND MSG=done\n  G1 Z5 F600\n  RESPOND MSG=up\n";
     for (each, wanted) in [
         ("", "out xy\nin\nout xyz\nin\nout xyz\nin\ndone\nup"),
         (
