@@ -97,7 +97,10 @@ try {
   step("typed in on another printer, it is known again");
 
   // The bed stays warm for a print that waits.
-  await sheet.getByText("Goes off after 10 minutes").waitFor();
+  await sheet.getByText("As warm as for the print, so that it does not come loose, for up to 24 hours.").waitFor();
+  const kept = (name) => sheet.getByRole("group", { name: "Bed while a print waits" }).getByRole("button", { name });
+  if (await kept("Stays warm").getAttribute("aria-pressed") !== "true") throw new Error("it is not warm at first");
+  await picture("warm");
   const rests = sheet.getByRole("spinbutton", { name: "Bed while a print waits, °C" });
   const set = sheet.locator('[data-act="rests"]');
   await rests.fill("400"); await set.click();
@@ -105,11 +108,13 @@ try {
   await rests.fill("45"); await set.click();
   await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
   await picture("rests");
-  await tap(sheet, "Let it go off");
+  await kept("Goes off").click();
   await sheet.getByText("Goes off after 10 minutes").waitFor();
+  await kept("Stays warm").click();
+  await sheet.getByText("As warm as for the print").waitFor();
   await rests.fill("45"); await set.click();
   await sheet.getByText("Rests at 45 °C after 10 minutes").waitFor();
-  step("a person says how warm the bed stays while a print waits for filament");
+  step("a person says how warm the bed stays while a print waits");
 
   // Somebody has weighed it.
   await tap(sheet, "Rolls of filament", { exact: false });

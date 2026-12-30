@@ -228,7 +228,8 @@ only what somebody changed, and those that Cura works out from others are listed
 picks a layer in the view of the layers and presses "Pause after layer 12". Each can have a note, such as "Put in the magnet".
 They are put into the G-code that is there already, so nothing is sliced again: `M117` with the note, and `PAUSE` before the
 layer begins. The app and the printer's screen then say the note, and what becomes of the bed: after 10 minutes the nozzle goes
-off, and the bed too unless it has a temperature for that. A pause goes for everything on its bed. One that a file has at a
+off, and the bed stays as warm as the print had it for 24 hours, unless "Bed while a print waits" in the printer's menu says
+something else. Once it has gone off they ask whether the print still sticks. A pause goes for everything on its bed. One that a file has at a
 height is left out on belts, where layers lie at a slant, and if the model lies on another side than in the file; the app says so.
 
 **Layers of different height** are as PrusaSlicer lays them from the same file, up to 0.8 of the nozzle's width. Everything on a
@@ -273,13 +274,14 @@ soon that it is still hot ([how](machine.md#after-a-power-cut)). That is the one
 moves without a person. The printer looks once, right after it is switched on, so it does not
 move later when somebody warms the nozzle by hand.
 
-**The bed** can be kept warm meanwhile, so that the print does not come loose: at the
-temperature that it rests at while a print waits for filament, if that is set for the printer
-(it is not at first), and never hotter than the print had it. It gets that warm by itself as
-soon as the power is back, with nobody there, and stays so until somebody has answered. It does
-so only after a power cut or a restart: not after somebody pressed Stop or a heater was at
-fault, also if the power went after that, nor once somebody has let the bed cool. If the bed was
-cold in the print, it stays cold.
+**The bed** is kept warm meanwhile, so that the print does not come loose: as in any pause
+("Bed while a print waits" in the printer's menu), and never hotter than the print had it. It gets
+that warm by itself as soon as the power is back, with nobody there, and stays so until somebody has
+answered, for 24 hours at most. It does so only after a power cut or a restart: not after somebody
+pressed Stop or a heater was at fault, also if the power went after that, nor once somebody has let
+the bed cool. If the bed was cold in the print, it stays cold. A printer that feels the power go
+looks first how warm the bed still is: if it goes on by itself it does so at once, and if the bed has
+got colder by 10 °C or more it stays off until somebody has had a look.
 
 After a power cut that takes **an SD card**, where the file is. Where the print is goes there
 too, once a second and when a layer begins (`trail.rs`), so the device's flash does not wear
@@ -349,8 +351,8 @@ before the end is in the machine. A wheel that the filament turns says so too, a
 when it hangs on its roll or cannot get through the nozzle; a person then says whether
 the roll is empty or it moves again. With neither the print waits when 3 m are left by the
 count. Either way it goes on to where the file lays nothing down, if there is one soon
-enough, and waits next to the print (`docs/machine.md`, "Pausing"). The bed goes off
-after 10 minutes, or rests at a temperature set for the printer. An empty roll is
+enough, and waits next to the print (`docs/machine.md`, "Pausing"). The nozzle goes
+off after 10 minutes; the bed stays warm for a day, as in every pause. An empty roll is
 forgotten; if the switch or the count was wrong, the print can carry on with what is in.
 
 Somebody may also just pull the filament out. A printer with a switch notices, and says

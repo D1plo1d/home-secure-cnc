@@ -457,8 +457,8 @@ fn the_bed_can_stay_warm_until_somebody_has_answered() {
 
 #[test]
 fn the_bed_stays_cold_unless_it_should_be_warm() {
-    // Not if nobody has said so, and no hotter than it was.
-    for (rests, bed) in [(0.0, 0.0), (90.0, 60.0)] {
+    // Not if somebody does not want that, and no hotter than it was.
+    for (rests, bed) in [(0.0, 0.0), (90.0, 60.0), (hs_shop::AS_PRINTED, 60.0)] {
         let card = Card::new(1 << 24);
         let (before, kept) = warm(&card, rests);
         let mut works = again(&before, &card, &kept);
@@ -472,6 +472,21 @@ fn the_bed_stays_cold_unless_it_should_be_warm() {
     let mut works = again(&before, &card, &before.shop.to_bytes());
     wait(&mut works, 1);
     assert!(works.shop.can_go_on(0));
+    assert_eq!(asked(&works), [0.0; 2]);
+
+    // Nor for longer than a day, also after the next power cut.
+    let card = Card::new(1 << 24);
+    let (before, kept) = warm(&card, hs_shop::AS_PRINTED);
+    let mut works = again(&before, &card, &kept);
+    wait(&mut works, 1);
+    works.rigs[0].0.sleep(24);
+    wait(&mut works, 1);
+    assert_eq!(asked(&works), [0.0, 60.0]);
+    wait(&mut works, 12);
+    assert_eq!(asked(&works), [0.0; 2]);
+    assert!(works.shop.can_go_on(0));
+    let mut works = again(&works, &card, &kept);
+    wait(&mut works, 1);
     assert_eq!(asked(&works), [0.0; 2]);
 
     // Somebody lets it cool: it stays so, also after the next power cut.

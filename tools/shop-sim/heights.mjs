@@ -112,7 +112,7 @@ try {
   // The printer waits there, and says what for.
   if (await card("Ada").getByRole("button", { name: "It is empty" }).count()) await card("Ada").getByRole("button", { name: "It is empty" }).click();
   await follow("Put in the magnet, north up");
-  await card("Ada").getByText("The print waits for you. After 10 minutes the nozzle goes off, and the bed with it.").waitFor();
+  await card("Ada").getByText("The print waits for you. After 10 minutes the nozzle goes off. The bed stays warm for 24 hours.").waitFor();
   await picture("waits");
   await carryOn();
   await follow("Lay in the {ribbon} (red)");

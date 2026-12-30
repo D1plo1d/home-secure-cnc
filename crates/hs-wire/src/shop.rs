@@ -2133,7 +2133,8 @@ pub enum FilamentWhat {
     CarryOn,
     /// What to write on a roll that was pulled out has been seen; whether it is empty.
     OffSeen(bool),
-    /// How warm the bed rests while a print waits for filament, °C. 0: off.
+    /// How warm the bed rests while a print waits, °C, never warmer than the print had it. 0: off.
+    /// 1000: as the print had it.
     BedRests(f32),
     /// A person starts each print.
     ByHand(bool),
@@ -4602,7 +4603,8 @@ pub struct KeptMachine {
     /// One that came off, whose name a person has not seen yet.
     pub off: String,
     pub swaps: bool,
-    pub bed_rests: f32,
+    /// Without it, as if nobody had chosen.
+    pub bed_rests: Option<f32>,
     pub by_hand: bool,
     pub films: bool,
     /// Without it, as if nobody had chosen.
@@ -4631,7 +4633,7 @@ impl Owned for KeptMachine {
             50 => To::Text(&mut self.roll),
             58 => To::Text(&mut self.off),
             64 => To::Bool(&mut self.swaps),
-            77 => To::F32(&mut self.bed_rests),
+            77 => To::F32(self.bed_rests.get_or_insert_with(Default::default)),
             80 => To::Bool(&mut self.by_hand),
             88 => To::Bool(&mut self.films),
             101 => To::F32(self.parks.get_or_insert_with(Default::default)),
@@ -4651,7 +4653,7 @@ impl Owned for KeptMachine {
         some_bytes(out, 6, self.roll.as_bytes());
         some_bytes(out, 7, self.off.as_bytes());
         some_u64(out, 8, u64::from(self.swaps));
-        if self.bed_rests.to_bits() != 0 { put_fixed32(out, 9, self.bed_rests.to_bits()); }
+        if let Some(v) = &self.bed_rests { put_fixed32(out, 9, v.to_bits()); }
         some_u64(out, 10, u64::from(self.by_hand));
         some_u64(out, 11, u64::from(self.films));
         if let Some(v) = &self.parks { put_fixed32(out, 12, v.to_bits()); }

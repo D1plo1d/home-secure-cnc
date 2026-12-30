@@ -4,7 +4,7 @@
 
 use crate::agree::{Outcome, Place, Sheet, What};
 use crate::share::COPY;
-use crate::shop::{Files, Keeps, PARKS, Work};
+use crate::shop::{AS_PRINTED, Files, Keeps, PARKS, Work};
 use crate::slicer::{Release, Role};
 use crate::trail::is_trail;
 use crate::{
@@ -456,7 +456,7 @@ fn from_station(station: &Station) -> w::KeptMachine {
         },
         off: wire::from_roll_id(station.off),
         swaps: station.swaps,
-        bed_rests: station.bed_rests,
+        bed_rests: Some(station.bed_rests),
         by_hand: station.by_hand,
         films: station.films,
         parks: Some(station.parks),
@@ -614,7 +614,7 @@ fn station(kept: w::KeptMachine) -> Option<OfStation> {
         on_bed,
         off: crate::roll_id(&kept.off),
         swaps: kept.swaps,
-        bed_rests: kept.bed_rests,
+        bed_rests: kept.bed_rests.unwrap_or(AS_PRINTED),
         parks: kept.parks.unwrap_or(PARKS),
         by_hand: kept.by_hand,
         films: kept.films,

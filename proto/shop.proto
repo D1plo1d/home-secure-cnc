@@ -550,7 +550,8 @@ message Filament {
     Nothing carry_on = 11;
     // What to write on a roll that was pulled out has been seen; whether it is empty.
     bool off_seen = 12;
-    // How warm the bed rests while a print waits for filament, °C. 0: off.
+    // How warm the bed rests while a print waits, °C, never warmer than the print had it. 0: off.
+    // 1000: as the print had it.
     float bed_rests = 13;
     // A person starts each print.
     bool by_hand = 14;
@@ -1252,7 +1253,8 @@ message KeptMachine {
   // One that came off, whose name a person has not seen yet.
   string off = 7;
   bool swaps = 8;
-  float bed_rests = 9;
+  // Without it, as if nobody had chosen.
+  optional float bed_rests = 9;
   bool by_hand = 10;
   bool films = 11;
   // Without it, as if nobody had chosen.
