@@ -271,7 +271,10 @@ impl Printer<'_> {
                 Value::named([("last_query", Value::dict(all.collect()))])
             }
             // Whether the job is only read again, after the power went or the head was held up.
-            "home_secure" => Value::named([("reads_again", Value::Bool(now.reads))]),
+            "home_secure" => Value::named([
+                ("reads_again", Value::Bool(now.reads)),
+                ("stopped", now.stopped.map_or(Value::None, Value::Bool)),
+            ]),
             "webhooks" => Value::named([
                 ("state", Value::text("ready")),
                 ("state_message", Value::text("Printer is ready")),
@@ -462,6 +465,7 @@ impl Printer<'_> {
             "bed_mesh" => self.macros.meshes.value(self.stands.follows),
             "bed_screws" => self.macros.screws_by_hand(),
             "stock_tool_offset_sensor" => self.macros.offset_shown(),
+            "corexy_home_refine" => self.macros.precise_shown(),
             "probe" | "bltouch" => {
                 let is = [
                     (

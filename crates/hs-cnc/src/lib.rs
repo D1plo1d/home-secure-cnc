@@ -46,8 +46,8 @@ pub use config::{
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
-    RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
-    Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
+    RIDES, Reason, Refusal, Rooms, Rounds, SCREWS, SIDES, State, Status, TAPS, TICK_MS, TOUCHES,
+    Tapped, Thickness, Told, Trouble, Turn, TurnGoes, Turned, Weighed, bed_part, bed_spots, fill,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};

@@ -362,7 +362,7 @@ fn for_palette(part: &crate::Part) -> Option<String> {
 /// The longest slicing profile, in bytes.
 pub const LONGEST: usize = 3000;
 /// The longest settings of a machine, with its macros.
-pub const LONGEST_SETTINGS: usize = 40_000;
+pub const LONGEST_SETTINGS: usize = 100_000;
 /// A device that moves a machine itself cannot speak for another.
 const NO_RELAY: Wrong = Wrong {
     section: "relay",

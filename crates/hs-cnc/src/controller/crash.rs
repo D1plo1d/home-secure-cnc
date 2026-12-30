@@ -16,6 +16,8 @@ pub const CRASHES: u8 = 200;
 pub const TOUCHES: u8 = 201;
 /// The same if that is to stop as soon as the nozzle touches: [`Controller::coil`].
 pub const TAPS: u8 = 202;
+/// The same for a nozzle that feels for what stands beside it: X and Y stop.
+pub const SIDES: u8 = 203;
 /// It goes on by itself unless this happens so many times, each soon after the one before:
 /// Prusa's.
 pub(super) const CRASHES_MOST: u32 = 3;

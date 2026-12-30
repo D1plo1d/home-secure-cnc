@@ -1139,7 +1139,7 @@ gcode:
         })
     );
     assert_eq!(say(set_up(&whole, None)), Said::Number(0));
-    let long = format!("{whole}#{}", "x".repeat(40_000));
+    let long = format!("{whole}#{}", "x".repeat(100_000));
     assert_ne!(say(set_up(&long, Some(0))), Said::Number(0));
 
     works.load(0, "PLA", "#ffffff");

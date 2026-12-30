@@ -4,7 +4,7 @@
 # Two app slots for updates over the air, each 7 MB: what is in one is copied to external RAM
 # when the chip starts, so that is what limits it. flash-it.sh uses both for a moment, for what
 # goes on the SD card (crates/hs-cardfill). `hs` is the storage of
-# home-safe/firmware/src/storage.rs, with room for 64 kB of a machine's settings and queue.
+# home-safe/firmware/src/storage.rs, with room for 192 kB of a machine's settings and queue.
 # Changing this later means flashing over USB.
 #
 # Name,   Type, SubType,   Offset,   Size,     Flags

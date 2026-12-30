@@ -32,6 +32,7 @@ mod offset;
 mod palette;
 mod parse;
 mod phase;
+mod precise;
 mod printer;
 mod save;
 mod scale;
@@ -172,11 +173,17 @@ pub struct Macros {
     effector: [Option<f64>; 2],
     /// Where a nozzle was found.
     offset: offset::Offset,
+    /// What is known of the ends of X and Y.
+    homed: precise::Homed,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 48] = [
+    const LOOK: [&str; 52] = [
+        "COREXY_HOME",
+        "COREXY_HOME_CALIBRATE",
+        "COREXY_HOME_MEASURE",
+        "HOME_FAILS",
         "ENDSTOP_PHASE_CALIBRATE",
         "PALETTE_WAIT",
         "O1",
@@ -331,6 +338,7 @@ impl Macros {
         show::check(&sections)?;
         new.palette = palette::Palette::of(&sections)?;
         new.sections = sections;
+        new.reads_precise();
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
             if section.name.starts_with("gcode_macro ") {
@@ -646,6 +654,24 @@ impl Macros {
             }
             "SET_STEPPER_CARRIAGES" => give(&self.regears(line.trim())?)?,
             "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
+            // To a step, if it is known how.
+            "G28" if self.homed.origin.is_some() && !self.homes() => {
+                let axes = ["X", "Y", "Z"].map(|axis| rest().to_ascii_uppercase().contains(axis));
+                match axes {
+                    [true, true, z] | [false, false, z @ false] => {
+                        let z = z || axes == [false; 3];
+                        self.then(format!(
+                            "COREXY_HOME\n{}",
+                            if z { "HOME_RAW Z0" } else { "" }
+                        ));
+                    }
+                    _ => give(line)?,
+                }
+            }
+            "HOME_RAW" => give(&format!("G28 {}", rest()))?,
+            "HOME_FAILS" => {
+                return fail(format!("Precise homing failed: {}", told(line, "MSG")?));
+            }
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),

@@ -45,7 +45,7 @@ globalThis.hsSetup = (() => {
   const SAYS = { idle_timeout: /^gcode$/, probe: /^(de)?activate_gcode$/, [FILAMENT]: /^(runout|insert)_gcode$/, [WHEEL]: /^(runout|insert)_gcode$/ };
   const saysOf = (name) => SAYS[name] ?? (/^(filament_(switch|motion)_sensor\s|hall_filament_width_sensor$)/.test(name) ? SAYS[FILAMENT] : undefined) ?? (name.startsWith("gcode_button ") ? /^(press|release)_gcode$/ : undefined);
   /** The longest settings that the device keeps: `hs_shop::LONGEST_SETTINGS`. */
-  const LONGEST = 40000;
+  const LONGEST = 100000;
   // What is the board's, and not the machine's: this board has its own.
   const DROP = /^(step_pin|enable_pin|sensor_pin|heater_pin|uart_pin|pullup_resistor|inline_resistor|extruder_type)$/;
   // Boards that a printer has of its own are used as they are, with their own pins (`hs_boards::Wiring`).

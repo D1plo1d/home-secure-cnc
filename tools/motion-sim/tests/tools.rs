@@ -4,16 +4,17 @@
 //! What is in the way of the head, and what its lock does, is made up here out of where Prusa has the docks.
 
 use hs_boards::Wiring;
-use hs_cnc::{Boards, Command, Ended, Reason, State};
+use hs_cnc::{Boards, Command, Ended, Reason, State, Told};
 use motion_sim::board::{Sim, built};
 use motion_sim::indx::Indx;
-use motion_sim::machine::Machine;
+use motion_sim::machine::{Machine, Rough};
 
-const ONE: [&str; 4] = [
+const ONE: [&str; 5] = [
     include_str!("../../printers/prusa/coreone-indx.cfg"),
     include_str!("../../printers/prusa/gcode.cfg"),
     include_str!("../../printers/prusa/indx.cfg"),
     include_str!("../../printers/prusa/indx-offsets.cfg"),
+    include_str!("../../printers/prusa/indx-find.cfg"),
 ];
 const L: &str = include_str!("../../printers/prusa/coreonel-indx.cfg");
 
@@ -65,7 +66,9 @@ impl Docks {
             self.is_in = false;
             return;
         }
-        let near = self.at.iter().position(|dock| (dock[0] - x).abs() < 0.3);
+        // It has to be right in front of one only once it goes into it.
+        let wide = if y > deep + 8.0 { 1.5 } else { 0.3 };
+        let near = self.at.iter().position(|dock| (dock[0] - x).abs() < wide);
         let Some(which) = near else {
             // The sides of the docks, but for the grille's lever, which is worked in front of an empty one.
             let is_lever =
@@ -73,6 +76,7 @@ impl Docks {
             assert!(is_lever, "the head is among the docks, at {x} {y}");
             return;
         };
+        let deep = self.at[which][1];
         let there = self.docks[which].is_some();
         let clash = there && self.held.is_some();
         assert!(
@@ -144,7 +148,7 @@ fn printer_with(
     knows: bool,
 ) -> Option<(Machine, Docks)> {
     let path = built().filter(|path| path.join("klipper-serial/src/indx_head.c").exists())?;
-    let text = format!("{text}\n{}\n{}\n{}", ONE[1], ONE[2], ONE[3]);
+    let text = format!("{text}\n{}\n{}\n{}\n{}", ONE[1], ONE[2], ONE[3], ONE[4]);
     let mut out = None;
     let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
     let mut boards = Sim::new(&path, settings, wiring, 0);
@@ -706,4 +710,84 @@ fn without_the_firmware_of_its_sensor_somebody_is_asked() {
         "{:?}",
         m.said
     );
+}
+
+/// Somebody types that. What it came to, and what was said meanwhile.
+fn types(m: &mut Machine, docks: &mut Docks, line: &str) -> (Told, String) {
+    // It keeps the last ones only.
+    m.macros.say("----");
+    assert!(m.macros.tell(line));
+    m.controller.command(Command::Errand).expect("it is free");
+    let told = |m: &Machine| m.controller.status().state == State::Idle && !m.macros.wants();
+    assert!(until(m, docks, 1, |m| m.controller.status().state != State::Idle));
+    assert!(
+        until(m, docks, 1500, told),
+        "{line}: {:?}",
+        m.controller.status()
+    );
+    let all = m.macros.says().lines.iter().rev();
+    let mut said: Vec<String> = all.take_while(|line| *line != "----").cloned().collect();
+    said.reverse();
+    let told = m.controller.status().told;
+    println!("{line}: {told:?} {said:?} {:?}", m.said);
+    (told, said.join("\n"))
+}
+
+fn does(m: &mut Machine, docks: &mut Docks, line: &str) -> bool {
+    !matches!(types(m, docks, line).0, Told::Failed(_))
+}
+
+#[test]
+fn docks_are_found_that_are_a_little_beside() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    m.rough = Rough::new(0.04, [0.4, 0.3], 0.315);
+    assert!(does(&mut m, &mut docks, "COREXY_HOME_CALIBRATE"));
+    for (dock, [by_x, by_y]) in [(2, [0.62, -0.38]), (7, [-0.45, 0.7])] {
+        let at = [docks.at[dock][0] + by_x, docks.at[dock][1] + by_y];
+        docks.at[dock] = at;
+        // The head is not quite flush in it.
+        m.docks = vec![[at[0], at[1] - 1.0, 2.0]];
+        assert!(does(
+            &mut m,
+            &mut docks,
+            &format!("INDX_DOCK_FIND DOCK={dock}\n")
+        ));
+        let z = m.position()[2];
+        // Somebody lets go too early once.
+        assert!(m.push([at[0], at[1] + 20.0, z]));
+        assert!(does(&mut m, &mut docks, "INDX_DOCK_HERE"));
+        assert!(m.position()[1] > at[1] + 15.0);
+        assert!(m.push([at[0], at[1] - 0.9, z]));
+        assert!(does(&mut m, &mut docks, "INDX_DOCK_HERE"));
+        // And then it goes there by itself.
+        assert!(does(&mut m, &mut docks, &format!("T{dock} S1\nP0")));
+        assert!(docks.docks[dock].is_some());
+    }
+    assert_eq!((docks.taken, docks.put), (2, 2));
+}
+
+#[test]
+fn its_cleaner_is_found() {
+    let Some((mut m, mut docks)) = printer(ONE[0], None) else {
+        return;
+    };
+    m.rough = Rough::new(0.04, [0.0; 2], 0.315);
+    assert!(does(&mut m, &mut docks, "COREXY_HOME_CALIBRATE"));
+    let by = [0.8, -1.1];
+    let middle = 260.35 - 6.03 + by[0];
+    m.walls = vec![[
+        [middle - 0.845, 63.5 + 20.0],
+        [middle + 0.845, 63.5 + 95.0 + by[1]],
+    ]];
+    assert!(does(&mut m, &mut docks, "INDX_BIN_FIND"));
+    let kept = m.macros.kept();
+    assert!(
+        kept.contains("'indx_bin': [0.8") && kept.contains(", -1.1"),
+        "{kept}"
+    );
+    // It is not there at all.
+    m.walls.clear();
+    assert!(!does(&mut m, &mut docks, "INDX_BIN_FIND"));
 }

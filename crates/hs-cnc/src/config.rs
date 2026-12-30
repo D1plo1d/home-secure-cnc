@@ -1458,7 +1458,9 @@ fn sure(config: &Config<'_>) -> u32 {
 fn more(config: &Config<'_>) -> Result<More, Wrong> {
     let mut more = More {
         force: config.is_yes("force_move", "enable_force_move"),
-        places: config.is_yes("force_move", "enable_force_move") || config.has("homing_override"),
+        places: config.is_yes("force_move", "enable_force_move")
+            || config.has("homing_override")
+            || config.has("corexy_home_refine"),
         // A line that goes on from the one before it is part of a macro.
         measures: config.0.lines().any(|line| {
             let line = line.trim_start();

@@ -338,6 +338,47 @@ pub struct Burn {
     pub light: f64,
 }
 
+/// How far the side of a nozzle is from its middle where it touches something as high as itself, in millimetres.
+pub const NOZZLE_RADIUS: f64 = 1.55;
+
+/// How the motors of a CoreXY find the ends of X and Y, as those of real ones do.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rough {
+    /// How far apart the places are at which a motor feels the same end, in millimetres, and how much
+    /// further the ends seem to be for one motor alone.
+    pub apart: f64,
+    /// See `apart`.
+    pub alone: [f64; 2],
+    /// How far the head goes for a round of a motor's magnets. A motor that runs against an end beside
+    /// the other one may lose a few of those.
+    pub round: f64,
+    seed: u32,
+    scatter: [f64; 2],
+    off: [f64; 2],
+    pushed: bool,
+}
+
+impl Rough {
+    /// With all that anybody can say of it.
+    pub fn new(apart: f64, alone: [f64; 2], round: f64) -> Self {
+        Self {
+            apart,
+            alone,
+            round,
+            ..Self::default()
+        }
+    }
+
+    /// Something from 0 to 1.
+    fn next(&mut self) -> f64 {
+        self.seed = self
+            .seed
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        f64::from(self.seed >> 8) / f64::from(1 << 24)
+    }
+}
+
 /// A machine that is not there, running as fast as the computer can. `N` is how many moves it
 /// keeps, which is 128 on the chip.
 pub struct Machine<const N: usize = 128> {
@@ -367,6 +408,14 @@ pub struct Machine<const N: usize = 128> {
     pub stock: Option<fn(f64, f64) -> f64>,
     /// For so many more milliseconds the head is held up.
     pub held_up: u32,
+    /// How well it finds the ends of X and Y.
+    pub rough: Rough,
+    /// Where the head was a millisecond ago.
+    was: [f64; 2],
+    /// Things that stand beside the bed, as high as a nozzle: from there, to there.
+    pub walls: Vec<[[f64; 2]; 2]>,
+    /// Where the head is stopped as it goes towards the front: that far to either side of there, in millimetres.
+    pub docks: Vec<[f64; 3]>,
     /// How many grams it takes to push the nozzle a millimetre into the bed, for a load cell, and
     /// the most that it was pushed.
     pub stiff: f64,
@@ -512,6 +561,10 @@ impl<const N: usize> Machine<N> {
             plate: f64::NEG_INFINITY,
             stock: None,
             held_up: 0,
+            rough: Rough::default(),
+            was: [0.0; 2],
+            walls: Vec::new(),
+            docks: Vec::new(),
             stiff: 2000.0,
             nozzle: [0.0; 3],
             leans: 0.0,
@@ -588,7 +641,8 @@ impl<const N: usize> Machine<N> {
     /// Somebody pushes the head, or tries to: it only goes while the motors are off. Whether
     /// it did.
     pub fn push(&mut self, to: [f64; 3]) -> bool {
-        let still = !self.controller.status().holds;
+        // Those of X and Y may be off by themselves.
+        let still = !self.controller.status().holds || self.controller.limp() & 3 == 3;
         if still {
             let at = self.position();
             for i in 0..3 {
@@ -866,11 +920,8 @@ impl<const N: usize> Machine<N> {
                 }
                 _ => at[i],
             };
-            let there = if home.at_max {
-                at >= self.ends[i]
-            } else {
-                at <= self.ends[i]
-            };
+            let end = self.ends[i] + self.rough.off.get(i).unwrap_or(&0.0);
+            let there = if home.at_max { at >= end } else { at <= end };
             inputs.home[i] = self.switches && there && !home.by_hand;
         }
         // Those of the other motors are as high as the first's, or as far along.
@@ -965,6 +1016,54 @@ impl<const N: usize> Machine<N> {
         let near = self.controller.is_seeking();
         if let Some(boards) = &mut self.boards {
             let mut at_end = [0, 1, 2].map(|i| self.profile.home[i].stalls && inputs.home[i]);
+            let went = [0, 1].map(|i| at[i] - self.was[i]);
+            self.was = [at[0], at[1]];
+            if matches!(kinematics, Kinematics::CoreXy) {
+                // Either motor feels whatever the head runs into, if it does run.
+                let pushes = |i: usize| {
+                    let out = if self.profile.home[i].at_max {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    // Only what goes fast enough is felt.
+                    at_end[i] && went[i] * out > 0.02
+                };
+                let in_dock = |dock: &[f64; 3]| {
+                    (at[0] - dock[0]).abs() < dock[2] && at[1] <= dock[1] && went[1] < -0.02
+                };
+                let in_dock = self.docks.iter().any(in_dock);
+                let pushes = in_dock || pushes(0) || pushes(1);
+                (at_end[0], at_end[1]) = (pushes, pushes);
+                let rough = &mut self.rough;
+                let alone = (went[0].abs() - went[1].abs()).abs() < 1e-4 && went[0] != 0.0;
+                if rough.round > 0.0 && pushes && !in_dock && !rough.pushed && !alone {
+                    // Its motors slip by some rounds: the head goes along the end, and may be pushed back by it.
+                    let i = usize::from(went[1].abs() > went[0].abs());
+                    let along = (rough.next() * 5.0).floor() - 2.0;
+                    let out = if self.profile.home[i].at_max {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    self.start[i] -= out * (along % 2.0).abs() * rough.round / 2.0;
+                    self.start[1 - i] += along * rough.round / 2.0;
+                }
+                if rough.pushed && !pushes {
+                    rough.scatter =
+                        [0, 1].map(|_| (rough.next() * 4.0).floor() / 3.0 * rough.apart);
+                }
+                rough.off = [0, 1].map(|i| {
+                    let out = if self.profile.home[i].at_max {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let more = if alone { rough.alone[i] } else { 0.0 };
+                    out * (rough.scatter[i] + more)
+                });
+                rough.pushed = pushes;
+            }
             if self.held_up > 0 {
                 // Its motors slip meanwhile, and nobody knows by how much.
                 self.held_up -= 1;
@@ -989,12 +1088,22 @@ impl<const N: usize> Machine<N> {
                 true => *pulls * (1.0 + below / *hangs).max(0.0),
                 false => 0.0,
             };
+            // Beside a wall it is as wide as where that touches it.
+            let deep = |[from, to]: &[[f64; 2]; 2]| {
+                let in_it = [0, 1].map(|i| {
+                    let at = [x, y][i];
+                    (at - from[i] + NOZZLE_RADIUS).min(to[i] + NOZZLE_RADIUS - at)
+                });
+                in_it[0].min(in_it[1]).max(0.0)
+            };
+            let beside = self.walls.iter().map(deep).fold(0.0, f64::max);
             // A coil is beside it, and the bed gives way below that as well.
             let probe = self.profile.probe;
             let [x, y] = probe.map_or([0.0; 2], |probe| probe.offset.map(f64::from));
             let gives = 0.9 * below.max(0.0);
             let high = at[2] + self.coil_high - (self.bed)(at[0] + x, at[1] + y) + gives;
-            boards.pushed(self.stiff * below.max(0.0) - pull + self.leans, high);
+            let pushed = self.stiff * (below.max(0.0) + beside);
+            boards.pushed(pushed - pull + self.leans, high);
             self.pushed = self.pushed.max(self.stiff * below);
             let now = u64::from(self.ms) * 1000;
             inputs.weighs = boards.boards.weighs(now);

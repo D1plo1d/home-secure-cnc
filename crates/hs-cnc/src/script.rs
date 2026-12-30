@@ -53,6 +53,8 @@ pub struct Names {
     len: usize,
     /// Those of a Palette 2 as well: `O0` to `O32`.
     omega: bool,
+    /// `[homing_override]` sees to how it homes.
+    pub(crate) overrides: bool,
 }
 
 impl Names {
@@ -61,6 +63,7 @@ impl Names {
         marks: [0; NAMES],
         len: 0,
         omega: false,
+        overrides: false,
     };
 
     fn mark(name: &[u8]) -> u32 {
@@ -127,7 +130,8 @@ impl Names {
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
         names.omega = has("palette2]");
-        let own: [(bool, &[&str]); 33] = [
+        names.overrides = has("homing_override]");
+        let own: [(bool, &[&str]); 34] = [
             // What people are to see.
             (
                 true,
@@ -259,7 +263,18 @@ impl Names {
             ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
-            (has("homing_override]") || has("endstop_phase"), &["G28"]),
+            (
+                has("homing_override]") || has("endstop_phase") || has("corexy_home_refine]"),
+                &["G28"],
+            ),
+            (
+                has("corexy_home_refine]"),
+                &[
+                    "COREXY_HOME",
+                    "COREXY_HOME_CALIBRATE",
+                    "COREXY_HOME_MEASURE",
+                ],
+            ),
             // What is to be written down.
             (
                 true,
@@ -404,6 +419,8 @@ pub struct Stands {
     pub meshed: u16,
     /// See [`Controller::last_turns`](crate::Controller::last_turns).
     pub turned: [Option<Turned>; 3],
+    /// See [`Controller::has_stopped`](crate::Controller::has_stopped).
+    pub stopped: Option<bool>,
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -493,6 +510,7 @@ impl Stands {
             follows: false,
             meshed: 0,
             turned: [None; 3],
+            stopped: None,
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

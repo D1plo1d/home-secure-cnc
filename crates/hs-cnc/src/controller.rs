@@ -38,9 +38,10 @@ use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 mod shake;
 mod spots;
 mod turns;
+mod until;
 mod weigh;
 
-pub use crash::{CRASHES, TAPS, TOUCHES};
+pub use crash::{CRASHES, SIDES, TAPS, TOUCHES};
 pub use eddy::{Heeds, Tapped};
 use eddy::{How, Way};
 pub use feel::Thickness;
@@ -50,6 +51,7 @@ use shake::Shaky;
 use turns::Turns;
 pub(crate) use turns::turns;
 pub use turns::{Goes as TurnGoes, Turn, Turned};
+use until::Until;
 
 /// Bytes of the job kept at hand.
 const FED: usize = 8192;
@@ -926,6 +928,8 @@ enum Then {
     Shake(ShakePlan),
     /// One motor moves by itself.
     Force(Force),
+    /// The head goes until something is felt.
+    Until(Until),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
     Stands([Option<f32>; 3], [Option<bool>; 3]),
     /// What is to happen from now on if the head is held up.
@@ -1098,6 +1102,10 @@ enum Feels {
     Probe,
     /// [`Inputs::presses`].
     Pressed,
+    /// That one of the first motors is held up, whichever way the head goes.
+    Held(u8),
+    /// That the nozzle is pushed from beside.
+    Side,
 }
 
 /// Looking for a switch.
@@ -1686,6 +1694,9 @@ macro_rules! switched_on {
         looping: 0,
         looped: false,
         force: None,
+        until: None,
+        stays_low: false,
+        stopped: None,
         tilt: tilt_of($profile),
         skews: $profile.more.skews.unwrap_or([None; SKEWS]),
         told: Told::Nothing,
@@ -1944,6 +1955,11 @@ pub struct Controller<const N: usize> {
     looping: usize,
     looped: bool,
     force: Option<Force>,
+    until: Option<Until>,
+    /// It homes next without going up before.
+    stays_low: bool,
+    /// See [`Self::has_stopped`].
+    stopped: Option<bool>,
     /// How the bed leans, and the skews that have a name.
     tilt: [f64; 3],
     skews: [Option<(u64, Skew)>; SKEWS],
@@ -3325,6 +3341,7 @@ impl<const N: usize> Controller<N> {
             // It has stopped somewhere on its way.
             self.homed = self.profile.known();
         }
+        self.forgets_until();
     }
 
     fn cancel(&mut self) {
@@ -4316,6 +4333,9 @@ impl<const N: usize> Controller<N> {
             self.force_on();
             return true;
         }
+        if self.until.is_some() {
+            return self.until_on();
+        }
         // Beside a job one move is made after the other. The queue is that job's.
         let is_full = match self.is_beside() {
             true => !self.engine.is_still(),
@@ -4418,6 +4438,7 @@ impl<const N: usize> Controller<N> {
                 | Then::Level
                 | Then::Feel(..)
                 | Then::Force(_)
+                | Then::Until(_)
                 | Then::Go(..)
                 | Then::Stands(..)
                 | Then::Activate(_)
@@ -4476,6 +4497,7 @@ impl<const N: usize> Controller<N> {
             }
             Then::Shake(plan) => self.shake(plan),
             Then::Force(force) => self.force = Some(force),
+            Then::Until(until) => (self.until, self.stopped) = (Some(until), None),
             Then::Asks(want) => {
                 (self.got, self.meanwhile) = (None, None);
                 self.hold = Some(Hold::Asks(want, self.now));
@@ -5064,6 +5086,7 @@ impl<const N: usize> Controller<N> {
             follows: self.engine.mesh().is_some(),
             meshed: self.meshed,
             turned: self.phases.last,
+            stopped: self.stopped,
             straight: self.straight,
             extruder: self.train.extruder,
             press: self.train.presses(),
@@ -5509,6 +5532,18 @@ impl<const N: usize> Controller<N> {
                     paces: 0.0,
                     follows: false,
                 }));
+            }
+            // One axis homes where the head is. The nozzle has got off what is below it before.
+            b"HOME_ENDS" => {
+                sound()?;
+                let axis = words.value("AXIS").and_then(|axis| axis.bytes().next());
+                let axis = axis.ok_or(Trouble::CannotDo)?.to_ascii_uppercase();
+                self.stays_low = true;
+                self.after(Then::Home(b"XYZ".map(|a| a == axis)));
+            }
+            b"GO_UNTIL" => {
+                let until = self.reads_until(words)?;
+                self.after(Then::Until(until));
             }
             // More print heads, and motors of all kinds.
             b"ACTIVATE_EXTRUDER" => {
@@ -6493,6 +6528,12 @@ impl<const N: usize> Controller<N> {
                     if let Some(returning) = &mut self.returning {
                         let ends = returning.end.iter_mut().zip(at);
                         ends.for_each(|(end, at)| *end = at.unwrap_or(*end));
+                    }
+                }
+                Then::Until(until) => {
+                    if let (Some(returning), None) = (&mut self.returning, until.ends) {
+                        let ends = returning.end.iter_mut().zip(until.by);
+                        ends.for_each(|(end, by)| *end += by);
                     }
                 }
                 // Which print head is in use, and what goes by it.
@@ -7789,7 +7830,10 @@ impl<const N: usize> Controller<N> {
             if (0..3).any(|i| hangs[i] && axes[i]) {
                 step = HomeStep::Together;
             }
-        } else if self.profile.hop[0] > 0.0 && !self.profile.by_hand()[self.profile.up()] {
+        } else if self.profile.hop[0] > 0.0
+            && !self.profile.by_hand()[self.profile.up()]
+            && !core::mem::take(&mut self.stays_low)
+        {
             step = HomeStep::Hop;
         }
         let z = axes[2];
@@ -7816,7 +7860,7 @@ impl<const N: usize> Controller<N> {
             turned: None,
             back: None,
             job,
-            here: job && self.script.is_on && self.names.has(b"G28"),
+            here: job && self.script.is_on && self.names.overrides,
         });
         self.state = State::Homing;
     }
@@ -9523,6 +9567,15 @@ impl<const N: usize> Controller<N> {
                 Feels::Switch => (self.is_pressed(seek.axis, Feels::Switch), own),
                 Feels::Not(_) => (self.is_pressed(seek.axis, seek.feels), 0.0),
                 Feels::Pressed => inputs.presses,
+                Feels::Held(motor) => {
+                    let motor = usize::from(motor);
+                    (inputs.home[motor], inputs.late[motor])
+                }
+                // What weighs says so as a switch of Z's own does.
+                Feels::Side => {
+                    let up = self.profile.up();
+                    (inputs.home[up], inputs.late[up])
+                }
                 Feels::Any => (self.hung_pressed(inputs.home), 0.0),
                 // How late is no matter: it is touched again.
                 Feels::Line => (self.is_pressed(seek.axis, Feels::Line), own),
@@ -9762,6 +9815,7 @@ impl<const N: usize> Controller<N> {
             || self.seek.is_some()
             || self.rise.is_on()
             || self.turning.is_some()
+            || self.until.is_some_and(|until| until.ends.is_some())
             || self.returning.is_some_and(|r| r.step == Back::Crash)
     }
 
