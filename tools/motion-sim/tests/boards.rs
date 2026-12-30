@@ -913,7 +913,7 @@ safe_distance: 40
             "{right:?}"
         );
     };
-    does("G28 X Y\n", 5.0, 285.0, 5.0);
+    does("G28 X Y\n", 0.0, 290.0, 0.0);
     does(
         "G28 Z\nG1 X100 Y50 F6000\nSET_DUAL_CARRIAGE CARRIAGE=1\nG1 X200 Y80\n",
         100.0,

@@ -813,7 +813,7 @@ impl Program {
             (P::ChipIs, (one.kind == 2).into()),
         ];
         maker.tell(configs, &parts, &[])?;
-        let new = Shakes::new([one.which, one.kind], is_pair, [oid, wires], one.axes);
+        let new = Shakes::new([one.which, one.kind], is_pair, [oid, wires]);
         self.shakes.push(new);
         Some(())
     }

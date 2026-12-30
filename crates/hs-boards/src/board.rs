@@ -1531,13 +1531,12 @@ impl Board {
         }
     }
 
-    /// Has the accelerometer for this axis measure, or none. Whether there is one.
-    pub(crate) fn set_shakes(&mut self, axis: Option<u8>) -> bool {
+    /// Has this accelerometer measure, or none. Whether there is one.
+    pub(crate) fn set_shakes(&mut self, chip: Option<u8>) -> bool {
         let program = self.program.as_mut().filter(|_| self.step == Step::Ready);
         let mut any = false;
         for shakes in program.into_iter().flat_map(|program| &mut program.shakes) {
-            let mut wanted = axis.is_some_and(|axis| shakes.axes[usize::from(axis)]);
-            wanted &= !any;
+            let wanted = chip == Some(shakes.which);
             any |= wanted;
             if wanted && !shakes.wanted {
                 shakes.begin();

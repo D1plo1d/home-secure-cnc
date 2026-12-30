@@ -251,6 +251,11 @@ impl Macros {
                 let then = Asks::Shaker(Some(to));
                 self.asks(Want::Shaker(which, register, Some(to)), then);
             }
+            "SHAPER_CALIBRATE" | "TEST_RESONANCES"
+                if self.known.shakers.iter().any(|it| !it.axes.is_empty()) =>
+            {
+                self.shakes(name == "TEST_RESONANCES", line)?;
+            }
             "MEASURE_AXES_NOISE" if self.known.shakers.iter().any(|it| !it.axes.is_empty()) => {
                 let long = match told(line, "MEAS_TIME") {
                     Err(_) => 2.0,
@@ -264,6 +269,105 @@ impl Macros {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// `SHAPER_CALIBRATE`, `TEST_RESONANCES`: the controller has the head shaken, and knows accelerometers only by
+    /// their numbers.
+    fn shakes(&mut self, tests: bool, line: &str) -> Result<(), Error> {
+        let mut out = String::from("SHAKE_HEAD");
+        let mut add = |key: &str, value: &str| {
+            out += &format!(" {key}={value}");
+        };
+        let axis = told(line, "AXIS")
+            .ok()
+            .map(|axis| axis.trim().to_lowercase());
+        match axis.as_deref() {
+            None if !tests => {}
+            None => return fail(format!("Error on '{line}': missing AXIS")),
+            Some(axis @ ("x" | "y" | "z")) => add("AXIS", &axis.to_uppercase()),
+            Some(axis) if !tests => return fail(format!("Unsupported axis '{axis}'")),
+            Some(axis) => {
+                let parts: Vec<&str> = axis.split(',').collect();
+                if !(2..=3).contains(&parts.len()) {
+                    return fail(format!("Invalid format of axis '{axis}'"));
+                }
+                let mut along = [0.0; 3];
+                for (to, part) in along.iter_mut().zip(parts) {
+                    *to = match part.trim().parse::<f64>() {
+                        Ok(part) if part.is_finite() => part,
+                        _ => return fail(format!("Unable to parse axis direction '{axis}'")),
+                    };
+                }
+                let long = libm::sqrt(along.iter().map(|part| part * part).sum());
+                if long < 1e-6 {
+                    return fail(format!("Unable to parse axis direction '{axis}'"));
+                }
+                for (key, part) in ["X", "Y", "Z"].into_iter().zip(along) {
+                    add(key, &format!("{:.6}", part / long));
+                }
+            }
+        }
+        if let Ok(chips) = told(line, "CHIPS") {
+            let mut all = 0;
+            for name in chips.split(',').map(str::trim) {
+                let is_it = |it: &Shaker| it.section == name;
+                match self.known.shakers.iter().position(is_it) {
+                    Some(which) if which < 8 => all |= 1 << which,
+                    _ => return fail(format!("Name '{name}' is not valid for CHIPS parameter")),
+                }
+            }
+            add("CHIPS", &format!("{all}"));
+        }
+        let is_name = |name: &str| {
+            let all = name.chars().filter(|c| !matches!(c, '-' | '_'));
+            !name.is_empty() && { all }.all(char::is_alphanumeric)
+        };
+        if told(line, "NAME").is_ok_and(|name| !is_name(&name)) {
+            return fail("Invalid NAME parameter");
+        }
+        if tests {
+            add("TEST", "1");
+            if let Ok(point) = told(line, "POINT") {
+                let numbers = point.split(',').map(|part| part.trim().parse::<f32>().ok());
+                let numbers: Option<Vec<f32>> = numbers.collect();
+                let Some([x, y, z]) = numbers.as_deref() else {
+                    return fail("Invalid POINT parameter, must be 'x,y,z'");
+                };
+                for (key, at) in [("AT_X", x), ("AT_Y", y), ("AT_Z", z)] {
+                    add(key, &format!("{at}"));
+                }
+            }
+            let output = told(line, "OUTPUT").unwrap_or_else(|_| "resonances".into());
+            for output in output.to_lowercase().split(',') {
+                match output {
+                    "resonances" => {}
+                    "raw_data" => {
+                        return fail("There is no place for raw_data here, only resonances");
+                    }
+                    _ => {
+                        return fail(format!(
+                            "Unsupported output '{output}', only 'resonances' and 'raw_data' are supported"
+                        ));
+                    }
+                }
+            }
+        }
+        for key in [
+            "FREQ_START",
+            "FREQ_END",
+            "ACCEL_PER_HZ",
+            "HZ_PER_SEC",
+            "SWEEPING_ACCEL",
+            "SWEEPING_PERIOD",
+            "MAX_SMOOTHING",
+            "INPUT_SHAPING",
+        ] {
+            if let Ok(value) = told(line, key) {
+                add(key, value.trim());
+            }
+        }
+        self.then(out);
+        Ok(())
     }
 
     /// The next accelerometer that `[resonance_tester]` has, from this one on.

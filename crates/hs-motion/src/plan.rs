@@ -436,6 +436,18 @@ impl<const N: usize> Planner<N> {
         self.limits.inside(to)
     }
 
+    /// The same for the next move. An axis that stays may be a hair past its end, where its switch closed.
+    fn may_go(&self, to: [f32; 3]) -> bool {
+        let limits = &self.limits;
+        let end = self.end();
+        let stays = |i: usize| to[i] == end[i];
+        let to = [0, 1, 2].map(|i| match stays(i) {
+            true => to[i].clamp(limits.min[i], limits.max[i]),
+            false => to[i],
+        });
+        (0..3).all(stays) || self.inside(to)
+    }
+
     /// Whether a move may end there.
     pub(crate) fn reaches(&self, to: [f32; 3]) -> bool {
         self.inside(to)
@@ -454,7 +466,7 @@ impl<const N: usize> Planner<N> {
             to: to.map(|to| to as f32),
             ..wanted
         };
-        if Self::is_sense(&wanted) && !self.inside(wanted.to) {
+        if Self::is_sense(&wanted) && !self.may_go(wanted.to) {
             return Err(Refused::OutOfBounds);
         }
         self.push_there(wanted, to)
@@ -462,7 +474,7 @@ impl<const N: usize> Planner<N> {
 
     /// Queues a move after the others.
     pub fn push(&mut self, wanted: Move) -> Result<(), Refused> {
-        if Self::is_sense(&wanted) && !self.inside(wanted.to) {
+        if Self::is_sense(&wanted) && !self.may_go(wanted.to) {
             return Err(Refused::OutOfBounds);
         }
         self.push_anywhere(wanted)

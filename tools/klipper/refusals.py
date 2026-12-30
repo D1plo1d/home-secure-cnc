@@ -64,7 +64,9 @@ LINES = [
     "G1 X121 X122", "G90 G1 X121", "G20", "G21", "G90", "G91\nG90", "M82", "M83", "G92", "G92 X", "G28 X",
     "SAVE_GCODE_STATE NAME=a\nG1 X50\nRESTORE_GCODE_STATE NAME=a",
     "RESTORE_GCODE_STATE NAME=nobody", "SET_GCODE_OFFSET Z=0.1", "SET_GCODE_OFFSET Z=low",
-    "G2 X130 Y120 I5", "G2 X130 Y120", "G2 X130 R5", "G17", "G18", "G19", "T0", "T1", "M73 P5", "M862.3 P \"x\"",
+    "G2 X130 Y120 I5", "G2 X130 Y120", "G2 X130 R5", "G17", "G18", "G19",
+    "G18\nG2 X130 Z10 I5", "G18\nG2 X130 Z10 J5", "G19\nG3 Y130 Z10 J5", "G19\nG3 Y130 Z10 I5", "G18\nG17\nG2 X130 Y120 I5",
+    "T0", "T1", "M73 P5", "M862.3 P \"x\"",
     "M900 K0.05", "M205 X8", "M201 X500", "M203 X100", "G29", "NO_SUCH_COMMAND", "NO_SUCH A=1", "M999", "G99",
     "SET_FAN_SPEED FAN=x SPEED=1", "SET_PIN PIN=x VALUE=1", "SET_LED LED=x RED=1",
     "SET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0", "EXCLUDE_OBJECT NAME=a",
@@ -144,8 +146,6 @@ ON_PURPOSE = {
     "TEMPERATURE_WAIT SENSOR=chamber MINIMUM=10": SUPERSET,
     **{line: "Klipper passes over a word where a number belongs"
        for line in ("M106 Sfast", "G4 Plong", "G1 X121 Ffast", "G1 Xa")},
-    "G18": "arcs are only in the bed's plane",
-    "G19": "arcs are only in the bed's plane",
 }
 
 

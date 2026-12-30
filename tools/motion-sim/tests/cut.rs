@@ -417,7 +417,8 @@ fn go_on(kind: Kind, z: &str, job: &str, place: &Place, left: Now, there: &Laid,
         rig.m.run(300);
         let warm = place.heat[NOZZLE] - 30.0;
         // If one of them was only standing by, the other counts.
-        rig.m.put_aside(place, warm).unwrap();
+        let done = rig.m.put_aside(place, warm);
+        assert_eq!(done, Ok(()), "{place:?}");
         assert!(
             rig.m
                 .until(60, |m| m.controller.status().state == State::Idle)

@@ -107,6 +107,30 @@ max_difference: 0.2
 measurement_delay: 70
 enable: True
 `],
+  // Small things that hardly anybody says.
+  "more-settings.cfg": ["printer-artillery-sidewinder-x2-2022.cfg", [/^stow_on_each_sample.*$/m, /^max_extrude_only_distance.*$/m], `
+[respond]
+default_type: command
+[adxl345 head]
+cs_pin: PB12
+[resonance_tester]
+accel_chip: adxl345 head
+accel_chip_z: adxl345 head
+max_freq_z: 80
+accel_per_hz_z: 5
+sweeping_accel_z: 20
+probe_points: 100, 100, 20
+[fan_generic side]
+pin: PC4
+shutdown_speed: 0.5
+[temperature_sensor board]
+sensor_type: temperature_mcu
+gcode_id: C
+sensor_temperature1: 25
+sensor_adc1: 0.4
+sensor_temperature2: 80
+sensor_adc2: 0.6
+`],
 };
 const texts = new Map(names.map((name) => [name, readFileSync(join(from, name), "utf8")]));
 for (const [name, [base, gone, there]] of Object.entries(MORE)) {

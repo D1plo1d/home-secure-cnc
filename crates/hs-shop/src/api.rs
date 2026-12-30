@@ -1615,7 +1615,7 @@ fn told(j: &mut Json, status: &Status) {
             }
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
             // Those are only for macros, which say it themselves.
-            Told::Heard(_) | Told::Tapped(_) | Told::Got(_) => {}
+            Told::Heard(_) | Told::Tapped(_) | Told::Got(_) | Told::Rings(..) => {}
         }
     });
 }
@@ -1639,6 +1639,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::NotHomed => "not homed",
         Trouble::Cold => "cold",
         Trouble::TooMuch => "too much",
+        Trouble::TooFast => "too fast",
         Trouble::TooHot => "too hot",
         Trouble::CannotDo => "cannot",
         Trouble::NoTouch => "no touch",

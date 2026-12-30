@@ -303,10 +303,10 @@ impl Boards {
         }
         if wanted != self.shaking {
             (self.shaking, self.shakes, says) = (wanted, false, false);
-            let axis = wanted.map(|shaking| shaking.axis);
+            let chip = wanted.map(|shaking| shaking.chip);
             let mut any = false;
             for board in &mut self.boards {
-                any |= board.set_shakes(axis.filter(|_| !any));
+                any |= board.set_shakes(chip.filter(|_| !any));
             }
         }
         says && self.shakes

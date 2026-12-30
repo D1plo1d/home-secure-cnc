@@ -922,10 +922,10 @@ impl<const N: usize> Machine<N> {
         }
         // On the chip that is the other core's, which takes a few seconds.
         for _ in 0..4 {
-            if let Some((axis, shaped)) = self.finder.work() {
-                let done = self.controller.command(Command::Shaped(axis, shaped));
-                if let (Ok(()), Some(shaped)) = (done, shaped) {
-                    self.macros.keep_shaper(axis, &shaped);
+            if let Some((what, found)) = self.finder.work() {
+                let done = self.controller.command(Command::Shaped(what.axis, found));
+                if let (Ok(()), Some(found)) = (done, found) {
+                    self.macros.keep_found(what.along, &found);
                 }
             }
         }

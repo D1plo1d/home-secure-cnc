@@ -1594,13 +1594,13 @@ impl<F: Files> Shop<F> {
     fn see_to_shakes(&mut self, i: usize, drive: &mut dyn Drive) {
         let station = &mut self.stations[i];
         drive.shaken(&mut |shaken| station.finder.hear(shaken));
-        let Some((axis, shaped)) = (0..FINDS).find_map(|_| station.finder.work()) else {
+        let Some((what, found)) = (0..FINDS).find_map(|_| station.finder.work()) else {
             return;
         };
-        if drive.command(Command::Shaped(axis, shaped)).is_ok()
-            && let Some(shaped) = shaped
+        if drive.command(Command::Shaped(what.axis, found)).is_ok()
+            && let Some(found) = found
         {
-            station.macros.keep_shaper(axis, &shaped);
+            station.macros.keep_found(what.along, &found);
             self.changed();
         }
     }

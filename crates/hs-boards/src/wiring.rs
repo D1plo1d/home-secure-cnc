@@ -151,7 +151,6 @@ pub struct Accelerometer {
     /// Which of [`hs_cnc::accelerometers`] it is.
     pub which: u8,
     /// Whether it is asked about X, and about Y.
-    pub axes: [bool; 2],
     /// Which of [`hs_cnc::ACCELEROMETERS`] it is.
     pub kind: u8,
     /// How it is spoken to: by four wires, or by two.
@@ -1445,7 +1444,6 @@ impl Wiring {
 
     /// Finds the accelerometers that somebody is going to ask.
     fn add_shakes(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
-        let sections = [0, 1].map(|axis| hs_cnc::accelerometer(config, axis));
         for (number, section) in hs_cnc::accelerometers(config).enumerate() {
             let on = |key| config.get(section, key).and_then(|pin| config.pin(pin));
             let named = section.split_ascii_whitespace().next();
@@ -1469,7 +1467,6 @@ impl Wiring {
                 }
             };
             let new = Accelerometer {
-                axes: sections.map(|other| other == Some(section)),
                 which: number as u8,
                 kind: of as u8,
                 wires: match four_wires {

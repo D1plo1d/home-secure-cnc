@@ -88,12 +88,13 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | Chips that measure | an ADS1013 to ADS1115 (`[ads1x1x name]`): `name:AIN0` is a sensor's pin. Such a board does not see for itself that a heater gets too hot; this chip does |
 | Buttons | one on a pin, or several that share it with a resistor each (`analog_range`) |
 | Pins for others | `[static_pwm_clock]` gives a chip its clock, and `[samd_sercom]` says which pins are which wires of an Atmel chip |
-| What says how much they get | on older boards an AD5206, MCP4451, MCP4728 or MCP4018 in place of a screw: `[ad5206 name]` and so on |
+| What says how much they get | on older boards an AD5206, DAC084S085, MCP4451, MCP4728 or MCP4018 in place of a screw: `[ad5206 name]` and so on. A job can change that of an MCP4018: `SET_DIGIPOT` |
 | Heaters | with their sensor on the same board, which has to notice by itself when it is too hot |
 | Sensors | thermistors, amplifiers and platinum, and what a MAX31855, 31856, 31865 or 6675 reads. With `[adc_scaled]` those of a board that measures them beside a supply of their own. And chips on two wires that measure the air around them: `BME280` and its kin (BMP180, 280, 388, BME680), `HTU21D`, `SI7013`, `SI7020`, `SI7021`, `SHT21`, `SHT3X`, `LM75`, `AHT10` to `AHT3X`. How damp the air is and how high its pressure macros are told as Klipper tells them (`printer['bme280 name'].humidity`), and with an `SGP40` how good it is. That one can go by what other sensors on the same board say (`sgp40_ref_temp_sensor`, `sgp40_ref_humidity_sensor`) |
-| Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu`. Several chains of lights too |
+| Fans, pins, lights, sensors | everything that [not every machine has](machine.md#what-not-every-machine-has), and a board's own chip with `temperature_mcu`, also by `sensor_temperature1`, `sensor_adc1` and the second of both. Several chains of lights too |
 | Switches | also `probe:y_virtual_endstop` for a nozzle that feels what it touches, and `tmc2209_stepper_x:virtual_endstop` (below) |
 | `[bltouch]` | both of its pins on the same board |
+| `[smart_effector]` | with `control_pin` it can be told how lightly it feels: `SET_SMART_EFFECTOR` |
 | `[board_pins]` | other names for pins |
 
 A pin with `hardware_pwm` is switched by the board's own timer, as with Klipper. If the settings have another `canbus_uuid` than a board that
@@ -312,7 +313,11 @@ of them. The app has it among the macros, as "Find out how the head shakes". Wha
   the bed has one too, up to four `probe_points`, and the rest as in Klipper.
 - The head goes to and fro by a few centimetres. If there is no room for that, or the accelerometer stops talking, it comes
   to rest and says so.
-- Not there: `TEST_RESONANCES` and its files, and Z.
+- Along Z only with `AXIS=Z` and an `accel_chip_z`. That is shaken less hard (`accel_per_hz_z`, `sweeping_accel_z`, `max_freq_z`), and still too hard
+  for most printers: `max_z_accel` has to be about 1600 mm/s² for what Klipper takes if nobody says otherwise. If it is less, the job ends.
+- `TEST_RESONANCES AXIS=X` only says where it rings: up to five frequencies. `AXIS=1,-1` shakes it aslant, as belts of a CoreXY are compared,
+  and `POINT`, `CHIPS` and the rest are as with Klipper. Klipper writes all of it to files, `raw_data` too, for which there is no place here.
+- `ACCELEROMETER_QUERY` says what one says as nothing moves, `MEASURE_AXES_NOISE` how much of that is noise, and `axes_map` which way it is mounted.
 
 An ADXL345 measures 3200 times a second, which takes a third of a CAN bus at 1 Mbit/s; an MPU9250 or an ICM20948 takes half, and
 the others less. At 250 kbit/s it does not fit, and nothing is found then.

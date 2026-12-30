@@ -15,7 +15,7 @@ use crate::gcode::{Value, Words};
 use crate::motor::Tries;
 use crate::motor::{Drive, Drives};
 use crate::script::{LINE, LINES, Script};
-use crate::shake::{Shake, Shaking, Shaped};
+use crate::shake::{Rang, Rings, ShakePlan, Shaking, Shaped};
 use crate::swell::{Swells, Twist};
 use crate::{
     Answer, Ask, BED, BUTTONS, BedArea, BoardFault, Boards, CUT, Colour, DOOR, Driven, EXTRAS,
@@ -27,7 +27,7 @@ use crate::{
 use core::ops::RangeInclusive;
 use hs_motion::{
     AXES, Beam, E, Engine, Goes, Kinematics, MESH, Mesh, Move, Pace, Refused, Room, SLOT_HZ,
-    SLOTS_PER_SAMPLE, millimetres, units,
+    SLOTS_PER_SAMPLE, Sweep, millimetres, units,
 };
 use libm::{acosf, atan2f, ceilf, fabs, fabsf, sincosf, sqrtf};
 
@@ -92,6 +92,8 @@ const PULL_SPEED: f32 = 35.0;
 /// How far from the ends of X and Y the head waits, in millimetres, so that it does not
 /// lean on a switch.
 const FROM_END: f32 = 1.0;
+/// How far above all else filament has to come out to fall down, in millimetres.
+const FALLS: f32 = 2.0;
 /// How long a spindle takes to come up to speed, in milliseconds.
 const SPIN_UP: u32 = 3_000;
 /// How long a laser has from being let on again until it goes on, in milliseconds: for a
@@ -252,6 +254,8 @@ pub enum Trouble {
     /// It pushes more of it than the settings allow: `max_extrude_only_distance`,
     /// `max_extrude_cross_section`.
     TooMuch,
+    /// It wants Z to be shaken harder than `max_z_accel` and `max_z_velocity` allow.
+    TooFast,
     /// It wants something hotter than the machine may be.
     TooHot,
     /// It wants something the machine does not have or do.
@@ -352,6 +356,8 @@ pub enum Told {
     Offset(f32),
     /// `SHAPER_CALIBRATE`: what suits X, or Y.
     Shaped(u8, Shaped),
+    /// `TEST_RESONANCES`: where the head rings if it is shaken that way.
+    Rings([f32; 3], Rings),
     /// A coil that feels the bed: how high the head is, how fast it swings there, in Hz, and by how
     /// much half of that was off at most.
     Heard([f32; 3]),
@@ -483,7 +489,7 @@ pub enum Command {
     Level,
     /// What was found out to suit X (0) or Y from what [`Controller::shakes`] had measured, or
     /// nothing if nothing could be.
-    Shaped(u8, Option<Shaped>),
+    Shaped(u8, Option<Rang>),
     /// Moves the belt on by so many millimetres, for what is on it to fall off.
     Advance(f32),
     /// At [`Reason::Height`]: the nozzle just touches a sheet this thick, in millimetres,
@@ -888,7 +894,7 @@ enum Then {
     /// A heater finds out its settings at this temperature.
     Tune(usize, f32),
     /// The head is shaken along these axes to find out what suits them.
-    Shake([bool; 2], Shake),
+    Shake(ShakePlan),
     /// One motor moves by itself.
     Force(Force),
     /// The head is here, if anybody says so, and these axes know where they are, or no longer.
@@ -4321,7 +4327,7 @@ impl<const N: usize> Controller<N> {
                     false => self.fail(Trouble::TooHot),
                 }
             }
-            Then::Shake(axes, how) => self.shake(axes, how),
+            Then::Shake(plan) => self.shake(plan),
             Then::Force(force) => self.force = Some(force),
             Then::Asks(want) => {
                 self.got = None;
@@ -5515,19 +5521,27 @@ impl<const N: usize> Controller<N> {
                 }
                 self.after(Then::Tune(which, to));
             }
-            b"SHAPER_CALIBRATE" => {
+            // The other core makes the second of what people write: `hs-macro`.
+            b"SHAPER_CALIBRATE" | b"SHAKE_HEAD" => {
                 sound()?;
                 let shakes = self.profile.more.shakes.ok_or(Trouble::CannotDo)?;
-                let axes = match words.value("AXIS") {
-                    None => shakes.axes,
-                    Some(axis) if axis.is("X") => [true, false],
-                    Some(axis) if axis.is("Y") => [false, true],
-                    Some(_) => return Err(Trouble::CannotDo),
+                let one = |i: usize| core::array::from_fn(|axis| f32::from(u8::from(axis == i)));
+                let part = |key| within(key, -1.0..=1.0);
+                let along = match [part("X")?, part("Y")?, part("Z")?] {
+                    [None, None, None] => match words.value("AXIS") {
+                        None => [Some(one(0)), Some(one(1))],
+                        Some(axis) if axis.is("X") => [Some(one(0)), None],
+                        Some(axis) if axis.is("Y") => [Some(one(1)), None],
+                        Some(axis) if axis.is("Z") => [Some(one(2)), None],
+                        Some(_) => return Err(Trouble::CannotDo),
+                    },
+                    along => [Some(along.map(|part| part.unwrap_or(0.0))), None],
                 };
-                if (0..2).any(|i| axes[i] && !shakes.axes[i]) || self.is_beside() {
-                    return Err(Trouble::CannotDo);
-                }
+                let is_z = along[0].is_some_and(|along| along[2] != 0.0);
                 let mut how = shakes.how;
+                if is_z {
+                    [how.hertz[1], how.accel, how.sway[0]] = shakes.how_z;
+                }
                 let ([from, to], [sways, round]) = (&mut how.hertz, &mut how.sway);
                 for (value, name, range) in [
                     (from, "FREQ_START", 1.0..=300.0),
@@ -5540,8 +5554,38 @@ impl<const N: usize> Controller<N> {
                 ] {
                     *value = within(name, range)?.unwrap_or(*value);
                 }
+                let at = |key| within(key, -2000.0..=2000.0);
+                let plan = ShakePlan {
+                    along,
+                    chips: within("CHIPS", 0.0..=255.0)?.unwrap_or(0.0) as u8,
+                    at: match [at("AT_X")?, at("AT_Y")?, at("AT_Z")?] {
+                        [Some(x), Some(y), Some(z)] => Some([x, y, z]),
+                        _ => None,
+                    },
+                    finds: words.value("TEST").is_none(),
+                    is_shaped: within("INPUT_SHAPING", 0.0..=1.0)? == Some(1.0),
+                    how,
+                };
+                let ways = plan.along.iter().flatten().count();
+                if (0..ways).any(|i| plan.chips(&shakes, i) == 0) || self.is_beside() {
+                    return Err(Trouble::CannotDo);
+                }
+                // Z has limits of its own.
+                let limits = &self.profile.engine.limits;
+                let sweep = Sweep {
+                    along: along[0].unwrap_or_default(),
+                    is_shaped: false,
+                    hertz: how.hertz,
+                    faster: how.faster,
+                    accel: how.accel,
+                    sway: how.sway,
+                };
+                let [accel, speed] = sweep.most();
+                if is_z && (accel > limits.axis_accel[2] || speed > limits.axis_speed[2]) {
+                    return Err(Trouble::TooFast);
+                }
                 self.check_homed()?;
-                self.after(Then::Shake(axes, how));
+                self.after(Then::Shake(plan));
             }
             // What feels the bed.
             // `G29 G` of Prusa's: until all of the bed is as warm as its sensor says.
@@ -6443,10 +6487,16 @@ impl<const N: usize> Controller<N> {
         if extrude > 0.0 && self.job && !self.is_beside() {
             let from = self.end();
             self.note_layer(from, to);
-            let laid = self.laid.get_or_insert([from; 2]);
-            for i in 0..3 {
-                laid[0][i] = laid[0][i].min(from[i]).min(to[i]);
-                laid[1][i] = laid[1][i].max(from[i]).max(to[i]);
+            // What it pushes without going anywhere falls down if there is nothing under it, as at the switch of
+            // Z, and is not as high as that.
+            let top = self.laid.map_or(0.0, |laid| laid[1][2]);
+            let falls = from == to && self.profile.belt.is_none() && to[2] > top + FALLS;
+            if !falls {
+                let laid = self.laid.get_or_insert([from; 2]);
+                for i in 0..3 {
+                    laid[0][i] = laid[0][i].min(from[i]).min(to[i]);
+                    laid[1][i] = laid[1][i].max(from[i]).max(to[i]);
+                }
             }
         }
         if self.is_reading() {
@@ -6475,6 +6525,12 @@ impl<const N: usize> Controller<N> {
     }
 
     // ---- Arcs ----
+
+    /// Whether an axis that has found its place stays there, where its switch closed, as with Klipper, whose macros
+    /// count on that. The switches of what cuts are for when it goes too far as well, so it goes off them.
+    fn stays_there(&self) -> bool {
+        self.tool == Kind::Printer
+    }
 
     /// The axes of [`Arc::axes`], as the job has it now. Which way round is clockwise in the plane of X and
     /// Z Klipper has the other way round than every mill.
@@ -6541,6 +6597,11 @@ impl<const N: usize> Controller<N> {
             while sweep <= 1e-5 {
                 sweep += TAU;
             }
+        }
+        let long = radius * fabsf(sweep);
+        let far = sqrtf(long * long + (end[along] - at[along]) * (end[along] - at[along]));
+        if self.tool == Kind::Printer && extrude > self.profile.more.pushes[0] * far {
+            return Err(Trouble::TooMuch);
         }
         if self.is_reading() {
             // Halfway round first, as it does not come to where it was in one go.
@@ -8224,6 +8285,9 @@ impl<const N: usize> Controller<N> {
                 at[axis] = config.at - towards * config.back_off;
                 self.engine.set_position(at);
                 self.homed[axis] = true;
+                if self.stays_there() {
+                    self.home_move(axis, towards * config.back_off, config.back_speed);
+                }
                 HomeStep::Next
             }
             HomeStep::Off => {
@@ -8235,7 +8299,12 @@ impl<const N: usize> Controller<N> {
                     if axis == 0 && self.turns_bed() {
                         self.homed[1] = true;
                     }
-                    let away = config.back_off + towards * (at[axis] - config.at);
+                    let off = if self.stays_there() {
+                        0.0
+                    } else {
+                        config.back_off
+                    };
+                    let away = off + towards * (at[axis] - config.at);
                     if away != 0.0 {
                         self.home_move(axis, -towards * away, config.back_speed);
                     }

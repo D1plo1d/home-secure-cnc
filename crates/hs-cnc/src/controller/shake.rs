@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `SHAPER_CALIBRATE`: the head goes to where it is to be shaken, and is, while something
+//! `SHAPER_CALIBRATE` and `TEST_RESONANCES`: the head goes to where it is to be shaken, and is, while something
 //! measures that. Then it waits for what the other core makes of it: [`Command::Shaped`].
 
-use super::{Beam, Controller, Refusal, Shake, Shaking, Shaped, State, Told, Trouble};
+use super::{Beam, Controller, Rang, Refusal, ShakePlan, Shaking, State, Told, Trouble};
 use hs_motion::Sweep;
+use libm::fabsf;
 
 /// How long it rests before it is shaken, so that nothing rings any more; how long an
 /// accelerometer may take to begin or to end; and the other core to find out what suits. In
@@ -32,26 +33,30 @@ enum Step {
 /// Where that is.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shaky {
-    how: Shake,
-    axes: [bool; 2],
+    plan: ShakePlan,
+    /// Which way of those, at which place, and by which accelerometer it is measured.
     axis: usize,
     place: usize,
+    chip: u8,
     step: Step,
     since: u32,
     /// Something was wrong with this one.
     trouble: Option<Trouble>,
+    /// What was found out before it was known here that nothing measures any more.
+    early: Option<Option<Rang>>,
 }
 
 impl<const N: usize> Controller<N> {
-    pub(super) fn shake(&mut self, axes: [bool; 2], how: Shake) {
+    pub(super) fn shake(&mut self, plan: ShakePlan) {
         self.shaking = Some(Shaky {
-            how,
-            axes,
-            axis: usize::from(!axes[0]),
+            plan,
+            axis: 0,
             place: 0,
+            chip: self.chip_after(&plan, 0, None).unwrap_or(0),
             step: Step::Go,
             since: self.now,
             trouble: None,
+            early: None,
         });
         self.state = State::Homing;
     }
@@ -60,20 +65,46 @@ impl<const N: usize> Controller<N> {
     pub(super) fn shaken_at(&self) -> Option<(u8, f32)> {
         let shaking = self.shaking?;
         let hertz = self.engine.shakes().map_or(0.0, |(hertz, _)| hertz);
-        Some((shaking.axis as u8, hertz))
+        let along = shaking.plan.along[shaking.axis].unwrap_or_default();
+        let most = |most: usize, i: usize| match fabsf(along[i]) > fabsf(along[most]) {
+            true => i,
+            false => most,
+        };
+        Some(((0..3).fold(0, most) as u8, hertz))
+    }
+
+    /// The next accelerometer that measures one of these ways.
+    fn chip_after(&self, plan: &ShakePlan, axis: usize, chip: Option<u8>) -> Option<u8> {
+        let chips = plan.chips(self.profile.more.shakes.as_ref()?, axis);
+        let from = chip.map_or(0, |chip| chip + 1);
+        (from..8).find(|chip| chips >> chip & 1 != 0)
+    }
+
+    /// Where it is to be shaken.
+    fn shaken_place(&self, plan: &ShakePlan, which: usize) -> Option<[f32; 3]> {
+        match plan.at {
+            Some(at) => (which == 0).then_some(at),
+            None => self.profile.more.shakes?.places.get(which).copied()?,
+        }
     }
 
     /// What is to be measured now, by an accelerometer on one of the machine's boards. It says in
     /// [`Inputs::shakes`](super::Inputs::shakes) whether it is.
     pub fn shakes(&self) -> Option<Shaking> {
         let now = self.shaking?;
-        let places = self.profile.more.shakes?.places;
+        let plan = &now.plan;
+        let along = plan.along[now.axis]?;
+        let is_last_chip = self.chip_after(plan, now.axis, Some(now.chip)).is_none();
+        let first_chip = self.chip_after(plan, now.axis, None);
         matches!(now.step, Step::Wait | Step::Shake).then(|| Shaking {
             axis: now.axis as u8,
-            is_first: now.place == 0,
-            is_last: places.get(now.place + 1).is_none_or(Option::is_none),
-            most: now.how.hertz[1],
-            smooth: now.how.smooth,
+            along,
+            chip: now.chip,
+            finds: plan.finds,
+            is_first: now.place == 0 && first_chip == Some(now.chip),
+            is_last: is_last_chip && self.shaken_place(plan, now.place + 1).is_none(),
+            most: plan.how.hertz[1],
+            smooth: plan.how.smooth,
             corner: self.profile.engine.limits.corner_speed,
         })
     }
@@ -93,7 +124,7 @@ impl<const N: usize> Controller<N> {
         let waited = self.now.wrapping_sub(now.since);
         let next = match now.step {
             Step::Go if is_done => {
-                let place = shakes.places.get(now.place).copied().flatten();
+                let place = self.shaken_place(&now.plan, now.place);
                 let Some(place) = place.filter(|place| self.engine.reaches(*place)) else {
                     return self.end_shaking(Trouble::OutOfBounds);
                 };
@@ -114,9 +145,10 @@ impl<const N: usize> Controller<N> {
             }
             Step::Rest if waited > RESTS => Step::Wait,
             Step::Wait if self.measured => {
-                let how = &now.how;
+                let how = &now.plan.how;
                 let sweep = Sweep {
-                    axis: now.axis,
+                    along: now.plan.along[now.axis].unwrap_or_default(),
+                    is_shaped: now.plan.is_shaped,
                     hertz: how.hertz,
                     faster: how.faster,
                     accel: how.accel,
@@ -143,13 +175,25 @@ impl<const N: usize> Controller<N> {
             },
             // What it says next is of another place.
             Step::End if !self.measured => {
-                now.place += 1;
-                match shakes.places.get(now.place) {
-                    Some(Some(_)) => Step::Go,
-                    _ => Step::Find,
+                match self.chip_after(&now.plan, now.axis, Some(now.chip)) {
+                    Some(chip) => now.chip = chip,
+                    None => {
+                        now.place += 1;
+                        now.chip = self.chip_after(&now.plan, now.axis, None).unwrap_or(0);
+                    }
+                }
+                match self.shaken_place(&now.plan, now.place) {
+                    Some(_) => Step::Go,
+                    None => Step::Find,
                 }
             }
             Step::End if waited > BEGINS => return self.end_shaking(Trouble::NoShake),
+            Step::Find if now.early.is_some() => {
+                let found = now.early.take().flatten();
+                self.shaking = Some(now);
+                let _ = self.shaped(now.axis as u8, found);
+                return true;
+            }
             Step::Find if waited > FINDS => return self.end_shaking(Trouble::NoShake),
             step => step,
         };
@@ -161,23 +205,38 @@ impl<const N: usize> Controller<N> {
         goes_on
     }
 
-    /// What suits an axis has been found out.
-    pub(super) fn shaped(&mut self, axis: u8, shaped: Option<Shaped>) -> Result<(), Refusal> {
-        let waits = |now: &Shaky| now.step == Step::Find && now.axis == usize::from(axis);
-        let mut now = self.shaking.filter(waits).ok_or(Refusal::Nothing)?;
-        let Some(shaped) = shaped else {
-            self.end_shaking(Trouble::NoShake);
-            return Ok(());
+    /// What there was to be found out about a way has been.
+    pub(super) fn shaped(&mut self, axis: u8, found: Option<Rang>) -> Result<(), Refusal> {
+        let waits = |now: &Shaky| {
+            matches!(now.step, Step::End | Step::Find) && now.axis == usize::from(axis)
         };
-        // It is the machine's from now on, and not only this job's.
-        let all = [&mut self.profile.shaping, &mut self.modes.shaping];
-        for shaping in all.into_iter().flatten() {
-            let shaping = &mut shaping[now.axis];
-            (shaping.name, shaping.hertz) = (shaped.name, shaped.hertz);
+        let mut now = self.shaking.filter(waits).ok_or(Refusal::Nothing)?;
+        if now.step == Step::End {
+            now.early = Some(found);
+            self.shaking = Some(now);
+            return Ok(());
         }
-        self.shape();
-        self.tell(Told::Shaped(axis, shaped));
-        if now.axis == 0 && now.axes[1] {
+        let along = now.plan.along[now.axis].unwrap_or_default();
+        match found {
+            None => {
+                self.end_shaking(Trouble::NoShake);
+                return Ok(());
+            }
+            Some(Rang::Suits(shaped)) => {
+                // It is the machine's from now on, and not only this job's.
+                let which = (0..3).find(|i| along[*i] != 0.0).unwrap_or(0);
+                let all = [&mut self.profile.shaping, &mut self.modes.shaping];
+                for shaping in all.into_iter().flatten() {
+                    let shaping = &mut shaping[which];
+                    (shaping.name, shaping.hertz) = (shaped.name, shaped.hertz);
+                }
+                self.shape();
+                self.tell(Told::Shaped(which as u8, shaped));
+            }
+            Some(Rang::Rings(rings)) => self.tell(Told::Rings(along, rings)),
+        }
+        if now.axis == 0 && now.plan.along[1].is_some() {
+            now.chip = self.chip_after(&now.plan, 1, None).unwrap_or(0);
             (now.axis, now.place, now.step, now.since) = (1, 0, Step::Go, self.now);
             self.shaking = Some(now);
         } else {

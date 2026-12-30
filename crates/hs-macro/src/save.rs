@@ -6,7 +6,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use hs_cnc::{BED, NOZZLE, Shaped, Stands, Told};
+use hs_cnc::{BED, NOZZLE, Rang, Rings, Stands, Told};
 
 use crate::{Error, Macros, fail, told};
 
@@ -73,11 +73,16 @@ impl Macros {
         self.finds(section, key, now);
     }
 
-    /// `SHAPER_CALIBRATE` has found out what suits X (0) or Y.
-    pub fn keep_shaper(&mut self, axis: u8, shaped: &Shaped) {
-        let [axis, kind, hertz] = match axis {
-            0 => ["X", "shaper_type_x", "shaper_freq_x"],
-            _ => ["Y", "shaper_type_y", "shaper_freq_y"],
+    /// `SHAPER_CALIBRATE` has found out what suits an axis, or `TEST_RESONANCES` where the head rings that way.
+    pub fn keep_found(&mut self, along: [f32; 3], found: &Rang) {
+        let shaped = match found {
+            Rang::Suits(shaped) => shaped,
+            Rang::Rings(rings) => return self.says_rings(along, rings),
+        };
+        let [axis, kind, hertz] = match along {
+            [1.0, ..] => ["X", "shaper_type_x", "shaper_freq_x"],
+            [_, 1.0, _] => ["Y", "shaper_type_y", "shaper_freq_y"],
+            _ => ["Z", "shaper_type_z", "shaper_freq_z"],
         };
         let now = format!("{:.1}", shaped.hertz);
         self.says.say(&format!(
@@ -90,6 +95,20 @@ impl Macros {
         ));
         self.finds("input_shaper", kind, shaped.name.into());
         self.finds("input_shaper", hertz, now);
+    }
+
+    fn says_rings(&mut self, along: [f32; 3], rings: &Rings) {
+        let axis = along.iter().position(|part| *part == 1.0);
+        let axis = axis.map_or_else(
+            || format!("{:.3},{:.3},{:.3}", along[0], along[1], along[2]),
+            |axis| ["X", "Y", "Z"][axis].into(),
+        );
+        self.says
+            .say(&format!("Shaken along {axis} it rings most at"));
+        for [hertz, share] in rings.iter().filter(|[_, share]| *share > 0.0) {
+            self.says
+                .say(&format!("{hertz:.1} Hz ({:.0}%)", 100.0 * share));
+        }
     }
 
     /// `FSENSOR_CALIBRATE STATE=NINS` without filament in the print head, `STATE=INS` with some, and `STATE=SAVE`.

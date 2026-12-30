@@ -254,6 +254,7 @@ pub fn trouble(trouble: Trouble) -> &'static str {
         Trouble::NoTouch => "the probe touched nothing",
         Trouble::Pressed => "something pushed the probe before it went down",
         Trouble::Pin => "the probe's pin does not move",
+        Trouble::TooFast => "Z would have to go faster than max_z_accel and max_z_velocity allow",
         Trouble::TooMuch => "it pushes more filament at once than the settings allow",
         Trouble::Unsteady => "the probe is not steady",
         Trouble::Uneven => "the bed's screws need a turn",

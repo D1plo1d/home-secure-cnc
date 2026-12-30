@@ -173,6 +173,8 @@ impl Names {
                     "ACCELEROMETER_DEBUG_READ",
                     "ACCELEROMETER_DEBUG_WRITE",
                     "MEASURE_AXES_NOISE",
+                    "TEST_RESONANCES",
+                    "SHAPER_CALIBRATE",
                 ],
             ),
             // What somebody has a hand in.
