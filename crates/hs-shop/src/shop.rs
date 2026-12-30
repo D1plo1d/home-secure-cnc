@@ -644,6 +644,11 @@ impl Station {
         matches!(self.config.can.shape, Shape::Belt(_)) && !self.by_hand
     }
 
+    /// What the G-code that it makes has it tell people, such as what a pause is for (`M117`).
+    pub fn shows(&self) -> &str {
+        &self.macros.says().shows
+    }
+
     pub(crate) fn new(no: u8, config: StationConfig) -> Self {
         Self {
             no,

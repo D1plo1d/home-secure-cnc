@@ -201,6 +201,7 @@ const FRONT = 5;
 
 /** Says when something was painted, once the brush rests. */
 class Brush extends Painter {
+  stop() { super.stop(); this.stopped?.(); }
   touch(hit) { super.touch(hit); clearTimeout(this.rests); this.rests = setTimeout(() => this.painted(), 200); }
   clear() { this.wipe(this.object); this.painted(); }
 }
@@ -334,6 +335,8 @@ function prepare(host) {
   const models = new Map();
   // What the files that were opened say of settings: `given3mf`, with `on` for each row that is used.
   let givens = [], forOne = null;
+  // Where somebody has the print wait: `{ z, note, on }`, with how high it is then, and the numbers of the models that it is for.
+  let pauses = [];
   let nextModel = 1;
   let plates = [[]], plate = 0;
 
@@ -387,6 +390,7 @@ function prepare(host) {
     // What the machine settles is not a person's change.
     for (const s of about.settings) if (!(s.key in want.changes)) delete s.original;
     settings.show(about);
+    marks();
     if ($("given").open) showGiven();
     view.bed = group.bed;
     view.steep = Math.sin((value("support_angle") ?? 50) * Math.PI / 180) + 0.001;
@@ -396,7 +400,12 @@ function prepare(host) {
 
   // ---- what files say of settings
 
+  /** Shows on the models what counts of what is painted there. */
+  function marks() { const bits = givens.reduce((n, g) => n | marked(g), 0); if (!view.brush) view.marks = (bits & 3 ? 1 : 0) | (bits & 12 ? 2 : 0); }
   const rowsOf = () => givens.flatMap((g) => g.rows);
+  /** Which of the marks on a file's models count, as bits of a dot. */
+  const marked = (from) => (from?.rows ?? []).reduce((bits, r) => bits | (MARKED[r.is] && r.on ? MARKED[r.is][0] : 0), 0);
+  const heldRows = () => rowsOf().filter((r) => r.is === "held");
   const isActive = (row) => row.on && !row.why && (row.part || !Object.keys(row.sets).some((key) => key in want.changes));
   const setsOf = (rows) => Object.assign({}, ...rows.filter(isActive).map((r) => r.sets));
   /** Has the slicer go by those that are on, or by none. */
@@ -407,6 +416,12 @@ function prepare(host) {
   }
   /** Finds out of a row whether it can be used on this printer, and what it would be without. */
   function judge(row, list) {
+    if (row.is) {
+      // Of these there is nothing without the file.
+      row.why = group.bed.belt && (row.is === "layers" || row.is === "pause") ? "A belt's layers lie at a slant" : "";
+      Object.assign(row, { same: false, theirs: row.says, yours: "" });
+      return;
+    }
     const defs = Object.keys(row.sets).map((key) => list.find((s) => s.key === key)), [first] = defs;
     row.why = "";
     if (defs.some((s) => !s || s.idle || s.category === "machine_settings")) { row.why = "This slicer has no such setting"; row.name ||= inWords(Object.keys(row.sets)[0]); return; }
@@ -427,6 +442,7 @@ function prepare(host) {
     forOne ??= new Set((await engine.call("describe", { object: { nozzle: 0, own: {} } })).settings.map((s) => s.key));
     const used = usedOn(everything()), several = used.length > 1 && takes(group, used.length), each = [];
     for (const row of rowsOf().filter((x) => !x.part)) {
+      if (row.is) { judge(row); continue; }
       const nozzle = row.filament === undefined ? -1 : several ? used.indexOf(row.filament) : 0;
       judge(row, several && nozzle >= 0 ? each[nozzle] ??= (await engine.call("describe", { nozzle })).settings : about.settings);
       // A filament that nothing is printed with any more.
@@ -441,7 +457,7 @@ function prepare(host) {
       if (!yes || row.part) continue;
       // It counts instead of what somebody has set, and of what another file says.
       for (const key of Object.keys(row.sets)) delete want.changes[key];
-      for (const other of rowsOf()) if (other !== row && !other.part && !rows.includes(other) && other.filament === row.filament && Object.keys(other.sets).some((key) => key in row.sets && key !== "acceleration_enabled")) other.on = false;
+      for (const other of row.is ? [] : rowsOf()) if (other !== row && !other.part && !rows.includes(other) && other.filament === row.filament && Object.keys(other.sets).some((key) => key in row.sets && key !== "acceleration_enabled")) other.on = false;
     }
     edit();
     await describe();
@@ -457,15 +473,15 @@ function prepare(host) {
     const box = (label, on, act) => el("input", { type: "checkbox", role: "switch", ariaLabel: label, checked: on, onchange: (e) => act(e.target.checked) });
     const heading = (title, rows, note) => [el("div", { class: "row part" }, el("h4", { class: "grow" }, title), box(`All: ${title}`, rows.every(isActive), (yes) => use(rows, yes))), note ? el("p", { class: "small muted" }, note) : null];
     const line = (r) => {
-      const whose = r.part ?? (names(r) || (r.plastic ? r.kind : "")), name = whose ? `${r.name}, ${r.part ? whose : `for ${whose}`}` : r.name;
-      return el("label", { class: "row said" }, el("span", { class: "grow" }, el("span", {}, r.name), whose ? el("span", { class: "muted" }, ` ${r.part ? "in" : "for"} ${whose}`) : null, el("span", { class: "small muted figures" }, `${r.theirs}, yours ${r.yours}`)), box(name, isActive(r), (yes) => use([r], yes)));
+      const whose = r.part ?? r.of ?? (names(r) || (r.plastic ? r.kind : "")), name = whose ? `${r.name}, ${r.part ?? r.of ? whose : `for ${whose}`}` : r.name;
+      return el("label", { class: "row said" }, el("span", { class: "grow" }, el("span", {}, r.name), whose ? el("span", { class: "muted" }, ` ${r.part ?? r.of ? "in" : "for"} ${whose}`) : null, el("span", { class: "small muted figures" }, r.yours ? `${r.theirs}, yours ${r.yours}` : r.theirs)), box(name, isActive(r), (yes) => use([r], yes)));
     };
     const who = only === null ? takers().flatMap((g) => g.stations).map((i) => host.machines()[i].name) : [];
     list.replaceChildren(...givens.flatMap((g) => {
       const rows = differ(g), part = rows.filter((r) => r.group === "part"), machine = rows.filter((r) => r.group === "machine"), out = cannot(g);
       return [
         givens.length > 1 ? el("h3", {}, g.name) : null,
-        ...(part.length ? heading("About the part", part, g.isFirst ? null : "Off, as they count for everything on the bed.") : []), ...part.map(line),
+        ...(part.length ? heading("About the part", part, g.isFirst || part.every((r) => r.is) ? null : "What counts for everything on the bed is off.") : []), ...part.map(line),
         ...(machine.length ? heading("About the printer and filament", machine, `Made for ${g.printer ? `“${g.printer}”` : "another printer"}, so they may not suit yours.${who.length > 1 && machine.some(isActive) ? ` They count for whichever printer takes it: ${who.slice(0, -1).join(", ")} or ${who.at(-1)}.` : ""}`) : []), ...machine.map(line),
         ...(out.length || g.code ? [el("div", { class: "row part" }, el("h4", {}, "Cannot be used here"))] : []),
         ...out.map((n) => el("div", { class: "said" }, el("div", {}, n.name), el("div", { class: "small muted" }, n.why))),
@@ -493,9 +509,9 @@ function prepare(host) {
       if (parts.some((p) => p.filament === null)) used.add(o.nozzle);
       for (const p of parts) if (p.role && !p.only && p.filament !== null) used.add(p.filament);
       if (!picture) continue;
-      if (picture.changed || !picture.has) {
+      if (picture.known !== picture.state || !picture.has) {
         picture.has = new Set(picture.data);
-        picture.changed = false;
+        picture.known = picture.state;
       }
       for (const dot of picture.has) if (dot >> 4) used.add((dot >> 4) - 1);
     }
@@ -517,6 +533,8 @@ function prepare(host) {
   function present(key) {
     const parts = seen(models.get(key)), one = parts.length === 1 && parts[0].filament === null && !parts[0].picture;
     const picture = one ? undefined : pictureOf(parts, view.gl.getParameter(view.gl.MAX_TEXTURE_SIZE));
+    // It counts how often it was painted on.
+    if (picture) picture.state = 1;
     if (picture === null) throw new Error("It is too large to be painted.");
     if (view.models.has(key)) view.removeModel(key);
     view.addModel(key, parts.length === 1 ? parts[0].triangles : joined(parts.map((p) => p.triangles)), picture);
@@ -543,18 +561,21 @@ function prepare(host) {
     remember(o.model);
     const parts = was.parts.map((p) => ({ ...p, picture: p.picture && { ...p.picture, data: p.picture.data.slice() } }));
     for (const p of parts) await load(p);
-    const key = enter(was.name, parts, { files: was.files, from: was.from });
+    const key = enter(was.name, parts, { files: was.files, from: was.from, rows: was.rows });
+    for (const p of pauses) if (p.on.has(o.model)) p.on.add(key);
     present(key);
     o.model = key;
   }
   /** Makes a part one that can be painted. `paint`: what its file says, by the number of a triangle, with numbers of filaments. */
-  async function primed(p, paint) {
-    const from = paint?.size ? shortened(p.triangles) : null;
+  async function primed(p, paint, marks = {}) {
+    const from = paint?.size || marks.held?.size || marks.seamed?.size ? shortened(p.triangles) : null;
     if (from) p.data = stlOf(from.triangles);
     if (from) p.file = "part.stl";
     const plain = await engine.call("add", { name: p.file, data: p.data.slice(0) }), { id, triangles, ...picture } = await engine.call("paintable", plain.id), base = dotOf(p.filament);
     for (const old of [plain.id, p.id]) if (old !== undefined) await engine.call("remove", old);
-    picture.data = from ? paintIn({ triangles, ...picture }, from, paint, (k) => (k < 0 ? base : dotOf(k)), base) : new Uint8Array(picture.width * picture.height).fill(base);
+    picture.data = new Uint8Array(picture.width * picture.height).fill(base);
+    if (paint?.size) paintIn({ triangles, ...picture }, from, paint, (k) => (k < 0 ? base : dotOf(k)), 240, picture.data);
+    for (const [kind, [mask, dots]] of Object.entries(MARKED)) if (marks[kind]?.size) paintIn({ triangles, ...picture }, from, marks[kind], dots, mask, picture.data);
     Object.assign(p, { id, triangles, picture });
   }
   const paintable = (o) => new Promise((ok, no) => inTurn(async () => {
@@ -578,17 +599,16 @@ function prepare(host) {
       if (which && !which(p.role ? -1 : i)) return;
       p.filament = k;
       if (p.role) return;
-      const [x, y, w, h] = p.spot;
-      for (let r = 0; r < h; r += 1) picture.data.fill(dotOf(k), (y + r) * picture.width + x, (y + r) * picture.width + x + w);
+      fillIn(picture, p.spot, dotOf(k));
     });
-    picture.changed = true;
+    picture.state += 1;
     view.showPicture(o.model);
   });
   /** Takes off what is painted on a model, so that each part is of its own filament again. */
   function wipe(o) {
     const { picture } = view.models.get(o.model);
-    for (const { spot: [x, y, w, h], filament } of seen(models.get(o.model))) for (let r = 0; r < h; r += 1) picture.data.fill(dotOf(filament), (y + r) * picture.width + x, (y + r) * picture.width + x + w);
-    picture.changed = true;
+    for (const { spot, filament } of seen(models.get(o.model))) fillIn(picture, spot, dotOf(filament));
+    picture.state += 1;
     view.showPicture(o.model);
   }
   /** Which part of a model is at a spot on it: the one of the triangle that is closest. */
@@ -622,9 +642,10 @@ function prepare(host) {
         continue;
       }
       if (p.role) { out.push({ last: -1 - i, id: p.id, nozzle: Math.max(0, set.indexOf(f)), role: p.role, own }); continue; }
-      if (p.picture && set.length > 1) {
+      const rest = marked(model.from);
+      if (p.picture && (set.length > 1 || rest)) {
         // Of the filaments only those of this bed have a number there.
-        const own = dotOf(p.filament), data = p.picture.data.map((dot) => (dot >> 4 && dot !== own ? (set.indexOf((dot >> 4) - 1) + 1) << 4 : 0));
+        const own = dotOf(p.filament), data = p.picture.data.map((dot) => dot & rest | (dot >> 4 && (dot & 240) !== own ? (set.indexOf((dot >> 4) - 1) + 1) << 4 : 0));
         await engine.call("picture", { id: p.id, data });
         // One that is painted over as a whole would print nothing of its own.
         if (data.some(Boolean)) { out.push({ last: i, id: p.id, nozzle: Math.max(0, set.indexOf(f)), own }); continue; }
@@ -676,7 +697,7 @@ function prepare(host) {
   }
   /** Makes one thing out of some models on the bed, where each is as in its file. Every model after the first gets a filament of its own. */
   function join(list) {
-    const [first] = list, taken = [], parts = [], from = list.map((o) => models.get(o.model).from).find(Boolean);
+    const [first] = list, taken = [], parts = [], from = list.map((o) => models.get(o.model).from).find(Boolean), rows = list.flatMap((o) => models.get(o.model).rows ?? []);
     for (const o of list) {
       const model = models.get(o.model);
       remember(o.model);
@@ -684,7 +705,7 @@ function prepare(host) {
       for (const k of usedOn([o])) taken.push({ k, kind: filaments[k].kind, colour: k ? filaments[k].colour : colour() });
       for (const p of model.parts) {
         const own = { ...p, name: p.name || model.name, filament: p.filament ?? o.nozzle };
-        if (own.picture) own.picture = { ...own.picture, data: own.picture.data.map((dot) => dot || dotOf(own.filament)) };
+        if (own.picture) own.picture = { ...own.picture, data: own.picture.data.map((dot) => (dot >> 4 ? dot : dot | dotOf(own.filament))) };
         parts.push(own);
       }
       models.delete(o.model);
@@ -692,7 +713,7 @@ function prepare(host) {
       for (const p of plates) if (p.includes(o)) p.splice(p.indexOf(o), 1);
     }
     if (usedOn(everything()).length || taken.length > 1) want.colour ||= there(want.kind) || "";
-    const key = enter(list.map((o) => o.name).join(" and "), parts, { files: true, from });
+    const key = enter(list.map((o) => o.name).join(" and "), parts, { files: true, from, rows });
     present(key);
     scene.objects = view.objects = plates[plate] ?? (plates[plate] = []);
     const o = scene.add(key, list.length > 2 ? `${first.name} and ${list.length - 1} more` : `${first.name} and ${list[1].name}`, first);
@@ -705,7 +726,7 @@ function prepare(host) {
     remember(o.model);
     for (const p of plates) if (p.includes(o)) { p.splice(p.indexOf(o), 1); scene.objects = view.objects = p; }
     for (const p of model.parts.filter((x) => !x.role)) {
-      const own = dotOf(p.filament), one = { ...p, filament: null, picture: p.picture && { ...p.picture, data: p.picture.data.map((dot) => (dot === own ? 0 : dot)) } }, key = enter(p.name, [one], { from: model.from });
+      const own = dotOf(p.filament), one = { ...p, filament: null, picture: p.picture && { ...p.picture, data: p.picture.data.map((dot) => ((dot & 240) === own ? dot & REST : dot)) } }, key = enter(p.name, [one], { from: model.from });
       present(key);
       scene.add(key, p.name, { ...o, nozzle: p.filament ?? o.nozzle });
     }
@@ -754,7 +775,7 @@ function prepare(host) {
       for (const [key, { parts }] of models) {
         const { picture } = view.models.get(key);
         for (const p of parts) if (p.filament !== null) p.filament = 0;
-        if (picture) { picture.data = picture.data.map((dot) => (dot >> 4 ? dotOf(0) : 0)); picture.changed = true; view.showPicture(key); }
+        if (picture) { picture.data = picture.data.map((dot) => dot & REST | (dot >> 4 ? dotOf(0) : 0)); picture.state += 1; view.showPicture(key); }
       }
     }
     dress();
@@ -971,6 +992,30 @@ function prepare(host) {
       draw();
     });
   }
+  /** How a thing's own heights are on the bed: how much of a millimetre one of the file is and where its bottom is, or nothing if it was laid on another side. */
+  const upright = (o) => (Math.abs(o.turn[6]) < 1e-6 && Math.abs(o.turn[7]) < 1e-6 && o.turn[8] > 0 ? [o.turn[8], o.at[2]] : null);
+  const rowsFor = (o, is) => (models.get(o.model).rows ?? []).filter((r) => r.is === is && isActive(r));
+  /** Whether what a file says by the height does not go for a thing any more. */
+  const isTurned = (o) => !upright(o) && (rowsFor(o, "pause").length > 0 || rowsFor(o, "layers").length > 0);
+  /** Where the print of some models waits: `[{ z, note, row, own }]`, from below. */
+  function waits(objects) {
+    const out = new Map(), put = (z, note, more) => { const key = `${z.toFixed(2)} ${noteOf(note)}`; if (!out.has(key)) out.set(key, { z, note, ...more }); };
+    for (const o of objects) { const by = upright(o); if (by) for (const row of rowsFor(o, "pause")) put(row.z * by[0] + by[1], row.note, { row }); }
+    for (const own of pauses) if (objects.some((o) => own.on.has(o.model))) put(own.z, own.note, { own });
+    return [...out.values()].sort((a, b) => a.z - b.z);
+  }
+  /**
+   * How thick each layer after the first is to be, if a file says so of something on the bed: everything there has the same
+   * layers, so each is as thin as the most careful of them wants it.
+   */
+  function layersFor(g, objects, first, usual) {
+    if (g.bed.belt) return null;
+    const own = objects.map((o) => ({ high: o.high[2], by: upright(o), layers: rowsFor(o, "layers").flatMap((r) => r.thing.layers) }));
+    if (!own.some((o) => o.by && o.layers.length)) return null;
+    const [most, least] = [g.nozzle * 0.8, Math.max(g.finest, 0.01)];
+    const thick = (z) => Math.min(...own.filter((o) => o.high > z).flatMap(({ by, layers }) => (by && layers.length ? layers.map((l) => thickAt(l.profile, (z - by[1]) / by[0])) : [usual])), most);
+    return layersBy((z) => Math.max(least, thick(z)), first, Math.max(...own.map((o) => o.high)), own.flatMap((o) => o.layers).reduce((n, l) => Math.min(n, l.least), 1));
+  }
   /** Which of some models fit into each other as they are in their files. */
   function fitting(list) {
     if (list.length < 2 || list.length > 12) return [];
@@ -982,13 +1027,22 @@ function prepare(host) {
   /** Puts what is in a 3MF file on the bed, each thing with its parts and their filaments. Gives the last. */
   async function unpack({ things, filaments: theirs, left, said }, name, isFirst) {
     const { of, none } = takeOver(theirs, isFirst), keys = [];
-    const from = said && given3mf(said, things.filter((t) => t.like === undefined).flatMap((t) => t.parts), theirs.length);
+    const own = things.filter((t) => t.like === undefined), has = (kind) => own.some((t) => t.parts.some((p) => !p.role && p[kind]?.size));
+    const more = [
+      // They count if the file has supports at all.
+      has("held") ? { is: "held", name: "Painted supports", says: "Where it is painted", isOff: said && !isHeldBy(said) } : null,
+      has("seamed") ? { is: "seamed", name: "Painted seams", says: "Where it is painted" } : null,
+      ...own.filter((t) => t.layers.length).map((t) => ({ is: "layers", thing: t, name: "Layers of different height", says: t.layers.map((l) => spanOfLayers(l.profile)).join(", "), ...(own.length > 1 ? { of: t.name } : {}) })),
+      ...own.flatMap((t) => t.pauses.map((p) => ({ is: "pause", thing: t, ...p, name: `Pause ${plain(p.z, 2)} mm up`, says: noteOf(p.note) || "It waits for you", ...(own.length > 1 && own.some((o) => o !== t && o.pauses.length !== t.pauses.length) ? { of: t.name } : {}) }))),
+    ].filter(Boolean).map((r) => ({ ...r, group: "part", sets: {} }));
+    const from = said || more.length ? said ? given3mf(said, own.flatMap((t) => t.parts), theirs.length) : { by: "", printer: "", rows: [], none: [], code: false } : null;
     if (from) {
+      from.rows.push(...more);
       // Of its filaments those count that something is printed with, by our numbers.
       const lone = theirs.findIndex((f) => f.area > 0), known = new Set();
       from.rows = from.rows.filter((r) => {
         if (r.plastic) r.kind = theirs[r.filament ?? Math.max(0, lone)]?.kind;
-        Object.assign(r, { isFirst, on: r.group ? r.group === "part" && isFirst : undefined });
+        Object.assign(r, { isFirst, on: r.group ? r.group === "part" && (isFirst || !!r.is) && !r.isOff : undefined });
         if (r.filament === undefined || r.part) return true;
         if (!(theirs[r.filament]?.area > 0)) return false;
         r.filament = none ? 0 : of.get(r.filament) ?? 0;
@@ -1001,16 +1055,20 @@ function prepare(host) {
     for (const [i, thing] of things.entries()) {
       const called = thing.name.replace(/\.[^.]+$/, "").trim() || name;
       if (thing.like === undefined) {
-        let parts = thing.parts.filter((p) => !none || p.isOnlySaid || p.role !== "change").map((p) => ({ name: p.name, file: "part.stl", given: p.given, only: p.isOnlySaid, triangles: p.triangles, filament: none ? null : of.get(p.filament) ?? 0, role: p.role, paint: none ? new Map() : new Map([...p.paint].map(([t, pieces]) => [t, pieces.map((x) => ({ ...x, state: x.state < 0 ? -1 : of.get(x.state) }))])) }));
+        let parts = thing.parts.filter((p) => !none || p.isOnlySaid || p.role !== "change").map((p) => ({ name: p.name, file: "part.stl", given: p.given, only: p.isOnlySaid, triangles: p.triangles, filament: none ? null : of.get(p.filament) ?? 0, role: p.role, held: p.held, seamed: p.seamed, paint: none ? new Map() : new Map([...p.paint].map(([t, pieces]) => [t, pieces.map((x) => ({ ...x, state: x.state < 0 ? -1 : of.get(x.state) }))])) }));
         // Without colours, or settings for one of them, it is one.
         const solid = parts.filter((p) => !p.role);
-        if (none && !solid.some((p) => p.given?.length)) parts = [{ ...solid[0], triangles: joined(solid.map((p) => p.triangles)) }, ...parts.filter((p) => p.role)];
-        for (const p of parts) {
-          const { paint } = p;
-          delete p.paint;
-          if (paint.size) await primed(p, paint); else { p.data = stlOf(p.triangles); await load(p); }
+        if (none && !solid.some((p) => p.given?.length)) {
+          // What is painted on them stays where it is.
+          const starts = solid.map((_, i) => solid.slice(0, i).reduce((n, p) => n + p.triangles.length / 9, 0)), all = (kind) => new Map(solid.flatMap((p, i) => [...p[kind] ?? []].map(([t, pieces]) => [t + starts[i], pieces])));
+          parts = [{ ...solid[0], triangles: joined(solid.map((p) => p.triangles)), held: all("held"), seamed: all("seamed") }, ...parts.filter((p) => p.role)];
         }
-        keys[i] = enter(called, parts, { from });
+        for (const p of parts) {
+          const { paint, held, seamed } = p;
+          for (const kind of ["paint", "held", "seamed"]) delete p[kind];
+          if (!p.role && (paint.size || held?.size || seamed?.size)) await primed(p, paint, { held, seamed }); else { p.data = stlOf(p.triangles); await load(p); }
+        }
+        keys[i] = enter(called, parts, { from, rows: more.filter((r) => r.thing === thing) });
         present(keys[i]);
       } else keys[i] = keys[thing.like];
       last = scene.add(keys[i], things.length > 1 || thing.name ? called : name);
@@ -1131,8 +1189,13 @@ function prepare(host) {
           if (tower) at = things.at(-1);
           const pieces = [];
           for (const o of on) pieces.push(...await piecesOfModel(o, set));
-          const made = await engine.call("slice", pieces);
+          const layers = layersFor(g, on, of("layer_height_0"), of("layer_height"));
+          // Cura leaves a thin rim of supports where somebody has painted that there be none, and has seams only at corners.
+          const { files: [file] } = await engine.call("slice", { objects: pieces, layers: layers ?? [], free: 0.4, seams: true });
+          const made = { ...file, ...await engine.call("path", 0) };
           made.gcode = await engine.call("gcode");
+          // Those of a raft are not counted, and lift the rest.
+          made.lifts = of("layer_height_0");
           if (set.length > 1) {
             const flip = g.bed.belt && of("machine_belt_flip_x") ? 1 : -1, half = g.machine[0] / 2;
             made.changes = dye(made.path, made.gcode, g.bed.belt ? (x, up, along) => [flip * (x - half), along - up * Math.cos(LEAN)] : (x, y) => [x - middle[0], y - middle[1]]);
@@ -1143,7 +1206,7 @@ function prepare(host) {
             made.gcode = all;
           }
           if (g !== group) delete made.path;
-          made.height = of("layer_height");
+          made.height = Math.max(of("layer_height"), ...layers ?? []);
           results.push({ ...made, group: g, plate: i, set, tower: at });
         }
       }
@@ -1176,6 +1239,55 @@ function prepare(host) {
     room();
     core.load(made.path, made.pathLayers, made.height);
   }
+  const layersOf = (r) => (r.layersIn ??= layersIn(r.gcode));
+  /** Before which layers of a file it waits: `[{ layer, note, … }]`. One above the last layer comes to nothing. */
+  function pausesOf(r) {
+    const layers = layersOf(r), raised = (layers[0]?.top ?? 0) - r.lifts;
+    return waits(plates[r.plate]).map((p) => ({ ...p, layer: layerOver(layers, p.z + raised) })).filter((p) => p.layer > 0);
+  }
+  const shownNow = () => results.find((r) => r.group === group && r.plate === plate);
+  /** Says at the layers where it waits, and keeps the button that adds one up to date. */
+  function markPauses() {
+    const r = shownNow(), all = stage === "done" && r ? pausesOf(r) : [];
+    for (const old of [...$("scrub").querySelectorAll(".wait")]) old.remove();
+    for (const p of all) $("scrub").append(el("i", { class: "wait", style: `bottom:${100 * p.layer / core.count}%` }));
+    if (stage === "done" && r) $("core").setAttribute("aria-valuetext", `Layer ${core.layer + 1} of ${core.count}, ${plain(layersOf(r)[core.layer]?.top ?? 0, 2)} mm`);
+    const b = $("pause-here");
+    if (!b || !r) return;
+    const next = core.layer + 1, isInside = next < layersOf(r).length;
+    b.disabled = isInside ? all.some((p) => p.layer === next) : layersOf(r).length < 2;
+    b.textContent = isInside ? `Pause after layer ${next}` : "Add a pause";
+    $("pause-how").hidden = !isInside || b.disabled;
+  }
+  function addPause() {
+    const r = shownNow(), layers = layersOf(r), { top } = layers[core.layer];
+    // Above the last there is nothing to wait for: it begins with one in the middle.
+    if (core.layer + 1 >= layers.length) { core.set(Math.floor(layers.length / 2) - 1); return; }
+    const p = { z: top - (layers[0].top - r.lifts), note: "", on: new Set(plates[plate].map((o) => o.model)) };
+    pauses.push(p);
+    draw();
+    const field = document.querySelector(`[data-pause="${pauses.length - 1}"]`);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "nearest" });
+  }
+  /** What the print waits for, below what it takes: each can be told what to do then, or taken out. */
+  function pausesShown(rs) {
+    const all = rs.flatMap((r) => pausesOf(r).map((p) => ({ ...p, r }))), many = plates.length > 1;
+    const ids = only !== null ? [only] : [...new Set(results.map((r) => r.group))].flatMap((g) => g.stations), beds = ids.filter((i) => groups.find((g) => g.stations.includes(i))?.heated).map((i) => host.machines()[i]);
+    const cold = beds.filter((m) => !m.rests);
+    return [
+      el("div", { class: "waits" }, ...all.map((p) => {
+        const time = duration(layersOf(p.r)[p.layer].time), where = `${many ? `Bed ${p.r.plate + 1}, ` : ""}after layer ${p.layer}, ${plain(p.z, 2)} mm up, ${time} in`;
+        const field = el("input", { type: "text", maxLength: 80, value: noteOf(p.note), placeholder: "What to do then: put in a magnet", ariaLabel: `What to do ${where}`, onchange: (e) => { const note = noteOf(e.target.value); if (p.row) { p.row.note = note; p.row.says = note || "It waits for you"; } else p.own.note = note; } });
+        if (p.own) field.dataset.pause = pauses.indexOf(p.own);
+        return el("div", { class: "wait-row" }, el("div", { class: "grow" }, el("p", { class: "small" }, `Pause ${where}`), field), el("button", { class: "round small", ariaLabel: "Do not pause there", onclick: () => { if (p.row) p.row.on = false; else pauses = pauses.filter((x) => x !== p.own); draw(); } }, "×"));
+      })),
+      all.length && value("material_bed_temperature") > 0 && cold.length ? el("p", { class: "small muted" }, `If nobody comes within 10 minutes, the nozzle goes off, and the bed${cold.length < beds.length ? ` of ${cold.map((m) => m.name).join(" and ")}` : ""} with it. A part can come loose from a cold bed. ${host.has(1, 6) ? " To keep it warm, set “Bed while a print waits” in the printer's menu." : ""}`) : null,
+      ...[...new Set(rs.flatMap((r) => waits(plates[r.plate]).length - pausesOf(r).length > 0 ? [r.plate] : []))].map(() => el("p", { class: "small muted" }, "A pause above the last layer is left out.")),
+      el("div", { class: "actions" }, el("button", { class: "quiet small", id: "pause-here", onclick: addPause }, "Add a pause")),
+      el("p", { class: "small muted", id: "pause-how" }, "Slide on the left to another layer."),
+    ];
+  }
   /** Back to the models: what was sliced no longer holds. */
   function edit() {
     if (stage !== "done") return;
@@ -1201,14 +1313,14 @@ function prepare(host) {
     stage = "sending";
     sent = 0;
     draw();
-    const name = names(), total = results.reduce((n, r) => n + r.gcode.length, 0);
+    const name = names(), files = results.map((r) => woven(r.gcode, layersOf(r), pausesOf(r))), total = files.reduce((n, f) => n + f.length, 0);
     let before = 0;
     try {
       const parts = plates.map((_, i) => ({ name: plates.length > 1 ? `Bed ${i + 1} of ${plates.length}` : name, copies: 1, files: [], wish: wishOf(i) }));
-      for (const r of results) {
+      for (const [k, r] of results.entries()) {
         const title = `${name}${plates.length > 1 ? ` ${r.plate + 1}` : ""}${r.group.model ? ` ${r.group.model}` : ""}.gcode`;
-        parts[r.plate].files.push(await host.send(title, r.gcode, (some) => { sent = (before + some * r.gcode.length) / total; bar(); }, only === null ? r.group.stations : [only]));
-        before += r.gcode.length;
+        parts[r.plate].files.push(await host.send(title, files[k], (some) => { sent = (before + some * files[k].length) / total; bar(); }, only === null ? r.group.stations : [only]));
+        before += files[k].length;
       }
       if (over) return;
       await host.queue({ name, copies, parts });
@@ -1266,7 +1378,7 @@ function prepare(host) {
         : colours.length || severalCan() ? chips("Colour", [["", "Any"], ...colours.map((c) => [c, "", { class: "colour", style: `background:${c}`, ariaLabel: host.colour(c) }]), ...(severalCan() ? [[null, "Several"]] : [])], want.colour, (c) => { if (c === null) return openColours(); want.colour = c; dress(); edit(); draw(); }) : null,
       heights.length ? chips("Layers", [...(chosen === undefined ? [[undefined, `${plain(thick, 2)} mm`]] : []), ...heights.map((h) => [h.q, `${plain(h.height, 2)} mm`, { title: h.name }])], chosen, (q) => q !== undefined && set(() => { want.quality = q; delete want.changes.layer_height; for (const r of rowsOf()) if ("layer_height" in r.sets) r.on = false; })(), chosen === heights[0].q && heights.length > 1 ? "Finest, and slowest" : null) : null,
       chips("Strength", STRENGTHS.some(([v]) => v === infill) ? STRENGTHS : [[infill, `${plain(infill, 1)}% infill`], ...STRENGTHS], infill, (v) => change("infill_sparse_density", v)),
-      chips("Supports", [[false, "None"], [true, "Where it hangs"]], support, (v) => change("support_enable", v), air > 25 ? "The striped sides would be printed on air. Turn it, or add supports." : null),
+      chips("Supports", [[false, "None"], [true, "Where it hangs"], ...(heldRows().length ? [["painted", "Only where painted"]] : [])], !support && heldRows().some((r) => r.on) ? "painted" : support, (v) => { for (const r of heldRows()) if (v !== true) r.on = v === "painted"; change("support_enable", v === true); }, air > 25 && !heldRows().some((r) => r.on) ? "The striped sides would be printed on air. Turn it, or add supports." : null),
       able.length > 1 ? chips("Printer", [[null, "First free"], ...able.map(([i, s]) => [i, s.name])], only, (i) => { only = i; inTurn(async () => { edit(); await chooseGroup(); arrange(); view.frame(); draw(); }); }) : null,
       el("div", { class: "actions" }, button(changed ? `More settings, ${changed} changed` : "More settings", () => settings.open()), everything().length > 1 ? button("Tidy up", () => { edit(); arrange(); view.frame(); draw(); }) : null,
         // Their files may know where they belong.
@@ -1298,6 +1410,8 @@ function prepare(host) {
       el("div", { class: "row", style: "margin-top:.7rem" }, el("div", { class: "grow" }, "How many"),
         el("span", { class: "stepper" }, el("button", { onclick: step(-1), ariaLabel: "Fewer" }, "−"), el("output", {}, String(copies)), el("button", { onclick: step(1), ariaLabel: "More" }, "+"))),
       ...notes.map((n) => el("p", { class: "small danger", style: "margin-top:.4rem" }, n)),
+      ...everything().filter(isTurned).map((o) => el("p", { class: "small danger", style: "margin-top:.4rem" }, `${o.name} lies on another side than in its file, so the layers and pauses that it has there are left out.`)),
+      ...(group.bed.belt ? [] : pausesShown(mine)),
     ];
   }
   function draw() {
@@ -1324,6 +1438,7 @@ function prepare(host) {
     else if (colouring) put([], button("Done", () => pick(null), true));
     else put(edits(), button("Add a model", () => $("prep-file").click()), button("Slice", slice, true));
     bar();
+    markPauses();
     $("beds").hidden = plates.length < 2;
     $("beds").replaceChildren(...plates.map((_, i) => {
       const b = el("button", { onclick: () => { if (stage === "done") look(i); else show(i); frameAll(); draw(); } }, `Bed ${i + 1}`);
@@ -1364,13 +1479,14 @@ function prepare(host) {
   scene.objects = view.objects = plates[0];
   if (group) view.bed = group.bed;
   settings = new Settings(change);
-  core = new Core((l) => { view.layer = l; view.draw(); });
+  core = new Core((l) => { view.layer = l; view.draw(); markPauses(); });
   const painter = new Brush(view, paintable);
   // Whoever paints wants to see what: the rest makes room.
   let colouring = false;
   const shown = (which) => { if (colouring === (which === "paint")) return; colouring = !colouring; root.classList.toggle("colouring", colouring); draw(); if (colouring) view.frame(); };
   painter.painted = mixed;
   painter.wipe = wipe;
+  painter.stopped = marks;
   tools = new Buttons({
     view, scene, remove, pick, painter,
     filaments: { list: choosable, index: indexOf, of: (o) => { const used = usedOn([o]); return models.get(o.model).parts.some((p) => p.filament === null) ? o.nozzle : used.length === 1 ? used[0] : null; }, set: (o, k) => { fill(o, k); inTurn(mixed); }, parts: (o) => seen(models.get(o.model)).length },

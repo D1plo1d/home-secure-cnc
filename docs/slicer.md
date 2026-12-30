@@ -16,7 +16,7 @@ page has the same interface and slices nothing: it reads STEP files (`web/step`)
 ## Which slicers run
 
 A slicer says the oldest version of the interface that it can do with. Firmware says which
-versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.5.0): the newest that it knows of
+versions its app has (`INTERFACES` in `crates/hs-slicer`, now 1.6.0): the newest that it knows of
 each major version that it still speaks. A slicer runs if the app has **the same major version,
 and at least the minor and patch that the slicer needs**.
 
@@ -44,7 +44,7 @@ What a slicer does not know it passes over; the app answers what it does not kno
 [reading other files](#reading-other-files), and what a mill needs: `spindle` of a machine, `stock` and
 `thick` in `on`, and `does` with depths and with layers. 1.3.0 has machines with a `needle`, and `at`. 1.4.0
 has `sees`: which cameras a machine finds its way by. 1.5.0 has `places` and `shares` of a machine, and `byHand` in
-a wish.
+a wish. 1.6.0 has `rests` of a machine.
 
 ## Which slicer a printer has
 
@@ -141,7 +141,7 @@ can do with. The app looks in its own version first, and then in each minor belo
 `web/slicer/update.sh` after one to [cura-wasm](https://github.com/D1plo1d/cura-wasm). CI checks
 that it is of what is in the source.
 
-## The interface, version 1.5.0
+## The interface, version 1.6.0
 
 The page runs in `<iframe sandbox="allow-scripts">`, over the whole of the app. Its content
 security policy allows its own scripts and styles, WebAssembly, and workers, pictures and fonts
@@ -150,7 +150,7 @@ from `blob:` or `data:`. It has no network, no storage and no cookies.
 Once it is loaded the app sends it one message, with a port:
 
 ```js
-window.postMessage({ homeSecureSlicer: "1.5.0" }, "*", [port])
+window.postMessage({ homeSecureSlicer: "1.6.0" }, "*", [port])
 ```
 
 That is the version that the app has, of the major version that the slicer needs. Everything else
@@ -205,6 +205,7 @@ A machine is found by its place in the list:
 | `heat` | the hottest that the nozzle and the bed may be, in °C; 0 for none |
 | `loaded` | what is in it, if known: `{ kind, colour, called }`, such as `PLA`, `#2f6fc4`, `blue` |
 | `places` | if there are several that filament comes from: a list of `{ name, loaded }`, such as `Head 2` |
+| `rests` | how warm its bed stays when a print has waited for 10 minutes, in °C: 0 if it goes off |
 | `shares` | all of those end in one nozzle, as with a changer; otherwise each has its own |
 | `idle` | it is doing nothing now |
 | `profile` | the text that this slicer has kept for it, or empty |
