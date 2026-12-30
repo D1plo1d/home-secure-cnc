@@ -19,8 +19,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use hs_boards::Wiring;
 use hs_cnc::{
-    Answer, Ask, BED, Command, Ended, Extra, FEEDS, Kind, NOZZLE, Place, Profile, Reason, Refusal,
-    Rule, SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections, setting,
+    Answer, Ask, BED, Bed, Command, Ended, Extra, FEEDS, Kind, NOZZLE, Place, Profile, Reason,
+    Refusal, Rule, SCREWS, Settings, Shaken, State, Status, What as Is, Wrong, extra_sections,
+    setting,
 };
 use hs_macro::{Finding, Macros, While};
 use hs_shake::Finder;
@@ -45,15 +46,19 @@ pub trait Drive {
     fn place(&self) -> Option<Place> {
         None
     }
-    /// Goes back to there: `hs_cnc::Controller::return_to`.
-    fn return_to(&mut self, _place: &Place) -> Result<(), Refusal> {
+    /// Goes back to there: `hs_cnc::Controller::return_to`. `heights`: how high its bed is where it was measured, for
+    /// `Controller::bed_heights`.
+    fn return_to(&mut self, _place: &Place, _heights: &[f32]) -> Result<(), Refusal> {
         Err(Refusal::CannotDo)
     }
     /// Takes its nozzle off the print, if it is still at least so many °C:
     /// `hs_cnc::Controller::put_aside`.
-    fn put_aside(&mut self, _place: &Place, _warm: f32) -> Result<(), Refusal> {
+    fn put_aside(&mut self, _place: &Place, _heights: &[f32], _warm: f32) -> Result<(), Refusal> {
         Err(Refusal::CannotDo)
     }
+    /// How high its bed is where it was measured, if that is another than the one that is known:
+    /// `hs_cnc::Controller::bed_measured`.
+    fn bed_measured(&self, _known: Option<u16>, _take: &mut dyn FnMut(u16, &Bed, &[f32])) {}
     /// What it has to know of a macro before its job can go on: `hs_cnc::Controller::asks`.
     fn asks(&self) -> Option<Ask> {
         None
@@ -1566,6 +1571,9 @@ impl<F: Files> Shop<F> {
         let station = &mut self.stations[i];
         let mut lines = Vec::new();
         let mut last = None;
+        drive.bed_measured(station.macros.knows_measured(), &mut |no, bed, heights| {
+            station.macros.measured(no, bed, heights);
+        });
         // It may ask for more at once, but the queue has to go on as well.
         for _ in 0..8 {
             let ask = drive.asks().filter(|ask| last != Some(ask.id));

@@ -7,7 +7,7 @@ use crate::{
     FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan,
     SCREWS, SKEWS, Shakes, Skew, Swelling, Twist,
 };
-use hs_motion::{EngineConfig, Shaper};
+use hs_motion::{Bed, Curve, EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,6 +264,8 @@ pub struct More {
     /// How much filament a job may push for each millimetre that the head goes, what is little enough
     /// at any rate, and the most without going anywhere, in millimetres.
     pub pushes: [f32; 3],
+    /// Where the bed cannot be felt: from which corner to which. There it is as high as around that.
+    pub faults: [Option<[[f32; 2]; 2]>; FAULTS],
     /// How a probe's pin is treated, if it has one: [`Profile::pin`].
     pub pin: PinHow,
 }
@@ -304,6 +306,7 @@ impl More {
         goes_back: false,
         pushes: [f32::MAX; 3],
         pin: PinHow::USUAL,
+        faults: [None; FAULTS],
     };
 }
 
@@ -322,6 +325,54 @@ pub struct BedArea {
     pub across: [f32; 2],
     /// Where it counts as neither high nor low, X and Y, in millimetres.
     pub zero: Option<[f32; 2]>,
+    /// What is in between those places, and what the bed is followed to further up.
+    pub curve: Curve,
+    /// See [`Bed::target`](hs_motion::Bed).
+    pub target: Option<f32>,
+    /// How far a round bed is measured from the middle of all that.
+    pub round: Option<f32>,
+}
+
+/// The most parts of a bed that are not to be felt: `faulty_region_1_min` and so on.
+pub const FAULTS: usize = 8;
+
+impl BedArea {
+    /// The same with its places as far apart as Klipper has them, which is in hundredths of a millimetre. For once: that
+    /// of that may be another.
+    #[must_use]
+    pub fn stepped(mut self) -> Self {
+        // As it was written: it is a hundredth less for Klipper if it is a hair less than that.
+        let said = |at: f32| libm::round(f64::from(at) * 1e4) / 1e4;
+        let apart = |i: usize| {
+            let long = said(self.max[i]) - said(self.min[i]);
+            let apart = long / (self.count[i] - 1).max(1) as f64;
+            (libm::floor(apart * 100.0) / 100.0) as f32
+        };
+        let apart = [apart(0), apart(1)];
+        for i in 0..2 {
+            let long = apart[self.round.map_or(i, |_| 0)] * (self.count[i] - 1) as f32;
+            if self.round.is_some() {
+                let middle = (self.min[i] + self.max[i]) / 2.0;
+                (self.min[i], self.max[i]) = (middle - long / 2.0, middle + long / 2.0);
+            } else {
+                self.max[i] = self.min[i] + long;
+            }
+        }
+        self
+    }
+
+    /// The same for what follows it.
+    pub fn bed(&self) -> Bed {
+        Bed {
+            min: self.min,
+            max: self.max,
+            count: self.count.map(|count| count as u16),
+            curve: self.curve,
+            fade: self.fade,
+            target: self.target,
+            shift: [0.0; 3],
+        }
+    }
 }
 
 /// What says whether there is filament.

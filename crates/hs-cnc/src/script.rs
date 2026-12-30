@@ -234,7 +234,15 @@ impl Names {
             (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
-            (has("bed_mesh]"), &["BED_MESH_CALIBRATE"]),
+            (
+                has("bed_mesh]"),
+                &[
+                    "BED_MESH_CALIBRATE",
+                    "BED_MESH_PROFILE",
+                    "BED_MESH_OUTPUT",
+                    "BED_MESH_MAP",
+                ],
+            ),
             (
                 has("delta_calibrate]"),
                 &["DELTA_CALIBRATE", "DELTA_ANALYZE"],
@@ -352,6 +360,8 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// See [`Status::meshed`](crate::Status).
+    pub meshed: u16,
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -436,6 +446,7 @@ impl Stands {
             filament: None,
             paused: false,
             follows: false,
+            meshed: 0,
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],

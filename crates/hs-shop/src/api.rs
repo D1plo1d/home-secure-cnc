@@ -1640,6 +1640,7 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::Cold => "cold",
         Trouble::TooMuch => "too much",
         Trouble::TooFast => "too fast",
+        Trouble::Fades => "fades",
         Trouble::TooHot => "too hot",
         Trouble::CannotDo => "cannot",
         Trouble::NoTouch => "no touch",

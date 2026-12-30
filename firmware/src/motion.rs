@@ -37,11 +37,12 @@ use esp_hal::uart::{self, AnyUart, Uart};
 use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
-    BUTTONS, CHIP, Controller, Driven, FEELERS, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Motor, NOTES, Notes, Ohms, Outputs, PinSays, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
-    SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
+    BUTTONS, CHIP, Controller, Driven, FEELERS, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS,
+    MORE_SWITCHES, Motor, NOTES, Notes, Ohms, Outputs, PinSays, Profile, Refusal, Rule, SENSE_PINS,
+    SENSORS, SLOTS, SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor,
+    What,
 };
-use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
+use hs_motion::{Along, FOLLOWED, Motors, Owns, Plans, SLOT_HZ};
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::link::{Link, PIECE, micros};
@@ -382,17 +383,19 @@ fn owns() -> Owns {
     Owns::new(
         outside(core::iter::once(Plans::new(along))),
         outside(core::iter::once(Motors::new(past))),
+        outside((0..FOLLOWED).map(|_| 0.0)),
     )
 }
 
 /// Room for what is noted while the nozzle feels the bed.
 #[inline(never)]
 fn notes() -> Notes {
-    let [at, felt, heard] = NOTES;
+    let [at, felt, heard, bed] = NOTES;
     (
         outside((0..at).map(|_| 0.0)),
         outside((0..felt).map(|_| (0.0, 0.0))),
         outside((0..heard).map(|_| (0, 0.0, 0.0))),
+        outside((0..bed).map(|_| 0.0)),
     )
 }
 
@@ -1049,6 +1052,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let mut had_job = false;
     // What the other core has been asked last.
     let mut asked = None;
+    let mut said_bed = None;
     // Whether an accelerometer on a board of its own measures.
     let mut shakes = false;
 
@@ -1275,7 +1279,7 @@ fn run(parts: MotionParts, link: &'static Link) {
             powers.spare.gate(controller.may_light());
             link.answer(answer, controller.status());
         }
-        if let Some((place, warm)) = link.back_to() {
+        if let Some((place, warm)) = link.back_to(controller.bed_heights()) {
             let answer = match warm {
                 None => controller.return_to(&place),
                 Some(warm) => controller.put_aside(&place, warm),
@@ -1291,6 +1295,13 @@ fn run(parts: MotionParts, link: &'static Link) {
             if !controller.work() {
                 break;
             }
+        }
+        // It is to know that before it works out what a macro comes to.
+        if let Some((no, bed, heights)) = controller.bed_measured()
+            && said_bed != Some(no)
+        {
+            said_bed = Some(no);
+            link.say_bed(no, &bed, heights);
         }
         // What a macro comes to the other core works out.
         match controller.asks() {

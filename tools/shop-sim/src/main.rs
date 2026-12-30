@@ -114,12 +114,20 @@ impl Drive for Rig {
     fn place(&self) -> Option<Place> {
         self.machine.controller.place()
     }
-    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, place: &Place, heights: &[f32]) -> Result<(), Refusal> {
+        self.machine.controller.bed_heights()[..heights.len()].copy_from_slice(heights);
         self.machine.controller.return_to(place)?;
         self.ahead.begin(place.len);
         Ok(())
     }
-    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+    fn bed_measured(&self, known: Option<u16>, take: &mut dyn FnMut(u16, &hs_cnc::Bed, &[f32])) {
+        let measured = self.machine.controller.bed_measured();
+        if let Some((no, bed, heights)) = measured.filter(|(no, ..)| known != Some(*no)) {
+            take(no, &bed, heights);
+        }
+    }
+    fn put_aside(&mut self, place: &Place, heights: &[f32], warm: f32) -> Result<(), Refusal> {
+        self.machine.controller.bed_heights()[..heights.len()].copy_from_slice(heights);
         self.machine.controller.put_aside(place, warm)
     }
     fn asks(&self) -> Option<Ask> {

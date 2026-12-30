@@ -15,7 +15,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use hs_cnc::{Stands, Told};
+use hs_cnc::{BedArea, Stands, Told};
 
 use crate::coil::Coil;
 use crate::value::{Error, Value, fail};
@@ -86,8 +86,8 @@ pub(crate) struct Round {
     lift: f64,
     /// What the probe is told, or somebody is asked at each.
     feels: Option<String>,
-    /// For a mesh its rows and columns, and what is said of where it is.
-    mesh: Option<(Vec<[usize; 2]>, String)>,
+    /// For a mesh which place of it each of them is for, and where it is.
+    mesh: Option<(Vec<usize>, BedArea)>,
 }
 
 #[derive(Clone, Debug)]
@@ -623,58 +623,16 @@ impl Macros {
     /// `BED_MESH_CALIBRATE METHOD=manual`.
     pub(crate) fn mesh_by_hand(&mut self, line: &str) -> Result<(), Error> {
         const SECTION: &str = "bed_mesh";
-        let pair = |key: &str| -> Option<[f64; 2]> {
-            let all = told(line, &key.to_uppercase()).ok();
-            let all = match &all {
-                Some(all) => all.split(',').map(|v| v.trim().parse().ok()).collect(),
-                None => self.numbers(SECTION, key),
-            };
-            match all.as_deref() {
-                Some([one]) => Some([*one, *one]),
-                Some([a, b, ..]) => Some([*a, *b]),
-                _ => None,
-            }
-        };
-        let radius = pair("mesh_radius").map(|[radius, _]| radius);
-        let (min, max, count) = match radius {
-            Some(r) => {
-                let [x, y] = pair("mesh_origin").unwrap_or([0.0; 2]);
-                let count = pair("round_probe_count").unwrap_or([5.0; 2]);
-                (Some([x - r, y - r]), Some([x + r, y + r]), count)
-            }
-            None => {
-                let count = pair("probe_count").unwrap_or([3.0; 2]);
-                (pair("mesh_min"), pair("mesh_max"), count)
-            }
-        };
-        let most = hs_cnc::MESH as f64;
-        let (Some(min), Some(max)) = (min, max) else {
+        let Some((area, faults)) = self.meshes.area else {
             return fail("[bed_mesh] does not say where it is");
         };
-        if count.iter().any(|count| !(2.0..=most).contains(count)) {
-            return fail(format!("BED_MESH_CALIBRATE: 2 to {most} places each way"));
-        }
-        let count = count.map(|count| count as usize);
-        let (mut places, mut at) = (Vec::new(), Vec::new());
-        for row in 0..count[1] {
-            for i in 0..count[0] {
-                let column = if row % 2 == 0 { i } else { count[0] - 1 - i };
-                let share = [column, row];
-                let place = [0, 1]
-                    .map(|k| min[k] + (max[k] - min[k]) * share[k] as f64 / (count[k] - 1) as f64);
-                let off = [0, 1].map(|k| place[k] - (min[k] + max[k]) / 2.0);
-                // A round bed is not as far in its corners.
-                if radius.is_none_or(|r| off[0] * off[0] + off[1] * off[1] <= r * r + 1e-6) {
-                    places.push(place);
-                    at.push([row, column]);
-                }
-            }
-        }
-        let says = format!(
-            "MESH_MIN={:.4},{:.4} MESH_MAX={:.4},{:.4} PROBE_COUNT={},{}",
-            min[0], min[1], max[0], max[1], count[0], count[1]
-        );
-        let round = self.round(line, SECTION, places, None, Some((at, says)));
+        let Some(area) = hs_cnc::bed_part(area, line) else {
+            return fail(format!("BED_MESH_CALIBRATE: that makes no sense: {line}"));
+        };
+        let spots = hs_cnc::bed_spots(&area, &faults);
+        let places = spots.iter().map(|(_, at)| at.map(f64::from)).collect();
+        let at = spots.iter().map(|(cell, _)| *cell).collect();
+        let round = self.round(line, SECTION, places, None, Some((at, area)));
         self.begin_round(line, round)
     }
 
@@ -698,7 +656,7 @@ impl Macros {
         section: &str,
         places: Vec<[f64; 2]>,
         feels: Option<String>,
-        mesh: Option<(Vec<[usize; 2]>, String)>,
+        mesh: Option<(Vec<usize>, BedArea)>,
     ) -> Round {
         let high = told(line, "HORIZONTAL_MOVE_Z").ok();
         let high = high.and_then(|high| high.trim().parse().ok());
@@ -754,11 +712,18 @@ impl Macros {
         }
         let mut lines = format!("GO_BY_HAND Z={high} SPEED={lift}");
         match &round.mesh {
-            Some((at, says)) => {
-                for ([row, column], [.., z]) in at.iter().zip(&round.found) {
-                    lines += &format!("\nSET_HEIGHT ROW={row} COLUMN={column} Z={z:.5}");
+            Some((at, area)) => {
+                let mut heights = alloc::vec![(0.0, 0); area.bed().places()];
+                for (at, [.., z]) in at.iter().zip(&round.found) {
+                    heights[*at] = (heights[*at].0 + z, heights[*at].1 + 1);
                 }
-                lines += &format!("\nBED_MESH_CALIBRATE METHOD=given {says}");
+                let heights = heights
+                    .iter()
+                    .map(|(sum, count)| (sum / f64::from(*count)) as f32);
+                lines += &format!(
+                    "\n{}",
+                    crate::mesh::lines(&area.bed(), &heights.collect::<Vec<_>>())
+                );
             }
             None => self.found_delta(&round.found, over),
         }

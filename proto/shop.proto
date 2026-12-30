@@ -1373,8 +1373,18 @@ message BedShape {
   repeated float max = 2;
   // Places along X.
   uint32 across = 3;
-  // By Y, then X.
+  // By Y, then X. Those of before 2027; now it is `fine`.
   repeated float height = 4;
   // Up to where it is followed whole, and from where on not at all.
   repeated float fade = 5;
+  // By Y, then X, with two bytes for each, the lower one first: so many times 0.4 µm, above or below zero.
+  bytes fine = 6;
+  // How many places there are between two along X, and along Y, and how much the curves through them bend, if they do
+  // not go through all of a row.
+  repeated uint32 between = 7;
+  optional float tension = 8;
+  // What it is followed to further up, if somebody has said so.
+  optional float target = 9;
+  // How much further along X and Y, and higher, it is looked up than the nozzle is.
+  repeated float shift = 10;
 }

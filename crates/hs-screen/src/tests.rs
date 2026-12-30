@@ -523,6 +523,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Trouble::Pressed,
             Trouble::TooMuch,
             Trouble::TooFast,
+            Trouble::Fades,
             Trouble::Unsteady,
             Trouble::Uneven,
             Trouble::Macro,

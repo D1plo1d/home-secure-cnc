@@ -6,7 +6,7 @@ use crate::plan::{Limits, Move, Pace, Planner, Refused};
 use crate::render::{Faults, LINES, MachineConfig, Renderer};
 use crate::room::{ASIDE, Room, Rooms};
 use crate::sweep::{Sweep, Sweeping};
-use crate::{AXES, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
+use crate::{AXES, Bed, Crooked, Mesh, SLOTS_PER_SAMPLE, Shaper, Share, millimetres, units};
 
 /// Settings of an [`Engine`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,7 +97,13 @@ impl<const N: usize> Engine<N> {
         planner.set_pace(config.pace());
         Self {
             planner,
-            renderer: Renderer::with_own(rooms.filters, owns.motors, &config.machine, position),
+            renderer: Renderer::with_own(
+                rooms.filters,
+                owns.motors,
+                owns.bed,
+                &config.machine,
+                position,
+            ),
             start: config.start,
             patience: (config.patience * crate::SAMPLE_HZ as f32) as u32,
             waited: 0,
@@ -193,7 +199,11 @@ impl<const N: usize> Engine<N> {
             queue: self.planner.take_room(),
             aside: core::mem::take(&mut self.room),
             filters: self.renderer.take_room(),
-            owns: Owns::new(self.planner.take_own(), self.renderer.take_own()),
+            owns: Owns::new(
+                self.planner.take_own(),
+                self.renderer.take_own(),
+                core::mem::take(self.renderer.heights_mut()),
+            ),
         }
     }
 
@@ -535,15 +545,18 @@ impl<const N: usize> Engine<N> {
     pub fn set_mesh(&mut self, mesh: Option<Mesh>) {
         let up = |mesh: &Mesh| if mesh.is_belt() { 1 } else { 2 };
         let [x, y, z, _] = self.position();
-        let before = self.renderer.mesh().map_or(0.0, |mesh| mesh.add(x, y, z));
+        let add = |mesh: &Mesh, [x, y, z]: [f32; 3]| mesh.add(self.renderer.heights(), x, y, z);
+        let before = self
+            .renderer
+            .mesh()
+            .map_or(0.0, |mesh| add(mesh, [x, y, z]));
         let mut now = [x, y, z];
         now[self.renderer.mesh().map_or(2, up)] += before;
         if let Some(mesh) = &mesh {
             let really = now[up(mesh)];
             // How much is added depends on the height it is added to, a little.
             for _ in 0..4 {
-                let [x, y, z] = now;
-                now[up(mesh)] = really - mesh.add(x, y, z);
+                now[up(mesh)] = really - add(mesh, now);
             }
         }
         self.renderer.set_mesh(mesh);
@@ -555,9 +568,24 @@ impl<const N: usize> Engine<N> {
         let mut end = self.exact_end();
         if let Some(mesh) = self.renderer.mesh() {
             let [x, y, z] = end.map(|at| at as f32);
-            end[if mesh.is_belt() { 1 } else { 2 }] += f64::from(mesh.add(x, y, z));
+            let by = mesh.add(self.renderer.heights(), x, y, z);
+            end[if mesh.is_belt() { 1 } else { 2 }] += f64::from(by);
         }
         end
+    }
+
+    /// Has it follow a bed as it was measured from the next [`Self::set_mesh`] on: [`Bed::mesh`]. It
+    /// must not follow one now.
+    pub fn shape_bed(
+        &mut self,
+        bed: &Bed,
+        zero: Option<[f32; 2]>,
+        measured: &mut [f32],
+    ) -> Result<Mesh, Crooked> {
+        match self.renderer.mesh() {
+            Some(_) => Err(Crooked::Nonsense),
+            None => bed.mesh(zero, measured, self.renderer.heights_mut()),
+        }
     }
 
     /// The bed that is being followed.

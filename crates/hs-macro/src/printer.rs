@@ -449,13 +449,7 @@ impl Printer<'_> {
         };
         Some(match name {
             "save_variables" => Value::named([("variables", self.macros.saved())]),
-            "bed_mesh" => {
-                let follows = if self.stands.follows { "default" } else { "" };
-                Value::named([
-                    ("profile_name", Value::text(follows)),
-                    ("profiles", Value::dict(Vec::new())),
-                ])
-            }
+            "bed_mesh" => self.macros.meshes.value(self.stands.follows),
             "bed_screws" => self.macros.screws_by_hand(),
             "probe" | "bltouch" => {
                 let is = [

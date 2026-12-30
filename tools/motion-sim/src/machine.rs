@@ -430,6 +430,8 @@ pub struct Machine<const N: usize = 128> {
     pub fed: bool,
     /// The job being run.
     job: Vec<u8>,
+    /// How high its bed was where it was measured, before the power went.
+    pub heights: Vec<f32>,
     /// The macros it has, and what was wrong with one last.
     pub macros: Macros,
     has_macros: bool,
@@ -542,6 +544,7 @@ impl<const N: usize> Machine<N> {
             fed: false,
             job: Vec::new(),
             macros: Macros::default(),
+            heights: Vec::new(),
             has_macros: false,
             said: None,
             buffer: VecDeque::from([([0; MS], false, Driven::FIRST); BEHIND]),
@@ -709,6 +712,11 @@ impl<const N: usize> Machine<N> {
     /// anything to do.
     fn see_to_macros(&mut self) -> bool {
         // Without any, somebody else sees to it.
+        if let Some((no, bed, heights)) = self.controller.bed_measured()
+            && self.macros.knows_measured() != Some(no)
+        {
+            self.macros.measured(no, &bed, heights);
+        }
         let asks = self.controller.asks().filter(|_| self.has_macros);
         let Some(ask) = asks else {
             return false;
@@ -749,7 +757,9 @@ impl<const N: usize> Machine<N> {
     }
 
     /// Goes back to where a job was when the power went.
+    /// What a bed was like that `place` has is taken from [`Self::heights`].
     pub fn return_to(&mut self, job: &str, place: &Place) {
+        self.has_heights();
         self.job = job.as_bytes().to_vec();
         self.controller
             .return_to(place)
@@ -758,7 +768,13 @@ impl<const N: usize> Machine<N> {
 
     /// Takes the nozzle off a print, if it is this hot.
     pub fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.has_heights();
         self.controller.put_aside(place, warm)
+    }
+
+    fn has_heights(&mut self) {
+        let to = self.controller.bed_heights();
+        to[..self.heights.len()].copy_from_slice(&self.heights);
     }
 
     /// The axis that the head goes away from the bed along.

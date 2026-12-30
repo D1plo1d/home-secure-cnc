@@ -25,6 +25,7 @@ mod feel;
 mod filters;
 mod hand;
 mod look;
+mod mesh;
 mod number;
 mod parse;
 mod printer;
@@ -153,12 +154,17 @@ pub struct Macros {
     /// What can be looked into, and how hard and how long after a rest a Smart Effector feels the bed, if that is
     /// another than its settings have.
     known: look::Known,
+    /// How uneven its bed is.
+    meshes: mesh::Meshes,
     effector: [Option<f64>; 2],
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 40] = [
+    const LOOK: [&str; 43] = [
+        "BED_MESH_PROFILE",
+        "BED_MESH_OUTPUT",
+        "BED_MESH_MAP",
         "DUMP_TMC",
         "QUERY_ADC",
         "ASKED",
@@ -297,6 +303,7 @@ impl Macros {
         }
         new.scales = scale::scales(text);
         new.known = look::known(text)?;
+        new.meshes = mesh::Meshes::of(text, &sections);
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
         new.sections = sections;
@@ -706,11 +713,23 @@ impl Macros {
                     adjust.unwrap_or(0.0)
                 ))?;
             }
-            "BED_MESH_CALIBRATE" if self.is_by_hand(line) => self.mesh_by_hand(line)?,
-            "BED_MESH_CALIBRATE" => match self.adapted(line) {
-                Some(line) => give(&line)?,
-                None => give(line)?,
-            },
+            "BED_MESH_CALIBRATE" => {
+                let adapted = self.adapted(line);
+                self.names_mesh(line, adapted.is_some())?;
+                let line = adapted.as_deref().unwrap_or(line);
+                match self.is_by_hand(line) {
+                    true => self.mesh_by_hand(line)?,
+                    false => give(line)?,
+                }
+            }
+            "BED_MESH_PROFILE" if self.has("bed_mesh") => {
+                if !self.mesh_profile(line.trim(), stands)? {
+                    give(line)?;
+                }
+            }
+            "BED_MESH_OUTPUT" | "BED_MESH_MAP" if self.has("bed_mesh") => {
+                self.shows_mesh(&name, line, stands);
+            }
             "SET_GCODE_VARIABLE" => {
                 let [of, variable, value] =
                     ["MACRO", "VARIABLE", "VALUE"].map(|key| told(line, key));

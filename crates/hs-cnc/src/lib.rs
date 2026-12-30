@@ -40,14 +40,14 @@ pub use ahead::Ahead;
 pub use air::{Air, FAN_NUMBERS, FANS, Filter, Hot, STILL, UNKNOWN};
 pub use bend::{OUT, Object, SKEWS, Skew, object};
 pub use config::{
-    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, digipots, eddy, ends_of,
-    feelers, feels_itself, motors_of, scale_pin, scales, sensor_of, setting, steps_per_mm,
-    thermistor_of,
+    Config, EDDY, HALL, HALL_SAYS, LOAD_CELL, STUCK, Settings, Why, Wrong, bed_area, digipots,
+    eddy, ends_of, feelers, feels_itself, motors_of, scale_pin, scales, sensor_of, setting,
+    steps_per_mm, thermistor_of,
 };
 pub use controller::{
     CRASHES, Command, Controller, Ended, Fault, Heeds, Inputs, Outputs, PinHow, PinSays, Place,
     Reason, Refusal, Rooms, Rounds, SCREWS, State, Status, TAPS, TICK_MS, TOUCHES, Tapped,
-    Thickness, Told, Trouble, Weighed,
+    Thickness, Told, Trouble, Weighed, bed_part, bed_spots, fill,
 };
 #[cfg(feature = "lent")]
 pub use controller::{NOTES, Notes, Space};
@@ -60,7 +60,10 @@ pub use fan::{Fan, FanConfig, NozzleFan, Share};
 pub use feeds::{FEEDS, Feeds, renumbered};
 pub use gcode::{Line, Unreadable, Value, Words};
 pub use heat::{Block, HEAT_STEP, HeatFault, Heater, HeaterConfig, SMOOTH_TIME, Verify};
-pub use hs_motion::{MESH, Mesh};
+pub use hs_motion::{Bed, Curve, FOLLOWED, MEASURED, Mesh, WIDEST};
+
+/// The most places in a row at which somebody measures something by hand, and at which a gantry is twisted.
+pub const MESH: usize = 9;
 pub use motor::{
     Carriages, Drive, Driven, Drives, EXTRUDERS, Feeder, Gantry, LIFTS, MORE_MOTORS, MOTORS, Motor,
     Role, Rows,
@@ -70,8 +73,8 @@ pub use pin::{
     FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
-    BedArea, Eddy, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses, Probe,
-    Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
+    BedArea, Eddy, FAULTS, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses,
+    Probe, Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};

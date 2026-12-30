@@ -39,10 +39,10 @@ impl Drive for Rig {
             ..place
         })
     }
-    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, place: &Place, _: &[f32]) -> Result<(), Refusal> {
         self.0.controller.return_to(place)
     }
-    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+    fn put_aside(&mut self, place: &Place, _: &[f32], warm: f32) -> Result<(), Refusal> {
         self.0.controller.put_aside(place, warm)
     }
     fn asks(&self) -> Option<Ask> {

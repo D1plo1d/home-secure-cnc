@@ -30,16 +30,16 @@ use crate::extra::{
 };
 use crate::{
     Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
-    Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FEELERS, FIRST_SWITCHES, FanConfig,
-    Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS, HeaterConfig, HomeConfig, Kind,
-    LIFTS, Laser, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms, Order, PRESSED, Pin,
-    PinHow, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS, SENSE_PINS, SKEWS,
-    SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS, Takes, Thermistor,
-    Tools, Twist, Verify, What, Words,
+    Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FAULTS, FEELERS, FIRST_SWITCHES,
+    FanConfig, Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS, HeaterConfig,
+    HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms,
+    Order, PRESSED, Pin, PinHow, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
+    SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
+    Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
-    BeamConfig, Delta, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Round, SLOT_HZ,
-    Shaper, StepperConfig,
+    BeamConfig, Curve, Delta, EngineConfig, Kinematics, Limits, MEASURED, MachineConfig, Round,
+    SLOT_HZ, Shaper, StepperConfig, WIDEST,
 };
 use libm::fabsf;
 
@@ -896,6 +896,7 @@ impl Settings {
             gauge: gauge(config)?,
             pushes: pushes(config)?,
             pin: pin_how(config)?,
+            faults: faults(config)?,
             goes_back: config.is_yes("safe_z_home", "move_to_previous"),
             lands: match feels_by_effector(config) {
                 false => [0.0; 2],
@@ -1752,9 +1753,16 @@ fn bed(
         return Ok(None);
     }
     let round = config.number_or(section, "mesh_radius", 0.0, 0.0..=FAR)?;
+    let round = libm::floorf(round * 10.0 + 0.001) / 10.0;
     let (min, max, count) = if round > 0.0 {
         let count = config.number_or(section, "round_probe_count", 5.0, 3.0..=99.0)?;
-        ([-round; 2], [round; 2], [count; 2])
+        if count % 2.0 != 1.0 {
+            return Err(wrong(section, "round_probe_count", Why::Number));
+        }
+        let [x, y] = config
+            .pair(section, "mesh_origin", false)?
+            .unwrap_or([0.0; 2]);
+        ([x - round, y - round], [x + round, y + round], [count; 2])
     } else {
         let missing = |key| wrong(section, key, Why::Missing);
         (
@@ -1775,23 +1783,47 @@ fn bed(
     if is_belt && count[1] != 1.0 {
         return Err(wrong(section, "probe_count", Why::Unsupported));
     }
-    for i in 0..if is_belt { 1 } else { 2 } {
+    // Of a round one what is in reach is not round, so that is found out place by place.
+    let ways = match round > 0.0 {
+        true => 0,
+        false => 2 - usize::from(is_belt),
+    };
+    for i in 0..ways {
         from[i] = min[i].max(low[i] + offset[i]);
         to[i] = max[i].min(high[i] + offset[i]);
         if to[i] - from[i] < 10.0 {
             return Err(wrong(section, "mesh_max", Why::Clash));
         }
     }
-    if count[0] < 2.0 || count[1] < 2.0 && !is_belt {
+    if count[0] < 2.0 || count[1] < 2.0 && !is_belt || !fits(count) {
         return Err(wrong(section, "probe_count", Why::Number));
     }
     // Klipper's 0 is to follow it all the way up.
     let whole = config.number_or(section, "fade_start", 1.0, 0.0..=100.0)?;
     let none = config.number_or(section, "fade_end", 0.0, 0.0..=1000.0)?;
-    Ok(Some(BedArea {
+    let area = BedArea {
         min: from,
         max: to,
-        count: count.map(|count| (count as usize).min(MESH)),
+        count: count.map(|count| count as usize),
+        curve: Curve {
+            between: config
+                .pair(section, "mesh_pps", true)?
+                .map_or(Curve::USUAL.between, |all| {
+                    all.map(|one| one.clamp(0.0, 50.0) as u8)
+                }),
+            tension: match config.get(section, "algorithm") {
+                Some("bicubic") => {
+                    Some(config.number_or(section, "bicubic_tension", 0.2, 0.0..=2.0)?)
+                }
+                None | Some("lagrange") => None,
+                Some(_) => return Err(wrong(section, "algorithm", Why::Unsupported)),
+            },
+        },
+        target: match config.get(section, "fade_target") {
+            None => None,
+            Some(_) => Some(config.number(section, "fade_target", -10.0..=10.0)?),
+        },
+        round: (round > 0.0).then_some(round),
         zero: config.pair(section, "zero_reference_position", false)?,
         fade: [whole, none.max(whole)],
         across: [
@@ -1806,7 +1838,65 @@ fn bed(
                 .max(1.0),
             config.number_or(section, "speed", 50.0, 0.1..=2000.0)?,
         ],
-    }))
+    };
+    Ok(Some(area))
+}
+
+/// Where the bed is measured, wherever the probe gets to, and where it is not to be: for whoever goes round it by hand.
+pub fn bed_area(config: &Config<'_>) -> Option<(BedArea, [Option<[[f32; 2]; 2]>; FAULTS])> {
+    let is_belt = config.get("home_secure", "belt_clear").is_some();
+    let area = bed(config, [0.0; 2], [-FAR; 3], [FAR; 3], is_belt).ok()??;
+    Some((area, faults(config).ok()?))
+}
+
+/// Whether there is room for so many places.
+pub(crate) fn fits(count: [f32; 2]) -> bool {
+    count.iter().all(|count| *count <= WIDEST as f32) && count[0] * count[1] <= MEASURED as f32
+}
+
+/// Where the bed is not to be felt.
+fn faults(config: &Config<'_>) -> Result<[Option<[[f32; 2]; 2]>; FAULTS], Wrong> {
+    const KEYS: [[&str; 2]; FAULTS] = [
+        ["faulty_region_1_min", "faulty_region_1_max"],
+        ["faulty_region_2_min", "faulty_region_2_max"],
+        ["faulty_region_3_min", "faulty_region_3_max"],
+        ["faulty_region_4_min", "faulty_region_4_max"],
+        ["faulty_region_5_min", "faulty_region_5_max"],
+        ["faulty_region_6_min", "faulty_region_6_max"],
+        ["faulty_region_7_min", "faulty_region_7_max"],
+        ["faulty_region_8_min", "faulty_region_8_max"],
+    ];
+    let section = "bed_mesh";
+    if config.get(section, "faulty_region_9_min").is_some() {
+        return Err(wrong(section, "faulty_region_9_min", Why::Unsupported));
+    }
+    let mut out = [None; FAULTS];
+    for i in 0..FAULTS {
+        let [low, high] = KEYS[i];
+        let Some(from) = config.pair(section, low, false)? else {
+            break;
+        };
+        let to = config.pair(section, high, false)?;
+        let to = to.ok_or(wrong(section, high, Why::Missing))?;
+        let new = [
+            [from[0].min(to[0]), from[1].min(to[1])],
+            [from[0].max(to[0]), from[1].max(to[1])],
+        ];
+        // As with Klipper none may have a corner in another.
+        let corners = |[a, b]: [[f32; 2]; 2]| [a, [a[0], b[1]], b, [b[0], a[1]]];
+        let is_in = |[x, y]: [f32; 2], [a, b]: [[f32; 2]; 2]| {
+            (a[0]..=b[0]).contains(&x) && (a[1]..=b[1]).contains(&y)
+        };
+        let mut others = out.iter().flatten();
+        if others.any(|other| {
+            corners(new).iter().any(|at| is_in(*at, *other))
+                || corners(*other).iter().any(|at| is_in(*at, new))
+        }) {
+            return Err(wrong(section, low, Why::Clash));
+        }
+        out[i] = Some(new);
+    }
+    Ok(out)
 }
 
 fn motor(axis: u8, steps_per_mm: f32, reversed: bool) -> StepperConfig {

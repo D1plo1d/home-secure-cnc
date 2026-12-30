@@ -255,14 +255,21 @@ impl<'a> Value<'a> {
 
     /// As so many numbers with commas in between.
     pub fn numbers<const N: usize>(self) -> Option<[f64; N]> {
+        let (out, count) = self.up_to::<N>()?;
+        (count == N).then_some(out)
+    }
+
+    /// The same with up to so many, and how many there are.
+    pub fn up_to<const N: usize>(self) -> Option<([f64; N], usize)> {
         let mut room = [0; 100];
-        let mut pieces = self.text(&mut room).ok()?.split(',');
-        let mut out = [0.0; N];
-        for number in &mut out {
-            let piece = pieces.next()?.trim().parse::<f64>().ok();
-            *number = piece.filter(|n| n.is_finite())?;
+        let pieces = self.text(&mut room).ok()?.split(',');
+        let (mut out, mut count) = ([0.0; N], 0);
+        for piece in pieces {
+            let number = piece.trim().parse::<f64>().ok();
+            *out.get_mut(count)? = number.filter(|n| n.is_finite())?;
+            count += 1;
         }
-        pieces.next().is_none().then_some(out)
+        Some((out, count))
     }
 
     /// A number that stands for it, and as good as surely for nothing else (FNV-1a).
