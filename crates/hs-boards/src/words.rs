@@ -40,7 +40,7 @@ parts! {
     Monitor "monitor_ticks", Misses "monitor_max", When "homing_clock",
     NextSequence "next_sequence", Buffered "buffered", Takes "query_ticks",
     Overflows "possible_overflows",
-    Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len",
+    Scl "scl_pin", Sda "sda_pin", Bus2 "i2c_bus", Address2 "address", ReadLen "read_len", Len "len",
     Response "response", Kind "thermocouple_type", Fault "fault", Invalid "max_invalid_count", Wires "spi_oid", Wires2 "i2c_oid", Wires3 "bus_oid", WiresAre "bus_oid_type",
     Poll "poll_ticks", CountClock "count_clock", SpeaksOn "de_pin", Baud "baud", SpeaksAt "de_tx_level", Patient "read_timeout", Gap "gap",
     ChipIs "lis_chip_type", Reads "reg", WiresSay "i2c_bus_status", Sequence "sequence", Success "success", Order "order", Address "addr", Is "val",
@@ -112,6 +112,7 @@ lists! {
     OldPairRead "i2c_read", Sercom "set_sercom_pin",
     ConfigCounter "config_counter", Counts "query_counter",
     ConfigBehind "config_puppybus_bus", Behind "puppybus_txrx",
+    PartBehind "puppybus_part", LongBehind "puppybus_long",
     ConfigHead "config_indx_head", HeadReset "config_indx_head_reset", ResetHead "indx_head_set_reset",
     PollHead "query_indx_head", TellHead "indx_head_set_config", HearHead "indx_head_keepalive",
     AskBeside "indx_head_aux_request", GuardBeside "indx_head_aux_final", JoinHead "indx_head_attach_trigger_analog",
@@ -127,7 +128,7 @@ lists! {
     Uart "tmcuart_response", Spi "spi_transfer_response", Shown "neopixel_result",
     Looked "debug_result", Shakes "sensor_bulk_data", OldShakes "adxl345_data",
     Heat "thermocouple_result", Pair "i2c_response", OldPair "i2c_read_response",
-    Behind "puppybus_response", Counter "counter_state",
+    Behind "puppybus_response", LongBehind "puppybus_long_response", Counter "counter_state",
     HeadIs "indx_head_status", HeadTold "indx_head_config_ack", Beside "indx_head_aux_response",
     BesideMore "indx_head_aux_data",
     Counted "sensor_bulk_status", Pushed "trigger_analog_state",
@@ -499,6 +500,11 @@ impl Words {
     /// Whether it says such things.
     pub(crate) fn tells(&self, hear: Hear) -> bool {
         self.hears[hear as usize].is_some() || self.lacks::<()>(HEARS[hear as usize]).is_some()
+    }
+
+    /// Whether it knows something that nothing else depends on.
+    pub(crate) fn knows(&self, say: Say) -> bool {
+        self.says[say as usize].is_some()
     }
 
     /// Of a board that understands only this, and calls its pins `P0` and so on.

@@ -339,7 +339,26 @@ impl<F: Files> Shop<F> {
                 })))
             }
             What::ForgetAway => no(self.forget_away(), "gone"),
-            What::SetUp(it) => {
+            // A request is not as long as settings may be.
+            What::SetUp(it) if it.more => {
+                if it.before == 0 {
+                    self.typed.clear();
+                }
+                let len = self.typed.len();
+                if len != it.before as usize || len + it.settings.len() > crate::LONGEST_SETTINGS {
+                    return None;
+                }
+                self.typed.push_str(&it.settings);
+                Some(Ok(DONE))
+            }
+            What::SetUp(mut it) => {
+                let before = core::mem::take(&mut self.typed);
+                if it.before > 0 {
+                    if before.len() != it.before as usize {
+                        return None;
+                    }
+                    it.settings.insert_str(0, &before);
+                }
                 let (name, model) = (wire::short(it.name)?, wire::short(it.model)?);
                 let cura = wire::short(it.cura)?;
                 if name.trim().is_empty()
@@ -586,6 +605,8 @@ impl<F: Files> Shop<F> {
                     name: wire::short(new.name)?,
                     size: wire::size(new.size),
                     left: new.left.filter(|left| *left >= 0.0),
+                    tag: wire::tag(&new.tag),
+                    hot: wire::hot(new.hot),
                 };
                 Some(self.add_roll(material, new))
             }
@@ -1049,6 +1070,26 @@ impl<F: Files> Shop<F> {
                         });
                     }
                 });
+            });
+        }
+        if let Some(tag) = &station.tag {
+            j.object("tag", |j| {
+                j.text("uid", &hex(&tag.uid));
+                j.text("kind", &tag.kind);
+                j.text("brand", &tag.brand);
+                j.text("name", &tag.name);
+                j.text("finish", tag.finish);
+                if let Some([r, g, b]) = tag.colour {
+                    j.text("colour", &alloc::format!("#{r:02x}{g:02x}{b:02x}"));
+                }
+                if let Some([from, to]) = tag.heat {
+                    j.number("hot", (from + to) / 2.0);
+                }
+                if let Some(left) = crate::rolls::left(tag) {
+                    j.number("full", tag.length);
+                    j.number("weight", 1000.0 * tag.full / tag.length);
+                    j.number("left", left);
+                }
             });
         }
         if let Some(bed) = station.config.bed {
@@ -1595,6 +1636,12 @@ fn write_roll(j: &mut Json, roll: &Roll) {
     j.number("weight", roll.size.weight);
     if let Some(left) = roll.left {
         j.number("left", left);
+    }
+    if let Some(tag) = &roll.tag {
+        j.text("tag", &hex(tag));
+    }
+    if roll.hot > 0.0 {
+        j.number("hot", roll.hot);
     }
 }
 

@@ -811,7 +811,8 @@ fn it_is_seen_whether_the_gantry_is_square() {
         assert!(asks.title.contains(says), "{asks:?}");
         let words = asks.texts[0].split_whitespace();
         let by: f64 = words.filter_map(|word| word.parse().ok()).next().unwrap();
-        assert!((by - askew).abs() < 0.05, "{by} for {askew}");
+        // At 70 mm/s it goes 0.07 mm in the millisecond that is the least that is simulated.
+        assert!((by - askew).abs() < 0.1, "{by} for {askew}");
         let z = m.position()[2];
         assert!(m.push([130.0, 100.0, z]));
     }

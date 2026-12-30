@@ -352,6 +352,20 @@ pub(crate) fn from_roll_id(id: Option<RollId>) -> String {
     id.map(|id| roll_name(&id).into()).unwrap_or_default()
 }
 
+/// The number of the tag on a roll.
+pub(crate) fn tag(bytes: &[u8]) -> Option<[u8; 8]> {
+    bytes.try_into().ok()
+}
+
+/// How hot for a roll, or nothing if that cannot be.
+pub(crate) fn hot(hot: f32) -> f32 {
+    if (150.0..=450.0).contains(&hot) {
+        hot
+    } else {
+        0.0
+    }
+}
+
 pub(crate) fn from_roll(roll: &Roll) -> w::Roll {
     w::Roll {
         id: from_roll_id(Some(roll.id)),
@@ -360,6 +374,8 @@ pub(crate) fn from_roll(roll: &Roll) -> w::Roll {
         size: Some(from_size(roll.size)),
         left: roll.left,
         told: roll.told,
+        tag: roll.tag.map(|tag| tag.to_vec()).unwrap_or_default(),
+        hot: roll.hot,
     }
 }
 
@@ -371,6 +387,8 @@ pub(crate) fn roll(roll: w::Roll) -> Option<Roll> {
         size: size(roll.size),
         left: roll.left,
         told: roll.told,
+        tag: tag(&roll.tag),
+        hot: hot(roll.hot),
     })
 }
 

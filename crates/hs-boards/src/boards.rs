@@ -5,6 +5,7 @@
 use crate::behind::{Print, Salt};
 use crate::board::{Board, Felt, Moves, Step, Way};
 use crate::program::Program;
+use crate::tag::Tag;
 use crate::wiring::{At, BOARDS, LINES, Takes, Wiring};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -341,6 +342,21 @@ impl Boards {
         for behind in self.boards.iter_mut().filter_map(Board::behind_mut) {
             if behind.wants() == Some(salt) {
                 behind.answer(salt, print);
+            }
+        }
+    }
+
+    /// What the tag of the spool says that is in front of its reader, if there is one.
+    pub fn tag(&self) -> Option<&Tag> {
+        let mut all = self.boards.iter().filter_map(Board::behind);
+        all.find_map(|behind| behind.tags.as_ref()?.is.as_ref())
+    }
+
+    /// So many grams of the one with that number are gone, all in all: that is written on its tag.
+    pub fn is_used(&mut self, uid: [u8; 8], grams: f32) {
+        for behind in self.boards.iter_mut().filter_map(Board::behind_mut) {
+            if let Some(tags) = &mut behind.tags {
+                tags.is_used(uid, grams);
             }
         }
     }

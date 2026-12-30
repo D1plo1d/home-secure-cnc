@@ -18,7 +18,16 @@ use std::rc::Rc;
 
 /// A machine as the shop sees it, how high its head is, if it says that as the power goes, and what its sensors have
 /// said that nobody has heard yet.
-pub struct Rig(pub Machine, pub Option<f32>, pub Wire, pub VecDeque<Shaken>);
+pub struct Rig(
+    pub Machine,
+    pub Option<f32>,
+    pub Wire,
+    pub Tagged,
+    pub VecDeque<Shaken>,
+);
+
+/// The tag of the spool in front of its reader, and how much of it was gone each time that was written on it.
+pub type Tagged = (Option<hs_boards::Tag>, Vec<f32>);
 
 /// What a Palette 2 on its USB port has said and has not been heard yet, and what it was told.
 pub type Wire = (Vec<u8>, String);
@@ -56,11 +65,19 @@ impl Drive for Rig {
         self.0.controller.answer(id, answer);
     }
     fn shaken(&mut self, hear: &mut dyn FnMut(&Shaken)) {
-        self.3.drain(..).for_each(|shaken| hear(&shaken));
+        self.4.drain(..).for_each(|shaken| hear(&shaken));
     }
     fn palette_says(&mut self, fast: u32, hear: &mut dyn FnMut(&[u8])) {
         assert_eq!(fast, 115_200);
         hear(&core::mem::take(&mut self.2.0));
+    }
+    fn tag(&self, known: &mut Option<hs_boards::Tag>) {
+        known.clone_from(&self.3.0);
+    }
+    fn tag_used(&mut self, uid: [u8; 8], grams: f32) {
+        let tag = self.3.0.as_mut().filter(|tag| tag.uid == uid);
+        tag.expect("it is there").used = grams;
+        self.3.1.push(grams);
     }
     fn tell_palette(&mut self, line: &str) {
         self.2.1 += line;
@@ -336,7 +353,13 @@ impl Works {
                     [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],
                 );
                 machine.fed = true;
-                Rig(machine, None, Wire::default(), VecDeque::new())
+                Rig(
+                    machine,
+                    None,
+                    Wire::default(),
+                    Tagged::default(),
+                    VecDeque::new(),
+                )
             })
             .collect();
         let mut shop = Shop::new(stations, files);
@@ -377,6 +400,12 @@ impl Works {
         }
         let now = self.rigs[0].0.ms;
         self.with(|shop, drives| shop.tick(now, drives));
+    }
+
+    pub fn run(&mut self, seconds: u32) {
+        for _ in 0..seconds * 100 {
+            self.step();
+        }
     }
 
     pub fn until(&mut self, seconds: u32, what: &str, done: impl Fn(&Self) -> bool) {

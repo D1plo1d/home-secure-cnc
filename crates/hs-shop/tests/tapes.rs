@@ -31,6 +31,7 @@ fn measured(files: Store<Card>) -> Works {
         cura: String::new(),
         slicing: "{}".into(),
         settings,
+        ..w::SetUp::default()
     });
     let said = works.with(|shop, drives| ask(shop, drives, what));
     assert_eq!(said, Said::Number(0));
@@ -51,14 +52,14 @@ impl Works {
         for first in (0..count).step_by(32) {
             for n in first..count.min(first + 32) {
                 let sample = Taped::Sample([n as i16, (n >> 16) as i16, -2]);
-                self.rigs[0].3.push_back(Shaken::Tape(which, sample));
+                self.rigs[0].4.push_back(Shaken::Tape(which, sample));
             }
             self.step();
         }
     }
 
     fn tape(&mut self, which: u8, taped: Taped) {
-        self.rigs[0].3.push_back(Shaken::Tape(which, taped));
+        self.rigs[0].4.push_back(Shaken::Tape(which, taped));
         self.step();
     }
 
@@ -132,7 +133,9 @@ fn what_was_measured_can_be_fetched_until_the_restart() {
     }
     let all = works.read(&json);
     let samples: Vec<[i16; 3]> = all
-        .chunks_exact(6)
+        .as_chunks::<6>()
+        .0
+        .iter()
         .map(|six| [0, 2, 4].map(|at| i16::from_le_bytes([six[at], six[at + 1]])))
         .collect();
     assert_eq!(samples.len(), 50_102);
@@ -174,7 +177,7 @@ fn a_test_leaves_its_samples_if_there_is_a_card() {
         let mut works = measured(files);
         works.say(line);
         works.tape(0, Taped::Begins);
-        works.rigs[0].3.push_back(Shaken::Begins(Shaking {
+        works.rigs[0].4.push_back(Shaken::Begins(Shaking {
             along: [0.0, 1.0, 0.0],
             axis: 1,
             chip: 0,
@@ -188,7 +191,7 @@ fn a_test_leaves_its_samples_if_there_is_a_card() {
             is_named: false,
         }));
         works.measure(0, 5000);
-        works.rigs[0].3.push_back(Shaken::Ends(3200.0));
+        works.rigs[0].4.push_back(Shaken::Ends(3200.0));
         works.tape(0, Taped::Ends(3200.0, 0));
         (works.rest(), is_lasting)
     };

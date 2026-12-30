@@ -455,6 +455,11 @@ globalThis.hsSetup = (() => {
 
   /** Sets up a new machine, or goes back to one (`i`), at `"details"` or `"check"`. */
   async function open(i = null, at = "which") {
+    // One whose settings this page would not know what to do with.
+    if (i !== null && shop.stations[i].model.startsWith("COREONE")) {
+      const text = await ask("settings", { machine: i });
+      if (/^\[puppybus\]/m.test(text)) return (await script("prusa.js", "hsPrusa")).change(i, text);
+    }
     const root = document.createElement("div");
     root.id = "setup"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true");
     root.innerHTML = `<style>
@@ -691,13 +696,15 @@ globalThis.hsSetup = (() => {
     // ---- which one
 
     const OTHERS = `<button data-model="custom">Another 3D printer</button><button data-mill>A CNC router or mill</button><button data-laser>A laser cutter</button><button data-needle>A pick and place machine</button>`;
+    // Those that Cura does not know, whose board keeps a Klipper of its own: prusa.js.
+    const TAKEN = [["=one", "CORE One and One+, also Gen 2", "Prusa3D"], ["=onel", "CORE One L and L+", "Prusa3D"]];
     function which() {
       if (missing) return `<div class="needs bad"><p>The list of printers is not here</p><p class="small" style="margin-top:.3rem">${esc(missing)}</p></div>${forNextTime()}
         <div class="actions" style="margin-top:1rem"><button class="main" data-book style="text-align:center;border:0">Try again</button></div>
         <h2>Without the list</h2><p class="muted small">You are asked more about a printer: its size and how it moves. Or paste its Klipper settings.</p>${OTHERS}`;
       const words = find.toLowerCase().split(/\s+/).filter(Boolean), groups = new Map();
       let count = 0;
-      for (const [id, name, maker] of book.list) {
+      for (const [id, name, maker] of [...book.list, ...TAKEN]) {
         if (id === "custom" || !words.every((w) => `${maker} ${name}`.toLowerCase().includes(w))) continue;
         if (words.length && ++count > 60) break;
         if (!groups.has(maker)) groups.set(maker, []);
@@ -1054,7 +1061,7 @@ globalThis.hsSetup = (() => {
       const settings = write(made.config);
       const size = new TextEncoder().encode(settings).length;
       if (size > LONGEST) throw new Error(`Those are ${size} bytes of settings, and there is room for ${LONGEST}. Leave out macros that no file calls.`);
-      const answer = await ask("setUp", { machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
+      const answer = await setUp({ machine: i ?? undefined, name: short(made.name), model: short(made.model), cura: short(made.cura), slicing: made.slicing, settings });
       if (answer.why) throw new Error(wrong(answer));
       // This device's machines are numbered first.
       i ??= answer;
@@ -1454,6 +1461,7 @@ globalThis.hsSetup = (() => {
       const b = e.target.closest("button"); if (!b || b.disabled) return;
       const d = { ...b.dataset };
       try {
+        if (d.model?.startsWith("=")) { close(); return (await script("prusa.js", "hsPrusa")).open(d.model.slice(1)); }
         if (d.model) { made.which = null; return choose(d.model); }
         if (d.which) { const k = d.which === "none" ? null : +d.which; made.which.chosen = k === null ? "" : made.which.files[k].name; return choose(made.which.id, k); }
         if ("mill" in d) return chooseMill();

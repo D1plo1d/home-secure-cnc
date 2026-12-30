@@ -254,6 +254,8 @@ list. Then a person says what it is once, and the device knows that barcode from
 then on, up to 60 of them. That comes before the list, so a mistake in it can be
 put right too.
 
+A Prusa CORE One can [read the tag of a spool](boards.md#tags-of-spools) instead, if it has a reader for that.
+
 `web/filament/update.py` makes the list. In 1,800 computer-made photos, askew,
 blurred, badly lit or upside down, it read 99% and none of them wrong. **No real
 photo of a spool has been tried.**

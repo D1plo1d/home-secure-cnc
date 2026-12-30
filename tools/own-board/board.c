@@ -141,8 +141,8 @@ behind_task(void)
 }
 DECL_TASK(behind_task);
 
-#if CONFIG_HAVE_PUPPYBUS
-// The same for what asks an INDX by itself (src/indx_head.c there), which does not wait
+#if CONFIG_HAVE_PUPPYBUS || HAS_LONG
+// The same for what asks an INDX by itself (src/indx_head.c there), or for more at once, which does not wait
 #include "board/puppybus.h"
 
 int

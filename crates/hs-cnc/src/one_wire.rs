@@ -192,11 +192,10 @@ impl Wires {
                 let Some(one) = self.all[usize::from(i)] else {
                     return self.start(i + 1);
                 };
-                let done = match self.talk(one.pin, &[ALL, MEASURE], 0, &mut pull) {
-                    // Whoever is not there is missing when it is asked.
-                    None => true,
-                    Some(done) => done,
-                };
+                // Whoever is not there is missing when it is asked.
+                let done = self
+                    .talk(one.pin, &[ALL, MEASURE], 0, &mut pull)
+                    .unwrap_or(true);
                 if done {
                     self.start(i + 1);
                 }

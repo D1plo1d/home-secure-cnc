@@ -16,6 +16,7 @@ pub mod one_wire;
 pub mod physics;
 pub mod prusa;
 pub mod rings;
+pub mod tag;
 
 use hs_cnc::{CARRIAGES, Driven, MOTORS, Motor, Rows};
 use hs_motion::{
