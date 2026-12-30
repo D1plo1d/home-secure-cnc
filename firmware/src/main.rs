@@ -24,7 +24,6 @@ mod usb;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use esp_hal::peripherals::USB_HS;
@@ -452,7 +451,8 @@ async fn main(spawner: Spawner) -> ! {
             motion::start(moving, core, &LINK);
             // Too much for internal memory, so it is in external RAM.
             let lists = vec![0; link::LISTS].leak();
-            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak(), lists);
+            let heights = vec![0.0; hs_cnc::MEASURED].leak();
+            let drive = Remote::new(&LINK, vec![0; link::HOLDS].leak(), lists, heights);
             Some(Box::new(Printer {
                 // Until the card is found.
                 shop: shop(Store::Memory(Memory::new(board::FILE_BYTES))),

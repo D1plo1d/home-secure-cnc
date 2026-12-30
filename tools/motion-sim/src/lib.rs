@@ -15,7 +15,7 @@ pub mod physics;
 pub mod prusa;
 pub mod rings;
 
-use hs_cnc::{Driven, MOTORS, Motor, Rows};
+use hs_cnc::{CARRIAGES, Driven, MOTORS, Motor, Rows};
 use hs_motion::{
     Engine, EngineConfig, Faults, Kinematics, Limits, MachineConfig, Move, SLOTS_PER_SAMPLE,
     Shaper, StepperConfig,
@@ -137,9 +137,9 @@ impl Printer {
         [0, 1, 2].map(|i| f64::from(start[i]) + self.motor(i))
     }
 
-    /// How far X, Y, Z and the second carriage have gone by what every motor has, on a machine
+    /// How far X, Y, Z and the other carriages have gone by what every motor has, on a machine
     /// with [`Self::rows`].
-    pub fn gone(&self) -> [f64; 4] {
+    pub fn gone(&self) -> [f64; CARRIAGES] {
         let rows = self.rows.expect("it has some");
         let first = |line: usize| {
             let mut more = self.more.iter();
@@ -154,19 +154,19 @@ impl Printer {
             .enumerate()
             .map(|(i, by)| (by, self.motor(i)));
         // The least that is wrong with all of them, which is nothing if they agree.
-        let mut sums = [[0.0_f64; 5]; 4];
+        let mut sums = [[0.0_f64; CARRIAGES + 1]; CARRIAGES];
         for (by, at) in all.chain(more) {
-            for i in 0..4 {
-                for j in 0..4 {
+            for i in 0..CARRIAGES {
+                for j in 0..CARRIAGES {
                     sums[i][j] += f64::from(by[i]) * f64::from(by[j]);
                 }
-                sums[i][4] += f64::from(by[i]) * at;
+                sums[i][CARRIAGES] += f64::from(by[i]) * at;
             }
         }
-        for i in 0..4 {
+        for i in 0..CARRIAGES {
             if sums[i][i].abs() < 1e-9 {
-                // Without a second carriage.
-                sums[i] = [0.0; 5];
+                // There is no such carriage.
+                sums[i] = [0.0; CARRIAGES + 1];
                 sums[i][i] = 1.0;
             }
             let row = sums[i].map(|v| v / sums[i][i]);
@@ -181,7 +181,7 @@ impl Printer {
                 }
             }
         }
-        sums.map(|row| row[4])
+        sums.map(|row| row[CARRIAGES])
     }
 
     /// Lets the pins do what `words` say.
@@ -260,7 +260,7 @@ impl Printer {
     pub fn position(&self) -> [f64; 4] {
         let [a, b, z, e] = [0, 1, 2, 3].map(|i| self.motor(i));
         if self.rows.is_some() {
-            let [x, y, z, _] = self.gone();
+            let [x, y, z, ..] = self.gone();
             return [x, y, z, e];
         }
         let carriages = self.carriages().map(|at| at as f32);

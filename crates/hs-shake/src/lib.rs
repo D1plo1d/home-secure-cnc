@@ -190,7 +190,7 @@ impl Search {
         if let Some(next) = self.next.checked_sub(1) {
             self.next = next;
             let hertz = from + STEP * next as f32;
-            let shaper = Shaper::named(name, hertz, DAMPING).unwrap_or(Shaper::NONE);
+            let shaper = Shaper::named(name, None, hertz, DAMPING).unwrap_or(Shaper::NONE);
             let smooth = smoothing(&shaper, 5000.0, how.corner);
             if smooth <= how.smooth || self.least.is_none() {
                 let left = places.iter().map(|place| place.left(&shaper));
@@ -417,7 +417,7 @@ impl Finder {
         self.places.clear();
         let shaped = found.and_then(|Choice { which, is }| {
             let name = TRIED[which].0;
-            let shaper = Shaper::named(name, is.hertz, DAMPING)?;
+            let shaper = Shaper::named(name, None, is.hertz, DAMPING)?;
             Some(Shaped {
                 name,
                 hertz: is.hertz,

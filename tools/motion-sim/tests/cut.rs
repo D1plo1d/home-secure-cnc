@@ -256,7 +256,7 @@ impl Rig {
         let read = Settings::read(&text).unwrap_or_else(|why| panic!("{why:?}"));
         let mut m = Machine::new(read.profile, from.head);
         m.set_macros(&text).unwrap();
-        m.second = from.other;
+        m.others[0] = from.other;
         // The second nozzle is like the first.
         m.blocks[2] = Block::new(5.0, 0.012);
         Self { m, kind, from }

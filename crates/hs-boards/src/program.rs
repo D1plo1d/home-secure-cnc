@@ -201,6 +201,7 @@ pub struct Program {
     pub(crate) expanders: Vec<Expander>,
     pub(crate) ladders: Vec<Ladder>,
     pub(crate) shakes: Vec<Shakes>,
+    pub(crate) angles: Vec<crate::angle::Sensor>,
     pub(crate) cell: Option<Cell>,
     /// The other load cells.
     pub(crate) balances: Vec<Cell>,
@@ -528,6 +529,7 @@ impl Program {
             expanders: Vec::new(),
             ladders: Vec::new(),
             shakes: Vec::new(),
+            angles: Vec::new(),
             cell: None,
             balances: Vec::new(),
             counters: Vec::new(),
@@ -640,6 +642,18 @@ impl Program {
         }
         for one in &board.shakes {
             out.add_shakes(&mut maker, one)?;
+        }
+        for one in &board.angles {
+            if words.can(Say::Spi) && words.can(Say::SpiSend) && words.tells(Hear::Spi) {
+                let oid = maker.oid();
+                maker.four(oid, &one.wires)?;
+                out.angles.push(crate::angle::Sensor {
+                    which: one.which,
+                    kind: one.kind,
+                    oid,
+                    begun: false,
+                });
+            }
         }
         // The first says how many things there are, which nobody knew before.
         let mut first = Maker {

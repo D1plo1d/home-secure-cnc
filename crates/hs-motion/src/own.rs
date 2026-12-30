@@ -58,20 +58,21 @@ pub struct AxisLimits {
     pub jump: f32,
 }
 
-/// Memory for these motors: one of each, or none.
+/// Memory for these motors: one of each, or none. And for how high a bed is that is not flat, which may be as slow.
 #[derive(Debug, Default)]
 pub struct Owns {
     pub(crate) plans: Room<Plans>,
     pub(crate) motors: Room<Motors>,
+    pub(crate) bed: Room<f32>,
 }
 
 impl Owns {
     /// How many numbers [`Motors::new`] wants for each of [`LINES`].
     pub const PAST: usize = KEPT;
 
-    /// With one of each.
-    pub fn new(plans: Room<Plans>, motors: Room<Motors>) -> Self {
-        Self { plans, motors }
+    /// With one of each, and [`FOLLOWED`](crate::FOLLOWED) numbers for the bed.
+    pub fn new(plans: Room<Plans>, motors: Room<Motors>, bed: Room<f32>) -> Self {
+        Self { plans, motors, bed }
     }
 
     /// The same on the heap, for as many moves as there is room for in the queue.
@@ -81,6 +82,7 @@ impl Owns {
         Self {
             plans: alloc::vec![Plans::new(alloc::vec![Along::NONE; moves].into())].into(),
             motors: alloc::vec![Motors::new(past)].into(),
+            bed: alloc::vec![0.0; crate::FOLLOWED].into(),
         }
     }
 }

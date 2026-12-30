@@ -175,6 +175,13 @@ impl Macros {
         let old = core::mem::replace(self, new);
         (self.kept, self.says, self.now) = (old.kept, old.says, old.now);
         (self.waiting, self.parts) = (old.waiting, old.parts);
+        if let (Some(new), Some(old)) = (&mut self.palette, old.palette) {
+            new.go_on(old);
+        }
+        self.meshes.go_on(old.meshes);
+        if let (Some(new), Some(old)) = (&mut self.phases, old.phases) {
+            new.go_on(old);
+        }
     }
 
     /// What is to be written down now, if `SAVE_CONFIG` has said so. `tuned`: what every heater
@@ -202,12 +209,13 @@ impl Macros {
                 self.finds(name, "control", "pid".into());
             }
         }
+        self.finds_meshes();
         let found = core::mem::take(&mut self.found);
         (!found.is_empty()).then_some(found)
     }
 }
 
-/// Settings with these in them, and all else as it is.
+/// Settings with these in them, and all else as it is. A section of which nothing is said goes.
 pub fn edited(text: &str, findings: &[Finding]) -> String {
     let mut lines: Vec<String> = text.lines().map(Into::into).collect();
     let head = |line: &str| -> Option<String> {
@@ -219,6 +227,9 @@ pub fn edited(text: &str, findings: &[Finding]) -> String {
         let begins = lines
             .iter()
             .position(|line| head(line).as_ref() == Some(section));
+        if begins.is_none() && key.is_empty() {
+            continue;
+        }
         let Some(begins) = begins else {
             lines.push(format!("[{section}]"));
             lines.push(line);
@@ -226,6 +237,10 @@ pub fn edited(text: &str, findings: &[Finding]) -> String {
         };
         let rest = &lines[begins + 1..];
         let len = rest.iter().position(|line| head(line).is_some());
+        if key.is_empty() {
+            lines.drain(begins..begins + 1 + len.unwrap_or(rest.len()));
+            continue;
+        }
         let rest = &rest[..len.unwrap_or(rest.len())];
         let is_it = |line: &String| {
             let name = line.split([':', '=']).next().unwrap_or("");

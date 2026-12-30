@@ -37,10 +37,11 @@ function shortened(triangles, most = 39.9) {
 
 /**
  * Paints on the picture that the engine has made for a part what its file says. `from`: what `shortened` gave, `paint`: by
- * the number of a triangle its pieces (`piecesOf`), `dots(state)`: what a dot of that is.
+ * the number of a triangle its pieces (`piecesOf`), `dots(state)`: what a dot of that is, among the bits of `mask`, `data`: what
+ * is there already.
  */
-function paintIn({ triangles, places, width, height }, from, paint, dots, base) {
-  const data = new Uint8Array(width * height).fill(base), count = triangles.length / 9;
+function paintIn({ triangles, places, width, height }, from, paint, dots, mask, data) {
+  const keep = 255 & ~mask, count = triangles.length / 9;
   // The engine has the same triangles in another order, and may begin them at another corner.
   const same = (i, j) => { for (let turn = 0; turn < 3; turn += 1) { let k = 0; while (k < 9 && triangles[9 * i + k] === from.triangles[9 * j + (k + 3 * turn) % 9]) k += 1; if (k === 9) return turn; } return -1; };
   let known = null;
@@ -67,7 +68,7 @@ function paintIn({ triangles, places, width, height }, from, paint, dots, base) 
     // First with what lies around each piece, so that nothing between them is missed, and then exactly.
     for (const loose of [0.8, 0]) for (const { state, corners } of pieces) {
       const c = corners.map(put), is = edges(c), dot = dots(state), [x0, x1] = spanOf(c, 0, width), [y0, y1] = spanOf(c, 1, height);
-      for (let y = Math.max(low, y0); y <= Math.min(high, y1); y += 1) for (let x = Math.max(left, x0); x <= Math.min(right, x1); x += 1) if (is(x, y) >= -loose && inside(x, y) >= -1.6) data[y * width + x] = dot;
+      for (let y = Math.max(low, y0); y <= Math.min(high, y1); y += 1) for (let x = Math.max(left, x0); x <= Math.min(right, x1); x += 1) if (is(x, y) >= -loose && inside(x, y) >= -1.6) data[y * width + x] = data[y * width + x] & keep | dot;
     }
   }
   return data;
@@ -83,6 +84,10 @@ function edges(p) {
 
 /** What a dot of a filament is, as Cura's painter has it: 0 for that of the model. */
 const dotOf = (k) => (k === null ? 0 : (k + 1) << 4);
+/** The rest of a dot: where a seam is to be, in the lowest two bits, and supports, in the next two. */
+const REST = 15, MARKED = { held: [12, (state) => (state === 1 || state === 2 ? state << 2 : 0)], seamed: [3, (state) => (state === 1 || state === 2 ? state : 0)] };
+/** Gives all that is in a part's place on a picture a filament, and leaves the rest. */
+function fillIn({ data, width }, [x, y, w, h], dot) { for (let r = y; r < y + h; r += 1) for (let i = r * width + x; i < r * width + x + w; i += 1) data[i] = data[i] & REST | dot; }
 
 /**
  * One picture for all parts that can be seen, for the view: a part that nothing is painted on has a single dot. Each part gets

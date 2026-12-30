@@ -340,7 +340,7 @@ impl Macros {
     }
 
     /// `gear_ratio`: `80:16, 2:1`, say.
-    fn gears(&self, section: &str) -> f64 {
+    pub(crate) fn gears(&self, section: &str) -> f64 {
         let section = self.sections.iter().find(|s| s.name == section);
         let all = section.and_then(|s| s.get("gear_ratio")).unwrap_or("");
         let ratios = all.split(',').filter_map(|pair| {

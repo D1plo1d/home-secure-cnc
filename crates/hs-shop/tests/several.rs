@@ -191,6 +191,71 @@ fn follow(works: &mut Works) {
     }
 }
 
+#[test]
+fn a_palette_is_told_what_there_is_and_the_print_waits_for_it() {
+    let mut works = Works::new(vec![printer("Ida", 250.0, 100)]);
+    let one = HEADS.split("[extruder1]").next().unwrap();
+    let config = config(&format!("{one}\n[palette2]\nserial: usb\n"));
+    works.shop.stations[0] = hs_shop_station(config);
+    works.shop.stations[0].by_hand = true;
+    works.load(0, "PLA", RED);
+    works.step();
+    let text = "O21 D0014\nO22 D1a2b\nO1 Dflag D00c8\nG28\nM83\nM109 S200\nG1 X10 Y10 F9000\nG1 X60 E3 F3000\n\
+                O31 D3f800000\nG1 Y60 E3\nO9\nG1 Z10 F600\n";
+    let file = works.file("a flag.mcf.gcode", text);
+    let parts = vec![part("a flag.mcf", 1, &[file])];
+    works.shop.add(package("Flag", 1, parts)).unwrap();
+    works.shop.clear(0, true);
+
+    // It says that it is there as often as it is asked.
+    let tends = |works: &mut Works, until: &str| {
+        let mut told = String::new();
+        for _ in 0..60_000 {
+            works.step();
+            let wire = &mut works.rigs[0].2;
+            let new = core::mem::take(&mut wire.1);
+            if new.contains("O99") {
+                wire.0.extend(b"O99\n");
+            }
+            told += &new;
+            if told.contains(until) {
+                return told;
+            }
+        }
+        panic!("never told {until}: {told}");
+    };
+    let connects = works.with(|shop, d| shop.tell(0, "PALETTE_CONNECT", d[0]));
+    assert_eq!(connects, Ok(()));
+    tends(&mut works, "O50");
+    works.rigs[0].2.0.extend(b"O50\n");
+    let told = tends(&mut works, "O52");
+    assert!(told.contains("O51 Da_flag.mcf.gcode\n"), "{told}");
+    let is_making = |w: &Works| matches!(w.shop.stations[0].work, Work::Making(_));
+    assert!(!is_making(&works));
+
+    // Somebody chooses it there.
+    works.rigs[0].2.0.extend(b"O53 D1 D0\n");
+    tends(&mut works, "O1 Dflag D00c8\n");
+    let state = |w: &Works| w.rigs[0].0.controller.status().state;
+    assert!(is_making(&works));
+    // It waits for the first filament to be there.
+    for _ in 0..500 {
+        works.step();
+    }
+    assert!(
+        matches!(state(&works), State::Waiting(_)),
+        "{:?}",
+        state(&works)
+    );
+    works.rigs[0].2.0.extend(b"O20 D0\nO97 U25 D0 D1\nO40\n");
+    let told = tends(&mut works, "O31\n");
+    assert!(told.contains("O21 D0014\n"), "{told}");
+    tends(&mut works, "O9\n");
+    works.until(300, "it is done", |w| {
+        matches!(w.shop.stations[0].work, Work::Done(_, Ended::Done))
+    });
+}
+
 fn left(works: &Works, id: RollId) -> f32 {
     works.shop.roll(id).unwrap().left.unwrap()
 }

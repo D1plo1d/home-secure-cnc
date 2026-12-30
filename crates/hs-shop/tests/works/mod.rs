@@ -17,7 +17,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// A machine as the shop sees it, and how high its head is, if it says that as the power goes.
-pub struct Rig(pub Machine, pub Option<f32>);
+pub struct Rig(pub Machine, pub Option<f32>, pub Wire);
+
+/// What a Palette 2 on its USB port has said and has not been heard yet, and what it was told.
+pub type Wire = (Vec<u8>, String);
 
 impl Drive for Rig {
     fn status(&self) -> Status {
@@ -39,10 +42,10 @@ impl Drive for Rig {
             ..place
         })
     }
-    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, place: &Place, _: &[f32]) -> Result<(), Refusal> {
         self.0.controller.return_to(place)
     }
-    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+    fn put_aside(&mut self, place: &Place, _: &[f32], warm: f32) -> Result<(), Refusal> {
         self.0.controller.put_aside(place, warm)
     }
     fn asks(&self) -> Option<Ask> {
@@ -50,6 +53,13 @@ impl Drive for Rig {
     }
     fn answer(&mut self, id: u32, answer: Answer<'_>) {
         self.0.controller.answer(id, answer);
+    }
+    fn palette_says(&mut self, fast: u32, hear: &mut dyn FnMut(&[u8])) {
+        assert_eq!(fast, 115_200);
+        hear(&core::mem::take(&mut self.2.0));
+    }
+    fn tell_palette(&mut self, line: &str) {
+        self.2.1 += line;
     }
     fn set_up(&mut self, settings: &Settings, _: Wiring) -> bool {
         let ms = self.0.ms;
@@ -321,7 +331,7 @@ impl Works {
                     [30.0, 20.0, if tools.has(Kind::Mill) { -5.0 } else { 5.0 }],
                 );
                 machine.fed = true;
-                Rig(machine, None)
+                Rig(machine, None, Wire::default())
             })
             .collect();
         let mut shop = Shop::new(stations, files);

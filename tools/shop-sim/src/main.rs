@@ -114,12 +114,20 @@ impl Drive for Rig {
     fn place(&self) -> Option<Place> {
         self.machine.controller.place()
     }
-    fn return_to(&mut self, place: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, place: &Place, heights: &[f32]) -> Result<(), Refusal> {
+        self.machine.controller.bed_heights()[..heights.len()].copy_from_slice(heights);
         self.machine.controller.return_to(place)?;
         self.ahead.begin(place.len);
         Ok(())
     }
-    fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+    fn bed_measured(&self, known: Option<u16>, take: &mut dyn FnMut(u16, &hs_cnc::Bed, &[f32])) {
+        let measured = self.machine.controller.bed_measured();
+        if let Some((no, bed, heights)) = measured.filter(|(no, ..)| known != Some(*no)) {
+            take(no, &bed, heights);
+        }
+    }
+    fn put_aside(&mut self, place: &Place, heights: &[f32], warm: f32) -> Result<(), Refusal> {
+        self.machine.controller.bed_heights()[..heights.len()].copy_from_slice(heights);
         self.machine.controller.put_aside(place, warm)
     }
     fn asks(&self) -> Option<Ask> {
@@ -685,6 +693,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         let start = [80.0, 60.0, if called == "Eve" { 0.0 } else { 12.0 }];
         let mut machine = Machine::new(settings.profile, left.unwrap_or(start));
         machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);
+        machine.controller.set_names(&settings.names);
         machine.fed = true;
         return Some((config, machine));
     }
@@ -749,6 +758,9 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         settings: String::new(),
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
+    // As with settings that have no macros.
+    let names = hs_cnc::Names::read("")?;
+    machine.controller.set_names(&names);
     machine.fed = true;
     if profile.tools.has(Kind::Mill) {
         // A plate on the stock.

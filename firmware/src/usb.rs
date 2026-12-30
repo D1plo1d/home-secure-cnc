@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A board of the printer's own on the chip's USB port, or an adapter to the CAN bus that they
-//! are on: `hs_usb` has what is said, and this the port.
+//! are on: `hs_usb` has what is said, and this the port. A Palette 2 can be there in their place, with which the core
+//! with the network speaks.
 //!
 //! It runs on the core with the motors, by an interrupt for some microseconds at a time, as what
 //! the board is told has to be there in time whatever the core with the network does. The
@@ -24,7 +25,7 @@ use esp_hal::usb::otg::Usb;
 use esp_hal::usb::otg::embassy_usb_host::Driver;
 use esp_rtos::embassy::InterruptExecutor;
 use hs_boards::{Board, Boards, Frame};
-use hs_usb::{ADDRESS, FRAME, Fault, Kind, PACKET, frame, greet, heard};
+use hs_usb::{ABOUT, ADDRESS, FRAME, Fault, Kind, PACKET, frame, greet, heard};
 use static_cell::StaticCell;
 
 /// Bytes on their way there and back.
@@ -62,9 +63,34 @@ impl Between {
         self.back.clear();
     }
 
-    /// How fast an adapter's bus is to be.
+    /// How fast an adapter's bus is to be, or a Palette's port.
     fn rate(&self) -> u32 {
         self.is.lock(|is| is.borrow().1)
+    }
+
+    fn set_rate(&self, rate: u32) {
+        self.is.lock(|is| is.borrow_mut().1 = rate);
+    }
+}
+
+/// Hands over what a Palette on the port has said since. `fast`: bits a second.
+pub fn palette_says(fast: u32, hear: &mut dyn FnMut(&[u8])) {
+    if BETWEEN.is().is_none_or(|is| is.kind == Kind::Ftdi) {
+        BETWEEN.set_rate(fast);
+    }
+    if BETWEEN.is().is_some_and(|is| is.kind == Kind::Ftdi) {
+        let mut bytes = [0; 128];
+        while let Ok(count) = BETWEEN.back.try_read(&mut bytes) {
+            hear(&bytes[..count]);
+        }
+    }
+}
+
+/// Tells it a line. Whoever listens so slowly that there is no room for all of it is gone.
+pub fn tell_palette(line: &str) {
+    let is_there = BETWEEN.is().is_some_and(|is| is.kind == Kind::Ftdi);
+    if is_there && BETWEEN.there.free_capacity() >= line.len() {
+        let _ = BETWEEN.there.try_write(line.as_bytes());
     }
 }
 
@@ -137,7 +163,7 @@ impl Wire {
             return;
         }
         if let Some(rate) = boards.rate() {
-            BETWEEN.is.lock(|is| is.borrow_mut().1 = rate);
+            BETWEEN.set_rate(rate);
         }
         let mut bytes = [0; FRAME];
         while BETWEEN.back.len() >= FRAME && BETWEEN.back.try_read(&mut bytes) == Ok(FRAME) {
@@ -204,6 +230,7 @@ async fn tend<'d, A: UsbHostAllocator<'d>>(allocator: &A) -> Fault {
     let opened = match device.kind {
         Kind::Serial => device.open().await,
         Kind::Can => device.go_on(rate).await,
+        Kind::Ftdi => device.speak(rate).await,
     };
     let (mut from, mut to) = match opened.and_then(|()| device.ways(allocator)) {
         Ok(ways) => ways,
@@ -231,6 +258,8 @@ async fn tend<'d, A: UsbHostAllocator<'d>>(allocator: &A) -> Fault {
                 // One to a packet, and the longer ones of some adapters say when it came.
                 Kind::Can if len >= FRAME => BETWEEN.back.write_all(&packet[..FRAME]).await,
                 Kind::Can => {}
+                Kind::Ftdi if len > ABOUT => BETWEEN.back.write_all(&packet[ABOUT..len]).await,
+                Kind::Ftdi => {}
             }
         }
     };
@@ -238,7 +267,7 @@ async fn tend<'d, A: UsbHostAllocator<'d>>(allocator: &A) -> Fault {
         let mut packet = [0; PACKET];
         loop {
             let len = match kind {
-                Kind::Serial => BETWEEN.there.read(&mut packet).await,
+                Kind::Serial | Kind::Ftdi => BETWEEN.there.read(&mut packet).await,
                 Kind::Can => {
                     let mut at = 0;
                     while at < FRAME {
@@ -257,11 +286,16 @@ async fn tend<'d, A: UsbHostAllocator<'d>>(allocator: &A) -> Fault {
         loop {
             Timer::after(Duration::from_millis(10)).await;
             let wanted = BETWEEN.rate();
-            if kind == Kind::Can && wanted != rate {
-                rate = wanted;
-                if let Err(fault) = device.go_on(rate).await {
-                    return fault;
-                }
+            if kind == Kind::Serial || wanted == rate {
+                continue;
+            }
+            rate = wanted;
+            let went = match kind {
+                Kind::Ftdi => device.speak(rate).await,
+                _ => device.go_on(rate).await,
+            };
+            if let Err(fault) = went {
+                return fault;
             }
         }
     };

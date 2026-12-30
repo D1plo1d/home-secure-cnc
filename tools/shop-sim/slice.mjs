@@ -265,8 +265,8 @@ try {
   const other = tool(1, "0.1", Buffer.concat([front, page2, Buffer.from("and what else there is in the file")]), "lines.slicer", "Lines");
   other[200] ^= 1; // Nobody has signed that.
   await about();
-  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.6.0"));
-  await sheet.getByText("needs newer printer software: version 1.6.0 of the slicer interface, and this printer has 1.5.0").waitFor();
+  await choose(tool(2, "0.1", Buffer.concat([front, page2]), "later.slicer", "Lines", "1.7.0"));
+  await sheet.getByText("needs newer printer software: version 1.7.0 of the slicer interface, and this printer has 1.6.0").waitFor();
   await choose(other);
   await sheet.getByText("It is not signed by whoever makes this printer's software").waitFor();
   await picture("slicer-unsigned");
@@ -274,7 +274,7 @@ try {
   await sheet.locator(".big", { hasText: "Lines 0.1" }).waitFor({ timeout: 30000 });
   await sheet.getByRole("button", { name: "Done" }).click();
   await app.locator("#files").setInputFiles(hook);
-  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.5.0").waitFor({ timeout: 30000 });
+  await slicer.getByText("coat_hook.stl for Ada and Bo and Router, and what else there is in the file, by 1.6.0").waitFor({ timeout: 30000 });
   await picture("another-slicer");
   await slicer.getByRole("button", { name: "Print" }).click();
   await app.locator("#toast").getByText("The net is shut, the app is shut, There is no such file").waitFor({ timeout: 30000 });

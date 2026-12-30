@@ -56,7 +56,7 @@ fn prints(m: &Machine, layer: f64) -> bool {
 
 /// Prints until the mains go at that layer, and so many milliseconds later. What is known of it when its board is gone,
 /// and where the head stays, if it is.
-fn cut_short(layer: f64, later: u32) -> Option<(Place, [f64; 3])> {
+fn cut_short(layer: f64, later: u32) -> Option<(Place, [f64; 3], Vec<f32>)> {
     let mut m = printer([80.0, 60.0, 20.0])?;
     m.start(&job());
     assert!(
@@ -100,16 +100,17 @@ fn cut_short(layer: f64, later: u32) -> Option<(Place, [f64; 3])> {
         "{} and {stands}",
         is[2]
     );
-    Some((place, [is[0] + 0.3, is[1] - 0.2, is[2]]))
+    Some((place, [is[0] + 0.3, is[1] - 0.2, is[2]], m.measured()))
 }
 
 #[test]
 fn it_goes_on_by_itself_once_the_power_is_back() {
     for (layer, later) in [(1.0, 0), (3.0, 137), (4.0, 611)] {
-        let Some((place, at)) = cut_short(layer, later) else {
+        let Some((place, at, heights)) = cut_short(layer, later) else {
             return;
         };
         let mut m = printer(at).unwrap();
+        m.heights = heights;
         let text = job();
         m.return_to(&text, &place);
         let next = |m: &Machine| prints(m, layer + 1.0);

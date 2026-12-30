@@ -298,6 +298,12 @@ pub struct MachineConfig {
     pub beam: Option<BeamConfig>,
 }
 
+/// Whether motors that go by these bring a head everywhere.
+pub fn moves_everywhere(first: &[Share; 3], more: &[Option<Share>; LINES]) -> bool {
+    let all = || first.iter().chain(more.iter().flatten()).copied();
+    all().any(|a| all().any(|b| all().any(|c| crosses([a, b, c]))))
+}
+
 /// Whether three motors that go by these bring a head everywhere.
 fn crosses(all: [Share; 3]) -> bool {
     let [a, b, c] = all.map(|share| share.of());
@@ -353,6 +359,7 @@ pub struct Renderer {
     apart: bool,
     /// The bed, if it is known not to be flat.
     mesh: Option<Mesh>,
+    heights: Room<f32>,
     /// Where a bed that turns is, in units.
     turned: i64,
     segment: Option<Segment>,
@@ -448,13 +455,14 @@ impl Renderer {
 
     /// The same with this room. The settings have to be sound, as `new` finds out.
     pub fn with(room: Filters, config: &MachineConfig, position: [f32; 3]) -> Self {
-        Self::with_own(room, Room::default(), config, position)
+        Self::with_own(room, Room::default(), Room::default(), config, position)
     }
 
     /// The same with room for motors that go by themselves.
     pub(crate) fn with_own(
         room: Filters,
         own: Room<Motors>,
+        heights: Room<f32>,
         config: &MachineConfig,
         position: [f32; 3],
     ) -> Self {
@@ -466,6 +474,7 @@ impl Renderer {
             kinematics: config.kinematics,
             apart: false,
             mesh: None,
+            heights,
             turned: 0,
             segment: None,
             ticks: 0,
@@ -544,7 +553,12 @@ impl Renderer {
     fn bent(&self, position: [i64; AXES]) -> [i64; AXES] {
         let [x, mut y, mut z, e] = position;
         if let Some(mesh) = self.mesh.as_ref().filter(|_| !self.apart) {
-            let by = units(mesh.add(millimetres(x), millimetres(y), millimetres(z)));
+            let by = units(mesh.add(
+                &self.heights,
+                millimetres(x),
+                millimetres(y),
+                millimetres(z),
+            ));
             match mesh.is_belt() {
                 true => y += by,
                 false => z += by,
@@ -563,10 +577,14 @@ impl Renderer {
 
     /// Has the motors go by X, Y and Z in another way from now on, those of [`Kinematics::Mix`] and
     /// those that are none of the first four. The machine has to rest; say where it is afterwards.
-    pub(crate) fn set_shares(&mut self, first: [Share; 3], more: [Option<Share>; LINES]) -> bool {
-        let all = || first.into_iter().chain(more.into_iter().flatten());
-        let any = all().any(|a| all().any(|b| all().any(|c| crosses([a, b, c]))));
-        if !matches!(self.kinematics, Kinematics::Mix(_)) || !any {
+    pub(crate) fn set_shares(
+        &mut self,
+        first: [Share; 3],
+        more: [Option<Share>; LINES],
+        anyhow: bool,
+    ) -> bool {
+        let is_sound = anyhow || moves_everywhere(&first, &more);
+        if !matches!(self.kinematics, Kinematics::Mix(_)) || !is_sound {
             return false;
         }
         self.kinematics = Kinematics::Mix(first);
@@ -661,6 +679,16 @@ impl Renderer {
     /// say where it is afterwards.
     pub(crate) fn set_mesh(&mut self, mesh: Option<Mesh>) {
         self.mesh = mesh;
+    }
+
+    /// Room for how high it is, which may only be changed while none is followed.
+    pub(crate) fn heights_mut(&mut self) -> &mut Room<f32> {
+        &mut self.heights
+    }
+
+    /// See [`Self::heights_mut`].
+    pub(crate) fn heights(&self) -> &[f32] {
+        &self.heights
     }
 
     /// The bed that is being followed.

@@ -271,7 +271,7 @@ mod tests {
             ("ei", 38.9),
             ("3hump_ei", 71.0),
         ] {
-            let shaper = Shaper::named(name, hertz, 0.1).unwrap();
+            let shaper = Shaper::named(name, None, hertz, 0.1).unwrap();
             let lag = 220;
             assert!(Shaped::fits(&shaper, lag));
             let room = alloc::vec![0; KEPT].into();

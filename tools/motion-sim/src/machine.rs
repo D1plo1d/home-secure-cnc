@@ -9,9 +9,10 @@ use crate::rings::{RINGS_US, Rings};
 use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
-    Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
-    HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, PinSays, Place, Probe,
-    Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
+    Answer, Block, CARRIAGES, Colour, Command, Controller, Driven, Extras, FanConfig,
+    FilamentSensor, HEATERS, HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs,
+    PinSays, Place, Probe, Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State,
+    TICK_MS, Tools, Verify, What,
 };
 use hs_macro::{Macros, While};
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -140,6 +141,10 @@ pub fn printer_profile() -> Profile {
                 smooth_time: hs_cnc::SMOOTH_TIME,
                 verify: Verify::BED,
             }),
+            None,
+            None,
+            None,
+            None,
             None,
             None,
             None,
@@ -432,6 +437,8 @@ pub struct Machine<const N: usize = 128> {
     pub fed: bool,
     /// The job being run.
     job: Vec<u8>,
+    /// How high its bed was where it was measured, before the power went.
+    pub heights: Vec<f32>,
     /// The macros it has, and what was wrong with one last.
     pub macros: Macros,
     has_macros: bool,
@@ -445,8 +452,8 @@ pub struct Machine<const N: usize = 128> {
     pub lifts: Vec<([f64; 2], f64)>,
     /// Which of its buttons somebody presses.
     pub buttons: [bool; hs_cnc::BUTTONS],
-    /// Where the second of two carriages on an axis was then.
-    pub second: f64,
+    /// Where the other carriages of an axis with several were then.
+    pub others: [f64; CARRIAGES - 3],
     /// Whether the switches of `[manual_stepper]`s are pressed, by how far their motors have gone.
     pub ends_of: fn(f64) -> bool,
     /// The boards that it has of its own, if it has any. What is wired to those this chip knows
@@ -492,18 +499,12 @@ impl<const N: usize> Machine<N> {
             ends: profile.home.map(|home| f64::from(home.at)),
             profile,
             start,
-            blocks: [
-                Block::new(5.0, 0.012),
-                Block::new(1.2, 0.006),
-                // A chamber, and something that the bed warms.
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                // What boards of its own have a sensor for.
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-                Block::new(0.6, 0.008),
-            ],
+            blocks: core::array::from_fn(|i| match i {
+                0 => Block::new(5.0, 0.012),
+                1 => Block::new(1.2, 0.006),
+                // A chamber, something that the bed warms, and what boards of its own have a sensor for.
+                _ => Block::new(0.6, 0.008),
+            }),
             colours: Vec::new(),
             heat_late: 0,
             powers: VecDeque::new(),
@@ -545,13 +546,14 @@ impl<const N: usize> Machine<N> {
             fed: false,
             job: Vec::new(),
             macros: Macros::default(),
+            heights: Vec::new(),
             has_macros: false,
             said: None,
             buffer: VecDeque::from([([0; MS], false, Driven::FIRST); BEHIND]),
             lifts: Vec::new(),
             // The door is shut.
             buttons: core::array::from_fn(|i| i == hs_cnc::DOOR),
-            second: 0.0,
+            others: [0.0; CARRIAGES - 3],
             ends_of: |_| false,
             boards: None,
             rings: None,
@@ -712,6 +714,11 @@ impl<const N: usize> Machine<N> {
     /// anything to do.
     fn see_to_macros(&mut self) -> bool {
         // Without any, somebody else sees to it.
+        if let Some((no, bed, heights)) = self.controller.bed_measured()
+            && self.macros.knows_measured() != Some(no)
+        {
+            self.macros.measured(no, &bed, heights);
+        }
         let asks = self.controller.asks().filter(|_| self.has_macros);
         let Some(ask) = asks else {
             return false;
@@ -752,16 +759,30 @@ impl<const N: usize> Machine<N> {
     }
 
     /// Goes back to where a job was when the power went.
+    /// What a bed was like that `place` has is taken from [`Self::heights`].
     pub fn return_to(&mut self, job: &str, place: &Place) {
+        self.has_heights();
         self.job = job.as_bytes().to_vec();
         self.controller
             .return_to(place)
             .expect("the machine is free");
     }
 
+    /// What whoever has it go on after the power was gone has to know besides: how uneven its bed is.
+    pub fn measured(&self) -> Vec<f32> {
+        let known = self.controller.bed_measured();
+        known.map_or(Vec::new(), |(_, _, heights)| heights.to_vec())
+    }
+
     /// Takes the nozzle off a print, if it is this hot.
     pub fn put_aside(&mut self, place: &Place, warm: f32) -> Result<(), Refusal> {
+        self.has_heights();
         self.controller.put_aside(place, warm)
+    }
+
+    fn has_heights(&mut self) {
+        let to = self.controller.bed_heights();
+        to[..self.heights.len()].copy_from_slice(&self.heights);
     }
 
     /// The axis that the head goes away from the bed along.
@@ -878,12 +899,21 @@ impl<const N: usize> Machine<N> {
                 continue;
             }
             if motor.role == Role::Carriage {
-                let home = self.profile.carriages.expect("it has one").home[1];
-                let gone = match self.motors.rows {
-                    Some(_) => self.motors.gone()[3],
-                    None => self.motors.height(i + 4),
+                let shared = self.profile.carriages.expect("it has one");
+                let mut all = shared.in_order().map(|(at, _)| at);
+                let its = all.find(|at| shared.all[*at].unwrap().motor == Some(i as u8 + 4));
+                // Or it has a switch of its own, where that of the other motors is that move the same.
+                let moves = || {
+                    let by = self.profile.rows.unwrap().more[line - 4].unwrap();
+                    (3..CARRIAGES).find(|at| by[*at] != 0.0).unwrap()
                 };
-                let (at, end) = (self.second + gone, f64::from(home.at));
+                let gone = match (self.motors.rows, its) {
+                    (Some(_), Some(its)) => self.motors.gone()[its],
+                    _ => self.motors.height(i + 4),
+                };
+                let its = its.unwrap_or_else(moves);
+                let home = shared.all[its].unwrap().home;
+                let (at, end) = (self.others[its - 3] + gone, f64::from(home.at));
                 inputs.more[i] = if home.at_max { at >= end } else { at <= end };
                 continue;
             }
@@ -998,7 +1028,8 @@ impl<const N: usize> Machine<N> {
         if self.ms.is_multiple_of(TICK_MS) {
             let [nozzle, bed] = self.outputs.heat;
             // What nothing heats the bed warms.
-            let mut heat = [nozzle, bed, bed, bed, 0.0, 0.0, 0.0, 0.0];
+            let mut heat = [0.0; HEATERS];
+            heat[..4].copy_from_slice(&[nozzle, bed, bed, bed]);
             for extra in self.profile.extras.all.iter().flatten() {
                 if let What::Heater(at, slot) = extra.what {
                     heat[at as usize] = self.outputs.slots[slot as usize].share;

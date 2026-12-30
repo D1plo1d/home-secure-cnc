@@ -39,8 +39,8 @@ pub struct Table {
 }
 
 /// Klipper's names for them, in the order of its tables.
-pub const KINDS: [&str; 6] = [
-    "tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660",
+pub const KINDS: [&str; 7] = [
+    "tmc2130", "tmc2208", "tmc2209", "tmc2240", "tmc5160", "tmc2660", "tmc5262",
 ];
 
 /// A chip that drives a motor, and what it is told.
@@ -156,6 +156,11 @@ impl Registers {
                     ("irun", run as u32),
                 ])
             }
+            "tmc5262" => {
+                let ranges = ["current_range", "current_range_scale"].map(|name| self.get(name));
+                let (run, hold) = whole_current(whole(ranges, sense), run, hold);
+                Vec::from([("ihold", hold), ("irun", run)])
+            }
             "tmc2660" => {
                 let part = if self.power.idles {
                     self.power.idle
@@ -263,6 +268,20 @@ const FULL: f64 = 0.325 / core::f64::consts::SQRT_2;
 /// Those of a TMC2240 in one of its ranges, with a resistor of so many ohms.
 fn full(range: usize, resistor: f64) -> f64 {
     [11_750.0, 24_000.0, 36_000.0, 36_000.0][range & 3] / resistor / core::f64::consts::SQRT_2
+}
+
+/// Those of a TMC5262, which has two ranges in one.
+fn whole([range, scale]: [u32; 2], resistor: f64) -> f64 {
+    let peak = 18.0 * f64::from(range + 1) * f64::from(scale + 1) / (4.0 * resistor / 1000.0);
+    peak / core::f64::consts::SQRT_2
+}
+
+/// `irun` and `ihold` of such a one, of 250.
+fn whole_current(full: f64, run: f64, hold: f64) -> (u32, u32) {
+    // As Python rounds: of two that are as near it is the even one.
+    let is_run = libm::rint(run / full * 250.0).clamp(1.0, 250.0);
+    let is_hold = libm::rint(hold.min(run) / run * is_run).clamp(0.0, is_run);
+    (is_run as u32, is_hold as u32)
 }
 
 /// How long a chip takes for `part` of a step at a speed, as it counts.
@@ -425,6 +444,66 @@ fn scaled(full: f64, run: f64, hold: f64) -> (u32, i32, i32) {
     (scale, bits(run), bits(hold.min(run)))
 }
 
+/// The rest of what a TMC5262 is told, which is much the same whatever anybody says, and its chopper last.
+fn whole_one(
+    config: &Config<'_>,
+    here: [&str; 2],
+    mut fields: Fields,
+    at: usize,
+    power: Power,
+) -> Result<Registers, Wrong> {
+    for (name, value) in [
+        ("en_pwm_mode", 0),
+        ("tpwmthrs", 0),
+        ("tcoolthrs", 0),
+        ("thigh", 0),
+        ("do0_error", 0),
+        ("do0_scope_en", 0),
+        ("clock_divider", 15),
+        ("clk_sys_sel", 1),
+        ("clk_fsm_ena", 1),
+        ("step_dir", 1),
+    ] {
+        fields.set(name, value);
+    }
+    let is_later =
+        |name: &str| ["iholddelay", "irundelay", "tpowerdown", "slope_control"].contains(&name);
+    let is_table = |name: &str| {
+        fields
+            .table
+            .usual
+            .iter()
+            .take_while(|(name, _)| *name != "offset_sin90")
+            .any(|(it, _)| *it == name)
+    };
+    let rest: Vec<_> = fields
+        .table
+        .usual
+        .iter()
+        .filter(|(name, _)| !is_table(name) && *name != "offset_sin90")
+        .collect();
+    for (name, usual) in rest.iter().filter(|(name, _)| !is_later(name)) {
+        fields.from(config, here, name, *usual)?;
+    }
+    fields.set("sgt", 0);
+    for (name, usual) in rest.iter().filter(|(name, _)| is_later(name)) {
+        fields.from(config, here, name, *usual)?;
+    }
+    let chopper = fields.find("toff").map(|(register, ..)| register);
+    let chopper = fields.all.iter().position(|(at, _)| Some(*at) == chopper);
+    if let Some(chopper) = chopper {
+        let last = fields.all.remove(chopper);
+        fields.all.push(last);
+    }
+    Ok(Registers {
+        kind: at as u8,
+        all: fields.all,
+        feels: [Vec::new(), Vec::new()],
+        crash: Vec::new(),
+        power,
+    })
+}
+
 /// Reads what a chip is told, whose section and kind these are: [`section`]. Its motor makes
 /// `microsteps` of each step, and so many of those for a millimetre.
 pub fn read(
@@ -457,6 +536,10 @@ pub fn read(
         "tmc2240" => {
             let resistor = f64::from(or("rref", 12_000.0, 12_000.0..=60_000.0)?);
             (resistor, 36_000.0 / resistor / core::f64::consts::SQRT_2)
+        }
+        "tmc5262" => {
+            let resistor = f64::from(or("rref", 12_000.0, 10_000.0..=14_000.0)?);
+            (resistor, whole([3, 3], resistor))
         }
         "tmc2660" => {
             if config.get(section, "sense_resistor").is_none() {
@@ -507,6 +590,17 @@ pub fn read(
             fields.set("globalscaler", scale);
             put(&mut fields, run, hold);
         }
+        "tmc5262" => {
+            // The least of both that is enough: first of the finer one.
+            let mut all = [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [2, 3]].into_iter();
+            let ranges = all.find(|ranges| run <= whole(*ranges, sense));
+            let ranges = ranges.unwrap_or([3, 3]);
+            fields.set("current_range", ranges[0]);
+            fields.set("current_range_scale", ranges[1]);
+            let (run, hold) = whole_current(whole(ranges, sense), run, hold);
+            fields.set("irun", run);
+            fields.set("ihold", hold);
+        }
         "tmc2660" => {
             let (fine, run) = short_current(sense, run);
             fields.set("sdoff", 0);
@@ -536,8 +630,25 @@ pub fn read(
     for (name, usual) in table.usual.iter().filter(|(name, _)| is_table(name)) {
         fields.from(config, here, name, *usual)?;
     }
-    if known == "tmc2240" {
+    if matches!(known, "tmc2240" | "tmc5262") {
         fields.from(config, here, "offset_sin90", 0)?;
+    }
+    if known == "tmc5262" {
+        return whole_one(
+            config,
+            here,
+            fields,
+            at,
+            Power {
+                sense,
+                run,
+                hold,
+                most,
+                part: 1.0 / steps_per_mm / f64::from(1u32 << parts),
+                idle: 1.0,
+                idles: false,
+            },
+        );
     }
     // How long it takes for a 256th of a whole step at a speed.
     let part = 1.0 / steps_per_mm / f64::from(1u32 << parts);

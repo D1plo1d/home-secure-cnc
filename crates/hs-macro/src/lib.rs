@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod angle;
 mod ask;
 mod bed;
 mod coil;
@@ -25,9 +26,12 @@ mod feel;
 mod filters;
 mod hand;
 mod look;
+mod mesh;
 mod number;
 mod offset;
+mod palette;
 mod parse;
+mod phase;
 mod printer;
 mod save;
 mod scale;
@@ -41,6 +45,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use hs_cnc::{LINES, Stands, Words, command};
 
+pub use angle::settle;
 use bed::Parts;
 use config::Section;
 pub use errand::Says;
@@ -48,6 +53,8 @@ use errand::{Errand, Later};
 pub use feel::While;
 use filters::Given;
 use hand::Guide;
+pub use palette::PaletteWants;
+pub use phase::middle;
 use printer::Printer;
 pub use save::{Finding, edited};
 use show::Shown;
@@ -154,6 +161,14 @@ pub struct Macros {
     /// What can be looked into, and how hard and how long after a rest a Smart Effector feels the bed, if that is
     /// another than its settings have.
     known: look::Known,
+    /// How uneven its bed is.
+    meshes: mesh::Meshes,
+    /// Where in a round of their magnets its motors are when their switches close.
+    phases: Option<phase::Phases>,
+    /// What splices its filaments.
+    palette: Option<palette::Palette>,
+    /// What the carriages of axes with several are called, as Klipper has them.
+    carriages: Vec<String>,
     effector: [Option<f64>; 2],
     /// Where a nozzle was found.
     offset: offset::Offset,
@@ -161,7 +176,13 @@ pub struct Macros {
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 42] = [
+    const LOOK: [&str; 48] = [
+        "ENDSTOP_PHASE_CALIBRATE",
+        "PALETTE_WAIT",
+        "O1",
+        "BED_MESH_PROFILE",
+        "BED_MESH_OUTPUT",
+        "BED_MESH_MAP",
         "TOOL_OFFSET_SENSOR_START",
         "TOOL_OFFSET_SENSOR_FIND",
         "DUMP_TMC",
@@ -302,8 +323,13 @@ impl Macros {
         }
         new.scales = scale::scales(text);
         new.known = look::known(text)?;
+        new.meshes = mesh::Meshes::of(text, &sections);
+        new.phases = phase::Phases::of(&settings);
+        let names = hs_cnc::carriages_of(&settings);
+        new.carriages = names.into_iter().flatten().map(String::from).collect();
         new.later = errand::laters(&sections)?;
         show::check(&sections)?;
+        new.palette = palette::Palette::of(&sections)?;
         new.sections = sections;
         // What they look like themselves is in `all`.
         for section in &mut new.sections {
@@ -376,6 +402,9 @@ impl Macros {
         out.clear();
         self.seen = Some(*stands);
         self.hear_scales(stands);
+        if let Some(phases) = &mut self.phases {
+            phases.count(stands);
+        }
         if self.job != stands.job {
             self.job = stands.job;
             self.begin();
@@ -401,7 +430,13 @@ impl Macros {
             }
             let end = rest.find('\n').unwrap_or(rest.len());
             let line = rest[..end].trim().to_string();
-            let calls = self.is_called(&line).is_some() || looks(&line) || waits && is_said(&line);
+            // Each time that it homes is counted.
+            let counts =
+                self.phases.is_some() && command(line.as_bytes()).eq_ignore_ascii_case(b"G28");
+            let calls = self.is_called(&line).is_some()
+                || looks(&line)
+                || counts
+                || waits && is_said(&line);
             if !out.is_empty() && (calls || out.len() + line.len() + 1 > LINES) {
                 self.gave.clone_from(out);
                 return Ok(false);
@@ -602,6 +637,15 @@ impl Macros {
             | "TEMPERATURE_PROBE_CALIBRATE"
             | "TEMPERATURE_PROBE_NEXT"
             | "TEMPERATURE_PROBE_COMPLETE" => self.see_to_coil(&name, line.trim(), stands)?,
+            _ if self.palette.is_some()
+                && (name.starts_with("PALETTE_") || palette::is_omega(&name)) =>
+            {
+                if let Some(line) = self.palette_does(&name, line.trim())? {
+                    give(line)?;
+                }
+            }
+            "SET_STEPPER_CARRIAGES" => give(&self.regears(line.trim())?)?,
+            "ENDSTOP_PHASE_CALIBRATE" => self.calibrates_phase(line.trim())?,
             "Z_OFFSET_APPLY_PROBE" => self.keep_offset(true, stands),
             "Z_OFFSET_APPLY_ENDSTOP" => self.keep_offset(false, stands),
             "SAVE_CONFIG" => self.save(stands),
@@ -711,11 +755,23 @@ impl Macros {
                     adjust.unwrap_or(0.0)
                 ))?;
             }
-            "BED_MESH_CALIBRATE" if self.is_by_hand(line) => self.mesh_by_hand(line)?,
-            "BED_MESH_CALIBRATE" => match self.adapted(line) {
-                Some(line) => give(&line)?,
-                None => give(line)?,
-            },
+            "BED_MESH_CALIBRATE" => {
+                let adapted = self.adapted(line);
+                self.names_mesh(line, adapted.is_some())?;
+                let line = adapted.as_deref().unwrap_or(line);
+                match self.is_by_hand(line) {
+                    true => self.mesh_by_hand(line)?,
+                    false => give(line)?,
+                }
+            }
+            "BED_MESH_PROFILE" if self.has("bed_mesh") => {
+                if !self.mesh_profile(line.trim(), stands)? {
+                    give(line)?;
+                }
+            }
+            "BED_MESH_OUTPUT" | "BED_MESH_MAP" if self.has("bed_mesh") => {
+                self.shows_mesh(&name, line, stands);
+            }
             "SET_GCODE_VARIABLE" => {
                 let [of, variable, value] =
                     ["MACRO", "VARIABLE", "VALUE"].map(|key| told(line, key));

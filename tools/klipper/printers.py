@@ -627,6 +627,12 @@ def made_up(seed):
         low = 45 if "hump" in kind else 25
         shapers = (kind, *(round(dice.uniform(low, 120), 1) for _ in "xy"))
         shapers += (dice.choice([0.1, 0.1, round(dice.uniform(0.02, 0.2), 3)]),)
+        # Some say more than the name.
+        tells = int(10 * shapers[1])
+        if kind in ("mzv", "ei") and tells % 3 == 0 and min(shapers[1:3]) > 45:
+            more = {"ei": ["(v_tol=0.02)", "(0.1)"],
+                    "mzv": ["(n=4, t=1.1)", "(5, 1.4)", "(n=4,tau=1)", "(t=0.6)", "(tau=0.8)"]}[kind]
+            shapers = (kind + more[tells // 3 % len(more)], *shapers[1:])
     # Of machines that hardly any printer is.
     more = {
         "deltesian": {"slow_ratio": dice.choice([2, 2.5, 3])},

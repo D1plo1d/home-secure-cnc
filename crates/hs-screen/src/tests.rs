@@ -50,7 +50,7 @@ impl Drive for Said {
     fn place(&self) -> Option<Place> {
         self.place
     }
-    fn return_to(&mut self, _: &Place) -> Result<(), Refusal> {
+    fn return_to(&mut self, _: &Place, _: &[f32]) -> Result<(), Refusal> {
         self.status.state = State::Returning;
         self.status.job = true;
         Ok(())
@@ -523,6 +523,7 @@ fn every(mut see: impl FnMut(&str, Stage)) {
             Trouble::Pressed,
             Trouble::TooMuch,
             Trouble::TooFast,
+            Trouble::Fades,
             Trouble::Unsteady,
             Trouble::Uneven,
             Trouble::Macro,
@@ -759,6 +760,22 @@ fn giving_up_takes_two_presses() {
     stage.press("Give up");
     stage.press("Give up");
     assert_eq!(stage.drive.asked, [Command::Cancel]);
+}
+
+#[test]
+fn a_planned_pause_says_what_becomes_of_the_bed() {
+    let mut stage = stage("lamp");
+    stage.load("PLA", "", None);
+    stage.shop.stations[0].work = Work::Making(stage.job);
+    stage.drive.status.state = State::Waiting(Reason::Program);
+    stage.drive.status.job = true;
+    let says = stage.says();
+    assert!(
+        says.contains("The print waits for you") && says.contains("After 10 minutes"),
+        "{says}"
+    );
+    stage.press("Carry on");
+    assert_eq!(stage.drive.asked, [Command::Resume]);
 }
 
 #[test]

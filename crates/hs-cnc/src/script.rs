@@ -8,8 +8,8 @@
 //! ([`Answer`]).
 
 use crate::{
-    EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State, Status, Thickness, Told,
-    Weather, Weight,
+    ByCarriage, CARRIAGES, EXTRAS, EXTRUDERS, Ended, OUT, Object, Retraction, SCALES, State,
+    Status, Thickness, Told, Turned, Weather, Weight,
 };
 use hs_motion::{AXES, Pace, Room};
 
@@ -51,6 +51,8 @@ fn is_letter_at(line: &[u8], at: usize) -> bool {
 pub struct Names {
     marks: [u32; NAMES],
     len: usize,
+    /// Those of a Palette 2 as well: `O0` to `O32`.
+    omega: bool,
 }
 
 impl Names {
@@ -58,6 +60,7 @@ impl Names {
     pub const NONE: Self = Self {
         marks: [0; NAMES],
         len: 0,
+        omega: false,
     };
 
     fn mark(name: &[u8]) -> u32 {
@@ -80,7 +83,15 @@ impl Names {
 
     /// Whether this is one of them, in capitals or not.
     pub fn has(&self, name: &[u8]) -> bool {
+        let is_omega = || match name {
+            [b'O' | b'o', number @ ..] if (1..=2).contains(&number.len()) => {
+                number.iter().all(u8::is_ascii_digit) && number <= b"32"
+                    || matches!(number, [b'0'..=b'9'])
+            }
+            _ => false,
+        };
         self.len > 0 && self.marks[..self.len].contains(&Self::mark(name))
+            || self.omega && is_omega()
     }
 
     /// Those of a `printer.cfg`. `None` if there are too many.
@@ -115,7 +126,8 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 29] = [
+        names.omega = has("palette2]");
+        let own: [(bool, &[&str]); 33] = [
             // What people are to see.
             (
                 true,
@@ -156,12 +168,36 @@ impl Names {
                 &["FSENSOR_READ", "FSENSOR_CALIBRATE"],
             ),
             (has("firmware_retraction]"), &["GET_RETRACTION"]),
+            (
+                has("palette2]"),
+                &[
+                    "PALETTE_CONNECT",
+                    "PALETTE_DISCONNECT",
+                    "PALETTE_CLEAR",
+                    "PALETTE_CUT",
+                    "PALETTE_SMART_LOAD",
+                    "PALETTE_WAIT",
+                ],
+            ),
+            // What its carriages are called.
+            (has("carriage "), &["SET_STEPPER_CARRIAGES"]),
+            // The other core counts how often it was where. It has to see all of them.
+            (has("endstop_phase"), &["ENDSTOP_PHASE_CALIBRATE"]),
             // What looks into it.
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
             (
                 has("stock_tool_offset_sensor]"),
                 &["TOOL_OFFSET_SENSOR_START", "TOOL_OFFSET_SENSOR_FIND"],
+            ),
+            (
+                has("angle "),
+                &[
+                    "ANGLE_CALIBRATE",
+                    "ANGLE_CHIP_CALIBRATE",
+                    "ANGLE_DEBUG_READ",
+                    "ANGLE_DEBUG_WRITE",
+                ],
             ),
             (has("mcp4018 "), &["SET_DIGIPOT"]),
             (has("bltouch]"), &["BLTOUCH_DEBUG", "BLTOUCH_STORE"]),
@@ -223,7 +259,7 @@ impl Names {
             ),
             (names.len > 0, &["SET_GCODE_VARIABLE", "SAVE_VARIABLE"]),
             (has("delayed_gcode "), &["UPDATE_DELAYED_GCODE"]),
-            (has("homing_override]"), &["G28"]),
+            (has("homing_override]") || has("endstop_phase"), &["G28"]),
             // What is to be written down.
             (
                 true,
@@ -238,7 +274,15 @@ impl Names {
             (has("z_offset_calibration]"), &["Z_OFFSET_CALIBRATION"]),
             (has("display_template "), &["SET_LED_TEMPLATE", "SET_PIN"]),
             // Of what is on the bed the other core knows.
-            (has("bed_mesh]"), &["BED_MESH_CALIBRATE"]),
+            (
+                has("bed_mesh]"),
+                &[
+                    "BED_MESH_CALIBRATE",
+                    "BED_MESH_PROFILE",
+                    "BED_MESH_OUTPUT",
+                    "BED_MESH_MAP",
+                ],
+            ),
             (
                 has("delta_calibrate]"),
                 &["DELTA_CALIBRATE", "DELTA_ANALYZE"],
@@ -356,6 +400,10 @@ pub struct Stands {
     pub paused: bool,
     /// Whether the head goes by how uneven the bed is.
     pub follows: bool,
+    /// See [`Status::meshed`](crate::Status).
+    pub meshed: u16,
+    /// See [`Controller::last_turns`](crate::Controller::last_turns).
+    pub turned: [Option<Turned>; 3],
     /// Whether its motors have put the gantry straight, and hold it since.
     pub straight: bool,
     /// The print head in use by its number, and of each the pressure advance and the window to
@@ -363,15 +411,16 @@ pub struct Stands {
     pub extruder: u8,
     /// See [`Self::extruder`].
     pub press: [[f32; 2]; EXTRUDERS],
-    /// What the carriages of an axis with two do, as Klipper calls it, if there is one.
-    pub rides: Option<[&'static str; 2]>,
+    /// What the carriages of axes with several do, in the order of [`Carriages::order`](crate::Carriages): places in
+    /// [`RIDES`](crate::RIDES).
+    pub rides: ByCarriage<Option<u8>>,
     /// Whether the switches of X, Y and Z are pressed, those of [`Profile::motors`] as bits, and
     /// whether the probe feels something.
     ///
     /// [`Profile::motors`]: crate::Profile
     pub pressed: [bool; 3],
     /// See [`Self::pressed`].
-    pub pressed_too: u8,
+    pub pressed_too: u16,
     /// See [`Self::pressed`].
     pub felt: bool,
     /// Motors that somebody has switched off by themselves: [`Controller::limp`](crate::Controller::limp).
@@ -442,10 +491,12 @@ impl Stands {
             filament: None,
             paused: false,
             follows: false,
+            meshed: 0,
+            turned: [None; 3],
             straight: false,
             extruder: 0,
             press: [[0.0; 2]; EXTRUDERS],
-            rides: None,
+            rides: [None; CARRIAGES],
             axes: [None; hs_motion::LINES],
             airs: [(0, Weather::default()); 4],
             weights: [Weight::NONE; SCALES],

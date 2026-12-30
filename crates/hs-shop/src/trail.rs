@@ -17,13 +17,15 @@ use crate::shop::{Drive, Files, Keeps, Shop, Work};
 use alloc::vec::Vec;
 use core::mem::discriminant;
 use hs_cnc::{
-    BED, Boards, Command, Ended, Fault, Feeds, Mesh, NOZZLE, Place, Refusal, State, Status,
+    BED, Bed, Boards, Command, Curve, Ended, Fault, Feeds, NOZZLE, Place, Refusal, State, Status,
 };
 use hs_wire::{self as w, Message};
 
 /// Bytes in a record, and how many there are in a file: a megabyte, or four minutes.
 const RECORD: usize = 4080;
 const RECORDS: u32 = 256;
+/// A step of how high a bed is said to be, in millimetres: as many places as there can be fit in a record so.
+const FINE: f32 = 0.0004;
 /// The first of the files' numbers: above any that is given to a file, and below those of
 /// copies.
 const FIRST: u32 = 0x7fff_fe00;
@@ -57,6 +59,9 @@ pub(crate) struct Trail {
     /// How often it was written down, and when last.
     count: u32,
     last: Option<u32>,
+    /// How high the bed is where it was measured, and which of those of `Drive::bed_measured` that is.
+    heights: Vec<f32>,
+    meshed: Option<u16>,
     /// What was written then.
     wrote: Option<Place>,
     laying: u32,
@@ -77,6 +82,8 @@ impl Trail {
             known: None,
             count: 0,
             last: None,
+            heights: Vec::new(),
+            meshed: None,
             wrote: None,
             laying: 0,
             state: State::Idle,
@@ -116,17 +123,24 @@ pub(crate) fn is_trail(id: u32) -> bool {
     (FIRST..FIRST + 512).contains(&id)
 }
 
-fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
-    let bed = place.mesh.as_ref().map(|mesh| {
-        let ([min, max], counts, height, fade) = mesh.parts();
-        let rows = height[..counts[1]].iter();
-        w::BedShape {
-            min: min.into(),
-            max: max.into(),
-            across: counts[0] as u32,
-            height: rows.flat_map(|row| &row[..counts[0]]).copied().collect(),
-            fade: fade.into(),
-        }
+fn write(place: &Place, heights: &[f32], job: &Job, count: u32, off: bool) -> Vec<u8> {
+    let known = place.mesh.filter(|bed| bed.places() == heights.len());
+    let bed = known.map(|bed| w::BedShape {
+        min: bed.min.into(),
+        max: bed.max.into(),
+        across: bed.count[0].into(),
+        height: Vec::new(),
+        fade: bed.fade.into(),
+        fine: {
+            let steps = heights
+                .iter()
+                .map(|height| libm::roundf(height / FINE) as i16);
+            steps.flat_map(i16::to_le_bytes).collect()
+        },
+        between: bed.curve.between.map(u32::from).into(),
+        tension: bed.curve.tension,
+        target: bed.target,
+        shift: bed.shift.into(),
     });
     let trail = w::Trail {
         count,
@@ -162,28 +176,41 @@ fn write(place: &Place, job: &Job, count: u32, off: bool) -> Vec<u8> {
     bytes
 }
 
-fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
+fn read(bytes: &[u8]) -> Option<(w::Trail, Place, Vec<f32>)> {
     let trail = w::Trail::decode_delimited(bytes)?;
+    let mut heights = Vec::new();
     let mesh = match &trail.bed {
         None => None,
         Some(bed) => {
-            let across = bed.across as usize;
-            let mut height = [[0.0; hs_cnc::MESH]; hs_cnc::MESH];
-            if across == 0 || across > hs_cnc::MESH || bed.height.len() > across * hs_cnc::MESH {
-                return None;
-            }
-            for (row, heights) in height.iter_mut().zip(bed.height.chunks(across)) {
-                row[..heights.len()].copy_from_slice(heights);
-            }
+            heights = match bed.fine.is_empty() {
+                true => bed.height.clone(),
+                false => {
+                    let steps = bed.fine.as_chunks().0.iter();
+                    steps
+                        .map(|step| f32::from(i16::from_le_bytes(*step)) * FINE)
+                        .collect()
+                }
+            };
+            let across = u16::try_from(bed.across)
+                .ok()
+                .filter(|across| *across > 0)?;
+            let along = u16::try_from(heights.len() / usize::from(across)).ok()?;
             let pair = |of: &[f32]| <[f32; 2]>::try_from(of).ok();
-            let counts = [across, bed.height.len() / across];
-            Some(Mesh::new(
-                pair(&bed.min)?,
-                pair(&bed.max)?,
-                counts,
-                height,
-                pair(&bed.fade)?,
-            )?)
+            Some(Bed {
+                min: pair(&bed.min)?,
+                max: pair(&bed.max)?,
+                count: [across, along],
+                curve: Curve {
+                    between: match bed.between[..] {
+                        [x, y] => [u8::try_from(x).ok()?, u8::try_from(y).ok()?],
+                        _ => Curve::USUAL.between,
+                    },
+                    tension: bed.tension,
+                },
+                fade: pair(&bed.fade)?,
+                target: bed.target,
+                shift: bed.shift[..].try_into().unwrap_or_default(),
+            })
         }
     };
     let heat: [f32; 2] = trail.heat[..].try_into().ok()?;
@@ -228,7 +255,7 @@ fn read(bytes: &[u8]) -> Option<(w::Trail, Place)> {
             core::array::from_fn(|_| all.next().map(|[object, at]| (*object, *at)))
         },
     };
-    Some((trail, place))
+    Some((trail, place, heights))
 }
 
 impl<F: Files> Shop<F> {
@@ -242,6 +269,9 @@ impl<F: Files> Shop<F> {
         let trail = station.trail.get_or_insert_with(|| Trail::new(place));
         (trail.place, trail.is_old, trail.is_off) = (place, false, false);
         (trail.is_sure, trail.known) = (place.stands.is_some(), None);
+        drive.bed_measured(trail.meshed, &mut |no, _, heights| {
+            (trail.meshed, trail.heights) = (Some(no), heights.into());
+        });
         if self.files.keeps() != Keeps::Lasting || !trail.is_due(now, status) {
             return;
         }
@@ -270,7 +300,7 @@ impl<F: Files> Shop<F> {
             new = true;
         }
         let id = file(no, trail.which);
-        let bytes = write(&place, job, trail.count + 1, trail.is_off);
+        let bytes = write(&place, &trail.heights, job, trail.count + 1, trail.is_off);
         let at = trail.records * RECORD as u32;
         if !(self.files.write(id, at, &bytes) && self.files.save(id)) {
             // What there is of it may still be good, so the next goes into the other.
@@ -390,7 +420,7 @@ impl<F: Files> Shop<F> {
                 trail.is_new = false;
                 let warm = trail.place.heat[NOZZLE] - station.parks;
                 // It is too cold, or cannot: then it stays where it is.
-                let _ = drive.put_aside(&trail.place, warm);
+                let _ = drive.put_aside(&trail.place, &trail.heights, warm);
             }
         }
     }
@@ -455,7 +485,7 @@ impl<F: Files> Shop<F> {
     pub(crate) fn restore_place(&mut self, i: usize, job: &Job, there: &[(u32, u32)]) {
         let no = self.stations[i].no;
         let cut = self.files.cut();
-        let mut best: Option<(w::Trail, Place, bool)> = None;
+        let mut best: Option<(w::Trail, Place, Vec<f32>, bool)> = None;
         for which in [false, true] {
             let id = file(no, which);
             let find = |all: &[(u32, u32)]| all.iter().find(|(there, _)| *there == id).copied();
@@ -472,25 +502,26 @@ impl<F: Files> Shop<F> {
                 let count = self.files.read(id, at * RECORD as u32, &mut bytes);
                 read(bytes.get(..count).filter(|b| b.len() == RECORD)?)
             });
-            if let Some((trail, place)) = known
+            if let Some((trail, place, heights)) = known
                 && (trail.file, trail.token) == (job.file, job.token)
                 && there.contains(&(job.file, place.len))
                 && best
                     .as_ref()
                     .is_none_or(|(other, ..)| trail.count > other.count)
             {
-                best = Some((trail, place, which));
+                best = Some((trail, place, heights, which));
             }
         }
         match best {
             None => self.forget_place(i),
-            Some((trail, place, which)) => {
+            Some((trail, place, heights, which)) => {
                 self.stations[i].trail = Some(Trail {
                     is_old: true,
                     is_off: trail.off,
                     is_new: true,
                     is_sure: place.stands.is_some() && !trail.off,
                     count: trail.count,
+                    heights,
                     wrote: Some(place),
                     // This one stays until there is something in the other.
                     which: !which,
@@ -529,7 +560,7 @@ impl<F: Files> Shop<F> {
         let (Some(job), Some(trail)) = (station.work.job(), &mut station.trail) else {
             return Err(Refusal::Nothing);
         };
-        drive.return_to(&trail.place)?;
+        drive.return_to(&trail.place, &trail.heights)?;
         (trail.is_old, trail.is_off, trail.is_new) = (true, false, false);
         trail.is_sure = false;
         station.work = Work::Making(job);
@@ -550,13 +581,23 @@ mod tests {
 
     #[test]
     fn it_reads_what_it_wrote() {
-        let mut height = [[0.0; hs_cnc::MESH]; hs_cnc::MESH];
-        for (k, row) in height.iter_mut().enumerate().take(4) {
-            for (i, h) in row.iter_mut().enumerate().take(5) {
-                *h = 0.01 * i as f32 - 0.03 * k as f32;
-            }
-        }
-        let mesh = Mesh::new([10.0, 12.0], [200.0, 210.0], [5, 4], height, [1.0, 10.0]);
+        // As many as there can be.
+        let count = [40, 40];
+        let heights: Vec<f32> = (0..1600)
+            .map(|i| 0.01 * (i % 40) as f32 - 0.03 * (i / 40) as f32)
+            .collect();
+        let mesh = Some(Bed {
+            min: [10.0, 12.0],
+            max: [200.0, 210.0],
+            count,
+            curve: Curve {
+                between: [2, 3],
+                tension: Some(0.3),
+            },
+            fade: [1.0, 10.0],
+            target: None,
+            shift: [0.5, 0.0, 1.0],
+        });
         let job = Job {
             home: crate::HERE,
             token: 77,
@@ -588,9 +629,9 @@ mod tests {
                 stands: mesh.map(|_| 14.25),
                 left_out: core::array::from_fn(|i| (i < 2).then_some((7 + i as u32, 99))),
             };
-            let bytes = write(&place, &job, 9, mesh.is_some());
+            let bytes = write(&place, &heights, &job, 9, mesh.is_some());
             assert_eq!(bytes.len(), RECORD);
-            let (trail, back) = read(&bytes).unwrap();
+            let (trail, back, known) = read(&bytes).unwrap();
             assert_eq!((trail.count, trail.file, trail.token), (9, 12, 77));
             assert_eq!(trail.off, mesh.is_some());
             assert_eq!(
@@ -603,12 +644,10 @@ mod tests {
             assert_eq!(back.left_out, place.left_out);
             assert_eq!((back.head, back.heads), (place.head, place.heads));
             assert_eq!(back.feeds, place.feeds);
-            assert_eq!(back.mesh.is_some(), mesh.is_some());
-            if let (Some(a), Some(b)) = (back.mesh, mesh) {
-                for (x, y) in [(10.0, 12.0), (99.0, 150.0), (200.0, 210.0), (0.0, 300.0)] {
-                    assert!((a.at(x, y) - b.at(x, y)).abs() < 1e-5);
-                }
-            }
+            assert_eq!(back.mesh, mesh);
+            let mut all = heights.iter().zip(&known);
+            assert!(all.all(|(a, b)| (a - b).abs() < 2.1e-4));
+            assert_eq!(known.len(), if mesh.is_some() { 1600 } else { 0 });
         }
         assert!(read(&[0; RECORD]).is_none());
         assert!(!is_trail(file(0, false) - 1) && is_trail(file(255, true)));

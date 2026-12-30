@@ -31,7 +31,8 @@ const PRINTERS = [
     name: "IdeaFormer IR3 V2",
     from: ["https://github.com/dborio/Ideaformer-IR3v2.git", "2891de44b6a8c3199464d1fe8f72f33088d4cb3a"],
     files: ["stock-printer.cfg"],
-    says: (c) => { c.home_secure = { filament_path: 60, belt_clear: 100, canbus: "pins" }; },
+    // How uneven the belt was of whom these are from is loaded as by Klipper, and says nothing of this one.
+    says: (c) => { delete c["bed_mesh default"]; c.home_secure = { filament_path: 60, belt_clear: 100, canbus: "pins" }; },
     // Y goes away from the belt, and Z along it.
     job: `M140 S60\nM104 S200\nPRINT_START\nM109 S200\nM83\nG92 E0\n${print(20, (layer) => [
       `G1 Z${(0.283 * layer).toFixed(3)} F1200`, "G0 X40 Y0.2 F12000",

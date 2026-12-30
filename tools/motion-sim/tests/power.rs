@@ -222,6 +222,8 @@ fn machine(text: &str, bed: Bed, start: [f64; 3]) -> Machine {
     machine.set_macros(MACROS).unwrap();
     machine.bed = bed;
     machine.watch();
+    machine.heights = HEIGHTS.take();
+    HEIGHTS.set(machine.heights.clone());
     machine
 }
 
@@ -259,6 +261,7 @@ fn print(text: &str, bed: Bed, job: &str) -> Print {
     }
     assert_eq!(m.controller.status().ended, Some(Ended::Done));
     let path = m.path.take().unwrap();
+    HEIGHTS.set(m.measured());
     Print {
         path,
         places,
@@ -280,6 +283,8 @@ const SHEET: f64 = 0.1;
 std::thread_local! {
     /// How far back the filament has been at most over a print, in any that came back here.
     static BACKS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// How uneven the last print found its bed: whoever keeps the place keeps that, too.
+    static HEIGHTS: std::cell::Cell<Vec<f32>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 /// Switches it on again while the nozzle is still hot, and has it take that off the print.

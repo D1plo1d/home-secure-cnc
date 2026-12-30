@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use crate::controller::PinHow;
+use crate::controller::{PinHow, Turn};
 use crate::motor::Rows;
 use crate::{
     Air, BUTTONS, COMBINED, Carriages, Combined, EXTRUDERS, Extras, FAN_NUMBERS, FEELERS,
     FanConfig, Feeder, Gantry, HEATERS, HeaterConfig, MORE_MOTORS, MORE_SWITCHES, Motor, NozzleFan,
     SCREWS, SKEWS, Shakes, Skew, Swelling, Twist,
 };
-use hs_motion::{EngineConfig, Shaper};
+use hs_motion::{Bed, Curve, EngineConfig, Shaper};
 
 /// What a machine makes something with, and so what kind of job it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +256,7 @@ pub struct More {
     pub twists: [Option<Twist>; 2],
     /// `[homing_heaters]`: which heaters are off while it looks for a switch or for what a probe
     /// feels, and for which of X, Y and Z, both as bits.
-    pub hushes: Option<[u8; 2]>,
+    pub hushes: Option<[u16; 2]>,
     /// Sensors that are made of others: `temperature_combined`.
     pub combined: [Option<Combined>; COMBINED],
     /// What measures how thick filament is.
@@ -270,8 +270,12 @@ pub struct More {
     /// How much filament a job may push for each millimetre that the head goes, what is little enough
     /// at any rate, and the most without going anywhere, in millimetres.
     pub pushes: [f32; 3],
+    /// Where the bed cannot be felt: from which corner to which. There it is as high as around that.
+    pub faults: Faults,
     /// How a probe's pin is treated, if it has one: [`Profile::pin`].
     pub pin: PinHow,
+    /// `[endstop_phase]`: where in a round of their magnets the motors of X, Y and Z are when their switches close.
+    pub turns: Option<[Option<Turn>; 3]>,
 }
 
 impl More {
@@ -313,6 +317,8 @@ impl More {
         goes_back: false,
         pushes: [f32::MAX; 3],
         pin: PinHow::USUAL,
+        turns: None,
+        faults: [None; FAULTS],
     };
 }
 
@@ -331,6 +337,55 @@ pub struct BedArea {
     pub across: [f32; 2],
     /// Where it counts as neither high nor low, X and Y, in millimetres.
     pub zero: Option<[f32; 2]>,
+    /// What is in between those places, and what the bed is followed to further up.
+    pub curve: Curve,
+    /// See [`Bed::target`](hs_motion::Bed).
+    pub target: Option<f32>,
+    /// How far a round bed is measured from the middle of all that.
+    pub round: Option<f32>,
+}
+
+/// The most parts of a bed that are not to be felt: `faulty_region_1_min` and so on.
+pub const FAULTS: usize = 8;
+/// From which corner to which each of them goes.
+pub type Faults = [Option<[[f32; 2]; 2]>; FAULTS];
+
+impl BedArea {
+    /// The same with its places as far apart as Klipper has them, which is in hundredths of a millimetre. For once: that
+    /// of that may be another.
+    #[must_use]
+    pub fn stepped(mut self) -> Self {
+        // As it was written: it is a hundredth less for Klipper if it is a hair less than that.
+        let said = |at: f32| libm::round(f64::from(at) * 1e4) / 1e4;
+        let apart = |i: usize| {
+            let long = said(self.max[i]) - said(self.min[i]);
+            let apart = long / (self.count[i] - 1).max(1) as f64;
+            libm::floor(apart * 100.0) / 100.0
+        };
+        let apart = [apart(0), apart(1)];
+        for i in 0..2 {
+            let long = apart[self.round.map_or(i, |_| 0)] * (self.count[i] - 1) as f64;
+            let from = match self.round {
+                Some(_) => (said(self.min[i]) + said(self.max[i]) - long) / 2.0,
+                None => said(self.min[i]),
+            };
+            (self.min[i], self.max[i]) = (said(from as f32) as f32, (from + long) as f32);
+        }
+        self
+    }
+
+    /// The same for what follows it.
+    pub fn bed(&self) -> Bed {
+        Bed {
+            min: self.min,
+            max: self.max,
+            count: self.count.map(|count| count as u16),
+            curve: self.curve,
+            fade: self.fade,
+            target: self.target,
+            shift: [0.0; 3],
+        }
+    }
 }
 
 /// What says whether there is filament.
@@ -420,6 +475,8 @@ pub struct Laser {
 pub struct Shaping {
     /// One of [`Shaper::NAMES`].
     pub name: &'static str,
+    /// What stands behind that in brackets, as [`Shaper::named`] takes it.
+    pub tells: Option<[f32; 2]>,
     /// The frequency that it is there for, in Hz. Zero for no shaping.
     pub hertz: f32,
     /// How soon that dies down by itself, 0.1 for most machines.
@@ -430,14 +487,55 @@ impl Shaping {
     /// Of an axis nobody has said anything about.
     pub const NONE: Self = Self {
         name: "mzv",
+        tells: None,
         hertz: 0.0,
         damping: 0.1,
     };
 
-    /// The name as [`Self::name`] has it, however it is written.
-    pub(crate) fn known(name: &str) -> Option<&'static str> {
-        let names = Shaper::NAMES.iter().map(|(name, _)| *name);
-        names.into_iter().find(|n| n.eq_ignore_ascii_case(name))
+    /// The same with this name, however it is written, and what stands behind it: `ei(v_tol=0.02)`, `mzv(n=4, t=1.1)`.
+    pub(crate) fn as_said(mut self, text: &str) -> Option<Self> {
+        let (name, behind) = match text.split_once('(') {
+            Some((name, behind)) => (name.trim(), behind.strip_suffix(')')?),
+            None => (text, ""),
+        };
+        let mut names = Shaper::NAMES.iter().map(|(name, _)| *name);
+        self.name = names.find(|n| n.eq_ignore_ascii_case(name))?;
+        let keys: &[&str] = match self.name {
+            "ei" => &["v_tol"],
+            "mzv" => &["n", "t", "tau"],
+            _ => &[],
+        };
+        // All of them have a name, or none does.
+        let mut says = [None; 3];
+        let has_names = behind.contains('=');
+        for (i, one) in behind
+            .split(',')
+            .filter(|one| !one.trim().is_empty())
+            .enumerate()
+        {
+            let (at, value) = match one.split_once('=') {
+                Some((key, value)) => (keys.iter().position(|is| *is == key.trim())?, value),
+                None if has_names => return None,
+                None => (i, one),
+            };
+            let value = value.trim().parse::<f32>().ok()?;
+            *says.get_mut(at).filter(|_| at < keys.len())? = Some(value);
+        }
+        self.tells = match (self.name, says) {
+            (_, [None, None, None]) => None,
+            ("ei", [lets, ..]) => Some([lets?, 0.0]),
+            (_, [parts, periods, whole]) => {
+                let parts = parts.unwrap_or(3.0);
+                let periods = match (periods.unwrap_or(0.0), whole.unwrap_or(0.0)) {
+                    (0.0, 0.0) => 0.75,
+                    (periods, 0.0) => periods,
+                    // As long as it would be with ever so many parts.
+                    (_, whole) => whole * (parts - 1.0) / (parts + 2.0 * whole - 2.0),
+                };
+                Some([parts, periods])
+            }
+        };
+        Some(self)
     }
 
     /// What that comes to. `None` for one that takes too long, or makes no sense.
@@ -451,7 +549,7 @@ impl Shaping {
         if !(damping && (15.0..=1000.0).contains(&self.hertz)) {
             return None;
         }
-        Shaper::named(self.name, self.hertz, self.damping)
+        Shaper::named(self.name, self.tells, self.hertz, self.damping)
     }
 }
 
@@ -550,7 +648,7 @@ pub struct Profile {
     pub buttons: [Option<(Option<u8>, bool)>; BUTTONS],
     /// Its print heads, the first of which is always there.
     pub feeders: [Option<Feeder>; EXTRUDERS],
-    /// An axis with two carriages.
+    /// The carriages of axes with more than one.
     pub carriages: Option<Carriages>,
 }
 
@@ -565,11 +663,13 @@ impl Profile {
     /// use, as bits.
     pub fn pulls(&self, axis: usize) -> u8 {
         let mut all = self.engine.machine.pulls(axis);
-        if let (Some(rows), Some(shared)) = (&self.rows, &self.carriages)
-            && usize::from(shared.axis) == axis
-        {
+        if let (Some(rows), Some(_)) = (&self.rows, &self.carriages) {
+            let moves = |by: &crate::ByCarriage<f32>| {
+                let mut others = by.iter().zip(rows.axes).skip(3);
+                others.any(|(by, of)| *by != 0.0 && usize::from(of) == axis)
+            };
             for (i, by) in rows.more.iter().enumerate() {
-                all |= u8::from(by.is_some_and(|by| by[3] != 0.0)) << (4 + i);
+                all |= u8::from(by.as_ref().is_some_and(moves)) << (4 + i);
             }
         }
         all

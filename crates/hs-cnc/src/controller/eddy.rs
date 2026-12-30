@@ -12,7 +12,7 @@
 //! goes past (`METHOD=scan` and `rapid_scan`). Or the nozzle itself touches (`METHOD=tap`): what is
 //! under the coil goes down with it from then on, so it does not get any faster.
 
-use super::{Controller, Leveling, MOMENTS};
+use super::{Controller, Leveling, MOMENTS, Purpose};
 use crate::profile::{Probe, Samples};
 use hs_motion::{Beam, Move, Room};
 
@@ -467,8 +467,12 @@ impl<const N: usize> Controller<N> {
             ago < 2.0 * STILL
         });
         let place = |controller: &Self, at: usize| {
-            let there = Leveling { place: at, ..*now };
-            let ([x, y], _) = controller.place_to_feel(&there)?;
+            let Purpose::Mesh(bed) = &now.purpose else {
+                return None;
+            };
+            // Those that are known already are behind.
+            let on = at - controller.listen.past[1];
+            let (_, [x, y]) = controller.grid(bed).after(now.spot, on)?;
             let mut to = controller.engine.end();
             (to[0], to[1], to[up]) = (x - probe.offset[0], y - probe.offset[1], height);
             Some(to)

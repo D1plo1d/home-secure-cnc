@@ -31,6 +31,7 @@ pub(crate) struct Known {
     /// share a wire: what Klipper calls that, and which of [`hs_cnc::Profile::buttons`] it is.
     sensors: Vec<(String, Thermistor)>,
     buttons: Vec<(String, u8)>,
+    pub angles: Vec<crate::angle::Sensor>,
 }
 
 /// An accelerometer.
@@ -96,7 +97,10 @@ fn map(config: &Config<'_>, section: &str, kind: &str) -> Result<[(usize, f64); 
 /// What a `printer.cfg` has of all that.
 pub(crate) fn known(text: &str) -> Result<Known, Error> {
     let config = Config::new(text);
-    let mut out = Known::default();
+    let mut out = Known {
+        angles: crate::angle::sensors(&config),
+        ..Known::default()
+    };
     for section in hs_cnc::accelerometers(&config) {
         let kind = section.split_whitespace().next().unwrap_or("");
         let of = |key| config.get("resonance_tester", key).map(str::trim);
@@ -142,14 +146,14 @@ pub(crate) fn known(text: &str) -> Result<Known, Error> {
 }
 
 /// A number with or without `0x`.
-fn whole(line: &str, key: &str, most: u32) -> Result<u8, Error> {
+pub(crate) fn whole(line: &str, key: &str, most: u32) -> Result<u32, Error> {
     let said = told(line, key)?;
     let is = match said.trim().to_lowercase().strip_prefix("0x") {
         Some(digits) => u32::from_str_radix(digits, 16).ok(),
         None => said.trim().parse().ok(),
     };
     match is.filter(|is| *is <= most) {
-        Some(is) => Ok(is as u8),
+        Some(is) => Ok(is),
         None => fail(format!("Error on '{line}': unable to parse {said}")),
     }
 }
@@ -243,12 +247,15 @@ impl Macros {
             }
             "ACCELEROMETER_DEBUG_READ" => {
                 let which = self.shaker(line)? as u8;
-                let register = whole(line, "REG", 127)?;
+                let register = whole(line, "REG", 127)? as u8;
                 self.asks(Want::Shaker(which, register, None), Asks::Shaker(None));
             }
             "ACCELEROMETER_DEBUG_WRITE" => {
                 let which = self.shaker(line)? as u8;
-                let (register, to) = (whole(line, "REG", 127)?, whole(line, "VAL", 255)?);
+                let (register, to) = (
+                    whole(line, "REG", 127)? as u8,
+                    whole(line, "VAL", 255)? as u8,
+                );
                 let then = Asks::Shaker(Some(to));
                 self.asks(Want::Shaker(which, register, Some(to)), then);
             }
@@ -267,7 +274,7 @@ impl Macros {
                 };
                 self.measures(0, long);
             }
-            _ => return Ok(false),
+            _ => return self.angles(name, line),
         }
         Ok(true)
     }
@@ -454,7 +461,10 @@ impl Macros {
             }
             Some(_) => {
                 self.then(sets);
-                self.asks(Want::Effector(sensitivity), Asks::Does(said));
+                self.asks(
+                    Want::Effector(sensitivity.map(|is| is as u8)),
+                    Asks::Does(said),
+                );
             }
         }
         Ok(())
@@ -625,6 +635,9 @@ impl Macros {
         };
         match (asked, got) {
             (Asks::Dumps(dump), got) => return self.has_dumped(*dump, got),
+            (Asks::Angle(asked), got) => return self.has_angled(asked, got),
+            (Asks::Tells(_), Got::Word(_)) => {}
+            (Asks::Tells(why), _) => return fail(why),
             (Asks::Does(said), Got::Yes) => self.says.say(&said),
             (Asks::Does(_), _) => return fail("The board did not do it"),
             (Asks::Reads(name, ohms), Got::Is(share)) => {

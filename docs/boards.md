@@ -23,7 +23,7 @@ wired to this chip yet.
 | USB | a board's own cable, or an adapter's | the USB socket that is called USB@HS |
 | All | ground | of this chip's board, the other boards and the power supply together |
 
-There is one USB port, for one board or for one adapter to the CAN bus, and no webcam goes on it then. It gives out no 5 V: a
+There is one USB port, for one board or for one adapter to the CAN bus, or for a [Palette 2](shop.md#a-palette-2), and no webcam goes on it then. It gives out no 5 V: a
 board has its own power, and an adapter needs it from elsewhere. If the port changes hands, from a webcam to a board,
 the printer starts anew by itself.
 
@@ -82,7 +82,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What | |
 |---|---|
 | Motors | `[stepper_x]`, `_y`, `_z`, `[extruder]`, and up to eight [more](machine.md#more-motors-than-four). Those that go by the same line have to be on such boards, all of them or none |
-| What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660 gets its `idle_current_percent` half a second after the last thing moved |
+| What drives them | TMC2130, 2208, 2209, 2240, 2660, 5160 and 5262, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660 gets its `idle_current_percent` half a second after the last thing moved. The clock of a TMC5262 is begun, and looked at, before it is told anything else |
 | Lights | in a chain on one wire (`[neopixel]`) or on two (`[dotstar]`), or behind a PCA9533 or PCA9632 |
 | Chips with more pins | an SX1509 (`[sx1509 name]`): `sx1509_name:PIN_3` switches something, and with `hardware_pwm` is on for a share of the time |
 | Chips that measure | an ADS1013 to ADS1115 (`[ads1x1x name]`): `name:AIN0` is a sensor's pin. Such a board does not see for itself that a heater gets too hot; this chip does |
@@ -326,6 +326,16 @@ The core with the motors only hands the samples on. The other core (`crates/hs-s
 is as they come, so that a minute of them need not be kept, and then tries 2,500 shapers on that. All of it is Klipper's:
 `tools/klipper/shapers.py` makes up heads that ring at one to three frequencies and compares, and of 250 none came out
 otherwise.
+
+## What says how far a motor has turned
+
+`[angle]` with an a1333, as5047d, tle5012b, mt6816 or mt6826s on four wires of a board, as in Klipper, with `ANGLE_CALIBRATE`,
+`ANGLE_CHIP_CALIBRATE`, `ANGLE_DEBUG_READ` and `ANGLE_DEBUG_WRITE`. The first of these turns the motor to each whole step, there and back,
+and says how much the sensor strays there. `SAVE_CONFIG` writes down the angle of each step, as Klipper has it.
+
+Klipper then hands what the sensor says in a print to another computer, for `motan`. That has no place here, so the angles
+that are written down only tell people something: no print goes by them. `sample_period` has nothing to do, as the sensor is
+asked as often as it can answer, some fifty times at each step.
 
 ## Two printers as they come
 

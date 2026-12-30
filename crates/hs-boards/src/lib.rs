@@ -16,6 +16,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod angle;
 mod behind;
 #[cfg(feature = "bench")]
 pub mod bench;

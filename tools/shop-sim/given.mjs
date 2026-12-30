@@ -159,7 +159,7 @@ try {
   {
     const text = await list.innerText();
     check(await flip("Supports").isChecked() && /Tree, yours Normal/.test(text) && /60°, yours/.test(text), "Bambu Studio's are read");
-    for (const name of ["Pause at 2.4 mm", "Infill pattern: 3dhoneycomb", "Detect thin wall", "Made for “Bambu Lab X1 Carbon”"]) check(text.includes(name), `it says: ${name}`);
+    for (const name of ["Pause 2.24 mm up", "Infill pattern: 3dhoneycomb", "Detect thin wall", "Made for “Bambu Lab X1 Carbon”"]) check(text.includes(name), `it says: ${name}`);
   }
   await done();
   await away();

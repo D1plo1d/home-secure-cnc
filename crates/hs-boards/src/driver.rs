@@ -15,6 +15,15 @@ const COUNT: u8 = 0x02;
 const TROUBLE: u8 = 0x01;
 /// Of a TMC2660: its last register, and what there has it say how it is.
 const SAYS: (u8, u32) = (0x0e, 0x20);
+/// What makes the clock of a TMC5262: its register, what is in that once it runs, the bit that has it begin to and is
+/// clear once it does, the one that watches over it, and those that say what is wrong with it, which ones clear.
+const CLOCK: u8 = 0x0b;
+const RUNS: u32 = 15 << 5 | WATCHES | 1 << 2;
+const BEGINS: u32 = 1;
+const WATCHES: u32 = 1 << 3;
+const STOOD: [u32; 2] = [3 << 13, 7 << 12];
+/// How long that may take, in microseconds.
+const STARTS: u64 = 500_000;
 /// How often it is asked for something before it is given up.
 const TRIES: u8 = 5;
 
@@ -91,11 +100,30 @@ pub enum List {
     Crash,
 }
 
+/// How far its clock is, as in `_handle_pll_init` of Klipper's tmc5262.py.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Clock {
+    /// Whether it runs as it is to.
+    Runs,
+    /// Nobody watches over it now,
+    Free,
+    /// it begins anew,
+    Begins,
+    /// it does so until then,
+    Until(u64),
+    /// what was wrong before is of no matter,
+    Clears,
+    /// and nothing is now.
+    Well,
+}
+
 /// What it is doing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
     /// Finding out how much was written before.
     Count,
+    /// Seeing to its clock: how far that is.
+    Clock(Clock),
     /// Writing this one of a list.
     Write(usize),
     /// Finding out whether that arrived.
@@ -106,6 +134,18 @@ enum Step {
     Round,
     /// Finding out what is in one of its registers.
     Read,
+}
+
+impl Clock {
+    /// What it is told then. Nothing if it is asked.
+    fn says(self) -> Option<u32> {
+        match self {
+            Self::Runs | Self::Until(_) | Self::Well => None,
+            Self::Free => Some(RUNS & !WATCHES),
+            Self::Begins => Some(RUNS | BEGINS),
+            Self::Clears => Some(RUNS | STOOD[0]),
+        }
+    }
 }
 
 /// A driver, and how far it is set up.
@@ -199,12 +239,30 @@ impl Driver {
         KINDS[usize::from(self.registers.kind)] == "tmc2660"
     }
 
+    /// Whether its clock has to be made to run.
+    fn has_clock(&self) -> bool {
+        KINDS[usize::from(self.registers.kind)] == "tmc5262"
+    }
+
+    /// The bits of what has gone wrong with it.
+    fn troubles(&self) -> u32 {
+        if self.has_clock() { 0x3f } else { 7 }
+    }
+
+    /// Where it begins to be told a list.
+    fn begins(&self) -> Step {
+        match self.has_clock() {
+            true => Step::Clock(Clock::Runs),
+            false => Step::Write(0),
+        }
+    }
+
     /// Puts down what there is to say to it.
     fn list(&mut self) {
         let mut all = Vec::with_capacity(self.registers.all.len() + 1);
         if !self.is_short() {
             // What it has noticed so far.
-            all.push((TROUBLE, 7));
+            all.push((TROUBLE, self.troubles()));
         }
         all.extend_from_slice(&self.registers.all);
         let [feel, rest] = self.registers.feels.clone();
@@ -287,7 +345,7 @@ impl Driver {
 
     /// Finds out where in a round of its magnets it has its motor, which has to stand still.
     pub fn measure(&mut self) {
-        (self.round, self.measures) = (None, !self.is_short());
+        (self.round, self.measures) = (None, true);
     }
 
     /// That, once it is known, as steps go forwards, and how many steps such a round has. An error while it is
@@ -342,7 +400,7 @@ impl Driver {
         if self.step == Step::Look && !self.changes.is_empty() {
             self.lists[List::Change as usize] = core::mem::take(&mut self.changes);
             (self.over, self.list) = (self.list, List::Change);
-            self.step = Step::Write(0);
+            self.step = self.begins();
         }
         if self.step == Step::Look
             && let Some(list) = self.then.take()
@@ -363,9 +421,13 @@ impl Driver {
             let (register, value) = match self.step {
                 Step::Look | Step::Round | Step::Read => (TROUBLE, 0),
                 Step::Count => {
-                    self.step = Step::Write(0);
-                    self.write(0)
+                    self.step = self.begins();
+                    match self.step {
+                        Step::Write(i) => self.write(i),
+                        _ => (CLOCK, 0),
+                    }
                 }
+                Step::Clock(_) => (CLOCK, 0),
                 Step::Write(i) | Step::Wrote(i) => self.write(i),
             };
             self.asked = Some(now);
@@ -373,6 +435,8 @@ impl Driver {
                 // How it is it says if its last register is told to ask for that.
                 let (register, value) = match self.step {
                     Step::Look => (SAYS.0, self.registers.of(SAYS.0) | SAYS.1),
+                    // The first of its answers.
+                    Step::Round => (SAYS.0, self.registers.of(SAYS.0) & !0x30),
                     Step::Read => {
                         let rest = self.registers.of(SAYS.0) & !0x30;
                         (SAYS.0, rest | u32::from(self.wanted() & 3) << 4)
@@ -385,6 +449,13 @@ impl Driver {
             let [a, b, c, d] = value.to_be_bytes();
             return Ok(Some(match self.step {
                 Step::Look => Ask::Spi([register, 0, 0, 0, 0], [register, 0, 0, 0, 0]),
+                Step::Clock(clock) => match clock.says() {
+                    Some(value) => {
+                        let [a, b, c, d] = value.to_be_bytes();
+                        Ask::Spi([CLOCK | 0x80, a, b, c, d], [0; 5])
+                    }
+                    None => Ask::Spi([CLOCK, 0, 0, 0, 0], [CLOCK, 0, 0, 0, 0]),
+                },
                 Step::Round => Ask::Spi([ROUND, 0, 0, 0, 0], [ROUND, 0, 0, 0, 0]),
                 Step::Read => {
                     let register = self.wanted();
@@ -395,7 +466,7 @@ impl Driver {
         };
         self.asked = Some(now);
         let ((bytes, len), back) = match self.step {
-            Step::Count | Step::Wrote(_) => (reads(address, COUNT), 10),
+            Step::Count | Step::Clock(_) | Step::Wrote(_) => (reads(address, COUNT), 10),
             Step::Look => (reads(address, TROUBLE), 10),
             Step::Round => (reads(address, ROUND), 10),
             Step::Read => (reads(address, self.wanted()), 10),
@@ -415,6 +486,29 @@ impl Driver {
     fn is_read(&mut self, value: u32) -> Result<(), ()> {
         self.read = self.reads.take().map(|register| (register, value));
         (self.step, self.tries) = (Step::Look, 0);
+        Ok(())
+    }
+
+    /// Its clock is so far, and it has said this. An error if it does not run.
+    fn clock(&mut self, now: u64, clock: Clock, value: u32) -> Result<(), ()> {
+        self.tries = 0;
+        let next = match clock {
+            Clock::Runs if value & (RUNS | STOOD[1] | 3 | 0x1f << 5) == RUNS => None,
+            Clock::Runs => Some(Clock::Free),
+            Clock::Free => Some(Clock::Begins),
+            Clock::Begins => {
+                // Where in a round it has its motor is another then.
+                self.round = None;
+                Some(Clock::Until(now + STARTS))
+            }
+            Clock::Until(_) if value & BEGINS == 0 => Some(Clock::Clears),
+            Clock::Until(end) if now >= end => return Err(()),
+            Clock::Until(_) => Some(clock),
+            Clock::Clears => Some(Clock::Well),
+            Clock::Well if value & STOOD[1] != 0 => return Err(()),
+            Clock::Well => None,
+        };
+        self.step = next.map_or(Step::Write(0), Step::Clock);
         Ok(())
     }
 
@@ -452,6 +546,7 @@ impl Driver {
         }
         match self.step {
             Step::Read => return self.is_read(value),
+            Step::Round => return self.is_at(value >> 14),
             Step::Write(i) => self.goes_on(now, i),
             _ if value & 0x1a0 != 0 || value >> 14 & 0x1f == 0 => {
                 // It may be so for a moment.
@@ -476,7 +571,11 @@ impl Driver {
             return Ok(());
         }
         // It has started anew and forgotten everything, or has switched itself off.
-        if trouble & 7 == 0 { Ok(()) } else { Err(()) }
+        if trouble & self.troubles() == 0 {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 
     /// What came back. An error if it is not well.
@@ -500,6 +599,10 @@ impl Driver {
                     self.goes_on(now, i);
                     Ok(())
                 }
+                Step::Clock(clock) => match clock.says() {
+                    Some(told) if value != told => self.fails(),
+                    _ => self.clock(now, clock, value),
+                },
                 Step::Look => self.is_well(now, value),
                 Step::Round => self.is_at(value),
                 Step::Read => self.is_read(value),
