@@ -74,9 +74,8 @@ function translated(isPrusa, said, base, count) {
   const kind = isPrusa ? "" : raw("support_type") ?? "", style = raw("support_material_style|support_style") ?? "";
   // Only where somebody has painted them, which is not read.
   const byHand = isPrusa ? yes("support_material_auto") === false : kind.includes("manual"), isOn = yes("support_material|enable_support");
-  row("part", "Supports", ["support_material|enable_support"], isOn && byHand ? null : { support_enable: isOn });
-  lacks("Supports only where they are painted", "Painted supports are not read from files yet", isOn && byHand && isSaid(["support_material|enable_support"]));
-  if (isOn && !byHand) {
+  row("part", "Supports", ["support_material|enable_support"], { support_enable: isOn && !byHand });
+  if (isOn) {
     row("part", "Support shape", ["support_material_style|support_style", "support_type"], { support_structure: /tree|organic/.test(isPrusa ? style : `${kind} ${kind ? "" : style}`) ? "tree" : "normal" });
     const only = yes("support_material_buildplate_only|support_on_build_plate_only");
     row("part", "Where supports stand", ["support_material_buildplate_only|support_on_build_plate_only"], only === undefined ? null : { support_type: only ? "buildplate" : "everywhere" });
@@ -162,6 +161,9 @@ function fromCura(said, other = []) {
   other.forEach((all, i) => take(Object.fromEntries(Object.entries(all).filter(([k, v]) => said[k] !== v)), { filament: i + 1 }));
   return { rows, none };
 }
+
+/** Whether what is painted for supports in a file counts there: only if it has any. */
+const isHeldBy = ({ form, said }) => form === "cura" || !["0", "false"].includes(String(said[form === "prusa" ? "support_material" : "enable_support"] ?? "1"));
 
 /** Everything a file says of settings, from what `read3mf` found: `{ by, printer, rows, none, code }`. `parts`: `[{ name, said }]`, each gets `given`. */
 function given3mf({ form, by, said, other, changed, printer, codes, lost }, parts, count) {

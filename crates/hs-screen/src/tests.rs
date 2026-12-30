@@ -762,6 +762,22 @@ fn giving_up_takes_two_presses() {
 }
 
 #[test]
+fn a_planned_pause_says_what_becomes_of_the_bed() {
+    let mut stage = stage("lamp");
+    stage.load("PLA", "", None);
+    stage.shop.stations[0].work = Work::Making(stage.job);
+    stage.drive.status.state = State::Waiting(Reason::Program);
+    stage.drive.status.job = true;
+    let says = stage.says();
+    assert!(
+        says.contains("The print waits for you") && says.contains("After 10 minutes"),
+        "{says}"
+    );
+    stage.press("Carry on");
+    assert_eq!(stage.drive.asked, [Command::Resume]);
+}
+
+#[test]
 fn it_asks_before_it_goes_on_after_the_power_went() {
     let mut stage = stage("lamp");
     stage.load("PLA", "", None);

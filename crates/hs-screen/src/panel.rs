@@ -1068,6 +1068,18 @@ impl<F: Files> On<'_, F> {
                 let says = self.shop.blind(0).unwrap_or_default();
                 self.say("It needs your eyes", says, false, &choices);
             }
+            Reason::Program if is_printer => {
+                let note = match station.shows().trim_end_matches('.') {
+                    "" => "A pause was planned here",
+                    note => note,
+                };
+                self.say(
+                    "The print waits for you",
+                    &format!("{note}. {waits}"),
+                    false,
+                    &[(Look::Main, "Carry on", resume)],
+                );
+            }
             Reason::Program => {
                 self.say(
                     "The file asks you to have a look",

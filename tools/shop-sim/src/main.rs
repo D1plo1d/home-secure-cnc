@@ -685,6 +685,7 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         let start = [80.0, 60.0, if called == "Eve" { 0.0 } else { 12.0 }];
         let mut machine = Machine::new(settings.profile, left.unwrap_or(start));
         machine.blocks[2] = hs_cnc::Block::new(5.0, 0.012);
+        machine.controller.set_names(&settings.names);
         machine.fed = true;
         return Some((config, machine));
     }
@@ -749,6 +750,9 @@ fn station(name: &str, left: Option<[f64; 3]>) -> Option<(StationConfig, Machine
         settings: String::new(),
     };
     let mut machine = Machine::new(profile, left.unwrap_or(start));
+    // As with settings that have no macros.
+    let names = hs_cnc::Names::read("")?;
+    machine.controller.set_names(&names);
     machine.fed = true;
     if profile.tools.has(Kind::Mill) {
         // A plate on the stock.

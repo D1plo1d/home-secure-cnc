@@ -210,8 +210,9 @@ switch for each, the file's value and what it would be otherwise. Only those tha
 |---|---|
 | About the part: layers, walls, infill, supports, brim or raft, seam, ironing, fuzzy skin | on |
 | The same for single parts, and for blocks that change something within them | on |
+| Pauses, layers of different height, painted supports and painted seams | on; painted supports only if the file has supports at all |
 | About the printer and filament: heat, fans, retraction, speeds, acceleration, width of lines, compensation | off, as they were made for another printer |
-| What has no match in Cura, is not read yet (pauses, painted supports and seams, layers of different height) or that this printer cannot do | listed, with the reason |
+| What has no match in Cura or that this printer cannot do | listed, with the reason |
 | Start, end and any other G-code | listed, and never used: such lines can move the head anywhere and tell the printer that it is elsewhere, which gets around its limits |
 
 What somebody changes on the screen counts before what the file says. If another file is added to a bed with something on it, its
@@ -222,6 +223,21 @@ and acceleration to the printer's settings, whatever a slicer asks for.
 `web/slicer/given.js` has which setting of PrusaSlicer, Bambu Studio and OrcaSlicer is which of Cura's. They do not all mean
 quite the same: an angle for supports is measured from the other side, a density of infill makes other lines. Cura's own files say
 only what somebody changed, and those that Cura works out from others are listed and not used.
+
+**Pauses** come from the file (PrusaSlicer, Bambu Studio, OrcaSlicer, and Cura's "Pause at height" script) or from somebody who
+picks a layer in the view of the layers and presses "Pause after layer 12". Each can have a note, such as "Put in the magnet".
+They are put into the G-code that is there already, so nothing is sliced again: `M117` with the note, and `PAUSE` before the
+layer begins. The app and the printer's screen then say the note, and what becomes of the bed: after 10 minutes the nozzle goes
+off, and the bed too unless it has a temperature for that. A pause goes for everything on its bed. One that a file has at a
+height is left out on belts, where layers lie at a slant, and if the model lies on another side than in the file; the app says so.
+
+**Layers of different height** are as PrusaSlicer lays them from the same file, up to 0.8 of the nozzle's width. Everything on a
+bed has the same layers, so each is as thin as the most careful of the models there wants it. They are left out on belts, and if
+the model lies on another side.
+
+**Painted supports and seams** are painted here as in the file, and count as if somebody had painted them here. Two things are
+other than in Cura, which leaves a thin rim of supports where there are to be none, and has seams only at corners of a wall: here
+a seam goes to the middle of what is painted if there is no corner.
 
 **Files that fit into each other**, as an inlay does into its plate, are recognised when they are added together: they touch in
 many places and are nowhere both. The app shows them as one and asks "Do these belong together?" Then each gets a filament
