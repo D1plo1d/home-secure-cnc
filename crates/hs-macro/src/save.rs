@@ -145,6 +145,21 @@ impl Macros {
         Ok(())
     }
 
+    /// `CHOOSE_HOTEND NAME=name`: that one of `[hotends]` is on the printer from now on, as soon as nothing is made.
+    pub fn choose_hotend(&mut self, name: &str) -> Result<(), Error> {
+        let mut all = self.sections.iter();
+        let all = all.find(|section| section.name == "hotends");
+        let is = all.and_then(|all| all.get(name)?.rsplit_once(','));
+        let Some((sensor, most)) = is.map(|(a, b)| (String::from(a.trim()), b.trim().into()))
+        else {
+            return fail(format!("There is no hotend {name} in [hotends]"));
+        };
+        self.finds("extruder", "sensor_type", sensor);
+        self.finds("extruder", "max_temp", most);
+        self.saves = true;
+        Ok(())
+    }
+
     /// `SKEW_PROFILE SAVE=name`.
     pub(crate) fn keep_skew(&mut self, name: &str, stands: &Stands) {
         let section = format!("skew_correction {name}");
@@ -216,7 +231,8 @@ impl Macros {
     }
 }
 
-/// Settings with these in them, and all else as it is. A section of which nothing is said goes.
+/// Settings with these in them, and all else as it is. A section of which nothing is said goes. Of what is there more than once
+/// the last one counts, so that is where it is written.
 pub fn edited(text: &str, findings: &[Finding]) -> String {
     let mut lines: Vec<String> = text.lines().map(Into::into).collect();
     let head = |line: &str| -> Option<String> {
@@ -224,32 +240,33 @@ pub fn edited(text: &str, findings: &[Finding]) -> String {
         Some(name.trim().into())
     };
     for (section, key, value) in findings {
-        let line = format!("{key}: {value}");
-        let begins = lines
-            .iter()
-            .position(|line| head(line).as_ref() == Some(section));
-        if begins.is_none() && key.is_empty() {
-            continue;
-        }
-        let Some(begins) = begins else {
-            lines.push(format!("[{section}]"));
-            lines.push(line);
-            continue;
-        };
-        let rest = &lines[begins + 1..];
-        let len = rest.iter().position(|line| head(line).is_some());
-        if key.is_empty() {
-            lines.drain(begins..begins + 1 + len.unwrap_or(rest.len()));
-            continue;
-        }
-        let rest = &rest[..len.unwrap_or(rest.len())];
         let is_it = |line: &String| {
             let name = line.split([':', '=']).next().unwrap_or("");
             !line.starts_with(char::is_whitespace) && name.trim().eq_ignore_ascii_case(key)
         };
-        match rest.iter().position(is_it) {
-            Some(at) => {
-                let at = begins + 1 + at;
+        // Where the section begins that it is in, and where it is.
+        let (mut begins, mut there, mut inside) = (None, None, false);
+        let mut at = 0;
+        while at < lines.len() {
+            if let Some(name) = head(&lines[at]) {
+                inside = name == *section;
+                if inside && !key.is_empty() {
+                    begins = Some(at);
+                }
+            } else if inside && !key.is_empty() && is_it(&lines[at]) {
+                there = Some(at);
+            }
+            match inside && key.is_empty() {
+                true => drop(lines.remove(at)),
+                false => at += 1,
+            }
+        }
+        if key.is_empty() {
+            continue;
+        }
+        let line = format!("{key}: {value}");
+        match (there, begins) {
+            (Some(at), _) => {
                 // With all of the lines that go on from it.
                 let more = lines[at + 1..].iter();
                 let more = more
@@ -257,7 +274,8 @@ pub fn edited(text: &str, findings: &[Finding]) -> String {
                     .count();
                 lines.splice(at..=at + more, [line]);
             }
-            None => lines.insert(begins + 1, line),
+            (None, Some(begins)) => lines.insert(begins + 1, line),
+            (None, None) => lines.extend([format!("[{section}]"), line]),
         }
     }
     let mut out = lines.join("\n");
@@ -284,5 +302,20 @@ mod tests {
             edited(text, &all),
             "[extruder]\npid_ki: 1\npid_kp: 21.5\nnozzle_diameter: 0.4\n[probe]\nz_offset: 1.25\n[gcode_macro A]\ngcode: \n  M118 b\n[skew_correction mine]\nxy_skew: 0.001\n"
         );
+    }
+    #[test]
+    fn of_what_is_there_twice_the_last_one_is_changed() {
+        let text = "[extruder]\nmax_temp: 305\npid_kp: 20\n[fan]\n[extruder]\nmax_temp: 415\n";
+        let found = |s: &str, k: &str, v: &str| (s.into(), k.into(), v.into());
+        let all = [
+            found("extruder", "max_temp", "300"),
+            found("extruder", "pid_kp", "21"),
+        ];
+        let is = edited(text, &all);
+        assert_eq!(
+            is,
+            "[extruder]\nmax_temp: 305\npid_kp: 21\n[fan]\n[extruder]\nmax_temp: 300\n"
+        );
+        assert_eq!(edited(&is, &[found("extruder", "", "")]), "[fan]\n");
     }
 }

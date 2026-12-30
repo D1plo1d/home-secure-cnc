@@ -98,6 +98,10 @@ so a pause and giving up wait until `PAUSE=1`.
 `Z_OFFSET_APPLY_PROBE`, `Z_OFFSET_APPLY_ENDSTOP`, `SKEW_PROFILE SAVE=`, and all that is found [with a sheet of paper](machine.md#with-a-sheet-of-paper). In a print it waits until that is
 over: Klipper ends the print for it. As with Klipper the machine has to home again.
 
+**`CHOOSE_HOTEND NAME=high`** has the settings go by another one of `[hotends]`, which has a line for each, `high: PT1000, 415`: what its
+sensor is called and how hot it may be. It waits until nothing is made. If a printer that was just switched on has a sensor that makes no
+sense, but would to another one of these, the settings go by that one by themselves.
+
 `BED_MESH_CALIBRATE` may say which part of the bed (`MESH_MIN`, `MESH_MAX`, `PROBE_COUNT`, and for round
 beds `MESH_RADIUS`, `MESH_ORIGIN`, `ROUND_PROBE_COUNT`), or find that out: with `ADAPTIVE=1` it is where
 the job says that it has something. A mesh of a part of the bed is for that job alone. If no job

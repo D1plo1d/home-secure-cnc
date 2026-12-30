@@ -105,7 +105,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | `BED_FAN`, `PSU_FAN` | ✓ | `M106 P5`, also by itself (`R A B C`), and noticed if one does not turn |
 | `XBUDDY_EXTENSION`, `I2C_EXPANDER` | ✓ | [the board for the chamber](boards.md#boards-of-prusas-behind-the-board), with Prusa's firmware |
 | `CHAMBER_API`, `CHAMBER_VENTS`, `CHAMBER_FILTRATION_API` | ✓ | [a machine that is closed](boards.md#a-machine-that-is-closed): `M141`, `M191`, `M147`, `M148`, `M106 P3` and `P4` with `R`, `N` and `G`; all fans go when it is too hot, and then everything that heats is off. The head opens and closes its grille by the lever (`CHAMBER_VENTS`), as a file's `M141` wants it. How long the filter has had air through it is counted, and said when it has 100 of its 600 hours left |
-| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | part | the hotend for 400 °C: [`high-temp.cfg`](../tools/printers/prusa/high-temp.cfg) says that it is there. If it is not said, the app asks once the printer is on, and nothing heats after "It is cold". With the door open and 290 °C the app says not to reach in. Prusa's changes the setting by itself |
+| `HT_HOTEND`, `HOTEND_TYPE_SUPPORT` | ✓ | the hotend for 400 °C is told from the usual one by its sensor once the printer is on, and the app asks once whether that is right: [`hotend.cfg`](../tools/printers/prusa/hotend.cfg). Where the sensor alone does not say it, the fan is on for 8 s: a nozzle that is really hot cools down. If the settings are for the one and the other is there, nothing heats before they are right. Prusa's then heats for 6 s without knowing how hot it gets; here a person says it instead. With the door open and 290 °C the app says not to reach in |
 | `HEATERS_SELFTEST_GCODE`, `SWITCHED_FAN_TEST`, `SELFTEST`, `SELFTEST_DEPENDENCIES` | ✓ | `SELF_TEST`: how far X and Y get (not with an INDX, where docks are in the way), how fast each fan turns, and how fast nozzle and bed get warm |
 | `COLDPULL` | ✓ | `COLD_PULL` leads somebody through it |
 | `AUTO_RETRACT`, `SWITCHABLE_AUTO_RETRACT` | ✓ | [`EMPTY_NOZZLE`](macros.md#without-a-job) after every print, also one that was given up, and after filament was loaded. It is pushed in again before the first that is to come out, also after a restart, and is known for each tool. What is soft stays. Without that macro it is off. What is back is unloaded without heat |
@@ -163,7 +163,7 @@ often, or not often enough.
 [`coreone-indx.cfg`](../tools/printers/prusa/coreone-indx.cfg) and [`coreonel-indx.cfg`](../tools/printers/prusa/coreonel-indx.cfg).
 Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg), [`service.cfg`](../tools/printers/prusa/service.cfg) and, with an INDX,
 [`indx.cfg`](../tools/printers/prusa/indx.cfg), [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg) and
-[`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), or with an MMU3 [`mmu.cfg`](../tools/printers/prusa/mmu.cfg), in this order; and last, if it is there, the hotend for 400 °C. With them, and with
+[`indx-find.cfg`](../tools/printers/prusa/indx-find.cfg), or with an MMU3 [`mmu.cfg`](../tools/printers/prusa/mmu.cfg), in this order. Without an INDX [`hotend.cfg`](../tools/printers/prusa/hotend.cfg) is last. With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
 print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app offers them in its list of printers, and asks what is on the printer.
 

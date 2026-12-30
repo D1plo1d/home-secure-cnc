@@ -997,6 +997,44 @@ fn a_chip_that_drives_one_machine_takes_no_second() {
 }
 
 #[test]
+fn settings_go_by_the_hotend_that_is_there() {
+    let mut works = bare(1, Store::Memory(Memory::new(1 << 20)));
+    works.step();
+    let usual = hs_cnc::setting(ENDER, "extruder", "sensor_type").unwrap();
+    let both = format!("\n[hotends]\nusual: {usual}, 250\nhigh: PT1000, 415\n");
+    let high = "[extruder]\nsensor_type: PT1000\nmax_temp: 415\n";
+    let settings = format!("{ENDER}{both}{high}");
+    let config = hs_cnc::Config::new(&settings);
+    // The usual one's at 22 °C, as the other one's takes it.
+    let says = |sensor: &str| {
+        let text = settings.replace("sensor_type: PT1000", &format!("sensor_type: {sensor}"));
+        hs_cnc::thermistor_of(&hs_cnc::Config::new(&text), "extruder").unwrap()
+    };
+    let odd = says("PT1000").read(says(usual).share_at(22.0));
+    assert_eq!(hs_cnc::other_hotend(&config, odd), Some("usual"));
+    // One that is not plugged in is none.
+    assert_eq!(
+        hs_cnc::other_hotend(&config, says("PT1000").read(1.0)),
+        None
+    );
+
+    assert_eq!(works.set_up(None, described("Ada", "", &settings)), Ok(0));
+    works.rigs[0].0.blocks[0].set(odd);
+    let is = |w: &Works, key: &str| {
+        let settings = &w.shop.stations[0].config.settings;
+        hs_cnc::setting(settings, "extruder", key).map(String::from)
+    };
+    works.until(10, "it is found out", |w| {
+        is(w, "sensor_type").as_deref() == Some(usual)
+    });
+    assert_eq!(is(&works, "max_temp").as_deref(), Some("250"));
+    // It is ready then, and nobody has had to press anything.
+    works.until(5, "it can be used", |w| {
+        w.rigs[0].0.controller.status().state == State::Idle
+    });
+}
+
+#[test]
 fn what_was_sliced_for_some_is_made_by_no_others() {
     let card = Card::new(1 << 20);
     let mut works = bare(3, Store::Card(card.clone()));

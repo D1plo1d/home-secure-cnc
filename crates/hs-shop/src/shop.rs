@@ -1542,12 +1542,34 @@ impl<F: Files> Shop<F> {
         {
             self.write_down(i, &found, drive);
         }
+        self.see_to_hotend(i, &status, drive);
         let station = &mut self.stations[i];
         // It asks for it as soon as it can.
         let since = self.now.wrapping_sub(station.sent);
         if may && station.macros.wants() && since >= 200 {
             station.sent = self.now;
             let _ = drive.command(Command::Errand);
+        }
+    }
+
+    /// A printer whose settings are for another one of its `[hotends]` stops as soon as it is on, as what the sensor says
+    /// cannot be. If that makes sense to another one, that is it.
+    fn see_to_hotend(&mut self, i: usize, status: &hs_cnc::Status, drive: &mut dyn Drive) {
+        let (State::Stopped(_), Some(odd)) = (status.state, status.odd) else {
+            return;
+        };
+        let station = &mut self.stations[i];
+        let settings = hs_cnc::Config::new(&station.config.settings);
+        let Some(name) = hs_cnc::other_hotend(&settings, odd) else {
+            return;
+        };
+        let name = String::from(name);
+        let says = format!("The nozzle has another sensor: it is the {name} hotend");
+        station.macros.say(&says);
+        if station.macros.choose_hotend(&name).is_ok()
+            && let Some(found) = station.macros.take_findings(&[])
+        {
+            self.write_down(i, &found, drive);
         }
     }
 

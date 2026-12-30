@@ -299,48 +299,134 @@ fn it_is_slower_and_quieter_if_somebody_wants_that() {
     assert!((150.0..161.0).contains(&quiet[0]));
 }
 
-#[test]
-fn a_hotend_for_400_degrees() {
-    let text = format!("{ONE}\n[none]\n");
-    let hot = include_str!("../../printers/prusa/high-temp.cfg");
-    let Some(path) = built() else { return };
-    let text = format!("{text}\n{}\n{}\n{hot}", MORE[0], MORE[1]).replace("[none]\n", "");
+const HOTEND: &str = include_str!("../../printers/prusa/hotend.cfg");
+
+/// One that has just been switched on, and has this sensor in its nozzle, which is so hot.
+fn with_hotend(text: &str, real: &str, temp: f32) -> Option<Machine> {
+    let path = built()?;
     let mut out = None;
-    let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
-    let boards = Sim::new(&path, settings, wiring, 0);
+    let (settings, wiring) = Wiring::read(text, &mut out).expect("the settings make sense");
+    let mut boards = Sim::new(&path, settings, wiring, 0);
+    let real =
+        format!("[mcu]\n[extruder]\nsensor_type: {real}\npullup_resistor: 1000\nsensor_pin: PC0\n");
+    boards.other_sensor = hs_cnc::thermistor_of(&hs_cnc::Config::new(&real), "extruder");
+    assert!(boards.other_sensor.is_some());
     let mut m = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
-    m.set_macros(&text).unwrap();
-    assert!(m.until(20, |m| m.controller.status().boards == Boards::Ready));
-    m.start("M106 S255\nM104 S390\nG4 P600000\n");
-    m.run(3000);
-    assert_eq!(m.controller.status().fan, 1.0);
-    let is_hot = |m: &Machine| m.controller.status().heat[0] > 388.0;
-    assert!(m.until(500, is_hot), "{:?}", m.controller.status());
-    println!("{} {}", m.blocks[0].now, m.controller.status().heat[0]);
-    assert!((m.blocks[0].now - 390.0).abs() < 5.0);
+    m.set_macros(text).unwrap();
+    m.blocks[0].set(temp);
+    Some(m)
 }
 
+const NTC: &str = "ATC Semitec 104NT-4-R025H42G";
+
 #[test]
-fn the_other_hotend_is_noticed() {
-    let is_it = |it: &hs_macro::Prompt| it.is_shown && it.title.contains("nozzle");
-    let asks = |m: &Machine| m.macros.says().asks.clone().filter(is_it);
+fn a_hotend_for_400_degrees_is_found_out() {
     for text in [ONE, L] {
-        let Some(mut m) = printer(text) else { return };
-        // A cold nozzle is nothing to ask about.
-        m.run(12_000);
-        assert!(asks(&m).is_none());
-        // What a PT1000 at 22 °C is taken for: 1086 ohms, as a 104NT-4 has at 200 °C and some.
-        let mut m = printer(text).unwrap();
-        m.blocks[0].set(205.0);
-        assert!(m.until(12, |m| asks(m).is_some()));
-        let asked = asks(&m).unwrap();
-        assert!(asked.texts[0].contains("400 °C"), "{asked:?}");
-        assert!(m.macros.tell(&asked.buttons[1].does));
-        m.controller.command(Command::Errand).unwrap();
-        assert!(m.until(5, |m| matches!(
+        let text = format!("{text}\n{}\n{}\n{HOTEND}", MORE[0], MORE[1]);
+        let Some(mut m) = with_hotend(&text, "PT1000", 24.0) else {
+            return;
+        };
+        let mut found = None;
+        for _ in 0..40 {
+            m.run(1000);
+            found = m.macros.take_findings(&[]);
+            if found.is_some() {
+                break;
+            }
+        }
+        // It did not heat for that, and what it takes for some 150 °C is not told to be a hot nozzle.
+        assert!(m.blocks[0].now < 25.0);
+        let text = hs_macro::edited(&text, &found.expect("it is found out"));
+        assert!(text.contains("\nsensor_type: PT1000\n") && text.contains("\nmax_temp: 415\n"));
+        assert!(!text.contains(&format!("sensor_type: {NTC}")));
+        let kept = m.macros.kept();
+        // From then on it goes by that, and asks once whether it is right.
+        let mut m = with_hotend(&text, "PT1000", 24.0).unwrap();
+        m.macros.restore(&kept);
+        m.run(3000);
+        if asks(&m).is_some() {
+            presses(&mut m, "They are out");
+        }
+        assert!(m.until(20, |m| asks(m).is_some_and(|it| it.contains("400 °C"))));
+        presses(&mut m, "Yes");
+        assert_eq!(asks(&m), None);
+        assert!(m.macros.kept().contains("'hotend_found': 0"));
+        m.start("M106 S255\nM104 S390\nG4 P600000\n");
+        m.run(3000);
+        assert_eq!(m.controller.status().fan, 1.0);
+        let is_hot = |m: &Machine| m.controller.status().heat[0] > 388.0;
+        assert!(m.until(500, is_hot), "{:?}", m.controller.status());
+        assert!((m.blocks[0].now - 390.0).abs() < 5.0);
+        // And if somebody says that it is not, nothing heats.
+        let mut m = with_hotend(&text, "PT1000", 24.0).unwrap();
+        m.macros
+            .restore(&format!("{kept}, 'screws_are_out': 1").replace("}, ", ", "));
+        m.macros.tell("SAVE_VARIABLE VARIABLE=hotend_found VALUE=1");
+        assert!(m.until(20, |m| m.controller.status().boards == Boards::Ready));
+        assert!(m.macros.tell("_HOTEND_IS_WRONG"));
+        let _ = m.controller.command(Command::Errand);
+        assert!(m.until(20, |m| matches!(
             m.controller.status().state,
             State::Stopped(_)
         )));
+    }
+}
+
+#[test]
+fn a_usual_hotend_stays_what_it_is() {
+    // Cold, and still hot from before: as hot as the other one's sensor would have it look.
+    for temp in [24.0, 150.0, 165.0] {
+        let text = format!("{ONE}\n{}\n{}\n{HOTEND}", MORE[0], MORE[1]);
+        let Some(mut m) = with_hotend(&text, NTC, temp) else {
+            return;
+        };
+        for _ in 0..40 {
+            m.run(1000);
+            assert!(m.macros.take_findings(&[]).is_none(), "{temp}");
+        }
+        assert_eq!(m.controller.status().state, State::Idle);
+        let is_looked_at = m
+            .macros
+            .says()
+            .lines
+            .iter()
+            .any(|l| l.contains("it was hot"));
+        assert_eq!(
+            is_looked_at,
+            temp > 100.0,
+            "{temp} {:?}",
+            m.macros.says().lines
+        );
+    }
+}
+
+#[test]
+fn the_usual_hotend_is_found_again() {
+    let text = format!("{ONE}\n{}\n{}\n{HOTEND}", MORE[0], MORE[1])
+        .replace(NTC, "PT1000")
+        .replace("\nusual: PT1000", &format!("\nusual: {NTC}"))
+        .replace("\nmax_temp: 305", "\nmax_temp: 415");
+    let config = hs_cnc::Config::new(&text);
+    for (real, is_in, temp, is) in [
+        (NTC, true, 22.0, Some("usual")),
+        (NTC, true, 5.0, Some("usual")),
+        ("PT1000", true, 22.0, None),
+        // Nothing is plugged in: that is no hotend.
+        (NTC, false, 22.0, None),
+    ] {
+        let Some(mut m) = with_hotend(&text, real, temp) else {
+            return;
+        };
+        m.boards.as_mut().unwrap().sensor_in = is_in;
+        m.run(15_000);
+        let status = m.controller.status();
+        println!("{real} {is_in} {temp}: {:?} {:?}", status.state, status.odd);
+        let stops = matches!(status.state, State::Stopped(_));
+        assert_eq!(stops, is.is_some() || !is_in);
+        let found = status
+            .odd
+            .and_then(|odd| hs_cnc::other_hotend(&config, odd));
+        assert_eq!(found, is);
     }
 }
 

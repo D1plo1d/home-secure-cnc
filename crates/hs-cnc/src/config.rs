@@ -3591,6 +3591,46 @@ pub fn thermistor_of(config: &Config<'_>, section: &str) -> Option<Thermistor> {
     sensor(config, section, "extruder").ok()
 }
 
+/// The hotends that a printer may have one of: `[hotends]`, with a name for each, and what its sensor is called. Behind that,
+/// for `CHOOSE_HOTEND`, comes how hot it may be, °C.
+fn hotends<'a>(config: &Config<'a>) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
+    let mut inside = false;
+    let mut lines = config.0.lines();
+    core::iter::from_fn(move || {
+        lines.by_ref().find_map(|line| {
+            if let Some(name) = heading(line) {
+                inside = name == "hotends";
+                return None;
+            }
+            let (name, is) = line.split_once([':', '=']).filter(|_| inside)?;
+            let (sensor, _) = uncommented(is).rsplit_once(',')?;
+            Some((name.trim(), sensor.trim()))
+        })
+    })
+}
+
+/// Which other one of `[hotends]` it is if a cold printer's nozzle is said to be so hot, °C, which it cannot be: the one whose
+/// sensor makes sense of that. A sensor that is broken or not plugged in makes sense to none.
+pub fn other_hotend<'a>(config: &Config<'a>, says: f32) -> Option<&'a str> {
+    let is = config.get("extruder", "sensor_type")?;
+    let pull_up = config.number_in(
+        "extruder",
+        "extruder",
+        "pullup_resistor",
+        4700.0,
+        100.0..=100_000.0,
+    );
+    let pull_up = f64::from(pull_up.ok()?);
+    let share = thermistor(config, "extruder", is, pull_up)?.share_at(says);
+    let mut others = hotends(config).filter(|(_, sensor)| *sensor != is);
+    let fits = |(_, sensor): &(&str, &str)| {
+        let sensor = thermistor(config, "extruder", sensor, pull_up);
+        // Prusa's: src/common/tool/printer/tools_xbuddy.cpp, `ntc_table_coldest_c` and `ntc_table_hottest_c`.
+        sensor.is_some_and(|sensor| (-30.0..=320.0).contains(&sensor.read(share)))
+    };
+    Some(others.find(fits)?.0)
+}
+
 /// The thermistor of a section.
 fn sensor(config: &Config<'_>, section: &str, known: &'static str) -> Result<Thermistor, Wrong> {
     let or = |key, usual, range| config.number_in(section, known, key, usual, range);

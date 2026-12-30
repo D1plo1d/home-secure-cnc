@@ -12,8 +12,8 @@ globalThis.hsPrusa = (() => {
 
   /** The settings, in the order in which they belong: what comes later counts. */
   function settings() {
-    const { size, tools, gen, hot } = made, indx = /^indx/.test(tools);
-    const names = [`core${size}${indx ? "-indx" : ""}`, "gcode", "service", ...(indx ? ["indx", "indx-offsets", "indx-find"] : tools === "mmu" ? ["mmu"] : []), ...(!indx && hot === "high" ? ["high-temp"] : [])];
+    const { size, tools, gen } = made, indx = /^indx/.test(tools);
+    const names = [`core${size}${indx ? "-indx" : ""}`, "gcode", "service", ...(indx ? ["indx", "indx-offsets", "indx-find"] : tools === "mmu" ? ["mmu"] : []), ...(indx ? [] : ["hotend"])];
     const text = names.map((name) => files[`${name}.cfg`].trim()).join("\n\n");
     return `${gen === "2" ? text.replace("# expansion_joints: 2", "expansion_joints: 2") : text}\n`;
   }
@@ -28,7 +28,6 @@ globalThis.hsPrusa = (() => {
       <div style="margin-top:1.2rem">${pick("size", "Which one is it?", [["one", "CORE One or One+"], ["onel", "CORE One L or L+"]])}
       ${made.size === "one" ? pick("gen", "Is it a One+ Gen 2?", [["1", "No"], ["2", "Yes"]]) : ""}
       ${pick("tools", "What changes its filament?", [["none", "Nothing"], ["indx4", "INDX, 4 tools"], ["indx8", "INDX, 8 tools"], ["mmu", "MMU3"]])}
-      ${indx ? "" : pick("hot", "Its hotend", [["usual", "The usual one"], ["high", "The one for 400 °C"]])}
       <label class="field"><span>What do you call it?</span><input type="text" id="pr-name" value="${esc(made.name)}" maxlength="60" autocomplete="off"></label></div>
       ${made.wrong ? `<p class="danger" role="alert">${esc(made.wrong)}</p>` : ""}
       <div class="actions"><button class="main" data-act="prusa-save" ${made.busy ? "disabled" : ""}>Add it</button></div>`;
@@ -81,7 +80,7 @@ globalThis.hsPrusa = (() => {
 
   async function start(size) {
     files = JSON.parse(await slicerText("prusa.json"));
-    made = { size, gen: "1", tools: "none", hot: "usual", name: size === "onel" ? "CORE One L" : "CORE One", wrong: "", busy: false };
+    made = { size, gen: "1", tools: "none", name: size === "onel" ? "CORE One L" : "CORE One", wrong: "", busy: false };
     open(what);
   }
   return { open: start, change: (i, text) => { made = { i, text, name: shop.stations[i].name, wrong: "", busy: false }; open(change); } };
