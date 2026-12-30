@@ -420,12 +420,6 @@ fn driver(
     (motor, known): (&str, &'static str),
     board: &str,
 ) -> Result<Option<Driver>, Wrong> {
-    if config.sections().any(|section| {
-        let kind = section.split_once(' ');
-        kind.is_some_and(|(kind, of)| kind == "tmc5262" && of.trim() == motor)
-    }) {
-        return Err(wrong("tmc5262", "cs_pin", Why::Unsupported));
-    }
     let Some((section, at)) = tmc::section(config, motor) else {
         return Ok(None);
     };

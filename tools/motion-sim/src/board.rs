@@ -898,7 +898,11 @@ impl Own {
                         None => [126, 125, 124],
                     };
                     let kind = hs_boards::KINDS[usize::from(driver.registers.kind)];
-                    let kind = if kind == "tmc2660" { "short" } else { "spi" };
+                    let kind = match kind {
+                        "tmc2660" => "short",
+                        "tmc5262" => "clocked",
+                        _ => "spi",
+                    };
                     format!("{kind}={},{clock},{mosi},{miso}{diag}", number(&cs.name))
                 }
             });

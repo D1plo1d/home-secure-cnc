@@ -1122,6 +1122,44 @@ fn drivers_are_told_what_a_job_says() {
     assert_eq!(stopped(&machine), Some(BoardFault::Driver));
 }
 
+/// One whose clock has to be made to run first.
+#[test]
+fn a_clock_begins_before_anything_moves() {
+    if built().is_none() {
+        return;
+    }
+    let text = all_on_boards(WAYS[0].0);
+    let whole = text.replace("[tmc2240 stepper_z]", "[tmc5262 stepper_z]");
+    assert_ne!(whole, text);
+    let Some(mut machine) = with_boards(&whole) else {
+        return;
+    };
+    assert!(machine.until(20, is_ready), "{:?}", status(&machine));
+    machine.run(100);
+    // As Klipper works it out: the least range that is enough, and of 250.
+    let gives = |machine: &mut Machine| board(machine).gives(0)[2];
+    let usual = gives(&mut machine);
+    let amperes = f64::from(usual) / 250.0 * 18.0 / 48.0 * 3.0 / 2f64.sqrt();
+    assert!(
+        (amperes - 0.6).abs() < 0.002 || (amperes - 0.8).abs() < 0.002,
+        "{usual} is {amperes}"
+    );
+    machine.start("SET_TMC_CURRENT STEPPER=stepper_z CURRENT=0.4\nG28\nG1 Z5 F600\nINIT_TMC STEPPER=stepper_z\nG4 P500\n");
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    machine.run(100);
+    assert!(gives(&mut machine) < usual);
+    // What a job has said counts for that one.
+    machine.start("G28\nG1 Z5 F600\n");
+    assert!(machine.finish(60), "{:?}", status(&machine));
+    assert_eq!(gives(&mut machine), usual);
+    // One that has forgotten everything stops it.
+    board(&mut machine).powered = false;
+    machine.run(3);
+    board(&mut machine).powered = true;
+    assert!(machine.until(3, |machine| stopped(machine).is_some()));
+    assert_eq!(stopped(&machine), Some(BoardFault::Driver));
+}
+
 /// Thermocouples and platinum that chips read on the board, which say it in numbers.
 #[test]
 fn chips_read_what_is_hot() {

@@ -82,7 +82,7 @@ part of its serial number. Any other `serial` is another computer's, and the pin
 | What | |
 |---|---|
 | Motors | `[stepper_x]`, `_y`, `_z`, `[extruder]`, and up to eight [more](machine.md#more-motors-than-four). Those that go by the same line have to be on such boards, all of them or none |
-| What drives them | TMC2130, 2208, 2209, 2240, 2660 and 5160, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660 gets its `idle_current_percent` half a second after the last thing moved |
+| What drives them | TMC2130, 2208, 2209, 2240, 2660, 5160 and 5262, by one wire or four, also several on the same wires, or taking turns on one (`select_pins`). `driver_…`, `coolstep_threshold` and `high_velocity_threshold` too. Every register gets what Klipper would put there. A job can change that with `SET_TMC_CURRENT` and `SET_TMC_FIELD`. A TMC2660 gets its `idle_current_percent` half a second after the last thing moved. The clock of a TMC5262 is begun, and looked at, before it is told anything else |
 | Lights | in a chain on one wire (`[neopixel]`) or on two (`[dotstar]`), or behind a PCA9533 or PCA9632 |
 | Chips with more pins | an SX1509 (`[sx1509 name]`): `sx1509_name:PIN_3` switches something, and with `hardware_pwm` is on for a share of the time |
 | Chips that measure | an ADS1013 to ADS1115 (`[ads1x1x name]`): `name:AIN0` is a sensor's pin. Such a board does not see for itself that a heater gets too hot; this chip does |
