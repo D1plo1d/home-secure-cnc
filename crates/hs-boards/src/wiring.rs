@@ -1646,6 +1646,7 @@ impl Wiring {
     /// there.
     fn add_behind(&mut self, config: &Config<'_>) -> Result<(), Wrong> {
         const BUS: &str = "puppybus";
+        const COIL: &str = "stock_tool_offset_sensor";
         let [first, second, head] = hs_cnc::BEHIND;
         let is_there = |name| config.behind(name).is_some();
         for name in hs_cnc::BEHIND {
@@ -1672,11 +1673,15 @@ impl Wiring {
                         .get(first, "head_power")
                         .is_none_or(|it| it != "False"),
                     bed: is_there(second),
+                    coil: config.has(COIL),
                 },
             };
             if let Some(board) = self.boards.iter_mut().find(|it| it.name == name) {
                 board.behind = Some(behind);
             }
+        }
+        if config.has(COIL) && config.behind(head).is_none() {
+            return Err(wrong(COIL, "extension", Why::Unsupported));
         }
         if let Some(name) = config.behind(head) {
             const KEY: &str = "reset_pin";

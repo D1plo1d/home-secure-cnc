@@ -96,7 +96,7 @@ not there, **own** means that PrintSpool has its own in its place.
 | In Prusa's | | Here |
 |---|---|---|
 | `INDX`, `INDX_HEAD`, `TOOLCHANGER` | part | the head on its bus; `T0` to `T7` and `P0` as Prusa's files have them, tried again if a lock jams, with a person asked in between. A pause waits until the head is out of a dock. Not: finding out where the docks are |
-| `TOOL_OFFSET_SENSOR` | – | where each nozzle is |
+| `TOOL_OFFSET_SENSOR` | ✓ | `G427` at the start of a print, or `MEASURE_NOZZLES`: each nozzle the print needs is cleaned, touches the bed and goes across the coil beside it. That coil is only listened to by somebody who has the firmware that it has: `PRUSA/FIRMWARE.BBF` on the card, of the version that the printer had last |
 | `NOZZLE_CLEANER`, `WASTEBIN`, `WASTEBIN_COUNTER` | part | `G12`, `G750`, and a pause once the bin is full (`INDX_BIN_EMPTY`). Not: finding out where they are |
 | `MMU2` | – | the MMU3 |
 | `FILAMENT_BASE_PRESET_PARAM` | own | the slicer's |
@@ -141,7 +141,8 @@ often, or not often enough.
 [`tools/printers/prusa/coreone.cfg`](../tools/printers/prusa/coreone.cfg) is a CORE One+ without INDX, and
 [`coreonel.cfg`](../tools/printers/prusa/coreonel.cfg) a CORE One L+. With an INDX they are
 [`coreone-indx.cfg`](../tools/printers/prusa/coreone-indx.cfg) and [`coreonel-indx.cfg`](../tools/printers/prusa/coreonel-indx.cfg).
-Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) and, with an INDX, [`indx.cfg`](../tools/printers/prusa/indx.cfg). With them, and with
+Behind them go [`gcode.cfg`](../tools/printers/prusa/gcode.cfg) and, with an INDX, [`indx.cfg`](../tools/printers/prusa/indx.cfg)
+and [`indx-offsets.cfg`](../tools/printers/prusa/indx-offsets.cfg). With them, and with
 Klipper's own code on a simulated board, they home X and Y by their drivers and Z by the nozzle, measure the bed and
 print; with an INDX they print files with several nozzles, too, against the Klipper that goes on that board. The app does not offer it yet: without what hangs on the extension board it is not finished.
 
@@ -150,7 +151,7 @@ print; with an INDX they print files with several nozzles, too, against the Klip
 1. The nozzle feels the bed, so that a CORE One+ without INDX prints.
 2. The extension board as it is: chamber, lights, filament sensors, door. Then the L's bed, with what switches it off.
 3. Crashes and power cuts: notice them, and go on.
-4. What the INDX still lacks: where each nozzle is, and finding its docks and its cleaner.
+4. What the INDX still lacks: finding its docks and its cleaner, and what else the table says.
 5. The rest of the table.
 
 Each is tried in simulation against the Klipper that goes on the board, and against Prusa's own sources where those say how

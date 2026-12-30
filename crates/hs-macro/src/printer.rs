@@ -460,6 +460,7 @@ impl Printer<'_> {
                 ])
             }
             "bed_screws" => self.macros.screws_by_hand(),
+            "stock_tool_offset_sensor" => self.macros.offset_shown(),
             "probe" | "bltouch" => {
                 let is = [
                     (

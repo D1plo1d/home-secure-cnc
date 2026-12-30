@@ -9,10 +9,11 @@ use motion_sim::board::{Sim, built};
 use motion_sim::indx::Indx;
 use motion_sim::machine::Machine;
 
-const ONE: [&str; 3] = [
+const ONE: [&str; 4] = [
     include_str!("../../printers/prusa/coreone-indx.cfg"),
     include_str!("../../printers/prusa/gcode.cfg"),
     include_str!("../../printers/prusa/indx.cfg"),
+    include_str!("../../printers/prusa/indx-offsets.cfg"),
 ];
 const L: &str = include_str!("../../printers/prusa/coreonel-indx.cfg");
 
@@ -33,6 +34,8 @@ struct Docks {
     taken: u32,
     put: u32,
     is_in: bool,
+    /// Where each nozzle is in the head, from where it should be.
+    off: [[f64; 3]; 8],
 }
 
 impl Docks {
@@ -48,6 +51,7 @@ impl Docks {
             taken: 0,
             put: 0,
             is_in: false,
+            off: [[0.0; 3]; 8],
         }
     }
 
@@ -55,6 +59,7 @@ impl Docks {
     fn look(&mut self, m: &mut Machine) {
         let [x, y, _, e] = m.position();
         let by = e - core::mem::replace(&mut self.fed, e);
+        m.nozzle = self.held.map_or([0.0; 3], |held| self.off[held]);
         let deep = self.at[0][1];
         if y > deep + 27.0 {
             self.is_in = false;
@@ -128,13 +133,28 @@ fn printer(text: &str, held: Option<usize>) -> Option<(Machine, Docks)> {
 }
 
 fn printer_at(text: &str, held: Option<usize>, start: [f64; 3]) -> Option<(Machine, Docks)> {
+    printer_with(text, held, start, true)
+}
+
+/// `knows`: whether Prusa's firmware is on the card.
+fn printer_with(
+    text: &str,
+    held: Option<usize>,
+    start: [f64; 3],
+    knows: bool,
+) -> Option<(Machine, Docks)> {
     let path = built().filter(|path| path.join("klipper-serial/src/indx_head.c").exists())?;
-    let text = format!("{text}\n{}\n{}", ONE[1], ONE[2]);
+    let text = format!("{text}\n{}\n{}\n{}", ONE[1], ONE[2], ONE[3]);
     let mut out = None;
     let (settings, wiring) = Wiring::read(&text, &mut out).expect("the settings make sense");
     let mut boards = Sim::new(&path, settings, wiring, 0);
     boards.per_gram = 78.125;
-    boards.prusa().unwrap().head.as_mut().unwrap().nozzle = held.is_some();
+    boards.knows_firmware = knows;
+    let prusa = boards.prusa().unwrap();
+    prusa.head.as_mut().unwrap().nozzle = held.is_some();
+    if text.contains("CORE One L+") {
+        prusa.coil.as_mut().unwrap().at = [307.0, 10.0, 0.0];
+    }
     let mut machine = Machine::new(settings.profile, start).with_boards(boards);
     machine.stiff = 3000.0;
     machine.set_macros(&text).expect("they make sense");
@@ -293,6 +313,8 @@ fn a_file_for_an_indx_is_printed_as_it_is() {
         let Some((mut m, mut docks)) = printer(text, None) else {
             return;
         };
+        docks.off[2] = [0.13, -0.08, 0.1];
+        docks.off[6] = [-0.11, 0.06, -0.09];
         m.start(&sliced(name, [2, 6]));
         let can_skip = |m: &Machine| m.controller.status().can_skip;
         assert!(
@@ -305,9 +327,9 @@ fn a_file_for_an_indx_is_printed_as_it_is() {
         // It prints where the slicer has it, with the nozzle that it is to be.
         let lays = |which: usize, z: f64| {
             move |m: &Machine| {
-                let [x, y, at, _] = m.position();
+                let [x, y, at] = [0, 1, 2].map(|i| m.position()[i] + m.nozzle[i]);
                 let from = 100.0 + 20.0 * which as f64;
-                (x - from - 7.0).abs() < 3.0 && (y - 100.0).abs() < 0.1 && (at - z).abs() < 0.03
+                (x - from - 7.0).abs() < 3.0 && (y - 100.0).abs() < 0.05 && (at - z).abs() < 0.03
             }
         };
         for (which, z) in [(1, 0.2), (0, 0.2), (0, 0.4), (1, 0.4), (1, 0.6), (0, 0.6)] {
@@ -323,8 +345,8 @@ fn a_file_for_an_indx_is_printed_as_it_is() {
             assert!(warm > 214.0, "{name} {which} {z}: {warm}");
         }
         finish(&mut m, &mut docks, 600);
-        // The first one is in the way of where the L looks for the sheet.
-        let all = if name == "COREONELINDX" { 6 } else { 5 };
+        // Each once more for where it is. And the first one is in the way of where the L looks for the sheet.
+        let all = if name == "COREONELINDX" { 9 } else { 7 };
         assert_eq!(
             (docks.held, docks.taken, docks.put),
             (None, all, all),
@@ -592,4 +614,96 @@ fn a_print_goes_on_with_the_right_nozzle() {
         finish(&mut m, &mut docks, 600);
         assert_eq!(docks.held, Some(6));
     }
+}
+
+#[test]
+fn where_each_nozzle_is_is_found_out() {
+    for (text, coil) in [(ONE[0], [257.4, 8.3, 0.1]), (L, [307.2, 10.6, -0.1])] {
+        let Some((mut m, mut docks)) = printer(text, None) else {
+            return;
+        };
+        let off = [[0.12, -0.05, 0.08], [-0.15, 0.11, -0.13], [0.02, 0.2, 0.0]];
+        (docks.off[1], docks.off[3], docks.off[7]) = (off[0], off[1], off[2]);
+        m.bed = |x, y| 0.001 * x - 0.0004 * y;
+        m.boards
+            .as_mut()
+            .unwrap()
+            .prusa()
+            .unwrap()
+            .coil
+            .as_mut()
+            .unwrap()
+            .at = coil;
+        m.start("M140 S60\nG28 XY\nT1 S1 L2 D0\nG28 Z\nMEASURE_NOZZLES TOOLS=1,3,7\nMEASURE_NOZZLES R=2 P=3 TOOLS=1,3,7\nT3 S1\nG1 X100 Y100 Z1 F6000\nM400\nG4 P500\nT7 S1\nG1 X100 Y100 Z1 F6000\nM400\nG4 P500\n");
+        let mut ends = Vec::new();
+        for which in [3, 7] {
+            let there = |m: &Machine| {
+                let [x, y, z, _] =
+                    [0, 1, 2, 3].map(|i| m.position()[i] + if i < 3 { m.nozzle[i] } else { 0.0 });
+                (x - 100.0).abs() < 0.5 && (y - 100.0).abs() < 0.5 && z < 1.6
+            };
+            assert!(
+                until(&mut m, &mut docks, 1200, there),
+                "{:?} {:?}",
+                m.controller.status(),
+                m.macros.says()
+            );
+            until(&mut m, &mut docks, 0, |_| false);
+            for _ in 0..200 {
+                m.step();
+                docks.look(&mut m);
+            }
+            assert_eq!(docks.held, Some(which));
+            ends.push([0, 1, 2].map(|i| m.position()[i] + m.nozzle[i]));
+            until(&mut m, &mut docks, 2, |_| false);
+        }
+        // Whichever it is, it is at the same place. The second time it was known better where the coil is.
+        let apart = [0, 1, 2].map(|i| ends[0][i] - ends[1][i]);
+        println!("{apart:?} apart");
+        assert!(apart.iter().all(|by| by.abs() < 0.02), "{ends:?}");
+        finish(&mut m, &mut docks, 200);
+        assert!(
+            !m.boards
+                .as_mut()
+                .unwrap()
+                .prusa()
+                .unwrap()
+                .coil
+                .as_ref()
+                .unwrap()
+                .full
+        );
+    }
+}
+
+#[test]
+fn without_the_firmware_of_its_sensor_somebody_is_asked() {
+    let Some((mut m, mut docks)) = printer_with(ONE[0], None, [80.0, 60.0, 20.0], false) else {
+        return;
+    };
+    m.start("G28 XY\nT1 S1\nG28 Z\nMEASURE_NOZZLES TOOLS=1,3\n");
+    assert!(
+        until(&mut m, &mut docks, 900, waits),
+        "{:?}",
+        m.controller.status()
+    );
+    assert!(
+        says(&m, "could not be found out where nozzle 1 is"),
+        "{:?}",
+        m.macros.says()
+    );
+    m.controller.command(Command::Resume).unwrap();
+    assert!(until(&mut m, &mut docks, 900, |m| !m
+        .controller
+        .status()
+        .job));
+    assert!(matches!(
+        m.controller.status().ended,
+        Some(Ended::Failed(..))
+    ));
+    assert!(
+        says(&m, "cannot be found out where nozzle 1 is"),
+        "{:?}",
+        m.said
+    );
 }

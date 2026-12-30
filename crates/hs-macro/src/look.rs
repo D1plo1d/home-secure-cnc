@@ -165,6 +165,7 @@ impl Macros {
         match name {
             "DUMP_TMC" => self.dumps(line)?,
             "QUERY_ADC" => self.reads(line, stands)?,
+            _ if self.has("stock_tool_offset_sensor") && self.finds_nozzle(name, line)? => {}
             "SET_DIGIPOT" if !self.known.pots.is_empty() => {
                 let digipot = told(line, "DIGIPOT")?;
                 let which = self.known.pots.iter().position(|(is, _)| *is == digipot);
@@ -651,6 +652,9 @@ impl Macros {
                 self.has_shaken(which, long, &shook);
             }
             (Asks::Shakes(..), _) => return fail("No accelerometer measurements found"),
+            // If it says nothing there is nothing to be found, and that is seen then.
+            (Asks::Listens, _) => {}
+            (Asks::Finds(sweep), got) => return self.has_found_nozzle(&sweep, got),
             _ => {}
         }
         Ok(())

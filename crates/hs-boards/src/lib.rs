@@ -39,6 +39,7 @@ mod program;
 mod scale;
 mod shakes;
 mod steps;
+pub mod sweep;
 mod talk;
 mod tmc;
 mod voc;
@@ -46,7 +47,7 @@ mod wire;
 mod wiring;
 mod words;
 
-pub use behind::{Behinds, Print, Set};
+pub use behind::{Behinds, Print, Salt, Set};
 pub use board::{Board, Felt, Moves};
 pub use boards::{Boards, Frame, RATES};
 pub use bosch::Bosch;

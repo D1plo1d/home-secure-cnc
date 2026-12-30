@@ -73,13 +73,17 @@ pub trait Drive {
     /// Hands over what an accelerometer has measured since it was last asked:
     /// `hs_boards::Boards::shake`.
     fn shaken(&mut self, _tell: &mut dyn FnMut(&Shaken)) {}
-    /// The salt with which the firmware of a board of Prusa's is to be made out, if one asks for that:
+    /// What a coil has said that finds out where a nozzle is: `hs_boards::Boards::coil`.
+    fn coil(&mut self) -> Option<Vec<i32>> {
+        None
+    }
+    /// Which firmware of a board of Prusa's is to be made out, if one asks for that:
     /// `hs_boards::Boards::wants`.
-    fn wants_print(&self) -> Option<u32> {
+    fn wants_print(&self) -> Option<hs_boards::Salt> {
         None
     }
     /// What has come of that, or that the firmware is not here.
-    fn made_out(&mut self, _salt: u32, _print: Option<hs_boards::Print>) {}
+    fn made_out(&mut self, _salt: hs_boards::Salt, _print: Option<hs_boards::Print>) {}
     /// Makes it a printer that keeps its own firmware, or tells it that this one is to be
     /// found elsewhere now. False if it can be no such thing.
     fn reach(&mut self, _to: &Reach) -> bool {
@@ -1632,6 +1636,9 @@ impl<F: Files> Shop<F> {
         self.watch_filament(i, drive);
         self.send_on_errands(i, drive);
         self.see_to_sights(i, drive);
+        if let Some(samples) = drive.coil() {
+            self.stations[i].macros.hears_coil(samples);
+        }
         self.see_to_macros(i, drive);
         let station = &mut self.stations[i];
         if let Work::Making(job) = station.work {

@@ -18,7 +18,7 @@ pub(crate) const LINE: usize = 512;
 /// The most bytes of lines in one [`Answer`].
 pub const LINES: usize = 1024;
 /// The most names of macros.
-pub const NAMES: usize = 120;
+pub const NAMES: usize = 176;
 
 /// The first word of a line, as Klipper takes it: letters, and what is behind them up to the
 /// next letter. A line's number is not it.
@@ -115,7 +115,7 @@ impl Names {
             let mut heads = text.lines().filter_map(|line| line.strip_prefix('['));
             heads.any(|head| head.trim_start().starts_with(wanted))
         };
-        let own: [(bool, &[&str]); 28] = [
+        let own: [(bool, &[&str]); 29] = [
             // What people are to see.
             (
                 true,
@@ -159,6 +159,10 @@ impl Names {
             // What looks into it.
             (true, &["QUERY_ADC"]),
             (has("tmc"), &["DUMP_TMC"]),
+            (
+                has("stock_tool_offset_sensor]"),
+                &["TOOL_OFFSET_SENSOR_START", "TOOL_OFFSET_SENSOR_FIND"],
+            ),
             (has("mcp4018 "), &["SET_DIGIPOT"]),
             (has("bltouch]"), &["BLTOUCH_DEBUG", "BLTOUCH_STORE"]),
             (

@@ -620,7 +620,7 @@ impl Sim {
         }
         // Somebody knows what firmware it has.
         if let Some(salt) = self.boards.wants().filter(|_| self.knows_firmware) {
-            self.boards.made_out(salt, Some(made_out(salt)));
+            self.boards.made_out(salt, Some(made_out(salt.salt)));
         }
         self.boards.tend(now, near, arms, self.heeds);
         // The chip sends those that wait in any order, so there are no more before all are gone.
@@ -1029,6 +1029,7 @@ impl Own {
             prusa: board.behind.as_ref().map(|it| {
                 let mut prusa = Prusa::new(it.set.bed);
                 prusa.head = board.head.as_ref().map(|_| Default::default());
+                prusa.coil = it.set.coil.then(Default::default);
                 prusa
             }),
             says: VecDeque::new(),

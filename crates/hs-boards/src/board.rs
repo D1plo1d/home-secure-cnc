@@ -2,6 +2,7 @@
 
 //! One board: finding it, telling it what it is, and everything after that.
 
+use crate::behind::{Behind, FETCH};
 use crate::cell::{self, Is, Tells as Asks};
 use crate::chore::{self, Asked, Chore};
 use crate::clock::Clock;
@@ -118,6 +119,8 @@ const MUCH: usize = 3500;
 /// take to answer, in microseconds: `AUX_TIMEOUT_US`.
 const BESIDE: usize = 35;
 const BESIDE_WAITS: u32 = 10_000;
+/// The coil is told to stop if nobody has fetched what it says for so long, in seconds.
+const GUARDS: f32 = 0.3;
 /// For how long it may hear nothing if something hangs behind it, in microseconds.
 const DEAF: u64 = 20_000;
 /// Bytes that are left for what cannot wait.
@@ -237,6 +240,9 @@ pub struct Board {
     near: bool,
     /// What somebody wants to know, or to be done.
     chore: Option<Box<Chore>>,
+    /// The pieces of an answer that is too long for one message, and what the coil has said.
+    beside: Vec<u8>,
+    pub(crate) coil: Option<Vec<i32>>,
     /// See [`Self::set_coil`].
     warm: Option<f32>,
     taps: f32,
@@ -293,6 +299,8 @@ impl Board {
             asking: None,
             asked_clock: 0,
             chore: None,
+            beside: Vec::new(),
+            coil: None,
             heard: now,
             answered: false,
             near: false,
@@ -1008,6 +1016,18 @@ impl Board {
         let Some(behind) = self.behind_mut() else {
             return;
         };
+        if let Some(on) = behind.guards.take()
+            && let Some((oid, true)) = head
+        {
+            let [within, until] = [BESIDE_WAITS as f32 * 1e-6, GUARDS].map(|it| self.ticks(it));
+            let parts = [(P::Oid, oid), (P::Within, within), (P::Until, until)];
+            let says = Behind::quiets();
+            return self.tell(
+                Say::GuardBeside,
+                &parts,
+                if on { says.bytes() } else { &[] },
+            );
+        }
         let Some(says) = behind.next(now, hurries, hushes) else {
             return;
         };
@@ -1016,7 +1036,12 @@ impl Board {
             if says.bytes().len() > BESIDE {
                 return self.fails(now, BoardFault::Behind(BEHIND_LOST));
             }
-            let within = self.ticks(says.waits[0].min(BESIDE_WAITS) as f32 * 1e-6);
+            let within = match says.waits[0] {
+                FETCH => FETCH,
+                waits => waits.min(BESIDE_WAITS),
+            };
+            let within = self.ticks(within as f32 * 1e-6);
+            self.beside.clear();
             let parts = [(P::Oid, oid), (P::Id, 0), (P::Within, within)];
             return self.tell(Say::AskBeside, &parts, says.bytes());
         }
@@ -1084,12 +1109,12 @@ impl Board {
     }
 
     /// What hangs behind it, if anything does.
-    pub(crate) fn behind(&self) -> Option<&crate::behind::Behind> {
+    pub(crate) fn behind(&self) -> Option<&Behind> {
         self.program.as_ref()?.behind.as_ref()
     }
 
     /// See [`Self::behind`].
-    pub(crate) fn behind_mut(&mut self) -> Option<&mut crate::behind::Behind> {
+    pub(crate) fn behind_mut(&mut self) -> Option<&mut Behind> {
         self.program.as_mut()?.behind.as_mut()
     }
 
@@ -1308,6 +1333,11 @@ impl Board {
                 };
                 (chore.turns, chore.at) = (turns, over);
             }
+            Want::Coil(_) | Want::Nozzle(_) => {
+                if !program.behind.as_ref().is_some_and(Behind::has) {
+                    return false;
+                }
+            }
             Want::Current => {
                 let mut all = program.cell.iter();
                 if !all.any(|cell| matches!(cell.is, Is::Coil(_))) {
@@ -1416,6 +1446,40 @@ impl Board {
                     (P::On, u32::from(high != inverted)),
                 ];
                 self.tell(Say::Power, &parts, &[]);
+            }
+            (Want::Coil(seconds), step) => {
+                let Some(behind) = &mut program.behind else {
+                    return;
+                };
+                if step == 0 {
+                    behind.listen(now + (seconds.clamp(0.0, 60.0) * 1e6) as u64);
+                    chore.step = 1;
+                }
+                chore.got = match behind.hears() {
+                    _ if !behind.listens() => Some(Got::Nothing),
+                    (0, _) => None,
+                    _ => Some(Got::Yes),
+                };
+            }
+            (Want::Nozzle(seconds), step) => {
+                let Some(behind) = &mut program.behind else {
+                    return;
+                };
+                if step == 0 {
+                    (chore.at, chore.step) = (now, 1);
+                }
+                let is_whole = behind.listens() && behind.hears().1;
+                if is_whole && now.saturating_sub(chore.at) as f32 * 1e-6 < seconds {
+                    return;
+                }
+                let (samples, every, from) = behind.take_heard();
+                chore.got = Some(match is_whole && every > 0.0 {
+                    true => {
+                        self.coil = Some(samples);
+                        Got::Heard(every, chore.at.saturating_sub(from) as f32 * 1e-6)
+                    }
+                    false => Got::Nothing,
+                });
             }
             // As Klipper has it: it measures by itself for a tenth of a second how hard is best.
             (Want::Current, step) => {
@@ -2692,9 +2756,19 @@ impl Board {
             }
             Hear::Beside => {
                 // Nothing that makes sense is as nothing.
-                let bytes = if part(P::Result) == 0 { bytes } else { &[] };
+                let mut all = core::mem::take(&mut self.beside);
+                match part(P::Result) {
+                    0 => all.extend(bytes),
+                    _ => all.clear(),
+                }
                 if let Some(behind) = self.behind_mut() {
-                    behind.hear(now, bytes);
+                    behind.hear(now, &all);
+                }
+            }
+            Hear::BesideMore => {
+                // One that is missing leaves something that makes no sense.
+                if part(P::Offset) as usize == self.beside.len() {
+                    self.beside.extend(bytes);
                 }
             }
             Hear::Behind if self.head().is_some_and(Head::is_asked) => {

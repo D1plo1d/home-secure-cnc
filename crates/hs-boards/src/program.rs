@@ -599,6 +599,10 @@ impl Program {
             for hear in [Hear::HeadIs, Hear::HeadTold, Hear::Beside] {
                 words.tells(hear).then_some(())?;
             }
+            if board.behind.as_ref().is_some_and(|it| it.set.coil) {
+                words.can(Say::GuardBeside).then_some(())?;
+                words.tells(Hear::BesideMore).then_some(())?;
+            }
             let oid = maker.oid();
             let parts = [
                 (P::Oid, oid),

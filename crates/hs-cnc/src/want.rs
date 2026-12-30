@@ -32,6 +32,10 @@ pub enum Want {
     Shakes(u8, f32),
     /// What is in one of its registers, and with a value, that this is in there from now on.
     Shaker(u8, u8, Option<u8>),
+    /// That the coil measures which finds out where a nozzle is, for so many seconds at most.
+    Coil(f32),
+    /// What it has said since, which is a while longer than so many seconds.
+    Nozzle(f32),
 }
 
 impl Want {
@@ -50,6 +54,8 @@ impl Want {
             Self::Shaker(which, at, to) => {
                 [9.0, which.into(), at.into(), to.map_or(-1.0, f32::from)]
             }
+            Self::Coil(seconds) => [10.0, seconds, 0.0, 0.0],
+            Self::Nozzle(seconds) => [11.0, seconds, 0.0, 0.0],
         }
     }
 
@@ -66,6 +72,8 @@ impl Want {
             7 => Self::Current,
             8 => Self::Shakes(a as u8, b),
             9 => Self::Shaker(a as u8, b as u8, (c >= 0.0).then_some(c as u8)),
+            10 => Self::Coil(a),
+            11 => Self::Nozzle(a),
             _ => return None,
         })
     }
@@ -99,6 +107,8 @@ pub enum Got {
     Holds(u8, u32),
     /// What an accelerometer has said.
     Shook(Shook),
+    /// How many seconds are between what the coil has said, and how long before this was asked for the first of it was.
+    Heard(f32, f32),
 }
 
 /// What an accelerometer has said for a while, as it counts.

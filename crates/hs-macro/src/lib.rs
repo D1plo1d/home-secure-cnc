@@ -26,6 +26,7 @@ mod filters;
 mod hand;
 mod look;
 mod number;
+mod offset;
 mod parse;
 mod printer;
 mod save;
@@ -154,11 +155,15 @@ pub struct Macros {
     /// another than its settings have.
     known: look::Known,
     effector: [Option<f64>; 2],
+    /// Where a nozzle was found.
+    offset: offset::Offset,
 }
 
 /// Whether a line goes by how the printer stands when it comes to that.
 fn looks(line: &str) -> bool {
-    const LOOK: [&str; 40] = [
+    const LOOK: [&str; 42] = [
+        "TOOL_OFFSET_SENSOR_START",
+        "TOOL_OFFSET_SENSOR_FIND",
         "DUMP_TMC",
         "QUERY_ADC",
         "ASKED",
