@@ -11,7 +11,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::{borrow::ToOwned, vec};
-use hs_cnc::{Bed, BedArea, Config, Curve, FAULTS, FOLLOWED, Stands};
+use hs_cnc::{Bed, BedArea, Config, Curve, FOLLOWED, Faults, Stands};
 
 use crate::config::Section;
 use crate::value::{Error, Value, fail};
@@ -51,7 +51,7 @@ enum Next {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Meshes {
     /// Where it is measured, and where it is not to be.
-    pub(crate) area: Option<(BedArea, [Option<[[f32; 2]; 2]>; FAULTS])>,
+    pub(crate) area: Option<(BedArea, Faults)>,
     profiles: Vec<Profile>,
     /// The last one, what it is called, and the controller's number for it.
     now: Option<(Sheet, String)>,

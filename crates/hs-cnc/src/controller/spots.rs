@@ -7,7 +7,7 @@
 //! Where the bed is felt to find out how uneven it is, one place after the other.
 
 use super::Leveling;
-use crate::{BedArea, FAULTS};
+use crate::{BedArea, Faults};
 
 /// The places that say how high one of a grid is: itself, up to four around a part of the bed that is
 /// not to be felt, or none off a round bed's edge.
@@ -35,7 +35,7 @@ pub(super) struct Spot {
 #[derive(Clone, Copy)]
 pub(super) struct Grid<'a> {
     pub bed: &'a BedArea,
-    pub faults: &'a [Option<[[f32; 2]; 2]>; FAULTS],
+    pub faults: &'a Faults,
 }
 
 impl Grid<'_> {
@@ -144,7 +144,7 @@ impl Grid<'_> {
 /// Where a bed is felt, one place after the other, and for which of a grid each is: by Y, and then by X.
 pub fn bed_spots<'a>(
     bed: &'a BedArea,
-    faults: &'a [Option<[[f32; 2]; 2]>; FAULTS],
+    faults: &'a Faults,
 ) -> impl Iterator<Item = (usize, [f32; 2])> + use<'a> {
     let grid = Grid { bed, faults };
     let mut spot = Spot::default();
@@ -230,6 +230,7 @@ pub fn fill(heights: &mut [f32], [across, along]: [usize; 2]) -> bool {
 mod tests {
     extern crate std;
     use super::*;
+    use crate::FAULTS;
     use hs_motion::Curve;
     use std::vec::Vec;
 

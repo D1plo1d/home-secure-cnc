@@ -265,7 +265,7 @@ pub struct More {
     /// at any rate, and the most without going anywhere, in millimetres.
     pub pushes: [f32; 3],
     /// Where the bed cannot be felt: from which corner to which. There it is as high as around that.
-    pub faults: [Option<[[f32; 2]; 2]>; FAULTS],
+    pub faults: Faults,
     /// How a probe's pin is treated, if it has one: [`Profile::pin`].
     pub pin: PinHow,
 }
@@ -335,6 +335,8 @@ pub struct BedArea {
 
 /// The most parts of a bed that are not to be felt: `faulty_region_1_min` and so on.
 pub const FAULTS: usize = 8;
+/// From which corner to which each of them goes.
+pub type Faults = [Option<[[f32; 2]; 2]>; FAULTS];
 
 impl BedArea {
     /// The same with its places as far apart as Klipper has them, which is in hundredths of a millimetre. For once: that

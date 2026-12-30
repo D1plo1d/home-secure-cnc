@@ -9,7 +9,7 @@ use hs_cnc::{
     Command, Controller, HeaterConfig, HomeConfig, Inputs, Kind, Profile, State, Tools, Verify,
 };
 use hs_motion::{
-    Beam, BeamConfig, Delta, Engine, EngineConfig, Kinematics, Limits, MESH, MachineConfig, Mesh,
+    Beam, BeamConfig, Bed, Curve, Delta, Engine, EngineConfig, Kinematics, Limits, MachineConfig,
     Move, Planner, Renderer, Round, SLOTS_PER_SAMPLE, Segment, Shaper, StepperConfig,
 };
 
@@ -199,24 +199,26 @@ fn delta(mut now: impl FnMut() -> u64, mut report: impl FnMut(&str, &str, &Tally
         start: 0.25,
         patience: 0.1,
     };
-    let mut height = [[0.0; MESH]; MESH];
-    for (k, row) in height.iter_mut().enumerate() {
-        for (i, h) in row.iter_mut().enumerate() {
-            *h = 0.01 * ((i * 7 + k * 5) % 9) as f32;
-        }
+    let mut heights = [0.0; 81];
+    for (i, height) in heights.iter_mut().enumerate() {
+        *height = 0.01 * (((i % 9) * 7 + (i / 9) * 5) % 9) as f32;
     }
+    let bed = Bed {
+        min: [-100.0; 2],
+        max: [100.0; 2],
+        count: [9; 2],
+        curve: Curve::USUAL,
+        fade: [1.0, 10.0],
+        target: None,
+        shift: [0.0; 3],
+    };
     for (name, pattern, count) in [
         ("delta fast", fast_delta as Pattern, 12),
         ("delta fine", fine as Pattern, 3000),
     ] {
         let mut engine = Engine::<128>::new(&config, [0.0; 3]).unwrap();
-        engine.set_mesh(Mesh::new(
-            [-100.0; 2],
-            [100.0; 2],
-            [MESH; 2],
-            height,
-            [1.0, 10.0],
-        ));
+        let mesh = engine.shape_bed(&bed, None, &mut heights);
+        engine.set_mesh(mesh.ok());
         let mut out = [0u16; SLOTS_PER_SAMPLE];
         let mut render = Tally::default();
         let (mut queued, mut turn) = (0, 0);

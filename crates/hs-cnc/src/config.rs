@@ -31,11 +31,11 @@ use crate::extra::{
 use crate::{
     Air, BED, BEHIND, BUTTONS, BedArea, COMBINED, CUT, Carriages, Combined, Control, Cooling, DOOR,
     Does, EXTRUDERS, Eddy, Extra, Extras, FAN_NUMBERS, FANS, FAULTS, FEELERS, FIRST_SWITCHES,
-    FanConfig, Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS, HeaterConfig,
-    HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More, Motor, NOZZLE, Names, NozzleFan, Ohms,
-    Order, PRESSED, Pin, PinHow, Presses, Probe, Profile, Retraction, Role, Rule, SCREWS,
-    SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling, TILTS,
-    Takes, Thermistor, Tools, Twist, Verify, What, Words,
+    FanConfig, Faults, Feeder, Feeler, FilamentSensor, Filter, Gantry, Gauge, HEATERS,
+    HeaterConfig, HomeConfig, Kind, LIFTS, Laser, MESH, MORE_MOTORS, More, Motor, NOZZLE, Names,
+    NozzleFan, Ohms, Order, PRESSED, Pin, PinHow, Presses, Probe, Profile, Retraction, Role, Rule,
+    SCREWS, SENSE_PINS, SKEWS, SMOOTH_TIME, SPARE_PINS, Samples, Shaping, Slot, Source, Swelling,
+    TILTS, Takes, Thermistor, Tools, Twist, Verify, What, Words,
 };
 use hs_motion::{
     BeamConfig, Curve, Delta, EngineConfig, Kinematics, Limits, MEASURED, MachineConfig, Round,
@@ -1846,7 +1846,7 @@ fn bed(
 }
 
 /// Where the bed is measured, wherever the probe gets to, and where it is not to be: for whoever goes round it by hand.
-pub fn bed_area(config: &Config<'_>) -> Option<(BedArea, [Option<[[f32; 2]; 2]>; FAULTS])> {
+pub fn bed_area(config: &Config<'_>) -> Option<(BedArea, Faults)> {
     let is_belt = config.get("home_secure", "belt_clear").is_some();
     let area = bed(config, [0.0; 2], [-FAR; 3], [FAR; 3], is_belt).ok()??;
     Some((area, faults(config).ok()?))
@@ -1858,7 +1858,7 @@ pub(crate) fn fits(count: [f32; 2]) -> bool {
 }
 
 /// Where the bed is not to be felt.
-fn faults(config: &Config<'_>) -> Result<[Option<[[f32; 2]; 2]>; FAULTS], Wrong> {
+fn faults(config: &Config<'_>) -> Result<Faults, Wrong> {
     const KEYS: [[&str; 2]; FAULTS] = [
         ["faulty_region_1_min", "faulty_region_1_max"],
         ["faulty_region_2_min", "faulty_region_2_max"],

@@ -73,8 +73,8 @@ pub use pin::{
     FIRST_SWITCHES, MORE_SWITCHES, Ohms, PRESSED, Pin, SWITCHES,
 };
 pub use profile::{
-    BedArea, Eddy, FAULTS, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More, Presses,
-    Probe, Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
+    BedArea, Eddy, FAULTS, Faults, Feeler, FilamentSensor, Gauge, HomeConfig, Kind, Laser, More,
+    Presses, Probe, Profile, Retraction, Samples, Shaping, Source, TILTS, Tools, usual_firsts,
 };
 pub use script::{Answer, Ask, LINES, NAMES, Names, Stands, command};
 pub use sense::{CHIPS, COMBINED, Combined, PAIRED, Scale, Takes, Thermistor, Weather};
