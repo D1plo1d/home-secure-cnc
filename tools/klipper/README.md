@@ -91,3 +91,9 @@ simulated as Print Secure's are, where `reference.py` runs it without.
 `meshes.py 1 1000` makes up `[bed_mesh]` sections and beds, and compares where those are felt, what is made of that, and by how much
 the nozzle goes up or down at places anywhere with what Klipper's `bed_mesh.py` does. It needs
 `cargo build --release -p hs-macro --example mesh`.
+
+## Where a motor is when its switch closes
+
+`phases.py 1 2000` makes up `[endstop_phase]` sections and where the motor was each time, and compares by how much the axis is
+further than its switch says, and what `ENDSTOP_PHASE_CALIBRATE` finds, with Klipper's `endstop_phase.py`. It needs
+`cargo build --release -p hs-macro --example phase`.

@@ -12,7 +12,7 @@ globalThis.hsSetup = (() => {
 
   // ------------------------------------------------------- the settings
 
-  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "respond", "bed_screws", "axis_twist_compensation", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "home_secure"];
+  const SECTIONS = ["printer", "stepper_x", "stepper_y", "stepper_z", "stepper_a", "stepper_b", "stepper_c", "stepper_left", "stepper_right", "stepper_bed", "stepper_arm", "extruder", "heater_bed", "input_shaper", "firmware_retraction", "probe", "bltouch", "bed_mesh", "safe_z_home", "spindle", "laser", "needle", "filament_switch_sensor filament", "filament_motion_sensor filament", "save_variables", "exclude_object", "force_move", "sdcard_loop", "skew_correction", "screws_tilt_adjust", "bed_tilt", "quad_gantry_level", "z_tilt", "probe_pressure", "z_offset_calibration", "resonance_tester", "display_status", "respond", "bed_screws", "axis_twist_compensation", "endstop_phase", "delta_calibrate", "homing_heaters", "fan", "idle_timeout", "home_secure"];
   const FILAMENT = "filament_switch_sensor filament", WHEEL = "filament_motion_sensor filament";
   const isSensor = (name) => /^(thermistor|adc_temperature) /.test(name);
   /** What not every machine has: `hs_cnc::KINDS`, and what goes with that. People give these their names. */
@@ -28,8 +28,8 @@ globalThis.hsSetup = (() => {
   const PLACES = { bed_tilt: /^points$/, z_tilt: /^(points|z_positions)$/, quad_gantry_level: /^(points|gantry_corners)$/, resonance_tester: /^probe_points$/ };
   /** Several pins may be, as well. */
   const placesOf = (name) => PLACES[name] ?? (isCoil(name) ? /^calibrate$/ : /^temperature_probe\s/.test(name) ? /^drift_calibration$/ : /^bed_mesh\s/.test(name) ? /^points$/ : /^(static_digital_output|multi_pin)\s/.test(name) ? /^pins$/ : undefined);
-  /** A skew that somebody has kept, with its name, or how uneven the bed was. */
-  const isSkew = (name) => /^(skew_correction|bed_mesh)\s+\S/.test(name);
+  /** A skew that somebody has kept, with its name, how uneven the bed was, or where a motor is when its switch closes. */
+  const isSkew = (name) => /^(skew_correction|bed_mesh|endstop_phase)\s+\S/.test(name);
   /** The pins that this board has for those: `hs_cnc::SPARE_PINS`, first what is a laser's if there is one, then what a probe and the filament have; `SENSE_PINS`, and `CHAIN_PIN`. */
   const PINS = { spare: [56, 57, 1, 49, 9, 8, 7, 55, 54], hears: [7, 8, 9, 49, 1, 57, 56], sense: [54, 55], chain: [42] };
   /** Those that nothing else of a machine needs. */

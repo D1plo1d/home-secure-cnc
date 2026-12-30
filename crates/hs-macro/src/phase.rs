@@ -72,8 +72,9 @@ impl Phases {
     }
 }
 
-/// The place that all others are nearest to, and the first and the last of those round it.
-fn middle(all: &[u32]) -> Option<[usize; 3]> {
+/// The place that all others are nearest to, and the first and the last of those round it: of a round, with how often a
+/// motor was at each step of it.
+pub fn middle(all: &[u32]) -> Option<[usize; 3]> {
     let of = all.len();
     let twice = |at: usize| u64::from(all[at % of]);
     let cost = |from: usize| {

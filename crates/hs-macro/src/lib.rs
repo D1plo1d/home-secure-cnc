@@ -49,6 +49,7 @@ use errand::{Errand, Later};
 pub use feel::While;
 use filters::Given;
 use hand::Guide;
+pub use phase::middle;
 use printer::Printer;
 pub use save::{Finding, edited};
 use show::Shown;

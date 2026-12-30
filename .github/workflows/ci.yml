@@ -127,11 +127,13 @@ jobs:
           cargo build --release --locked -p hs-shake --example find
           venv/bin/python tools/klipper/shapers.py target/klipper target/release/examples/find 60
       - run: cargo build --release --locked -p motion-sim
-      - run: cargo build --release --locked -p hs-macro --example render --example mesh
+      - run: cargo build --release --locked -p hs-macro --example render --example mesh --example phase
       - name: Twenty thousand made-up templates of macros
         run: venv/bin/python tools/klipper/templates.py 1 20000
-      - name: What is made of an uneven bed is what Klipper makes of it
-        run: venv/bin/python tools/klipper/meshes.py 1 1000
+      - name: An uneven bed, and where a motor is when its switch closes, are the same as for Klipper
+        run: |
+          venv/bin/python tools/klipper/meshes.py 1 1000
+          venv/bin/python tools/klipper/phases.py 1 2000
       - name: Sixty made-up printers and jobs
         run: LOOK_AHEAD=far TELL=3 venv/bin/python tools/klipper/compare.py fuzz 1 60
       - name: The same with objects left out, skew, a bed that leans and towers

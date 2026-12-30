@@ -235,7 +235,7 @@ Of the 206 printers and boards whose `printer.cfg` comes with Klipper, `tools/kl
 printer's own board. All are taken in but one board for a small computer. What is missing:
 
 - Two pairs of carriages at once, one on X and one on Y, on a `generic_cartesian`, and `SET_STEPPER_CARRIAGES`.
-- **Sensors of a new kind**: `[angle]`, `[endstop_phase]`.
+- **Sensors of a new kind**: `[angle]`.
 - **A DS18B20**: Klipper has the small computer that it runs on read that, not a printer's board.
 - Displays and the dials beside them, as there is one here already.
 - **`[replicape]`**: that board is a part of the small computer that Klipper runs on there, and has no wire for anybody
@@ -259,6 +259,11 @@ anywhere agrees to 0.04 mm.
 - On [machines that few have](#machines-that-move-in-ways-that-few-do) it is as the table there says.
 - A printer's axis stays where its switch closed, as with Klipper: with Z that is on the bed, or as high as the probe feels it, if
   `[safe_z_home]` has no `z_hop`. A mill or a laser goes off its switches again, as they are there to stop it, too.
+- **`[endstop_phase stepper_z]`**: a switch closes a little earlier or later each time, but its motor stands at the same place in a round
+  of its magnets whenever it does so at the same height, and a TMC driver says where that is. The settings and
+  `ENDSTOP_PHASE_CALIBRATE` are Klipper's. What the switches of X, Y and Z have done so far is counted, not those of further motors, and the
+  second of two carriages goes by its switch alone. If the switch closes too far from where it belongs, the printer stops and says so.
+  Without such a driver steps are counted from when it is switched on, as with Klipper, which only helps if both are switched on together.
 - With a **probe**, Z is found over the middle of the bed. A BLTouch's pin is out
   only while it feels, never while the head goes across. What it is told, and when, is Klipper's
   (`stow_on_each_sample`, `probe_with_touch_mode`, `set_output_mode`, `pin_move_time` and so on), with `BLTOUCH_DEBUG` and `BLTOUCH_STORE`. If the

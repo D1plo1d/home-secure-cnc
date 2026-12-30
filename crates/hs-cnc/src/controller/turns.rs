@@ -33,6 +33,32 @@ pub struct Goes {
     pub aligns: bool,
 }
 
+impl Goes {
+    /// By how much an axis is further than its switch says, in millimetres, if that is at `end` and its motor is at
+    /// this step of so many of a round then, each `by` millimetres, and `meant` to be at another. Nothing if that is
+    /// too far off.
+    pub fn off(&self, meant: u16, [at, of]: [u16; 2], by: f32, end: f32) -> Option<f32> {
+        let mut off = 0.0;
+        if self.aligns {
+            // Where the switch is said to be is another then, so that zero is at a whole step.
+            let whole = of / 4;
+            let past = f32::from((meant + whole / 2) % whole) - f32::from(whole / 2);
+            // As it was written, for what is just between two steps.
+            let end = libm::round(f64::from(end) * 1e6) / 1e6;
+            let whole = f64::from(whole) * (1.0 / (libm::round(1e3 / f64::from(by)) / 1e3));
+            off = ((end / whole + 0.5) as i32 as f64 * whole - end) as f32 + past * by;
+        }
+        let further = (i32::from(at) - i32::from(meant)).rem_euclid(of.into());
+        let (of, within) = (i32::from(of), i32::from(self.within));
+        let further = match further {
+            _ if further >= of - within => further - of,
+            _ if further > within => return None,
+            _ => further,
+        };
+        Some(off + further as f32 * by)
+    }
+}
+
 /// Where a motor was when its switch closed the last time.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Turned {
@@ -230,23 +256,10 @@ impl<const N: usize> Controller<N> {
             self.phases.known[line] = Some(at);
             return Some(Ok(0.0));
         };
-        let mut off = 0.0;
-        if own.aligns {
-            // Where the switch is said to be is another then, so that zero is at a whole step.
-            let whole = of / 4;
-            let past = f32::from((meant + whole / 2) % whole) - f32::from(whole / 2);
-            let whole = f32::from(whole) * by;
-            let end = self.profile.home[axis].at;
-            off = (end / whole + 0.5) as i32 as f32 * whole - end + past * by;
-        }
-        let further = (i32::from(at) - i32::from(meant)).rem_euclid(of.into());
-        let (of, within) = (i32::from(of), i32::from(own.within));
-        let further = match further {
-            _ if further >= of - within => further - of,
-            _ if further > within => return Some(Err(Fault::Phase(axis))),
-            _ => further,
+        let end = self.profile.home[axis].at;
+        let Some(off) = own.off(meant, [at, of], by, end) else {
+            return Some(Err(Fault::Phase(axis)));
         };
-        off += further as f32 * by;
         // Of two motors that move an axis together one alone does half of it.
         let share = match self.apart {
             true => 1.0,
