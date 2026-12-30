@@ -250,7 +250,7 @@ pub struct More {
     pub twists: [Option<Twist>; 2],
     /// `[homing_heaters]`: which heaters are off while it looks for a switch or for what a probe
     /// feels, and for which of X, Y and Z, both as bits.
-    pub hushes: Option<[u8; 2]>,
+    pub hushes: Option<[u16; 2]>,
     /// Sensors that are made of others: `temperature_combined`.
     pub combined: [Option<Combined>; COMBINED],
     /// What measures how thick filament is.

@@ -9806,16 +9806,20 @@ impl<const N: usize> Controller<N> {
     }
 
     /// The heaters that are to be off now, as bits: `[homing_heaters]`.
-    fn hushed(&self) -> u8 {
+    fn hushed(&self) -> u16 {
         if self.cut.last.is_some() {
             // All that there still is, is for the motors.
-            return u8::MAX;
+            return u16::MAX;
         }
         let (Some([heaters, motors]), Some(seek)) = (self.profile.more.hushes, &self.seek) else {
             return 0;
         };
         let pulls = self.profile.pulls(seek.axis);
-        if pulls & motors != 0 { heaters } else { 0 }
+        if u16::from(pulls) & motors != 0 {
+            heaters
+        } else {
+            0
+        }
     }
 
     /// Looks at the heaters, every [`HEAT_STEP`].

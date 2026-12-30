@@ -1331,7 +1331,7 @@ fn fans(
     all: &Extras,
     section: &'static str,
     key: &'static str,
-) -> Result<u16, Wrong> {
+) -> Result<u32, Wrong> {
     let names = config.get(section, key);
     let names = names.ok_or(wrong(section, key, Why::Missing))?;
     names.split(',').try_fold(0, |bits, name| {
@@ -1596,14 +1596,14 @@ fn combined(config: &Config<'_>) -> Result<[Option<Combined>; COMBINED], Wrong> 
 }
 
 /// `[homing_heaters]`: see [`More::hushes`]. All, if it does not say which.
-fn hushes(config: &Config<'_>) -> Result<Option<[u8; 2]>, Wrong> {
+fn hushes(config: &Config<'_>) -> Result<Option<[u16; 2]>, Wrong> {
     const SECTION: &str = "homing_heaters";
     if !config.has(SECTION) {
         return Ok(None);
     }
     let all = |key, bit: &dyn Fn(&str) -> Option<usize>| {
         let Some(names) = config.get(SECTION, key) else {
-            return Ok(u8::MAX);
+            return Ok(u16::MAX);
         };
         let mut names = names.split(',').map(|name| bit(name.trim()));
         names
@@ -3821,7 +3821,7 @@ fn extras(
             return Err(no("pin", Why::Unsupported));
         }
         // Which heaters a list names. Those of a name of their own may come later.
-        let which = |key: &'static str, usual: &'static str| -> Result<u8, Wrong> {
+        let which = |key: &'static str, usual: &'static str| -> Result<u16, Wrong> {
             let mut bits = 0;
             for name in config.get(section, key).unwrap_or(usual).split(',') {
                 bits |= 1

@@ -44,6 +44,8 @@ pub const HEATERS: usize = BOARD_SENSORS + 8;
 pub const BOARD_SENSORS: usize = 2 + SENSE_PINS.len();
 /// All of those have a sensor, and the chip has one for itself, the last.
 pub const SENSORS: usize = HEATERS + 1;
+// They are told apart by bits of a `u16`, and all fans by those of a `u32`.
+const _: () = assert!(SENSORS <= 16 && EXTRAS + 2 <= 32);
 /// The chip's own.
 pub const CHIP: usize = HEATERS;
 
@@ -75,10 +77,10 @@ pub enum Rule {
     /// `[fan_generic]`: whoever says so.
     Asked,
     /// `[heater_fan]`: these heaters, as bits, are on or hotter than that, °C.
-    Heaters(u8, f32),
+    Heaters(u16, f32),
     /// `[controller_fan]`: the motors hold or these heaters are on, or did or were at most so
     /// many seconds ago. Then it goes this fast.
-    Motors(u8, f32, u32),
+    Motors(u16, f32, u32),
     /// `[temperature_fan]`: it cools.
     Cools(Cooling),
 }
