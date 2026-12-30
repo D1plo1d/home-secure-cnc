@@ -10,8 +10,8 @@ use crate::{Printer, printer_config};
 use hs_boards::Moves;
 use hs_cnc::{
     Answer, Block, Colour, Command, Controller, Driven, Extras, FanConfig, FilamentSensor, HEATERS,
-    HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, Place, Probe, Profile,
-    Reason, Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
+    HeaterConfig, HomeConfig, Inputs, Kind, Names, NozzleFan, Outputs, PinSays, Place, Probe,
+    Profile, Reason, Refusal, Role, SENSORS, Settings, Shaken, State, TICK_MS, Tools, Verify, What,
 };
 use hs_macro::{Macros, While};
 use hs_motion::{Kinematics, Limits, SLOTS_PER_SAMPLE};
@@ -88,6 +88,7 @@ pub fn printer_profile() -> Profile {
         fast,
         slow,
         back_off: 4.0,
+        back_speed: 20.0,
     };
     let mut engine = printer_config();
     engine.machine.shapers = [
@@ -187,6 +188,7 @@ pub fn mill_profile() -> Profile {
         fast: 15.0,
         slow: 2.0,
         back_off: 3.0,
+        back_speed: 20.0,
     };
     profile.spindle = 24_000.0;
     profile.engine.machine.pressure_advance = 0.0;
@@ -397,6 +399,12 @@ pub struct Machine<const N: usize = 128> {
     /// See `feels`.
     pub thick: [f32; 2],
     was_out: bool,
+    /// The probe's pin does not go in any more, or its wire is off.
+    pub pin_hangs: bool,
+    /// See `pin_hangs`.
+    pub pin_is_off: bool,
+    /// It comes out again by itself once it has touched, as some do.
+    pub pin_stays: bool,
     /// How much filament has gone by, for a wheel that it turns, in millimetres.
     pub went_by: f64,
     fed_before: f64,
@@ -518,6 +526,9 @@ impl<const N: usize> Machine<N> {
             feels: [true; hs_cnc::FEELERS],
             thick: [0.5; 2],
             was_out: false,
+            pin_hangs: false,
+            pin_is_off: false,
+            pin_stays: false,
             went_by: 0.0,
             fed_before: 0.0,
             sensor: true,
@@ -770,24 +781,26 @@ impl<const N: usize> Machine<N> {
             return touches;
         }
         let (mut out, told, mut shows) = self.pin;
-        let tell = self.outputs.probe_out == Some(true);
+        let tell = self.outputs.pin_says == Some(PinSays::Out);
         // Told once, it comes out once.
         if tell && !told {
             out = true;
         }
-        if self.outputs.probe_out == Some(false) {
+        if self.outputs.pin_says == Some(PinSays::In) && !self.pin_hangs {
             out = false;
         }
+        // It is told to touch while its pin is in.
+        let says = self.outputs.pin_says == Some(PinSays::Touch) && !out;
         let across = (0..2).any(|i| (at[i] - self.before[i]).abs() > 0.002);
         self.before = [at[0], at[1]];
         self.dragged += u32::from(out && across);
         shows = shows.saturating_sub(1);
         if out && touches {
             // It snaps in, and says so for a moment.
-            (out, shows) = (false, 10);
+            (out, shows) = (self.pin_stays, 10);
         }
         self.pin = (out, tell, shows);
-        shows > 0
+        (shows > 0 || says || self.pin_hangs) && !self.pin_is_off
     }
 
     /// Goes on by a millisecond.
@@ -909,10 +922,10 @@ impl<const N: usize> Machine<N> {
         }
         // On the chip that is the other core's, which takes a few seconds.
         for _ in 0..4 {
-            if let Some((axis, shaped)) = self.finder.work() {
-                let done = self.controller.command(Command::Shaped(axis, shaped));
-                if let (Ok(()), Some(shaped)) = (done, shaped) {
-                    self.macros.keep_shaper(axis, &shaped);
+            if let Some((what, found)) = self.finder.work() {
+                let done = self.controller.command(Command::Shaped(what.axis, found));
+                if let (Ok(()), Some(found)) = (done, found) {
+                    self.macros.keep_found(what.along, &found);
                 }
             }
         }

@@ -104,6 +104,8 @@ enum Step {
     Look,
     /// Finding out where in a round of its magnets it has the motor.
     Round,
+    /// Finding out what is in one of its registers.
+    Read,
 }
 
 /// A driver, and how far it is set up.
@@ -141,6 +143,9 @@ pub struct Driver {
     /// Where in a round it has its motor, of 1024, and whether that is to be found out.
     round: Option<u16>,
     measures: bool,
+    /// The register that somebody wants to know, and what is in it.
+    reads: Option<u8>,
+    read: Option<(u8, u32)>,
     /// Whether the pin that says which way it goes is the other way round.
     pub backwards: bool,
 }
@@ -181,6 +186,8 @@ impl Driver {
             fresh: true,
             round: None,
             measures: false,
+            reads: None,
+            read: None,
             backwards: false,
         };
         new.list();
@@ -259,6 +266,23 @@ impl Driver {
         (self.count, self.tries, self.asked) = (None, 0, None);
         (self.looked, self.fresh) = (0, true);
         (self.round, self.measures) = (None, false);
+        (self.reads, self.read) = (None, None);
+    }
+
+    /// Finds out what is in that register: [`Self::read`]. Of one that is told twenty bits at a time it is one of its
+    /// three answers.
+    pub fn reads(&mut self, register: u8) {
+        (self.reads, self.read) = (Some(register), None);
+    }
+
+    /// The register, and what is in it, once that is known.
+    pub fn read(&self) -> Option<(u8, u32)> {
+        self.read
+    }
+
+    /// The register that it was told as this one of all, and what.
+    pub fn written(&self, i: usize) -> Option<(u8, u32)> {
+        self.registers.all.get(i).copied()
     }
 
     /// Finds out where in a round of its magnets it has its motor, which has to stand still.
@@ -328,13 +352,16 @@ impl Driver {
         if self.step == Step::Look && self.measures {
             self.step = Step::Round;
         }
+        if self.step == Step::Look && self.reads.is_some() {
+            self.step = Step::Read;
+        }
         if self.step == Step::Look && now.saturating_sub(self.looked) < LOOK {
             return Ok(None);
         }
         let Some(address) = self.address else {
             // What it is asked for it says while it is told the next, whatever that is.
             let (register, value) = match self.step {
-                Step::Look | Step::Round => (TROUBLE, 0),
+                Step::Look | Step::Round | Step::Read => (TROUBLE, 0),
                 Step::Count => {
                     self.step = Step::Write(0);
                     self.write(0)
@@ -346,6 +373,10 @@ impl Driver {
                 // How it is it says if its last register is told to ask for that.
                 let (register, value) = match self.step {
                     Step::Look => (SAYS.0, self.registers.of(SAYS.0) | SAYS.1),
+                    Step::Read => {
+                        let rest = self.registers.of(SAYS.0) & !0x30;
+                        (SAYS.0, rest | u32::from(self.wanted() & 3) << 4)
+                    }
                     _ => (register, value),
                 };
                 let [_, a, b, c] = value.to_be_bytes();
@@ -355,6 +386,10 @@ impl Driver {
             return Ok(Some(match self.step {
                 Step::Look => Ask::Spi([register, 0, 0, 0, 0], [register, 0, 0, 0, 0]),
                 Step::Round => Ask::Spi([ROUND, 0, 0, 0, 0], [ROUND, 0, 0, 0, 0]),
+                Step::Read => {
+                    let register = self.wanted();
+                    Ask::Spi([register, 0, 0, 0, 0], [register, 0, 0, 0, 0])
+                }
                 _ => Ask::Spi([register | 0x80, a, b, c, d], [0; 5]),
             }));
         };
@@ -363,12 +398,24 @@ impl Driver {
             Step::Count | Step::Wrote(_) => (reads(address, COUNT), 10),
             Step::Look => (reads(address, TROUBLE), 10),
             Step::Round => (reads(address, ROUND), 10),
+            Step::Read => (reads(address, self.wanted()), 10),
             Step::Write(i) => {
                 let (register, value) = self.write(i);
                 (writes(0xf5, address, register | 0x80, value), 0)
             }
         };
         Ok(Some(Ask::Uart(bytes, len, back)))
+    }
+
+    fn wanted(&self) -> u8 {
+        self.reads.unwrap_or(TROUBLE)
+    }
+
+    /// That is what is in the register that was asked for.
+    fn is_read(&mut self, value: u32) -> Result<(), ()> {
+        self.read = self.reads.take().map(|register| (register, value));
+        (self.step, self.tries) = (Step::Look, 0);
+        Ok(())
     }
 
     fn fails(&mut self) -> Result<(), ()> {
@@ -404,6 +451,7 @@ impl Driver {
             return self.fails();
         }
         match self.step {
+            Step::Read => return self.is_read(value),
             Step::Write(i) => self.goes_on(now, i),
             _ if value & 0x1a0 != 0 || value >> 14 & 0x1f == 0 => {
                 // It may be so for a moment.
@@ -454,6 +502,7 @@ impl Driver {
                 }
                 Step::Look => self.is_well(now, value),
                 Step::Round => self.is_at(value),
+                Step::Read => self.is_read(value),
                 _ => self.fails(),
             };
         }
@@ -464,6 +513,7 @@ impl Driver {
         let register = match step {
             Step::Look => TROUBLE,
             Step::Round => ROUND,
+            Step::Read => self.wanted(),
             _ => COUNT,
         };
         let Some(value) = answer(register, bytes) else {
@@ -472,6 +522,7 @@ impl Driver {
         match step {
             Step::Look => return self.is_well(now, value),
             Step::Round => return self.is_at(value),
+            Step::Read => return self.is_read(value),
             Step::Wrote(i) => {
                 let wanted = self.count.map(|count| count.wrapping_add(1));
                 self.count = Some(value as u8);

@@ -22,7 +22,7 @@ mod waves;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::f32::consts::{PI, SQRT_2};
-use hs_cnc::{Shaken, Shaking, Shaped};
+use hs_cnc::{Rang, Rings, Shaken, Shaking, Shaped};
 use hs_motion::Shaper;
 use libm::{cosf, expf, sinf, sqrtf};
 use waves::{WINDOW, Waves};
@@ -322,8 +322,19 @@ impl Finder {
         }
         // Klipper looks at half as much again as it was shaken at.
         let count = (1.5 * how.most).max(MOST - STEP) / apart;
-        let power = waves.power().iter().take(count as usize + 1).enumerate();
+        let power = waves.power().iter().take(count as usize + 1);
+        if !how.finds {
+            let power: Vec<f32> = power.copied().collect();
+            let all: f32 = power.iter().sum();
+            return (all > 0.0).then_some(Place {
+                apart,
+                power,
+                floor: 0.0,
+                all,
+            });
+        }
         let power: Vec<f32> = power
+            .enumerate()
             .map(|(i, power)| {
                 let at = apart * i as f32;
                 let power = power / (at + 0.1);
@@ -344,10 +355,59 @@ impl Finder {
         })
     }
 
-    /// Goes on with it. Once that is done, says which axis it was, and what suits it, if
+    /// Where it rings most, at all places together.
+    fn rings(&self) -> Rings {
+        let mut out = [[0.0; 2]; 5];
+        let Some(first) = self.places.first() else {
+            return out;
+        };
+        // Accelerometers of several kinds have their own frequencies.
+        let at = |i: usize| -> f32 {
+            let hertz = first.apart * i as f32;
+            let of = |place: &Place| {
+                let near = hertz / place.apart + 0.5;
+                place.power.get(near as usize).copied().unwrap_or(0.0)
+            };
+            self.places.iter().map(of).sum()
+        };
+        // Below that there is mostly the way that it sways.
+        let from = (LEAST / first.apart) as usize + 1;
+        for i in from..first.power.len().saturating_sub(1) {
+            let [before, power, after] = [i - 1, i, i + 1].map(at);
+            if power < before || power <= after {
+                continue;
+            }
+            if let Some(to) = out.iter().position(|[_, other]| power > *other) {
+                out[to..].rotate_right(1);
+                // Between two it is where a parabola through all three has its top.
+                let bend = before - 2.0 * power + after;
+                let off = if bend < 0.0 {
+                    0.5 * (before - after) / bend
+                } else {
+                    0.0
+                };
+                out[to] = [first.apart * (i as f32 + off), power];
+            }
+        }
+        let most = out[0][1];
+        for [_, power] in &mut out {
+            *power /= most.max(f32::MIN_POSITIVE);
+            // What is so little is noise.
+            *power = if *power < LEFT { 0.0 } else { *power };
+        }
+        out
+    }
+
+    /// Goes on with it. Once that is done, says what was shaken, and what has come of it, if
     /// anything was measured.
-    pub fn work(&mut self) -> Option<(u8, Option<Shaped>)> {
+    pub fn work(&mut self) -> Option<(Shaking, Option<Rang>)> {
         let how = self.how?;
+        if !how.finds {
+            self.search.take()?;
+            let rings = (!self.failed).then(|| Rang::Rings(self.rings()));
+            self.places.clear();
+            return Some((how, rings));
+        }
         let search = self.search.as_mut()?;
         if !self.failed && search.on(&self.places, &how) {
             return None;
@@ -366,6 +426,6 @@ impl Finder {
                 accel: most_accel(&shaper, how.corner),
             })
         });
-        Some((how.axis, shaped))
+        Some((how, shaped.map(Rang::Suits)))
     }
 }

@@ -164,10 +164,10 @@ fn another_motor_helps_to_push() {
 fn two_carriages_go_by_themselves_and_together() {
     let mut m = homed(&format!("{COMMON}{CARRIAGE}"));
     let of = |m: &Machine| (m.position()[0], m.second + m.motors.height(4));
-    // Each backs off from its own end.
+    // Each is at its own end.
     let (first, second) = of(&m);
-    close(first, 5.0);
-    close(second, 335.0);
+    close(first, 0.0);
+    close(second, 340.0);
     let job = "G1 X100 F6000\nSET_DUAL_CARRIAGE CARRIAGE=1\nG1 X250\nSET_DUAL_CARRIAGE CARRIAGE=0\nG1 X120\n";
     assert_eq!(does(&mut m, job), Some(Ended::Done));
     let (first, second) = of(&m);

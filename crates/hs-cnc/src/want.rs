@@ -14,6 +14,24 @@ pub enum Want {
     Weigh(u8, u32, f32),
     /// That something pushes the nozzle, for so many seconds at most.
     Tap(f32),
+    /// What is in a register of what drives a motor: which motor, and the register's address.
+    Register(u8, u8),
+    /// What it was told that is in the register that it was told this many before of.
+    Written(u8, u8),
+    /// What a wire has of its supply that says which buttons are pressed: which of
+    /// [`Profile::buttons`](crate::Profile).
+    Share(u8),
+    /// That what says how much motors get is at so much, of 127: which of [`digipots`](crate::digipots).
+    Pot(u8, u8),
+    /// That a Smart Effector feels the bed as easily as this says, or as it did when it was new.
+    Effector(Option<u8>),
+    /// How hard the coil that feels the bed is best driven.
+    Current,
+    /// What an accelerometer says for so many seconds: which of
+    /// [`accelerometers`](crate::accelerometers) it is.
+    Shakes(u8, f32),
+    /// What is in one of its registers, and with a value, that this is in there from now on.
+    Shaker(u8, u8, Option<u8>),
 }
 
 impl Want {
@@ -22,6 +40,16 @@ impl Want {
         match self {
             Self::Tap(seconds) => [1.0, seconds, 0.0, 0.0],
             Self::Weigh(which, count, seconds) => [0.0, which.into(), count as f32, seconds],
+            Self::Register(motor, at) => [2.0, motor.into(), at.into(), 0.0],
+            Self::Written(motor, at) => [3.0, motor.into(), at.into(), 0.0],
+            Self::Share(button) => [4.0, button.into(), 0.0, 0.0],
+            Self::Pot(which, to) => [5.0, which.into(), to.into(), 0.0],
+            Self::Effector(to) => [6.0, to.map_or(-1.0, f32::from), 0.0, 0.0],
+            Self::Current => [7.0, 0.0, 0.0, 0.0],
+            Self::Shakes(which, seconds) => [8.0, which.into(), seconds, 0.0],
+            Self::Shaker(which, at, to) => {
+                [9.0, which.into(), at.into(), to.map_or(-1.0, f32::from)]
+            }
         }
     }
 
@@ -30,22 +58,28 @@ impl Want {
         Some(match kind as u8 {
             0 => Self::Weigh(a as u8, b as u32, c),
             1 => Self::Tap(a),
+            2 => Self::Register(a as u8, b as u8),
+            3 => Self::Written(a as u8, b as u8),
+            4 => Self::Share(a as u8),
+            5 => Self::Pot(a as u8, b as u8),
+            6 => Self::Effector((a >= 0.0).then_some(a as u8)),
+            7 => Self::Current,
+            8 => Self::Shakes(a as u8, b),
+            9 => Self::Shaker(a as u8, b as u8, (c >= 0.0).then_some(c as u8)),
             _ => return None,
         })
     }
 
     /// How long it may take at most, in milliseconds.
     pub fn takes(self) -> u32 {
-        if let Self::Tap(seconds) = self {
-            return (seconds * 1000.0) as u32;
-        }
-        5000 + match self {
-            Self::Tap(_) => 0,
-            Self::Weigh(_, count, seconds) => {
-                // The slowest takes ten a second.
-                (seconds.max(count as f32 / 10.0) * 1000.0) as u32
-            }
-        }
+        let seconds = match self {
+            Self::Tap(seconds) => seconds,
+            // The slowest takes ten a second.
+            Self::Weigh(_, count, seconds) => 5.0 + seconds.max(count as f32 / 10.0),
+            Self::Shakes(_, seconds) => 5.0 + seconds,
+            _ => 5.0,
+        };
+        (seconds * 1000.0) as u32
     }
 }
 
@@ -59,6 +93,25 @@ pub enum Got {
     Weighed(Gathered),
     /// It has, or it is.
     Yes,
+    /// So much.
+    Is(f32),
+    /// The address of a register, and what is in it.
+    Holds(u8, u32),
+    /// What an accelerometer has said.
+    Shook(Shook),
+}
+
+/// What an accelerometer has said for a while, as it counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shook {
+    /// How often.
+    pub count: u32,
+    /// The last of it.
+    pub last: [i16; 3],
+    /// What it comes to on average, and by how much it strays from that.
+    pub average: [f32; 3],
+    /// See `average`.
+    pub strays: [f32; 3],
 }
 
 /// Many samples of a load cell.

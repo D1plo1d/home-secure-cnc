@@ -250,7 +250,7 @@ fn accelerometers_are_asked_by_their_boards() {
     let [shakes] = &one.boards[0].shakes[..] else {
         panic!("{:?}", one.boards[0].shakes)
     };
-    assert_eq!(shakes.axes, [true; 2]);
+    assert_eq!(shakes.which, 0);
     let Ok(Wires::Spi {
         cs,
         soft: None,
@@ -268,8 +268,8 @@ fn accelerometers_are_asked_by_their_boards() {
                [adxl345 bed]\ncs_pin: BED:PA1\nspi_bus: spi1\n[mcu BED]\ncanbus_uuid: 112233445566\n\
                [resonance_tester]\naccel_chip_x: adxl345 head\naccel_chip_y: adxl345 bed";
     let two = with(two).unwrap();
-    let axes = |board: usize| two.boards[board].shakes[0].axes;
-    assert_eq!((axes(0), axes(1)), ([true, false], [false, true]));
+    let which = |board: usize| two.boards[board].shakes[0].which;
+    assert_eq!((which(0), which(1)), (0, 1));
 
     // Others can be asked by two wires, too.
     let pair = "[mpu9250]\ni2c_mcu: EBB\ni2c_software_scl_pin: EBB:PB3\n\

@@ -687,10 +687,11 @@ impl Works {
         for (i, (extra, now)) in config.all.iter().zip(&mut self.now).enumerate() {
             let Some(extra) = extra else { continue };
             match extra.what {
-                What::Fan(slot, _, speed, rule) => {
+                What::Fan(slot, fan, speed, rule) => {
                     let itself = sees_to(i).filter(|goes| !around.stopped || *goes >= 1.0);
                     let goes = match rule {
                         Rule::Asked if itself.is_some() => itself.unwrap_or(0.0),
+                        _ if around.stopped && fan.stopped.is_some() => fan.stopped.unwrap_or(0.0),
                         Rule::Asked if around.stopped => 0.0,
                         Rule::Asked => now.to[0],
                         // Those that keep something cool go on.

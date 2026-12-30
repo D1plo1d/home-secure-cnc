@@ -216,9 +216,9 @@ pub(crate) struct Cell {
     /// So many samples in a row were no good.
     blind: u16,
     /// The board has been told to measure, and since when.
-    on: Option<u64>,
+    pub(crate) on: Option<u64>,
     /// When somebody has wanted that last.
-    wanted: u64,
+    pub(crate) wanted: u64,
     fails: u8,
     /// Samples that have come, or got lost, and how many there are in a message.
     count: u64,
@@ -494,7 +494,7 @@ impl Cell {
     }
 
     /// Whether its chip has still to be told something.
-    fn is_new(&self) -> bool {
+    pub(crate) fn is_new(&self) -> bool {
         match &self.is {
             Is::Load(cell) => self.told < cell.chip.steps().len(),
             Is::Coil(coil) => self.told < 2 || coil.tells(self.told - 2).is_some(),

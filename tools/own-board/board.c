@@ -1013,6 +1013,10 @@ coil_get(uint8_t at)
         return 0x5449;
     case 0x7f:
         return 0x3055;
+    case 0x1e:
+        // Unless it is told how hard to drive its coil, it finds that out itself
+        if (!(coil.registers[0x1a] & 1 << 12))
+            return coil.registers[at] | 17 << 6;
     }
     return coil.registers[at & 0x7f];
 }

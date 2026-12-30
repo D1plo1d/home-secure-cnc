@@ -23,7 +23,7 @@ fn main() {
                     );
                 }
                 for one in board.shakes {
-                    println!("  accelerometer for {:?}: {:?}", one.axes, one.wires);
+                    println!("  accelerometer {}: {:?}", one.which, one.wires);
                 }
                 for job in board.jobs {
                     println!("  {:?} on {}", job.does, job.pin.name);

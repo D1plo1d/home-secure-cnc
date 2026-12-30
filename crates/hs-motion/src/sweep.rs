@@ -8,12 +8,12 @@ use crate::plan::Limits;
 use crate::{AXES, Segment, TICK_HZ, UNITS_PER_MM, units};
 use core::f32::consts::SQRT_2;
 
-/// Shakes the head along one axis, at one frequency after the other, while it sways to and fro
+/// Shakes the head to and fro along one line, at one frequency after the other, while it sways to and fro
 /// so that its motors never rest at one place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
-    /// Which: 0 for X.
-    pub axis: usize,
+    /// Which way that is: one millimetre of it.
+    pub along: [f32; 3],
     /// The first frequency, and the last, in Hz.
     pub hertz: [f32; 2],
     /// How much higher it is a second later, in Hz.
@@ -23,6 +23,8 @@ pub struct Sweep {
     /// How hard it sways, in mm/s², and how long there and back takes, in seconds. Nothing for
     /// not at all.
     pub sway: [f32; 2],
+    /// Whether it is shaped meanwhile as it is otherwise.
+    pub is_shaped: bool,
 }
 
 /// That, and how far it has come.
@@ -33,7 +35,7 @@ pub(crate) struct Sweeping {
     at: [i64; AXES],
     speed: f32,
     /// How far it may go, in units, and how hard it slows down at the end, in mm/s².
-    range: [i64; 2],
+    range: [[i64; 2]; 3],
     brakes: f32,
     hertz: f32,
     /// Which way it is pushed in this quarter of a round, whether that is the second of two that
@@ -53,7 +55,8 @@ pub(crate) struct Sweeping {
 impl Sweep {
     fn is_sound(&self) -> bool {
         let [from, to] = self.hertz;
-        self.axis < 2
+        let long: f32 = self.along.iter().map(|part| part * part).sum();
+        (0.999..1.001).contains(&long)
             && (1.0..=to).contains(&from)
             && to <= 300.0
             && (0.05..=10.0).contains(&self.faster)
@@ -61,6 +64,16 @@ impl Sweep {
             && to * self.accel <= 200_000.0
             && (0.0..=10_000.0).contains(&self.sway[0])
             && (self.sway[1] == 0.0 || (0.1..=10.0).contains(&self.sway[1]))
+    }
+
+    /// The most acceleration that there is, in mm/s², and about the highest speed, in mm/s.
+    pub fn most(&self) -> [f32; 2] {
+        let [sway, round] = self.sway;
+        let sway = if round > 0.0 { sway } else { 0.0 };
+        // Each push takes half as long as one round of its frequency, and the sway a quarter of its own to its
+        // highest speed.
+        let speed = 0.25 * self.accel + 0.25 * sway * round;
+        [self.hertz[1] * self.accel + sway, speed]
     }
 }
 
@@ -77,8 +90,12 @@ impl Sweeping {
         Some(Self {
             at,
             speed: 0.0,
-            range: [units(limits.min[how.axis]), units(limits.max[how.axis])],
-            brakes: limits.accel.max(100.0),
+            range: [0, 1, 2].map(|i| [units(limits.min[i]), units(limits.max[i])]),
+            // What each axis takes of it is less than all.
+            brakes: match how.along[2] != 0.0 {
+                true => limits.accel.min(limits.axis_accel[2]).max(10.0),
+                false => limits.accel.max(100.0),
+            },
             hertz: how.hertz[0],
             push: 1.0,
             is_second: false,
@@ -115,7 +132,7 @@ impl Sweeping {
 
     fn piece(&self, seconds: f32, accel: f32, ends_moving: bool) -> Segment {
         let mut direction = [0.0; AXES];
-        direction[self.how.axis] = 1.0;
+        direction[..3].copy_from_slice(&self.how.along);
         Segment {
             ticks: libm::roundf(seconds * TICK_HZ as f32) as u32,
             start: self.at,
@@ -164,8 +181,10 @@ impl Sweeping {
             let (at, speed) = (piece.at(piece.ticks).0, piece.speed_at(piece.ticks));
             // It has to be able to stop from there.
             let goes_on = speed * libm::fabsf(speed) / (2.0 * self.brakes) * UNITS_PER_MM;
-            let end = at[self.how.axis] + goes_on as i64;
-            if !(self.range[0]..=self.range[1]).contains(&end) {
+            let along = self.how.along;
+            let ends = |i: usize| at[i] + (goes_on * along[i]) as i64;
+            let has_room = |i: usize| (self.range[i][0]..=self.range[i][1]).contains(&ends(i));
+            if (0..3).any(|i| along[i] != 0.0 && !has_room(i)) {
                 self.is_short = true;
                 break;
             }
@@ -194,7 +213,8 @@ mod tests {
     #[test]
     fn shakes_as_klipper_does() {
         let how = Sweep {
-            axis: 0,
+            along: [1.0, 0.0, 0.0],
+            is_shaped: false,
             hertz: [5.0, 135.0],
             faster: 1.0,
             accel: 60.0,
@@ -284,5 +304,18 @@ mod tests {
             assert!(piece.at(piece.ticks).0[0] >= 0);
         }
         assert!(sweeping.is_short);
+
+        // The other way, along two at once.
+        let along = [-0.6, 0.8, 0.0];
+        let middle = [units(125.0), units(125.0), 0, 0];
+        let mut sweeping = Sweeping::new(Sweep { along, ..how }, &limits, middle).unwrap();
+        let mut far = 0;
+        while let Some(piece) = sweeping.next_segment(0) {
+            let to = piece.at(piece.ticks).0;
+            let [x, y] = [0, 1].map(|i| to[i] - middle[i]);
+            assert!((8 * x + 6 * y).abs() < 10_000, "{x} {y}");
+            far = far.max(y.abs());
+        }
+        assert!(!sweeping.is_short && far > units(5.0));
     }
 }

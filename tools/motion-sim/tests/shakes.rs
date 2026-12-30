@@ -79,6 +79,7 @@ shaper_freq_y: 80
 {more}
 [resonance_tester]
 accel_chip: {chip}
+accel_chip_z: {chip}
 probe_points: {places}
 min_freq: 15
 max_freq: 80
@@ -89,6 +90,7 @@ hz_per_sec: 2
     let (settings, wiring): (&mut Settings, _) = Wiring::read(&text, &mut out).unwrap();
     let boards = Sim::new(&path, settings, wiring, 0);
     let mut machine = Machine::new(settings.profile, [80.0, 60.0, 20.0]).with_boards(boards);
+    machine.set_macros(&text).unwrap();
     machine.rings = Some(Rings::new([52.0, 37.0]));
     let ready = |machine: &Machine| machine.controller.status().boards == Boards::Ready;
     assert!(machine.until(20, ready));
@@ -209,6 +211,62 @@ fn only_one_axis_at_several_places() {
     suits(found[1], 37.0);
 }
 
+/// `TEST_RESONANCES`: the head is shaken any way, and it is said where it rings.
+#[test]
+fn says_where_it_rings() {
+    let wire = format!("canbus_uuid: {UUID}");
+    let Some(mut machine) = machine(&wire, PLACES, "") else {
+        return;
+    };
+    let mut rings = |job: &str| {
+        let before = machine.macros.says().count;
+        assert_eq!(runs(&mut machine, job), [None; 2]);
+        let status = machine.controller.status();
+        let says = machine.macros.says();
+        let new = (says.count - before) as usize;
+        let said: Vec<String> = says.lines.iter().rev().take(new).rev().cloned().collect();
+        println!("{job}: {said:?}");
+        let found = match status.told {
+            Told::Rings(_, rings) => rings.map(|[hertz, _]| hertz),
+            _ => [0.0; 5],
+        };
+        (status.ended, said, found)
+    };
+    let near = |is: f32, wanted: f32| assert!((is / wanted - 1.0).abs() < 0.07, "{is} {wanted}");
+    let (ended, said, found) = rings("TEST_RESONANCES AXIS=X\n");
+    assert_eq!(ended, Some(Ended::Done));
+    assert_eq!(said[0], "Shaken along X it rings most at");
+    assert!(said[1].ends_with(" Hz (100%)"), "{said:?}");
+    near(found[0], 52.0);
+    let job = "TEST_RESONANCES AXIS=1,-1 CHIPS=\"adxl345 head\" POINT=100,100,30 HZ_PER_SEC=1\n";
+    let (ended, said, mut found) = rings(job);
+    assert_eq!(ended, Some(Ended::Done));
+    assert_eq!(said[0], "Shaken along 0.707,-0.707,0.000 it rings most at");
+    found[..2].sort_by(f32::total_cmp);
+    near(found[0], 37.0);
+    near(found[1], 52.0);
+    // Z cannot be shaken as hard as that.
+    let (ended, ..) = rings("TEST_RESONANCES AXIS=Z\n");
+    assert_eq!(ended, Some(Ended::Failed(Trouble::TooFast, 1)));
+    let soft = "ACCEL_PER_HZ=3 SWEEPING_ACCEL=20 FREQ_START=45 FREQ_END=80";
+    let (ended, _, found) = rings(&format!("TEST_RESONANCES AXIS=Z {soft}\n"));
+    assert_eq!(ended, Some(Ended::Done));
+    near(found[0], 61.0);
+    for wrong in [
+        "TEST_RESONANCES",
+        "TEST_RESONANCES AXIS=1",
+        "TEST_RESONANCES AXIS=0,0",
+        "TEST_RESONANCES AXIS=X CHIPS=adxl345",
+        "TEST_RESONANCES AXIS=X POINT=1,2",
+        "TEST_RESONANCES AXIS=X OUTPUT=raw_data",
+        "TEST_RESONANCES AXIS=X NAME=a/b",
+        "SHAPER_CALIBRATE AXIS=1,1",
+    ] {
+        let (ended, ..) = rings(wrong);
+        assert_eq!(ended, Some(Ended::Failed(Trouble::Macro, 1)), "{wrong}");
+    }
+}
+
 #[test]
 fn what_goes_wrong_is_said() {
     let wire = format!("canbus_uuid: {UUID}");
@@ -266,5 +324,51 @@ fn what_goes_wrong_is_said() {
             (at[0] - 20.0).abs() < 0.02 && (at[1] - 30.0).abs() < 0.02,
             "{at:?}"
         );
+    }
+}
+
+/// What accelerometers say as nothing moves, and what is in their registers.
+#[test]
+fn an_accelerometer_can_be_asked() {
+    for (chip, wires, hertz) in [
+        ("adxl345", "cs_pin: EBB:PB12", 3200.0),
+        ("lis2dw", "i2c_mcu: EBB\ni2c_bus: i2c1", 1580.0),
+    ] {
+        // Older Klippers do not know the second.
+        let Some(path) = built() else { return };
+        let knows = std::fs::read_to_string(path.join("klipper-can/out/klipper.dict")).unwrap();
+        if chip == "lis2dw" && !knows.contains("config_bmi160") {
+            continue;
+        }
+        let more = format!("{wires}\naxes_map: -y, x, z");
+        let Some(mut machine) = with(chip, "serial: usb", PLACES, &more) else {
+            return;
+        };
+        machine.rings.as_mut().unwrap().samples_a_second = hertz;
+        let text = format!(
+            "[{chip}]\n{}\n[mcu EBB]\nserial: usb\n[resonance_tester]\naccel_chip: {chip}\n",
+            more
+        );
+        machine.set_macros(&text).unwrap();
+        machine.start(
+            "ACCELEROMETER_QUERY\nMEASURE_AXES_NOISE MEAS_TIME=1\n\
+             ACCELEROMETER_DEBUG_WRITE REG=0x1f VAL=0x35\nACCELEROMETER_DEBUG_READ REG=0x1F\n\
+             ACCELEROMETER_DEBUG_READ REG=0\nG1 X30 F6000\n",
+        );
+        assert!(machine.finish(60));
+        let says = &machine.macros.says().lines;
+        assert_eq!(
+            machine.controller.status().ended,
+            Some(Ended::Done),
+            "{says:?}"
+        );
+        println!("{says:?}");
+        assert!(says[0].starts_with("accelerometer values (x, y, z): "));
+        assert!(says[1].starts_with("Axes noise for xy-axis accelerometer: "));
+        assert_eq!(says[2], "Accelerometer REG[0x1f] = 0x35");
+        assert_eq!(says.len(), 4);
+        // It still finds out how the head shakes.
+        let found = runs(&mut machine, "SHAPER_CALIBRATE AXIS=X\n");
+        suits(found[0], 52.0);
     }
 }

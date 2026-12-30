@@ -112,6 +112,8 @@ pub(crate) struct Sensor {
     pub talk: Option<Talk>,
     /// What that says besides how warm it is.
     pub air: Weather,
+    /// What a chip's own is known to say: how warm it was, °C, and what share of its supply that was.
+    pub known: [Option<(f32, f32)>; 2],
 }
 
 /// What is known of a switch.
@@ -151,6 +153,8 @@ pub(crate) struct Ladder {
     /// Which of them it was last, and since when; and which is pressed.
     pub last: (Option<u8>, u64),
     pub pressed: Option<(Option<u8>, u64)>,
+    /// What the wire had of its supply last.
+    pub share: Option<f32>,
 }
 
 /// How long it has to be the same one, in microseconds: Klipper's.
@@ -159,6 +163,7 @@ const STAYS: u64 = 25_000;
 impl Ladder {
     /// So much of the supply is on the wire.
     pub fn hear(&mut self, now: u64, share: f32) {
+        self.share = Some(share);
         let mut all = self.all.iter();
         let is = all.find(|(_, ohms)| ohms.is_pressed(share)).map(|it| it.0);
         if is != self.last.0 || self.pressed.is_none() && self.last.1 == 0 {
@@ -202,6 +207,10 @@ pub struct Program {
     /// The pins that say how fast fans turn, and switches that say it by their voltage.
     pub(crate) counters: Vec<Counter>,
     pub(crate) levels: Vec<Level>,
+    /// What may be told how much motors get, and by what: [`hs_cnc::digipots`].
+    pub(crate) pots: Vec<(u8, u32)>,
+    /// The pin of a Smart Effector, and whether it is the other way round.
+    pub(crate) effector: Option<(u32, bool)>,
     /// What hangs behind it.
     pub(crate) behind: Option<Behind>,
     /// The head of an INDX, on the same wire.
@@ -356,8 +365,8 @@ impl Maker<'_> {
         Some(())
     }
 
-    /// Tells something once and for all how much motors get.
-    fn pot(&mut self, pot: &Pot) -> Option<()> {
+    /// Tells something at first how much motors get, and says by what it is spoken to.
+    fn pot(&mut self, pot: &Pot) -> Option<u32> {
         let oid = self.oid();
         let words = self.words;
         let pair = match &pot.wires {
@@ -375,7 +384,7 @@ impl Maker<'_> {
                 for say in &pot.says {
                     self.tell(Say::SpiSend, &[(P::Oid, oid)], say)?;
                 }
-                return Some(());
+                return Some(oid);
             }
             Err(pair) => pair,
         };
@@ -387,7 +396,7 @@ impl Maker<'_> {
         for says in &pot.says {
             self.tell(say, &[(P::Oid, oid)], says)?;
         }
-        Some(())
+        Some(oid)
     }
 
     fn out(&mut self, pin: u32, value: bool, at_last: bool, longest: f32) -> Option<u32> {
@@ -523,6 +532,8 @@ impl Program {
             balances: Vec::new(),
             counters: Vec::new(),
             levels: Vec::new(),
+            pots: Vec::new(),
+            effector: None,
             behind: None,
             head: None,
             crash: board.crash,
@@ -607,7 +618,15 @@ impl Program {
             out.add_job(&mut maker, board, job)?;
         }
         for pot in &board.pots {
-            maker.pot(pot)?;
+            let oid = maker.pot(pot)?;
+            out.pots.extend(pot.which.map(|which| (which, oid)));
+        }
+        if let Some(pin) = &board.effector {
+            // As Klipper has it, it is told by a pin that is the other way round for good.
+            maker.words.can(Say::Power).then_some(())?;
+            let number = maker.words.pin(&pin.name)?;
+            let oid = maker.out(number, pin.inverted, pin.inverted, 0.0)?;
+            out.effector = Some((oid, pin.inverted));
         }
         for balance in &board.balances {
             out.add_balance(&mut maker, balance)?;
@@ -833,7 +852,7 @@ impl Program {
             (P::ChipIs, (one.kind == 2).into()),
         ];
         maker.tell(configs, &parts, &[])?;
-        let new = Shakes::new((one.kind, is_pair), [oid, wires], one.axes);
+        let new = Shakes::new([one.which, one.kind], is_pair, [oid, wires]);
         self.shakes.push(new);
         Some(())
     }
@@ -1022,6 +1041,7 @@ impl Program {
             anew: false,
             talk: None,
             air: Weather::default(),
+            known: [None; 2],
         });
         Some(at)
     }
@@ -1049,6 +1069,7 @@ impl Program {
                 anew: false,
                 talk: Some(Talk::new(*kind, *how)),
                 air: Weather::default(),
+                known: job.known,
             });
             return Some(());
         }
@@ -1072,6 +1093,7 @@ impl Program {
                 anew: false,
                 talk: Some(Talk::measures(converter.how)),
                 air: Weather::default(),
+                known: job.known,
             });
             return Some(());
         }
@@ -1127,6 +1149,7 @@ impl Program {
                     begun: false,
                     last: (None, 0),
                     pressed: None,
+                    share: None,
                 });
             }
             Does::Feels(at) if job.range.is_some() => {
@@ -1246,15 +1269,19 @@ impl Program {
                     anew: true,
                     talk: None,
                     air: Weather::default(),
+                    known: job.known,
                 });
             }
             Does::Reads(at, limits) | Does::Warms(at, limits) => {
-                let (reads, notes) = match job.does {
-                    Does::Warms(..) => {
+                let (reads, notes) = match (job.does, job.known) {
+                    // Nothing has to be known of the chip then.
+                    (Does::Warms(..), [Some(_), Some(_)]) => (Reads::Line(0.0, 0.0), None),
+                    (Does::Warms(..), _) => {
                         chip(&maker.words.chip).or_else(|| maker.words.lacks("temperature_mcu"))?
                     }
                     _ => (Reads::Curve(job.sensor), None),
                 };
+                let reads = reads.known(job.known);
                 if notes.is_some() {
                     maker.words.can(Say::Look).then_some(())?;
                     maker.words.tells(Hear::Looked).then_some(())?;
@@ -1285,6 +1312,7 @@ impl Program {
                     anew: false,
                     talk: None,
                     air: Weather::default(),
+                    known: job.known,
                 });
             }
             Does::Chain(which, count, order) => {
@@ -1309,9 +1337,7 @@ impl Program {
             does => {
                 let (longest, stays) = match does {
                     Does::Heats(_) | Does::Slot { heats: true, .. } => (HEATS, false),
-                    // If the board stops by itself the nozzle's own fan goes on: it may be hot.
-                    Does::NozzleFan | Does::Slot { stays: true, .. } => (0.0, true),
-                    _ => (0.0, false),
+                    _ => (0.0, job.stays),
                 };
                 let ticks = maker.ticks(job.cycle);
                 let (oid, cycle) = if job.hard {

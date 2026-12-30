@@ -77,7 +77,7 @@ fn homes_to_the_same_place_wherever_it_was() {
             .command(Command::Jog([-20.0, 10.0, 5.0], 100.0))
             .unwrap();
         assert!(machine.finish(20));
-        near(&machine, [105.0, 135.0, 9.0], 0.04);
+        near(&machine, [105.0, 135.0, 5.0], 0.04);
         assert_eq!(
             machine
                 .controller

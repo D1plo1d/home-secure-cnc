@@ -1,0 +1,193 @@
+tmc2130
+GCONF 0 r i_scale_analog:1 internal_rsense:2 en_pwm_mode:4 enc_commutation:8 shaft:10 diag0_error:20 diag0_otpw:40 diag0_stall:80 diag1_stall:100 diag1_index:200 diag1_onstate:400 diag1_steps_skipped:800 diag0_int_pushpull:1000 diag1_pushpull:2000 small_hysteresis:4000 stop_enable:8000 direct_mode:10000 test_mode:20000
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4
+IOIN 4 r step:1 dir:2 dcen_cfg4:4 dcin_cfg5:8 drv_enn_cfg6:10 dco:20 version:ff000000
+TSTEP 12 r tstep:fffff
+XDIRECT 2d r
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_a-:1ff cur_b-:1ff0000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 fd3:800 disfdcc:1000 rndtf:2000 chm:4000 tbl:18000 vsense:20000 vhighfs:40000 vhighchm:80000 sync:f00000 mres:f000000 intpol:10000000 dedge:20000000 diss2g:40000000
+DRV_STATUS 6f r sg_result:3ff fsactive:8000 cs_actual:1f0000 stallguard:1000000 ot:2000000 otpw:4000000 s2ga:8000000 s2gb:10000000 ola:20000000 olb:40000000 stst:80000000
+PWM_SCALE 71 r pwm_scale:ff
+LOST_STEPS 73 r lost_steps:fffff
+IHOLD_IRUN 10 w ihold:1f irun:1f00 iholddelay:f0000
+TPOWERDOWN 11 w tpowerdown:ff
+TPWMTHRS 13 w tpwmthrs:fffff
+TCOOLTHRS 14 w tcoolthrs:fffff
+THIGH 15 w thigh:fffff
+MSLUT0 60 w mslut0:ffffffff
+MSLUT1 61 w mslut1:ffffffff
+MSLUT2 62 w mslut2:ffffffff
+MSLUT3 63 w mslut3:ffffffff
+MSLUT4 64 w mslut4:ffffffff
+MSLUT5 65 w mslut5:ffffffff
+MSLUT6 66 w mslut6:ffffffff
+MSLUT7 67 w mslut7:ffffffff
+MSLUTSEL 68 w w0:3 w1:c w2:30 w3:c0 x1:ff00 x2:ff0000 x3:ff000000
+MSLUTSTART 69 w start_sin:ff start_sin90:ff0000
+COOLCONF 6d w semin:f seup:60 semax:f00 sedn:6000 seimin:8000 sgt-:7f0000 sfilt:1000000
+DCCTRL 6e w
+PWMCONF 70 w pwm_ampl:ff pwm_grad:ff00 pwm_freq:30000 pwm_autoscale:40000 pwm_symmetric:80000 freewheel:300000
+ENCM_CTRL 72 w
+tmc2208
+GCONF 0 r i_scale_analog:1 internal_rsense:2 en_spreadcycle:4 shaft:8 index_otpw:10 index_step:20 pdn_disable:40 mstep_reg_select:80 multistep_filt:100 test_mode:200
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4
+IFCNT 2 r ifcnt:ff
+OTP_READ 5 r otp_fclktrim:1f otp_ottrim:20 otp_internalrsense:40 otp_tbl:80 otp_pwm_grad:f00 otp_pwm_autograd:1000 otp_tpwmthrs:e000 otp_pwm_ofs:10000 otp_pwm_reg:20000 otp_pwm_freq:40000 otp_iholddelay:180000 otp_ihold:600000 otp_en_spreadcycle:800000
+IOIN@TMC222x 6 r pdn_uart:2 spread:4 dir:8 enn:10 step:20 ms1:40 ms2:80 sel_a:100 version:ff000000
+IOIN@TMC220x 6 r enn:1 ms1:4 ms2:8 diag:10 pdn_uart:40 step:80 sel_a:100 dir:200 version:ff000000
+FACTORY_CONF 7 r fclktrim:1f ottrim:300
+TSTEP 12 r tstep:fffff
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_a-:1ff cur_b-:1ff0000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 tbl:18000 vsense:20000 mres:f000000 intpol:10000000 dedge:20000000 diss2g:40000000 diss2vs:80000000
+DRV_STATUS 6f r otpw:1 ot:2 s2ga:4 s2gb:8 s2vsa:10 s2vsb:20 ola:40 olb:80 t120:100 t143:200 t150:400 t157:800 cs_actual:1f0000 stealth:40000000 stst:80000000
+PWMCONF 70 r pwm_ofs:ff pwm_grad:ff00 pwm_freq:30000 pwm_autoscale:40000 pwm_autograd:80000 freewheel:300000 pwm_reg:f000000 pwm_lim:f0000000
+PWM_SCALE 71 r pwm_scale_sum:ff pwm_scale_auto-:1ff0000
+PWM_AUTO 72 r pwm_ofs_auto:ff pwm_grad_auto:ff0000
+SLAVECONF 3 w senddelay:f00
+OTP_PROG 4 w otpbit:7 otpbyte:30 otpmagic:ff00
+IHOLD_IRUN 10 w ihold:1f irun:1f00 iholddelay:f0000
+TPOWERDOWN 11 w tpowerdown:ff
+TPWMTHRS 13 w tpwmthrs:fffff
+VACTUAL 22 w vactual:ffffff
+tmc2209
+GCONF 0 r i_scale_analog:1 internal_rsense:2 en_spreadcycle:4 shaft:8 index_otpw:10 index_step:20 pdn_disable:40 mstep_reg_select:80 multistep_filt:100 test_mode:200
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4
+IFCNT 2 r ifcnt:ff
+OTP_READ 5 r otp_fclktrim:1f otp_ottrim:20 otp_internalrsense:40 otp_tbl:80 otp_pwm_grad:f00 otp_pwm_autograd:1000 otp_tpwmthrs:e000 otp_pwm_ofs:10000 otp_pwm_reg:20000 otp_pwm_freq:40000 otp_iholddelay:180000 otp_ihold:600000 otp_en_spreadcycle:800000
+IOIN 6 r enn:1 ms1:4 ms2:8 diag:10 pdn_uart:40 step:80 spread_en:100 dir:200 version:ff000000
+FACTORY_CONF 7 r fclktrim:1f ottrim:300
+TSTEP 12 r tstep:fffff
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_a-:1ff cur_b-:1ff0000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 tbl:18000 vsense:20000 mres:f000000 intpol:10000000 dedge:20000000 diss2g:40000000 diss2vs:80000000
+DRV_STATUS 6f r otpw:1 ot:2 s2ga:4 s2gb:8 s2vsa:10 s2vsb:20 ola:40 olb:80 t120:100 t143:200 t150:400 t157:800 cs_actual:1f0000 stealth:40000000 stst:80000000
+PWMCONF 70 r pwm_ofs:ff pwm_grad:ff00 pwm_freq:30000 pwm_autoscale:40000 pwm_autograd:80000 freewheel:300000 pwm_reg:f000000 pwm_lim:f0000000
+PWM_SCALE 71 r pwm_scale_sum:ff pwm_scale_auto-:1ff0000
+PWM_AUTO 72 r pwm_ofs_auto:ff pwm_grad_auto:ff0000
+SG_RESULT 41 r sg_result:3ff
+SLAVECONF 3 w senddelay:f00
+OTP_PROG 4 w otpbit:7 otpbyte:30 otpmagic:ff00
+IHOLD_IRUN 10 w ihold:1f irun:1f00 iholddelay:f0000
+TPOWERDOWN 11 w tpowerdown:ff
+TPWMTHRS 13 w tpwmthrs:fffff
+VACTUAL 22 w vactual:ffffff
+TCOOLTHRS 14 w tcoolthrs:fffff
+COOLCONF 42 w semin:f seup:60 semax:f00 sedn:6000 seimin:8000
+SGTHRS 40 w sgthrs:ff
+tmc2240
+GCONF 0 r faststandstill:2 en_pwm_mode:4 multistep_filt:8 shaft:10 diag0_error:20 diag0_otpw:40 diag0_stall:80 diag1_stall:100 diag1_index:200 diag1_onstate:400 diag0_pushpull:1000 diag1_pushpull:2000 small_hysteresis:4000 stop_enable:8000 direct_mode:10000
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4 register_reset:8 vm_uvlo:10
+IOIN 4 r step:1 dir:2 encb:4 enca:8 drv_enn:10 encn:20 uart_en:40 comp_a:100 comp_b:200 comp_a1_a2:400 comp_b1_b2:800 output:1000 ext_res_det:2000 ext_clk:4000 adc_err:8000 silicon_rv:70000 version:ff000000
+DRV_CONF a r current_range:3 slope_control:30
+GLOBALSCALER b r globalscaler:ff
+IHOLD_IRUN 10 r ihold:1f irun:1f00 iholddelay:f0000 irundelay:f000000
+TPOWERDOWN 11 r tpowerdown:ff
+TSTEP 12 r tstep:fffff
+TPWMTHRS 13 r tpwmthrs:fffff
+TCOOLTHRS 14 r tcoolthrs:fffff
+THIGH 15 r thigh:fffff
+ADC_VSUPPLY_AIN 50 r adc_vsupply:1fff adc_ain:1fff0000
+ADC_TEMP 51 r adc_temp:1fff
+OTW_OV_VTH 52 r overvoltage_vth:1fff overtempprewarning_vth:1fff0000
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_a-:1ff cur_b-:1ff0000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 fd3:800 disfdcc:1000 chm:4000 tbl:18000 vhighfs:40000 vhighchm:80000 tpfd:f00000 mres:f000000 intpol:10000000 dedge:20000000 diss2g:40000000 diss2vs:80000000
+COOLCONF 6d r semin:f seup:60 semax:f00 sedn:6000 seimin:8000 sgt-:7f0000 sfilt:1000000
+DRV_STATUS 6f r sg_result:3ff s2vsa:1000 s2vsb:2000 stealth:4000 fsactive:8000 cs_actual:1f0000 stallguard:1000000 ot:2000000 otpw:4000000 s2ga:8000000 s2gb:10000000 ola:20000000 olb:40000000 stst:80000000
+PWMCONF 70 r pwm_ofs:ff pwm_grad:ff00 pwm_freq:30000 pwm_autoscale:40000 pwm_autograd:80000 freewheel:300000 pwm_meas_sd_enable:400000 pwm_dis_reg_stst:800000 pwm_reg:f000000 pwm_lim:f0000000
+PWM_SCALE 71 r pwm_scale_sum:3ff pwm_scale_auto-:1ff0000
+PWM_AUTO 72 r pwm_ofs_auto:ff pwm_grad_auto:ff0000
+SG4_THRS 74 r sg4_thrs:ff sg4_filt_en:100 sg4_angle_offset:200
+SG4_RESULT 75 r sg4_result:3ff
+SG4_IND 76 r sg4_ind_0:ff sg4_ind_1:ff00 sg4_ind_2:ff0000 sg4_ind_3:ff000000
+IFCNT 2 w
+NODECONF 3 w
+DIRECT_MODE 2d w
+ENCMODE 38 w
+X_ENC 39 w
+ENC_CONST 3a w
+ENC_STATUS 3b w
+ENC_LATCH 3c w
+MSLUT0 60 w mslut0:ffffffff
+MSLUT1 61 w mslut1:ffffffff
+MSLUT2 62 w mslut2:ffffffff
+MSLUT3 63 w mslut3:ffffffff
+MSLUT4 64 w mslut4:ffffffff
+MSLUT5 65 w mslut5:ffffffff
+MSLUT6 66 w mslut6:ffffffff
+MSLUT7 67 w mslut7:ffffffff
+MSLUTSEL 68 w w0:3 w1:c w2:30 w3:c0 x1:ff00 x2:ff0000 x3:ff000000
+MSLUTSTART 69 w start_sin:ff start_sin90:ff0000 offset_sin90-:ff000000
+tmc5160
+GCONF 0 r recalibrate:1 faststandstill:2 en_pwm_mode:4 multistep_filt:8 shaft:10 diag0_error:20 diag0_otpw:40 diag0_stall:80 diag1_stall:100 diag1_index:200 diag1_onstate:400 diag1_steps_skipped:800 diag0_int_pushpull:1000 diag1_poscomp_pushpull:2000 small_hysteresis:4000 stop_enable:8000 direct_mode:10000 test_mode:20000
+CHOPCONF 6c r toff:f hstrt:70 hend:780 fd3:800 disfdcc:1000 chm:4000 tbl:18000 vhighfs:40000 vhighchm:80000 tpfd:f00000 mres:f000000 intpol:10000000 dedge:20000000 diss2g:40000000 diss2vs:80000000
+GSTAT 1 r reset:1 drv_err:2 uv_cp:4
+DRV_STATUS 6f r sg_result:3ff s2vsa:1000 s2vsb:2000 stealth:4000 fsactive:8000 cs_actual:1f0000 stallguard:1000000 ot:2000000 otpw:4000000 s2ga:8000000 s2gb:10000000 ola:20000000 olb:40000000 stst:80000000
+FACTORY_CONF 8 r factory_conf:1f
+IOIN 4 r refl_step:1 refr_dir:2 encb_dcen_cfg4:4 enca_dcin_cfg5:8 drv_enn:10 enc_n_dco_cfg6:20 sd_mode:40 swcomp_in:80 version:ff000000
+LOST_STEPS 73 r lost_steps:fffff
+MSCNT 6a r mscnt:3ff
+MSCURACT 6b r cur_a-:1ff cur_b-:1ff0000
+OTP_READ 7 r otp_fclktrim:1f otp_s2_level:20 otp_bbm:40 otp_tbl:80
+PWM_SCALE 71 r pwm_scale_sum:ff pwm_scale_auto-:1ff0000
+PWM_AUTO 72 r pwm_ofs_auto:ff pwm_grad_auto:ff0000
+TSTEP 12 r tstep:fffff
+IFCNT 2 w
+SLAVECONF 3 w
+X_COMPARE 5 w
+SHORT_CONF 9 w
+DRV_CONF a w bbmtime:1f bbmclks:f00 otselect:30000 drvstrength:c0000 filt_isense:300000
+GLOBALSCALER b w globalscaler:ff
+OFFSET_READ c w
+IHOLD_IRUN 10 w ihold:1f irun:1f00 iholddelay:f0000
+TPOWERDOWN 11 w tpowerdown:ff
+TPWMTHRS 13 w tpwmthrs:fffff
+TCOOLTHRS 14 w tcoolthrs:fffff
+THIGH 15 w thigh:fffff
+RAMPMODE 20 w
+XACTUAL 21 w
+VACTUAL 22 w
+VSTART 23 w
+A1 24 w
+V1 25 w
+AMAX 26 w
+VMAX 27 w
+DMAX 28 w
+D1 2a w
+VSTOP 2b w
+TZEROWAIT 2c w
+XTARGET 2d w
+VDCMIN 33 w
+SW_MODE 34 w
+RAMP_STAT 35 w
+XLATCH 36 w
+ENCMODE 38 w
+X_ENC 39 w
+ENC_CONST 3a w
+ENC_STATUS 3b w
+ENC_LATCH 3c w
+ENC_DEVIATION 3d w
+MSLUT0 60 w mslut0:ffffffff
+MSLUT1 61 w mslut1:ffffffff
+MSLUT2 62 w mslut2:ffffffff
+MSLUT3 63 w mslut3:ffffffff
+MSLUT4 64 w mslut4:ffffffff
+MSLUT5 65 w mslut5:ffffffff
+MSLUT6 66 w mslut6:ffffffff
+MSLUT7 67 w mslut7:ffffffff
+MSLUTSEL 68 w w0:3 w1:c w2:30 w3:c0 x1:ff00 x2:ff0000 x3:ff000000
+MSLUTSTART 69 w start_sin:ff start_sin90:ff0000
+COOLCONF 6d w semin:f seup:60 semax:f00 sedn:6000 seimin:8000 sgt-:7f0000 sfilt:1000000
+DCCTRL 6e w
+PWMCONF 70 w pwm_ofs:ff pwm_grad:ff00 pwm_freq:30000 pwm_autoscale:40000 pwm_autograd:80000 freewheel:300000 pwm_reg:f000000 pwm_lim:f0000000
+tmc2660
+READRSP@RDSEL0 0 r stallguard:10 ot:20 otpw:40 s2ga:80 s2gb:100 ola:200 olb:400 stst:800 mstep:ffc000
+READRSP@RDSEL1 1 r stallguard:10 ot:20 otpw:40 s2ga:80 s2gb:100 ola:200 olb:400 stst:800 sg_result:ffc000
+READRSP@RDSEL2 2 r stallguard:10 ot:20 otpw:40 s2ga:80 s2gb:100 ola:200 olb:400 stst:800 se:7c000 sg_result@rdsel2:f80000
+DRVCONF e w rdsel:30 vsense:40 sdoff:80 ts2g:300 diss2g:400 slpl:3000 slph:c000 tst:10000
+SGCSCONF c w cs:1f sgt-:7f00 sfilt:10000
+SMARTEN a w semin:f seup:60 semax:f00 sedn:6000 seimin:8000
+CHOPCONF 8 w toff:f hstrt:70 hend:780 hdec:1800 rndtf:2000 chm:4000 tbl:18000
+DRVCTRL 0 w mres:f dedge:100 intpol:200

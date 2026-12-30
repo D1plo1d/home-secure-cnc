@@ -4,7 +4,7 @@
 //! how often it was measured in a second, the highest frequency, how fast it goes round corners
 //! and by how much it may round them, and then one for each sample.
 
-use hs_cnc::{Shaken, Shaking};
+use hs_cnc::{Rang, Shaken, Shaking};
 use hs_shake::Finder;
 use std::io::{BufRead, stdin};
 
@@ -21,6 +21,9 @@ fn main() {
         };
         finder.hear(&Shaken::Begins(Shaking {
             axis: 0,
+            along: [1.0, 0.0, 0.0],
+            chip: 0,
+            finds: true,
             is_first: is_first != 0.0,
             is_last: is_last != 0.0,
             most,
@@ -39,7 +42,8 @@ fn main() {
             match finder.work() {
                 None => {}
                 Some((_, None)) => println!("nothing"),
-                Some((_, Some(found))) => println!(
+                Some((_, Some(Rang::Rings(_)))) => {}
+                Some((_, Some(Rang::Suits(found)))) => println!(
                     "{} {:.1} {:.4} {:.4} {:.0}",
                     found.name, found.hertz, found.left, found.smooth, found.accel
                 ),

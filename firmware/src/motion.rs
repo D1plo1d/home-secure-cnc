@@ -38,7 +38,7 @@ use esp_rtos::CurrentThreadHandle;
 use hs_boards::{Board, Boards, Frame, Moves};
 use hs_cnc::{
     BUTTONS, CHIP, Controller, Driven, FEELERS, FIRST_SWITCHES, HEATERS, Inputs, MORE_MOTORS, MORE_SWITCHES,
-    Motor, NOTES, Notes, Ohms, Outputs, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
+    Motor, NOTES, Notes, Ohms, Outputs, PinSays, Profile, Refusal, Rule, SENSE_PINS, SENSORS, SLOTS,
     SPARE_PINS, Scale, Settings, Share, Slot, Space, State, TICK_MS, Thermistor, What,
 };
 use hs_motion::{Along, Motors, Owns, Plans, SLOT_HZ};
@@ -75,11 +75,7 @@ const COLOURS: usize = 16;
 /// Readings that make one, a millisecond apart, as Klipper takes them.
 const SAMPLES: u16 = 8;
 
-/// What tells a BLTouch to put its pin out, and to take it in: a pulse this long, in
-/// microseconds, fifty times a second. Klipper's.
-const PIN_OUT: u16 = 650;
-const PIN_IN: u16 = 1475;
-/// How long it is told so. The machine stands still meanwhile, for longer than this.
+/// How long a BLTouch is told something, fifty times a second. The machine stands still meanwhile, for longer than this.
 const TELL_PIN: Duration = Duration::from_millis(400);
 
 /// What the motion uses of the chip.
@@ -909,7 +905,7 @@ fn connect<'p>(
 /// The control wire of a BLTouch, which listens as a model's servo does.
 struct ProbePin {
     wire: TxChannel<'static, Blocking>,
-    out: Option<bool>,
+    says: Option<PinSays>,
     since: Instant,
     last: Instant,
 }
@@ -918,17 +914,16 @@ impl ProbePin {
     /// To be called every millisecond or so. The few pulses that it takes to be heard
     /// hold everything up for a millisecond and a half each, which there is time for
     /// with the machine at rest.
-    fn tend(&mut self, wanted: Option<bool>) {
-        if self.out != wanted {
-            (self.out, self.since) = (wanted, Instant::now());
+    fn tend(&mut self, wanted: Option<PinSays>) {
+        if self.says != wanted {
+            (self.says, self.since) = (wanted, Instant::now());
         }
-        let Some(out) = wanted else { return };
+        let Some(says) = wanted else { return };
         if self.since.elapsed() > TELL_PIN || self.last.elapsed() < Duration::from_millis(20) {
             return;
         }
         self.last = Instant::now();
-        let long = if out { PIN_OUT } else { PIN_IN };
-        let pulse = PulseCode::new_clamped(Level::High, long, Level::Low, 1);
+        let pulse = PulseCode::new_clamped(Level::High, says.pulse(), Level::Low, 1);
         // One that fails is one of twenty.
         let _ = self.wire.transmit(&[pulse, PulseCode::end_marker()]);
     }
@@ -975,7 +970,7 @@ fn run(parts: MotionParts, link: &'static Link) {
     let switches = parts.switches.map(input);
     let mut pin = parts.pin_wire.map(|wire| ProbePin {
         wire,
-        out: None,
+        says: None,
         since: Instant::now(),
         last: Instant::now(),
     });
@@ -1365,7 +1360,7 @@ fn run(parts: MotionParts, link: &'static Link) {
         }
         powers.tend();
         if let Some(pin) = &mut pin {
-            pin.tend(powers.wanted.probe_out);
+            pin.tend(powers.wanted.pin_says);
         }
         let mut status = controller.status();
         if status.job && !had_job {

@@ -1615,7 +1615,7 @@ fn told(j: &mut Json, status: &Status) {
             }
             Told::Skew(skew) => all(j, "skew", &skew.map(|v| 1000.0 * v)),
             // Those are only for macros, which say it themselves.
-            Told::Heard(_) | Told::Tapped(_) | Told::Got(_) => {}
+            Told::Heard(_) | Told::Tapped(_) | Told::Got(_) | Told::Rings(..) => {}
         }
     });
 }
@@ -1638,9 +1638,13 @@ fn trouble_name(trouble: Trouble) -> &'static str {
         Trouble::OutOfBounds => "out of bounds",
         Trouble::NotHomed => "not homed",
         Trouble::Cold => "cold",
+        Trouble::TooMuch => "too much",
+        Trouble::TooFast => "too fast",
         Trouble::TooHot => "too hot",
         Trouble::CannotDo => "cannot",
         Trouble::NoTouch => "no touch",
+        Trouble::Pin => "pin",
+        Trouble::Pressed => "pressed",
         Trouble::Unsteady => "unsteady",
         Trouble::Uneven => "uneven",
         Trouble::Askew => "askew",
@@ -1720,6 +1724,7 @@ fn write_live(
                     Fault::Motion => "motion",
                     Fault::Crashed => "crashed",
                     Fault::Door => "door",
+                    Fault::Pin => "pin",
                     Fault::Board(_, BoardFault::Lost) => "board lost",
                     Fault::Board(_, BoardFault::Sensor) => "board sensor",
                     Fault::Board(_, BoardFault::Late) => "board late",

@@ -20,12 +20,44 @@ pub const ACCELEROMETERS: [&str; 6] = [
 pub struct Shakes {
     /// Where the head is shaken, in millimetres.
     pub places: [Option<[f32; 3]>; SHAKES],
-    /// Whether anything measures that along X, and along Y.
-    pub axes: [bool; 2],
+    /// What measures that along X, Y and Z, if anything does: one of [`accelerometers`].
+    pub chips: [Option<u8>; 3],
     /// How fast it goes there, in mm/s.
     pub speed: f32,
     /// How it is shaken, unless a command says otherwise.
     pub how: Shake,
+    /// And along Z: the highest frequency, how hard, and how hard it sways.
+    pub how_z: [f32; 3],
+}
+
+/// What a command wants to have shaken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShakePlan {
+    /// Which ways, one after the other: a millimetre of each.
+    pub along: [Option<[f32; 3]>; 2],
+    /// Which accelerometers are to measure it, as bits, if not those that go with the way.
+    pub chips: u8,
+    /// Where, if not at the places in the settings.
+    pub at: Option<[f32; 3]>,
+    /// Whether to find a shaper for it, and not only where it rings.
+    pub finds: bool,
+    /// Whether it is shaped meanwhile.
+    pub is_shaped: bool,
+    /// How.
+    pub how: Shake,
+}
+
+impl ShakePlan {
+    /// Which accelerometers measure it that way, as bits.
+    pub fn chips(&self, shakes: &Shakes, which: usize) -> u8 {
+        let along = self.along.get(which).copied().flatten().unwrap_or_default();
+        if self.chips != 0 {
+            return self.chips;
+        }
+        let all = (0..3).filter(|i| along[*i] != 0.0);
+        let all = all.filter_map(|i| shakes.chips[i]);
+        all.fold(0, |all, chip| all | 1 << chip)
+    }
 }
 
 /// How the head is shaken.
@@ -46,9 +78,15 @@ pub struct Shake {
 /// One time that the head is shaken.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shaking {
-    /// 0 for X, 1 for Y.
+    /// Which way: one of [`ShakePlan::along`].
     pub axis: u8,
-    /// Whether it is at the first place for that, and whether at the last.
+    /// And what that is.
+    pub along: [f32; 3],
+    /// Which of [`accelerometers`] measures it.
+    pub chip: u8,
+    /// Whether a shaper is to be found, and not only where it rings.
+    pub finds: bool,
+    /// Whether it is the first time for that, and whether the last.
     pub is_first: bool,
     /// See `is_first`.
     pub is_last: bool,
@@ -88,34 +126,55 @@ pub struct Shaped {
     pub accel: f32,
 }
 
-/// Which section has the accelerometer for X, or for Y.
-pub fn accelerometer<'a>(config: &Config<'a>, axis: usize) -> Option<&'a str> {
+/// Where it rings most: frequencies, in Hz, and how much there is of each beside the first.
+pub type Rings = [[f32; 2]; 5];
+
+/// What has come of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rang {
+    /// What suits that.
+    Suits(Shaped),
+    /// Where it rings.
+    Rings(Rings),
+}
+
+/// Which section has the accelerometer for X, Y or Z, and which of [`accelerometers`] that is.
+pub fn accelerometer<'a>(config: &Config<'a>, axis: usize) -> Option<(u8, &'a str)> {
     let section = "resonance_tester";
-    let key = ["accel_chip_x", "accel_chip_y"][axis];
-    let name = config
-        .get(section, key)
-        .or_else(|| config.get(section, "accel_chip"))?;
-    let kind = name.split_ascii_whitespace().next()?;
-    if !ACCELEROMETERS.contains(&kind) || !config.has(name) {
-        return None;
+    let key = ["accel_chip_x", "accel_chip_y", "accel_chip_z"][axis];
+    let usual = || (axis < 2).then(|| config.get(section, "accel_chip"));
+    let name = config.get(section, key).or_else(|| usual().flatten())?;
+    let mut all = (0_u8..).zip(accelerometers(config));
+    all.find(|(_, section)| *section == name.trim())
+}
+
+/// Every accelerometer that a board of the printer's own can ask, in the order of the settings:
+/// [`Want::Shakes`](crate::Want).
+pub fn accelerometers<'a>(config: &Config<'a>) -> impl Iterator<Item = &'a str> {
+    config.sections().filter(|name| is_asked(config, name))
+}
+
+fn is_asked(config: &Config<'_>, name: &str) -> bool {
+    let kind = name.split_ascii_whitespace().next().unwrap_or("");
+    if !ACCELEROMETERS.contains(&kind) {
+        return false;
     }
-    let is_here = match config.get(name, "cs_pin") {
+    match config.get(name, "cs_pin") {
         Some(pin) => config.is_on_board(pin),
         // By two wires, which most of them can.
         None => {
             let board = config.get(name, "i2c_mcu").unwrap_or("mcu").trim();
             kind != "adxl345" && config.boards().any(|(it, _)| it == board)
         }
-    };
-    is_here.then_some(name)
+    }
 }
 
 /// Reads that. Nothing if there is no accelerometer that it knows how to ask: on a board of the
 /// printer's own.
 pub(crate) fn shakes(config: &Config<'_>) -> Result<Option<Shakes>, Wrong> {
     let section = "resonance_tester";
-    let axes = [0, 1].map(|axis| accelerometer(config, axis).is_some());
-    if axes == [false; 2] {
+    let chips = [0, 1, 2].map(|axis| accelerometer(config, axis).map(|(which, _)| which));
+    if chips == [None; 3] {
         return Ok(None);
     }
     let places = places(config, section, "probe_points")?;
@@ -126,7 +185,7 @@ pub(crate) fn shakes(config: &Config<'_>) -> Result<Option<Shakes>, Wrong> {
     let least = or("min_freq", 5.0, 1.0..=300.0)?;
     Ok(Some(Shakes {
         places,
-        axes,
+        chips,
         speed: or("move_speed", 50.0, 0.1..=1000.0)?,
         how: Shake {
             hertz: [least, or("max_freq", 135.0, least..=300.0)?],
@@ -138,5 +197,10 @@ pub(crate) fn shakes(config: &Config<'_>) -> Result<Option<Shakes>, Wrong> {
             ],
             smooth: or("max_smoothing", f32::INFINITY, 0.05..=f32::INFINITY)?,
         },
+        how_z: [
+            or("max_freq_z", 100.0, least..=300.0)?,
+            or("accel_per_hz_z", 15.0, 0.1..=500.0)?,
+            or("sweeping_accel_z", 50.0, 0.1..=10_000.0)?,
+        ],
     }))
 }

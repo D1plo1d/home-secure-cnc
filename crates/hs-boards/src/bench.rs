@@ -60,6 +60,7 @@ impl Bench {
             stalls: [None; 3],
             shakes: Vec::new(),
             behind: None,
+            effector: None,
             crash: false,
             cell: None,
             balances: Vec::new(),
