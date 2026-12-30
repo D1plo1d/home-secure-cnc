@@ -152,7 +152,7 @@ try {
   const kept = await app.locator("body").evaluate(async () => await ask("settings", { machine: 0 }));
   check(/\[stepper_z\][^[]*rotation_distance: 16\n/.test(kept), `the distance it moved is taken in (${kept})`);
   check(/\[stepper_y\][^[]*dir_pin: !/.test(kept) && !/\[stepper_x\][^[]*dir_pin/.test(kept), "and the way it turned");
-  check(/\[filament_switch_sensor filament\]\nswitch_pin: \^!\n/.test(kept), "there is a switch for the filament");
+  check(/\[filament_switch_sensor filament\]\npause_on_runout: False\nswitch_pin: \^!\n/.test(kept), "there is a switch for the filament");
   check(!/step_pin|mcu|unchecked/.test(kept), "and nothing that is the board's");
   step("its motors and switches have to be tried, and what is wrong with them is put right");
 
